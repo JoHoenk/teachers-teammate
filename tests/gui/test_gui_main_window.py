@@ -46,7 +46,7 @@ from teachers_teammate.gui import _preprocess_preview as preprocess_module
 from teachers_teammate.gui import _readiness_controller as readiness_controller_module
 from teachers_teammate.gui import _run_controller as run_controller_module
 from teachers_teammate.gui import _run_session as run_session_module
-from teachers_teammate.gui._background import wait_for_background_tasks
+from teachers_teammate.gui._background import pending_background_tasks, wait_for_background_tasks
 from teachers_teammate.gui._config_panel import ConfigPanel
 from teachers_teammate.gui._export_menu import ExportKind
 from teachers_teammate.gui._main_window import MainWindow
@@ -82,6 +82,7 @@ from tests.conftest import make_config
 
 from ._gui_harness import (
     DummyWorker,
+    drain,
     fake_pull_threads,
     install_scripted_settings_window,
     main_window,
@@ -3557,7 +3558,7 @@ def test_run_pressed_while_requirements_are_checked_starts_nothing_twice(
     release.set()
     qtbot.waitUntil(lambda: main_window._run_controller._worker is not None, timeout=3000)
     first_worker = main_window._run_controller._worker
-    qtbot.wait(100)
+    drain(qtbot)  # no check is in flight any more, so no second worker can start
     assert main_window._run_controller._worker is first_worker
     assert len(checks) == 1
 
@@ -4177,9 +4178,9 @@ def test_main_window_does_not_probe_again_and_again_when_the_probe_fails(
     )
     main_window._results_table.selectRow(0)
     main_window._check_controller.load(source_id)
-    qtbot.wait(600)
+    drain(qtbot)  # the probe ran and failed
     settled = len(calls)
-    qtbot.wait(600)
+    drain(qtbot)  # and nothing of it is left to ask again
 
     assert settled == 1
     assert len(calls) == settled
@@ -4222,6 +4223,11 @@ def _line(window: MainWindow) -> str:
 
 def _buttons(window: MainWindow) -> list[str]:
     return [b.text() for b in window._readiness_line._buttons if not b.isHidden()]
+
+
+def _settle(qtbot, controller: ReadinessController) -> None:
+    """Wait until no check is scheduled or running and every answer was handled."""
+    drain(qtbot, until=lambda: not controller._debounce.isActive())
 
 
 @pytest.mark.gui
@@ -4399,6 +4405,7 @@ def test_the_line_says_checking_only_when_the_first_answer_is_slow(
     release.set()
 
     qtbot.waitUntil(lambda: _line(ready_window) == "✓ Ready · 1 document", timeout=3000)
+    drain(qtbot)
 
 
 @pytest.mark.gui
@@ -4424,18 +4431,33 @@ def test_a_stale_readiness_answer_is_dropped(qtbot, ready_window, monkeypatch) -
         assert gates[index].wait(timeout=5), "test never released the check"
         return answers[index]
 
+    controller = ready_window._readiness_controller
+    counted: list[object] = []
+    on_check_done = controller.on_check_done
+
+    def recording(result: object, error: BaseException | None) -> None:
+        counted.append(result)
+        on_check_done(result, error)
+
+    def checks_pending() -> int:
+        return sum("start_check" in name for name in pending_background_tasks())
+
     monkeypatch.setattr(RunChecks, "check_run_preflight", preflight)
-    ready_window._readiness_controller.start_check(fresh=True)
+    monkeypatch.setattr(controller, "on_check_done", recording)
+    controller.start_check(fresh=True)
     qtbot.waitUntil(lambda: started["n"] == 1, timeout=3000)
-    ready_window._readiness_controller.start_check(fresh=True)
+    controller.start_check(fresh=True)
     qtbot.waitUntil(lambda: started["n"] == 2, timeout=3000)
 
     gates[1].set()
-    qtbot.wait(100)
-    gates[0].set()
-    qtbot.wait(200)
+    # The outdated check still waits at its gate, so one pending check means the newer one
+    # answered. A start-up check may have made it stale too, so it is not asked to count.
+    qtbot.waitUntil(lambda: checks_pending() == 1, timeout=3000)
+    gates[0].set()  # the outdated check reports last
+    drain(qtbot)
 
-    assert ready_window._readiness_controller.blocker is None
+    assert not any(result is answers[0] for result in counted)
+    assert controller.blocker is None
     assert "No API key" not in _line(ready_window)
 
 
@@ -4667,16 +4689,17 @@ def test_a_settings_change_checks_once_after_a_pause(qtbot, ready_window, monkey
     Then   one readiness check ran (the changes were bundled)
     """
     calls = _preflight_returns(monkeypatch, RunPreflight())
-    qtbot.waitUntil(lambda: len(calls) >= 1, timeout=3000)
+    controller = ready_window._readiness_controller
     # Start-up asks twice: the debounced data-flow check and the window's 500 ms one. Wait
     # until both have run, or a late one counts as a check the two changes below made.
-    qtbot.wait(800)
+    qtbot.waitUntil(lambda: len(calls) == 2, timeout=3000)
+    _settle(qtbot, controller)
     calls.clear()
 
     ready_window._config_panel._correction_enabled.setChecked(False)
     ready_window._config_panel._correction_enabled.setChecked(True)
-    qtbot.waitUntil(lambda: len(calls) >= 1, timeout=3000)
-    qtbot.wait(600)
+    qtbot.waitUntil(lambda: len(calls) == 1, timeout=3000)
+    _settle(qtbot, controller)
 
     assert len(calls) == 1
 
@@ -4841,7 +4864,7 @@ def test_an_unreachable_server_triggers_one_silent_search_and_offers_the_hit(
     ready_window._readiness_controller.start_check()
     qtbot.waitUntil(lambda: _buttons(ready_window) == ["Use it", "Find server…"], timeout=3000)
     ready_window._readiness_controller.start_check()
-    qtbot.wait(200)
+    drain(qtbot)  # the second answer arrived; it searched nothing new
 
     assert len(searched) == 1
     assert "the Windows computer" in _line(ready_window)

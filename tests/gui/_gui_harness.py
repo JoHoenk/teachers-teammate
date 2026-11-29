@@ -11,14 +11,17 @@ Provides:
   smoke test never hits the network and leaves nothing running.
 * :func:`assert_no_running_threads` / :func:`exercise_lifecycle` — drive a widget
   through construct → show → close and assert nothing is left running.
+* :func:`drain` — wait until no background task is left and every answer it queued
+  has been handled.
 * The ``main_window`` and ``stored`` fixtures and the helpers around them, which the
   main-window and Check-controller tests share.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 import dataclasses
+import sys
 import threading
 from pathlib import Path
 import tempfile
@@ -61,6 +64,7 @@ from teachers_teammate.gui.settings import SettingsContext, SettingsResult
 from teachers_teammate.infrastructure.state_repository import StateRepository, compute_file_hash
 from teachers_teammate.infrastructure.storage_root import resolve_artifact_dir
 from teachers_teammate.texts._types import Notice
+from tests._qt_events import deliver_queued_events
 from tests.conftest import make_config
 
 from ._service_stubs import LocalDataFlowStub, context_choice_from, services_of
@@ -303,6 +307,37 @@ def assert_no_running_threads(widget: QWidget) -> None:
     """Assert no :class:`QThread` owned by *widget* is still running."""
     for thread in widget.findChildren(QThread):
         assert not thread.isRunning(), f"QThread still running after close: {thread!r}"
+
+
+def drain(qtbot: Any, timeout: int = 5000, until: Callable[[], bool] | None = None) -> None:
+    """Wait until no pool task is left and every answer it queued has been handled.
+
+    Once this returns, every task started through ``_background`` has ended and its answer
+    has reached its owner, including tasks those answers started. A follow-up behind a
+    ``QTimer`` or on its own ``QThread`` is not waited for: pass *until* to wait for it too,
+    checked in the same step as the pools.
+    """
+    qtbot.waitUntil(
+        lambda: _no_task_left() and (until is None or until()),
+        timeout=timeout,
+    )
+
+
+def _no_task_left() -> bool:
+    """Return whether no background task is pending, handling the answers that are queued.
+
+    The queued events go first, because an answer can start the next task: what is left after
+    them belongs to a task that has not ended yet.
+    """
+    deliver_queued_events()
+    background = sys.modules.get("teachers_teammate.gui._background")
+    if background is None:  # a target without the GUI
+        return True
+    # The pending answers are read too: a task counts from the moment it is started, which is
+    # before its thread picks it up, so the pools alone would read it as gone.
+    return not any(background.background_activity().values()) and not (
+        background.pending_background_tasks()
+    )
 
 
 def exercise_lifecycle(qtbot: Any, widget: QWidget) -> None:

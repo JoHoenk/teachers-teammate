@@ -18,6 +18,8 @@ from teachers_teammate.gui._background import (
     wait_for_background_tasks,
 )
 
+from ._gui_harness import drain
+
 
 def test_result_is_delivered_on_the_gui_thread(qtbot) -> None:
     """
@@ -131,8 +133,7 @@ def test_latest_task_drops_results_of_superseded_tasks(qtbot) -> None:
     qtbot.waitUntil(lambda: delivered == ["new"], timeout=5000)
 
     gate.set()
-    assert wait_for_background_tasks(5000)
-    qtbot.wait(50)  # let a (wrongly) queued stale delivery arrive
+    drain(qtbot)  # the stale delivery arrived too, and was dropped
     assert delivered == ["new"]
 
 
@@ -148,8 +149,7 @@ def test_cancel_makes_pending_results_stale(qtbot) -> None:
     task.submit(lambda: gate.wait(timeout=5), lambda result, error: delivered.append(result))
     task.cancel()
     gate.set()
-    assert wait_for_background_tasks(5000)
-    qtbot.wait(50)
+    drain(qtbot)  # the answer arrived and was dropped
     assert delivered == []
 
 
@@ -171,8 +171,7 @@ def test_result_for_a_destroyed_owner_is_dropped(qtbot) -> None:
     qtbot.waitUntil(lambda: not _owner_alive(owner), timeout=5000)
 
     gate.set()
-    assert wait_for_background_tasks(5000)
-    qtbot.wait(50)
+    drain(qtbot)  # the answer arrived and was dropped
     assert delivered == []
 
 
@@ -266,8 +265,7 @@ def test_streamed_items_for_a_destroyed_owner_are_dropped(qtbot) -> None:
     qtbot.waitUntil(lambda: not _owner_alive(owner), timeout=5000)
 
     gate.set()
-    assert wait_for_background_tasks(5000)
-    qtbot.wait(50)
+    drain(qtbot)  # the answer arrived and was dropped
     assert delivered == []
 
 
@@ -295,8 +293,7 @@ def test_latest_task_drops_the_items_of_a_superseded_streaming_task(qtbot) -> No
     qtbot.waitUntil(lambda: delivered == ["new item", "new"], timeout=5000)
 
     gate.set()
-    assert wait_for_background_tasks(5000)
-    qtbot.wait(50)
+    drain(qtbot)  # the stale items and end arrived too, and were dropped
     assert delivered == ["new item", "new"]
 
 

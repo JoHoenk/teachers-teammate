@@ -34,6 +34,7 @@ from teachers_teammate.texts import review as txt
 from teachers_teammate.gui._hardware_profile_selector import HardwareProfileSelector
 from teachers_teammate.gui.settings._speed_panel import SpeedPanel
 from teachers_teammate.texts.settings import WHERE_AI_MODELS
+from ._gui_harness import drain
 from ._service_stubs import services_of
 
 _URL = "http://localhost:11434"
@@ -185,6 +186,7 @@ def _panel(
     qtbot.addWidget(panel)
     panel.show()
     panel.refresh()
+    drain(qtbot)  # the server it asked about has answered
     return panel
 
 
@@ -545,6 +547,7 @@ def test_the_panel_says_which_step_the_test_is_on(qtbot) -> None:
     assert "proofreading with gemma4:e4b" in panel._status.text()
     assert panel._status.styleSheet() == ""
     service.release.set()
+    drain(qtbot)  # the test it started has ended
 
 
 @pytest.mark.gui

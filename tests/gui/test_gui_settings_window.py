@@ -17,7 +17,6 @@ from teachers_teammate.config import OcrConfig
 from teachers_teammate.settings_schema import DEFAULTS
 from teachers_teammate.gui import _dialogs
 from teachers_teammate.gui import _anonymizer_config_widget, _model_fetch
-from teachers_teammate.gui._background import wait_for_background_tasks
 from teachers_teammate.gui.settings import (
     PAGE_TITLES,
     SettingsPage,
@@ -38,7 +37,7 @@ from teachers_teammate.gui.settings._page import (
 from teachers_teammate.texts._types import Answer, Choice, Notice, Question
 
 from ..fakes.fake_keyring import FakeKeyring
-from ._gui_harness import settings_context
+from ._gui_harness import drain, settings_context
 from ._settings_stubs import (
     AddonsCapableService,
     InertLatestTask,
@@ -242,6 +241,7 @@ def test_only_the_opened_page_is_built(qtbot, monkeypatch) -> None:
     monkeypatch.setattr(_model_fetch.ModelFetcher, "start", lambda self, *a, **k: started.append(1))
 
     window = _window(qtbot, SettingsPage.PRIVACY)
+    drain(qtbot)  # the Privacy page's own work has ended
 
     assert window.built_pages() == [SettingsPage.PRIVACY]
     assert started == []
@@ -323,6 +323,7 @@ def test_the_result_has_the_privacy_choices_once_privacy_was_visited(qtbot) -> N
     """
     window = _window(qtbot, SettingsPage.PRIVACY)
     window.page(SettingsPage.PRIVACY).hide_personal_checkbox().setChecked(False)
+    drain(qtbot)  # the page's own work from the change has ended
 
     result = window.values()
 
@@ -472,8 +473,8 @@ def test_a_key_waiting_for_its_pause_is_not_written_after_cancel(
     assert row._timer.isActive()
 
     window.reject()
-    qtbot.wait(900)
 
+    assert row._timer.isActive() is False  # the pause was stopped with the page
     assert service.held("OPENAI_API_KEY") is None
     assert credential_file == {}
 
@@ -1224,6 +1225,7 @@ def test_closing_shuts_down_every_built_page(qtbot) -> None:
     window = _window(qtbot, SettingsPage.AI_MODELS)
     window.show_page(SettingsPage.AI_SETUP)
     window.show_page(SettingsPage.ADDONS)
+    drain(qtbot)  # every built page has asked what it needed before it is watched
     shut_down: list[SettingsPage] = []
     for page in window.built_pages():
         built = window.page(page)
@@ -1263,8 +1265,7 @@ def test_closing_does_not_wait_for_a_running_model_fetch(qtbot) -> None:
 
     window.reject()
     release.set()
-    assert wait_for_background_tasks(5000)
-    qtbot.wait(50)  # let a (dropped) late answer arrive, if it were
+    drain(qtbot)  # the late answer arrived, and was dropped
 
     assert section._guidance._models == []
 
@@ -1396,6 +1397,7 @@ def test_the_speed_test_measures_the_models_chosen_on_ai_models(qtbot) -> None:
     window = _window(qtbot, SettingsPage.AI_MODELS)
     window.show_page(SettingsPage.AI_SETUP)
     window.show_page(SettingsPage.AI_MODELS)
+    drain(qtbot)  # both pages have asked what they needed
     models = window.page(SettingsPage.AI_MODELS)
     setup = window.page(SettingsPage.AI_SETUP)
     assert isinstance(models, AiModelsPage)
@@ -1417,6 +1419,7 @@ def test_a_measurement_on_this_computer_refreshes_the_line_on_ai_models(qtbot) -
     window = _window(qtbot, SettingsPage.AI_MODELS)
     window.show_page(SettingsPage.AI_SETUP)
     window.show_page(SettingsPage.AI_MODELS)
+    drain(qtbot)  # both pages have asked what they needed
     models = window.page(SettingsPage.AI_MODELS)
     setup = window.page(SettingsPage.AI_SETUP)
     assert isinstance(models, AiModelsPage)

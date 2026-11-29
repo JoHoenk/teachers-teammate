@@ -126,7 +126,9 @@ def test_a_bug_that_keeps_coming_is_shown_again_after_the_window(monkeypatch) ->
         _dialogs, "choose", lambda _parent, question: asked.append(question) or Answer()
     )
     clock = iter([0.0, 5.0, 11.0])
-    monkeypatch.setattr(_errors.time, "monotonic", lambda: next(clock))
+    # The module's clock is the process's; anything else that reads it after the script ends
+    # gets a time far away instead of StopIteration.
+    monkeypatch.setattr(_errors.time, "monotonic", lambda: next(clock, 1e9))
 
     for _ in range(3):
         _errors.show_unexpected(None, ValueError("again"))

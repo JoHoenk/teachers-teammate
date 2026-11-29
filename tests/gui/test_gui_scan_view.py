@@ -12,6 +12,8 @@ from PySide6.QtWidgets import QGraphicsTextItem
 
 from teachers_teammate.gui.check._scan_view import ScanPane, ScanView
 
+from ._gui_harness import drain
+
 
 def _page(path: Path, width: int, height: int, colour: str) -> Path:
     """Write a solid page image of *width* x *height* and return its path."""
@@ -440,7 +442,7 @@ def test_scan_view_settles_in_every_pane_size(
     qtbot.wait(50)
     settled = count
 
-    qtbot.wait(100)
+    drain(qtbot)  # nothing is queued any more, so the layout cannot start again
 
     assert settled <= 5
     assert count == settled

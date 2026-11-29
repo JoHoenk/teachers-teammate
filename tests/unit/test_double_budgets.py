@@ -19,7 +19,7 @@ from tests._repo import repo_root
 SPEC_LESS_DOUBLES = 525
 """How many ``Mock()`` and ``MagicMock()`` calls build a double without ``spec`` or ``autospec``."""
 
-FIXED_WAITS = 116
+FIXED_WAITS = 90
 """How often the suite waits a fixed time: ``qtbot.wait(<number>)`` and ``time.sleep(``."""
 
 OLLAMA_CLIENT_PATCHES = frozenset(

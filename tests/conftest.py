@@ -7,14 +7,18 @@ import faulthandler
 import importlib.util
 import logging
 import os
+from collections.abc import Iterator
 from pathlib import Path
 import shutil
 import sys
 import threading
-from typing import TYPE_CHECKING
+from types import ModuleType
+from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 
 import pytest
+
+from tests._qt_events import deliver_queued_events
 
 if TYPE_CHECKING:
     from teachers_teammate.application.api_keys import ApiKeys
@@ -347,6 +351,57 @@ def _no_background_network_tasks(monkeypatch: pytest.MonkeyPatch) -> None:
     except ImportError:  # a target without PySide6
         return
     monkeypatch.setattr(_main_window, "check_for_update", lambda *args, **kwargs: None)
+
+
+# ── Background tasks ───────────────────────────────────────────────────────
+
+
+@pytest.fixture(autouse=True)
+def _background_tasks_end_with_the_test() -> Iterator[None]:
+    """A test ends with no background task running, so none of it reaches the next test.
+
+    The GUI runs its tasks on a shared pool of the whole process; a task still working when a
+    test ends would report into the next one and make it flaky. No test has to ask for this.
+    A task the test left is let finish; one still running a wait round later fails the test,
+    and so does one that never ends.
+    """
+    yield
+    background = sys.modules.get("teachers_teammate.gui._background")
+    if background is None:  # a target without the GUI
+        return
+    deliver_queued_events()
+    at_end = _unreported_tasks(background)
+    left: set[Any] = set()
+    # The answers can start the next task, hence the rounds.
+    for round_ in range(3):
+        if not _unreported_tasks(background):
+            break
+        background.wait_for_background_tasks(_WAIT_ROUND_MS)
+        deliver_queued_events()
+        if round_ == 0:
+            left = at_end & _unreported_tasks(background)
+    hung = _unreported_tasks(background)
+    # A hung task stays pending: it fails the test that left it, and no later one.
+    _reported_tasks.clear()
+    _reported_tasks.update(background._active)
+    left |= hung
+    if left:
+        pytest.fail(
+            "the test ended with a background task still running: "
+            + ", ".join(sorted(task.name for task in left)),
+            pytrace=False,
+        )
+
+
+#: How long one round of letting a test's background tasks finish waits.
+_WAIT_ROUND_MS = 3000
+#: The tasks a test has already been failed for.
+_reported_tasks: set[object] = set()
+
+
+def _unreported_tasks(background: ModuleType) -> set[Any]:
+    """Return the pending tasks no earlier test has been failed for."""
+    return set(background._active) - _reported_tasks
 
 
 @pytest.fixture(autouse=True)

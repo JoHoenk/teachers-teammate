@@ -11,6 +11,7 @@ from teachers_teammate.domain.stages import Stage
 from teachers_teammate.gui import _theme
 from teachers_teammate.gui.settings import SettingsPage
 
+from ._gui_harness import drain
 from ._service_stubs import LocalDataFlowStub, make_config_panel
 
 
@@ -121,6 +122,7 @@ def test_content_review_is_disabled_while_proofreading_is_off(qtbot) -> None:
     panel._evaluation_enabled.setChecked(True)
 
     panel._correction_enabled.setChecked(False)
+    drain(qtbot)  # the review's requirement check ran and found nothing to untick
 
     assert panel._evaluation_enabled.isEnabled() is False
     assert panel._evaluation_enabled.isChecked() is True
@@ -129,6 +131,7 @@ def test_content_review_is_disabled_while_proofreading_is_off(qtbot) -> None:
     panel._correction_enabled.setChecked(True)
     assert panel._evaluation_enabled.isEnabled() is True
     assert panel._evaluation_enabled.toolTip() == ""
+    drain(qtbot)  # the check it started on ticking proofreading again has ended
 
 
 @pytest.mark.gui
@@ -220,7 +223,7 @@ def test_a_problem_shared_by_proofreading_and_review_is_explained_once(qtbot, mo
 
     panel._correction_enabled.setChecked(True)
     qtbot.waitUntil(lambda: not panel._correction_enabled.isChecked(), timeout=3000)
-    qtbot.wait(300)  # a second dialog for the review would have come by now
+    drain(qtbot)  # the review's own check ran too: a second dialog would have opened
 
     assert len(dialogs) == 1
     assert panel._evaluation_enabled.isChecked() is True
@@ -253,7 +256,7 @@ def test_a_late_review_answer_is_ignored_once_proofreading_is_off(qtbot, monkeyp
     panel._evaluation_enabled.setChecked(True)  # starts the review's check, which waits
 
     release.set()
-    qtbot.wait(300)
+    drain(qtbot)  # the answer arrived and was ignored
 
     assert dialogs == []
     assert panel._evaluation_enabled.isChecked() is True
@@ -562,7 +565,7 @@ def test_loading_saved_settings_does_not_run_the_requirement_guard(qtbot, monkey
     qtbot.addWidget(panel)
 
     panel.load_from_dict({"correction_enabled": True, "evaluation_enabled": True})
-    qtbot.wait(100)  # a (wrongly) scheduled background check would have finished by now
+    drain(qtbot)  # a (wrongly) scheduled background check would have run by now
 
     assert calls == []
     assert dialogs == []
@@ -635,7 +638,7 @@ def test_outdated_guard_result_for_a_replaced_model_is_ignored(qtbot, monkeypatc
 
     panel.update_settings({"correction_model": "model-y"})
     release.set()
-    qtbot.wait(200)  # the (outdated) result was delivered by now
+    drain(qtbot)  # the outdated result was delivered by now
 
     assert dialogs == []
     assert panel._correction_enabled.isChecked() is True
@@ -655,12 +658,19 @@ def test_only_the_latest_guard_check_of_a_stage_counts(qtbot, monkeypatch) -> No
         RequirementIssue,
     )
     from teachers_teammate.gui._dependency_guard_dialog import DependencyGuardDialog  # noqa: PLC0415
+    from teachers_teammate.gui._stage_guard import StageGuard  # noqa: PLC0415
 
     gates = [threading.Event(), threading.Event()]
     answers = [[RequirementIssue(IssueKind.MODEL_MISSING)], []]
     calls = {"n": 0}
     lock = threading.Lock()
     dialogs: list[object] = []
+    counted: list[object] = []
+    on_result = StageGuard._on_result
+
+    def recording(self, config, stage, result, error) -> None:
+        counted.append(result)
+        on_result(self, config, stage, result, error)
 
     class _Service(_GuardService):
         def check_stage_requirements(self, config, stage: str):
@@ -671,6 +681,7 @@ def test_only_the_latest_guard_check_of_a_stage_counts(qtbot, monkeypatch) -> No
             return answers[index]
 
     monkeypatch.setattr(DependencyGuardDialog, "exec", lambda self: dialogs.append(self))
+    monkeypatch.setattr(StageGuard, "_on_result", recording)
     panel = make_config_panel(_Service())
     qtbot.addWidget(panel)
     panel._correction_enabled.setChecked(False)
@@ -681,10 +692,11 @@ def test_only_the_latest_guard_check_of_a_stage_counts(qtbot, monkeypatch) -> No
     qtbot.waitUntil(lambda: calls["n"] == 2, timeout=3000)
 
     gates[1].set()
-    qtbot.wait(100)
+    qtbot.waitUntil(lambda: any(result is answers[1] for result in counted), timeout=3000)
     gates[0].set()  # the outdated check reports last
-    qtbot.wait(200)
+    drain(qtbot)
 
+    assert not any(result is answers[0] for result in counted)
     assert dialogs == []
     assert panel._correction_enabled.isChecked() is True
 
@@ -810,6 +822,7 @@ def test_summary_follows_the_step_3_checkbox(qtbot) -> None:
     assert "Remove personal info" in panel._data_flow_summary._body.text()
 
     panel._anonymization_enabled.setChecked(True)
+    drain(qtbot)  # the step check it started has ended
 
     assert "Remove personal info" not in panel._data_flow_summary._body.text()
     assert (
@@ -889,6 +902,7 @@ def test_every_step_shows_what_it_uses(qtbot) -> None:
 
     panel.update_settings(_MISTRAL)
     panel._anonymization_enabled.setChecked(True)
+    drain(qtbot)  # the step check it started has ended
 
     assert "qwen2.5vl:7b" in panel._ocr_uses.text()
     assert "this computer" not in panel._ocr_uses.text()  # the place is not repeated
@@ -925,6 +939,7 @@ def test_the_name_removal_line_names_the_languages(qtbot) -> None:
 
     panel.update_settings(_MISTRAL)
     panel._anonymization_enabled.setChecked(True)
+    drain(qtbot)  # the step check it started has ended
 
     line = panel._anonymization_uses.text()
     assert "Names in German and English" in line
@@ -1000,6 +1015,7 @@ def test_an_unticked_step_keeps_its_line_in_grey(qtbot) -> None:
     assert _theme.MUTED not in panel._correction_uses.text()
 
     panel._correction_enabled.setChecked(False)
+    drain(qtbot)  # the step check it started has ended
 
     assert "mistral-small-latest" in panel._correction_uses.text()
     assert _theme.MUTED in panel._correction_uses.text()

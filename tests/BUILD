@@ -1975,6 +1975,7 @@ app_test(
 app_test(
     "gui/test_gui_config_panel.py",
     size = "medium",
+    extra_srcs = ["gui/_gui_harness.py"],
     deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
 )
 
@@ -2031,6 +2032,7 @@ app_test(
 app_test(
     "gui/test_gui_ollama_status_line.py",
     size = "medium",
+    extra_srcs = ["gui/_gui_harness.py"],
     deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
 )
 
@@ -2142,6 +2144,7 @@ app_test(
     size = "medium",
     extra_srcs = [
         "fakes/fake_ollama.py",
+        "gui/_gui_harness.py",
         "gui/_settings_stubs.py",
     ],
     tags = ["walkthrough"],
@@ -2219,6 +2222,7 @@ app_test(
 app_test(
     "gui/test_gui_scan_view.py",
     size = "medium",
+    extra_srcs = ["gui/_gui_harness.py"],
     deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
 )
 
@@ -2238,6 +2242,7 @@ app_test(
     "gui/test_gui_widgets.py",
     size = "medium",
     data = ["//teachers_teammate:assets"],
+    extra_srcs = ["gui/_gui_harness.py"],
     deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
 )
 
@@ -2249,7 +2254,10 @@ app_test(
 app_test(
     "gui/test_gui_anonymizer_widget.py",
     size = "medium",
-    extra_srcs = ["gui/_settings_stubs.py"],
+    extra_srcs = [
+        "gui/_gui_harness.py",
+        "gui/_settings_stubs.py",
+    ],
     deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
 )
 
@@ -2298,12 +2306,14 @@ app_test(
 
 app_test(
     "gui/test_ocr_config_selector.py",
+    extra_srcs = ["gui/_gui_harness.py"],
     deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
 )
 
 app_test(
     "gui/test_gui_speed_panel.py",
     size = "medium",
+    extra_srcs = ["gui/_gui_harness.py"],
     deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
 )
 
@@ -2314,6 +2324,7 @@ app_test(
 
 app_test(
     "gui/test_background.py",
+    extra_srcs = ["gui/_gui_harness.py"],
     deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
 )
 

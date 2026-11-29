@@ -17,6 +17,7 @@ from teachers_teammate.gui import _theme
 from teachers_teammate.gui._model_item_delegate import ITEM_LABEL_ROLE
 from teachers_teammate.gui._ocr_config_selector import OcrConfigSelector
 
+from ._gui_harness import drain
 from ._service_stubs import RecommendationServiceStub, services_of
 
 
@@ -54,6 +55,7 @@ class _DummyAppService(RecommendationServiceStub):
 def selector(qtbot) -> OcrConfigSelector:
     widget = OcrConfigSelector(app_service=services_of(_DummyAppService()))
     qtbot.addWidget(widget)
+    drain(qtbot)  # the selector resolved the hardware profile when it was built
     return widget
 
 
@@ -150,7 +152,7 @@ def test_preview_button_emits_full_ocr_config(selector, qtbot) -> None:
 
 
 @pytest.mark.gui
-def test_native_non_ollama_engine_hides_model_row(selector) -> None:
+def test_native_non_ollama_engine_hides_model_row(selector, qtbot) -> None:
     """
     Given  the selector
     When   a non-ollama native engine is selected
@@ -159,11 +161,14 @@ def test_native_non_ollama_engine_hides_model_row(selector) -> None:
     selector._picker.set_engine("ppocr")
     assert selector._picker._ocr_model_row.isHidden() is True
     selector._picker.set_engine("ollama")
+    drain(qtbot)  # the model list of the engine it went back to has been asked for
     assert selector._picker._ocr_model_row.isHidden() is False
 
 
 @pytest.mark.gui
-def test_choosing_a_recognition_method_does_not_change_the_image_preparation(selector) -> None:
+def test_choosing_a_recognition_method_does_not_change_the_image_preparation(
+    selector, qtbot
+) -> None:
     """
     Given  the selector with "Original page" chosen
     When   the recognition method changes to the built-in reader and back
@@ -173,6 +178,7 @@ def test_choosing_a_recognition_method_does_not_change_the_image_preparation(sel
 
     selector._picker.set_engine("ppocr")
     selector._picker.set_engine("ollama")
+    drain(qtbot)  # the model list of the engine it went back to has been asked for
 
     assert selector._scan.preprocess_method() == "none"
 

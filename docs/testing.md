@@ -103,7 +103,10 @@ genhtml --ignore-errors unmapped bazel-out/_coverage/_coverage_report.dat -o cov
   `services_of`. The numbers only go down: give a double its `spec`, wait with
   `qtbot.waitUntil` on a state.
 - **GUI:** pytest-qt (`qtbot`). `tests/gui/_service_stubs.py:services_of` hands a flat stub to a
-  widget as `AppServices` groups that check every name and call against the real classes.
+  widget as `AppServices` groups that check every name and call against the real classes. A GUI
+  test ends with no background task running: the autouse fixture in `tests/conftest.py` lets a
+  leftover finish and fails the test when it is still running a wait round later.
+  `tests/gui/_gui_harness.py:drain` waits for the late answers of the pool, not for timers.
 
 ## Test dependencies and Bazel's cache
 

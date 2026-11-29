@@ -44,7 +44,7 @@ from teachers_teammate.texts.models import compact_suitability_text
 from teachers_teammate.texts._types import Answer, Question
 from tests.conftest import make_config
 
-from ._gui_harness import main_window, no_network_in_gui_tests, stored
+from ._gui_harness import drain, main_window, no_network_in_gui_tests, stored
 
 #: What the student wrote, and what the two models make of one word each.
 SOURCE_TEXT = "das ist ein hund .\nDer hund ist klein ."
@@ -835,6 +835,7 @@ def test_closing_the_window_stops_the_model_being_asked(open_window, qtbot) -> N
     assert opened.window.running()
 
     opened.window.close()
+    drain(qtbot)  # close waited for the job itself; this ends what it left on the pool
 
     assert not opened.window.running()
 
@@ -857,6 +858,7 @@ def test_the_document_cannot_change_while_models_are_asked(open_window, qtbot) -
     assert opened.window._document.isEnabled()
     opened.window.open_on("b.pdf")
     assert opened.window._open == "b.pdf"
+    drain(qtbot)  # the reload it asked for has ended
 
 
 # ── what a row and a column say ────────────────────────────────────────────

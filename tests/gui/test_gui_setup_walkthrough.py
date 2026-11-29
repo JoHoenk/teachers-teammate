@@ -31,6 +31,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+import contextlib
 import socket
 from typing import Any
 
@@ -76,6 +77,7 @@ from teachers_teammate.texts import dialogs as dlg
 from teachers_teammate.texts._types import Notice
 
 from ..fakes.fake_ollama import FakeOllama
+from ._gui_harness import drain
 from ._settings_stubs import commit_key, select_provider
 
 #: How long a wait may take: a wizard plus real threads needs more than the default.
@@ -524,8 +526,12 @@ def _walkthrough(qtbot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         return walk
 
     yield build
-    for walk in reversed(built):
-        walk.close()
+    # Every walkthrough is closed even when an earlier close fails, the newest first; the
+    # answers the closed wizards still had in flight are dropped last.
+    with contextlib.ExitStack() as stack:
+        stack.callback(drain, qtbot)
+        for walk in built:
+            stack.callback(walk.close)
 
 
 @pytest.fixture(name="modal_boxes", autouse=True)

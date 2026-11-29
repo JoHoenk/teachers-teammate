@@ -49,7 +49,7 @@ from teachers_teammate.exceptions import AddonInstallError, AddonUpdateError, In
 from teachers_teammate.texts._types import Question
 
 from ..fakes.fake_ollama import FakeOllama
-from ._gui_harness import settings_context
+from ._gui_harness import drain, settings_context
 from ._service_stubs import FinishedThreadStub, RecommendationServiceStub
 
 #: The items these tests hand to the page, and the German name-detection model.
@@ -1890,6 +1890,7 @@ def test_the_status_line_says_what_a_finished_round_installed(qtbot) -> None:
 
     dlg._round._running = False
     dlg._round.finished.emit(True)
+    drain(qtbot)  # the detection it asked for after the round has answered
 
     assert dlg.status._status.text() == "✓ 2 installed"
     assert dlg.status._dl_install_btn.text() == txt.ADDONS_INSTALL

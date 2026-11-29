@@ -56,7 +56,7 @@ rectangle "Callers" as Callers #E3F2FD {
 
 ' ── The component ───────────────────────────────────────────────────────────
 rectangle "AI resources — application layer" as Ai #E8F5E9 {
-  rectangle "**AI resources API** — one part per question\n**servers**: status · snapshot · capabilities · activity · discover · pull · unload · start\n**providers**: list · declaration · what is missing · models · check · model for a task\n**downloads**: state · download · install · update · waits for restart\n**advice**: this computer · usage · fit and ratings · first models · context window\n**speed**: test · estimates · page times      **setup**: facts · plan" <<API>> as API
+  rectangle "**AI resources API** — one part per question\nservers · providers · downloads\nadvice · speed · setup" <<API>> as API
 
   component "**Servers**\na snapshot per address\ncapabilities · activity\npull · unload · start\ndiscovery on request" as Servers
   component "**Providers**\ndeclarations · key · package\nmodel lists\nconnection check\nmodel for a task" as Providers

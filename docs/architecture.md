@@ -146,16 +146,24 @@ return keys and values; the presentation turns them into sentences. The Word fil
 the *document's* language, not the app's, and stay with the Word writer. The rules:
 "Where text lives" below.
 
-| Component | Does | API | Memory it owns |
-|---|---|---|---|
-| **Run** | Preflight, the task-text pass, the per-file workflow with its freshness check, preview | Run API ("Run") | run activity, PDF text-layer answers |
-| **Text engines** | Reading a page and proofreading a text, the same for every caller | Engine API ("Text engines") | — |
-| **Documents** | The queue, the Check view, the teacher's edits and marks, export | `queue_rows`, `check_view`, edits, marks, export, what was sent | parsed texts, diffs, Check views |
-| **Comparison** | Several writing models on one text; the teacher's verdicts | `candidates`, `compare`, marks | — |
-| **AI resources** | Ollama server, providers and their models, reader model files, add-ons, hardware and ratings, context window, speed test and estimates, setup plan | AI resources API ("AI resources") | server snapshots, capabilities, provider model lists, hardware probe, speed memo |
-| **Privacy** | Where each step runs; name hiding and its rules; what is sent | data flow, refusal, hiding preview, hide and keep rules | anonymizers, anonymization results |
-| **Settings & keys** | Load, normalise and save the settings; restore defaults; API keys | load, save, restore defaults, config for a batch; keys | API keys held |
-| **Housekeeping** | Stored results and retention; the update check; log detail | stored size, delete, expire; newer release; log folder and detail | — |
+| Component | Does | Memory it owns |
+|---|---|---|
+| **Run** | Preflight, the task-text pass, the per-file workflow with its freshness check, preview | run activity, PDF text-layer answers |
+| **Text engines** | Reading a page and proofreading a text, the same for every caller | — |
+| **Documents** | The queue, the Check view, the teacher's edits and marks, export | parsed texts, diffs, Check views |
+| **Comparison** | Several writing models on one text; the teacher's verdicts | — |
+| **AI resources** | Ollama server, providers and their models, reader model files, add-ons, hardware and ratings, context window, speed test and estimates, setup plan | server snapshots, capabilities, provider model lists, hardware probe, speed memo |
+| **Privacy** | Where each step runs; name hiding and its rules; what is sent | anonymizers, anonymization results |
+| **Settings & keys** | Load, normalise and save the settings; restore defaults; API keys | API keys held |
+| **Housekeeping** | Stored results and retention; the update check; log detail | — |
+
+A component's API is what its package's `__init__` exports; this page names what a component
+does, not its operations.
+
+A port is a `Protocol` in `application/ports.py` when the application's policy is tested against a
+fake of it or more than one adapter stands behind it. A need of one call with no policy around it
+is a callable the composition root passes in, not a port: the clock, keeping the computer awake,
+the newest release, the log folder and its detail.
 
 | Port | Operations | Used by | Adapter | Reaches |
 |---|---|---|---|---|
@@ -176,16 +184,12 @@ the *document's* language, not the app's, and stay with the Word writer. The rul
 | OptionMarks | verdicts per text | Comparison | option mark store | Data root `compare_marks/` |
 | SpeedStore | samples and measurements | Run (write), AI resources | speed store | Data root `speed/` |
 | SettingsStore | read and write `ocr.toml`; keep a broken copy | Settings & keys | TOML settings file | Config root |
-| SecretStore | get, set, remove a key | Settings & keys | keychain with fallback | OS keychain |
+| SecretStore | get, set, remove a key | Settings & keys | keychain with fallback | OS keychain; where none is usable, a file in the Config root only the user can read |
 | ModelFiles | missing, verify, download, path | AI resources | model store | app bundle, `models/`, Hugging Face |
 | AddonPackages | state, install, update | AI resources | add-on folder and pip | `packages/`, PyPI |
 | NameModels | installed, install | Privacy, AI resources | spaCy models | `packages/`, GitHub |
 | HardwareProbe | cards, memory, usage | AI resources | GPU detector | OS GPU tools |
-| Power | hold awake; on battery | Run | power | OS |
-| ReleaseFeed | newest release | Housekeeping | GitHub release feed | GitHub |
 | Locality | this computer's names; the WSL host | Privacy, AI resources | host names, WSL | OS, DNS |
-| LogSink | the log file and its detail | Housekeeping | logging setup | Data root `logs/` |
-| Clock | now | AI resources | `time` | — |
 
 The window layout (geometry, splitters, last page, text size) is no application port: the GUI
 keeps it through `QSettings`.
@@ -199,9 +203,10 @@ keeps it through `QSettings`.
 | Cache root (`user_cache_dir`, or the override) | `artifacts/<output key>/state/*.json` (readings, corrections, reviews, hashes, `SentRecord`), page images; `compare/<text sha>/*.json` | yes | yes | retention, *Delete stored results* |
 | Data root (`user_data_dir`, or the override) | `work/` (the teacher's edits and decisions), `compare_marks/`, `speed/`, `logs/` | no | `work/` yes; logs never | `work/`: *Delete stored results*, when the teacher includes their work; `logs/` rotate; the rest never by the app |
 | Config root (`user_config_dir`, or the override) | `ocr.toml`: the settings, the send acknowledgements | no | no | restore defaults rewrites it |
+| Config root, key fallback | API keys in plain text where no keychain is usable; readable by the user only | no | secrets | the uninstaller (`forget_keys`) |
 | App data (`user_data_dir`) | `packages/` (add-on packages), `models/` (model downloads) | yes, by download | no | the teacher, on the Add-ons page |
 | App bundle (read only) | bundled model files, add-on constraints, assets | — | no | — |
-| Native settings store (`QSettings`) | window layout; API keys in plain text where no keychain is usable | partly | keys | — |
+| Native settings store (`QSettings`) | window layout | yes | no | — |
 | OS keychain | API keys | no | secrets | the uninstaller (`forget_keys`) |
 | Ollama server(s) | models, pulled on request | — | requests carry text and page images | — |
 | Online AI services | — | — | requests carry text, names hidden on request | — |
@@ -238,17 +243,11 @@ stored results* and on a settings change that makes it wrong.
 The one place a page is read and a text is proofread. Run, Comparison, the speed test, *What is
 sent* and the evaluation tools ask it the same way, so they send the same requests.
 
-**Engine API.**
-
-| Operation | Gives | Used by |
-|---|---|---|
-| `proofreader(spec)` | a proofreader for one model: proofreads a `Text`, says how many pieces a text takes | Run, Comparison, evaluation tools |
-| `reviewer(spec)` | the content review for one model | Run |
-| `reader(spec)` | a page reader: prepares, reads, turns the answer into a canonical `Text`, with the lines' places and the request figures | Run, evaluation tools |
-| `prompts(spec)` | the system prompt of each step, as sent | Documents, Privacy |
-| `identity(spec)` | the exchange's part of the cache key | Run, Documents |
-| `cost(spec)` | requests and answer length per step, for the time estimates | AI resources |
-| `register_exchange(kind, factory)` | adds an exchange | evaluation tools |
+**Engine API.** For a spec it gives a proofreader (it also says how many pieces a text takes), a
+content reviewer and a page reader (prepares, reads, turns the answer into a canonical `Text` with
+the lines' places and the request figures); the system prompt of each step as sent; the
+exchange's part of the cache key; the requests and answer length per step, for the time
+estimates. Exchanges register at it.
 
 A *spec* is a domain value. For proofreading: provider and model, the request profile the catalog
 gives the model, the steps to run (all of them, step ① alone for *Corrections only*, any subset for
@@ -279,8 +278,8 @@ preparation recipe, the language.
 go back to the caller as run events; the engines keep no reporter. Every answer carries its tokens,
 seconds and how it ended; the caller turns them into speed samples.
 
-**The evaluation tools** call the Engine API as the app does: `proofreader(spec)` with the steps
-they measure, `reader(spec)` for a page, and their own exchanges through `register_exchange`. A
+**The evaluation tools** call the Engine API as the app does: a proofreader with the steps they
+measure, a reader for a page, and the one-request baseline registered as their own exchange. A
 recording wraps the `ModelPort` they are given; nothing subclasses an adapter.
 
 ## Run
@@ -294,26 +293,21 @@ recording wraps the `ModelPort` they are given; nothing subclasses an adapter.
 One start over the selected files: whether it may start, then each file through reading,
 proofreading, the content review and the output. GUI and CLI start it the same way.
 
-**Run API.**
+**Run API.** Whether a run may start and what blocks it; what one step needs when the teacher
+runs it by hand; the input folder's files and their pages; the run itself, which sends run events
+while it goes and the summary at the end; the preview of the prepared pages, with nothing read
+or proofread; whether a run or a comparison is going.
 
-| Operation | Gives | Used by |
-|---|---|---|
-| `preflight(config, files)` | whether a run may start, and what blocks it | GUI readiness line, CLI |
-| `stage_needs(config, stage)` | what one step needs when the teacher runs it by hand | GUI |
-| `inputs(config)`, `page_counts(files)` | the files of the input folder the app reads, and their pages | GUI queue, CLI |
-| `run(config, files, stop)` | run events while it goes, the summary at the end | GUI, CLI |
-| `preview(config, files)` | the prepared pages; nothing is read or proofread | GUI, CLI |
-| `busy()` | whether a run or a comparison is going | Housekeeping |
-
-`stop` carries two stops: *stop now* abandons the request being made, *stop after this file*
-starts no other. `run` works on the caller's thread; a stop is set from any thread.
+A run is given its stop, which carries two: *stop now* abandons the request being made, *stop
+after this file* starts no other. A run works on the caller's thread; a stop is set from any
+thread.
 
 **Inside.**
 - *Preflight* — the output folder, the recognition rule, the server, the models, the steps, the
   free memory. It asks AI resources whether the server and the models are ready and Privacy
   whether a step may run where it would. The run session asks it again at start, so GUI and CLI
   meet the same refusal.
-- *Run session* — keeps the computer awake (*Power*) and counts the run; opens the output folder's
+- *Run session* — keeps the computer awake and counts the run; opens the output folder's
   *ResultCache*; gets a reader, a proofreader and a reviewer from the Text engines by spec, and the
   windows from AI resources; ends with the summary.
 - *Task-text pass* — when the run leaves the printed text alone: reads every file up to its
@@ -338,18 +332,18 @@ file left out is *skipped*; a stop is *stopped*. The steps before keep what they
 **Run events.** Domain values, in the order a run sends them. The CLI prints them, the GUI shows
 and logs them; `texts` words both.
 
-| Event | Carries | Replaces |
-|---|---|---|
-| Run started | engine, provider and model, outputs, storage root, keep-awake state | `run_report.banner`, `on_keep_awake` |
-| Reading the queue | file, number, total; then how many carry printed text | `on_read_first`, the task-text lines |
-| File started | file, number, total | `on_file_started` |
-| Step started | file, step | `on_stage_started` |
-| Waiting | file, what the server is doing | `on_stage_detail` |
-| First token | file | `on_first_token` |
-| Step progress | file, page or part *n* of *m*, names hidden | the reporter's page and part lines |
-| Reading done | file | `on_ocr_done` |
-| File done | file, outcome, warnings as `Message`s, the review line | `on_file_done`, the saved and step lines |
-| Run finished | the summary | `run_report.summary` |
+| Event | Carries |
+|---|---|
+| Run started | engine, provider and model, outputs, storage root, keep-awake state |
+| Reading the queue | file, number, total; then how many carry printed text |
+| File started | file, number, total |
+| Step started | file, step |
+| Waiting | file, what the server is doing |
+| First token | file |
+| Step progress | file, page or part *n* of *m*, names hidden |
+| Reading done | file |
+| File done | file, outcome, warnings as `Message`s, the review line |
+| Run finished | the summary |
 
 ## AI resources
 
@@ -363,16 +357,8 @@ The models the app can use: which servers and providers there are and what they 
 download, what suits this computer, how fast it is, and the Setup Assistant's plan. Nothing here
 reads or proofreads a teacher's text.
 
-**AI resources API.** One part per question; a window gets only the parts it uses.
-
-| Part | Operations | Used by |
-|---|---|---|
-| servers | a server's status and snapshot (version, models, sizes); a model's capabilities; activity; connection check; servers nearby; pull, unload; whether the program is found, start it | readiness and status lines, Add-ons (Ollama models), server search, speed panel, Setup Assistant, Run |
-| providers | the providers; one's declaration; what it misses (package, key); its models; a connection check; the model for a task | AI models page, access keys, Add-ons (providers), Setup Assistant, CLI, Comparison |
-| downloads | the state of the reader's and the page models, the add-on packages and the name models; download, install, update; what waits for a restart | Add-ons pages, the install dialog and round, CLI |
-| advice | this computer and its usage; how models fit it and run on it; the first models of a new install; the context window and a run's windows | AI models page, This computer, model guidance, Run |
-| speed | the speed test; the estimates and page times | speed panel, This computer, the run's estimate |
-| setup | this computer's facts; a setup plan from the teacher's answers | Setup Assistant, CLI |
+**AI resources API.** One part per question — servers, providers, downloads, advice, speed,
+setup — each described under "Inside"; a window gets only the parts it uses.
 
 A pull, a download, an install, the speed test and the search for servers start only on the
 teacher's request, report progress as events and work on the caller's thread.
@@ -453,7 +439,7 @@ Each store in detail: {doc}`development` → "Storage, hashing & caching".
 | GUI thread | Qt | widgets and view models; API calls that answer from memory | — | — |
 | Query pools, local and network | a widget's task | one API call; the network pool for model lists, the release check and the server search | the result, queued; dropped when superseded or the widget is gone | not at all; closing waits a bounded moment |
 | Long job | a window | a pull, a download, an install, a comparison | progress and the end, queued | between chunks |
-| Run worker | the start of a run | `run(config, files, stop)` | run events, queued | stop now; stop after this file |
+| Run worker | the start of a run | the run, with its stop | run events, queued | stop now; stop after this file |
 | CLI main thread | the command | one call after another | prints the run events | — |
 | Scan places | the reading step | the built-in reader beside the Ollama reader | joined by the step | the run's stop |
 | Stream pump | the Ollama client, per streaming request | reads the answer | a queue | abandoned; the connection is closed |
@@ -481,6 +467,8 @@ Each store in detail: {doc}`development` → "Storage, hashing & caching".
   *NotationReader* port.
 - **Four layers and a composition root**, as above. "Core" and "pkg" are no layers; the composition
   root is outside the application.
+- **A port earns a `Protocol`** when policy is tested against a fake of it or more than one
+  adapter stands behind it; a single call with no policy around it is a callable passed in.
 - **The run's narrative is events.** One stream of run events replaces the reporter, the progress
   callbacks and the client's sinks; the CLI prints them and the GUI shows and logs them, both
   through `texts`.
@@ -494,8 +482,10 @@ Each store in detail: {doc}`development` → "Storage, hashing & caching".
   resources. The package's `__init__` names its API, the rest is private, a test holds the other
   components to the API, and each is one Bazel library.
 - **Each window gets its APIs.** A window's context holds only the APIs it uses, typed.
-- **The send acknowledgements are a setting.** Whether the app asks before it sends is in
-  `ocr.toml` and on the Privacy page, not in the window layout.
+- **The window layout keeps only the window layout.** Whether the app asks before it sends is a
+  setting in `ocr.toml`, on the Privacy page. The plain-text key fallback is a file in the config
+  root that only the user can read, owned by the *SecretStore* adapter. Geometry, splitters, the
+  last page and the text size stay in `QSettings`.
 - **AI resources is one component with six API parts**: servers, providers, downloads, advice,
   speed, setup. The parts share their memory; a window takes the parts it uses.
 - **The Ollama port is three**: *OllamaServer* (ask, pull, unload), *OllamaProgram* (found, start)
@@ -533,6 +523,7 @@ Where the code differs, a test holds the difference and it only shrinks:
 | Ollama port | `OllamaServer` in `application/ports.py`, one port of 15 operations; `is_local` and URL normalising on it |
 | Provider contract | `LLMProviderModule` in `interfaces.py`; the other operations found with `getattr`; `providers/ollama.py:create()` (`ChatOllama`, never called) and `langchain-ollama` in the `llm` extra |
 | Speed test | `infrastructure/performance_probe.py`, its own requests through the Ollama client; in the GUI a query task, without a stop |
+| Send acknowledgements, key fallback | `QSettings`, through `gui/_privacy_settings.py` and `infrastructure/credential_store.py` |
 
 ### What a run is made of
 

@@ -123,7 +123,7 @@ rectangle "Application layer — use cases with their APIs, memory and ports; th
   rectangle "**Model ports**\nModelConnections → ModelPort\nOllamaServer · OllamaProgram\nServerDiscovery · ProviderPlugins" <<port>> as PModel
   rectangle "**Store ports**\nResultCache · TeacherWork\nCompareResults · OptionMarks\nSpeedStore · SettingsStore\nSecretStore" <<port>> as PStore
   rectangle "**Resource ports**\nModelFiles\nAddonPackages\nNameModels" <<port>> as PRes
-  rectangle "**System ports**\nHardwareProbe · Power\nReleaseFeed · Locality\nLogSink · Clock" <<port>> as PSys
+  rectangle "**System ports**\nHardwareProbe · Locality\n(callables: clock · keep awake\nnewest release · log detail)" <<port>> as PSys
 
   RamRun -[hidden]down- PPipe
   RamText -[hidden]down- PStore
@@ -174,8 +174,8 @@ node "**Ollama server(s)**\n/api/chat · tags · ps\nshow · pull · version" as
 cloud "**Online AI services**\nOpenAI · Anthropic\nGoogle · Mistral (EU)\nCohere" as NVendors
 database "**Cache root**\nrebuildable\nartifacts/<output key>/\n  state/*.json, page images\ncompare/<text sha>/*.json" as DCache
 database "**Data root**\nnot rebuildable\nwork/ · compare_marks/\nspeed/ · logs/" as DData
-database "**Config root**\nocr.toml (settings,\nsend acknowledgements)" as DConfig
-database "**Native settings store**\nwindow layout\nAPI key fallback" as DNative
+database "**Config root**\nocr.toml (settings,\nsend acknowledgements)\nkey fallback (user only)" as DConfig
+database "**Native settings store**\nwindow layout" as DNative
 database "**OS keychain**\nAPI keys" as DKeychain
 database "**App data**\npackages/ · models/" as DAppData
 database "**App bundle**\nONNX models\nconstraints · assets" as DBundle
@@ -189,8 +189,8 @@ AModel --> NVendors : text only
 AStore --> DCache
 AStore --> DData
 AStore --> DConfig
-AStore --> DNative
 AStore --> DKeychain
+GUI ..> DNative : window layout
 ARes --> DAppData
 ARes --> DBundle
 ARes --> NDownloads : on request

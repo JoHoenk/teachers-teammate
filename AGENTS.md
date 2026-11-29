@@ -68,9 +68,10 @@ Dependencies point inward: domain ← application ← infrastructure, presentati
 - A service is built once per entry point (`application/composition.py`) and passed in, never built
   or looked up elsewhere. A window or command takes the services it uses, typed, never
   `AppServices`.
-- What the application needs from outside `domain/` and `application/` is a port: a `Protocol` in
-  `application/ports.py`, passed through the constructor. The lazy-import and
-  infrastructure-import budgets of `application/` only shrink, to zero.
+- What the application needs from outside `domain/` and `application/` is passed through the
+  constructor: a `Protocol` in `application/ports.py` when policy is tested against a fake of it or
+  more than one adapter stands behind it, otherwise a plain callable (the clock, keeping awake). The
+  lazy-import and infrastructure-import budgets of `application/` only shrink, to zero.
 - A plug-in (provider, OCR engine, exchange) declares itself; add no branch on its name outside
   it.
 - An in-memory cache has one owner, a key and an invalidation rule; one that holds student text,

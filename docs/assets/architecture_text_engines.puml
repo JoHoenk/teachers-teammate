@@ -56,7 +56,7 @@ component "**Evaluation tools**\ngates · runs · ocr_eval\nregister their own\n
 
 ' ── The component ───────────────────────────────────────────────────────────
 rectangle "Text engines — application layer" as Engines #E8F5E9 {
-  rectangle "**Engine API**\nproofreader(spec) · reviewer(spec)\nreader(spec)\nprompts(spec) · identity(spec) · cost(spec)\nregister_exchange(kind, factory)" <<API>> as API
+  rectangle "**Engine API**\nproofreader · reviewer · reader, by spec\nprompts · cache-key part · cost\nexchanges register here" <<API>> as API
 
   rectangle "Proofreading" as Proof #F1F8E9 {
     component "**Proofread unit**\ncut out the task text\nhide names · proofread\nput names back" as Unit

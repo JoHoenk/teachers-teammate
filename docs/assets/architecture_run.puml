@@ -50,10 +50,10 @@ rectangle "Callers" as Callers #E3F2FD {
 
 ' ── The component ───────────────────────────────────────────────────────────
 rectangle "Run — application layer" as Run #E8F5E9 {
-  rectangle "**Run API**\npreflight(config, files) · stage_needs(config, stage)\ninputs(config) · page_counts(files)\nrun(config, files, stop) → run events, summary\npreview(config, files) · busy()" <<API>> as API
+  rectangle "**Run API**\npreflight · what a step needs · inputs\nrun → run events, summary\npreview · busy" <<API>> as API
 
   component "**Preflight**\nfolders · recognition rule\nserver · models · stages\nfree memory" as Preflight
-  component "**Run session**\nkeep awake · count the run\nthe output folder's stores\nengines by spec\nclosing summary" as Session
+  component "**Run session**\nkeep awake (a callable)\ncount the run\nthe output folder's stores\nengines by spec\nclosing summary" as Session
   component "**Task-text pass**\nread the queue first\nfind the printed text\nmark each document" as TaskPass
   component "**File loop**\none file after another\nstop now · stop after this file\none file never ends the run" as Loop
 
@@ -74,7 +74,6 @@ rectangle "Run — application layer" as Run #E8F5E9 {
     rectangle "**TeacherWork**\nload by source hash" <<port>> as PWork
     rectangle "**DocumentWriter**\nWord · text" <<port>> as PWrite
     rectangle "**SpeedStore**\nadd samples" <<port>> as PSpeed
-    rectangle "**Power**\nhold awake · on battery" <<port>> as PPower
   }
 }
 
@@ -117,7 +116,6 @@ Fresh --> PCache
 Fresh --> PWork
 OutStep --> PWrite
 Samples --> PSpeed
-Session --> PPower
 
 Ram -[hidden]right- Dom
 
@@ -128,7 +126,6 @@ rectangle "Infrastructure layer — adapters" as Infra #FBE9E7 {
   component "**teacher work store**" as AWork
   component "**Word writer**\ntext writer" as AWrite
   component "**speed store**" as ASpeed
-  component "**power**" as APower
 }
 
 PInput <|.. AInput
@@ -136,19 +133,16 @@ PCache <|.. ACache
 PWork <|.. AWork
 PWrite <|.. AWrite
 PSpeed <|.. ASpeed
-PPower <|.. APower
 
 database "**Input folder**" as DIn
 database "**Output folder**" as DOut
 database "**Cache root**\nartifacts/" as DCache
 database "**Data root**\nwork/ · speed/" as DData
-node "**OS**\nsleep · battery" as NOs
 
 AInput --> DIn
 AWrite --> DOut
 ACache --> DCache
 AWork --> DData
 ASpeed --> DData
-APower --> NOs
 
 @enduml

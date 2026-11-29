@@ -17,7 +17,8 @@ from ....application.composition import AppServices
 from ....domain.install_item import PAGE_MODELS_ITEM, READER_ITEM, InstallItem, InstallKind
 from ....texts import addons as txt
 from ....texts.settings import TAB_READING_MODELS
-from ._common import GREY_NOTE_STYLE, ScrolledTab, apply_installed, tick_enabled
+from ... import _theme
+from ._common import ScrolledTab, apply_installed, tick_enabled
 
 
 class ReadingModelsTab(ScrolledTab):
@@ -41,11 +42,12 @@ class ReadingModelsTab(ScrolledTab):
         group_layout.addWidget(page_models)
         page_models_hint = QLabel(txt.PAGE_MODELS_HINT)
         page_models_hint.setWordWrap(True)
-        page_models_hint.setStyleSheet(f"{GREY_NOTE_STYLE} margin-left: 20px;")
+        page_models_hint.setIndent(20)
+        _theme.set_role(page_models_hint, _theme.Role.NOTE)
         group_layout.addWidget(page_models_hint)
 
         folder = QLabel(txt.saved_in(str(self._svc.reader.models_dir())))
-        folder.setStyleSheet(GREY_NOTE_STYLE)
+        _theme.set_role(folder, _theme.Role.NOTE)
         folder.setWordWrap(True)
         folder.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         group_layout.addWidget(folder)

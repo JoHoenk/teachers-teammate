@@ -32,7 +32,8 @@ from ..application.sent_text import SentText, SentTexts
 from ..texts import app, privacy
 from ..texts import review as txt
 from ..texts.privacy import level_text
-from ._data_flow_summary import level_color
+from . import _theme
+from ._data_flow_summary import level_tone
 from ._diff_widget import DiffWidget
 from ._formatted_text import chip_placeholders
 
@@ -67,9 +68,9 @@ class _SentSection(QGroupBox):
 
         names = QLabel(privacy.names_in_text_note(section.names_hidden))
         names.setWordWrap(True)
-        names.setStyleSheet("color: #c0392b; font-weight: bold;")
-        if section.names_hidden:
-            names.setStyleSheet("color: #27ae60; font-weight: bold;")
+        _theme.set_bold(names)
+        tone = _theme.Tone.SUCCESS if section.names_hidden else _theme.Tone.ERROR
+        _theme.set_role(names, _theme.Role.LINE, tone=tone)
         layout.addWidget(names)
 
         self._body = QTextEdit()
@@ -132,7 +133,8 @@ class WhatIsSentDialog(QDialog):
         level = report.level
         headline = QLabel(level_text(level))
         headline.setObjectName("headline")
-        headline.setStyleSheet(f"color: {level_color(level)}; font-weight: bold;")
+        _theme.set_bold(headline)
+        _theme.set_role(headline, _theme.Role.LINE, tone=level_tone(level))
         headline.setWordWrap(True)
         layout.addWidget(headline)
 
@@ -159,16 +161,16 @@ class WhatIsSentDialog(QDialog):
             block = QLabel("\n".join(stored))
             block.setObjectName("stored_results")
             block.setWordWrap(True)
-            block.setStyleSheet("color: #888;")
+            _theme.set_role(block, _theme.Role.LINE)
             outer.addWidget(block)
         if not self._report.leaves_computer:
             note = QLabel(privacy.NOTHING_LEAVES)
             note.setWordWrap(True)
-            note.setStyleSheet("font-weight: bold;")
+            _theme.set_bold(note)
             outer.addWidget(note)
             hint = QLabel(privacy.NO_SECTION)
             hint.setWordWrap(True)
-            hint.setStyleSheet("color: #888;")
+            _theme.set_role(hint, _theme.Role.LINE)
             outer.addWidget(hint)
             outer.addStretch(1)
             return page
@@ -185,7 +187,7 @@ class WhatIsSentDialog(QDialog):
             pages.setObjectName("page_stage")
             pages.setWordWrap(True)
             pages.setToolTip(stage.location.details)
-            pages.setStyleSheet("font-weight: bold;")
+            _theme.set_bold(pages)
             sections.addWidget(pages)
         for section in self._report.sections:
             widget = _SentSection(section)
@@ -203,7 +205,7 @@ class WhatIsSentDialog(QDialog):
         layout = QVBoxLayout(page)
         note = QLabel(privacy.PERSONAL_COMPARE_NOTE)
         note.setWordWrap(True)
-        note.setStyleSheet("color: #888;")
+        _theme.set_role(note, _theme.Role.LINE)
         layout.addWidget(note)
         diff = DiffWidget()
         diff.setObjectName("personal_info_diff")

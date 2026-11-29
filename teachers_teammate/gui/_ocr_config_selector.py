@@ -82,6 +82,7 @@ from ..texts.models import (
     checking_models_text,
 )
 from ..texts.privacy import plain_http_note
+from . import _theme
 from ._collapsible_section import CollapsibleSection
 from ._data_flow_summary import LocationHint
 from ._hardware_profile_selector import HardwareProfileSelector
@@ -163,14 +164,14 @@ class OcrModelPicker(QWidget):
 
         self._engine_hint = QLabel()
         self._engine_hint.setWordWrap(True)
-        self._engine_hint.setStyleSheet("color: #888; font-size: 11px;")
+        _theme.set_role(self._engine_hint, _theme.Role.NOTE)
         form.addRow("", self._engine_hint)
 
         self._where_hint = LocationHint()
         form.addRow("", self._where_hint)
 
         self._extra_warn = QLabel()
-        self._extra_warn.setStyleSheet("color: #c0392b;")
+        _theme.set_role(self._extra_warn, _theme.Role.LINE, _theme.Tone.ERROR)
         self._extra_warn.setWordWrap(True)
         self._extra_warn.setVisible(False)
         form.addRow("", self._extra_warn)
@@ -449,7 +450,7 @@ class ScanQualityControls(QWidget):
 
         hint = QLabel(txt.PREPROCESS_HINT)
         hint.setWordWrap(True)
-        hint.setStyleSheet("color: #888; font-size: 11px;")
+        _theme.set_role(hint, _theme.Role.NOTE)
         form.addRow(hint)
 
         # The page models are only ever downloaded on request; Automatic runs without them.
@@ -458,7 +459,7 @@ class ScanQualityControls(QWidget):
         pm.setContentsMargins(0, 0, 0, 0)
         pm_label = QLabel(addons.PAGE_MODELS_MISSING_LINE)
         pm_label.setWordWrap(True)
-        pm_label.setStyleSheet("color: #888; font-size: 11px;")
+        _theme.set_role(pm_label, _theme.Role.NOTE)
         pm.addWidget(pm_label, stretch=1)
         self._page_models_btn = QPushButton(addons.PAGE_MODELS_DOWNLOAD_BUTTON)
         self._page_models_btn.clicked.connect(self._on_download_page_models)

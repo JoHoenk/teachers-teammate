@@ -7,7 +7,9 @@ import html
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QTextEdit, QWidget
 
+from ..application.check_items import ItemKind
 from ..domain.proofreading.word_diff import diff_opcodes, tokenize
+from . import _html, _theme
 
 
 class DiffWidget(QTextEdit):
@@ -16,9 +18,8 @@ class DiffWidget(QTextEdit):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setReadOnly(True)
-        font = QFont()
+        font = _theme.font(_theme.Role.SMALL)
         font.setStyleHint(QFont.StyleHint.TypeWriter)
-        font.setPointSize(9)
         self.setFont(font)
         self._last_key: tuple[str, str, int] | None = None
 
@@ -34,39 +35,37 @@ class DiffWidget(QTextEdit):
             self.setPlainText("(no correction available - skipped or not yet generated)")
             return
 
-        # Get current font size from widget
-        current_font = self.font()
-        font_size_pt = current_font.pointSize()
-
         orig_tokens = tokenize(original)
         corr_tokens = tokenize(corrected)
 
-        parts = [
-            "<html><body>"
-            f"<pre style='white-space: pre-wrap; font-family: monospace; font-size: {font_size_pt}pt;'>"
-        ]
+        # No size here: a <pre> without one keeps the size of the font the widget was given.
+        parts = ["<html><body><pre style='white-space: pre-wrap; font-family: monospace;'>"]
         for tag, i1, i2, j1, j2 in diff_opcodes(orig_tokens, corr_tokens):
             if tag == "equal":
                 parts.append(self._escape_tokens(orig_tokens[i1:i2]))
             elif tag == "replace":
-                old = self._escape_tokens(orig_tokens[i1:i2])
-                new = self._escape_tokens(corr_tokens[j1:j2])
-                parts.append(
-                    f'<span style="background:#ffd7d7;text-decoration:line-through;'
-                    f'color:#c0392b;">{old}</span>'
-                    f'<span style="background:#d7ffd7;color:#27ae60;">{new}</span>'
-                )
+                parts.append(self._taken_out(orig_tokens[i1:i2]))
+                parts.append(self._changed(corr_tokens[j1:j2]))
             elif tag == "delete":
-                old = self._escape_tokens(orig_tokens[i1:i2])
-                parts.append(
-                    f'<span style="background:#ffd7d7;text-decoration:line-through;'
-                    f'color:#c0392b;">{old}</span>'
-                )
+                parts.append(self._taken_out(orig_tokens[i1:i2]))
             elif tag == "insert":
-                new = self._escape_tokens(corr_tokens[j1:j2])
-                parts.append(f'<span style="background:#d7ffd7;color:#27ae60;">{new}</span>')
+                parts.append(self._changed(corr_tokens[j1:j2]))
         parts.append("</pre></body></html>")
         self.setHtml("".join(parts))
+
+    @staticmethod
+    def _changed(tokens: list[str]) -> str:
+        """Return the words the correction put in, in the mark the Check tab gives them."""
+        background, colour = _theme.MARK_COLOURS[ItemKind.CORRECTION]
+        words = DiffWidget._escape_tokens(tokens)
+        return _html.span(words, colour=colour, background=background)
+
+    @staticmethod
+    def _taken_out(tokens: list[str]) -> str:
+        """Return the words the correction took out, struck through in their mark."""
+        background, colour = _theme.MARK_COLOURS[ItemKind.TAKEN_OUT]
+        words = DiffWidget._escape_tokens(tokens)
+        return _html.span(words, colour=colour, background=background, strike=True)
 
     @staticmethod
     def _escape_tokens(tokens: list[str]) -> str:

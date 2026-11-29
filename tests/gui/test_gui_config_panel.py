@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from teachers_teammate.domain.install_item import InstallItem, InstallKind
 from teachers_teammate.domain.stages import Stage
+from teachers_teammate.gui import _theme
 from teachers_teammate.gui.settings import SettingsPage
 
 from ._service_stubs import LocalDataFlowStub, make_config_panel
@@ -996,13 +997,15 @@ def test_an_unticked_step_keeps_its_line_in_grey(qtbot) -> None:
     qtbot.addWidget(panel)
     panel.update_settings(_MISTRAL)
     panel._evaluation_enabled.setChecked(True)
-    assert "#888" not in panel._correction_uses.text()
+    assert _theme.MUTED not in panel._correction_uses.text()
 
     panel._correction_enabled.setChecked(False)
 
     assert "mistral-small-latest" in panel._correction_uses.text()
-    assert "#888" in panel._correction_uses.text()
-    assert "#888" in panel._evaluation_uses.text()  # the review cannot run without proofreading
+    assert _theme.MUTED in panel._correction_uses.text()
+    assert (
+        _theme.MUTED in panel._evaluation_uses.text()
+    )  # the review cannot run without proofreading
 
 
 @pytest.mark.gui
@@ -1454,11 +1457,12 @@ def test_text_files_without_a_folder_turn_the_hint_orange(qtbot) -> None:
     panel = make_config_panel()
     qtbot.addWidget(panel)
     panel.update_settings({"output": ""})
-    assert "#888" in panel._results._text_hint.styleSheet()
+    assert panel._results._text_hint.property("role") == _theme.Role.NOTE
+    assert panel._results._text_hint.property("tone") == _theme.Tone.MUTED
 
     panel._results._text_enabled.setChecked(True)
 
-    assert "#e67e22" in panel._results._text_hint.styleSheet()
+    assert panel._results._text_hint.property("tone") == _theme.Tone.WARNING
 
 
 @pytest.mark.gui

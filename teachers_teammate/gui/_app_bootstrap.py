@@ -20,10 +20,10 @@ from typing import cast
 
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
-import qdarkstyle
 
 from ..application.composition import install_qt_log
 from ..texts import app as app_text
+from . import _theme
 
 
 def create_app(
@@ -55,7 +55,7 @@ def create_app(
         # title bar; Fusion has only the modern one.
         app.setStyle("Fusion")
     if apply_theme:
-        app.setStyleSheet(qdarkstyle.load_stylesheet(qt_api="pyside6"))
+        _theme.apply_theme(app)
     return app
 
 

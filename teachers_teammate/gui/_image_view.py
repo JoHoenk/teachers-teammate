@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QPainter, QPixmap
 from PySide6.QtWidgets import QGraphicsPixmapItem, QGraphicsScene, QGraphicsView, QWidget
 
+from . import _theme
 from ._qt import present
 
 
@@ -24,7 +25,7 @@ class ZoomableImageView(QGraphicsView):
         )
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
         self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorViewCenter)
-        self.setStyleSheet("background: #f0f0f0;")
+        self.setBackgroundBrush(QColor(_theme.SCAN_SURROUND))
         self._pix_item: QGraphicsPixmapItem | None = None
         self._fitted = True
 
@@ -78,7 +79,7 @@ class ZoomableImageView(QGraphicsView):
     def _show_text(self, text: str) -> None:
         item = self._scene.addText(text)
         if item is not None:
-            item.setDefaultTextColor(QColor("#888888"))
+            item.setDefaultTextColor(QColor(_theme.MUTED))
 
     def zoom_in(self) -> None:
         self._fitted = False

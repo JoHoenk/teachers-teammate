@@ -30,7 +30,7 @@ from ...application.stored_results import RunInProgressError, StoredSummary
 from ...settings_schema import DEFAULTS
 from ...texts import dialogs as dlg
 from ...texts import privacy as priv
-from .. import _dialogs
+from .. import _dialogs, _theme
 from .._background import LatestTask, run_in_background
 from .._errors import show_notice
 from ._page import SettingsContext
@@ -58,7 +58,7 @@ class StoredResultsBox(QGroupBox):
 
         explain = QLabel(priv.STORED_EXPLAIN)
         explain.setWordWrap(True)
-        explain.setStyleSheet("color: #888; font-size: 11px;")
+        _theme.set_role(explain, _theme.Role.NOTE)
         layout.addWidget(explain)
 
         delete_row = QHBoxLayout()

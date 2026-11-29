@@ -23,7 +23,7 @@ from teachers_teammate.domain.model_catalog import DEFAULT_WRITING_MODEL
 from teachers_teammate.domain.model_fit import RECOMMENDED
 from teachers_teammate.domain.model_listing import ModelListing
 from teachers_teammate.domain.providers import ProviderInfo
-from teachers_teammate.gui import _anonymizer_config_widget, _dialogs
+from teachers_teammate.gui import _anonymizer_config_widget, _dialogs, _theme
 from teachers_teammate.gui._background import wait_for_background_tasks
 from teachers_teammate.texts import review as txt
 from teachers_teammate.gui._model_item_delegate import ITEM_LABEL_ROLE
@@ -1610,7 +1610,7 @@ def test_a_fetched_listing_is_shown_in_the_combo(qtbot) -> None:
     section._show_listing(ModelListing(["gpt-4o", "gpt-3.5-turbo"]))
 
     assert "gpt-4o" in _items(section)
-    assert "#27ae60" in section._status_lbl.text()
+    assert _theme.SUCCESS in section._status_lbl.text()
 
 
 @pytest.mark.gui
@@ -1663,7 +1663,7 @@ def test_the_status_is_red_on_an_empty_fetch(qtbot) -> None:
 
     section._show_listing(ModelListing([]))
 
-    assert "#c0392b" in section._status_lbl.text()
+    assert _theme.ERROR in section._status_lbl.text()
 
 
 @pytest.mark.gui
@@ -1808,7 +1808,7 @@ def test_switching_provider_asks_the_new_service_and_drops_the_old_model_name(
     assert svc.checked_calls == ["mistral"]
     assert _items(section) == ["glm-live", "mistral-large-latest"]
     assert section._model.currentText() == "mistral-small-latest"  # the default, not the tag
-    assert "#27ae60" in section._status_lbl.text()
+    assert _theme.SUCCESS in section._status_lbl.text()
 
 
 @pytest.mark.gui
@@ -1910,7 +1910,7 @@ def test_a_failed_listing_is_shown_as_the_built_in_list_with_the_reason(qtbot, m
     assert "built-in list of 2 models" in status
     assert "Mistral did not accept the key" in status
     assert "Try again" in status
-    assert "#27ae60" not in status
+    assert _theme.SUCCESS not in status
 
     section._status_lbl.linkActivated.emit("retry")
     _wait_for_fetch(qtbot, section, svc, calls=2)
@@ -1990,7 +1990,7 @@ def test_a_saved_model_the_service_no_longer_offers_is_called_out(qtbot, monkeyp
     assert section._model.currentText() == "mistral-old-model"
     status = section._status_lbl.text()
     assert "Your saved model mistral-old-model is not offered by Mistral." in status
-    assert "#e67e22" in status  # called out in orange, not as a plain green count
+    assert _theme.WARNING in status  # called out as a warning, not as a plain green count
 
 
 @pytest.mark.gui
@@ -2097,13 +2097,13 @@ def test_a_saved_model_that_is_being_retired_is_warned_about_and_use_it_switches
     assert "mistral-large-2407 will be retired on 2026-11-30" in status
     assert "Mistral suggests mistral-large-latest." in status
     assert "Use it" in status
-    assert "#e67e22" in status
+    assert _theme.WARNING in status
 
     section._status_lbl.linkActivated.emit("use:mistral-large-latest")
 
     assert section._model.currentText() == "mistral-large-latest"
     assert "retired on" not in section._status_lbl.text()
-    assert "#27ae60" in section._status_lbl.text()
+    assert _theme.SUCCESS in section._status_lbl.text()
 
 
 @pytest.mark.gui

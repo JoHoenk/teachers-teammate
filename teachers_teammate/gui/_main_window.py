@@ -25,7 +25,6 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-import qdarkstyle
 
 from .. import __version__ as _APP_VERSION
 from ..application.composition import (
@@ -48,7 +47,7 @@ from ..texts import check as check_text
 from ..texts import dialogs as dlg
 from ..texts import main_window as win_text
 from ..texts.privacy import stage_tooltips
-from . import _dialogs, _handles
+from . import _dialogs, _handles, _theme
 from ._app_bootstrap import create_app, finish_process
 from ._background import LatestTask, wait_for_background_tasks
 from ._chart_widget import ChartWidget
@@ -281,9 +280,7 @@ class MainWindow(QMainWindow):
         self._tabs = QTabWidget()
         self._tabs.setObjectName(_handles.MAIN_TABS)
         self._tabs.setDocumentMode(True)
-        _tab_bar_font = self._tabs.tabBar().font()
-        _tab_bar_font.setPointSize(14)
-        self._tabs.tabBar().setFont(_tab_bar_font)
+        _theme.set_role(self._tabs.tabBar(), _theme.Role.TABS)
         # Built now and kept hidden, so the chart collects the data of every run.  Parentless on
         # purpose (see SystemMonitorWindow): closeEvent closes it with this window.
         recommendations = self._app_service.recommendations
@@ -982,7 +979,7 @@ def main_gui(
         heartbeat.start(50)
 
     _splash = _splash_to_show(early_splash)
-    app.setStyleSheet(qdarkstyle.load_stylesheet(qt_api="pyside6"))
+    _theme.apply_theme(app)
     diagnostics_phase("theme applied")
 
     factory = window_factory or _default_window_factory

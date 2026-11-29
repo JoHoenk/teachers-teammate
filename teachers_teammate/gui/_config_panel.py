@@ -54,7 +54,7 @@ from ..texts import main_window as win
 from ..texts import review as txt
 from ..texts import run as run_text
 from ..texts.privacy import uses_tooltip
-from . import _anonymizer_settings
+from . import _anonymizer_settings, _theme
 from ._constants import _LANGUAGES
 from ._data_flow_summary import (
     DataFlowSummary,
@@ -229,7 +229,7 @@ class _ProofreadingDialog(QDialog):
         self._notes.setMaximumHeight(90)
         vbox.addWidget(self._notes)
         self._notes_counter = QLabel()
-        self._notes_counter.setStyleSheet("color: #888; font-size: 8pt;")
+        _theme.set_role(self._notes_counter, _theme.Role.NOTE)
         vbox.addWidget(self._notes_counter)
         self._notes.textChanged.connect(self._on_notes_changed)
         self._on_notes_changed()
@@ -243,13 +243,13 @@ class _ProofreadingDialog(QDialog):
         self._prompts_toggle = QPushButton(win.collapsed(txt.PROMPTS_HEADING))
         self._prompts_toggle.setFlat(True)
         self._prompts_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._prompts_toggle.setStyleSheet("text-align: left; font-weight: bold;")
+        _theme.set_role(self._prompts_toggle, _theme.Role.DISCLOSURE)
         self._prompts_toggle.setToolTip(txt.PROMPTS_TOOLTIP)
         self._prompts_toggle.clicked.connect(self._on_toggle_prompts)
         vbox.addWidget(self._prompts_toggle)
         self._prompts_view = QPlainTextEdit()
         self._prompts_view.setReadOnly(True)
-        self._prompts_view.setStyleSheet("color: #aaa;")
+        _theme.set_role(self._prompts_view, _theme.Role.LINE)
         self._prompts_view.setMinimumHeight(160)
         self._prompts_view.setVisible(False)
         vbox.addWidget(self._prompts_view)
@@ -731,11 +731,11 @@ class ConfigPanel(QScrollArea):
         """
         if not self._recognition_enabled.isChecked() and skipped:
             self._recognition_note.setText(run_text.scans_skipped_note(skipped))
-            self._recognition_note.setStyleSheet("color: #e67e22; font-size: 8pt;")
+            _theme.set_role(self._recognition_note, _theme.Role.NOTE, _theme.Tone.WARNING)
             self._recognition_note.setVisible(True)
         elif self._recognition_enabled.isChecked() and not_needed:
             self._recognition_note.setText(win.RECOGNIZE_NOT_NEEDED)
-            self._recognition_note.setStyleSheet("color: #888; font-size: 8pt;")
+            _theme.set_role(self._recognition_note, _theme.Role.NOTE)
             self._recognition_note.setVisible(True)
         else:
             self._recognition_note.setVisible(False)

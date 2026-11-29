@@ -27,6 +27,7 @@ from ...application.model_comparison import CompareSource
 from ...domain.proofreading.model_comparison import ChangeSite, Comparison, Option
 from ...domain.proofreading.option_marks import Verdict
 from ...texts import compare as txt
+from .. import _theme
 from .._handles import COMPARE_CHANGES_TABLE, COMPARE_MARK_RIGHT, COMPARE_MARK_WRONG
 from ._rows import Sites, change_rows, kept
 
@@ -58,12 +59,12 @@ class ChangesPanel(QWidget):
         self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self._table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self._empty = QLabel()
-        self._empty.setStyleSheet("color: #888;")
+        _theme.set_role(self._empty, _theme.Role.LINE)
         self._empty.setWordWrap(True)
         self._table.itemSelectionChanged.connect(self._show_why)
         self._why = QLabel(txt.WHY_TOOLTIP)
         self._why.setWordWrap(True)
-        self._why.setStyleSheet("color: #888;")
+        _theme.set_role(self._why, _theme.Role.LINE)
         self._verdicts = QVBoxLayout()
         top = QHBoxLayout()
         top.addWidget(self._filter)

@@ -38,7 +38,7 @@ from teachers_teammate.domain.hardware_profile import (
 )
 from teachers_teammate.domain.model_catalog import DEFAULT_OCR_MODEL
 from teachers_teammate.domain.model_fit import RECOMMENDED
-from teachers_teammate.gui import _dialogs, _handles
+from teachers_teammate.gui import _dialogs, _handles, _theme
 from teachers_teammate.gui import _export_controller as export_controller_module
 from teachers_teammate.gui import _main_window as main_window_module
 from teachers_teammate.gui import _menu_bar as menu_bar_module
@@ -339,7 +339,7 @@ def test_a_stopped_file_opens_no_error_dialog_and_shows_where_it_stopped(
     assert shown == []
     assert main_window._results_table.item(0, 1).text() == "stopped"
     assert "Stopped before the text was read." in main_window._results_table.item(0, 1).toolTip()
-    assert main_window._results_table.item(0, 0).background().color().name() == "#2b2b2b"
+    assert main_window._results_table.item(0, 0).background().color().name() == _theme.ROW_NEUTRAL
 
 
 @pytest.mark.gui

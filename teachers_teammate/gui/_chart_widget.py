@@ -16,11 +16,11 @@ from PySide6.QtGui import QColor, QFontMetrics, QMouseEvent, QPainter, QPaintEve
 from PySide6.QtWidgets import QSizePolicy, QToolTip, QWidget
 
 from ..texts import main_window as txt
-from ._constants import _COLOUR_CORRECTION_BAR, _COLOUR_OCR_BAR
+from . import _theme
 
 _LEGEND: tuple[tuple[str, str], ...] = (
-    (txt.CHART_LEGEND_OCR, _COLOUR_OCR_BAR),
-    (txt.CHART_LEGEND_PROOFREADING, _COLOUR_CORRECTION_BAR),
+    (txt.CHART_LEGEND_OCR, _theme.STAGE_OCR),
+    (txt.CHART_LEGEND_PROOFREADING, _theme.STAGE_PROOFREADING),
 )
 _GROW_MS = 300
 _MARGIN = 8
@@ -217,8 +217,8 @@ class ChartWidget(QWidget):
             height = max(2.0, layout.row_height - min(_ROW_GAP, layout.row_height * 0.25))
             x = layout.plot.left()
             for value, colour in (
-                (self._ocr[index], _COLOUR_OCR_BAR),
-                (self._correction[index], _COLOUR_CORRECTION_BAR),
+                (self._ocr[index], _theme.STAGE_OCR),
+                (self._correction[index], _theme.STAGE_PROOFREADING),
             ):
                 width = value * scale * self._progress
                 if width <= 0:

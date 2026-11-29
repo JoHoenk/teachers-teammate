@@ -12,10 +12,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLay
 
 from ..domain.ollama_discovery import DiscoveredServer, ServerKind
 from ..texts import servers as text
-
-#: The title is the one line that matters, so it is bigger than the text around it.
-_TITLE_STYLE = "font-weight: bold; font-size: 13px;"
-_PLACE_STYLE = "color: #888;"
+from . import _theme
 
 
 class ServerCard(QFrame):
@@ -34,10 +31,10 @@ class ServerCard(QFrame):
         column = QVBoxLayout()
         column.setSpacing(0)
         self._title = QLabel()
-        self._title.setStyleSheet(_TITLE_STYLE)
+        _theme.set_role(self._title, _theme.Role.HEADING)
         self._title.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self._place = QLabel()
-        self._place.setStyleSheet(_PLACE_STYLE)
+        _theme.set_role(self._place, _theme.Role.LINE)
         self._place.setWordWrap(True)
         column.addWidget(self._title)
         column.addWidget(self._place)

@@ -18,6 +18,7 @@ from ....domain.language import language_name
 from ....domain.name_models import SPACY_MODELS
 from ....texts import addons as txt
 from ....texts.settings import license_tooltip
+from ... import _theme
 from ..._constants import _SPACY_MODEL_CHOICES as _SPACY_MODEL_DOWNLOAD_CHOICES
 from ._common import ScrolledTab, apply_installed, tick_enabled
 
@@ -39,7 +40,7 @@ class NameDetectionTab(ScrolledTab):
         install_layout = QVBoxLayout(install_group)
         intro = QLabel(txt.NAME_DETECTION_INTRO)
         intro.setWordWrap(True)
-        intro.setStyleSheet("color: #aaa; font-size: 9pt;")
+        _theme.set_role(intro, _theme.Role.NOTE)
         install_layout.addWidget(intro)
         cb_spacy = self.item_box(SPACY_ITEM, txt.SPACY_ITEM_LABEL)
         cb_spacy.setToolTip(license_tooltip(self._svc.addons.addon_license(SPACY_ITEM.name)))

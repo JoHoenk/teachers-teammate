@@ -33,7 +33,7 @@ from ...texts import models as mdl
 from ...texts import review as txt
 from ...texts import servers as srv
 from ...texts import settings as st
-from .. import _html
+from .. import _html, _theme
 from .._hardware_profile_selector import HardwareProfileSelector
 from .._ollama_status_line import OllamaStatusLine
 from ._page import (
@@ -101,7 +101,7 @@ class AiSetupPage(SettingsPageBase):
         form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
         note = QLabel(srv.SERVER_NOTE)
         note.setWordWrap(True)
-        note.setStyleSheet("color: #888; font-size: 11px;")
+        _theme.set_role(note, _theme.Role.NOTE)
         form.addRow(note)
 
         self._ollama_url = QLineEdit(self._url)

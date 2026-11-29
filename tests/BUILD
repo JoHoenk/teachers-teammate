@@ -80,6 +80,7 @@ _TESTS_DEVELOPER_TOOLS = [
     "//tools/ocr_eval:lib",
     "//tools/packaging:lint_lib",
     "//tools/release:lint_lib",
+    "//tools/style:style_lib",
     "//tools/user_text:user_text_lib",
 ]
 
@@ -912,8 +913,14 @@ app_test(
 
 app_test(
     "unit/test_user_text_centralised.py",
-    data = ["//teachers_teammate:user_text_sources"],
+    data = ["//teachers_teammate:app_sources"],
     deps = ["//tools/user_text:user_text_lib"] + _PKG_LIB,
+)
+
+app_test(
+    "unit/test_styles_centralised.py",
+    data = ["//teachers_teammate:app_sources"],
+    deps = ["//tools/style:style_lib"] + _PKG_LIB,
 )
 
 app_test(
@@ -2163,6 +2170,14 @@ app_test(
 app_test(
     "gui/test_gui_check_style.py",
     size = "medium",
+    extra_srcs = ["gui/_wcag.py"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+)
+
+app_test(
+    "gui/test_theme.py",
+    size = "medium",
+    extra_srcs = ["gui/_wcag.py"],
     deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
 )
 
@@ -2187,6 +2202,7 @@ app_test(
 app_test(
     "gui/test_gui_side_panel.py",
     size = "medium",
+    extra_srcs = ["gui/_wcag.py"],
     deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
 )
 

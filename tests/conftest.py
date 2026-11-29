@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 import faulthandler
 import importlib.util
 import logging
@@ -451,6 +452,20 @@ def credential_file(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
     monkeypatch.setattr(credential_store, "app_settings", lambda: MemorySettings())
     monkeypatch.setattr(credential_store, "_keyring", lambda: None)
     return stored
+
+
+# ── The theme ──────────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def dark_theme(qapp) -> Iterator[None]:
+    """Give the session the theme the app runs with, and take it away again."""
+    from teachers_teammate.gui import _theme  # noqa: PLC0415
+
+    before = qapp.styleSheet()
+    _theme.apply_theme(qapp)
+    yield
+    qapp.setStyleSheet(before)
 
 
 # ── Pytest markers ─────────────────────────────────────────────────────────

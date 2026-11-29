@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QSplitter, QTextBrowser, QVBoxLayout, QWidget
 from ...application.check_items import ItemKind
 from ...domain.proofreading.model_comparison import Comparison
 from ...texts import compare as txt
-from ..check._style import MARK_COLOURS
+from .. import _html, _theme
 from ._rows import side_rows
 
 __all__ = ["SideBySidePanel"]
@@ -55,9 +55,9 @@ class SideBySidePanel(QWidget):
         """Add the column of one text, marking the lines *changed* says it changed."""
         view = QTextBrowser(self._split)
         view.setOpenExternalLinks(False)
-        background, foreground = MARK_COLOURS[ItemKind.CHANGED]
+        background, foreground = _theme.MARK_COLOURS[ItemKind.CHANGED]
         marked = "".join(
-            f'<div style="background:{background}; color:{foreground};">{html.escape(line)}</div>'
+            _html.block(html.escape(line), colour=foreground, background=background, tag="div")
             if did_change
             else f"<div>{html.escape(line)}</div>"
             for line, did_change in zip(lines, _flags(changed, len(lines)), strict=True)

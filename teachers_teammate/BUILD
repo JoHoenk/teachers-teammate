@@ -354,6 +354,7 @@ _GUI_SRCS = [
     "gui/_run_status.py",
     "gui/_stats_widget.py",
     "gui/_system_monitor.py",
+    "gui/_theme.py",
     "gui/_types.py",
     "gui/_update_check.py",
     "gui/_view_settings.py",
@@ -686,11 +687,12 @@ app_wheel(
     version = "{BUILD_EMBED_LABEL}",
 )
 
-# Every module of the app, for the ratchet test that keeps teacher-facing text in
-# ``teachers_teammate/texts`` (tests/unit/test_user_text_centralised.py).  The test parses the
-# sources with ``ast``, so it needs them as data rather than as imports.
+# Every module of the app, for the ratchet tests that keep teacher-facing text in
+# ``teachers_teammate/texts`` and the look in ``gui/_theme.py``
+# (tests/unit/test_user_text_centralised.py, tests/unit/test_styles_centralised.py).  A test
+# parses the sources with ``ast``, so it needs them as data rather than as imports.
 filegroup(
-    name = "user_text_sources",
+    name = "app_sources",
     srcs = glob(["**/*.py"]),
     visibility = ["//visibility:public"],
 )

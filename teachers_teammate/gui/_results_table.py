@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 from PySide6.QtCore import QEvent, QItemSelection, QItemSelectionModel, QObject, QPoint, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QFont
+from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -38,30 +38,11 @@ from ..texts import dialogs as dlg
 from ..texts import main_window as win
 from ..texts import review as txt
 from ..texts.run import stopped_message
-from . import _handles
-from ._constants import (
-    _COLOUR_CACHED,
-    _COLOUR_CORRECTION_BAR,
-    _COLOUR_ERROR,
-    _COLOUR_EVAL_BAR,
-    _COLOUR_OCR_BAR,
-    _COLOUR_OK,
-)
+from . import _handles, _theme
 from ._errors import show_failure
 from ._export_menu import build_export_menu
 from ._qt import present
 from ._types import FileDoneEvent, StageStatus
-
-_PENDING_SYMBOL = "-"  # hyphen-minus pending indicator
-_RUNNING_SYMBOL = "▶"  # ▶
-_DONE_SYMBOL = "✓"  # ✓
-_FAIL_SYMBOL = "✗"  # ✗
-_SKIPPED_TEXT = "skipped"  # a scan that is left out because text recognition is off
-_STOPPED_TEXT = "stopped"  # the step a "Stop now" cut short
-_PENDING_COLOR = "#888888"
-_NEUTRAL_ROW_BG = (
-    "#2b2b2b"  # skipped or stopped: neither the green of a success nor the red of a failure
-)
 
 
 def _warning_text(outcome: FileOutcome) -> str:
@@ -71,13 +52,6 @@ def _warning_text(outcome: FileOutcome) -> str:
     if outcome.status is FileStatus.STOPPED:
         return stopped_message(outcome.stopped_stage)
     return outcome.error
-
-
-_STAGE_FONT = QFont()
-_STAGE_FONT.setPointSize(13)
-_STAGE_FONT.setBold(True)
-_SKIPPED_FONT = QFont()
-_SKIPPED_FONT.setPointSize(9)
 
 
 @dataclass(frozen=True)
@@ -112,7 +86,7 @@ class _HoverDelegate(QStyledItemDelegate):
             option.state & QStyle.StateFlag.State_Selected
         ):
             painter.save()
-            painter.fillRect(option.rect, QColor(255, 255, 255, 18))
+            painter.fillRect(option.rect, QColor(*_theme.HOVER_WASH))
             painter.restore()
         super().paint(painter, option, index)
 
@@ -156,9 +130,9 @@ class ResultsTable(QTableWidget):
     _ROLE_NOTE = Qt.ItemDataRole.UserRole + 10  # str: the cell's own tooltip text
 
     _STAGE_ACTIVE_COLORS: ClassVar[dict[int, str]] = {
-        _COL_OCR: _COLOUR_OCR_BAR,
-        _COL_CORRECTION: _COLOUR_CORRECTION_BAR,
-        _COL_EVALUATION: _COLOUR_EVAL_BAR,
+        _COL_OCR: _theme.STAGE_OCR,
+        _COL_CORRECTION: _theme.STAGE_PROOFREADING,
+        _COL_EVALUATION: _theme.STAGE_EVALUATION,
     }
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -244,9 +218,9 @@ class ResultsTable(QTableWidget):
             file_item.setData(self._ROLE_SOURCE, row.source_id)
             self.setItem(index, self._COL_FILE, file_item)
             for col in (self._COL_OCR, self._COL_CORRECTION, self._COL_EVALUATION):
-                cell = QTableWidgetItem(_PENDING_SYMBOL)
-                cell.setForeground(QColor(_PENDING_COLOR))
-                cell.setFont(_STAGE_FONT)
+                cell = QTableWidgetItem(win.PENDING_MARK)
+                cell.setForeground(QColor(_theme.MUTED))
+                cell.setFont(_theme.font(_theme.Role.SYMBOL))
                 self.setItem(index, col, cell)
             self.setItem(index, self._COL_DURATION, QTableWidgetItem(""))
             self.setItem(index, self._COL_CHECKED, QTableWidgetItem(""))
@@ -369,18 +343,18 @@ class ResultsTable(QTableWidget):
                 self._set_skipped_cell(index, live.warning or self._skipped.get(row.source_id, ""))
                 continue
             if live.stage == stage and not live.finished:
-                self._set_stage_cell(index, col, _RUNNING_SYMBOL, self._STAGE_ACTIVE_COLORS[col])
+                self._set_stage_cell(index, col, win.RUNNING_MARK, self._STAGE_ACTIVE_COLORS[col])
                 continue
             if live.failed and live.stage == stage:
-                self._set_stage_cell(index, col, _FAIL_SYMBOL, _COLOUR_ERROR)
+                self._set_stage_cell(index, col, win.ERROR_MARK, _theme.ERROR)
                 if live.warning:
                     self._set_error_info_widget(index, col, live.warning)
                 continue
             if live.stopped and self._is_cut_short(live, stage):
-                self._set_stage_cell(index, col, _STOPPED_TEXT, _PENDING_COLOR)
+                self._set_stage_cell(index, col, win.STOPPED_TEXT, _theme.MUTED)
                 cell = self.item(index, col)
                 if cell is not None:
-                    cell.setFont(_SKIPPED_FONT)
+                    cell.setFont(_theme.font(_theme.Role.SMALL))
                 self._set_note(index, col, live.warning)
                 continue
             if (
@@ -395,10 +369,10 @@ class ResultsTable(QTableWidget):
                 self._set_warning_info_widget(index, col, live.warning)
                 continue
             if state in (StageState.DONE, StageState.KEPT):
-                colour = _COLOUR_OK if live.finished else _COLOUR_CACHED
-                self._set_stage_cell(index, col, _DONE_SYMBOL, colour)
+                colour = _theme.SUCCESS if live.finished else _theme.SUCCESS_STORED
+                self._set_stage_cell(index, col, win.DONE_MARK, colour)
             else:
-                self._set_stage_cell(index, col, _PENDING_SYMBOL, _PENDING_COLOR)
+                self._set_stage_cell(index, col, win.PENDING_MARK, _theme.MUTED)
             if col == self._COL_CORRECTION:
                 self._draw_correction_badges(index, row, live)
 
@@ -416,7 +390,7 @@ class ResultsTable(QTableWidget):
             # A cell widget carries the warning/error info; the notes would be hidden.
             return
         symbol = self._stage_symbol(index, self._COL_CORRECTION)
-        if not symbol.startswith(_DONE_SYMBOL):
+        if not symbol.startswith(win.DONE_MARK):
             return
         kept = row.correction is StageState.KEPT
         badges = [
@@ -449,9 +423,9 @@ class ResultsTable(QTableWidget):
     def _draw_tint(self, index: int, live: LiveState) -> None:
         """Tint the row for at-a-glance overall status."""
         if live.skipped or live.stopped:
-            brush = QBrush(QColor(_NEUTRAL_ROW_BG))
+            brush = QBrush(QColor(_theme.ROW_NEUTRAL))  # skipped or stopped: no green, no red
         elif live.finished:
-            brush = QBrush(QColor("#1a3d2a" if not live.failed else "#3d1a1a"))
+            brush = QBrush(QColor(_theme.ROW_ERROR if live.failed else _theme.ROW_SAVED))
         else:
             brush = QBrush()
         self._tint_row(index, brush)
@@ -463,7 +437,7 @@ class ResultsTable(QTableWidget):
             item.setText(symbol)
             self._set_note(row, col, "")  # a new status drops the old ``?n`` badge's note
             item.setForeground(QColor(color))
-            item.setFont(_STAGE_FONT)
+            item.setFont(_theme.font(_theme.Role.SYMBOL))
 
     def _stage_symbol(self, row: int, col: int) -> str:
         """Return the status symbol of a stage cell, without a trailing ``?n`` badge."""
@@ -472,10 +446,10 @@ class ResultsTable(QTableWidget):
 
     def _set_skipped_cell(self, row: int, reason: str) -> None:
         """Show "skipped" (grey, small) in the recognition cell of *row*."""
-        self._set_stage_cell(row, self._COL_OCR, _SKIPPED_TEXT, _PENDING_COLOR)
+        self._set_stage_cell(row, self._COL_OCR, win.SKIPPED_TEXT, _theme.MUTED)
         item = self.item(row, self._COL_OCR)
         if item is not None:
-            item.setFont(_SKIPPED_FONT)
+            item.setFont(_theme.font(_theme.Role.SMALL))
         self._set_note(row, self._COL_OCR, reason)
 
     def _tint_row(self, row: int, brush: QBrush) -> None:
@@ -557,13 +531,7 @@ class ResultsTable(QTableWidget):
         btn = QPushButton(win.OPEN_BUTTON)
         btn.setObjectName(_handles.OPEN_DOCUMENT)
         btn.setProperty(_handles.SOURCE_ID_PROPERTY, source_id)
-        f = btn.font()
-        f.setPointSize(11)
-        btn.setFont(f)
-        btn.setStyleSheet(
-            "QPushButton { border: 1px solid #555; border-radius: 4px; padding: 2px 6px; margin: 2px; }"
-            "QPushButton:hover { border-color: #aaa; background: #2c3e50; }"
-        )
+        _theme.set_role(btn, _theme.Role.OUTLINED)
         btn.clicked.connect(lambda _=False, sid=source_id: self._emit_check_for(sid))
         self.setCellWidget(row, self._COL_PREVIEW, btn)
 
@@ -580,14 +548,9 @@ class ResultsTable(QTableWidget):
         h.setContentsMargins(2, 0, 2, 0)
         h.setSpacing(3)
         lbl = QLabel(win.WARNING_MARK)
-        lbl.setStyleSheet("color: #e67e22; font-size: 13pt; font-weight: bold;")
+        _theme.set_role(lbl, _theme.Role.SYMBOL, tone=_theme.Tone.WARNING)
         info_btn = QPushButton(win.INFO_MARK)
-        info_btn.setFixedSize(18, 18)
-        info_btn.setStyleSheet(
-            "QPushButton { background: #e67e22; color: white; border-radius: 9px;"
-            " font-size: 9pt; font-weight: bold; border: none; }"
-            "QPushButton:hover { background: #f39c12; }"
-        )
+        _theme.set_role(info_btn, _theme.Role.INFO_DISC, tone=_theme.Tone.WARNING)
         info_btn.setToolTip(message)
         info_btn.clicked.connect(
             lambda _=False, m=message: show_failure(None, dlg.stage_warning(m))
@@ -604,14 +567,9 @@ class ResultsTable(QTableWidget):
         h.setContentsMargins(2, 0, 2, 0)
         h.setSpacing(3)
         lbl = QLabel(win.ERROR_MARK)
-        lbl.setStyleSheet("color: #c0392b; font-size: 13pt; font-weight: bold;")
+        _theme.set_role(lbl, _theme.Role.SYMBOL, tone=_theme.Tone.ERROR)
         info_btn = QPushButton(win.INFO_MARK)
-        info_btn.setFixedSize(18, 18)
-        info_btn.setStyleSheet(
-            "QPushButton { background: #c0392b; color: white; border-radius: 9px;"
-            " font-size: 9pt; font-weight: bold; border: none; }"
-            "QPushButton:hover { background: #e74c3c; }"
-        )
+        _theme.set_role(info_btn, _theme.Role.INFO_DISC, tone=_theme.Tone.ERROR)
         info_btn.setToolTip(message)
         info_btn.clicked.connect(lambda _=False, m=message: show_failure(None, dlg.stage_error(m)))
         h.addWidget(lbl)
@@ -633,9 +591,9 @@ class ResultsTable(QTableWidget):
         file_item.setData(self._ROLE_SOURCE, source_id)
         self.setItem(index, self._COL_FILE, file_item)
         for col in (self._COL_OCR, self._COL_CORRECTION, self._COL_EVALUATION):
-            cell = QTableWidgetItem(_PENDING_SYMBOL)
-            cell.setForeground(QColor(_PENDING_COLOR))
-            cell.setFont(_STAGE_FONT)
+            cell = QTableWidgetItem(win.PENDING_MARK)
+            cell.setForeground(QColor(_theme.MUTED))
+            cell.setFont(_theme.font(_theme.Role.SYMBOL))
             self.setItem(index, col, cell)
         self.setItem(index, self._COL_DURATION, QTableWidgetItem(""))
         self.setItem(index, self._COL_CHECKED, QTableWidgetItem(""))
@@ -658,10 +616,10 @@ class ResultsTable(QTableWidget):
     ) -> tuple[StageStatus, StageStatus, StageStatus]:
         """Return (ocr, correction, evaluation) StageStatus for *source_id*."""
         _symbol_map: dict[str, StageStatus] = {
-            _PENDING_SYMBOL: StageStatus.PENDING,
-            _RUNNING_SYMBOL: StageStatus.RUNNING,
-            _DONE_SYMBOL: StageStatus.DONE,
-            _FAIL_SYMBOL: StageStatus.ERROR,
+            win.PENDING_MARK: StageStatus.PENDING,
+            win.RUNNING_MARK: StageStatus.RUNNING,
+            win.DONE_MARK: StageStatus.DONE,
+            win.ERROR_MARK: StageStatus.ERROR,
         }
         row = self._row_for_source(source_id)
         if row is None:

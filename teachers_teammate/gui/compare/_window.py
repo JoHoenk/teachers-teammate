@@ -43,7 +43,7 @@ from ...messages import log_failure
 from ...texts import compare as txt
 from ...texts import dialogs as dlg
 from ...texts.messages import render
-from .. import _dialogs
+from .. import _dialogs, _theme
 from .._background import LatestTask
 from .._errors import show_failure
 from .._handles import (
@@ -183,7 +183,7 @@ class CompareWindow(QWidget):
         buttons.addStretch()
 
         self._line = QLabel()
-        self._line.setStyleSheet("color: #888;")
+        _theme.set_role(self._line, _theme.Role.LINE)
 
         self._changes = ChangesPanel()
         self._changes.mark_requested.connect(self._on_mark_requested)
@@ -216,7 +216,7 @@ class CompareWindow(QWidget):
         self._document.setObjectName(COMPARE_DOCUMENT)
         self._document.currentIndexChanged.connect(lambda _index: self._chosen())
         self._summary = QLabel()
-        self._summary.setStyleSheet("color: #888;")
+        _theme.set_role(self._summary, _theme.Role.LINE)
         self._row = QHBoxLayout()
         self._row.addWidget(QLabel(txt.DOCUMENT_LABEL))
         self._row.addWidget(self._document)

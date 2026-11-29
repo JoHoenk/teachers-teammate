@@ -26,7 +26,7 @@ from ..exceptions import ModelDownloadCancelledError
 from ..texts import addons as txt
 from ..texts import dialogs as dlg
 from ..texts.models import MODEL_LABEL
-from . import _html
+from . import _html, _theme
 from ._constants import _SPACY_MODEL_CHOICES
 from ._long_job import ABORTED, LongJobThread
 
@@ -94,7 +94,8 @@ class AddonInstallerDialog(QDialog):
         if meta["size_warning"]:
             warn = QLabel(meta["size_warning"])
             warn.setWordWrap(True)
-            warn.setStyleSheet("color: #c0392b; font-weight: bold;")
+            _theme.set_role(warn, _theme.Role.LINE, _theme.Tone.ERROR)
+            _theme.set_bold(warn)
             layout.addWidget(warn)
 
         self._log = QPlainTextEdit()
@@ -273,7 +274,7 @@ class ReaderDownloadDialog(QDialog):
 
     def _on_ok(self) -> None:
         self._bar.setValue(100)
-        self._status.setText(_html.green(txt.READER_DOWNLOADED))
+        self._status.setText(_html.toned(txt.READER_DOWNLOADED, _theme.Tone.SUCCESS))
         self._start_btn.setText(txt.BUTTON_DONE)
         self._cancel_btn.setText(txt.BUTTON_CLOSE)
         self._cancel_btn.setEnabled(True)

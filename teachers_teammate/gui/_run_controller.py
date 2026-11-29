@@ -28,7 +28,7 @@ from ..texts import dialogs as dlg
 from ..texts import main_window as txt
 from ..texts import run
 from ..texts.run import BATTERY_WARNING
-from . import _handles
+from . import _handles, _theme
 from ._background import LatestTask
 from ._chart_widget import ChartWidget
 from ._errors import show_notice
@@ -135,12 +135,7 @@ class RunController(QObject):
                 style.standardIcon(QStyle.StandardPixmap.SP_MediaPlay),
             )
         )
-        self.run_button.setStyleSheet(
-            "QPushButton { background: #27ae60; color: white; font-weight: bold; "
-            "font-size: 10pt; padding: 6px 12px; border-radius: 4px; } "
-            "QPushButton:hover { background: #219a52; } "
-            "QPushButton:disabled { background: #95a5a6; }"
-        )
+        _theme.set_role(self.run_button, _theme.Role.PRIMARY)
         self.stop_button = QPushButton(run.STOP)
         self.stop_button.setObjectName(_handles.STOP_BUTTON)
         self.stop_button.setToolTip(run.STOP_TOOLTIP)
@@ -156,14 +151,14 @@ class RunController(QObject):
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
         self.progress_bar.setTextVisible(True)
-        self.progress_bar.setFormat("Idle")
+        self.progress_bar.setFormat(run.IDLE)
         self.awake_note = QLabel()
         self.awake_note.setWordWrap(True)
-        self.awake_note.setStyleSheet("color: #888888; font-size: 11px;")
+        _theme.set_role(self.awake_note, _theme.Role.NOTE)
         self.awake_note.setVisible(False)
         self.battery_note = QLabel(BATTERY_WARNING)
         self.battery_note.setWordWrap(True)
-        self.battery_note.setStyleSheet("color: #e6a23c; font-size: 11px;")
+        _theme.set_role(self.battery_note, _theme.Role.NOTE, _theme.Tone.WARNING)
         self.battery_note.setVisible(False)
         self._worker: WorkerLike | None = None
         self._reading_first = ""  # the file the reading pass is on, until it leaves it
@@ -190,14 +185,14 @@ class RunController(QObject):
         self.run_button.setEnabled(True)
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
-        self.progress_bar.setFormat("Idle")
+        self.progress_bar.setFormat(run.IDLE)
 
     def show_checking(self) -> None:
         """Say on the bar that the requirements of a run are being checked."""
         self.run_button.setEnabled(False)
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
-        self.progress_bar.setFormat("Checking requirements…")
+        self.progress_bar.setFormat(run.CHECKING_REQUIREMENTS)
 
     def warn_busy(self) -> None:
         """Say on the window that a run is already going."""

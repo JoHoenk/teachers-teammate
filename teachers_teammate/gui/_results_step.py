@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 from ..settings_schema import DEFAULTS
 from ..texts import dialogs as dlg
 from ..texts import main_window as txt
-from . import _dialogs, _handles
+from . import _dialogs, _handles, _theme
 from ._path_row import PathRow
 
 
@@ -194,8 +194,8 @@ class ResultsStep(QObject):
         self._docx_format.setEnabled(self._docx_enabled.isChecked())
         self._text_mode.setEnabled(self._text_enabled.isChecked())
         missing_folder = self._text_enabled.isChecked() and not self._output_dir.text().strip()
-        color = "#e67e22" if missing_folder else "#888"
-        self._text_hint.setStyleSheet(f"color: {color}; font-size: 8pt;")
+        tone = _theme.Tone.WARNING if missing_folder else _theme.Tone.MUTED
+        _theme.set_role(self._text_hint, _theme.Role.NOTE, tone)
 
     def _on_widget_changed(self) -> None:
         """Show the new state and tell the owner the teacher changed a choice."""

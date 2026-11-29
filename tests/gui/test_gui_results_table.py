@@ -15,6 +15,7 @@ from teachers_teammate.domain.proofreading.review import CorrectionReview, Uncle
 from teachers_teammate.domain.run_summary import FileOutcome, FileStatus
 from teachers_teammate.texts import review as txt
 from teachers_teammate.texts.run import stopped_message
+from teachers_teammate.gui import _theme
 from teachers_teammate.gui._export_menu import ExportKind
 from teachers_teammate.gui._results_table import ResultsTable
 from teachers_teammate.gui._types import FileDoneEvent, StageStatus
@@ -656,7 +657,7 @@ def test_a_skipped_result_is_shown_as_skipped_not_as_a_failure(qtbot) -> None:
     assert duration is not None
     assert duration.text() == ""
     background = ocr.background().color().name()
-    assert background not in ("#1a3d2a", "#3d1a1a")
+    assert background not in (_theme.ROW_SAVED, _theme.ROW_ERROR)
 
 
 @pytest.mark.gui

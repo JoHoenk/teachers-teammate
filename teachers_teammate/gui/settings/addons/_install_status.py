@@ -30,14 +30,10 @@ from PySide6.QtWidgets import (
 from ....domain.install_item import SPACY_ITEM, UPDATE_ADDONS_ITEM, InstallItem, InstallKind
 from ....texts import addons as txt
 from ....texts import dialogs as dlg
-from ... import _html
+from ... import _html, _theme
 from ..._install_round import InstallRound
 from ..._long_job import ABORTED
 
-#: The status line and the hint under it: small and grey, so the page's content stays first.
-_HINT_STYLE = "color: #888; font-size: 11px;"
-#: A status line that asks for something (a restart, a failure).
-_WARNING_STYLE = "color: #e67e22; font-size: 11px;"
 #: How often the elapsed time of a step without a percentage is redrawn.
 _ELAPSED_TICK_MS = 1000
 #: How long "Copied." stays on the copy button.
@@ -134,7 +130,7 @@ class InstallStatusPane(QWidget):
         """Build the status line, the progress bar and the line pip writes while it works."""
         self._status = QLabel(self._idle_status)
         self._status.setWordWrap(True)
-        self._status.setStyleSheet(_HINT_STYLE)
+        _theme.set_role(self._status, _theme.Role.NOTE)
         layout.addWidget(self._status)
 
         self._dl_progress = QProgressBar()
@@ -146,7 +142,7 @@ class InstallStatusPane(QWidget):
 
         # Best effort: the package pip is working on now, from its own log lines.
         self._hint = QLabel()
-        self._hint.setStyleSheet(_HINT_STYLE)
+        _theme.set_role(self._hint, _theme.Role.NOTE)
         self._hint.hide()
         layout.addWidget(self._hint)
 
@@ -269,7 +265,8 @@ class InstallStatusPane(QWidget):
         """Write the status line; *warning* colours it as something to act on."""
         self._status_line = text
         self._show_status_line()
-        self._status.setStyleSheet(_WARNING_STYLE if warning else _HINT_STYLE)
+        tone = _theme.Tone.WARNING if warning else _theme.Tone.MUTED
+        _theme.set_role(self._status, _theme.Role.NOTE, tone)
 
     def _show_status_line(self) -> None:
         """Draw the status line, with the running time while the step reports no percentage."""

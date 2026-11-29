@@ -183,7 +183,7 @@ def test_a_form_label_a_header_and_an_html_fragment_are_findings() -> None:
         '    form.addRow("", self._hint)\n'
         '    table.setHorizontalHeaderLabels(["Tag", other])\n'
         '    spin.setSuffix(" DPI")\n'
-        '    label.setText(_html.green("Done"))\n'
+        '    label.setText(_html.toned("Done", Tone.SUCCESS))\n'
         '    label.setText(_html.link("retry", "Try again"))\n'
         "    label.setText(_html.bold(name))\n"
     )

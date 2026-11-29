@@ -183,6 +183,28 @@ def test_setup_assistant_check_leaves_the_environment_as_it_found_it(monkeypatch
     assert {name: os.environ.get(name) for name in watched} == before
 
 
+def test_setup_assistant_check_leaves_no_wizard_behind() -> None:
+    """
+    Given  the Setup Assistant check, which builds the whole wizard
+    When   it has run
+    Then   the wizard it built is gone from the process, so a later restyle of the app (the GUI
+           tests after it) finds no wizard waiting for its deletion to crash on
+    """
+    from PySide6.QtWidgets import QApplication  # noqa: PLC0415
+
+    from teachers_teammate.gui.setup import SetupAssistant  # noqa: PLC0415
+
+    def wizards() -> int:
+        return sum(isinstance(w, SetupAssistant) for w in QApplication.topLevelWidgets())
+
+    frozen_modes._check_qt()  # the application the count reads
+    before = wizards()
+
+    assert frozen_modes._check_setup_assistant() is None
+
+    assert wizards() == before
+
+
 def test_forget_keys_removes_every_provider_key(credential_file, keychain) -> None:
     """Given keys of two providers and an unrelated one, When forget_keys runs, Then only the provider keys are gone."""
     credential_file["credentials/OPENAI_API_KEY"] = "sk-openai"

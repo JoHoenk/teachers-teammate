@@ -1,16 +1,12 @@
-"""Shared constants and small pure helpers for the GUI."""
+"""Shared constants and small pure helpers for the GUI.
+
+What a colour means lives in ``_theme``; this module keeps the choices a picker offers.
+"""
 
 from __future__ import annotations
 
 from ..domain.language import LANGUAGES
 from ..domain.name_models import FALLBACK_SPACY_MODEL, SPACY_MODELS
-
-_COLOUR_ERROR = "#c0392b"
-_COLOUR_OK = "#27ae60"
-_COLOUR_CACHED = "#1e8449"
-_COLOUR_OCR_BAR = "#3498db"
-_COLOUR_CORRECTION_BAR = "#e67e22"
-_COLOUR_EVAL_BAR = "#8e44ad"
 
 # Common languages offered in the dropdown (user may type custom values).  The list itself
 # lives in the domain so the CLI and the system-locale mapping use exactly the same names.

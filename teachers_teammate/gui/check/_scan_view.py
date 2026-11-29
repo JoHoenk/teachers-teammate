@@ -23,9 +23,9 @@ from PySide6.QtWidgets import (
 from ...domain.page_layout import Mark
 from ...texts import check as check_text
 from ...texts import review as txt
+from .. import _theme
 from .._image_utils import load_pixmap
 from .._image_view import ZoomableImageView
-from . import _style
 
 #: Blank space around and between the pages.
 _MARGIN = 8
@@ -234,7 +234,7 @@ class ScanView(ZoomableImageView):
         mark = self._mark
         if mark is None or self._showing_originals:
             return
-        wash = QBrush(_style.scan_wash(mark.shade))
+        wash = QBrush(_theme.scan_wash(mark.shade))
         for page, corners in mark.polygons:
             points = self._page_points(page, corners)
             if len(points) < 3:
@@ -323,7 +323,7 @@ class ScanView(ZoomableImageView):
         item = self._scene.addText("(image unavailable)")
         if item is None:
             return 0.0
-        item.setDefaultTextColor(QColor("#888888"))
+        item.setDefaultTextColor(QColor(_theme.MUTED))
         item.setPos(_MARGIN, y)
         return item.boundingRect().height()
 
@@ -455,7 +455,7 @@ class ScanPane(QWidget):
         self._build_zoom()
 
         self._caption = QLabel()
-        self._caption.setStyleSheet("color: #888;")
+        _theme.set_role(self._caption, _theme.Role.LINE)
         self._caption.setVisible(False)
 
         strip = QHBoxLayout()

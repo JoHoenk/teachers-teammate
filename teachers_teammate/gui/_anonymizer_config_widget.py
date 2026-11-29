@@ -39,12 +39,11 @@ from ..domain.local_models import PRIVACY_ADDON_ID
 from ..messages import log_failure
 from ..texts import dialogs as dlg
 from ..texts import privacy
+from . import _theme
 from ._background import LatestTask
 from ._errors import show_notice
 
 _logger = logging.getLogger(__name__)
-
-_INVALID_BG = QColor("#ffd0d0")
 
 
 class _TextListBox(QWidget):
@@ -62,7 +61,7 @@ class _TextListBox(QWidget):
         layout.addWidget(title)
         note = QLabel(intro)
         note.setWordWrap(True)
-        note.setStyleSheet("color: #888; font-size: 11px;")
+        _theme.set_role(note, _theme.Role.NOTE)
         layout.addWidget(note)
 
         self._list = QListWidget()
@@ -172,10 +171,7 @@ class AnonymizerConfigWidget(QWidget):
         accuracy_warning = QLabel(privacy.ANONYMISATION_NOTE)
         accuracy_warning.setWordWrap(True)
         accuracy_warning.setTextFormat(Qt.TextFormat.RichText)
-        accuracy_warning.setStyleSheet(
-            "background: #fff3cd; color: #664d03; border: 1px solid #ffca2c; "
-            "border-radius: 4px; padding: 6px; font-size: 11px;"
-        )
+        _theme.set_role(accuracy_warning, _theme.Role.BANNER_NOTE)
         root.addWidget(accuracy_warning)
 
         self._tabs = QTabWidget()
@@ -222,7 +218,7 @@ class AnonymizerConfigWidget(QWidget):
         primary_hint = QLabel(privacy.PRIMARY_MODEL_HINT)
         primary_hint.setWordWrap(True)
         primary_hint.setTextFormat(Qt.TextFormat.RichText)
-        primary_hint.setStyleSheet("color: #555; font-size: 11px;")
+        _theme.set_role(primary_hint, _theme.Role.NOTE)
         layout.addWidget(primary_hint)
 
         sep0 = QFrame()
@@ -242,11 +238,11 @@ class AnonymizerConfigWidget(QWidget):
         secondary_hint = QLabel(privacy.EXTRA_MODEL_HINT)
         secondary_hint.setWordWrap(True)
         secondary_hint.setTextFormat(Qt.TextFormat.RichText)
-        secondary_hint.setStyleSheet("color: #555; font-size: 11px;")
+        _theme.set_role(secondary_hint, _theme.Role.NOTE)
         layout.addWidget(secondary_hint)
 
         self._spacy_status_lbl = QLabel()
-        self._spacy_status_lbl.setStyleSheet("color: #c0392b; font-size: 11px;")
+        _theme.set_role(self._spacy_status_lbl, _theme.Role.NOTE, _theme.Tone.ERROR)
         self._spacy_status_lbl.setVisible(False)
         layout.addWidget(self._spacy_status_lbl)
 
@@ -289,7 +285,7 @@ class AnonymizerConfigWidget(QWidget):
         regex_layout.addLayout(btn_row)
 
         self._error_label = QLabel()
-        self._error_label.setStyleSheet("color: #c0392b; font-size: 11px;")
+        _theme.set_role(self._error_label, _theme.Role.NOTE, _theme.Tone.ERROR)
         self._error_label.setVisible(False)
         regex_layout.addWidget(self._error_label)
 
@@ -347,7 +343,7 @@ class AnonymizerConfigWidget(QWidget):
         layout.addWidget(self._mapping_table)
 
         self._preview_error = QLabel()
-        self._preview_error.setStyleSheet("color: #c0392b;")
+        _theme.set_role(self._preview_error, _theme.Role.LINE, _theme.Tone.ERROR)
         self._preview_error.setWordWrap(True)
         self._preview_error.setVisible(False)
         layout.addWidget(self._preview_error)
@@ -475,7 +471,9 @@ class AnonymizerConfigWidget(QWidget):
             problem = pattern_problem(tag, pattern, others)
         for item in items:
             if item is not None:
-                item.setBackground(_INVALID_BG if problem else self._table.palette().base())
+                item.setBackground(
+                    QColor(_theme.ROW_ERROR) if problem else self._table.palette().base()
+                )
                 item.setToolTip(privacy.invalid_pattern_row(problem) if problem else "")
         return problem is None
 
@@ -491,7 +489,7 @@ class AnonymizerConfigWidget(QWidget):
         count = 0
         for row in range(self._table.rowCount()):
             item = self._table.item(row, 1)
-            if item and item.background().color() == _INVALID_BG:
+            if item and item.background().color() == QColor(_theme.ROW_ERROR):
                 count += 1
         return count
 

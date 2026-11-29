@@ -123,6 +123,18 @@ INFO_MARK = "\u24d8"
 ERROR_MARK = "\u2717"
 STEP_INFO_MARK = "i"
 
+#: The stage of a file in the results table: waiting, running, done.  A failed stage is
+#: :data:`ERROR_MARK`, and the two cells whose word says what happened are the last two.
+PENDING_MARK = "-"
+RUNNING_MARK = "\u25b6"
+DONE_MARK = "\u2713"
+SKIPPED_TEXT = "skipped"
+STOPPED_TEXT = "stopped"
+
+#: The mark a privacy line starts with: the level of a step, and the verdict on the whole flow.
+DOT_MARK = "\u25cf"
+TRIANGLE_MARK = "\u25b2"
+
 #: The results table's right-click menu.
 MENU_CHECK = "Check"
 MENU_RERUN_RECOGNITION = "Re-run Text Recognition"

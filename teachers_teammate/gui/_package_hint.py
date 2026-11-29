@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 from ..domain.install_item import InstallItem, InstallKind
 from ..texts import addons as addon_text
 from ..texts.issues import package_missing_line
+from . import _theme
 from ._model_guidance import OpenDownloads
 
 
@@ -39,7 +40,7 @@ class PackageHint(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         self._label = QLabel()
-        self._label.setStyleSheet("color: #c0392b;")
+        _theme.set_role(self._label, _theme.Role.LINE, _theme.Tone.ERROR)
         self._label.setWordWrap(True)
         self._label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self._label, stretch=1)

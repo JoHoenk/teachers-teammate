@@ -33,8 +33,9 @@ text only, and ``--steps correct`` sends step ① alone.  Every setup writes fil
 the runs and the size measurements of one machine by that name.  ``run`` refuses to start when the
 prompts, the answer format or the window changed since the current ``eval_version``
 (``tools/evaluation/core/protocol.json``), and refuses to resume a run whose sessions would not be
-one run.  The work itself lives in :mod:`tools.evaluation`; this file only parses arguments and
-prints.
+one run.  ``replay --run FILE`` sends steps ② and ③ again on the step-① answers of a stored run
+(:mod:`tools.evaluation.run.replay`).  The work itself lives in :mod:`tools.evaluation`; this file
+only parses arguments and prints.
 """
 
 from __future__ import annotations
@@ -77,7 +78,7 @@ from tools.evaluation.core.modes import (
 from tools.evaluation.core.paths import store_argument, workspace_path
 from tools.evaluation.core.performance import performance_of
 from tools.evaluation.core.records import Answer, question_sha256
-from tools.evaluation.run import defaults, protocol, run_log, runner
+from tools.evaluation.run import defaults, protocol, replay, run_log, runner
 from tools.evaluation.run.app_corrector import (
     BUILT_EXCHANGES,
     CorrectorFactory,
@@ -176,6 +177,8 @@ def _matrix(args: argparse.Namespace) -> runner.Matrix:
         compact_json=args.compact_json,
         options=tuple(args.option),
         prompt=args.prompt,
+        first_repeat=args.first_repeat,
+        replay=args.replay_series,
         question_sha256=args.question_sha256,
     )
 
@@ -200,6 +203,16 @@ def _seams(args: argparse.Namespace) -> runner.Seams:
     ) -> CorrectorFactory:
         # The seam promises a recording client; the app's factory wants the app's client type,
         # which is what the recording client is.
+        if args.replay_source is not None:
+            return replay.replay_factory(
+                cast(OllamaClient, client),
+                timeout=args.timeout,
+                num_ctx=protocol.NUM_CTX,
+                profile=profile,
+                steps=steps,
+                source=args.replay_source,
+                records=args.replay_records,
+            )
         return app_corrector_factory(
             cast(OllamaClient, client),
             timeout=args.timeout,
@@ -381,6 +394,11 @@ def _run(args: argparse.Namespace) -> int:
     whole = reader.read_testset(args.store, args.testset)
     args.question_sha256 = question_sha256(whole)
     records = [record for record in whole if record.language in languages]
+    return _execute(args, records, stamp)
+
+
+def _execute(args: argparse.Namespace, records: list, stamp: protocol.Stamp) -> int:
+    """Run the matrix *args* describes over *records*, or only plan it with ``--dry-run``."""
     if args.dry_run:
         # A dry run sends nothing but the server probe: the memory agent is not asked.
         args.gpu_agent_client = None
@@ -417,6 +435,96 @@ def _run(args: argparse.Namespace) -> int:
     if result.refused:
         return _refuse("\n\n".join(result.refused))
     return 0
+
+
+def _replay(args: argparse.Namespace) -> int:
+    """Replay steps ② and ③ on the step-① answers of every ``--run``, or say why not.
+
+    Every source is checked before the first request, so a bad third file does not stop a replay
+    after the first two have run.
+    """
+    if problem := _machine_problem(args):
+        return _refuse(problem)
+    try:
+        stamp = protocol.current_stamp()
+    except protocol.ProtocolError as error:
+        return _refuse(str(error))
+    steps = (Step.CORRECT, *args.replay_steps)
+    planned: list[tuple[argparse.Namespace, list]] = []
+    for path in args.run:
+        try:
+            source = replay.read_source(path)
+        except (FormatError, OSError) as error:
+            return _refuse(f"{path}: {error}")
+        if problem := replay.source_problem(source):
+            return _refuse(problem)
+        prepared = _replay_args(args, source, steps, stamp)
+        if isinstance(prepared, str):
+            return _refuse(prepared)
+        planned.append(prepared)
+    for one, records in planned:
+        print(f"replay of {one.replay_source.path.name}", flush=True)
+        if code := _execute(one, records, stamp):
+            return code
+    return 0
+
+
+def _replay_args(
+    args: argparse.Namespace,
+    source: replay.ReplaySource,
+    steps: tuple[Step, ...],
+    stamp: protocol.Stamp,
+) -> tuple[argparse.Namespace, list] | str:
+    """Return the arguments of the replay of *source* and its texts, or why it cannot run.
+
+    The source decides what a run's own options decide: the test set and its languages, the model
+    and step ①'s request, the repeat and its seed.
+    """
+    header = source.header
+    one = argparse.Namespace(**vars(args))
+    if missing := layout.missing(args.store, [header.input.testset]):
+        return f"{args.store}: the store has no test set {', '.join(missing)}"
+    whole = reader.read_testset(args.store, header.input.testset)
+    if question_sha256(whole) != header.input.question_sha256:
+        return f"{source.path.name}: the store's {header.input.testset} holds other texts now"
+    records = [record for record in whole if record.language in header.input.languages]
+    one.testset = header.input.testset
+    one.language = list(header.input.languages)
+    one.question_sha256 = header.input.question_sha256
+    one.model = [header.protocol.model]
+    one.temperature = [header.protocol.temperature]
+    one.option = list(header.protocol.sampling)
+    one.prompt = header.protocol.step_one_prompt
+    one.compact_json = "on" if header.protocol.compact_json else "off"
+    one.setup = [(Exchange.TEXT_FIRST, steps)]
+    one.repeat = 1
+    one.first_repeat = header.run.repeat
+    one.seed = header.run.seed - (header.run.repeat - 1)
+    one.replay_series = source.series
+    one.replay_source = source
+    one.replay_records = records
+    one.no_smoke = True
+    matrix = _matrix(one)
+    profile = matrix.profile_of(header.protocol.model, header.protocol.temperature)
+    if problem := replay.check_source(
+        source, records, profile=profile, steps=steps, num_ctx=protocol.NUM_CTX
+    ):
+        return problem
+    planned = runner.header_of(
+        matrix,
+        exchange=Exchange.TEXT_FIRST,
+        steps=steps,
+        model=header.protocol.model,
+        temperature=header.protocol.temperature,
+        repeat=header.run.repeat,
+        seed=header.run.seed,
+        stamp=stamp,
+        probe=_seams(one).probe,
+        records=records,
+    )
+    if problem := replay.request_mismatch(header, planned):
+        return f"{source.path.name}: {problem}"
+    return one, records
 
 
 def _dry_run(args: argparse.Namespace, records: list, stamp: protocol.Stamp) -> int:
@@ -590,6 +698,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
     _run_command(sub)
+    _replay_command(sub)
     return parser
 
 
@@ -597,13 +706,12 @@ def _run_command(sub) -> None:
     """Add the subcommand that sends every test text to the models."""
     run = sub.add_parser("run", help="send every test text to the models")
     # Filled in once the store is read: the whole set's hash, which a subset run still records.
-    run.set_defaults(question_sha256="")
-    run.add_argument(
-        "--store",
-        type=store_argument,
-        required=True,
-        help="the store the run writes into, a clone of teachers-teammate-evals: its answers go "
-        "to runs/ below it, and the test set is read from testsets/<name>/",
+    run.set_defaults(
+        question_sha256="",
+        first_repeat=1,
+        replay_series="",
+        replay_source=None,
+        replay_records=(),
     )
     run.add_argument(
         "--testset",
@@ -671,7 +779,6 @@ def _run_command(sub) -> None:
         help="the steps of the exchange that run, comma-separated: correct, explain, unclear "
         "(default: every step the exchange has).  A step that is not asked for is not sent.",
     )
-    run.add_argument("--timeout", type=float, default=900.0)
     run.add_argument(
         "--repeat",
         type=int,
@@ -686,70 +793,127 @@ def _run_command(sub) -> None:
         help="seed of the first repeat (default %(default)s); repeat k uses seed + k - 1",
     )
     run.add_argument(
+        "--no-smoke",
+        action="store_true",
+        help="Skip the smoke check that screens each setup before its first session.",
+    )
+    _measurement_arguments(run)
+    run.set_defaults(handler=_run)
+
+
+def _replay_steps(text: str) -> tuple[Step, ...]:
+    """Return the steps of a ``--steps explain,unclear`` list of a replay, or refuse it."""
+    steps = _steps(text)
+    if Step.EXPLAIN not in steps or not set(steps) <= set(replay.REPLAY_STEPS):
+        raise argparse.ArgumentTypeError("a replay sends 'explain' or 'explain,unclear'")
+    return steps
+
+
+def _replay_command(sub) -> None:
+    """Add the subcommand that replays steps ② and ③ on the step-① answers of stored runs."""
+    command = sub.add_parser(
+        "replay",
+        help="send steps ② and ③ again on the step-① answers of stored runs",
+        description="Send steps ② and ③ on the corrected text of each stored run, so a setup of "
+        "the later steps is measured on the same corrections without sending step ① again.  "
+        "The source decides the test set, the model, step ①'s request and the repeat; the "
+        "model's digest on the server must be the source's.  Each source writes a file of its "
+        "own, with the source's series key as its 'replay' axis.",
+    )
+    command.set_defaults(question_sha256="", replay_source=None)
+    command.add_argument(
+        "--run",
+        action="append",
+        required=True,
+        type=workspace_path,
+        metavar="FILE",
+        help="a stored run of the text-first exchange whose step-① answers are replayed "
+        "(repeatable)",
+    )
+    command.add_argument(
+        "--steps",
+        dest="replay_steps",
+        type=_replay_steps,
+        default=replay.REPLAY_STEPS,
+        metavar="LIST",
+        help="the steps to send: 'explain' or 'explain,unclear' (default)",
+    )
+    _measurement_arguments(command)
+    command.set_defaults(handler=_replay)
+
+
+def _measurement_arguments(command) -> None:
+    """Add the options a run and a replay share: the store, the machine and how to measure."""
+    # Set from --gpu-agent once the run starts (_use_gpu_agent).
+    command.set_defaults(gpu_agent_client=None, gpu_agent_record=None)
+    command.add_argument(
+        "--store",
+        type=store_argument,
+        required=True,
+        help="the store the run writes into, a clone of teachers-teammate-evals: its answers go "
+        "to runs/ below it, and the test set is read from testsets/<name>/",
+    )
+    command.add_argument("--timeout", type=float, default=900.0)
+    command.add_argument(
         "--isolate",
         action="store_true",
         help="unload every model first and refuse a server that will not become idle; unload "
         "the model afterwards.  Use it for speed runs, and only on a server you own.",
     )
-    run.add_argument(
+    command.add_argument(
         "--gpu-sampler",
         choices=["amd", "nvidia"],
         default=None,
         help="sample the graphics memory in use during the run (needs amd-smi or nvidia-smi on "
         "the machine with the card)",
     )
-    run.add_argument(
+    command.add_argument(
         "--gpu-ssh",
         default="",
         metavar="COMMAND",
         help="reach the machine with the card through this command, e.g. 'ssh.exe user@host' "
         "(from WSL the Windows client holds the key); empty: this machine",
     )
-    run.add_argument(
+    command.add_argument(
         "--gpu-agent",
         default=None,
         metavar="URL",
         help="sample the graphics memory through the memory agent on the machine with the card "
         "(tools/evaluation/run/gpu_agent.py), e.g. http://HOST:11436; no shell access needed",
     )
-    run.add_argument(
+    command.add_argument(
         "--gpu-token-file",
         type=Path,
         default=None,
         metavar="PATH",
         help="file holding the agent's token, sent as X-Token",
     )
-    run.add_argument(
+    command.add_argument(
         "--machine",
         required=True,
         help="the id of the machine the server runs on, from the store's machines/, written into "
         "the run header; a report joins the runs and the size measurements of one machine by it",
     )
-    run.add_argument(
+    command.add_argument(
         "--cpu-only",
         action="store_true",
         help="keep the model off the card (num_gpu 0 with every request) and measure the "
         "processor; needs a machine id without a card, and that id needs this flag",
     )
-    run.add_argument(
+    command.add_argument(
         "--progress",
         choices=STYLES,
         default="auto",
         help="How to show how far the run is, on stderr: 'auto' (a bar on a terminal, one line "
         "per text otherwise, default), 'lines' or 'off'.  The per-text lines stay on stdout.",
     )
-    run.add_argument(
-        "--no-smoke",
-        action="store_true",
-        help="Skip the smoke check that screens each setup before its first session.",
-    )
-    run.add_argument(
+    command.add_argument(
         "--dry-run",
         action="store_true",
         help="Print the sessions the run would write, the files already complete and the "
         "refusals, and send nothing but the server probe.  Exit code 2 on a refusal.",
     )
-    run.add_argument(
+    command.add_argument(
         "--log",
         type=workspace_path,
         default=None,
@@ -758,8 +922,7 @@ def _run_command(sub) -> None:
         "with its seconds and its pieces, and how the run ended (finished, refused or "
         "interrupted).  A run that is paused with Ctrl-C still says where it stopped.",
     )
-    run.add_argument("--ollama-url", default=defaults.default_ollama_url())
-    run.set_defaults(handler=_run)
+    command.add_argument("--ollama-url", default=defaults.default_ollama_url())
 
 
 def main(argv: list[str] | None = None) -> int:

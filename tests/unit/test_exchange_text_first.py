@@ -122,6 +122,24 @@ def test_every_step_leaves_a_report() -> None:
     assert [report.step for report in result.reports] == ["correct", "explain", "unclear"]
 
 
+def test_a_corrected_text_made_earlier_gets_the_review_a_proofreading_gives() -> None:
+    """
+    Given  a text, the corrected text step ① made of it, and the same answers to steps ② and ③
+    When   the exchange reviews that corrected text, and proofreads the text with step ① answering it
+    Then   the review sends no step ① and gives the same text and review as the proofreading
+    """
+    notes, unclear = _notes((1, "grammar", "Der Akkusativ.")), _unclear("Er ist nett.")
+    review_port = FakePort(answer(notes), answer(unclear))
+
+    reviewed = TextFirstExchange(review_port).review(SOURCE, CORRECTED, _ctx())
+    proofread = TextFirstExchange(
+        FakePort(answer(CORRECTED), answer(notes), answer(unclear))
+    ).proofread(SOURCE, _ctx())
+
+    assert [request.step for request in review_port.requests] == ["explain", "unclear"]
+    assert (reviewed.text, reviewed.review) == (proofread.text, proofread.review)
+
+
 def test_a_text_without_edits_is_not_explained() -> None:
     """
     Given  a text the model leaves unchanged

@@ -2580,3 +2580,17 @@ test_suite(
         ":unit_tests",
     ],
 )
+
+# Steps ② and ③ replayed on a stored run's step-① answers: the pieces, the exchange, the refusals,
+# and ``evaluate replay`` against the fake server.
+app_test(
+    "tools/test_evaluation_replay.py",
+    extra_srcs = ["fakes/fake_ollama.py"],
+    deps = _FORMAT_DEPS + _LANGCHAIN_DEPS + _REQUESTS_DEPS + [
+        "//tools:evaluate",
+        "//tools/evaluation:core",
+        "//tools/evaluation:run",
+        "//tools/evaluation:store",
+        "@ocr_test_dependencies//ollama:pkg",
+    ],
+)

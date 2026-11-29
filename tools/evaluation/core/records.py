@@ -441,6 +441,9 @@ class Protocol:
     explainer: str = ""
     """The model tag that wrote the explanations, when another model did (review mode B)."""
 
+    replay: str = ""
+    """The series key hash of the run whose step-① answers were replayed; empty when step ① ran."""
+
     extra: Mapping[str, Any] = field(default_factory=dict, compare=False, repr=False)
     """Axes a newer writer added; kept, written back, and part of the compare key.
 

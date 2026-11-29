@@ -93,6 +93,10 @@ class Matrix:
     prompt: str = ""
     """The step-① prompt variant (``--prompt``); empty: the model's own (the standard prompt unless
     a variant was adopted for it), ``standard``: the standard prompt whatever the model has."""
+    first_repeat: int = 1
+    """The number of the first repeat; a replay keeps the repeat of the run it replays."""
+    replay: str = ""
+    """The series key hash of the run a replay reviews (:mod:`.replay`); empty: step ① is sent."""
     question_sha256: str = ""
     """The hash of the whole test set, which a run of a subset still records.
 
@@ -215,6 +219,7 @@ def header_of(  # noqa: PLR0913  # one argument per fact the header records
         testset=matrix.testset,
         question_sha256=matrix.question_sha256 or question_sha256(records),
         texts=len(records),
+        replay=matrix.replay,
     )
 
 
@@ -317,7 +322,7 @@ def plan(
         for model in matrix.models:
             for asked in matrix.temperatures:
                 temperature = matrix.temperature_of(model, asked)
-                for repeat in range(1, matrix.repeats + 1):
+                for repeat in range(matrix.first_repeat, matrix.first_repeat + matrix.repeats):
                     seed = matrix.seed_of(repeat)
                     header = header_of(
                         matrix,

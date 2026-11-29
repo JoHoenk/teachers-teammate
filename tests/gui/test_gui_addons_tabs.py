@@ -28,7 +28,7 @@ from teachers_teammate.gui.settings.addons import (
     ReadingModelsTab,
 )
 
-from ._gui_harness import settings_context
+from ._gui_harness import drain, settings_context
 from ._service_stubs import RecommendationServiceStub
 
 #: The two provider packages the stub service offers, and the German name-detection model.
@@ -239,6 +239,7 @@ def test_the_ollama_tab_lists_the_catalog_and_marks_a_downloaded_model(qtbot) ->
         ollama_url="http://127.0.0.1:11434",
     )
     qtbot.addWidget(tab)
+    drain(qtbot)  # the tab resolved the profile for this computer when it was built
 
     assert DEFAULT_OCR_MODEL in tab.all_tags()
 
@@ -251,4 +252,5 @@ def test_the_ollama_tab_lists_the_catalog_and_marks_a_downloaded_model(qtbot) ->
 
     item = tab._model_items[DEFAULT_OCR_MODEL]
     assert item.text(3).startswith("✓")
-    assert tab.checked_models() == []
+    # The models the app ticks for download are the ones still missing, never this one.
+    assert DEFAULT_OCR_MODEL not in tab.checked_models()

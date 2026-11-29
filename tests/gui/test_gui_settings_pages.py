@@ -24,7 +24,7 @@ from teachers_teammate.domain.model_fit import RECOMMENDED
 from teachers_teammate.domain.model_listing import ModelListing
 from teachers_teammate.domain.providers import ProviderInfo
 from teachers_teammate.gui import _anonymizer_config_widget, _dialogs, _theme
-from teachers_teammate.gui._background import wait_for_background_tasks
+from teachers_teammate.gui._background import pending_background_tasks
 from teachers_teammate.texts import review as txt
 from teachers_teammate.gui._model_item_delegate import ITEM_LABEL_ROLE
 from teachers_teammate.gui._ocr_config_selector import OcrConfigSelector
@@ -60,7 +60,7 @@ from teachers_teammate.gui.settings._ai_setup_page import AiSetupPage
 from teachers_teammate.gui.settings._online_services_page import OnlineServicesPage
 
 from ..fakes.fake_keyring import FakeKeyring
-from ._gui_harness import settings_context
+from ._gui_harness import drain, settings_context
 from ._service_stubs import services_of
 from ._settings_stubs import (
     CachingDummyAppService,
@@ -127,6 +127,7 @@ def test_the_service_hint_warns_about_an_unencrypted_server(qtbot, url: str, exp
            server of the teacher's choosing is not encrypted
     """
     section = _proofreading(qtbot, values={"correction_provider": "ollama", "ollama_url": url})
+    drain(qtbot)  # the hint was rendered from what the section asked of this computer
 
     assert expected in section._where_hint.text()
 
@@ -1220,7 +1221,7 @@ def test_typing_the_ollama_url_does_not_redetect_until_editing_finished(qtbot) -
 
     for partial in ("h", "ht", "http", "http://192.168", "http://192.168.1.50:11434"):
         page._ollama_url.setText(partial)
-    qtbot.wait(100)
+    drain(qtbot)  # a (wrongly) started detection would have run by now
     assert len(svc.detect_calls) == calls_before
     assert announced == []
 
@@ -1606,6 +1607,7 @@ def test_a_fetched_listing_is_shown_in_the_combo(qtbot) -> None:
     Then   the model combo is updated and the status shows green
     """
     section = _proofreading(qtbot, values={"correction_provider": "ollama"})
+    drain(qtbot)  # the list the section asked for on load has arrived
 
     section._show_listing(ModelListing(["gpt-4o", "gpt-3.5-turbo"]))
 
@@ -1628,6 +1630,8 @@ def test_a_saved_service_without_a_key_stays_chosen(qtbot, monkeypatch) -> None:
         ProviderAppService(),
         values={"correction_provider": "mistral", "correction_model": "open-mistral-nemo"},
     )
+
+    drain(qtbot)  # the list of the saved service has arrived
 
     assert section.values() == {
         "correction_provider": "mistral",
@@ -1660,6 +1664,7 @@ def test_the_status_is_red_on_an_empty_fetch(qtbot) -> None:
     Then   the status label shows a red error indicator
     """
     section = _proofreading(qtbot, values={"correction_provider": "ollama"})
+    drain(qtbot)  # the list the section asked for on load has arrived
 
     section._show_listing(ModelListing([]))
 
@@ -2475,6 +2480,7 @@ def test_same_model_tip_visibility(
     )
     with qtbot.waitSignal(section._hw_selector.resolved_changed, timeout=5000):
         pass
+    drain(qtbot)  # the model list the section asked for has arrived
     # The section is not shown in tests, so query the explicit hide flag.
     assert section._same_model_tip_lbl.isHidden() is not expected_visible
 
@@ -2506,8 +2512,7 @@ def test_shutdown_drops_a_running_fetch_without_waiting(qtbot) -> None:
 
     section.shutdown()
     release.set()
-    assert wait_for_background_tasks(5000)
-    qtbot.wait(50)  # let a (dropped) late answer arrive, if it were
+    drain(qtbot)  # the late answer arrived, and was dropped
 
     assert section._guidance._models == []
 
@@ -2940,6 +2945,8 @@ def test_the_saved_service_is_selected_by_its_id(qtbot, no_keys) -> None:
         ProviderAppService(),
         {"correction_provider": "removed_provider", "correction_model": "some-model"},
     )
+    drain(qtbot)  # both sections asked for their model list
+
     assert gone.provider() == "ollama"
     assert gone.values()["correction_model"] != "some-model"
 
@@ -2970,6 +2977,7 @@ def test_the_service_marks_follow_a_key_a_package_and_the_server(qtbot, no_keys)
     assert label("mistral_eu") == "EU"
 
     section.set_ollama_url("http://192.168.1.50:11434")
+    drain(qtbot)  # the server it went to was asked for the models
     assert label("ollama") == "own server"
     assert section.provider() == "mistral_eu"
 
@@ -3134,6 +3142,7 @@ def test_a_key_has_one_draft_shown_on_both_pages(qtbot, no_keys) -> None:
     setup._credentials.field("MISTRAL_API_KEY").setText("k-from-list")
     setup._credentials.commit()
     assert models._shared.key_row().field.text() == "k-from-list"
+    drain(qtbot)  # the lists both pages asked for after the key change have arrived
 
 
 # ── one model, with an override for the content review ────────────────────────
@@ -3762,6 +3771,7 @@ def test_a_key_change_does_not_look_for_packages_again(qtbot, no_keys) -> None:
     )
     after_key = service.package_looks
     section.on_packages_changed()
+    drain(qtbot)  # the lists the install asks for have arrived
 
     assert after_key - looks <= 2  # the one provider asked about when the key row retargets
     assert service.package_looks - after_key >= len(service.list_providers())
@@ -3796,9 +3806,12 @@ def test_a_section_that_was_never_loaded_asks_no_service_for_a_key(qtbot, no_key
     drafts = ApiKeyDrafts(services_of(service))
     section = AiServiceSection(PROOFREADING, app_service=services_of(service), key_drafts=drafts)
     qtbot.addWidget(section)
+    drain(qtbot)
 
     drafts.set("MISTRAL_API_KEY", "k-elsewhere")
 
+    # No event was handled since: a task the announcement started would still be pending.
+    assert pending_background_tasks() == []
     assert section._busy.isHidden()
     assert service.checked_calls == []
 
@@ -3981,8 +3994,7 @@ def test_closing_the_search_dialog_drops_a_late_answer(qtbot) -> None:
 
     dialog.reject()
     release.set()
-    assert wait_for_background_tasks(5000)
-    qtbot.wait(50)  # let a (dropped) late answer arrive, if it were
+    drain(qtbot)  # the late answer arrived, and was dropped
 
     assert dialog.list.count() == 0
     assert not dialog.searching

@@ -29,10 +29,11 @@ def _key(
     image_sha256: str = IMAGE,
     auto_identity: tuple[str, ...] = IDENTITY,
     machine: str = MACHINE,
+    repeat: int = 1,
 ) -> str:
     """Return the key of one reading, with one part of it replaced."""
     return readings.key_of(
-        ask, image_sha256=image_sha256, auto_identity=auto_identity, machine=machine
+        ask, image_sha256=image_sha256, auto_identity=auto_identity, machine=machine, repeat=repeat
     )
 
 
@@ -57,16 +58,17 @@ def test_a_key_follows_the_ask() -> None:
 
 
 def test_a_key_follows_the_page_and_the_machine() -> None:
-    """Given one reading, and the same one of another page, another set, another machine
+    """Given one reading, and the same one of another page, set, machine or repeat
     When   their keys are made
-    Then   every one of them is another key, because another page was asked or it was another
-           machine's seconds
+    Then   every one of them is another key, because another page was asked, it was another
+           machine's seconds, or it is a repeat that reads the page again
     """
     base = _key()
 
     assert _key(image_sha256="b" * 64) != base
     assert _key(auto_identity=("v2", "gray")) != base
     assert _key(machine="laptop") != base
+    assert _key(repeat=2) != base
 
 
 def test_the_same_ask_makes_the_same_key() -> None:
@@ -80,11 +82,20 @@ def test_the_same_ask_makes_the_same_key() -> None:
 def test_a_reading_comes_back_as_it_was_put(tmp_path: Path) -> None:
     """Given a reading in the cache
     When   it is read back
-    Then   the text and what reading it cost are returned, the memory it held included
+    Then   the text and what reading it cost are returned, the memory it held included,
+           the card's peak and whether another model was loaded
     """
     cache = readings.ReadingCache(tmp_path)
     key = _key()
-    put = Answer("Hallo Welt", seconds=1.5, answer_tokens=9, done_reason="stop", memory_mb=6144)
+    put = Answer(
+        "Hallo Welt",
+        seconds=1.5,
+        answer_tokens=9,
+        done_reason="stop",
+        memory_mb=6144,
+        vram_peak_mb=7340,
+        shared=True,
+    )
 
     cache.put(key, put)
 

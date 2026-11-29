@@ -22,16 +22,25 @@ model a campaign would otherwise pick.  Reading the rows:
 * 0.2 points of CER for ten seconds a page is not worth the time;
 * a model that reads better but keeps clearly fewer of the student's mistakes hides what
   proofreading is there to find, so its *kept mistakes* column is read next to its CER.
+
+Two more tables follow where the runs hold them.  *Seconds per page* puts the runs of one ask side
+by side, one column per machine, so a model's card and processor times are read in one row.
+*Repeats* shows how far the readings of one ask on one machine differ from each other: a
+difference between two models smaller than that is noise.  A repeat is left out of the first
+table, which has a row for each ask's first reading only.
+
+A page read while another model was loaded counts for its numbers but not for its seconds; a
+seconds cell that left one out is starred.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import random
 
-from .records import Header, PageNumbers, RunRecord, Totals
-from .runs import Stored
+from .records import PageNumbers, RunRecord, Totals
+from .runs import CPU, GPU, Stored, ask_name, run_name
 
 DRAWS = 2000
 """How often a paired bootstrap resamples the writers; 2000 is steady to about a point."""
@@ -42,6 +51,8 @@ SEED = 20261128
 LOW = 2.5
 HIGH = 97.5
 """The percentiles of the interval: a 95 % interval, two-sided."""
+
+SHARED_NOTE = "\\* seconds of pages read while another model was loaded are left out"
 
 
 @dataclass(frozen=True)
@@ -151,6 +162,8 @@ def rows(
     ]
     for one_run in records:
         header = one_run.header
+        if header.repeat > 1:
+            continue
         groups = (
             [group] if group else list(dict.fromkeys(page.group for page in one_run.record.pages))
         )
@@ -166,7 +179,7 @@ def rows(
                 f"| {one} | {totals.pages} | {_cell(totals.cer)} | {_cell(totals.wer)} "
                 f"| {_cell(totals.bag_wer)} | {_change(cer)} | {_cell(totals.kept)} "
                 f"| {_change(kept)} | {totals.failures} ({totals.failures / totals.pages:.0%}) "
-                f"| {totals.seconds / totals.pages:.1f} | {_memory(header)} "
+                f"| {_seconds(pages)} | {_memory(one_run.record, pages)} "
                 f"| {header.licence or '—'} |"
             )
     return lines
@@ -199,6 +212,73 @@ def _intervals(
     )
 
 
+def speed_rows(records: Iterable[Stored], *, group: str = "", split: str = "") -> list[str]:
+    """Return the seconds a page took per ask, one column per machine and device.
+
+    The rows are asks (:func:`~.runs.ask_name`), so a model read on the card of one machine and on
+    the processor of another stands in one row.  Two runs of one ask on one machine pool their
+    pages.  ``[]`` when every run was made on one machine and device: the first table says it.
+    """
+    pooled: dict[str, dict[str, list[PageNumbers]]] = {}
+    for one_run in records:
+        header = one_run.header
+        column = f"{header.machine or '?'} ({CPU if header.cpu_only else GPU})"
+        found = _pages(one_run.record, group=group, split=split)
+        if found:
+            pooled.setdefault(ask_name(header), {}).setdefault(column, []).extend(found)
+    columns = sorted({column for row in pooled.values() for column in row})
+    if len(columns) < 2:
+        return []
+    lines = [
+        "| Ask | " + " | ".join(columns) + " |",
+        "| --- |" + " --- |" * len(columns),
+    ]
+    for ask, row in pooled.items():
+        cells = [_seconds(row[column]) if column in row else "—" for column in columns]
+        lines.append(f"| `{ask}` | " + " | ".join(cells) + " |")
+    return lines
+
+
+def spread_rows(records: Iterable[Stored], *, group: str = "", split: str = "") -> list[str]:
+    """Return how far the repeats of one ask on one machine read the same pages apart.
+
+    A row is an ask with two repeats or more, over the pages every repeat read.  Its CER per
+    repeat is weighted like the first table's, and its largest page spread is the widest gap
+    between two repeats on one page.  ``[]`` when no ask was repeated.
+    """
+    repeats: dict[str, list[Stored]] = {}
+    for one_run in records:
+        repeats.setdefault(run_name(replace(one_run.header, repeat=1)), []).append(one_run)
+    lines: list[str] = []
+    for name, found in repeats.items():
+        if len({one.header.repeat for one in found}) < 2:
+            continue
+        by_run = [
+            {page.page: page for page in _pages(one.record, group=group, split=split)}
+            for one in sorted(found, key=lambda one: one.header.repeat)
+        ]
+        shared = sorted(set.intersection(*(set(pages) for pages in by_run)))
+        if not shared:
+            continue
+        rates = [Totals.of([pages[page] for page in shared]).cer for pages in by_run]
+        gaps = [
+            max(pages[page].cer for pages in by_run) - min(pages[page].cer for pages in by_run)
+            for page in shared
+        ]
+        lines.append(
+            f"| `{name}` | {len(found)} | {len(shared)} "
+            f"| {' / '.join(_cell(rate) for rate in rates)} | {max(gaps) * 100:.1f} "
+            f"| {sum(1 for gap in gaps if gap > 0)} |"
+        )
+    if not lines:
+        return []
+    return [
+        "| Run | Repeats | Pages | CER per repeat | Largest page spread | Pages read differently |",
+        "| --- | --- | --- | --- | --- | --- |",
+        *lines,
+    ]
+
+
 def table(
     records: Sequence[Stored],
     *,
@@ -206,11 +286,39 @@ def table(
     group: str = "",
     split: str = "",
 ) -> str:
-    """Return the report as one markdown text."""
-    return "\n".join(rows(records, baseline=baseline, group=group, split=split))
+    """Return the report as one markdown text: the runs, then their seconds and repeats."""
+    parts = ["\n".join(rows(records, baseline=baseline, group=group, split=split))]
+    speed = speed_rows(records, group=group, split=split)
+    if speed:
+        parts.append("## Seconds per page\n\n" + "\n".join(speed))
+    spread = spread_rows(records, group=group, split=split)
+    if spread:
+        parts.append("## Repeats\n\n" + "\n".join(spread))
+    if any(page.shared for one in records for page in _pages(one.record, group=group, split=split)):
+        parts.append(SHARED_NOTE)
+    return "\n\n".join(parts)
 
 
-def _memory(header: Header) -> str:
-    """Return the model's memory, and whether the run stayed off the card."""
+def _seconds(pages: Sequence[PageNumbers]) -> str:
+    """Return the mean seconds a page took, starred when a shared page was left out of it."""
+    clean = [page.seconds for page in pages if not page.shared]
+    if not clean:
+        return "—"
+    star = "\\*" if len(clean) < len(pages) else ""
+    return f"{sum(clean) / len(clean):.1f}{star}"
+
+
+def _memory(record: RunRecord, pages: Sequence[PageNumbers]) -> str:
+    """Return the model's memory: the card's sampled peak over its idle use, or the server's.
+
+    Says whether the run stayed off the card, and when the sampler measured it.
+    """
+    header = record.header
     device = "cpu" if header.cpu_only else "card"
-    return f"{header.memory_mb / 1024:.1f} GB ({device})" if header.memory_mb else f"— ({device})"
+    peaks = [page.vram_peak_mb for page in pages if page.vram_peak_mb is not None]
+    if peaks and header.vram_baseline_mb is not None:
+        rise = max(peaks) - header.vram_baseline_mb
+        return f"{rise / 1024:.1f} GB ({device}, sampled)"
+    if header.memory_mb:
+        return f"{header.memory_mb / 1024:.1f} GB ({device})"
+    return f"— ({device})"

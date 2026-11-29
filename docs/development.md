@@ -855,13 +855,15 @@ bazel run //tools/ocr_eval:cli -- run --store $EVALS --machine ID --pages ~/page
     --model qwen3-vl:8b --preset R
 bazel run //tools/ocr_eval:cli -- report --store $EVALS \
     --baseline qwen3-vl_8b--R--app--gpu--rx9070xt-server--1a2b3c
+bazel run //tools/ocr_eval:cli -- suspects --store $EVALS --pages ~/pages
 ```
 
-`screen` asks what a candidate is before any page of the set is spent on it — the tag pulls, the
-server lists `vision`, the answer on a drawn page is not empty — and times the drawn pages of
+`screen` asks what a candidate is before any page of the set is spent on it — the tag is on the
+server, the server lists `vision`, the answer on a drawn page is not empty — and times the drawn pages of
 `screen.LINES` for every model, with the app's prompt and with the one its card names, and for the
 built-in reader. One table, machine named; a tag the server does not hold is a row of that table
-and a line on stderr, and the rest is timed anyway. The reader's row is the number a `cpu`
+and a line on stderr, not a failure (exit 1 is for a model that failed or answered nothing), and
+the rest is timed anyway. The reader's row is the number a `cpu`
 recommendation needs. The licence a row shows is the catalog's or the survey's claim: the developer
 reads the model's card, and a wrong claim is corrected in `candidates.py`, not in the table.
 
@@ -876,13 +878,30 @@ the same ask reads nothing again. A reading is a page's text: it stays on the ma
 enters the store, which takes one numbers-only record per run (`ocr/runs/`, checked by
 `validate`).
 
+A model's run is measured with the proofreading tool's protocol (`run/measure.py`'s
+`MeasuredRun`): the header records the server's version and the model's quantisation; `--isolate`
+unloads every other model first; `--gpu-sampler` or `--gpu-agent` reads the card's memory around
+each page, as for `tools/evaluate.py`; a `--cpu-only` model that shows up on the card ends the run.
+A page read while another model was loaded keeps its numbers, but its seconds are left out.
+`--repeat N` reads the same pages again as the Nth reading of the ask (vision models are not
+deterministic, even at temperature 0); `--sample N` reads a fixed draw of N pages, so a repeat on
+10 pages is cheap.
+
 A page scores CER, WER and bag-of-words WER (reading order ignored), the share of the student's
 misspelt words a model read exactly as written (*kept mistakes*: a model that silently corrects
 hides what proofreading is there to find), failure flags, seconds and the answer's tokens. A
 transcription wraps a misspelt word as the student wrote it (`{Fehler}`) and writes `[?]` where
 nobody can read one. `report` gives one row per run and group, each with a paired bootstrap
 interval against a baseline run over the same page ids, weighted like the row's own rates: a
-difference whose interval holds zero is none.
+difference whose interval holds zero is none. `--split check` reads the side a choice is confirmed
+on. Where the runs hold them, two tables follow: *Seconds per page*, one row per ask and one column
+per machine, so a model's card and processor times stand side by side; and *Repeats*, how far the
+readings of one ask differ, which is the smallest difference between two models worth reading.
+
+`suspects` lines the records up against the local page set and prints the transcription's words
+that every run missed, among pages that runs of `suspects.LEAST_MODELS` models read: a candidate
+for a slip in the transcription. A record holds only the positions of the words a reading missed;
+the words themselves are read from the developer's own transcriptions and printed, never stored.
 
 The set is the developer's own pages, outside the repository, with a version (the hash of its
 images and transcriptions); runs of two versions are not compared. Its `pages.jsonl` names every

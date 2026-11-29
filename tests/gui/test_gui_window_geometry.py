@@ -10,7 +10,7 @@ from teachers_teammate.gui._window_geometry import SCREEN_SHARE, fit_to_screen
 from teachers_teammate.gui.settings import SettingsPage, SettingsWindow
 from teachers_teammate.gui.setup import SetupAssistant, SetupContext
 
-from ._gui_harness import FakeGuiService, settings_context
+from ._gui_harness import FakeGuiService, drain, settings_context
 from ._service_stubs import services_of
 from ._settings_stubs import SetupAppService
 
@@ -116,6 +116,7 @@ def test_the_settings_window_never_asks_for_more_than_the_screen(qtbot, page) ->
     """
     window = SettingsWindow(settings_context(FakeGuiService()), page=page)
     qtbot.addWidget(window)
+    drain(qtbot)  # the pages have asked what they needed
 
     available = QApplication.primaryScreen().availableGeometry()
     assert _within(window.size(), available)

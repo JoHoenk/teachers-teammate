@@ -62,17 +62,41 @@ def run_name(header: Header) -> str:
     """Return the file name of one run: the model, the preset, the ask, the device, the machine.
 
     A short hash closes the name over what the rest does not spell out — the detector's numbers,
-    the side of the set and the language — so two runs that differ only there are two files.
+    the side of the set, the language and the sample — so two runs that differ only there are two
+    files.  A repeat after the first ends in ``r<n>``, so its name is the first one's and more.
     """
+    model, preset, prompt, rest = _ask_parts(header)
     parts = [
+        model,
+        preset,
+        prompt,
+        CPU if header.cpu_only else GPU,
+        _NOT_IN_NAME.sub("_", header.machine).strip("_"),
+        rest,
+    ]
+    if header.repeat > 1:
+        parts.append(f"r{header.repeat}")
+    return "--".join(parts)
+
+
+def ask_name(header: Header) -> str:
+    """Return what a run asked, wherever it ran: its name without the device, machine and repeat.
+
+    Two runs of one ask name are the same model asked the same way about the same pages, so their
+    seconds can stand side by side.
+    """
+    return "--".join(_ask_parts(header))
+
+
+def _ask_parts(header: Header) -> tuple[str, str, str, str]:
+    """Return the model, preset and prompt of a name, and the hash of what they leave out."""
+    rest = [list(header.detector), header.split, header.language, header.sample]
+    return (
         _NOT_IN_NAME.sub("_", header.model).strip("_"),
         header.preset,
         header.prompt,
-        CPU if header.cpu_only else GPU,
-        _NOT_IN_NAME.sub("_", header.machine).strip("_"),
-        sha256_json([list(header.detector), header.split, header.language])[:_NAME_HASH],
-    ]
-    return "--".join(parts)
+        sha256_json(rest)[:_NAME_HASH],
+    )
 
 
 def run_path(store: Path, name: str, *, folder: str = "") -> Path:

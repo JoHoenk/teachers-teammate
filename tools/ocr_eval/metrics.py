@@ -77,6 +77,9 @@ class Score:
     characters: int
     """The characters the CER is a share of: the legible tokens, one space between each two."""
     flags: Flags
+    missed: tuple[int, ...] = ()
+    """The indexes of the legible transcription words the best alignment read otherwise or not
+    at all; a word every model misses may be a slip of the transcription."""
 
 
 def tokens(text: str) -> list[str]:
@@ -224,6 +227,12 @@ def score(answer: str, reference: str, *, cut_off: bool = False) -> Score:
         for index in transcription.braced
         if (other := paired.get(index)) is not None and words[other] == transcription.words[index]
     )
+    missed = tuple(
+        index
+        for index, word in enumerate(transcription.words)
+        if index not in transcription.illegible
+        and ((other := paired.get(index)) is None or words[other] != word)
+    )
     return Score(
         cer=_share(Levenshtein.distance(expected, read), len(expected)),
         wer=_share(distance, len(legible)),
@@ -237,4 +246,5 @@ def score(answer: str, reference: str, *, cut_off: bool = False) -> Score:
             loop=_loops(words),
             long=bool(legible) and len(words) > LONG_SHARE * len(legible),
         ),
+        missed=missed,
     )

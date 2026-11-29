@@ -5,7 +5,9 @@ Three libraries, innermost first, each importing only the ones before it:
 * `records`: the record format and what reads it back (`presets`, `records`, `runs`, `report`),
   no page and no engine; `validate` and `report` need nothing more.
 * `pages`: the page set, which `tools/dev`'s line probes read too.
-* `lib`: the rest — the preparation, the engines, the scores, the cache, the run, the screen.
+* `lib`: the rest — the preparation, the engines, the scores, the cache, the run, the screen,
+  the suspects.  It measures a model's run with the proofreading tool's protocol
+  (`//tools/evaluation:run`'s `measure`): the server probe, the card's sampler, the CPU-only guard.
 
 `cli` is the command line a developer starts.  The tool is never part of a wheel, a build or a
 gate.
@@ -78,6 +80,7 @@ py_library(
         ":pages",
         ":records",
         "//tools/evaluation:core",
+        "//tools/evaluation:run",
     ] + _RUNTIME,
 )
 

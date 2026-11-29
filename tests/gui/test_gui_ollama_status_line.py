@@ -13,6 +13,7 @@ from teachers_teammate.domain.ollama_discovery import (
 )
 from teachers_teammate.gui import _ollama_status_line as line_module
 from teachers_teammate.gui._ollama_status_line import OllamaStatusLine
+from ._gui_harness import drain
 from ._service_stubs import services_of
 
 LOCAL = "http://127.0.0.1:11434"
@@ -184,6 +185,7 @@ def test_the_interval_follows_the_address(qtbot) -> None:
 
     local.show()
     remote.show()
+    drain(qtbot)  # both asked their server once, as a shown line does
 
     assert local._timer.interval() == line_module.LOCAL_INTERVAL_MS
     assert remote._timer.interval() == line_module.REMOTE_INTERVAL_MS

@@ -17,12 +17,21 @@ stderr and read again next time.  A run that reads every page empty refuses to w
 
 A lost server or a model the server does not hold is not a page's failure: it ends the run, and no
 record is written, because the pages read so far measure a model that was never asked.
+
+A model's run is measured with the proofreading tool's protocol (``tools/evaluation/run/
+measure.py``): the server's version and the model's quantisation go into the header, a warm-up
+loads the model (after unloading every other one, with ``isolate``), a sampler reads the card's
+memory around each page where one is given, and a CPU-only run whose model shows up on the card
+ends.  A page read while another model was loaded is marked as shared: its seconds are not clean.
+
+A repeat reads the same pages again under the same ask, so the report can show how far two
+readings of one model differ; a sample reads a fixed draw of the pages, so a repeat costs less.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -43,6 +52,8 @@ from teachers_teammate.infrastructure.preprocessing.identity import available_pa
 from teachers_teammate.messages import message_of
 from tools.evaluation.core.hashing import file_sha256
 from tools.evaluation.core.revision import tool_revision
+from tools.evaluation.run.measure import MeasuredRun, RecordingClient, ServerProbe, VramSampler
+from tools.evaluation.run.ports import ProbePort
 
 from . import candidates, metrics, pages, runs
 from .engine import DEADLINE, READER, Answer, Ask, Engine, Model, Reader, detector_settings
@@ -82,6 +93,54 @@ class Plan:
     detector: tuple[tuple[str, float], ...] = ()
     split: str = ALL
     folder: str = ""
+    repeat: int = 1
+    """Which reading of this ask the run is; a repeat reads every page again."""
+    sample: int = 0
+    """How many pages of the side to read, drawn with a fixed seed; 0 for every page."""
+    isolate: bool = False
+    """Unload every model first and this one afterwards, so no other model shares the server."""
+
+
+@dataclass(frozen=True)
+class Sampling:
+    """The sampler of the card's memory a run is given, and the name its header records."""
+
+    sampler: VramSampler
+    name: str
+    """``amd`` or ``nvidia`` for a sampler on a machine, ``agent/<vendor>`` for the agent."""
+
+
+@dataclass(frozen=True)
+class Gauge:
+    """How a model's run is measured: the protocol, the server's facts, what read the card."""
+
+    measured: MeasuredRun
+    probe: ProbePort
+    sampler: str = ""
+    isolate: bool = False
+
+
+def instruments(
+    plan: Plan, *, store: ModelStore | None = None, sampling: Sampling | None = None
+) -> tuple[Engine, Gauge | None]:
+    """Return the engine *plan* names and, for a model, how its run is measured.
+
+    The model's requests go through the proofreading tool's recording client, which sends them
+    as the app's client does (no seed is added), so the measured run can account for them.
+    """
+    if plan.model == READER:
+        return engine_of(plan, store=store), None
+    client = RecordingClient(_url(plan))
+    probe = ServerProbe(_url(plan))
+    measured = MeasuredRun(
+        client=client,
+        probe=probe,
+        model=plan.model,
+        sampler=sampling.sampler if sampling else None,
+        cpu_only=plan.cpu_only,
+    )
+    gauge = Gauge(measured, probe, sampling.name if sampling else "", plan.isolate)
+    return engine_of(plan, store=store, client=client), gauge
 
 
 def engine_of(
@@ -104,20 +163,34 @@ def engine_of(
 
 
 def execute(
-    plan: Plan, *, engine: Engine | None = None, store: ModelStore | None = None
+    plan: Plan,
+    *,
+    engine: Engine | None = None,
+    store: ModelStore | None = None,
+    gauge: Gauge | None = None,
+    sampling: Sampling | None = None,
 ) -> RunRecord:
     """Read every page of *plan*'s set and return the record, without writing it.
+
+    Without an *engine*, :func:`instruments` builds it and its gauge, with *sampling*'s sampler.
 
     Raises:
         ValueError: if the set cannot be scored (see :func:`pages.load`), the side of the set
             asked for holds no page, the preset leaves out a step the app does not have, the
             server does not hold the model, or not one page could be read.
+        RuntimeError: the measurement could not be made: the server would not become idle, the
+            sampler printed nothing, or a CPU-only model went onto the card.
     """
     page_set = pages.load(plan.pages)
-    wanted = page_set.side(plan.split)
+    wanted = pages.sampled(page_set.side(plan.split), plan.sample)
     reader_store = store or ModelStore()
-    session = _Session(plan, engine or engine_of(plan, store=reader_store), reader_store)
-    numbers = session.read(page_set, wanted)
+    if engine is None:
+        engine, gauge = instruments(plan, store=reader_store, sampling=sampling)
+    session = _Session(plan, engine, reader_store, gauge)
+    try:
+        numbers = session.read(page_set, wanted)
+    finally:
+        session.finish()
     if session.empty == len(wanted):
         raise ValueError(
             f"{len(wanted)} page(s) read, every one of them empty: check the tag and its card"
@@ -140,6 +213,14 @@ def execute(
             revision=tool_revision(),
             licence="" if plan.model == READER else candidates.licence(plan.model),
             memory_mb=session.memory_mb,
+            repeat=plan.repeat,
+            sample=plan.sample,
+            ollama_version=session.server.get("version", ""),
+            quantization=session.server.get("quantization", ""),
+            parameter_size=session.server.get("parameter_size", ""),
+            isolated=gauge is not None and gauge.isolate,
+            gpu_sampler=gauge.sampler if gauge else "",
+            vram_baseline_mb=session.baseline,
         ),
         pages=numbers,
     )
@@ -150,6 +231,8 @@ def run(
     *,
     engine: Engine | None = None,
     store: ModelStore | None = None,
+    gauge: Gauge | None = None,
+    sampling: Sampling | None = None,
     replace: bool = False,
 ) -> tuple[Path, RunRecord]:
     """Read the set, write the run's record to the store and return the file and the record.
@@ -157,7 +240,7 @@ def run(
     Raises:
         FileExistsError: when a run of this name is there and *replace* is not asked for.
     """
-    record = execute(plan, engine=engine, store=store)
+    record = execute(plan, engine=engine, store=store, gauge=gauge, sampling=sampling)
     path = runs.run_path(plan.store, runs.run_name(record.header), folder=plan.folder)
     return runs.write(path, record, replace=replace), record
 
@@ -173,7 +256,9 @@ class _Session:
     Built once per run: the steps of the preparation and the engine's digest are asked once.
     """
 
-    def __init__(self, plan: Plan, engine: Engine, store: ModelStore) -> None:
+    def __init__(
+        self, plan: Plan, engine: Engine, store: ModelStore, gauge: Gauge | None = None
+    ) -> None:
         """Ask the engine what it is and build the preparation, before any page is read.
 
         Raises:
@@ -181,6 +266,10 @@ class _Session:
         """
         self._plan = plan
         self._engine = engine
+        self._gauge = gauge
+        self._started = False
+        self.baseline: int | None = None
+        """The card's memory before the model was loaded, as the sampler read it."""
         self._cache = ReadingCache(plan.cache)
         self.first = engine.ask(plan.language)
         """What the engine is asked; only the prompt changes with a page's language."""
@@ -188,6 +277,15 @@ class _Session:
             raise ValueError(
                 f"{self.first.model}: the server at {_url(plan)} does not hold it, or did not answer"
             )
+        self.server: dict[str, str] = {}
+        """The server's version and the model's quantisation and size, for the header."""
+        if gauge is not None:
+            info = gauge.probe.model_info(self.first.model)
+            self.server = {
+                "version": gauge.probe.version(),
+                "quantization": str(info.get("quantization", "")),
+                "parameter_size": str(info.get("parameter_size", "")),
+            }
         self.identity = auto_identity(self.first.engine, available_page_steps(store))
         self._preparation = Preparation.of(plan.preset, engine=self.first.engine, store=store)
         self._asks: dict[str, Ask] = {}
@@ -232,6 +330,7 @@ class _Session:
             image_sha256=file_sha256(prepared.image),
             auto_identity=self.identity,
             machine=self._plan.machine,
+            repeat=self._plan.repeat,
         )
         cached = self._cache.get(key)
         if cached is not None and not self._allows_longer(cached):
@@ -239,10 +338,9 @@ class _Session:
         started: float | None = None
         try:
             if not self._loaded:
-                self._engine.warm_up()
-                self._loaded = True
+                self._load()
             started = time.perf_counter()
-            answer = self._engine.read(prepared.image, language)
+            answer = self._measured(prepared.image, language)
         except OllamaUnreachableError, ModelMissingError:
             raise
         except OCRDeadlineError:
@@ -253,6 +351,32 @@ class _Session:
             return Answer(text="", seconds=_since(started))
         self._cache.put(key, answer)
         return answer
+
+    def _load(self) -> None:
+        """Warm the engine up: through the measured run's protocol for a model, directly else."""
+        if self._gauge is None:
+            self._engine.warm_up()
+        else:
+            self._started = True
+            prepared = self._gauge.measured.prepare(
+                self._engine.warm_up, isolate=self._gauge.isolate
+            )
+            self.baseline = prepared.vram_baseline_mb
+        self._loaded = True
+
+    def _measured(self, image: Path, language: str) -> Answer:
+        """Read one page, with what the card held and whether another model was loaded."""
+        if self._gauge is None:
+            return self._engine.read(image, language)
+        self._gauge.measured.begin()
+        answer = self._engine.read(image, language)
+        cost = self._gauge.measured.end()
+        return replace(answer, vram_peak_mb=cost.vram_peak_mb, shared=cost.shared)
+
+    def finish(self) -> None:
+        """Stop the sampler and, after an isolating start, unload the model again."""
+        if self._gauge is not None and self._started:
+            self._gauge.measured.finish(unload=self._gauge.isolate)
 
     def _allows_longer(self, cached: Answer) -> bool:
         """Whether *cached* ran into a deadline this run would have waited longer for."""
@@ -300,4 +424,7 @@ def _numbers(
         seconds=round(answer.seconds, 3),
         answer_tokens=answer.answer_tokens,
         steps=prepared.steps,
+        vram_peak_mb=answer.vram_peak_mb,
+        shared=answer.shared,
+        missed=score.missed,
     )

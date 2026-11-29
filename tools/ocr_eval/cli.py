@@ -1,13 +1,15 @@
 """``ocr-eval``: read a page set with one engine, or read the runs back.
 
-Four commands:
+Five commands:
 
 ``run``      read every page of the set with one engine under one preset, and write the numbers
              to the store as one run;
-``report``   one row per run and group, each with the difference to a chosen baseline run;
+``report``   one row per run and group, each with the difference to a chosen baseline run, then
+             the seconds per page on each machine and the spread of repeated runs;
 ``validate`` check that the store's records hold numbers and names only;
 ``screen``   check the candidates on drawn pages and time what a drawn page costs, before any
-             page of the set is spent on them.
+             page of the set is spent on them;
+``suspects`` name the transcription's words every model read otherwise, for a second look.
 
 A run needs the page set: a folder per group, ``s01.png`` beside ``s01.gt.txt``, and a
 ``pages.jsonl`` naming each page's writer and language.  It needs the machine id the store's
@@ -20,7 +22,10 @@ Examples::
         --model qwen3-vl:8b --preset R
     ocr-eval run --store $EVALS --machine rx9070xt-server --pages ~/ocr-pages \\
         --model reader --preset R-light --cpu-only
+    ocr-eval run --store $EVALS --machine rx9070xt-server --pages ~/ocr-pages \\
+        --model qwen3-vl:8b --preset R --repeat 2 --sample 10 --gpu-sampler amd --isolate
     ocr-eval report --store $EVALS --baseline qwen3-vl_8b--R--app--gpu--rx9070xt-server--1a2b3c
+    ocr-eval suspects --store $EVALS --pages ~/ocr-pages
 
 A run's name says what it is — model, preset, prompt, device, machine, and a hash of the rest — so
 a second run of the same ask is refused rather than overwritten: ``--replace`` writes over it, and
@@ -33,6 +38,7 @@ import argparse
 from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
+import shlex
 import sys
 
 from teachers_teammate.config import DEFAULTS
@@ -44,7 +50,20 @@ from teachers_teammate.messages import message_of
 from tools.evaluation.core.formats import FormatError, read_jsonl
 from tools.evaluation.core.machines import require_machine
 from tools.evaluation.core.paths import store_argument, workspace_path
-from tools.ocr_eval import candidates, prepare, presets, records, report, runner, runs, screen
+from tools.evaluation.run.agent_client import AgentClient, AgentError
+from tools.evaluation.run.measure import SAMPLER_COMMANDS, AgentSampler, GpuSampler
+from tools.ocr_eval import (
+    candidates,
+    pages,
+    prepare,
+    presets,
+    records,
+    report,
+    runner,
+    runs,
+    screen,
+    suspects,
+)
 from tools.ocr_eval.engine import DETECTOR, READER, Model, Reader
 from tools.ocr_eval.readings import cache_root
 from tools.ocr_eval.records import Totals, validate
@@ -69,6 +88,7 @@ def build_parser() -> argparse.ArgumentParser:
     _report_command(sub)
     _validate_command(sub)
     _screen_command(sub)
+    _suspects_command(sub)
     return parser
 
 
@@ -163,7 +183,62 @@ def _run_command(sub) -> None:
         help="write over the run of this name instead of refusing; the store is a git "
         "repository, so the replaced one can be recovered",
     )
+    run.add_argument(
+        "--repeat",
+        type=_counted(1),
+        default=1,
+        metavar="N",
+        help="this run is the Nth reading of its ask: every page is read again, so the report "
+        "can show how far two readings of one model differ (default %(default)s)",
+    )
+    run.add_argument(
+        "--sample",
+        type=_counted(0),
+        default=0,
+        metavar="N",
+        help="read only N pages of the side, drawn with a fixed seed, so a repeat costs less "
+        "(default: every page)",
+    )
+    _measure_arguments(run)
     run.set_defaults(handler=_run)
+
+
+def _measure_arguments(run) -> None:
+    """Add how a model's run is measured: an idle server, and a sampler of the card's memory."""
+    run.add_argument(
+        "--isolate",
+        action="store_true",
+        help="unload every model first and refuse a server that will not become idle; unload "
+        "the model afterwards.  Use it for speed runs, and only on a server you own.",
+    )
+    run.add_argument(
+        "--gpu-sampler",
+        choices=sorted(SAMPLER_COMMANDS),
+        default=None,
+        help="sample the card's memory during the run (needs amd-smi or nvidia-smi on the "
+        "machine with the card)",
+    )
+    run.add_argument(
+        "--gpu-ssh",
+        default="",
+        metavar="COMMAND",
+        help="reach the machine with the card through this command, e.g. 'ssh.exe user@host'; "
+        "empty: this machine",
+    )
+    run.add_argument(
+        "--gpu-agent",
+        default=None,
+        metavar="URL",
+        help="sample the card's memory through the memory agent on the machine with the card "
+        "(tools/evaluation/run/gpu_agent.py), e.g. http://HOST:11436",
+    )
+    run.add_argument(
+        "--gpu-token-file",
+        type=Path,
+        default=None,
+        metavar="PATH",
+        help="file holding the agent's token, sent as X-Token",
+    )
 
 
 def _report_command(sub) -> None:
@@ -209,6 +284,21 @@ def _validate_command(sub) -> None:
     check.set_defaults(handler=_validate)
 
 
+def _counted(least: int):
+    """Return an :mod:`argparse` type for a whole number of at least *least*."""
+
+    def parse(text: str) -> int:
+        try:
+            number = int(text)
+        except ValueError:
+            raise argparse.ArgumentTypeError(f"{text!r} is not a whole number") from None
+        if number < least:
+            raise argparse.ArgumentTypeError(f"{number}: give {least} or more")
+        return number
+
+    return parse
+
+
 def _preset(text: str) -> presets.Preset:
     """Return the preset *text* names, as :mod:`argparse` wants it, once the app can build it."""
     try:
@@ -249,6 +339,15 @@ def _run(args: argparse.Namespace) -> int:
         return _refuse("--detector sets the built-in reader's numbers; a model has none")
     if args.model == READER and args.prompt == records.CARD:
         return _refuse("the built-in reader has no card: it takes --prompt app only")
+    if args.model == READER and (args.isolate or args.gpu_sampler or args.gpu_agent):
+        return _refuse(
+            "the built-in reader runs in this process, not on the server: "
+            "--isolate and the card's sampler are for a model"
+        )
+    try:
+        sampling = _sampling(args)
+    except ValueError as error:
+        return _refuse(str(error))
     plan = runner.Plan(
         model=args.model,
         preset=args.preset,
@@ -264,13 +363,18 @@ def _run(args: argparse.Namespace) -> int:
         detector=tuple(args.detector),
         split=args.split,
         folder=args.folder,
+        repeat=args.repeat,
+        sample=args.sample,
+        isolate=args.isolate,
     )
     try:
-        path, record = runner.run(plan, replace=args.replace)
-    except (ValueError, FormatError, FileExistsError) as error:
-        return _refuse(str(error))
+        path, record = runner.run(plan, sampling=sampling, replace=args.replace)
     except OCRError as error:
         return _refuse(message_of(error).key)
+    except (ValueError, FormatError, OSError, RuntimeError) as error:
+        # RuntimeError: the measurement could not be made (a busy server, a silent sampler, a
+        # CPU-only model on the card); OSError: the server's probe or the store's file.
+        return _refuse(str(error))
     totals = Totals.of(record.pages)
     print(f"{path}")
     print(
@@ -301,6 +405,29 @@ def _report(args: argparse.Namespace) -> int:
     split = "" if args.split == records.ALL else args.split
     print(report.table(found, baseline=baseline, group=args.group, split=split))
     return 0
+
+
+def _sampling(args: argparse.Namespace) -> runner.Sampling | None:
+    """Return the sampler of the card's memory the command line names, or ``None``.
+
+    Raises:
+        ValueError: when both ways are named, or the agent cannot be asked who it is.
+    """
+    if args.gpu_agent and args.gpu_sampler:
+        raise ValueError("--gpu-agent and --gpu-sampler are two ways to read the card: pass one")
+    if args.gpu_sampler:
+        return runner.Sampling(
+            GpuSampler(args.gpu_sampler, shlex.split(args.gpu_ssh)), args.gpu_sampler
+        )
+    if not args.gpu_agent:
+        return None
+    token = args.gpu_token_file.read_text(encoding="utf-8").strip() if args.gpu_token_file else None
+    client = AgentClient(args.gpu_agent, token=token)
+    try:
+        info = client.info()
+    except AgentError as error:
+        raise ValueError(f"the memory agent at {args.gpu_agent} cannot be used: {error}") from error
+    return runner.Sampling(AgentSampler(client), f"agent/{info.vendor}")
 
 
 def _one_set(found: list[runs.Stored], version: str) -> list[runs.Stored]:
@@ -448,7 +575,8 @@ def _screen(args: argparse.Namespace) -> int:
     if not rows and not missing:
         return _refuse("nothing was timed: name a tag the catalog or the survey knows, or reader")
     silent = any(row.answered < row.pages for row in rows)
-    return 1 if missing or silent or failed else 0
+    # A tag the server does not hold is an answer of the presence table, not a failed check.
+    return 1 if silent or failed else 0
 
 
 def _timed_model(
@@ -483,6 +611,58 @@ def _prompts(tag: str, wanted: str) -> list[str]:
     if not candidates.card_prompt(tag):
         return [records.APP]
     return [records.CARD] if wanted == records.CARD else [records.APP, records.CARD]
+
+
+def _suspects_command(sub) -> None:
+    """Add the subcommand that names the transcription's words every model read otherwise."""
+    look = sub.add_parser(
+        "suspects",
+        help="name the transcription's words every model read otherwise, for a second look",
+    )
+    look.add_argument("--store", type=store_argument, required=True, help=STORE_HELP)
+    look.add_argument(
+        "--pages",
+        type=workspace_path,
+        required=True,
+        metavar="DIR",
+        help="the page set the runs read; its words are printed here and stored nowhere",
+    )
+    look.add_argument(
+        "--runs",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="only these runs (repeatable); without it, every run of this page set",
+    )
+    look.add_argument("--folder", default="", metavar="NAME", help="only one campaign folder")
+    look.add_argument(
+        "--least",
+        type=_counted(1),
+        default=suspects.LEAST_MODELS,
+        metavar="N",
+        help="name a word only when runs of N models or more read its page (default %(default)s)",
+    )
+    look.set_defaults(handler=_suspects)
+
+
+def _suspects(args: argparse.Namespace) -> int:
+    """Print the words every run of a page missed, read from the local transcriptions."""
+    try:
+        page_set = pages.load(args.pages)
+        found = runs.records_of(args.store, *args.runs, folder=args.folder or None)
+    except (ValueError, FormatError, OSError) as error:
+        return _refuse(str(error))
+    found = _one_set(found, page_set.version)
+    if not found:
+        return _refuse("no run of this page set is in the store")
+    words, notes = suspects.suspects(found, page_set, least=args.least)
+    for note in notes:
+        print(note, file=sys.stderr)
+    if not words:
+        print(f"no word every run missed, among pages read by {args.least} model(s) or more")
+        return 0
+    print(suspects.table(words))
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:

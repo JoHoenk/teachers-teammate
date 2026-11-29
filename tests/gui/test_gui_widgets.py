@@ -10,6 +10,8 @@ from PySide6.QtWidgets import QLabel
 
 from teachers_teammate.domain.system_facts import SystemUsage
 
+from ._gui_harness import drain
+
 # ── CollapsibleSection ────────────────────────────────────────────────────
 
 
@@ -330,6 +332,7 @@ def test_stats_widget_shows_the_first_reading_at_once(qtbot) -> None:
 
     w = SystemStatsWidget(_system_usage, lambda: None)
     qtbot.addWidget(w)
+    drain(qtbot)  # the card's first reading has arrived
 
     assert w._enabled is True
     assert w._cpu_bar.value() == 25
@@ -351,6 +354,7 @@ def test_stats_widget_refresh_shows_the_new_reading(qtbot) -> None:
 
     readings.append(_system_usage(cpu=80.0, ram=75.0))
     w._refresh()
+    drain(qtbot)  # the card's reading has arrived
 
     assert w._cpu_bar.value() == 80
     assert w._ram_bar.value() == 75
@@ -392,6 +396,7 @@ def test_stats_widget_polls_only_while_shown(qtbot) -> None:
     assert w._timer.isActive()
     w.hide()
     assert not w._timer.isActive()
+    drain(qtbot)  # the reading the shown widget asked for has arrived
 
 
 @pytest.mark.gui

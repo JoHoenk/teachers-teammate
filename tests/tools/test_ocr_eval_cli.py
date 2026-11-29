@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 from pathlib import Path
 
 import pytest
 from teachers_teammate.exceptions import ModelMissingError
 from teachers_teammate.messages import Message, MessageKey, models_not_downloaded
-from tools.ocr_eval import cli, pages, records, runs, runner
+from tools.ocr_eval import cli, pages, records, runs, runner, screen
 from tools.ocr_eval.engine import Answer, Ask, numbers_of
 
 
@@ -437,3 +438,88 @@ def test_a_report_of_two_page_sets_without_a_baseline_is_refused(tmp_path: Path,
     assert code == 2
     assert "aaaaaa (1 run(s))" in err
     assert "bbbbbb (2 run(s))" in err
+
+
+def test_suspects_prints_the_word_every_model_missed(tmp_path: Path, capsys) -> None:
+    """Given three runs of the page set that each missed its second word
+    When   suspects is asked for, with the page set
+    Then   the word is printed from the local transcription, which the store never held
+    """
+    store = _store(tmp_path / "evals")
+    page_root = _pages(tmp_path / "pages")
+    version = pages.load(page_root).version
+    for model in ("chandra-ocr-2", "qwen3-vl:8b", "glm-ocr:q8_0"):
+        record = _record(model, set_version=version)
+        page = replace(record.pages[0], words=2, missed=(1,))
+        _write(store, replace(record, pages=(page,)))
+
+    code = cli.main(["suspects", "--store", str(store), "--pages", str(page_root)])
+
+    assert code == 0
+    assert "| handwritten_scan | s01 | 2 | Welt |  | 3 |" in capsys.readouterr().out
+
+
+def _run_args(store: Path, page_root: Path, model: str, *extra: str) -> list[str]:
+    """Return the command line of a run of *model* on the one machine of *store*."""
+    return [
+        "run",
+        "--store",
+        str(store),
+        "--pages",
+        str(page_root),
+        "--model",
+        model,
+        "--machine",
+        "rx9070xt-server",
+        *extra,
+    ]
+
+
+def test_the_reader_is_not_measured_on_the_server(tmp_path: Path, capsys) -> None:
+    """Given a run of the built-in reader asked to isolate the server
+    When   the command is run
+    Then   it is refused: the reader runs in this process, not on the server
+    """
+    store = _store(tmp_path / "evals")
+
+    code = cli.main(_run_args(store, _pages(tmp_path / "pages"), "reader", "--isolate"))
+
+    assert code == 2
+    assert "not on the server" in capsys.readouterr().err
+
+
+def test_two_ways_to_read_the_card_are_refused(tmp_path: Path, capsys) -> None:
+    """Given a run that names both the memory agent and a sampler on the machine
+    When   the command is run
+    Then   it is refused before the server or the agent is asked anything
+    """
+    store = _store(tmp_path / "evals")
+    args = _run_args(
+        store,
+        _pages(tmp_path / "pages"),
+        "qwen3-vl:8b",
+        "--gpu-sampler",
+        "amd",
+        "--gpu-agent",
+        "http://127.0.0.1:1",
+    )
+
+    assert cli.main(args) == 2
+    assert "two ways to read the card" in capsys.readouterr().err
+
+
+def test_a_tag_the_server_does_not_hold_is_no_failed_screen(monkeypatch, capsys) -> None:
+    """Given a screen of one tag the server does not hold
+    When   the command is run
+    Then   the presence table and stderr say so, and the exit code is 0: nothing failed
+    """
+    absent = screen.Presence(tag="qwen3-vl:8b", on_server=False, vision=None, licence="")
+    monkeypatch.setattr(screen, "drawn_pages", lambda lines, folder: ())
+    monkeypatch.setattr(screen, "presences", lambda client, tags: (absent,))
+
+    code = cli.main(["screen", "--models", "qwen3-vl:8b"])
+
+    printed = capsys.readouterr()
+    assert code == 0
+    assert "qwen3-vl:8b" in printed.out
+    assert "qwen3-vl:8b: the server does not hold it" in printed.err

@@ -7,11 +7,15 @@ Usage (set for every target by ``app_test()`` in ``defs.bzl``):
 The path is interpreted relative to the directory that contains this script
 (i.e. the ``tests/`` package root), so conftest.py is always discoverable via
 pytest's package-based collection.
+
+Bazel's ``TEST_TIMEOUT`` ends a run that hangs, and it kills the process without a word.
+So a run that is still going shortly before that prints every thread's stack first.
 """
 
 from __future__ import annotations
 
 import ctypes
+import faulthandler
 import os
 from pathlib import Path
 import sys
@@ -57,12 +61,38 @@ def _prepare_tmp_runtime() -> None:
     os.environ["TEACHERS_TEAMMATE_TMPDIR"] = str(root)
 
 
+#: The seconds Bazel's timeout may keep for itself after the stacks have been printed.
+_TIMEOUT_MARGIN_S = 15
+
+
+def _arm_hang_report() -> None:
+    """Print every thread's stack shortly before Bazel's timeout ends the whole run.
+
+    The stacks go to a copy of stderr: pytest's capture redirects stderr itself while a
+    test runs, and a killed run never shows what it captured.
+    """
+    raw = os.environ.get("TEST_TIMEOUT", "").strip()
+    if not raw.isdigit():
+        return
+    seconds = int(raw) - _TIMEOUT_MARGIN_S
+    if seconds <= 0:
+        return
+    faulthandler.dump_traceback_later(seconds, file=os.fdopen(os.dup(2), "w"))
+
+
 def main() -> None:
     _prepare_qt_runtime()
     _prepare_tmp_runtime()
+    _arm_hang_report()
     this_dir = os.path.dirname(os.path.abspath(__file__))
     test_path = os.path.join(this_dir, sys.argv[1])
-    args = [test_path, "--tb=short", "-p", "no:cacheprovider", *sys.argv[2:]]
+    args = [
+        test_path,
+        "--tb=short",
+        "-p",
+        "no:cacheprovider",
+        *sys.argv[2:],
+    ]
     sys.exit(pytest.main(args))
 
 

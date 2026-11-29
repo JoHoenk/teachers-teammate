@@ -16,6 +16,7 @@ COMMON_SRCS = [
     "run_test.py",
     "conftest.py",
     "__init__.py",
+    "_qt_events.py",
     "_repo.py",
     "unit/__init__.py",
     "unit/_service_helpers.py",

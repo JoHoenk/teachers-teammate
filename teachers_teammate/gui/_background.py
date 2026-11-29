@@ -50,7 +50,7 @@ TASK_FAILED = "A background task ended with an error"
 
 # Deliveries stay referenced until their result arrived on the GUI thread; an
 # unreferenced QObject would be destroyed together with its pending signal.
-_active: set[QObject] = set()
+_active: set[_Delivery | _Stream] = set()
 
 
 @functools.cache
@@ -76,10 +76,14 @@ def _owner_alive(owner: QObject | None) -> bool:
     return True
 
 
+def task_name(fn: Callable[..., object]) -> str:
+    """Return the name a task is logged and reported under."""
+    return getattr(fn, "__qualname__", type(fn).__name__)
+
+
 def _log_raised(fn: Callable[..., object], error: BaseException) -> None:
     """Write *error* of the task *fn* to the log file: each failure handed to ``on_done``, once."""
-    name = getattr(fn, "__qualname__", type(fn).__name__)
-    log_failure(_logger, f"{TASK_FAILED} ({name})", error)
+    log_failure(_logger, f"{TASK_FAILED} ({task_name(fn)})", error)
 
 
 class _Delivery(QObject):
@@ -91,8 +95,10 @@ class _Delivery(QObject):
         self,
         on_done: Callable[[object, BaseException | None], None],
         owner: QObject | None,
+        name: str,
     ) -> None:
         super().__init__()  # no parent: lives until the result was delivered
+        self.name = name
         self._on_done = on_done
         self._owner = owner
         # Created on the GUI thread, emitted from a pool thread → queued.
@@ -136,8 +142,10 @@ class _Stream(QObject):
         on_item: Callable[[object], None],
         on_done: Callable[[object, BaseException | None], None],
         owner: QObject | None,
+        name: str,
     ) -> None:
         super().__init__()  # no parent: lives until the task ended
+        self.name = name
         self._on_item = on_item
         self._on_done = on_done
         self._owner = owner
@@ -192,7 +200,7 @@ def run_in_background(
             by the time the task finishes, *on_done* is not called.
         network: Run on the pool of the tasks that wait on a remote server.
     """
-    delivery = _Delivery(on_done, owner)
+    delivery = _Delivery(on_done, owner, task_name(fn))
     _active.add(delivery)
     _get_pool(network).start(_Task(fn, delivery))
 
@@ -218,7 +226,7 @@ def run_streaming(
             by the time an item or the end arrives, nothing is called.
         network: Run on the pool of the tasks that wait on a remote server.
     """
-    stream = _Stream(on_item, on_done, owner)
+    stream = _Stream(on_item, on_done, owner, task_name(fn))
     _active.add(stream)
     _get_pool(network).start(_StreamTask(fn, stream))
 
@@ -294,6 +302,11 @@ def background_activity() -> dict[str, int]:
         "local": _get_pool(False).activeThreadCount(),
         "network": _get_pool(True).activeThreadCount(),
     }
+
+
+def pending_background_tasks() -> list[str]:
+    """Return the name of every task whose answer has not reached the GUI thread yet."""
+    return sorted(delivery.name for delivery in _active)
 
 
 atexit.register(wait_for_background_tasks, 2000)

@@ -16,6 +16,7 @@ from teachers_teammate.gui._anonymizer_config_widget import AnonymizerConfigWidg
 from teachers_teammate.texts import privacy
 from teachers_teammate.texts._types import Notice
 
+from ._gui_harness import drain
 from ._service_stubs import make_config_panel
 from ._settings_stubs import InertLatestTask
 
@@ -769,10 +770,7 @@ def test_shutdown_drops_a_running_model_discovery(qtbot, monkeypatch) -> None:
     """
     import threading  # noqa: PLC0415
 
-    from teachers_teammate.gui._background import (  # noqa: PLC0415
-        LatestTask,
-        wait_for_background_tasks,
-    )
+    from teachers_teammate.gui._background import LatestTask  # noqa: PLC0415
 
     monkeypatch.setattr(_anonymizer_config_widget, "LatestTask", LatestTask)
     started = threading.Event()
@@ -792,8 +790,7 @@ def test_shutdown_drops_a_running_model_discovery(qtbot, monkeypatch) -> None:
 
     dlg.shutdown()
     release.set()
-    assert wait_for_background_tasks(5000)
-    qtbot.wait(50)  # let a (dropped) late answer arrive, if it were
+    drain(qtbot)  # the late answer arrived, and was dropped
 
     assert not dlg._primary_model.isEnabled()  # the late answer was not applied
 

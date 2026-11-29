@@ -7,23 +7,13 @@ keeps a log widget from growing back into the GUI.
 from __future__ import annotations
 
 import ast
-import os
-from pathlib import Path
+from tests._repo import repo_root
 
 #: The package scanned for a log widget.
 SCANNED = "teachers_teammate"
 
 #: Class and module names that belonged to the pane.
 _GONE = ("LogWidget", "_log_widget", "QtStream", "_qt_stream")
-
-
-def _root() -> Path:
-    """Return the repository root, from the Bazel runfiles or from the source checkout."""
-    runfiles = os.environ.get("TEST_SRCDIR", "")
-    workspace = os.environ.get("TEST_WORKSPACE", "")
-    if runfiles and workspace:
-        return Path(runfiles) / workspace
-    return Path(__file__).resolve().parents[2]
 
 
 def test_no_module_defines_a_log_pane_again() -> None:
@@ -33,7 +23,7 @@ def test_no_module_defines_a_log_pane_again() -> None:
     Then   none of them is back: the log file carries the record and the status bar the last line
     """
     found: list[str] = []
-    package = _root() / SCANNED
+    package = repo_root() / SCANNED
     for path in sorted(package.rglob("*.py")):
         if path.stem in _GONE:
             found.append(f"{path.relative_to(package.parent)}: module")

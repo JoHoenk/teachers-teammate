@@ -12,7 +12,6 @@ import ast
 from collections.abc import Callable
 import inspect
 import logging
-import os
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +20,7 @@ import pytest
 from teachers_teammate import messages
 from teachers_teammate.messages import Message, MessageKey
 from teachers_teammate.texts import messages as wording
+from tests._repo import repo_root
 
 #: The public functions of ``messages.py`` that are not a factory for one key.
 _NOT_FACTORIES = frozenset(
@@ -42,15 +42,6 @@ _SAMPLES: dict[str, object] = {
     "Path": Path("/tmp/page.png"),
     "bool": True,
 }
-
-
-def _root() -> Path:
-    """Return the repository root, from the Bazel runfiles or from the source checkout."""
-    runfiles = os.environ.get("TEST_SRCDIR", "")
-    workspace = os.environ.get("TEST_WORKSPACE", "")
-    if runfiles and workspace:
-        return Path(runfiles) / workspace
-    return Path(__file__).resolve().parents[2]
 
 
 def _samples(function: Callable[..., object]) -> dict[str, object]:
@@ -437,7 +428,7 @@ def _imported_names() -> set[str]:
     A name that only looks the same (a local variable, a function of ``texts``) is not a use.
     """
     imported: set[str] = set()
-    package = _root() / "teachers_teammate"
+    package = repo_root() / "teachers_teammate"
     for path in package.rglob("*.py"):
         relative = path.relative_to(package).as_posix()
         if relative.startswith(("domain/", "texts/")):
@@ -493,7 +484,7 @@ def test_no_factory_is_given_a_caught_error() -> None:
     Then   none is given ``str(name)``, an f-string holding it or the error itself: a caught
            error arrives as ``message_of(name)``, so its words are not glued into a sentence
     """
-    package = _root() / "teachers_teammate"
+    package = repo_root() / "teachers_teammate"
     offenders = sorted(
         line
         for folder in ("infrastructure", "application")

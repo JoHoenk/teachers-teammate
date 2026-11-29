@@ -26,7 +26,6 @@ from teachers_teammate.domain.hardware_profile import CARD_USABLE_SHARE, FULL_SP
 from teachers_teammate.domain.model_catalog import OllamaModelSpec, find_spec
 
 
-@pytest.mark.use_case("Context_Budget")
 @pytest.mark.parametrize(
     ("num_ctx", "chars", "fits"),
     [
@@ -50,7 +49,6 @@ def test_a_request_may_take_half_of_the_window_when_the_answer_repeats_the_text(
     assert budget.request_fits(chars, answer_tokens=answers_with_the_same_text(num_ctx)) is fits
 
 
-@pytest.mark.use_case("Context_Budget")
 @pytest.mark.parametrize(
     ("num_ctx", "chars", "fits"),
     [
@@ -77,7 +75,6 @@ def test_a_short_fixed_answer_leaves_the_rest_of_the_window_to_the_request(
     assert not budget.request_fits(over_half, answer_tokens=answers_with_the_same_text(num_ctx))
 
 
-@pytest.mark.use_case("Context_Budget")
 def test_the_text_budget_takes_the_prompt_out_of_the_window_before_sharing_it() -> None:
     """
     Given  a proofreading request with a 2105-character system prompt and an answer as long as
@@ -104,7 +101,6 @@ def test_the_text_budget_takes_the_prompt_out_of_the_window_before_sharing_it() 
     )
 
 
-@pytest.mark.use_case("Context_Budget")
 def test_a_larger_overhead_lowers_the_text_budget_by_its_own_tokens_only() -> None:
     """
     Given  two proofreading requests whose fixed part differs by 300 characters
@@ -120,7 +116,6 @@ def test_a_larger_overhead_lowers_the_text_budget_by_its_own_tokens_only() -> No
     assert 0 < short - long <= 100 * 3
 
 
-@pytest.mark.use_case("Context_Budget")
 def test_a_text_of_a_page_and_a_half_is_split_at_the_review_budget() -> None:
     """
     Given  a text of 2,555 characters (the German page that passed) and one of 3,714 (the one
@@ -139,7 +134,6 @@ def test_a_text_of_a_page_and_a_half_is_split_at_the_review_budget() -> None:
     assert len(split_for_budget(long, budget, text_format="plain")) > 1
 
 
-@pytest.mark.use_case("Context_Budget")
 def test_a_budget_never_returns_a_negative_text_length() -> None:
     """
     Given  an overhead longer than the whole window
@@ -149,7 +143,6 @@ def test_a_budget_never_returns_a_negative_text_length() -> None:
     assert ContextBudget(8192).max_text_chars(100_000, answer_factor=1.0) == 0
 
 
-@pytest.mark.use_case("Context_Budget")
 def test_the_memory_at_a_context_window_grows_with_the_measured_rate() -> None:
     """
     Given  a model of 5 GB with a measured 1.2 GB per additional 8192 tokens, and one without
@@ -169,7 +162,6 @@ def test_the_memory_at_a_context_window_grows_with_the_measured_rate() -> None:
     assert memory_at_context_gb(None, 32768) is None
 
 
-@pytest.mark.use_case("Context_Budget")
 @pytest.mark.parametrize("step", CONTEXT_STEPS)
 def test_the_window_grows_only_while_the_model_stays_at_full_speed(step: int) -> None:
     """
@@ -189,7 +181,6 @@ def test_the_window_grows_only_while_the_model_stays_at_full_speed(step: int) ->
     assert chosen == min(step, PROOFREADING_NUM_CTX_CAP)
 
 
-@pytest.mark.use_case("Context_Budget")
 def test_a_window_that_would_slow_the_model_down_is_not_chosen() -> None:
     """
     Given  the same model on the largest card that still holds the 8192-token window at full
@@ -212,7 +203,6 @@ def test_a_window_that_would_slow_the_model_down_is_not_chosen() -> None:
     ) == (BASE_NUM_CTX)
 
 
-@pytest.mark.use_case("Context_Budget")
 @pytest.mark.parametrize("card_gb", [None, 0.0])
 def test_without_a_card_the_window_stays_at_the_base_step(card_gb: float | None) -> None:
     """
@@ -236,7 +226,6 @@ def test_without_a_card_the_window_stays_at_the_base_step(card_gb: float | None)
     )
 
 
-@pytest.mark.use_case("Context_Budget")
 def test_an_unmeasured_or_custom_model_keeps_the_base_step() -> None:
     """
     Given  a catalogued model without a measurement and a model the user added (None)
@@ -259,7 +248,6 @@ def test_an_unmeasured_or_custom_model_keeps_the_base_step() -> None:
     )
 
 
-@pytest.mark.use_case("Context_Budget")
 def test_content_review_may_use_a_larger_window_than_proofreading() -> None:
     """
     Given  a model whose context growth fits a 32768-token window on the card
@@ -281,7 +269,6 @@ def test_content_review_may_use_a_larger_window_than_proofreading() -> None:
     )
 
 
-@pytest.mark.use_case("Context_Budget")
 @pytest.mark.parametrize(
     ("setting", "expected"),
     [
@@ -314,7 +301,6 @@ def test_a_fixed_setting_overrides_the_automatic_rule(setting: str, expected: in
     assert chosen == expected
 
 
-@pytest.mark.use_case("Context_Budget")
 @pytest.mark.parametrize(
     ("card_gb", "expected"),
     [
@@ -348,7 +334,6 @@ def test_the_run_window_follows_the_size_of_the_graphics_card(
     assert (windows.proofreading, windows.evaluation) == expected
 
 
-@pytest.mark.use_case("Context_Budget")
 def test_two_stages_that_share_a_model_use_the_smaller_window() -> None:
     """
     Given  a card on which content review would get a larger window than proofreading
@@ -378,7 +363,6 @@ def test_two_stages_that_share_a_model_use_the_smaller_window() -> None:
     assert shared.proofreading == shared.evaluation == separate.proofreading
 
 
-@pytest.mark.use_case("Context_Budget")
 def test_a_measured_model_grows_on_a_large_card_and_not_on_a_small_one(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -422,7 +406,6 @@ def _spec(*, memory_gb: float, context_gb_per_8k: float | None) -> OllamaModelSp
     )
 
 
-@pytest.mark.use_case("Context_Budget")
 def test_each_stage_is_sized_from_its_own_model() -> None:
     """
     Given  a proofreading model whose context growth is unmeasured and a larger review model
@@ -446,7 +429,6 @@ def test_each_stage_is_sized_from_its_own_model() -> None:
     assert windows.evaluation == EVALUATION_NUM_CTX_CAP
 
 
-@pytest.mark.use_case("Context_Budget")
 def test_a_review_answer_is_budgeted_longer_than_the_text() -> None:
     """
     Given  the 8192-token window
@@ -463,7 +445,6 @@ def test_a_review_answer_is_budgeted_longer_than_the_text() -> None:
     assert review == int(int(8192 / (1.0 + REVIEW_ANSWER_FACTOR)) * 3)
 
 
-@pytest.mark.use_case("Context_Budget")
 def test_settings_above_the_proofreading_cap_give_the_same_window(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -482,7 +463,6 @@ def test_settings_above_the_proofreading_cap_give_the_same_window(
     assert window_from_setting("auto") == BASE_NUM_CTX
 
 
-@pytest.mark.use_case("Context_Budget")
 def test_proofreading_is_capped_at_the_base_window() -> None:
     """
     Given  the constants the app ships
@@ -495,7 +475,6 @@ def test_proofreading_is_capped_at_the_base_window() -> None:
     assert window_from_setting("32768") == BASE_NUM_CTX
 
 
-@pytest.mark.use_case("Context_Budget")
 def test_a_request_that_carries_the_text_twice_gets_half_the_text() -> None:
     """
     Given  a request that shows the text twice (before and after the correction)

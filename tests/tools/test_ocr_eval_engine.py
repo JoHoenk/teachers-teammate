@@ -48,7 +48,11 @@ def _chats(fake: FakeOllama) -> list[dict]:
 def test_a_cpu_only_model_asks_the_processor_for_both_requests(
     tmp_path: Path, fake: FakeOllama
 ) -> None:
-    """Given a model kept off the card, when it warms up and reads, then both requests say so."""
+    """
+    Given  a model kept off the card
+    When   it warms up and reads a page
+    Then   both requests say it runs on the processor
+    """
     model = engine.Model(OllamaClient(fake.url), CARD_TAG, prompt=records.CARD, cpu_only=True)
 
     model.warm_up()
@@ -64,7 +68,11 @@ def test_a_cpu_only_model_asks_the_processor_for_both_requests(
 
 
 def test_a_model_on_the_card_names_no_device(tmp_path: Path, fake: FakeOllama) -> None:
-    """Given a model on the card, when it warms up and reads, then no request says where it runs."""
+    """
+    Given  a model on the card
+    When   it warms up and reads a page
+    Then   no request says where it runs
+    """
     model = engine.Model(OllamaClient(fake.url), TAG)
 
     model.warm_up()

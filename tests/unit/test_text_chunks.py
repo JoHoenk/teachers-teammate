@@ -17,7 +17,6 @@ def _joined(chunks: tuple[Chunk, ...]) -> str:
     return "".join(chunk.text + chunk.separator for chunk in chunks)
 
 
-@pytest.mark.use_case("Text_Chunks")
 @pytest.mark.parametrize(
     ("text", "text_format"),
     [
@@ -41,7 +40,6 @@ def test_the_pieces_reassemble_to_the_source_text(text: str, text_format: TextFo
     assert _joined(chunks) == text
 
 
-@pytest.mark.use_case("Text_Chunks")
 def test_a_text_that_fits_is_one_piece() -> None:
     """
     Given  a text shorter than the budget
@@ -53,7 +51,6 @@ def test_a_text_that_fits_is_one_piece() -> None:
     assert chunks == (Chunk(text="Ein kurzer Satz."),)
 
 
-@pytest.mark.use_case("Text_Chunks")
 def test_short_paragraphs_are_packed_up_to_the_budget() -> None:
     """
     Given  three paragraphs of ten characters each and a budget of forty
@@ -68,7 +65,6 @@ def test_short_paragraphs_are_packed_up_to_the_budget() -> None:
     assert chunks[0].text == text
 
 
-@pytest.mark.use_case("Text_Chunks")
 def test_paragraphs_are_kept_together_while_they_fit() -> None:
     """
     Given  paragraphs of thirty characters and a budget of forty
@@ -83,7 +79,6 @@ def test_paragraphs_are_kept_together_while_they_fit() -> None:
     assert _joined(chunks) == text
 
 
-@pytest.mark.use_case("Text_Chunks")
 def test_a_long_paragraph_is_cut_at_sentence_ends() -> None:
     """
     Given  one paragraph of three sentences, longer than the budget
@@ -102,7 +97,6 @@ def test_a_long_paragraph_is_cut_at_sentence_ends() -> None:
     assert _joined(chunks) == text
 
 
-@pytest.mark.use_case("Text_Chunks")
 def test_a_paragraph_without_punctuation_is_cut_at_line_breaks() -> None:
     """
     Given  one long paragraph of lines without any sentence end, like a list from OCR
@@ -120,7 +114,6 @@ def test_a_paragraph_without_punctuation_is_cut_at_line_breaks() -> None:
     assert _joined(chunks) == text
 
 
-@pytest.mark.use_case("Text_Chunks")
 def test_a_long_run_without_punctuation_or_lines_is_cut_between_words() -> None:
     """
     Given  one long line without punctuation, like unpunctuated handwriting
@@ -137,7 +130,6 @@ def test_a_long_run_without_punctuation_or_lines_is_cut_between_words() -> None:
     assert _joined(chunks) == text
 
 
-@pytest.mark.use_case("Text_Chunks")
 def test_a_single_word_longer_than_the_budget_stays_one_piece() -> None:
     """
     Given  one word longer than the budget
@@ -151,7 +143,6 @@ def test_a_single_word_longer_than_the_budget_stays_one_piece() -> None:
     assert chunks == (Chunk(text=text),)
 
 
-@pytest.mark.use_case("Text_Chunks")
 def test_a_markdown_code_block_is_never_cut() -> None:
     """
     Given  a Markdown text whose code block is longer than the budget
@@ -167,7 +158,6 @@ def test_a_markdown_code_block_is_never_cut() -> None:
     assert _joined(chunks) == text
 
 
-@pytest.mark.use_case("Text_Chunks")
 def test_a_long_markdown_code_block_with_sentence_ends_is_not_cut_inside() -> None:
     """
     Given  a code block longer than the budget whose text contains ". " and blank lines
@@ -183,7 +173,6 @@ def test_a_long_markdown_code_block_with_sentence_ends_is_not_cut_inside() -> No
     assert _joined(chunks) == text
 
 
-@pytest.mark.use_case("Text_Chunks")
 def test_a_fence_that_is_never_closed_does_not_make_the_rest_uncuttable() -> None:
     """
     Given  a Markdown text with a stray opening fence and a lot of text after it
@@ -198,7 +187,6 @@ def test_a_fence_that_is_never_closed_does_not_make_the_rest_uncuttable() -> Non
     assert _joined(chunks) == text
 
 
-@pytest.mark.use_case("Text_Chunks")
 def test_a_non_positive_budget_returns_the_whole_text() -> None:
     """
     Given  a text and a budget of zero

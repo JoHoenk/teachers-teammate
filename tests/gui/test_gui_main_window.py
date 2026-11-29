@@ -4413,7 +4413,11 @@ def test_a_stale_readiness_answer_is_dropped(qtbot, ready_window, monkeypatch) -
     started = {"n": 0}
     lock = threading.Lock()
 
-    def preflight(self, config, **_kw):
+    def preflight(self, config, *, fresh=False, **_kw):
+        # Start-up asks on its own (debounced, and half a second in), never fresh: those answer
+        # clear at once, so only the two checks below wait at a gate.
+        if not fresh:
+            return RunPreflight()
         with lock:
             index = started["n"]
             started["n"] += 1
@@ -4421,9 +4425,9 @@ def test_a_stale_readiness_answer_is_dropped(qtbot, ready_window, monkeypatch) -
         return answers[index]
 
     monkeypatch.setattr(RunChecks, "check_run_preflight", preflight)
-    ready_window._readiness_controller.start_check()
+    ready_window._readiness_controller.start_check(fresh=True)
     qtbot.waitUntil(lambda: started["n"] == 1, timeout=3000)
-    ready_window._readiness_controller.start_check()
+    ready_window._readiness_controller.start_check(fresh=True)
     qtbot.waitUntil(lambda: started["n"] == 2, timeout=3000)
 
     gates[1].set()

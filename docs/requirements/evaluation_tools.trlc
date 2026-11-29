@@ -1,0 +1,32 @@
+package OCRQualification
+
+// Requirements of the evaluation tools in tools/, which pick the models the app offers and judge
+// them. Not of the app: the teacher never sees them.
+
+section "Evaluation Tools" {
+
+    UseCase Model_Eval_Measure {
+        description = "As the one who chooses the models I want a model's run on a text set measured — what it answered, how long it took, how many tokens it cost and how much memory it needed — so that models are compared by numbers and not by impression."
+    }
+
+    UseCase Model_Eval_Comparison {
+        description = "As the one who chooses the models I want the same text set sent to several models, one answer per text and per model, so that the report can judge their answers against each other."
+    }
+
+    UseCase Model_Eval_Check_Rule {
+        description = "As the one who chooses the models I want one model's answer checked against the rules of the task it was given — the parts of it, the spans, the categories — so that an answer that breaks its own format is counted before it is scored."
+    }
+
+    UseCase Model_Eval_Model_Fit {
+        description = "As the one who chooses the models I want the measured need of a model set against the memory my computers have, so that a model is offered only where it can run and at the context window it fits in."
+    }
+
+    UseCase Model_Eval_Gpu_Agent {
+        description = "As the one who chooses the models I want the graphics card's memory measured on the machine that runs the models, so that a measurement does not fail because it saw the memory from the wrong side."
+    }
+
+    UseCase Model_Eval_Report {
+        description = "As the one who chooses the models I want the measured runs turned into one page: the scores per model and text, the differences between them, and the failures, so that I can decide what the app offers."
+    }
+
+}

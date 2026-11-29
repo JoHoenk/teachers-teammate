@@ -2,8 +2,9 @@
 
 These exercise stages that the other integration modules don't cover:
 correction → DOCX (both formats), automatic evaluation, anonymization, the
-resume/freshness cache path, and multi-page PDF OCR. LLM-backed stages are
-mocked at the stage-builder import sites; the DOCX builder runs for real.
+resume/freshness cache path, and multi-page PDF OCR.  The proofreading step is a
+:class:`~tests.fakes.fake_corrector.FakeCorrector` handed to the run, and the DOCX
+builder runs for real.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from docx import Document
 
-from teachers_teammate.domain.anonymization import restore
+from teachers_teammate.domain.anonymization import AnonymizerConfig, restore
 from teachers_teammate.domain.evaluation import EvaluationOutcome
 from teachers_teammate.domain.proofreading.edits import EditPart
 from teachers_teammate.domain.proofreading.result import CorrectionOutcome
@@ -26,7 +27,6 @@ from teachers_teammate.infrastructure.file_discovery import FileDiscovery
 from teachers_teammate.infrastructure.pipeline import OCRPipeline
 from teachers_teammate.infrastructure.proofreading.chunking import ChunkingCorrector
 from teachers_teammate.infrastructure.spacy_models import SpacyModels
-from teachers_teammate.infrastructure.stage_builder import PipelineComponentFactory, StageBuilder
 from teachers_teammate.infrastructure.state_repository import StateRepository
 from teachers_teammate.infrastructure.storage_root import resolve_artifact_dir
 from teachers_teammate.interfaces import Corrector
@@ -36,17 +36,17 @@ from tests.conftest import (
     reader_store,
     skip_no_reader_models,
 )
+from tests.fakes.fake_corrector import FakeCorrector, proofreading_factory
 
 
 def _state_for(cfg, source: Path):
     return StateRepository(resolve_artifact_dir(cfg.output_dir) / "state").load(source)
 
 
-def _patch_correction(corrector: Corrector | MagicMock):
-    """Patch the correction stage so the stage builder returns a double."""
-    return (
-        patch("teachers_teammate.infrastructure.stage_builder.build_llm", return_value=MagicMock()),
-        patch.object(StageBuilder, "build_corrector", return_value=corrector),
+def _dependencies(tmp_path: Path, corrector: Corrector, **builders: object):
+    """Return what a run is given from outside: *corrector* proofreads, *builders* build the rest."""
+    return pipeline_dependencies(
+        tmp_path, component_factory=proofreading_factory(corrector, **builders)
     )
 
 
@@ -71,21 +71,17 @@ def test_correction_produces_openable_docx(tmp_path: Path, fmt: str) -> None:
     source = cfg.input_dir / "essay.txt"
     source.write_text("teh quik broWn fox", encoding="utf-8")
 
-    corrector = MagicMock()
-    corrector.pieces.return_value = None
-    corrector.correct.return_value = CorrectionOutcome("the quick brown fox")
-    build_llm_patch, corrector_patch = _patch_correction(corrector)
+    corrector = FakeCorrector(CorrectionOutcome("the quick brown fox"))
 
-    with build_llm_patch, corrector_patch:
-        rc = (
-            OCRPipeline(
-                cfg,
-                FileDiscovery().collect_input_files(cfg),
-                dependencies=pipeline_dependencies(tmp_path),
-            )
-            .run()
-            .exit_code
+    rc = (
+        OCRPipeline(
+            cfg,
+            FileDiscovery().collect_input_files(cfg),
+            dependencies=_dependencies(tmp_path, corrector),
         )
+        .run()
+        .exit_code
+    )
 
     assert rc == 0
     docx_file = cfg.output_dir / "essay.docx"
@@ -115,16 +111,11 @@ def test_evaluation_stage_runs_and_persists(tmp_path: Path) -> None:
     source = cfg.input_dir / "graded.txt"
     source.write_text("student answer", encoding="utf-8")
 
-    corrector = MagicMock()
-    corrector.pieces.return_value = None
-    corrector.correct.return_value = CorrectionOutcome("corrected answer")
+    corrector = FakeCorrector(CorrectionOutcome("corrected answer"))
     evaluator = MagicMock()
     evaluator.evaluate.return_value = EvaluationOutcome("Grade: A. Well done.")
-    build_llm_patch, corrector_patch = _patch_correction(corrector)
 
     with (
-        build_llm_patch,
-        corrector_patch,
         patch(
             "teachers_teammate.infrastructure.stage_builder.PortEvaluator",
             return_value=evaluator,
@@ -134,7 +125,7 @@ def test_evaluation_stage_runs_and_persists(tmp_path: Path) -> None:
             OCRPipeline(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
-                dependencies=pipeline_dependencies(tmp_path),
+                dependencies=_dependencies(tmp_path, corrector),
             )
             .run()
             .exit_code
@@ -151,11 +142,9 @@ def test_evaluation_stage_runs_and_persists(tmp_path: Path) -> None:
 # ── anonymization ────────────────────────────────────────────────────────────
 
 
-def _spacy_factory() -> PipelineComponentFactory:
-    """Return the factory the application layer would give a run: spaCy models build the anonymizer."""
-    return PipelineComponentFactory(
-        build_anonymizer=lambda *, language, config: SpacyModels().anonymizer(language, config)
-    )
+def _build_anonymizer(*, language: str, config: AnonymizerConfig):
+    """Build the anonymizer the application layer gives a run: the spaCy models."""
+    return SpacyModels().anonymizer(language, config)
 
 
 @pytest.mark.use_case("PII_Anonymization_Before_Correction")
@@ -178,14 +167,9 @@ def test_anonymizer_runs_before_correction_and_restores(tmp_path: Path) -> None:
     anonymizer = MagicMock()
     anonymizer.anonymize.return_value = ("Dear <NAME_0>", {"<NAME_0>": "Alice"})
     anonymizer.restore.return_value = "Dear Alice (corrected)"
-    corrector = MagicMock()
-    corrector.pieces.return_value = None
-    corrector.correct.return_value = CorrectionOutcome("Dear <NAME_0> (corrected)")
-    build_llm_patch, corrector_patch = _patch_correction(corrector)
+    corrector = FakeCorrector(CorrectionOutcome("Dear <NAME_0> (corrected)"))
 
     with (
-        build_llm_patch,
-        corrector_patch,
         patch(
             "teachers_teammate.infrastructure.anonymizer.SpacyAnonymizer",
             return_value=anonymizer,
@@ -195,7 +179,7 @@ def test_anonymizer_runs_before_correction_and_restores(tmp_path: Path) -> None:
             OCRPipeline(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
-                dependencies=pipeline_dependencies(tmp_path, component_factory=_spacy_factory()),
+                dependencies=_dependencies(tmp_path, corrector, build_anonymizer=_build_anonymizer),
             )
             .run()
             .exit_code
@@ -203,7 +187,7 @@ def test_anonymizer_runs_before_correction_and_restores(tmp_path: Path) -> None:
 
     assert rc == 0
     # Correction must see the anonymized text, not the raw PII.
-    assert corrector.correct.call_args.args[0] == "Dear <NAME_0>"
+    assert corrector.texts == ["Dear <NAME_0>"]
     anonymizer.restore.assert_called_once()
     state = _state_for(cfg, source)
     assert state is not None
@@ -229,35 +213,31 @@ def test_second_run_reuses_cached_correction(tmp_path: Path) -> None:
     source = cfg.input_dir / "doc.txt"
     source.write_text("original text", encoding="utf-8")
 
-    corrector = MagicMock()
-    corrector.pieces.return_value = None
-    corrector.correct.return_value = CorrectionOutcome("corrected text")
-    build_llm_patch, corrector_patch = _patch_correction(corrector)
+    corrector = FakeCorrector(CorrectionOutcome("corrected text"))
 
-    with build_llm_patch, corrector_patch:
-        assert (
-            OCRPipeline(
-                cfg,
-                FileDiscovery().collect_input_files(cfg),
-                dependencies=pipeline_dependencies(tmp_path),
-            )
-            .run()
-            .exit_code
-            == 0
+    assert (
+        OCRPipeline(
+            cfg,
+            FileDiscovery().collect_input_files(cfg),
+            dependencies=_dependencies(tmp_path, corrector),
         )
-        assert corrector.correct.call_count == 1
-        # Second run with unchanged config should hit the cache.
-        assert (
-            OCRPipeline(
-                cfg,
-                FileDiscovery().collect_input_files(cfg),
-                dependencies=pipeline_dependencies(tmp_path),
-            )
-            .run()
-            .exit_code
-            == 0
+        .run()
+        .exit_code
+        == 0
+    )
+    assert len(corrector.requests) == 1
+    # Second run with unchanged config should hit the cache.
+    assert (
+        OCRPipeline(
+            cfg,
+            FileDiscovery().collect_input_files(cfg),
+            dependencies=_dependencies(tmp_path, corrector),
         )
-        assert corrector.correct.call_count == 1
+        .run()
+        .exit_code
+        == 0
+    )
+    assert len(corrector.requests) == 1
 
 
 @pytest.mark.use_case("Config_Aware_Cache_Reuse")
@@ -268,9 +248,7 @@ def test_changed_correction_config_recomputes(tmp_path: Path) -> None:
     Then   the correction stage is re-executed (cache is stale)
     """
     source_text = "original text"
-    corrector = MagicMock()
-    corrector.pieces.return_value = None
-    corrector.correct.return_value = CorrectionOutcome("corrected text")
+    corrector = FakeCorrector(CorrectionOutcome("corrected text"))
 
     cfg1 = make_config(
         tmp_path,
@@ -282,19 +260,17 @@ def test_changed_correction_config_recomputes(tmp_path: Path) -> None:
     source = cfg1.input_dir / "doc.txt"
     source.write_text(source_text, encoding="utf-8")
 
-    build_llm_patch, corrector_patch = _patch_correction(corrector)
-    with build_llm_patch, corrector_patch:
-        assert (
-            OCRPipeline(
-                cfg1,
-                FileDiscovery().collect_input_files(cfg1),
-                dependencies=pipeline_dependencies(tmp_path),
-            )
-            .run()
-            .exit_code
-            == 0
+    assert (
+        OCRPipeline(
+            cfg1,
+            FileDiscovery().collect_input_files(cfg1),
+            dependencies=_dependencies(tmp_path, corrector),
         )
-    assert corrector.correct.call_count == 1
+        .run()
+        .exit_code
+        == 0
+    )
+    assert len(corrector.requests) == 1
 
     # Same input/output dirs, different notes → stale correction stage.
     cfg2 = make_config(
@@ -306,19 +282,17 @@ def test_changed_correction_config_recomputes(tmp_path: Path) -> None:
         correction_notes="Rewrite formally.",
         docx_enabled=False,
     )
-    build_llm_patch2, corrector_patch2 = _patch_correction(corrector)
-    with build_llm_patch2, corrector_patch2:
-        assert (
-            OCRPipeline(
-                cfg2,
-                FileDiscovery().collect_input_files(cfg2),
-                dependencies=pipeline_dependencies(tmp_path),
-            )
-            .run()
-            .exit_code
-            == 0
+    assert (
+        OCRPipeline(
+            cfg2,
+            FileDiscovery().collect_input_files(cfg2),
+            dependencies=_dependencies(tmp_path, corrector),
         )
-    assert corrector.correct.call_count == 2
+        .run()
+        .exit_code
+        == 0
+    )
+    assert len(corrector.requests) == 2
 
 
 # ── multi-page PDF OCR (the real built-in reader) ────────────────────────────
@@ -484,11 +458,8 @@ def test_a_text_with_names_hidden_in_pieces_stores_a_review_that_fits(tmp_path: 
     )
     anonymizer.restore.side_effect = lambda text, table: restore(text, table)
     corrector = ChunkingCorrector(_ScriptedReviewCorrector(budget=40))
-    build_llm_patch, corrector_patch = _patch_correction(corrector)
 
     with (
-        build_llm_patch,
-        corrector_patch,
         patch(
             "teachers_teammate.infrastructure.anonymizer.SpacyAnonymizer",
             return_value=anonymizer,
@@ -498,7 +469,7 @@ def test_a_text_with_names_hidden_in_pieces_stores_a_review_that_fits(tmp_path: 
             OCRPipeline(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
-                dependencies=pipeline_dependencies(tmp_path, component_factory=_spacy_factory()),
+                dependencies=_dependencies(tmp_path, corrector, build_anonymizer=_build_anonymizer),
             )
             .run()
             .exit_code

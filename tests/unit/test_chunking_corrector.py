@@ -113,7 +113,6 @@ class _RecordingCorrector(Corrector):
         return CorrectionOutcome(text=reading.upper(), review=_review_of(reading, text_format))
 
 
-@pytest.mark.use_case("Chunking_Corrector")
 def test_a_short_text_goes_to_the_wrapped_corrector_unchanged() -> None:
     """
     Given  a text shorter than the request budget
@@ -129,7 +128,7 @@ def test_a_short_text_goes_to_the_wrapped_corrector_unchanged() -> None:
     assert outcome.text == "EIN KURZER SATZ."
 
 
-@pytest.mark.use_case("Chunking_Corrector")
+@pytest.mark.use_case("AI_Proofreading_Correction")
 def test_a_long_text_is_proofread_in_three_requests() -> None:
     """
     Given  a German text of about 25,000 characters and a budget of 10,000
@@ -148,7 +147,6 @@ def test_a_long_text_is_proofread_in_three_requests() -> None:
     assert outcome.failed is False
 
 
-@pytest.mark.use_case("Chunking_Corrector")
 def test_the_corrector_counts_the_requests_a_text_takes() -> None:
     """
     Given  a corrector with a request budget, one without a budget and a text that fits
@@ -172,7 +170,6 @@ def test_the_corrector_counts_the_requests_a_text_takes() -> None:
     )
 
 
-@pytest.mark.use_case("Chunking_Corrector")
 def test_the_pieces_are_the_original_text_piece_by_piece() -> None:
     """
     Given  a long text
@@ -195,7 +192,7 @@ def test_the_pieces_are_the_original_text_piece_by_piece() -> None:
     )
 
 
-@pytest.mark.use_case("Chunking_Corrector")
+@pytest.mark.use_case("AI_Proofreading_Correction")
 def test_the_reviews_of_all_pieces_are_merged_onto_the_whole_text() -> None:
     """
     Given  a long text whose every piece explains one edit and one unclear expression
@@ -214,7 +211,6 @@ def test_the_reviews_of_all_pieces_are_merged_onto_the_whole_text() -> None:
     assert fits(outcome.review, text)
 
 
-@pytest.mark.use_case("Chunking_Corrector")
 def test_a_markdown_text_keeps_its_offsets_in_the_plain_whole_text() -> None:
     """
     Given  a long Markdown text whose every piece explains one edit
@@ -231,7 +227,7 @@ def test_a_markdown_text_keeps_its_offsets_in_the_plain_whole_text() -> None:
     assert fits(outcome.review, plain_text_of(text, "markdown"))
 
 
-@pytest.mark.use_case("Chunking_Corrector")
+@pytest.mark.use_case("AI_Proofreading_Correction")
 def test_a_piece_whose_review_does_not_fit_loses_it_and_warns() -> None:
     """
     Given  a long text whose pieces answer with a review that quotes words not at its offsets
@@ -272,7 +268,7 @@ def test_a_piece_whose_review_does_not_fit_loses_it_and_warns() -> None:
     assert EXPLANATIONS_MISSING in outcome.warning
 
 
-@pytest.mark.use_case("Chunking_Corrector")
+@pytest.mark.use_case("AI_Proofreading_Correction")
 def test_one_failed_piece_fails_the_whole_file() -> None:
     """
     Given  a long text whose second piece fails
@@ -313,7 +309,7 @@ class _Unusable(Corrector):
         return CorrectionOutcome(text=reading.upper())
 
 
-@pytest.mark.use_case("Chunking_Corrector")
+@pytest.mark.use_case("AI_Proofreading_Correction")
 def test_a_piece_with_an_unusable_answer_fails_the_whole_text_with_the_original() -> None:
     """
     Given  a long text whose second piece comes back as a failed outcome
@@ -333,7 +329,7 @@ def test_a_piece_with_an_unusable_answer_fails_the_whole_text_with_the_original(
     assert len(inner.calls) == 2
 
 
-@pytest.mark.use_case("Chunking_Corrector")
+@pytest.mark.use_case("AI_Proofreading_Correction")
 def test_an_unusable_piece_without_a_reason_says_the_file_failed() -> None:
     """
     Given  a long text whose second piece fails without a reason of its own
@@ -348,7 +344,6 @@ def test_an_unusable_piece_without_a_reason_says_the_file_failed() -> None:
     assert outcome.warning == CHUNK_FAILURE
 
 
-@pytest.mark.use_case("Chunking_Corrector")
 def test_a_failure_without_a_message_reaches_the_caller_unchanged() -> None:
     """
     Given  a long text whose piece fails without a sentence of its own
@@ -368,7 +363,7 @@ def test_a_failure_without_a_message_reaches_the_caller_unchanged() -> None:
         ChunkingCorrector(_Silent()).correct(text, "German", text_format="plain")
 
 
-@pytest.mark.use_case("Chunking_Corrector")
+@pytest.mark.use_case("AI_Proofreading_Correction")
 def test_a_piece_that_fell_back_to_text_mode_only_warns() -> None:
     """
     Given  a long text whose second piece produced no review answer
@@ -387,7 +382,6 @@ def test_a_piece_that_fell_back_to_text_mode_only_warns() -> None:
     assert len(outcome.review.edits) == 2  # the two pieces that answered
 
 
-@pytest.mark.use_case("Chunking_Corrector")
 def test_corrections_only_mode_never_warns_about_missing_explanations() -> None:
     """
     Given  a corrector that answers without a review and without a warning
@@ -405,7 +399,6 @@ def test_corrections_only_mode_never_warns_about_missing_explanations() -> None:
     assert outcome.warning is None
 
 
-@pytest.mark.use_case("Chunking_Corrector")
 def test_a_non_positive_budget_disables_the_split() -> None:
     """
     Given  a budget of zero, which cannot fit anything
@@ -420,7 +413,6 @@ def test_a_non_positive_budget_disables_the_split() -> None:
     assert inner.calls == [text]
 
 
-@pytest.mark.use_case("Chunking_Corrector")
 def test_an_unbounded_corrector_gets_the_whole_text() -> None:
     """
     Given  a wrapped corrector that reports no limit
@@ -435,7 +427,6 @@ def test_an_unbounded_corrector_gets_the_whole_text() -> None:
     assert inner.calls == [text]
 
 
-@pytest.mark.use_case("Chunking_Corrector")
 def test_the_budget_follows_the_notation_of_each_call() -> None:
     """
     Given  a wrapped corrector whose Markdown requests carry a long notation hint
@@ -454,7 +445,6 @@ def test_the_budget_follows_the_notation_of_each_call() -> None:
     assert len(markdown.calls) > len(plain.calls)
 
 
-@pytest.mark.use_case("Chunking_Corrector")
 def test_the_pieces_after_a_failed_one_are_not_sent() -> None:
     """
     Given  a long text whose first piece fails
@@ -470,7 +460,6 @@ def test_the_pieces_after_a_failed_one_are_not_sent() -> None:
     assert len(inner.calls) == 1
 
 
-@pytest.mark.use_case("Chunking_Corrector")
 def test_a_piece_that_fell_back_marks_the_merged_outcome_as_fallen_back() -> None:
     """
     Given  a long text whose second piece fell back to corrections only
@@ -486,7 +475,6 @@ def test_a_piece_that_fell_back_marks_the_merged_outcome_as_fallen_back() -> Non
     assert clean.correct(text, "German", text_format="plain").fell_back is False
 
 
-@pytest.mark.use_case("Chunking_Corrector")
 def test_a_repeated_piece_is_not_found_at_the_place_of_an_earlier_one_without_a_review() -> None:
     """
     Given  a long text of repeated paragraphs, whose first piece produced no review
@@ -504,7 +492,6 @@ def test_a_repeated_piece_is_not_found_at_the_place_of_an_earlier_one_without_a_
     assert min(starts) > 0
 
 
-@pytest.mark.use_case("Chunking_Corrector")
 def test_stretches_left_out_in_the_pieces_are_added_up_and_keep_their_flag() -> None:
     """
     Given  a long text whose pieces each came back with a note for a stretch the model left out

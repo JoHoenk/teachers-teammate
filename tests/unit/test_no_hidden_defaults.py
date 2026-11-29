@@ -9,8 +9,7 @@ read the sources and fail on such a default.
 from __future__ import annotations
 
 import ast
-import os
-from pathlib import Path
+from tests._repo import repo_root
 
 PACKAGE = "teachers_teammate"
 
@@ -46,18 +45,9 @@ NOTATIONS = frozenset({"plain", "markdown"})
 MODEL_BUILDERS = (f"{PACKAGE}/infrastructure/llm_factory.py",)
 
 
-def _root() -> Path:
-    """Return the repository root, from the Bazel runfiles or from the source checkout."""
-    runfiles = os.environ.get("TEST_SRCDIR", "")
-    workspace = os.environ.get("TEST_WORKSPACE", "")
-    if runfiles and workspace:
-        return Path(runfiles) / workspace
-    return Path(__file__).resolve().parents[2]
-
-
 def _sources() -> dict[str, str]:
     """Return every module of the package, by its path from the root."""
-    root = _root()
+    root = repo_root()
     return {
         str(path.relative_to(root)): path.read_text(encoding="utf-8")
         for path in sorted((root / PACKAGE).rglob("*.py"))

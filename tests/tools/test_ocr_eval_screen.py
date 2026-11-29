@@ -58,8 +58,11 @@ def _ink(image) -> int:
 
 
 def test_a_drawn_page_holds_the_lines_it_was_asked_for():
-    """Given two line counts, when a page is drawn for each, then the one with more lines has
-    more ink on it and both are the size of a page."""
+    """
+    Given  two line counts
+    When   a page is drawn for each
+    Then   the page with more lines has more ink on it, and both are the size of a page
+    """
     sparse = screen.drawn_page(6)
     dense = screen.drawn_page(25)
 
@@ -70,7 +73,11 @@ def test_a_drawn_page_holds_the_lines_it_was_asked_for():
 
 
 def test_the_drawn_pages_are_written_one_file_per_line_count(tmp_path: Path):
-    """Given line counts, when the drawn pages are written, then one file per count names it."""
+    """
+    Given  line counts
+    When   the drawn pages are written
+    Then   one file per count names it
+    """
     paths = screen.drawn_pages((25, 6), tmp_path)
 
     assert [path.name for path in paths] == ["drawn_025.png", "drawn_006.png"]
@@ -78,8 +85,11 @@ def test_the_drawn_pages_are_written_one_file_per_line_count(tmp_path: Path):
 
 
 def test_a_model_the_server_does_not_hold_is_marked_and_one_that_sees_images_is_said_so():
-    """Given a server that holds one reading model and one blind model, when the candidates are
-    checked, then only the held ones are reported as there, and vision is read from the server."""
+    """
+    Given  a server that holds one reading model and one model that cannot see images
+    When   the candidates are checked
+    Then   only the held ones are reported as there, and vision is read from the server
+    """
     client = FakeFacts({"held:ocr": frozenset({"completion", "vision"}), "held:blind": frozenset()})
 
     found = screen.presences(client, ["held:ocr", "held:blind", "absent:ocr"])
@@ -89,8 +99,11 @@ def test_a_model_the_server_does_not_hold_is_marked_and_one_that_sees_images_is_
 
 
 def test_the_claimed_licence_of_a_catalogued_model_comes_from_the_catalog():
-    """Given a catalogued reading model, when it is checked, then its row carries the licence the
-    catalog states, and a model nobody knows carries none."""
+    """
+    Given  a catalogued reading model
+    When   it is checked
+    Then   its row carries the licence the catalog states, and a model nobody knows carries none
+    """
     tag = candidates.catalogued()[0].tag
     client = FakeFacts({tag: frozenset({"vision"})})
 
@@ -101,8 +114,11 @@ def test_the_claimed_licence_of_a_catalogued_model_comes_from_the_catalog():
 
 
 def test_the_presence_table_says_in_words_what_a_missing_model_is():
-    """Given a held and a missing model, when the table is drawn, then the missing one stands out
-    and a licence nobody knows is a dash."""
+    """
+    Given  a held and a missing model
+    When   the table is drawn
+    Then   the missing one stands out, and a licence nobody knows is a dash
+    """
     rows = (
         screen.Presence(tag="glm-ocr:q8_0", on_server=True, vision=True, licence="MIT"),
         screen.Presence(tag="gone:tag", on_server=False, vision=None, licence=""),
@@ -115,8 +131,11 @@ def test_the_presence_table_says_in_words_what_a_missing_model_is():
 
 
 def test_every_drawn_page_is_timed_and_an_empty_answer_counts_as_unread(tmp_path: Path):
-    """Given an engine that answers one of three pages with nothing, when it is timed, then three
-    times are kept, the pages are counted, and the empty one is not counted as read."""
+    """
+    Given  an engine that answers one of three pages with nothing
+    When   it is timed
+    Then   three times are kept, the pages are counted, and the empty one is not counted as read
+    """
     engine = FakeEngine(answers=("text", "", "text"), memory_mb=11)
 
     timed = screen.timed(
@@ -134,8 +153,12 @@ def test_every_drawn_page_is_timed_and_an_empty_answer_counts_as_unread(tmp_path
 
 
 def test_the_speed_table_names_the_machine_and_averages_the_pages():
-    """Given one engine on three drawn pages, when the table is drawn, then the machine is named
-    and the row carries each page's seconds, their average, the memory and the pages it read."""
+    """
+    Given  one engine on three drawn pages
+    When   the table is drawn
+    Then   the machine is named, and the row carries each page's seconds, their average, the memory
+           and the pages it read
+    """
     rows = (
         screen.Timed(
             name="reader", prompt="", answered=3, pages=3, seconds=(0.5, 1.0, 1.5), memory_mb=900
@@ -150,7 +173,11 @@ def test_the_speed_table_names_the_machine_and_averages_the_pages():
 
 
 def test_the_machine_is_named_by_its_host_and_its_processor():
-    """Given this machine, when it is named, then the host and the processor are both in the name."""
+    """
+    Given  this machine
+    When   it is named
+    Then   the host and the processor are both in the name
+    """
     name = screen.machine_name()
 
     assert name.endswith(")")
@@ -161,15 +188,21 @@ def test_the_machine_is_named_by_its_host_and_its_processor():
 def test_a_model_whose_card_names_a_prompt_is_timed_with_the_prompt_asked_for(
     wanted: str, expected: list[str]
 ):
-    """Given a model whose card names a prompt, when one prompt is asked for, then only that one
-    is used."""
+    """
+    Given  a model whose card names a prompt
+    When   one prompt is asked for
+    Then   only that one is used
+    """
     tag = "glm-ocr:q8_0"
 
     assert cli._prompts(tag, wanted) == expected
 
 
 def test_a_model_whose_card_names_no_prompt_is_only_ever_asked_the_apps():
-    """Given a model no card prompt is transcribed for, when both prompts are asked for, then it is
-    timed with the app's prompt alone."""
+    """
+    Given  a model no card prompt is transcribed for
+    When   both prompts are asked for
+    Then   it is timed with the app's prompt alone
+    """
     assert cli._prompts("qwen2.5vl:7b", "both") == ["app"]
     assert cli._prompts("qwen2.5vl:7b", "card") == ["app"]

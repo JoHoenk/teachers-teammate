@@ -300,8 +300,11 @@ def test_create_comments_format_inserted_lines(tmp_path: Path) -> None:
 
 
 def test_table_format_round_trip_is_parseable_with_shaded_header(tmp_path: Path) -> None:
-    """Given raw and corrected text, when table format is written, then the .docx is
-    readable by python-docx and contains a table with at least two header cells."""
+    """
+    Given  raw and corrected text
+    When   the table format is written
+    Then   python-docx reads a table of at least two header cells
+    """
     out = tmp_path / "smoke_table.docx"
     DocxDocumentCreator(fmt="table").create(
         "raw text", "corrected text", out, "title", text_format="plain"
@@ -313,8 +316,11 @@ def test_table_format_round_trip_is_parseable_with_shaded_header(tmp_path: Path)
 
 
 def test_comments_format_round_trip_is_parseable(tmp_path: Path) -> None:
-    """Given raw and corrected text, when comments format is written, then the .docx is
-    readable by python-docx and contains paragraphs."""
+    """
+    Given  raw and corrected text
+    When   the comments format is written
+    Then   python-docx reads paragraphs
+    """
     out = tmp_path / "smoke_comments.docx"
     DocxDocumentCreator(fmt="comments").create(
         "raw text", "corrected text", out, "title", text_format="plain"

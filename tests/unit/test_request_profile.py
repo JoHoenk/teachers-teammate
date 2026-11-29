@@ -376,7 +376,6 @@ def test_the_temperature_tables_apply_to_ollama_only() -> None:
     assert review_temperature("gemma4:e4b", "google") == 0.7
 
 
-@pytest.mark.use_case("Model_Request_Profile")
 def test_the_request_profile_asks_gpt_oss_for_a_level_not_the_flag() -> None:
     """
     Given  gpt-oss (which ignores think=False), a model of another family and an online provider

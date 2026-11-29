@@ -350,6 +350,20 @@ class PlainMap:
             return self._runs[index + 1].plain_start
         return run.plain_start + run.length
 
+    def virtual(self, offset: int) -> bool:
+        """Whether the plain *offset* is text the document does not show.
+
+        A list marker, the `` | `` between two table cells and the blank line between two blocks
+        carry a plain range but no Qt range of their own.
+        """
+        if not self._runs:
+            return True
+        index = bisect_right(self._plain_starts, offset) - 1
+        if index < 0:
+            return True
+        run = self._runs[index]
+        return offset >= run.plain_start + run.length
+
     def span(self, start: int, end: int) -> tuple[int, int]:
         """Return the Qt positions of the plain *start*..*end*.
 

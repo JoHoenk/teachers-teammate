@@ -48,13 +48,13 @@ class PortEvaluator(Evaluator):
         self._think = think
 
     def evaluate(
-        self, corrected_text: str, language: str, *, text_format: TextFormat = "plain"
+        self, corrected: str, language: str, *, text_format: TextFormat
     ) -> EvaluationOutcome:
         answer = self._port.ask_text(
             StepRequest(
                 step="review",
                 system=review_system(self._prompt, text_format),
-                user=review_message(language, corrected_text),
+                user=review_message(language, corrected),
                 temperature=self._temperature,
                 think=self._think,
                 # A review's answer is short and fixed, so the text gets the rest of the window:

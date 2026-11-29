@@ -35,7 +35,7 @@ class ProofreadContext:
     """The CEFR level of the student."""
     teacher_notes: str = ""
     """What the teacher wants the model to know about this class or this text."""
-    text_format: TextFormat = "plain"
+    text_format: TextFormat = field(kw_only=True)
     """The notation of the text: Markdown is shielded before the request and restored after it."""
     profile: RequestProfile = field(default_factory=RequestProfile)
     """How this model is asked: the exchange, its steps and their settings."""

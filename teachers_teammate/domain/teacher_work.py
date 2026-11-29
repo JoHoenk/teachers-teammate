@@ -6,11 +6,11 @@ the *plain* text (``TextFormatter.plain_text``), so the caller can apply them to
 shows and let the normal commit path store the result.
 
 The second is the model of the teacher's own texts: :class:`TeacherWork`, kept apart from the
-machine results in the cache, and :func:`current_texts`, the one function every reader calls to
-learn which text a document has now.  The machine texts stay untouched; the teacher's texts win
-where they exist.  A transcription part is bound to nothing (it is what the student wrote); a
-corrections part is bound to one machine answer (:func:`proofreading_id`), so a new answer makes
-it not apply rather than laying it over a text it was not written for.
+machine results in the cache.  The machine texts stay untouched; the teacher's texts win where
+they exist, and ``domain.document_texts`` is what puts the two together.  A transcription part is
+bound to nothing (it is what the student wrote); a corrections part is bound to one machine answer
+(:func:`proofreading_id`), so a new answer makes it not apply rather than laying it over a text it
+was not written for.
 
 Pure: no I/O, no Qt, no Markdown.  The offsets are those of the text ``align()`` saw.
 """
@@ -352,92 +352,13 @@ def proofreading_id(source_identity: str, corrected: str, review: Mapping | None
 
 
 @dataclass(frozen=True)
-class MachineTexts:
-    """What the cache holds for one document: the machine's texts, untouched by the teacher."""
-
-    raw_text: str
-    raw_text_format: TextFormat
-    corrected_text: str = ""
-    """The proofread text; empty without a proofreading."""
-    review: Mapping | None = None
-    correction_source_hash: str = ""
-    """``text_identity`` of the transcription the proofreading was made from; ``""`` = text 1."""
-
-    @property
-    def source_identity(self) -> str:
-        """The identity of the transcription the stored proofreading was made from."""
-        return self.correction_source_hash or text_identity(self.raw_text)
-
-
-@dataclass(frozen=True)
-class CurrentTexts:
-    """The texts a document has now: the teacher's where they exist, the machine's else."""
-
-    transcription: str
-    transcription_format: TextFormat
-    machine_transcription: str
-    """What the recognition read, so a copy equal to it can be dropped again."""
-    corrected: str
-    machine_corrected: str
-    proofreading_id: str
-    """The identity of the stored answer; ``""`` without one that is current."""
-    transcription_work: TranscriptionWork | None
-    corrections_work: CorrectionsWork | None
-    """Only the part that applies to the stored answer."""
-
-
-def current_texts(machine: MachineTexts, work: TeacherWork | None) -> CurrentTexts:
-    """Return the texts *machine* and *work* make together: the one merge point of every reader.
-
-    The transcription is the teacher's copy where there is one, else what the recognition read.
-    The corrected text is the teacher's where their part applies to the stored answer, else the
-    machine's.  A proofreading made from another transcription than the current one is not
-    current: the document has no proofreading until a run makes one, so its text is not shown
-    (it would be diffed against a transcription it was not made from), it has no identity, and
-    no corrections part applies to it.
-    """
-    transcription_work = work.transcription if work is not None else None
-    transcription = transcription_work.text if transcription_work is not None else machine.raw_text
-    transcription_format = (
-        transcription_work.text_format
-        if transcription_work is not None
-        else machine.raw_text_format
-    )
-    machine_corrected = machine.corrected_text
-    current_id = ""
-    if machine_corrected.strip():
-        if proofreading_source_matches(machine, work):
-            current_id = proofreading_id(machine.source_identity, machine_corrected, machine.review)
-        else:
-            machine_corrected = ""
-    corrections_work = work.corrections if work is not None else None
-    applied = (
-        corrections_work
-        if corrections_work is not None and current_id and corrections_work.bound_to == current_id
-        else None
-    )
-    corrected = (
-        applied.text if applied is not None and applied.text is not None else machine_corrected
-    )
-    return CurrentTexts(
-        transcription=transcription,
-        transcription_format=transcription_format,
-        machine_transcription=machine.raw_text,
-        corrected=corrected,
-        machine_corrected=machine_corrected,
-        proofreading_id=current_id,
-        transcription_work=transcription_work,
-        corrections_work=applied,
-    )
-
-
-@dataclass(frozen=True)
 class WorkStatus:
     """What the teacher changed and decided about one document, as a reader shows it.
 
     A summary of the work for the window: which texts they changed, what they checked, which
-    items they looked at.  The texts themselves are in :class:`CurrentTexts`; this says what to
-    mark, so the queue and the Check tab do not read the parts themselves.
+    items they looked at.  The texts themselves are in
+    :class:`~.document_texts.DocumentTexts`; this says what to mark, so the queue and the Check
+    tab do not read the parts themselves.
     """
 
     transcription_changed: bool = False
@@ -458,160 +379,6 @@ class WorkStatus:
         if self.transcription_checked:
             return "text"
         return ""
-
-
-def work_status(
-    work: TeacherWork | None, current: CurrentTexts, *, kept_over_settings: bool = False
-) -> WorkStatus:
-    """Return what *work* says about the document *current* describes."""
-    transcription = work.transcription if work is not None else None
-    corrections = current.corrections_work
-    return WorkStatus(
-        transcription_changed=(
-            transcription is not None and transcription.text != current.machine_transcription
-        ),
-        transcription_checked=transcription is not None and transcription.checked,
-        corrections_changed=corrections is not None and corrections.text is not None,
-        corrections_checked=corrections is not None and corrections.checked,
-        looked_at=corrections.looked_at if corrections is not None else frozenset(),
-        kept_over_settings=kept_over_settings,
-        proofreading_id=current.proofreading_id,
-    )
-
-
-def proofreading_source_matches(machine: MachineTexts, work: TeacherWork | None) -> bool:
-    """Whether the stored proofreading was made from the transcription the document has now.
-
-    The guard against a store emptied on one side only: the teacher's transcription gone while
-    the cache still holds a proofreading made from it.  Without a proofreading there is nothing
-    to be stale.
-    """
-    if not machine.corrected_text.strip():
-        return True
-    transcription = (
-        work.transcription.text
-        if work is not None and work.transcription is not None
-        else machine.raw_text
-    )
-    return machine.source_identity == text_identity(transcription)
-
-
-def with_transcription(
-    work: TeacherWork,
-    text: str,
-    text_format: TextFormat,
-    machine: MachineTexts,
-    carried: CarriedAnswer | None = None,
-) -> TeacherWork:
-    """Return *work* with *text* as the teacher's transcription.
-
-    A copy that is the recognition's own text and not checked is no work at all, so the part is
-    dropped.  A proofreading is made from the transcription, so storing a new one drops the
-    corrections part: they were written on an answer that no longer applies.  *carried* is an
-    answer the fix left standing instead: the part written on that answer is bound to it, keeps
-    everything the teacher looked at and decided, and takes the fix in their own corrected text;
-    a part written on another answer is dropped.  The text changed
-    either way, so the document is not checked any more.
-    """
-    checked = work.transcription.checked if work.transcription is not None else False
-    part = (
-        None
-        if text == machine.raw_text and not checked
-        else TranscriptionWork(text=text, text_format=text_format, checked=checked)
-    )
-    if carried is None:
-        corrections = None if machine.corrected_text.strip() else work.corrections
-    elif work.corrections is None or work.corrections.bound_to != carried.was_bound_to:
-        corrections = None
-    else:
-        corrections = replace(
-            work.corrections,
-            bound_to=carried.bound_to,
-            text=carried.teacher_corrected,
-            checked=False,
-        )
-    return replace(work, transcription=part, corrections=corrections)
-
-
-def with_corrected(work: TeacherWork, text: str, current: CurrentTexts) -> TeacherWork:
-    """Return *work* with *text* as the teacher's corrected text, bound to the current answer.
-
-    A text that is the machine's own again drops the copy but keeps the part: *Checked* and the
-    items looked at still belong to this answer.  A part bound to another answer is replaced —
-    its items are not the ones this text has.
-    """
-    if not current.proofreading_id:
-        return work
-    existing = work.corrections
-    base = (
-        existing
-        if existing is not None and existing.bound_to == current.proofreading_id
-        else CorrectionsWork(bound_to=current.proofreading_id)
-    )
-    return replace(
-        work,
-        corrections=replace(base, text=None if text == current.machine_corrected else text),
-    )
-
-
-def with_checked(work: TeacherWork, checked: bool, current: CurrentTexts) -> TeacherWork:
-    """Return *work* with the document marked as checked, or not.
-
-    *Checked* marks what the document has now: with a proofreading it is the corrections that
-    are checked, and a new proofreading starts unchecked; without one it is the transcription,
-    which is then stored as a copy — the check names the exact text it was given.
-    """
-    if current.proofreading_id:
-        existing = work.corrections
-        base = (
-            existing
-            if existing is not None and existing.bound_to == current.proofreading_id
-            else CorrectionsWork(bound_to=current.proofreading_id)
-        )
-        return replace(work, corrections=replace(base, checked=checked))
-    part = work.transcription
-    if part is None:
-        if not checked:
-            return work
-        part = TranscriptionWork(
-            text=current.transcription, text_format=current.transcription_format, checked=True
-        )
-    else:
-        part = replace(part, checked=checked)
-    if not part.checked and part.text == current.machine_transcription:
-        part = None
-    return replace(work, transcription=part)
-
-
-def with_looked_at(work: TeacherWork, keys: Iterable[str], current: CurrentTexts) -> TeacherWork:
-    """Return *work* with *keys* marked as looked at, in the part of the current answer.
-
-    Looking at an item is stored at once (a few KB, written atomically) and never undone; it is
-    not work a run has to keep, so it does not make the answer one to keep.
-    """
-    if not current.proofreading_id:
-        return work
-    existing = work.corrections
-    base = (
-        existing
-        if existing is not None and existing.bound_to == current.proofreading_id
-        else CorrectionsWork(bound_to=current.proofreading_id)
-    )
-    return replace(work, corrections=replace(base, looked_at=base.looked_at | frozenset(keys)))
-
-
-def kept_over(
-    work: TeacherWork, expected_correction_hash: str, current: CurrentTexts
-) -> TeacherWork:
-    """Return *work* with the answer kept over *expected_correction_hash*.
-
-    The teacher answered *Keep my changes* for these settings: the same settings never ask
-    again, and a run with them keeps the answer without asking.  Only a part that applies to the
-    stored answer is stamped; one bound to another answer is not what the teacher kept.
-    """
-    if work.corrections is None or current.corrections_work is None:
-        return work
-    return replace(work, corrections=replace(work.corrections, kept_under=expected_correction_hash))
 
 
 def with_not_task(work: TeacherWork, lines: Iterable[str]) -> TeacherWork:

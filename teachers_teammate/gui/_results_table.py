@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
 from ..application.data_flow import sent_location
 from ..application.queue import QueueRow, StageState
 from ..domain.data_location import SentStatus
-from ..domain.formatted_text import TextFormat
+from ..domain.formatted_text import PLAIN, TextFormat
 from ..domain.proofreading.review import CorrectionReview
 from ..domain.run_summary import FileOutcome, FileStatus
 from ..domain.stages import Stage
@@ -628,7 +628,7 @@ class ResultsTable(QTableWidget):
         index = self.rowCount()
         self.insertRow(index)
         self._row_by_source[source_id] = index
-        self._rows[source_id] = QueueRow(source_id=source_id, name=name)
+        self._rows[source_id] = QueueRow(source_id=source_id, name=name, text_format=PLAIN)
         file_item = QTableWidgetItem(name)
         file_item.setData(self._ROLE_SOURCE, source_id)
         self.setItem(index, self._COL_FILE, file_item)

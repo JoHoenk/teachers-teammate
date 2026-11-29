@@ -207,7 +207,7 @@ class WhatIsSentDialog(QDialog):
         layout.addWidget(note)
         diff = DiffWidget()
         diff.setObjectName("personal_info_diff")
-        diff.set_texts(self._report.raw_text, self._report.anonymized_raw)
+        diff.set_texts(self._report.transcription, self._report.anonymized_raw)
         layout.addWidget(diff, stretch=1)
         return page
 

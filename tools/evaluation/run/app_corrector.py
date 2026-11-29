@@ -16,6 +16,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from teachers_teammate.domain.context_budget import BASE_NUM_CTX
+from teachers_teammate.domain.formatted_text import PLAIN
 from teachers_teammate.interfaces import Corrector
 
 from ..core.modes import ALL_STEPS, ONE_REQUEST_OUTPUT, Exchange, Setup, Step
@@ -296,4 +297,4 @@ def pieces_of(corrector: Corrector, source: str, language: str) -> int:
     failed, the pieces after the failed one were not sent; the figure is what the app would have
     done with a text that went through.
     """
-    return corrector.pieces(source, language) or 1
+    return corrector.pieces(source, language, text_format=PLAIN) or 1

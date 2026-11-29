@@ -78,7 +78,7 @@ class ExportService:
         from ..infrastructure.docx_builder import DocxDocumentCreator  # noqa: PLC0415
 
         view = self._documents.load_view(config, source)
-        if view is None or not view.raw_text.strip():
+        if view is None or not view.transcription.strip():
             raise NothingToExport(source.name)
         chosen = options or DocxExport()
         out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -86,13 +86,13 @@ class ExportService:
             fmt=chosen.docx_format, labels_language=chosen.labels_language
         )
         creator.create(
-            view.raw_text,
-            view.correction_text,
+            view.transcription,
+            view.corrected,
             out_path,
             source.stem,
             source_image=view.preview_img or None,
-            text_format=TextFormatter.normalize(view.raw_text_format),
-            review=view.correction_review,
+            text_format=TextFormatter.normalize(view.text_format),
+            review=view.answer_review,
         )
 
     def text_for_copy(
@@ -116,10 +116,10 @@ class ExportService:
             ImportError: *anonymize* is set and spacy is not installed.
             OSError: a required spacy model is not downloaded.
         """
-        text = view.correction_text if corrected else view.raw_text
+        text = view.corrected if corrected else view.transcription
         if anonymize:
             text, _mapping = self._anonymization.anonymize_text(text, language, anonymizer_config)
-        return TextFormatter.plain_text(text, view.raw_text_format)
+        return TextFormatter.plain_text(text, view.text_format)
 
     def export_text(
         self,
@@ -156,7 +156,7 @@ class ExportService:
         if target == source.resolve() or target in {p.resolve() for p in protected}:
             raise WouldOverwriteInput(out_path)
         view = self._documents.load_view(config, source)
-        if view is None or not view.raw_text.strip():
+        if view is None or not view.transcription.strip():
             raise NothingToExport(source.name)
         text = self.text_for_copy(
             view,

@@ -20,7 +20,10 @@ from teachers_teammate.domain.page_layout import ScanBox, shade
 from teachers_teammate.domain.proofreading.edits import edits
 from teachers_teammate.domain.proofreading.review import CorrectionReview, align, edit_note
 from teachers_teammate.domain.stages import Stage
-from teachers_teammate.application.document_view import DocumentStateView
+from teachers_teammate.application.document_view import DocumentStateView, to_view
+from teachers_teammate.application.merged_view import merged_view
+from teachers_teammate.application.formatting import TextFormatter
+from teachers_teammate.domain.document_state import DocumentState, document_texts_of
 
 RAW = "Der bunte Hund bellt laut."
 CORRECTED = "Der braune Hund bellt laut."
@@ -44,17 +47,17 @@ def _view(**overrides: object) -> DocumentStateView:
         "source_id": "/tmp/Anna.png",
         "name": "Anna.png",
         "preview_img": "/tmp/Anna_prepared.png",
-        "raw_text": RAW,
-        "correction_text": CORRECTED,
+        "transcription": RAW,
+        "corrected": CORRECTED,
         "evaluation_text": "",
         "ocr_done": True,
         "correction_done": True,
         "evaluation_done": False,
         "original_img": "/tmp/Anna_original.png",
         "preprocess_steps": ("grayscale",),
-        "raw_text_format": "plain",
-        "correction_review": _review(),
-        "correction_warning": "",
+        "text_format": "plain",
+        "answer_review": _review(),
+        "answer_warning": "",
         "sent": {},
         "page_images": ("/tmp/Anna_prepared.png",),
         "original_images": ("/tmp/Anna_original.png",),
@@ -73,13 +76,55 @@ def test_a_stored_document_carries_its_texts_and_its_items() -> None:
 
     assert doc.source_id == "/tmp/Anna.png"
     assert doc.name == "Anna.png"
-    assert doc.raw_text == RAW
-    assert doc.corrected_text == CORRECTED
+    assert doc.transcription == RAW
+    assert doc.corrected == CORRECTED
     assert doc.raw_plain == RAW
     assert doc.corrected_plain == CORRECTED
     assert doc.aligned is not None
     assert [item.kind for item in doc.items] == [ItemKind.CORRECTION]
     assert doc.has_proofreading is True
+
+
+SOURCE = Path("/tmp/Anna.png")
+MARKDOWN = "Sie schrieb \\*wichtig\\* in die \\_\\_\\_\\_ Zeile \\#1."
+"""A Markdown reading whose escapes are literal characters in its plain text."""
+MARKDOWN_PLAIN = "Sie schrieb *wichtig* in die ____ Zeile #1."
+MARKDOWN_CORRECTED = "Sie schrieb \\*wichtig\\* in die erste Zeile \\#1."
+"""The answer, in the notation of the reading: only the blank is filled in."""
+
+
+def test_a_review_of_a_markdown_text_with_escaped_characters_reaches_the_items() -> None:
+    """
+    Given  a stored Markdown reading whose plain text holds ``*``, ``_`` and ``#``
+    When   the Check tab's data is built from the merged view
+    Then   the review is there, and its change is an explained item
+    """
+    review = CorrectionReview(
+        edits=(
+            edit_note(
+                edits(MARKDOWN_PLAIN, MARKDOWN_CORRECTED)[0],
+                category="word_choice",
+                explanation="Das Wort fehlt.",
+            ),
+        )
+    )
+    state = DocumentState(
+        schema_version=3,
+        source_path=str(SOURCE),
+        source_hash="abc123",
+        reading=MARKDOWN,
+        text_format="markdown",
+        answer_text=MARKDOWN_CORRECTED,
+        answer_review=review.to_dict(),
+        ocr_done=True,
+        correction_done=True,
+    )
+
+    texts = document_texts_of(state, None, TextFormatter.text)
+    doc = check_document_of(merged_view(to_view(SOURCE, state), state, texts))
+
+    assert doc.aligned is not None
+    assert [item.kind for item in doc.items] == [ItemKind.CORRECTION]
 
 
 def test_a_document_without_a_proofreading_has_no_aligned_review() -> None:
@@ -88,7 +133,7 @@ def test_a_document_without_a_proofreading_has_no_aligned_review() -> None:
     When   the Check tab's data is built
     Then   there is no proofreading, no aligned review and no item
     """
-    doc = check_document_of(_view(correction_text="", correction_review=None))
+    doc = check_document_of(_view(corrected="", answer_review=None))
 
     assert doc.has_proofreading is False
     assert doc.aligned is None
@@ -101,7 +146,7 @@ def test_a_proofreading_without_a_review_still_has_items() -> None:
     When   the Check tab's data is built
     Then   the changes are items without explanation, not the teacher's own
     """
-    doc = check_document_of(_view(correction_review=None))
+    doc = check_document_of(_view(answer_review=None))
 
     assert doc.aligned is not None
     assert [item.kind for item in doc.items] == [ItemKind.UNEXPLAINED]
@@ -113,7 +158,7 @@ def test_a_warning_makes_unknown_hunks_unexplained() -> None:
     When   the Check tab's data is built
     Then   a change the review does not know is a correction without explanation
     """
-    doc = check_document_of(_view(correction_warning="Die Erklärungen fehlen."))
+    doc = check_document_of(_view(answer_warning="Die Erklärungen fehlen."))
 
     assert [item.kind for item in doc.items] == [ItemKind.CORRECTION]
 
@@ -198,13 +243,13 @@ def test_a_change_the_teacher_typed_is_their_own_and_not_the_machines() -> None:
     """
     doc = check_document_of(
         _view(
-            raw_text="Der bunte Hund bellt laut. Er lauft.",
-            correction_text="Der braune Hund bellt laut. Er läuft.",
-            machine_correction_text=CORRECTED,
+            transcription="Der bunte Hund bellt laut. Er lauft.",
+            corrected="Der braune Hund bellt laut. Er läuft.",
+            answer_text=CORRECTED,
         )
     )
 
-    assert doc.machine_corrected_text == CORRECTED
+    assert doc.answer_text == CORRECTED
     assert [item.kind for item in doc.items] == [ItemKind.CORRECTION, ItemKind.OWN]
 
 
@@ -214,7 +259,7 @@ def test_a_correction_the_teacher_undid_is_a_taken_out_item() -> None:
     When   the Check tab's data is built
     Then   the correction the review explains is a taken-out item
     """
-    doc = check_document_of(_view(correction_text=RAW))
+    doc = check_document_of(_view(corrected=RAW))
 
     assert [item.kind for item in doc.items] == [ItemKind.TAKEN_OUT]
 
@@ -239,10 +284,10 @@ def test_a_markdown_document_is_aligned_on_its_plain_text() -> None:
 
     doc = check_document_of(
         _view(
-            raw_text=raw,
-            correction_text=corrected,
-            raw_text_format="markdown",
-            correction_review=review,
+            transcription=raw,
+            corrected=corrected,
+            text_format="markdown",
+            answer_review=review,
         )
     )
 
@@ -286,8 +331,8 @@ def _sent_doc(
     """Return the tab's data for a stored document and how its proofreading was sent."""
     return check_document_of(
         _view(
-            correction_text=CORRECTED if proofread else "",
-            correction_review=_review() if proofread else None,
+            corrected=CORRECTED if proofread else "",
+            answer_review=_review() if proofread else None,
             correction_done=proofread,
             sent_text=sent_text,
             sent_map=dict(SENT_MAP) if map and sent_text else {},
@@ -441,11 +486,11 @@ def _place(start: int, end: int, confidence: float, page: int = 0) -> ScanBox:
     return ScanBox(page=page, start=start, end=end, confidence=confidence, boxes=(_corners(),))
 
 
-def _placed(*, raw_text: str, **overrides: object) -> CheckDocument:
+def _placed(*, transcription: str, **overrides: object) -> CheckDocument:
     """Return the Check tab's data for a reading placed in two lines, the second one barely read."""
     places = (_place(0, 14, 0.9), _place(14, 26, 0.4))
     return check_document_of(
-        _view(raw_text=raw_text, machine_raw_text=READ, raw_layout=places, **overrides)
+        _view(transcription=transcription, reading=READ, reading_layout=places, **overrides)
     )
 
 
@@ -455,7 +500,7 @@ def test_the_places_are_the_stored_ones_when_nothing_was_fixed() -> None:
     When   the Check tab's data is built
     Then   the places are the stored ones, unchanged
     """
-    doc = _placed(raw_text=READ)
+    doc = _placed(transcription=READ)
 
     assert [(box.start, box.end) for box in doc.scan_boxes] == [(0, 14), (14, 26)]
 
@@ -466,7 +511,7 @@ def test_the_places_move_with_the_teacher_s_fix() -> None:
     When   the Check tab's data is built
     Then   the line after the fix moved with it, and the line before it did not
     """
-    doc = _placed(raw_text=FIXED)
+    doc = _placed(transcription=FIXED)
 
     assert [(box.start, box.end) for box in doc.scan_boxes] == [(0, 14), (14, 31)]
 
@@ -477,7 +522,7 @@ def test_without_places_the_scan_marks_nothing() -> None:
     When   a mark is asked for the cursor
     Then   there is none, and the window shows the page
     """
-    doc = check_document_of(_view(raw_text=READ))
+    doc = check_document_of(_view(transcription=READ))
 
     assert doc.scan_boxes == ()
     assert mark_for_cursor(doc, 6) is None
@@ -489,7 +534,7 @@ def test_the_cursor_marks_the_sentence_it_stands_in() -> None:
     When   the mark is asked for an offset inside its one sentence
     Then   the mark holds the corners of both lines, shaded by how hard they were to read
     """
-    mark = mark_for_cursor(_placed(raw_text=READ), 6)
+    mark = mark_for_cursor(_placed(transcription=READ), 6)
 
     assert mark is not None
     assert len(mark.polygons) == 2
@@ -508,10 +553,10 @@ def test_a_stretch_no_sentence_closes_is_marked_by_the_line_it_stands_on() -> No
     second = reading.index("etwas")
     doc = check_document_of(
         _view(
-            raw_text=reading,
-            machine_raw_text=reading,
-            correction_text=reading,
-            raw_layout=(
+            transcription=reading,
+            reading=reading,
+            corrected=reading,
+            reading_layout=(
                 _place(0, 14, 0.9),
                 _place(14, 26, 0.4),
                 _place(opening, second, 0.5),
@@ -533,7 +578,7 @@ def test_the_corrected_cursor_marks_the_sentence_it_came_from() -> None:
     When   the mark is asked for an offset of the corrected text
     Then   the sentence of the transcription that change stands in is marked
     """
-    doc = _placed(raw_text=READ, correction_text="Der braune Hund bellt sehr laut.")
+    doc = _placed(transcription=READ, corrected="Der braune Hund bellt sehr laut.")
 
     mark = mark_for_cursor(doc, 6, corrected=True)
 
@@ -553,10 +598,10 @@ def test_the_sentence_is_the_corrected_text_s_where_the_transcription_has_none()
     second, third = raw.index("katze"), raw.index("die maus")
     doc = check_document_of(
         _view(
-            raw_text=raw,
-            machine_raw_text=raw,
-            correction_text=fixed,
-            raw_layout=(
+            transcription=raw,
+            reading=raw,
+            corrected=fixed,
+            reading_layout=(
                 _place(0, second - 1, 0.9),
                 _place(second, third - 1, 0.9),
                 _place(third, len(raw), 0.9),
@@ -581,11 +626,11 @@ def test_the_reading_is_rendered_in_its_own_format() -> None:
     """
     doc = check_document_of(
         _view(
-            raw_text=READ,
-            raw_text_format="plain",
-            machine_raw_text=f"**Der** {READ[4:]}",
-            machine_raw_text_format="markdown",
-            raw_layout=(_place(0, 14, 0.9), _place(14, 26, 0.4)),
+            transcription=READ,
+            text_format="plain",
+            reading=f"**Der** {READ[4:]}",
+            reading_format="markdown",
+            reading_layout=(_place(0, 14, 0.9), _place(14, 26, 0.4)),
         )
     )
 

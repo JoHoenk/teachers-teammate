@@ -158,7 +158,7 @@ class CheckController(QObject):
         self._page.read_settings_requested.connect(
             lambda: self._hooks.open_settings(SettingsPage.AI_MODELS, FOCUS_OCR)
         )
-        self._page.raw_text_edited.connect(self.on_raw_text_edited)
+        self._page.transcription_edited.connect(self.on_transcription_edited)
         self._page.corrected_text_edited.connect(self.on_corrected_text_edited)
         self._page.checked_toggled.connect(self.on_checked_toggled)
         self._page.item_shown.connect(self.on_item_shown)
@@ -190,7 +190,7 @@ class CheckController(QObject):
             return False
         self._open = source_id
         self._page.show_document(doc, *self.position(source_id))
-        self.show_copy_state(doc.raw_text, doc.corrected_text)
+        self.show_copy_state(doc.transcription, doc.corrected)
         self._hooks.sync_row(source_id)
         self.apply_lock()
         self.update_tab()
@@ -480,7 +480,7 @@ class CheckController(QObject):
             self._page.update_document(doc)
         self.update_tab()
 
-    def on_raw_text_edited(self, edited_text: str) -> None:
+    def on_transcription_edited(self, edited_text: str) -> None:
         """The transcription was typed into: store it and show what the store now says."""
         self._store_edit(_RAW, edited_text)
 
@@ -506,14 +506,13 @@ class CheckController(QObject):
             _logger.warning("Cannot store the edit of %s: %s", source.name, exc)
             return
         source_id = str(source.resolve())
-        text_format = self._table.text_format_for_source(source_id)
         try:
             if kind == _RAW:
                 view = self._services.commands.edit_transcription(
-                    config, source=source, text=edited_text, text_format=text_format
+                    config, source=source, text=edited_text
                 )
             else:
-                view = self._services.commands.edit_corrected_text(
+                view = self._services.commands.edit_corrected(
                     config, source=source, text=edited_text
                 )
         except WorkNotSavedError as exc:
@@ -533,7 +532,7 @@ class CheckController(QObject):
             self._page.show_document(
                 doc, *self.position(source_id), typed=True, fix=view.reading_fix
             )
-            self.show_copy_state(doc.raw_text, doc.corrected_text)
+            self.show_copy_state(doc.transcription, doc.corrected)
         else:
             self._page.update_document(doc)
         self.update_tab()
@@ -553,11 +552,11 @@ class CheckController(QObject):
 
     # ── The Copy menu of the open document ───────────────────────────────
 
-    def show_copy_state(self, raw_text: str, corrected_text: str) -> None:
+    def show_copy_state(self, transcription: str, corrected: str) -> None:
         """Say what the Copy menu may offer for a document with these texts."""
         self._copy_state = CopyState(
-            has_raw=bool(raw_text.strip()),
-            has_corrected=bool(corrected_text.strip()),
+            has_raw=bool(transcription.strip()),
+            has_corrected=bool(corrected.strip()),
             can_hide_names=self._hooks.privacy_available(),
         )
         self._page.set_copy_state(self._copy_state)

@@ -279,24 +279,24 @@ class _UnitFor:
 
 def _view(
     *,
-    raw_text: str = TEXT,
+    transcription: str = TEXT,
     corrected: str = "",
     config_hash: str = "",
-    raw_text_format: str = "plain",
+    text_format: str = "plain",
 ) -> DocumentStateView:
     """Return the document a comparison starts from, as the window reads it."""
     return DocumentStateView(
         source_id="/docs/Lena.txt",
         name="Lena.txt",
         preview_img="",
-        raw_text=raw_text,
-        correction_text=corrected,
+        transcription=transcription,
+        corrected=corrected,
         evaluation_text="",
         ocr_done=True,
         correction_done=bool(corrected),
         evaluation_done=False,
-        raw_text_format=raw_text_format,
-        machine_correction_text=corrected,
+        text_format=text_format,
+        answer_text=corrected,
         correction_config_hash=config_hash,
     )
 
@@ -439,7 +439,7 @@ def test_a_document_that_was_not_read_cannot_be_compared(tmp_path: Path) -> None
     When   the comparison reads its source
     Then   there is none, and nothing is asked of a model
     """
-    service = _service(tmp_path, unit=_UnitFor(), view=_view(raw_text="   "))
+    service = _service(tmp_path, unit=_UnitFor(), view=_view(transcription="   "))
 
     assert service.source(_config(tmp_path), Path("/docs/Lena.txt")) is None
 
@@ -665,7 +665,7 @@ def test_a_proofreading_made_from_another_text_is_not_an_answer_of_the_model(
     Then   there is no version of the document's own proofreading: the teacher's text is theirs
     """
     view = _view(corrected="Vom Lehrer geändert.", config_hash="own")
-    view = replace(view, machine_correction_text="")
+    view = replace(view, answer_text="")
     service = _service(tmp_path, unit=_UnitFor(), view=view)
 
     source = service.source(_config(tmp_path), Path("/docs/Lena.txt"))
@@ -1219,7 +1219,7 @@ def test_a_stop_event_that_is_set_ends_the_request_of_a_local_model(tmp_path: Pa
         )
 
         with pytest.raises(RunStoppedError):
-            unit(TEXT)
+            unit(TEXT, text_format="plain")
 
 
 def test_an_answer_made_with_other_settings_is_not_a_column(tmp_path: Path) -> None:

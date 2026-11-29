@@ -56,18 +56,18 @@ def _document(
             source_id=source_id,
             name=source_id.rsplit("/", 1)[-1],
             preview_img="",
-            raw_text=raw,
-            correction_text=corrected,
+            transcription=raw,
+            corrected=corrected,
             evaluation_text=content_review,
             ocr_done=True,
             correction_done=bool(corrected.strip()),
             evaluation_done=bool(content_review),
             original_img="",
             preprocess_steps=(),
-            raw_text_format=text_format,
-            correction_review=review,
-            machine_correction_text=machine,
-            correction_warning=warning,
+            text_format=text_format,
+            answer_review=review,
+            answer_text=machine,
+            answer_warning=warning,
             sent={},
             page_images=(),
             original_images=(),
@@ -107,12 +107,12 @@ def _retyped(
     """Return *doc* as the store hands it back after the teacher typed in one of its texts."""
     return _document(
         source_id=doc.source_id,
-        raw=doc.raw_text if raw is None else raw,
-        corrected=doc.corrected_text if corrected is None else corrected,
+        raw=doc.transcription if raw is None else raw,
+        corrected=doc.corrected if corrected is None else corrected,
         review=doc.review,
         warning=doc.warning,
         content_review=doc.content_review,
-        machine=doc.machine_corrected_text,
+        machine=doc.answer_text,
     )
 
 
@@ -233,7 +233,7 @@ def test_a_reloaded_document_shows_the_transcription_the_run_made(qtbot) -> None
     page = _page(qtbot)
     page.show_document(_document(raw="Alter Text.", corrected=""), 1, 1)
     stored: list[str] = []
-    page.raw_text_edited.connect(stored.append)
+    page.transcription_edited.connect(stored.append)
 
     page.show_document(_document(raw="Neuer Text.", corrected=""), 1, 1)
     page.body.read_view.insertPlainText("!")
@@ -915,7 +915,7 @@ def test_a_reading_fix_removes_the_proofreading_and_offers_proofread_this_docume
     doc = _document(review=_review(RAW, CORRECTED))
     page.show_document(doc, 1, 1)
     page.body.banner.action_clicked.emit()
-    page.raw_text_edited.connect(
+    page.transcription_edited.connect(
         lambda text: page.update_document(_retyped(doc, raw=text, corrected=""))
     )
 

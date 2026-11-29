@@ -157,14 +157,14 @@ def test_check_controller_ocr_edit_is_stored_as_the_teachers_work(main_window, s
     main_window._results_table.selectRow(0)
     main_window._check_controller.open_document(source_id)
 
-    main_window._check_controller.on_raw_text_edited("row old")
+    main_window._check_controller.on_transcription_edited("row old")
 
     cfg = main_window._config_panel.to_config()
     state = StateRepository(resolve_artifact_dir(cfg.output_dir) / "state").load(source)
     assert state is not None
-    assert state.raw_text == "raw old"
+    assert state.reading == "raw old"
     assert state.correction_done is False
-    assert state.correction_text == ""
+    assert state.answer_text == ""
     work = TeacherWorkStore().load(compute_file_hash(source))
     assert work is not None
     assert work.transcription is not None
@@ -201,13 +201,13 @@ def test_a_reading_fix_away_from_a_correction_keeps_the_proofreading(main_window
     main_window._results_table.selectRow(0)
     main_window._check_controller.open_document(source_id)
 
-    main_window._check_controller.on_raw_text_edited("Sie have a dog.")
+    main_window._check_controller.on_transcription_edited("Sie have a dog.")
 
     cfg = main_window._config_panel.to_config()
     state = StateRepository(resolve_artifact_dir(cfg.output_dir) / "state").load(source)
     assert state is not None
     assert state.correction_done is True
-    assert state.correction_text == "Sie has a dog."
+    assert state.answer_text == "Sie has a dog."
     body = main_window._check_controller.page.body
     assert body.panel.row_count == 1
     assert body.banner.text == txt.READING_FIX_WARNING
@@ -238,7 +238,7 @@ def test_a_reading_fix_inside_a_correction_takes_the_proofreading(main_window, s
     main_window._results_table.selectRow(0)
     main_window._check_controller.open_document(source_id)
 
-    main_window._check_controller.on_raw_text_edited("She had a dog.")
+    main_window._check_controller.on_transcription_edited("She had a dog.")
 
     cfg = main_window._config_panel.to_config()
     state = StateRepository(resolve_artifact_dir(cfg.output_dir) / "state").load(source)
@@ -270,7 +270,7 @@ def test_check_controller_correction_edit_is_stored_as_the_teachers_work(
     state = StateRepository(resolve_artifact_dir(cfg.output_dir) / "state").load(source)
     assert state is not None
     assert state.correction_done is True
-    assert state.correction_text == "corr old"
+    assert state.answer_text == "corr old"
     work = TeacherWorkStore().load(compute_file_hash(source))
     assert work is not None
     assert work.corrections is not None
@@ -299,7 +299,7 @@ def test_check_controller_correction_edit_keeps_the_stored_warning_banner(
     repo = StateRepository(resolve_artifact_dir(cfg.output_dir) / "state")
     state = repo.load(source)
     assert state is not None
-    repo.save(source, dataclasses.replace(state, correction_warning="No explanations."))
+    repo.save(source, dataclasses.replace(state, answer_warning="No explanations."))
 
     main_window._check_controller.on_corrected_text_edited("corr edited")
 
@@ -881,7 +881,7 @@ def test_an_edit_goes_to_the_open_document_not_to_the_selected_row(
     main_window._check_controller.open_document(str(source_a))
     main_window._results_table.selectRow(1)
 
-    main_window._check_controller.on_raw_text_edited("raw edited")
+    main_window._check_controller.on_transcription_edited("raw edited")
 
     work_a = TeacherWorkStore().load(compute_file_hash(source_a))
     work_b = TeacherWorkStore().load(compute_file_hash(source_b))
@@ -906,7 +906,7 @@ def test_copy_with_names_hidden_puts_the_anonymized_text_on_the_clipboard(
     monkeypatch.setattr(
         main_window._app_service.export,
         "text_for_copy",
-        lambda view, **_kw: f"hidden:{view.raw_text}",
+        lambda view, **_kw: f"hidden:{view.transcription}",
     )
     monkeypatch.setattr(
         "teachers_teammate.gui._check_controller.run_in_background",
@@ -1136,7 +1136,7 @@ def test_an_edit_that_cannot_be_stored_says_so(main_window, monkeypatch, stored,
     monkeypatch.setattr(TeacherWorkStore, "update", refuse)
 
     if kind == "raw":
-        main_window._check_controller.on_raw_text_edited("raw edited")
+        main_window._check_controller.on_transcription_edited("raw edited")
     else:
         main_window._check_controller.on_corrected_text_edited("corr edited")
 

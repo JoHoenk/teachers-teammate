@@ -14,6 +14,7 @@ from ..domain.local_models import READER_SIZE_LABEL
 from ..domain.output_files import FolderProblem
 from ..domain.requirements import MemoryShortfall
 from ..domain.settings_notice import SettingNotice, SettingNoticeKind
+from ..messages import Message
 from ._types import (
     Choice,
     ChoiceRole,
@@ -221,9 +222,11 @@ def selection_mismatch() -> Notice:
 CHANGES_NOT_REMOVED = "your changes could not be removed"
 
 
-def cache_invalidation_failed(failures: Sequence[tuple[str, str]]) -> Notice:
+def cache_invalidation_failed(failures: Sequence[tuple[str, Message | None]]) -> Notice:
     """Tell the teacher which files could not have their cache reset, and why."""
-    lines = [f"{name}: {reason or CHANGES_NOT_REMOVED}" for name, reason in failures]
+    lines = [
+        f"{name}: {CHANGES_NOT_REMOVED if reason is None else reason}" for name, reason in failures
+    ]
     return Notice(
         "Cache invalidation failed",
         "Could not reset cache for one or more files:\n\n" + "\n".join(lines),

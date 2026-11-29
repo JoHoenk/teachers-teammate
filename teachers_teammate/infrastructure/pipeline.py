@@ -503,7 +503,7 @@ class OCRPipeline:
 
     def _preview_file(self, file: Path, preprocess_service: PreprocessService) -> None:
         prepared = preprocess_service.preprocess_input(file)
-        if prepared.raw_text_hint is not None:
+        if prepared.reading_hint is not None:
             self._reporter.status(report_text.PREPROCESSING_SKIPPED_TEXT)
         else:
             for out_path, page_steps in zip(

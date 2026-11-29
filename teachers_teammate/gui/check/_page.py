@@ -291,7 +291,7 @@ class CheckLayout:
 class CheckBody(QWidget):
     """The scan, the text and the side panel of one document."""
 
-    raw_text_edited = Signal(str)
+    transcription_edited = Signal(str)
     """The transcription was typed into: the new text, in the notation of the document."""
     corrected_text_edited = Signal(str)
     """The final text was typed into: the new text, in the notation of the document."""
@@ -385,7 +385,7 @@ class CheckBody(QWidget):
 
     def _connect_views(self) -> None:
         """Pass on what the text views and the side panel report."""
-        self.read_view.text_edited.connect(self.raw_text_edited)
+        self.read_view.text_edited.connect(self.transcription_edited)
         self.read_view.hide_requested.connect(self.hide_requested)
         self.read_view.keep_requested.connect(self.keep_requested)
         self.final_view.text_edited.connect(self.corrected_text_edited)
@@ -445,7 +445,7 @@ class CheckBody(QWidget):
         if not (typed and same):
             self.scan.set_pages(doc.pages, doc.original_pages, doc.preprocess.steps)
             self.read_view.show_sent(self.sent_view(doc), doc.text_format)
-        self.final_view.set_text(masking.mask(doc.corrected_text), doc.text_format)
+        self.final_view.set_text(masking.mask(doc.corrected), doc.text_format)
         self._refresh_marks()
         self.panel.set_document(doc, masking)
         self._refresh()
@@ -493,9 +493,9 @@ class CheckBody(QWidget):
     def _request_placeholders(self, doc: CheckDocument) -> None:
         """Ask the window to hide the names of *doc* when they are to be hidden and are not yet."""
         masking = self._masking
-        if masking.enabled and masking.needs_request(doc.raw_text):
-            masking.mark_requested(doc.raw_text)
-            self.anonymization_needed.emit(doc.raw_text)
+        if masking.enabled and masking.needs_request(doc.transcription):
+            masking.mark_requested(doc.transcription)
+            self.anonymization_needed.emit(doc.transcription)
 
     def update_document(self, doc: CheckDocument) -> None:
         """Show a stored edit of *doc*: the marks, the list and the marked text, never the text."""
@@ -533,7 +533,7 @@ class CheckBody(QWidget):
         if doc is None:
             return
         self.read_view.show_sent(self.sent_view(doc), doc.text_format)
-        self.final_view.set_text(masking.mask(doc.corrected_text), doc.text_format)
+        self.final_view.set_text(masking.mask(doc.corrected), doc.text_format)
         self._refresh_marks()
         self.panel.set_document(doc, masking)
         self._refresh()
@@ -995,7 +995,7 @@ class CheckPage(QWidget):
     copy_requested = Signal(object)  # CopyKind
     save_requested = Signal(object)  # ExportKind
     back_requested = Signal()
-    raw_text_edited = Signal(str)
+    transcription_edited = Signal(str)
     corrected_text_edited = Signal(str)
     proofread_requested = Signal()
     compare_requested = Signal()
@@ -1060,7 +1060,7 @@ class CheckPage(QWidget):
         layout.addWidget(self._next_step)
         self.body = CheckBody()
         layout.addWidget(self.body, 1)
-        self.body.raw_text_edited.connect(self.raw_text_edited)
+        self.body.transcription_edited.connect(self.transcription_edited)
         self.body.corrected_text_edited.connect(self.corrected_text_edited)
         self.body.anonymization_needed.connect(self.anonymization_needed)
         self.body.anonymization_needed.connect(self._refresh_hide_names_box)
@@ -1254,7 +1254,7 @@ class CheckPage(QWidget):
         self._switch.setVisible(doc.has_proofreading)
         self._show_next_step(doc)
         self._show_again(doc)
-        self._source_action.setEnabled(bool(doc.raw_text.strip()))
+        self._source_action.setEnabled(bool(doc.transcription.strip()))
         self._refresh_checked()
         self.body.show_document(doc, self._masking, typed=typed, fix=fix)
         self._put_in_front(self._view_for(doc))
@@ -1283,7 +1283,7 @@ class CheckPage(QWidget):
         request would only be refused.
         """
         self._next_step.setVisible(
-            not doc.has_proofreading and bool(doc.raw_text.strip()) and not self._lock
+            not doc.has_proofreading and bool(doc.transcription.strip()) and not self._lock
         )
 
     def set_proofreading_ready(self, ready: bool) -> None:
@@ -1306,7 +1306,7 @@ class CheckPage(QWidget):
         self._checked_btn.setText(txt.checked_button_label(label))
         self._checked_btn.setChecked(bool(label))
         self._checked_btn.setEnabled(
-            doc is not None and not self._lock and bool(doc.raw_text.strip())
+            doc is not None and not self._lock and bool(doc.transcription.strip())
         )
 
     def set_view(self, view: ViewKind) -> None:
@@ -1487,7 +1487,7 @@ class CheckPage(QWidget):
         if self._doc is None:
             return
         text = (
-            self._doc.corrected_text if self.body.view is not ViewKind.READ else self._doc.raw_text
+            self._doc.corrected if self.body.view is not ViewKind.READ else self._doc.transcription
         )
         _SourceDialog(text, self).exec()
 

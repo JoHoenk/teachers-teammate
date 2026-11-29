@@ -10,7 +10,6 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 import dataclasses
 from dataclasses import dataclass, replace
 import functools
-import logging
 from pathlib import Path
 
 from ..cache_keys import correction_key, expected_hashes, privacy_key, with_task_text
@@ -18,7 +17,7 @@ from ..config import Config
 from ..domain.context_budget import RunWindows
 from ..domain.correction_policy import DEFAULT_LEVEL
 from ..domain.correction_prompts import notes_block, parameters
-from ..domain.document_state import DocumentState, machine_texts, task_text_of
+from ..domain.document_state import DocumentState, task_text
 from ..domain.formatted_text import TextFormat, normalize_text_format
 from ..domain.freshness import (
     ExpectedHashes,
@@ -29,17 +28,14 @@ from ..domain.freshness import (
 from ..domain.key_facts import KeyFacts
 from ..domain.review_prompts import review_system
 from ..domain.stages import Stage
-from ..domain.teacher_work import TeacherWork, current_texts
-from ..infrastructure.state_repository import StateRepository, compute_file_hash_cached
-from ..infrastructure.teacher_work_store import TeacherWorkStore
 from ..settings_schema import DEFAULTS
 from .anonymization import AnonymizationService
 from .check_document import CheckDocument, check_document_of
 from .correction_options import proofreading_prompts
 from .data_flow import DataFlowService
 from .document_view import DocumentStateView, to_view
-from .formatting import TextFormatter
 from .merged_view import merged_view, reconciled_view
+from .ports import DocumentStore
 from .queue import QueueRow, StoredStages, queue_row
 from .sent_text import (
     Anonymize,
@@ -47,8 +43,6 @@ from .sent_text import (
     SentTexts,
     describe_sent_texts,
 )
-
-_logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -85,15 +79,14 @@ class DocumentQueries:
     def __init__(
         self,
         *,
-        state_store_factory: Callable[[Config], StateRepository],
-        work_store: TeacherWorkStore,
+        documents_for: Callable[[Config], DocumentStore],
         facts: KeyFacts,
         windows_for: Callable[[Config], RunWindows],
         data_flow: DataFlowService,
         anonymization: AnonymizationService,
     ) -> None:
-        self._state_store = state_store_factory
-        self._work_store = work_store
+        # The one door to a document's two stores: no reader below touches them itself.
+        self._documents_for = documents_for
         self._facts = facts
         # The context windows a run would use; the run service owns them.
         self._windows_for = windows_for
@@ -113,26 +106,30 @@ class DocumentQueries:
         it the view says what is stored.  A file the store has no result for yields ``None`` for
         both.
         """
-        store = self._state_store(config)
+        documents = self._documents_for(config)
         windows = self._windows_for(config) if reconciled else None
         current_privacy = functools.cache(lambda: privacy_key(config, self._facts))
         for file in files:
-            state = store.load_valid(file)
-            if state is None:
+            stored = documents.load(file, results_only=True)
+            if stored is None or stored.state is None or stored.texts is None:
                 yield file, None, None
                 continue
+            state = stored.state
             if reconciled:
-                work = self._work_store.load(state.source_hash)
                 view = reconciled_view(
                     file,
                     state,
-                    work,
+                    stored.texts,
                     expected_hashes(
-                        config, file, windows, self._facts, task_text=self._task_text(state, work)
+                        config,
+                        file,
+                        windows,
+                        self._facts,
+                        task_text=task_text(stored.texts, state.task_marks),
                     ),
                 )
             else:
-                view = self._merged(to_view(file, state), state)
+                view = merged_view(to_view(file, state), state, stored.texts)
             yield file, state, self._sent_verdict(view, current_privacy)
 
     def queue_rows(self, config: Config, files: Sequence[Path]) -> list[QueueRow]:
@@ -174,7 +171,7 @@ class DocumentQueries:
         if view is None:
             return None
         if not config.scan_marks:
-            view = replace(view, raw_layout=())
+            view = replace(view, reading_layout=())
         if not config.skip_task_text:
             # The run proofreads the printed text too, so nothing is shown as left alone.
             view = replace(view, task_marks=(), not_task=())
@@ -187,19 +184,25 @@ class DocumentQueries:
         reads that document again.  Best effort: a lookup that fails means "read it again".
         """
         try:
-            store = self._state_store(config)
+            documents = self._documents_for(config)
             windows = self._windows_for(config)
             found: set[Path] = set()
             for file in files:
-                state = store.load_valid(file)
-                if state is None or not state.ocr_done:
+                stored = documents.load(file, results_only=True)
+                if stored is None or stored.state is None or stored.texts is None:
                     continue
-                work = self._work_store.load(state.source_hash)
+                state = stored.state
+                if not state.ocr_done:
+                    continue
                 flags = stage_hashes(
                     state,
-                    work,
+                    stored.texts,
                     expected_hashes(
-                        config, file, windows, self._facts, task_text=self._task_text(state, work)
+                        config,
+                        file,
+                        windows,
+                        self._facts,
+                        task_text=task_text(stored.texts, state.task_marks),
                     ),
                 )
                 if first_stale_stage_for_hashes(flags) is not Stage.OCR:
@@ -208,16 +211,15 @@ class DocumentQueries:
             return set()
         return found
 
-    def with_stored_transcription(self, files: Collection[Path]) -> set[Path]:
+    def with_stored_transcription(self, config: Config, files: Collection[Path]) -> set[Path]:
         """Return the *files* whose transcription the teacher stored: they need no reading."""
+        documents = self._documents_for(config)
         found: set[Path] = set()
         for file in files:
-            try:
-                work = self._work_store.load(compute_file_hash_cached(file))
-            except OSError:
-                _logger.debug("Cannot read %s: no stored transcription to find", file.name)
+            stored = documents.load(file)
+            if stored is None or stored.work is None:
                 continue
-            if work is not None and work.transcription is not None:
+            if stored.work.transcription is not None:
                 found.add(file)
         return found
 
@@ -232,7 +234,7 @@ class DocumentQueries:
         belong to no stored answer are not worth one.
         """
 
-        store = self._state_store(config)
+        documents = self._documents_for(config)
         settings_key = correction_key(config, self._windows_for(config), self._facts)
 
         kept_stale: list[Path] = []
@@ -241,33 +243,33 @@ class DocumentQueries:
         transcribed: list[Path] = []
         worked_on_documents: list[Path] = []
         for file in files:
-            try:
-                work = self._work_store.load(compute_file_hash_cached(file))
-            except OSError:
-                _logger.debug("Cannot read %s: nothing to ask about its work", file.name)
+            stored = documents.load(file)
+            if stored is None or stored.work is None:
                 continue
-            if work is None:
-                continue
+            work = stored.work
             if work.transcription is not None:
                 transcribed.append(file)
             corrections = work.corrections
             worked_on = corrections is not None and corrections.worked_on
-            state = store.load_valid(file)
+            state = stored.state
             if state is None:
                 # No stored result: the corrections part applies to nothing.
                 if run_proofreads and worked_on:
                     unbound.append(file)
                 continue
+            texts = stored.texts
+            if texts is None:
+                continue
             # The task text of this document is part of its proofreading key: marking a passage
             # makes the answer stale, so the run asks about it.
             expected_correction_hash = with_task_text(
-                config, settings_key, self._task_text(state, work)
+                config, settings_key, task_text(texts, state.task_marks)
             )
             # Only the proofreading's freshness is asked about, so the other two hashes are
             # the stored ones: they are never different, and the file is not read for them.
             flags = stage_hashes(
                 state,
-                work,
+                texts,
                 ExpectedHashes(
                     ocr_config_hash=state.ocr_config_hash,
                     correction_config_hash=expected_correction_hash,
@@ -276,7 +278,7 @@ class DocumentQueries:
                     evaluation_enabled=config.evaluation_enabled,
                 ),
             )
-            applies = current_texts(machine_texts(state), work).corrections_work is not None
+            applies = texts.corrections is not None
             if applies and worked_on:
                 worked_on_documents.append(file)
             if run_proofreads and correction_kept_over_settings(flags):
@@ -309,13 +311,13 @@ class DocumentQueries:
         flow = self._data_flow.describe_data_flow(config)
         return describe_sent_texts(
             flow,
-            raw_text=view.raw_text,
-            correction_text=view.correction_text,
+            transcription=view.transcription,
+            corrected=view.corrected,
             anonymize=self._sent_text_anonymizer(config),
             preview_extracted=config.anonymization_enabled,
             correction=self._sent_correction(config),
             evaluation_prompt=self._sent_evaluation_prompt(
-                config, normalize_text_format(view.raw_text_format)
+                config, normalize_text_format(view.text_format)
             ),
             stored=view.sent,
         )
@@ -355,15 +357,6 @@ class DocumentQueries:
 
         prompt = config.evaluate_prompt or DEFAULTS["evaluate_prompt"]
         return review_system(prompt, text_format)
-
-    @staticmethod
-    def _task_text(state: DocumentState, work: TeacherWork | None) -> tuple[str, ...]:
-        """Return what the marks of *state* cover: its part of the proofreading key."""
-        return task_text_of(state, work, TextFormatter.plain_text)
-
-    def _merged(self, view: DocumentStateView, state: DocumentState) -> DocumentStateView:
-        """Return *view* with the teacher's texts over the machine's."""
-        return merged_view(view, state, self._work_store.load(state.source_hash))
 
     @staticmethod
     def _sent_verdict(

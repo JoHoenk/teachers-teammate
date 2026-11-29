@@ -912,7 +912,7 @@ the plain text of the stored reading, then `domain/page_layout.py:place`, which 
 where its stretch of R is at least `PLACE_MIN` similar to what the reader read.  It runs only while
 an engine reads the pages (`infrastructure/workflow/scan_places.py`, built by
 `StageBuilder.build_scan_places`), and the places are stored beside the reading
-(`DocumentState.raw_layout`, `LAYOUT_VERSION`, the identity of R).  They are never made afterwards:
+(`DocumentState.reading_layout`, `LAYOUT_VERSION`, the identity of R).  They are never made afterwards:
 a reading without them, or with places that are stale or of an older version, shows no mark until
 it is read again.  A PDF's text layer and the teacher's own transcription get none.  An engine
 with no layout of its own (an Ollama reader) is joined by the built-in reader, which reads each
@@ -921,7 +921,7 @@ layout, no mark and no message.  `Config.scan_marks` switches all of it off, and
 `DocumentService.check_document` then serves no places.
 
 ② carries the places into the teacher's transcription (`TextFormatter.plain_text` of
-`DocumentStateView.machine_raw_text` against `raw_text`) and ③ is `mark_for_cursor`
+`DocumentStateView.reading` against `transcription`) and ③ is `mark_for_cursor`
 (`application/check_document.py`): the sentence is the corrected text's where there is one,
 carried into the transcription, and the transcription's otherwise.  A sentence is marked when
 `COVER_MIN` of its characters sit on placed lines; a passage no sentence mark closes falls back to
@@ -1189,11 +1189,14 @@ store, and `tests/unit/test_cache_keys_golden.py` holds the digests that must no
   document's stored files carry: its state file and its images.  Two files of one name in
   different folders are two documents and never overwrite each other's pages.
 
-**The state schema.**  A file of another `StateRepository._SCHEMA_VERSION` is read as missing, so the document is processed again: a review stored in another shape would
+**The state schema.**  A file of a known older version is upgraded in memory on load: the texts
+under the names they had then, the version bumped.  A file of any other `state_repository.SCHEMA_VERSION`
+is read as missing, so the document is processed again: a review stored in another shape would
 otherwise load without explanations and, its key unchanged, never be made again.  The review's offsets are in the plain text of the stored
-`raw_text` (see *Correction review*).
+`transcription` (see *Correction review*).
 
-### The teacher's work (`domain/teacher_work.py`, `infrastructure/teacher_work_store.py`)
+### The teacher's work (`domain/teacher_work.py`, `domain/document_texts.py`,
+`infrastructure/teacher_work_store.py`)
 
 What the teacher changes and decides lives in a store of its own, apart from the machine results
 in the cache.  The cache keeps what the models produced and is never written by an edit; the
@@ -1246,11 +1249,12 @@ file with a transcription part as recognised.  The cache's text 1 is then the te
 `work_status.transcription_changed` does not say they changed it.  Until a run has rebuilt the
 state, the queue and the Check tab show nothing of that document: the pages come from the cache.
 
-**The proofreading remembers its source.**  `DocumentState.correction_source_hash` is
+**The proofreading remembers its source.**  `DocumentState.answer_source_hash` is
 `text_identity` of the transcription the proofreading was made from.  A stored proofreading is
 stale when that differs from the current transcription (text 2, else text 1) — whatever the
 settings.  It guards against a store emptied on one side only: the teacher's transcription gone
-while the cache still holds a proofreading made from it.  An empty value means "made from `raw_text`".
+while the cache still holds a proofreading made from it.  An empty value means "made from the
+reading".
 
 **Runs keep worked-on corrections by default.**  A stored proofreading that is stale only by its
 settings and whose corrections part applies and is *worked on* (text 5, `checked`, or `kept`)
@@ -1259,11 +1263,31 @@ invalidated it.  `looked_at` alone is not worked on — it is cheap to lose.  Th
 run-start question only offers to replace; *Keep my changes* writes `kept_under = expected
 correction hash` into each part, so the same settings never ask again.
 
-**One merge point for every reader.**  `current_texts(machine, work)` returns the texts the
-document has now — transcription 2 else 1, corrected 5 (where bound) else 4 — plus
-`machine_corrected` (text 4) and the `WorkStatus` a reader marks.  `DocumentQueries`
-merges it into every `DocumentStateView` (`load_view`, `queue_rows`), and
-the pipeline calls the same function.  Queue rows, *Export*, *Copy*, *Save*, *Hide names*, *What
+**One merge point for every reader.**  `document_texts_of(state, work, text_of)`
+(`domain/document_state.py`) returns the `DocumentTexts` of a document: transcription 2 else 1,
+corrected 5 (where bound) else 4, the answer itself (text 4) as `answer`, and `status()` for the
+`WorkStatus` a reader marks.  Its reading and transcription are `Text` values, not strings, so
+the reader parses each once (`Text.plain`, `Text.document`); *text_of* is
+`infrastructure/ocr_formats.text_of`, because the domain has no parser.  `domain/document_texts.py`
+holds one function per event — `read`, `fix_reading`, `answered`, `edit`, `check`, `look_at`,
+`keep`, `proofread_as_student`, `forget_not_task`, `drop_unbound_corrections`,
+`forget_from_stage` — each taking the texts and returning the texts, so the window, the CLI and a
+run change a document the same way; `DocumentTexts.work` is what the work store writes.
+
+**The store is the door for the window and the CLI.**
+`infrastructure/document_store.py:FileDocumentStore` (`DocumentStore` in
+`application/ports.py`) has two calls.  `load(source)` is that merge, with the state, the work and
+the texts (`StoredDocument`).  `change(source, event)` runs one event on the texts of the work it
+loads under the work store's lock, writes the work first, and then the cache from the difference
+of the answer: a new answer is carried into the record, one that is gone resets the stage.  The
+cache write is conditional on the answer the decision was made on and compares
+`answer_text`/`answer_source_hash` under a per-document lock, so a run that stored a new answer
+meanwhile is not overwritten; a write that does not stand makes the outcome `NOT_CARRIED` and is
+logged once.  `DocumentQueries` (`application/documents.py`) merges the store into every
+`DocumentStateView` (`load_view`, `queue_rows`), and `merged_view` and `DocumentCommands` read
+through it too.  A run keeps its own cache writes: its `CacheContext.texts` is what `read` and
+`answered` return, so a fix the teacher makes during a run does not appear halfway through a
+file.  Queue rows, *Export*, *Copy*, *Save*, *Hide names*, *What
 is sent* and `check_document` read the view.  **Nothing outside the cache's own code reads a
 `DocumentState` text** for display or output: `tests/unit/test_teacher_work_readers.py` holds the
 package to that, and the GUI may not name the type at all.
@@ -1373,7 +1397,7 @@ so it is stored with the result:
 - `cache_keys.py:sent_record(config, stage, *, names_hidden, facts)` builds it (it holds the
   `Config`); `application/data_flow.py:sent_location(record)` classifies it through the same
   `llm_location()` the box uses, so the two cannot disagree.
-- `DocumentState` keeps `correction_sent_text`, `correction_sent_map`, `correction_sent` and
+- `DocumentState` keeps `sent_text`, `sent_map`, `sent` and
   `evaluation_sent`; `DocumentStateView.sent` exposes them keyed by stage name.
   `DocumentQueries._sent_verdict()` (`application/documents.py`) adds the comparison in
   `_documents()` (behind `queue_rows()`) and `load_view()` — the state repository does not know the
@@ -1471,18 +1495,28 @@ engine output ─► clean_ocr_text ─► OcrOutputPostprocessor ─► text + 
 | `OcrOutputParser` | `interfaces.py` | one notation → `FormattedDocument` (`can_parse`, `parse`) |
 | `ChandraHtmlParser`, `MarkdownParser`, `PlainTextParser` | `infrastructure/ocr_formats/` | tried in that order; plain always matches |
 | `DocumentFilter` (`DropPageFurniture`) | `infrastructure/ocr_formats/filters.py` | drops page numbers from headers/footers (other header/footer text is content and stays) |
-| `MarkdownRenderer`, `PlainTextRenderer` | `infrastructure/ocr_formats/renderers.py` | canonical Markdown for storage; markup-free text for diffs and metrics |
+| `MarkdownRenderer`, `PlainTextRenderer` | `infrastructure/ocr_formats/renderers.py`, rendering in `domain/markdown_render.py` | canonical Markdown for storage; markup-free text for diffs and metrics |
+| `Text` | `domain/text.py` | one text with its notation: `source`, `format`, `plain` (the space of every offset), the parsed `document`, `apply(edits)` |
 | `TextFormatter` | `application/formatting.py` | what adapters (GUI/CLI) call; they never import parsers |
 
-**Stored form.** `DocumentState.raw_text` is either the engine's text verbatim
-(`raw_text_format == "plain"`, e.g. the built-in reader's output, `.txt` input) or canonical Markdown
+**A text is a value.**  A text and its notation travel together as a `Text`, so a reader derives
+its plain text once instead of passing a `(str, text_format)` pair around.
+`infrastructure/ocr_formats.text_of(source, text_format)` builds one where the parsers are,
+`TextFormatter.text(...)` where only an adapter may look them up, and `Text.apply(edits)` makes a
+plain-position edit — `domain/document_edits.py` decides which edits, the same rule the window
+applies through Qt so that a card action stays one undo step.  No `text_format` parameter has a
+default: a forgotten one reads a Markdown text as plain, which loses its marks without an error,
+and `tests/unit/test_no_hidden_defaults.py` holds the package to that.
+
+**Stored form.** `DocumentState.reading` is either the engine's text verbatim
+(`text_format == "plain"`, e.g. the built-in reader's output, `.txt` input) or canonical Markdown
 (`"markdown"`: CommonMark + GFM strikethrough/tables + inline `<sup>`/`<sub>`/`<u>`).
 Text is only treated as Markdown when the engine's output carried real formatting, so plain
 OCR output containing `- ` or `*` is never reinterpreted. The correction is written in the
-notation of the raw text, so one `raw_text_format` field covers both. The field defaults to plain; an entry
-whose text is raw model markup but says plain is dropped by `StateRepository.load` (the document is
-processed again) and upgraded to Markdown in memory by `StoredRun.from_json_dict`, so markup is
-never shown or compared as literal text. A model answer wrapped in one code fence (```` ```markdown ````)
+notation of the reading, so one `text_format` field covers both. A text whose notation was never
+stored counts as plain; an entry whose text is raw model markup but says plain is dropped by
+`StateRepository.load` (the document is processed again) and upgraded to Markdown in memory by
+`StoredRun.from_json_dict`, so markup is never shown or compared as literal text. A model answer wrapped in one code fence (```` ```markdown ````)
 is looked through before parsing, and the fence is dropped even when it wraps plain text.
 Beside Chandra's `data-*` HTML, HTML a model writes on its own (`<table>`, `<p>`, `<br>`,
 `<strike>`, …) is recognised as markup; a `# ` before a number (`# 3 Äpfel`) is not a heading.
@@ -1537,8 +1571,8 @@ explanation; an `UnclearNote` has a span in the raw text, the expression, why it
 recommendation.  The edits are always the diff of the student's text against the corrected text
 (`word_diff`), so the model explains edits but never places them.
 
-**The offsets are in the plain text of the stored `raw_text`** — `plain_text_of(raw_text,
-raw_text_format)`, crossed-out words included, real names.  The exchange makes them in the plain
+**The offsets are in the plain text of the stored `transcription`** — `plain_text_of(transcription,
+text_format)`, crossed-out words included, real names.  The exchange makes them in the plain
 text of what it was sent, so the two producers that change that text fix the offsets before
 anything stores them:
 
@@ -1848,8 +1882,10 @@ window probes in a background task and shows the queue again.
 ### Long texts are proofread in pieces
 
 `ChunkingCorrector` (`infrastructure/proofreading/chunking.py`) decorates the exchange corrector
-in `stage_builder.py`; an online provider's port has no window, so `_chunked` leaves it unwrapped. On
-**every call** it asks its inner corrector for `max_text_chars(language, text_format=…)` —
+in `stage_builder.py`; an online provider's port has no window, so `_chunked` leaves it unwrapped —
+it asks for both notations and wraps when either is bounded, since the budget depends on the text's
+notation and there is no text yet. On **every call** it asks its inner corrector for
+`max_text_chars(language, text_format=…)` —
 computed from the exchange's own prompts and the fixed part of the request, so the figure cannot
 drift from what is really sent, and per call because the Markdown notation hint makes the system
 prompt longer — and:
@@ -1961,11 +1997,11 @@ can surface them without interrupting the batch run.  A stop is neither: `RunSto
 ```python
 # interfaces.py (simplified)
 class Corrector(ABC):
-    def correct(self, raw_text: str, language: str, *, text_format: TextFormat = "plain"
+    def correct(self, transcription: str, language: str, *, text_format: TextFormat
                 ) -> CorrectionOutcome: ...   # raises StageError: no request got through
 
 class Evaluator(ABC):
-    def evaluate(self, corrected_text: str, language: str, *, text_format: TextFormat = "plain"
+    def evaluate(self, corrected: str, language: str, *, text_format: TextFormat
                  ) -> EvaluationOutcome: ...
 ```
 

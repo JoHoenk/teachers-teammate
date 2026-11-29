@@ -86,7 +86,7 @@ def test_the_review_asks_one_request_about_the_text_with_a_short_answer_allowanc
     """
     port = FakePort(answer("ok"))
 
-    outcome = _evaluator(port).evaluate(TEXT, LANGUAGE)
+    outcome = _evaluator(port).evaluate(TEXT, LANGUAGE, text_format="plain")
 
     assert outcome == EvaluationOutcome(text="ok")
     assert len(port.requests) == 1
@@ -107,7 +107,7 @@ def test_the_review_carries_the_notation_hint_a_markdown_text_needs(mocker) -> N
     port = FakePort(answer("ok"), answer("ok"))
 
     _evaluator(port).evaluate("~~a~~ b", LANGUAGE, text_format="markdown")
-    _evaluator(port).evaluate("a b", LANGUAGE)
+    _evaluator(port).evaluate("a b", LANGUAGE, text_format="plain")
 
     markdown, plain = (request.system for request in port.requests)
     assert markdown == review_system("Grade it.", "markdown")
@@ -125,8 +125,12 @@ def test_a_local_review_and_an_online_review_send_the_same_messages(mocker) -> N
     local_chat = mocker.patch.object(OllamaClient, "chat", return_value="ok")
     chain = _recording_chain(mocker)
 
-    _evaluator(OllamaPort(OllamaClient(LOCAL_URL), "m")).evaluate(TEXT, LANGUAGE)
-    _evaluator(LangChainPort(FakeListChatModel(responses=["ok"]))).evaluate(TEXT, LANGUAGE)
+    _evaluator(OllamaPort(OllamaClient(LOCAL_URL), "m")).evaluate(
+        TEXT, LANGUAGE, text_format="plain"
+    )
+    _evaluator(LangChainPort(FakeListChatModel(responses=["ok"]))).evaluate(
+        TEXT, LANGUAGE, text_format="plain"
+    )
 
     assert chain.messages == [
         ("system", review_system("Grade it.", "plain")),
@@ -144,7 +148,7 @@ def test_an_online_answer_cut_off_at_its_limit_is_not_a_review() -> None:
     When   the review runs
     Then   the outcome carries the too-long warning instead of half a review
     """
-    outcome = _evaluator(_cut_off_port()).evaluate(TEXT, LANGUAGE)
+    outcome = _evaluator(_cut_off_port()).evaluate(TEXT, LANGUAGE, text_format="plain")
 
     assert outcome == EvaluationOutcome(warning=TOO_LONG_FOR_REVIEW_WARNING)
 
@@ -163,7 +167,7 @@ def test_a_text_beyond_the_window_is_not_reviewed(mocker) -> None:
     )
     port = OllamaPort(OllamaClient(LOCAL_URL), "m", num_ctx=8192)
 
-    outcome = _evaluator(port).evaluate("a" * 100_000, LANGUAGE)
+    outcome = _evaluator(port).evaluate("a" * 100_000, LANGUAGE, text_format="plain")
 
     assert outcome.warning == TOO_LONG_FOR_REVIEW_WARNING
 
@@ -181,7 +185,7 @@ def test_a_review_that_never_reached_the_model_names_the_review(mocker) -> None:
     )
 
     outcome = _evaluator(LangChainPort(FakeListChatModel(responses=["ok"]))).evaluate(
-        TEXT, LANGUAGE
+        TEXT, LANGUAGE, text_format="plain"
     )
 
     assert outcome.text == ""
@@ -198,7 +202,9 @@ def test_the_review_is_stored_without_reasoning_or_code_fence() -> None:
     """
     port = FakePort(answer(" thinkinghm</think>\n```markdown\n**Good** work\n```"))
 
-    assert _evaluator(port).evaluate(TEXT, LANGUAGE) == EvaluationOutcome(text="**Good** work")
+    assert _evaluator(port).evaluate(TEXT, LANGUAGE, text_format="plain") == EvaluationOutcome(
+        text="**Good** work"
+    )
 
 
 @pytest.mark.unit

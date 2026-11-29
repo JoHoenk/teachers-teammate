@@ -29,7 +29,7 @@ def proofreading_prompts(config: Config) -> tuple[tuple[str, str], ...]:
     )
 
 
-def evaluation_fixed_instructions(text_format: TextFormat = "plain") -> str:
+def evaluation_fixed_instructions(text_format: TextFormat) -> str:
     """Return what the app appends to an evaluation prompt: the notation hint, if any.
 
     Markdown is the only format with a hint, so for plain text this is ``""``.

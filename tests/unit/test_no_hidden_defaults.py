@@ -39,6 +39,9 @@ WIRING = (
     f"{PACKAGE}/frozen_modes.py",
 )
 
+#: What a default names when it guesses a notation instead of holding none.
+NOTATIONS = frozenset({"plain", "markdown"})
+
 #: The modules that build the model of an online provider; each is given a temperature.
 MODEL_BUILDERS = (f"{PACKAGE}/infrastructure/llm_factory.py",)
 
@@ -76,6 +79,18 @@ def _temperature_has_a_default(node: ast.FunctionDef | ast.AsyncFunctionDef) -> 
         arg.arg == "temperature" and default is not None
         for arg, default in zip(node.args.kwonlyargs, node.args.kw_defaults, strict=True)
     )
+
+
+def _defaulted_parameters(node: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
+    """Return the parameters of *node* that are given a value."""
+    positional = [*node.args.posonlyargs, *node.args.args]
+    given = {arg.arg for arg in positional[len(positional) - len(node.args.defaults) :]}
+    given |= {
+        arg.arg
+        for arg, default in zip(node.args.kwonlyargs, node.args.kw_defaults, strict=True)
+        if default is not None
+    }
+    return given
 
 
 def test_no_module_declares_an_optional_service() -> None:
@@ -148,3 +163,62 @@ def test_every_online_model_is_built_at_the_callers_temperature() -> None:
     assert not findings, (
         "A model is built at the temperature its step's profile names:\n" + "\n".join(findings)
     )
+
+
+def test_the_notation_of_a_text_is_always_given() -> None:
+    """
+    Given  every module of the package
+    When   the parameters named ``text_format`` are read
+    Then   none has a default: a forgotten notation reads as plain, so a Markdown document's
+           marks would be lost without any error
+    """
+    findings = [
+        f"{name}: {node.name}:{node.lineno}"
+        for name, text in _sources().items()
+        for node in _functions(ast.parse(text))
+        if "text_format" in _defaulted_parameters(node)
+    ]
+
+    assert not findings, "A text says its notation:\n" + "\n".join(findings)
+
+
+def _notation_default(node: ast.expr) -> bool:
+    """Return whether *node* is a notation: ``"plain"``, ``PLAIN`` and their kin."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value.strip().lower() in NOTATIONS
+    return isinstance(node, ast.Name) and node.id.strip().lower() in NOTATIONS
+
+
+def _guessed_notation_fields(module: ast.Module) -> list[tuple[str, str, int]]:
+    """Return the notation field of every class that is given a notation to start with."""
+    found: list[tuple[str, str, int]] = []
+    for node in ast.walk(module):
+        if not isinstance(node, ast.ClassDef):
+            continue
+        for statement in node.body:
+            if not isinstance(statement, ast.AnnAssign):
+                continue
+            if not isinstance(statement.target, ast.Name):
+                continue
+            name = statement.target.id
+            if name != "text_format" and not name.endswith("_format"):
+                continue
+            if statement.value is not None and _notation_default(statement.value):
+                found.append((node.name, name, statement.lineno))
+    return found
+
+
+def test_no_class_field_guesses_the_notation_of_a_text() -> None:
+    """
+    Given  every class field named ``text_format`` or ``*_format``
+    When   the value it starts with is read
+    Then   none names a notation: a forgotten one reads as plain, so a Markdown document's marks
+           would be lost without any error
+    """
+    findings = [
+        f"{name}: {class_name}.{field_name}:{lineno}"
+        for name, text in _sources().items()
+        for class_name, field_name, lineno in _guessed_notation_fields(ast.parse(text))
+    ]
+
+    assert not findings, "A text says its notation:\n" + "\n".join(findings)

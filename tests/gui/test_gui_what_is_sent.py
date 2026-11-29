@@ -44,8 +44,8 @@ _OWN = StageLocation(DataLocation.OTHER_COMPUTER, "Ollama", host="192.168.1.9")
 
 def _report(
     *stages: DataFlowStage,
-    raw_text: str = "Anna wrote this.",
-    correction_text: str = "",
+    transcription: str = "Anna wrote this.",
+    corrected: str = "",
     anonymized: str = "",
     placeholders: tuple[str, ...] = (),
     stored: dict[str, SentStatus] | None = None,
@@ -57,8 +57,8 @@ def _report(
     )
     return describe_sent_texts(
         flow,
-        raw_text=raw_text,
-        correction_text=correction_text,
+        transcription=transcription,
+        corrected=corrected,
         anonymize=hide,
         preview_extracted=bool(anonymized),
         correction=CorrectionInstructions((("correct", "Fix the spelling."),)),
@@ -128,7 +128,7 @@ def test_dialog_lists_one_section_per_outbound_step(qtbot) -> None:
     report = _report(
         DataFlowStage(Stage.CORRECTION, _EU, "text"),
         DataFlowStage(Stage.EVALUATION, _NON_EU, "text"),
-        correction_text="Anna wrote this.",
+        corrected="Anna wrote this.",
     )
     dialog = WhatIsSentDialog(report, file_name="essay.pdf")
     qtbot.addWidget(dialog)
@@ -287,6 +287,7 @@ def _row(
         source_id=source_id,
         name=name,
         ocr=StageState.DONE,
+        text_format="plain",
         correction=StageState.DONE,
         has_text=True,
         unclear_count=unclear_count,

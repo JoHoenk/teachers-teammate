@@ -61,9 +61,7 @@ class Chunk:
         return len(self.text)
 
 
-def split_for_budget(
-    text: str, max_chars: int, text_format: TextFormat = "plain"
-) -> tuple[Chunk, ...]:
+def split_for_budget(text: str, max_chars: int, text_format: TextFormat) -> tuple[Chunk, ...]:
     """Split *text* into pieces of at most *max_chars* characters where possible.
 
     Args:

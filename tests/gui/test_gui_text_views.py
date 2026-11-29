@@ -16,6 +16,7 @@ from PySide6.QtTest import QTest
 from teachers_teammate.application.check_document import CheckDocument, check_document_of
 from teachers_teammate.application.check_items import ItemKind
 from teachers_teammate.application.formatting import TextFormatter
+from teachers_teammate.domain.document_edits import apply_edits
 from teachers_teammate.domain.formatted_text import TextFormat
 from teachers_teammate.domain.proofreading.edits import edits
 from teachers_teammate.domain.proofreading.review import (
@@ -76,17 +77,17 @@ def _document(
             source_id="/tmp/Anna.png",
             name="Anna.png",
             preview_img="",
-            raw_text=raw,
-            correction_text=corrected,
+            transcription=raw,
+            corrected=corrected,
             evaluation_text="",
             ocr_done=True,
             correction_done=True,
             evaluation_done=False,
             original_img="",
             preprocess_steps=(),
-            raw_text_format=text_format,
-            correction_review=notes,
-            correction_warning="",
+            text_format=text_format,
+            answer_review=notes,
+            answer_warning="",
             task_marks=task_marks,
             sent={},
             page_images=(),
@@ -105,7 +106,7 @@ def _view(qtbot, view_class: type[CheckTextView], doc: CheckDocument) -> CheckTe
     if isinstance(view, MarkedView):
         view.show_document(doc, Masking())
     else:
-        view.set_text(doc.corrected_text, doc.text_format)
+        view.set_text(doc.corrected, doc.text_format)
         view.set_marks(marks_of(doc, Masking()), plain=doc.corrected_plain)
     return view
 
@@ -174,7 +175,7 @@ def test_the_printed_text_is_drawn_grey_under_the_marks(qtbot) -> None:
     """
     doc = _document(task_marks=(RAW,))
     view = _view(qtbot, ReadView, doc)
-    view.set_text(doc.raw_text, doc.text_format)
+    view.set_text(doc.transcription, doc.text_format)
 
     view.set_task_ranges(doc.task_segments, plain=doc.raw_plain)
 
@@ -191,7 +192,7 @@ def test_the_ranges_of_another_text_are_dropped(qtbot) -> None:
     """
     doc = _document(task_marks=(RAW,))
     view = _view(qtbot, ReadView, doc)
-    view.set_text(doc.raw_text, doc.text_format)
+    view.set_text(doc.transcription, doc.text_format)
 
     view.set_task_ranges(doc.task_segments, plain="Ein anderes " + doc.raw_plain)
 
@@ -340,7 +341,7 @@ def test_a_mark_never_changes_the_text_a_view_stores(
     doc = _document(raw, corrected, text_format=text_format)
     view = FinalView()
     qtbot.addWidget(view)
-    view.set_text(doc.corrected_text, doc.text_format)
+    view.set_text(doc.corrected, doc.text_format)
     without = _stored(view)
 
     view.set_marks(marks_of(doc, Masking()), plain=doc.corrected_plain)
@@ -426,7 +427,7 @@ def test_marks_sit_on_the_same_words_when_the_names_are_hidden(qtbot) -> None:
     masking = _masking()
     view = FinalView()
     qtbot.addWidget(view)
-    view.set_text(masking.mask(doc.corrected_text), doc.text_format)
+    view.set_text(masking.mask(doc.corrected), doc.text_format)
     view.set_marks(marks_of(doc, masking), plain=masking.mask(doc.corrected_plain))
 
     assert "[PERSON_1]" in view.toPlainText()
@@ -544,16 +545,16 @@ def test_hovering_a_passage_that_was_not_proofread_says_so_in_the_words_of_the_a
             source_id="/tmp/Anna.png",
             name="Anna.png",
             preview_img="",
-            raw_text=RAW,
-            correction_text=CORRECTED,
+            transcription=RAW,
+            corrected=CORRECTED,
             evaluation_text="",
             ocr_done=True,
             correction_done=True,
             evaluation_done=False,
             original_img="",
             preprocess_steps=(),
-            raw_text_format="plain",
-            correction_review=CorrectionReview(
+            text_format="plain",
+            answer_review=CorrectionReview(
                 edits=(
                     edit_note(
                         edits(RAW, CORRECTED)[0], category="word_choice", explanation="Farbe."
@@ -561,7 +562,7 @@ def test_hovering_a_passage_that_was_not_proofread_says_so_in_the_words_of_the_a
                 ),
                 unclear=(UnclearNote(15, 25, "bellt laut", "Ausgelassen.", "", left_out=True),),
             ),
-            correction_warning="",
+            answer_warning="",
             sent={},
             page_images=(),
             original_images=(),
@@ -715,6 +716,76 @@ def test_a_card_action_lands_in_a_markdown_text(qtbot) -> None:
     )
 
     assert _stored(view) == _canonical(MARKDOWN_RAW, "markdown")
+
+
+@pytest.mark.gui
+@pytest.mark.parametrize(
+    ("markdown", "edit"),
+    [
+        ("Eins **zwei** drei", TextEdit(5, 5, "und ")),
+        ("Eins **zwei** drei", TextEdit(7, 7, "und")),
+        ("Eins *zwei* drei", TextEdit(5, 9, "vier")),
+        ("Eins ~~zwei~~ drei", TextEdit(5, 9, "")),
+        ("**Eins** zwei", TextEdit(0, 4, "Drei")),
+        ("Eins zwei", TextEdit(9, 9, " drei")),
+        ("Eins zwei", TextEdit(5, 9, "drei")),
+        # An edit over the gap between two blocks: the blocks stay two, and the text of the
+        # second one is written back into it only when it carries the gap.
+        ("Eins zwei\n\nDrei vier\n", TextEdit(4, 15, " drei")),
+        ("Eins zwei\n\nDrei vier\n", TextEdit(4, 15, " drei\n\nund")),
+        ("- Eins\n- Zwei\n", TextEdit(3, 11, "ns")),
+        ("| a | b |\n| --- | --- |\n| Hund | bellt |\n", TextEdit(6, 18, " bellt")),
+    ],
+)
+def test_the_window_and_the_domain_write_the_same_markdown(
+    qtbot, markdown: str, edit: TextEdit
+) -> None:
+    """
+    Given  a Markdown text and an edit in plain offsets of it
+    When   the card action is applied in the window and by the domain's rule
+    Then   both write the same Markdown, so the styles at the edges of a run agree
+    """
+    doc = _document(markdown, markdown, text_format="markdown", review=False)
+    view = _view(qtbot, FinalView, doc)
+
+    view.apply_plain_edits([edit])
+
+    assert _stored(view) == TextFormatter.markdown(
+        apply_edits(TextFormatter.document(markdown, "markdown"), [edit])
+    )
+
+
+@pytest.mark.gui
+def test_an_insertion_beside_a_struck_word_is_written_in_the_default_colour(qtbot) -> None:
+    """
+    Given  a Markdown text whose student crossed a word out
+    When   a card action puts a word in front of it
+    Then   the new word is in the colour of the text, not in the grey of the crossing
+    """
+    view = FinalView()
+    qtbot.addWidget(view)
+    view.set_text("Eins ~~zwei~~ drei", "markdown")
+
+    view.apply_plain_edits([TextEdit(5, 5, "und ")])
+
+    assert _colour_at(view, "und") == _colour_at(view, "Eins")
+
+
+@pytest.mark.gui
+def test_a_replacement_over_a_struck_word_is_written_in_the_default_colour(qtbot) -> None:
+    """
+    Given  a Markdown text whose student crossed a word out
+    When   a card action replaces that word and the space behind it
+    Then   the new words are in the colour of the text: the runs they replace differ
+    """
+    view = FinalView()
+    qtbot.addWidget(view)
+    view.set_text("Eins ~~zwei~~ drei", "markdown")
+
+    view.apply_plain_edits([TextEdit(5, 10, "vier ")])
+
+    assert view.toPlainText() == "Eins vier drei"
+    assert _colour_at(view, "vier") == _colour_at(view, "Eins")
 
 
 @pytest.mark.gui

@@ -38,11 +38,12 @@ def _stored(tmp_path: Path, name: str, text: str, *, not_task: tuple[str, ...] =
         state,
         OcrResultRecord(
             source_hash=source_hash,
-            raw_text=text,
+            reading=text,
             preview_img="",
             source_image="",
             ocr_config_hash="h1",
             preview_config_hash="",
+            text_format="plain",
         ),
     )
     if not_task:

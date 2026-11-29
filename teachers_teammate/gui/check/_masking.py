@@ -154,23 +154,23 @@ class Masking:
         self._error = error
         self._masked = {}
 
-    def needs_request(self, raw_text: str) -> bool:
-        """Whether the window has to hide the names of *raw_text* now.
+    def needs_request(self, transcription: str) -> bool:
+        """Whether the window has to hide the names of *transcription* now.
 
         Asked once per text: a text whose placeholders were asked for is not asked again,
         whether the answer has arrived or not, and a text that changed is asked again.
         """
-        return bool(raw_text.strip()) and self._requested != raw_text
+        return bool(transcription.strip()) and self._requested != transcription
 
-    def mark_requested(self, raw_text: str) -> None:
-        """Remember that the names of *raw_text* were asked for, so they are asked once.
+    def mark_requested(self, transcription: str) -> None:
+        """Remember that the names of *transcription* were asked for, so they are asked once.
 
         The anonymized text held so far was made from another text, so it is no preview of this
         one.
         """
-        if raw_text != self._requested:
+        if transcription != self._requested:
             self._text = ""
-        self._requested = raw_text
+        self._requested = transcription
 
     def _masked_text(self, text: str) -> tuple[str, OffsetMap]:
         """Return *text* masked, and the map that carries a span of it over."""

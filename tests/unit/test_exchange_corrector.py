@@ -56,7 +56,7 @@ def test_the_review_of_an_exchange_is_the_edit_based_review_of_the_exchange() ->
         answer(json.dumps({"unclear": []})),
     )
 
-    outcome = corrector.correct(SOURCE, "German")
+    outcome = corrector.correct(SOURCE, "German", text_format="plain")
 
     assert outcome.text == CORRECTED
     assert outcome.failed is False
@@ -78,7 +78,7 @@ def test_a_failed_exchange_raises_the_failure_of_the_stage() -> None:
     Then   the proofreading stage fails with its reason instead of a half-corrected outcome
     """
     with pytest.raises(StageError) as raised:
-        _corrector(transport("no server")).correct(SOURCE, "German")
+        _corrector(transport("no server")).correct(SOURCE, "German", text_format="plain")
 
     assert raised.value.kind == StageErrorKind.PROVIDER
     assert raised.value.stage == "correction"
@@ -92,7 +92,7 @@ def test_an_unusable_answer_is_an_outcome_that_keeps_the_source() -> None:
     Then   the outcome is failed, keeps the source and says why: the file is still written, but
            the source is never stored as a finished proofreading
     """
-    outcome = _corrector(answer("")).correct(SOURCE, "German")
+    outcome = _corrector(answer("")).correct(SOURCE, "German", text_format="plain")
 
     assert outcome.failed is True
     assert outcome.text == SOURCE
@@ -110,10 +110,12 @@ def test_a_long_text_is_split_by_the_budget_of_the_exchange() -> None:
 
     port = FakePort(window=ContextBudget(8192))
     corrector = build_exchange_corrector(port)
-    limit = corrector.max_text_chars("German")
+    limit = corrector.max_text_chars("German", text_format="plain")
     assert limit is not None and limit > 0
 
-    chunks = ChunkingCorrector(corrector).split("Ein Satz. " * (limit // 5), "German")
+    chunks = ChunkingCorrector(corrector).split(
+        "Ein Satz. " * (limit // 5), "German", text_format="plain"
+    )
 
     assert chunks is not None and len(chunks) > 1
 
@@ -132,14 +134,16 @@ def test_corrections_only_sends_step_one_alone() -> None:
         TextFirstExchange(port), settings=ProofreadingSettings(corrections_only=True)
     )
 
-    outcome = corrector.correct(SOURCE, "German")
+    outcome = corrector.correct(SOURCE, "German", text_format="plain")
 
     assert [request.step for request in port.requests] == ["correct"]
     assert outcome.text == CORRECTED
     assert outcome.review is None
     assert outcome.failed is False
-    full = build_exchange_corrector(FakePort(window=ContextBudget(8192))).max_text_chars("German")
-    limited = corrector.max_text_chars("German")
+    full = build_exchange_corrector(FakePort(window=ContextBudget(8192))).max_text_chars(
+        "German", text_format="plain"
+    )
+    limited = corrector.max_text_chars("German", text_format="plain")
     assert full is not None
     assert limited is not None
     assert limited >= full
@@ -156,7 +160,7 @@ def test_a_failed_explain_batch_marks_the_answer_as_partial() -> None:
         answer(CORRECTED), transport("no server"), answer(json.dumps({"unclear": []}))
     )
 
-    outcome = corrector.correct(SOURCE, "German")
+    outcome = corrector.correct(SOURCE, "German", text_format="plain")
 
     assert outcome.text == CORRECTED
     assert outcome.failed is False
@@ -184,7 +188,7 @@ def test_a_stop_during_the_explanations_reaches_the_caller() -> None:
     corrector = ExchangeCorrector(TextFirstExchange(_StoppingPort(answer(CORRECTED))))
 
     with pytest.raises(RunStoppedError):
-        corrector.correct(SOURCE, "German")
+        corrector.correct(SOURCE, "German", text_format="plain")
 
 
 def test_only_the_failure_warnings_of_steps_two_and_three_mark_an_answer_partial() -> None:

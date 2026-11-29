@@ -27,7 +27,7 @@ class PreparedInput(NamedTuple):
     """What preparation did to each page of ``ocr_inputs``, in that order."""
     source_image: Path | None
     """Image used as the document's source preview, if any."""
-    raw_text_hint: str | None
+    reading_hint: str | None
     """Text that replaces OCR (TXT file or PDF text layer); ``None`` when OCR is needed."""
     text_origin: TextOrigin | None
     text_layer_note: str | None = None
@@ -52,7 +52,7 @@ class PreparedInput(NamedTuple):
 
 
 class PreprocessService:
-    """Loads input units and prepares OCR-ready images or raw text hints."""
+    """Loads input units and prepares OCR-ready images or reading hints."""
 
     def __init__(
         self,
@@ -104,14 +104,14 @@ class PreprocessService:
             elif unit.text:
                 text_parts.append(unit.text)
 
-        raw_text_hint = "\n\n".join(text_parts).strip() if text_parts else None
-        if not preprocessed and raw_text_hint is None:
+        reading_hint = "\n\n".join(text_parts).strip() if text_parts else None
+        if not preprocessed and reading_hint is None:
             raise PipelineInputError(input_without_content(file.name))
         return PreparedInput(
             preprocessed,
             steps_per_page,
             payload.source_image,
-            raw_text_hint,
+            reading_hint,
             payload.text_origin,
             payload.text_layer_note,
             tuple(payload.page_images),

@@ -16,8 +16,8 @@ from functools import lru_cache
 import logging
 from pathlib import Path
 
-from ..domain.document_state import DocumentState, machine_texts, reset_fields
-from ..domain.formatted_text import TextFormat
+from ..domain.document_state import DocumentState, reset_fields
+from ..domain.document_texts import DocumentTexts
 from ..domain.freshness import (
     ExpectedHashes,
     correction_kept_over_settings,
@@ -26,9 +26,8 @@ from ..domain.freshness import (
 )
 from ..domain.proofreading.review import CorrectionReview, fitted_review
 from ..domain.stages import Stage
-from ..domain.teacher_work import TeacherWork, current_texts, work_status
+from ..domain.text import Text
 from .document_view import DocumentStateView, to_view
-from .formatting import TextFormatter
 
 _logger = logging.getLogger(__name__)
 
@@ -36,39 +35,39 @@ _logger = logging.getLogger(__name__)
 def merged_view(
     view: DocumentStateView,
     state: DocumentState,
-    work: TeacherWork | None,
+    texts: DocumentTexts,
     *,
     kept_over_settings: bool = False,
 ) -> DocumentStateView:
-    """Return *view* with the texts the document has now, and what the teacher did to it.
+    """Return *view* with *texts*, and what the teacher did to them.
 
-    *kept_over_settings* says the stored answer is stale only by its settings and was kept
-    because the teacher worked on it; only a caller that knows the expected hashes can say so.
+    *texts* are the document's merge of its record and its work
+    (:func:`~teachers_teammate.domain.document_state.document_texts_of`), which is what every
+    reader got from the store.  *kept_over_settings* says the stored answer is stale only by its
+    settings and was kept because the teacher worked on it; only a caller that knows the expected
+    hashes can say so.
     """
-    texts = current_texts(machine_texts(state), work)
     return replace(
         view,
-        raw_text=texts.transcription,
-        raw_text_format=texts.transcription_format,
-        correction_review=_fitted(
-            view.correction_review,
+        transcription=texts.transcription.source,
+        text_format=texts.format,
+        answer_review=_fitted(
+            view.answer_review,
             texts.transcription,
-            texts.transcription_format,
             source_id=view.source_id,
             name=view.name,
         ),
-        correction_text=texts.corrected,
-        machine_correction_text=texts.machine_corrected,
+        corrected=texts.corrected,
+        answer_text=texts.answer.corrected if texts.answer is not None else "",
         task_marks=state.task_marks,
-        not_task=work.not_task if work is not None else (),
-        work=work_status(work, texts, kept_over_settings=kept_over_settings),
+        not_task=texts.work.not_task if texts.work is not None else (),
+        work=texts.status(kept_over_settings=kept_over_settings),
     )
 
 
 def _fitted(
     review: CorrectionReview | None,
-    transcription: str,
-    text_format: TextFormat,
+    transcription: Text,
     *,
     source_id: str,
     name: str,
@@ -79,7 +78,7 @@ def _fitted(
     words than the ones it changed, and a half-right review is worse than none: the text still
     diffs against the corrected one, so the changes stay visible as changes without a reason.
     """
-    fitted = fitted_review(review, TextFormatter.plain_text(transcription, text_format))
+    fitted = fitted_review(review, transcription.plain)
     if review is not None and fitted is None:
         _warn_dropped(source_id, name, review)
     return fitted
@@ -98,24 +97,24 @@ def _warn_dropped(
 def reconciled_view(
     file: Path,
     state: DocumentState,
-    work: TeacherWork | None,
+    texts: DocumentTexts,
     expected: ExpectedHashes,
 ) -> DocumentStateView:
-    """Return the view of *state* as the next run would find it, merged with *work*.
+    """Return the view of *state* as the next run would find it, merged with *texts*.
 
     A stage whose settings changed is shown as not done, unless the teacher's work keeps it
     (:func:`~teachers_teammate.domain.freshness.stage_hashes` decides, the
     same way for the queue, the run and the commands that edit), and a proofreading kept over
     other settings says so.  The texts stay: the queue still shows them.
     """
-    flags = stage_hashes(state, work, expected)
+    flags = stage_hashes(state, texts, expected)
     stale_stage = first_stale_stage_for_hashes(flags)
     if stale_stage is not None:
         state = _without_done_flags(state, stale_stage)
     return merged_view(
         to_view(file, state),
         state,
-        work,
+        texts,
         kept_over_settings=correction_kept_over_settings(flags),
     )
 

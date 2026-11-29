@@ -24,6 +24,8 @@ if TYPE_CHECKING:
     from ..domain.anonymization import AnonymizerConfig
     from ..domain.credentials import KeyLocation
     from ..domain.data_location import StageLocation
+    from ..domain.document_state import StoredDocument
+    from ..domain.document_texts import DocumentChange, DocumentTexts
     from ..domain.formatted_text import TextFormat
     from ..domain.hardware_profile import HardwareDetection, HardwareProfileSetting
     from ..domain.model_catalog import ModelCategory, ModelUses
@@ -37,6 +39,7 @@ if TYPE_CHECKING:
     from ..domain.proofreading.result import CorrectionOutcome
     from ..domain.proofreading.review import CorrectionReview
     from ..domain.providers import ProviderInfo
+    from ..domain.stages import Stage
     from ..domain.system_facts import GpuInfo, GpuUsage, ServerActivity, SystemUsage
     from ..domain.teacher_work import TeacherWork
     from ..interfaces import Anonymizer, ConnectionCheck, Reporter
@@ -348,12 +351,12 @@ class MarkedDocument(Protocol):
         """Return the content hash of the document: the key of the teacher's work on it."""
 
     @property
-    def raw_text(self) -> str:
-        """Return the transcription as the reader left it."""
+    def reading(self) -> str:
+        """Return the reading: the text as the reader left it."""
 
     @property
-    def raw_text_format(self) -> str:
-        """Return the notation ``raw_text`` is written in."""
+    def text_format(self) -> str:
+        """Return the notation ``reading`` is written in."""
 
     @property
     def task_marks(self) -> tuple[str, ...]:
@@ -381,6 +384,54 @@ class WorkLookup(Protocol):
 
     def load(self, source_hash: str) -> TeacherWork | None:
         """Return the teacher's work on the document *source_hash*, or ``None`` without any."""
+
+
+class DocumentStore(Protocol):
+    """The one door to a document's stored texts: the cache's results and the teacher's work.
+
+    ``infrastructure.document_store.FileDocumentStore`` implements it over a ``StateRepository``
+    and a ``TeacherWorkStore``.  ``load`` is what a reader asks; ``change`` takes a document's
+    texts, returns what the event left and stores both files it changed, so the events of
+    ``domain/document_texts`` have one caller and the work store one lock order.
+    """
+
+    def load(self, source: Path, *, results_only: bool = False) -> StoredDocument | None:
+        """Return what the two stores hold of *source*, or ``None`` when they hold nothing.
+
+        A document the cache holds no result for is still one the teacher worked on: they typed
+        its transcription before the pages were read, and the queue lists it for that.  Finding
+        that work reads the whole file for its hash, so a reader that needs a result passes
+        *results_only* and gets ``None`` for such a document.
+        """
+
+    def change(
+        self, source: Path, change: Callable[[DocumentTexts], DocumentTexts | DocumentChange]
+    ) -> DocumentChange | None:
+        """Return what *change* left of *source*, and store the work and the cache it changed.
+
+        *change* is one of the events of ``domain/document_texts``.  It runs on the texts of the
+        work the store holds under its lock, so what it decides and what it writes see one state.
+        The work is written first; the cache after it, from the difference of the answer.  A cache
+        write that fails is logged there and its outcome says ``NOT_CARRIED``.
+
+        Raises:
+            OSError: the work cannot be written; the caller tells the teacher.
+            WorkTooNewError: the work file is of a newer version; it is left as it is.
+        """
+
+    def forget_from_stage(self, source: Path, stage: Stage | str) -> bool:
+        """Drop what an explicit re-run of *stage* takes, from the work and from the cache.
+
+        The teacher confirmed losing their part of that stage, so it goes first and the cache
+        after it: a reset that fails leaves the part gone, which is what the run then replaces.
+
+        Returns:
+            ``False`` when the teacher's work could not be dropped; nothing was reset then, so
+            the document stays as it was.
+
+        Raises:
+            OSError: the cache could not be reset; the caller tells the teacher.
+        """
 
 
 class OptionMarks(Protocol):
@@ -443,7 +494,7 @@ class ProofreadingUnit(Protocol):
     def __call__(
         self,
         text: str,
-        text_format: TextFormat = "plain",
+        text_format: TextFormat,
         *,
         name: str = "",
         passages: Sequence[str] = (),

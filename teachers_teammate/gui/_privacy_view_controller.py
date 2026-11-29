@@ -145,14 +145,14 @@ class PrivacyViewController(QObject):
 
     # ── the hiding behind the preview ────────────────────────────────────
 
-    def on_anonymization_needed(self, raw_text: str) -> None:
+    def on_anonymization_needed(self, transcription: str) -> None:
         """Start hiding the personal information of the text the preview shows."""
-        if not raw_text.strip():
+        if not transcription.strip():
             self._page.set_anonymization({})
             return
         language = self._panel.lookup_language()
         anon_config = self._panel.build_anonymizer_config()
-        key = (raw_text, language, anon_config)
+        key = (transcription, language, anon_config)
         if self._anonymize_running and self._anonymize_key == key:
             return  # already being worked out, with these rules
         self._anonymize_key = key
@@ -160,7 +160,7 @@ class PrivacyViewController(QObject):
         service = self._services
 
         def _anonymize() -> object:
-            return service.anonymization.anonymize_text(raw_text, language, anon_config)
+            return service.anonymization.anonymize_text(transcription, language, anon_config)
 
         def _on_done(result: object, error: BaseException | None) -> None:
             self._finish_anonymization(result, error)

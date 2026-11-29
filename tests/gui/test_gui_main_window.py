@@ -773,10 +773,11 @@ def test_main_window_file_done_shows_how_the_finished_results_were_sent(
         source_id=source_id,
         name="page.png",
         preview_img="",
-        raw_text="",
-        correction_text="",
+        transcription="",
+        corrected="",
         evaluation_text="",
         ocr_done=True,
+        text_format="plain",
         correction_done=True,
         evaluation_done=False,
         sent={

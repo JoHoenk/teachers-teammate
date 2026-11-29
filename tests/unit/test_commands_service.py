@@ -5,12 +5,12 @@ from __future__ import annotations
 import dataclasses
 from pathlib import Path
 import shutil
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 import pytest
 from teachers_teammate.application.commands import DocumentCommands, WorkNotSavedError
 from teachers_teammate.application.formatting import TextFormatter
 from teachers_teammate.application.run import windows_for
-from teachers_teammate.domain.document_state import task_text_of
+from teachers_teammate.domain.document_state import document_texts_of, task_text_of
 from teachers_teammate.domain.freshness import stage_hashes
 from teachers_teammate.domain.proofreading.carry import ReadingFix
 from teachers_teammate.domain.proofreading.edits import edits as word_edits
@@ -19,12 +19,12 @@ from teachers_teammate.domain.proofreading.review import (
     edit_note,
     fits,
 )
+from teachers_teammate.domain.document_texts import edit
 from teachers_teammate.domain.teacher_work import (
     CorrectionsWork,
-    current_texts,
     text_identity,
-    with_corrected,
 )
+from teachers_teammate.infrastructure.document_store import FileDocumentStore
 from teachers_teammate.infrastructure.preview_image_store import PreviewImageStore
 from teachers_teammate.infrastructure.state_repository import (
     OcrResultRecord,
@@ -33,6 +33,7 @@ from teachers_teammate.infrastructure.state_repository import (
 )
 from teachers_teammate.infrastructure.teacher_work_store import TeacherWorkStore, WorkTooNewError
 from teachers_teammate.cache_keys import correction_key, with_task_text
+from teachers_teammate.messages import detail
 from teachers_teammate.infrastructure.workflow.cache_service import (
     CacheReconciliationService,
 )
@@ -40,7 +41,7 @@ from tests.conftest import make_config, make_key_facts
 from ._service_helpers import (
     _change_work,
     _commands_for,
-    _machine_of,
+    _texts_of,
     _make_svc,
     _proofread,
     _repo_with_document,
@@ -71,14 +72,14 @@ def test_proofreading_the_task_text_again_keeps_the_mark_and_writes_one_entry_pe
         source,
         dataclasses.replace(
             state,
-            raw_text="Gymnasium Musterstadt\nName: Anna\nDie Ferien waren schön.\n"
+            reading="Gymnasium Musterstadt\nName: Anna\nDie Ferien waren schön.\n"
             "Am Montag war die Klasse im Museum.\nDer Lehrer sammelt die Hefte ein.\n",
             task_passages=["Gymnasium Musterstadt"],
         ),
     )
     marked = repo.load_valid(source)
     assert marked is not None
-    assert task_text_of(marked, None, TextFormatter.plain_text)
+    assert task_text_of(marked, None, TextFormatter.text)
 
     changed = _commands_for(repo).proofread_task_text_again(make_config(tmp_path), source=source)
 
@@ -89,7 +90,7 @@ def test_proofreading_the_task_text_again_keeps_the_mark_and_writes_one_entry_pe
     assert stored.task_passages == marked.task_passages
     assert work is not None
     assert work.not_task == ("Gymnasium Musterstadt",)
-    assert task_text_of(stored, work, TextFormatter.plain_text) == ()
+    assert task_text_of(stored, work, TextFormatter.text) == ()
 
     left_alone = _commands_for(repo).leave_task_text_alone(make_config(tmp_path), source=source)
 
@@ -99,45 +100,42 @@ def test_proofreading_the_task_text_again_keeps_the_mark_and_writes_one_entry_pe
 
 
 @pytest.mark.unit
-def test_invalidate_from_stage_static_resets_exactly_the_files_it_is_given(tmp_path: Path) -> None:
+def test_invalidate_from_stage_resets_exactly_the_files_it_is_given(tmp_path: Path) -> None:
     """
-    Given  one file and a store
-    When   _invalidate_from_stage() is called
-    Then   that file is invalidated in the store and nothing failed
+    Given  a stored document and a file the store knows nothing about
+    When   invalidate_from_stage() is called with both
+    Then   only the stored document is reset, and nothing failed
     """
-    source = tmp_path / "doc.png"
-    source.touch()
-    mock_store = MagicMock()
-    mock_store.invalidate_from_stage.return_value = MagicMock()
+    repo, source = _repo_with_document(tmp_path, corrected="Hello world.")
+    unknown = tmp_path / "other.txt"
+    unknown.write_text("nothing stored")
+    commands = _commands_for(repo)
 
-    failures = DocumentCommands._invalidate_from_stage(
-        stage="ocr",
-        files=[source],
-        store=mock_store,
+    failures = commands.invalidate_from_stage(
+        make_config(tmp_path), files=[source, unknown], stage="correction"
     )
 
-    mock_store.invalidate_from_stage.assert_called_once_with(source, "ocr")
     assert failures == ()
+    stored = repo.load_valid(source)
+    assert stored is not None and not stored.correction_done
 
 
 @pytest.mark.unit
-def test_invalidate_from_stage_static_accumulates_oserror_failures(tmp_path: Path) -> None:
+def test_invalidate_from_stage_accumulates_oserror_failures(tmp_path: Path) -> None:
     """
-    Given  a store whose invalidate_from_stage raises OSError
-    When   _invalidate_from_stage() is called
-    Then   the failure names the file and keeps the reason
+    Given  a store whose reset of the cache raises OSError
+    When   invalidate_from_stage() is called
+    Then   the failure names the file and carries the reason as a message
     """
     source = tmp_path / "bad.png"
     source.touch()
     mock_store = MagicMock()
-    mock_store.invalidate_from_stage.side_effect = OSError("disk full")
+    mock_store.forget_from_stage.side_effect = OSError("disk full")
+    commands = DocumentCommands(facts=make_key_facts(), documents_for=lambda _config: mock_store)
 
-    failures = DocumentCommands._invalidate_from_stage(
-        stage="ocr",
-        files=[source],
-        store=mock_store,
-    )
-    assert failures == (("bad.png", "disk full"),)
+    failures = commands.invalidate_from_stage(make_config(tmp_path), files=[source], stage="ocr")
+
+    assert failures == (("bad.png", detail("disk full")),)
 
 
 # ── The teacher's texts and decisions ──────────────────────────────────────
@@ -153,14 +151,12 @@ def test_edit_transcription_stores_the_teachers_text(tmp_path: Path) -> None:
     repo, source = _repo_with_document(tmp_path)
     commands = _commands_for(repo)
 
-    view = commands.edit_transcription(
-        make_config(tmp_path), source=source, text="hello, world", text_format="plain"
-    )
+    view = commands.edit_transcription(make_config(tmp_path), source=source, text="hello, world")
 
     assert view is not None
-    assert view.raw_text == "hello, world"
+    assert view.transcription == "hello, world"
     assert view.work.transcription_changed is True
-    assert repo.load_valid(source).raw_text == "hello world"
+    assert repo.load_valid(source).reading == "hello world"
 
 
 @pytest.mark.unit
@@ -178,7 +174,7 @@ def test_edit_transcription_resets_the_proofreading_and_drops_the_part(tmp_path:
     view = commands.edit_transcription(config, source=source, text="hello, world")
 
     assert view is not None
-    assert view.correction_text == ""
+    assert view.corrected == ""
     assert view.work.corrections_checked is False
     assert repo.load_valid(source).correction_done is False
 
@@ -202,15 +198,15 @@ def test_edit_transcription_keeps_the_transcription_check(tmp_path: Path) -> Non
 
 
 @pytest.mark.unit
-def test_edit_corrected_text_without_a_proofreading_returns_none(tmp_path: Path) -> None:
+def test_edit_corrected_without_a_proofreading_returns_none(tmp_path: Path) -> None:
     """
     Given  a document the machine read but did not proofread
-    When   edit_corrected_text() is called
+    When   edit_corrected() is called
     Then   None is returned: there is no answer to bind the corrections to
     """
     repo, source = _repo_with_document(tmp_path)
 
-    view = _commands_for(repo).edit_corrected_text(
+    view = _commands_for(repo).edit_corrected(
         make_config(tmp_path), source=source, text="Hello world."
     )
 
@@ -218,22 +214,22 @@ def test_edit_corrected_text_without_a_proofreading_returns_none(tmp_path: Path)
 
 
 @pytest.mark.unit
-def test_edit_corrected_text_stores_the_teachers_corrections(tmp_path: Path) -> None:
+def test_edit_corrected_stores_the_teachers_corrections(tmp_path: Path) -> None:
     """
     Given  a document with a stored proofreading
-    When   edit_corrected_text() is called with the teacher's text
+    When   edit_corrected() is called with the teacher's text
     Then   the view carries it as the corrected text and the machine's own next to it
     """
     repo, source = _repo_with_document(tmp_path, corrected="Hello world.")
     commands = _commands_for(repo)
 
-    view = commands.edit_corrected_text(make_config(tmp_path), source=source, text="Hello, world!")
+    view = commands.edit_corrected(make_config(tmp_path), source=source, text="Hello, world!")
 
     assert view is not None
-    assert view.correction_text == "Hello, world!"
-    assert view.machine_correction_text == "Hello world."
+    assert view.corrected == "Hello, world!"
+    assert view.answer_text == "Hello world."
     assert view.work.corrections_changed is True
-    assert repo.load_valid(source).correction_text == "Hello world."
+    assert repo.load_valid(source).answer_text == "Hello world."
 
 
 @pytest.mark.unit
@@ -252,7 +248,7 @@ def test_set_checked_on_a_transcription_stores_a_copy(tmp_path: Path) -> None:
     assert view is not None
     assert view.work.transcription_checked is True
     assert view.work.checked_label == "text"
-    assert view.raw_text == "hello world"
+    assert view.transcription == "hello world"
 
 
 @pytest.mark.unit
@@ -276,19 +272,21 @@ def test_a_refused_write_is_reported_and_resets_nothing(tmp_path: Path) -> None:
     stored = repo.load_valid(source)
     assert stored is not None
     assert stored.correction_done
-    assert stored.correction_text == "Hello world."
+    assert stored.answer_text == "Hello world."
 
 
 @pytest.mark.unit
-def test_a_write_that_fails_is_reported_not_too_new(tmp_path: Path) -> None:
+def test_a_write_that_fails_is_reported_not_too_new(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """
     Given  a work store that cannot write (a folder that is not writable)
     When   the teacher marks the document as checked
     Then   WorkNotSavedError says so, and says it is not a newer version's file
     """
     repo, source = _repo_with_document(tmp_path, corrected="Hello world.")
-    work_store = MagicMock()
-    work_store.update.side_effect = PermissionError("denied")
+    work_store = TeacherWorkStore(tmp_path / "work")
+    monkeypatch.setattr(work_store, "update", MagicMock(side_effect=PermissionError("denied")))
     commands = _commands_for(repo, work_store=work_store)
 
     with pytest.raises(WorkNotSavedError) as raised:
@@ -309,7 +307,7 @@ def test_invalidate_from_stage_drops_the_parts_the_stage_takes(tmp_path: Path) -
     commands = _commands_for(repo, work_store=work_store)
     config = make_config(tmp_path)
     commands.edit_transcription(config, source=source, text="hello, world")
-    commands.edit_corrected_text(config, source=source, text="Hello, world!")
+    commands.edit_corrected(config, source=source, text="Hello, world!")
     source_hash = compute_file_hash(source)
 
     commands.invalidate_from_stage(config, files=[source], stage="correction")
@@ -338,20 +336,20 @@ def test_a_teachers_transcription_survives_reconcile(tmp_path: Path) -> None:
     repo = StateRepository(tmp_path / "state")
     work_store = TeacherWorkStore(tmp_path / "work")
     commands = DocumentCommands(
-        state_store_factory=lambda _c: repo,
         facts=make_key_facts(),
-        work_store=work_store,
+        documents_for=lambda _c: FileDocumentStore(repo, work_store),
     )
     repo.record_ocr_result(
         source,
         repo.load_or_create(source, compute_file_hash(source)),
         OcrResultRecord(
             source_hash=compute_file_hash(source),
-            raw_text="hello",
+            reading="hello",
             preview_img="",
             source_image="",
             ocr_config_hash="ocr",
             preview_config_hash="",
+            text_format="plain",
         ),
     )
     commands.edit_transcription(cfg, source=source, text="MANUAL")
@@ -366,49 +364,48 @@ def test_a_teachers_transcription_survives_reconcile(tmp_path: Path) -> None:
     ctx = recon.prepare(source)
 
     assert ctx.state.ocr_done is True
-    assert ctx.state.raw_text == "hello"
-    assert ctx.work is not None
-    assert ctx.work.transcription is not None
-    assert ctx.work.transcription.text == "MANUAL"
+    assert ctx.state.reading == "hello"
+    assert ctx.texts.work is not None
+    assert ctx.texts.work.transcription is not None
+    assert ctx.texts.work.transcription.text == "MANUAL"
+    assert ctx.texts.transcription.source == "MANUAL"
 
 
 # ── What was sent ─────────────────────────────────────────────────────────
 
 
 @pytest.mark.unit
-def test_invalidate_from_stage_static_invalid_stage_propagates_value_error(tmp_path: Path) -> None:
+def test_invalidate_from_stage_invalid_stage_propagates_value_error(tmp_path: Path) -> None:
     """
     Given  a non-empty files list and an invalid stage name
-    When   _invalidate_from_stage() is called
+    When   invalidate_from_stage() is called
     Then   ValueError is raised (normalize_stage rejects the unknown stage name)
     """
     source = tmp_path / "doc.png"
     source.touch()
+    mock_store = MagicMock()
+    commands = DocumentCommands(facts=make_key_facts(), documents_for=lambda _config: mock_store)
 
     with pytest.raises(ValueError, match="Invalid stage"):
-        DocumentCommands._invalidate_from_stage(
-            stage="nonexistent",
-            files=[source],
-            store=MagicMock(),
-        )
+        commands.invalidate_from_stage(make_config(tmp_path), files=[source], stage="nonexistent")
+
+    mock_store.forget_from_stage.assert_not_called()
 
 
 @pytest.mark.unit
-def test_edit_transcription_stores_the_notation_it_was_given(tmp_path: Path) -> None:
+def test_edit_transcription_keeps_the_documents_notation(tmp_path: Path) -> None:
     """
-    Given  a Markdown transcription shown in the GUI
-    When   edit_transcription() is called with text_format="markdown"
+    Given  a document read as Markdown
+    When   edit_transcription() is called with its text in that notation
     Then   the view keeps the Markdown notation and the teacher's text
     """
-    repo, source = _repo_with_document(tmp_path)
+    repo, source = _repo_with_document(tmp_path, text_format="markdown")
     commands = _commands_for(repo)
 
-    view = commands.edit_transcription(
-        make_config(tmp_path), source=source, text="~~a~~ b!", text_format="markdown"
-    )
+    view = commands.edit_transcription(make_config(tmp_path), source=source, text="~~a~~ b!")
 
     assert view is not None
-    assert (view.raw_text, view.raw_text_format) == ("~~a~~ b!", "markdown")
+    assert (view.transcription, view.text_format) == ("~~a~~ b!", "markdown")
 
 
 # ── A reading fix that leaves the proofreading standing ────────────────────
@@ -427,9 +424,13 @@ def _reviewed(raw: str, corrected: str) -> dict:
     ).to_dict()
 
 
-def _document_with_proofreading(tmp_path: Path) -> tuple[StateRepository, Path]:
+def _document_with_proofreading(
+    tmp_path: Path, *, text_format: str = "plain"
+) -> tuple[StateRepository, Path]:
     """A store holding one document that read ``hello world``, proofread to ``hello there``."""
-    return _repo_with_document(tmp_path, corrected="hello there", review=_reviewed(*_PROOFREAD))
+    return _repo_with_document(
+        tmp_path, corrected="hello there", review=_reviewed(*_PROOFREAD), text_format=text_format
+    )
 
 
 @pytest.mark.unit
@@ -447,11 +448,34 @@ def test_edit_transcription_carries_a_fix_away_from_the_corrections(tmp_path: Pa
     state = repo.load_valid(source)
     assert state is not None
     assert state.correction_done is True
-    assert state.correction_text == "hallo there"
-    assert state.correction_source_hash == text_identity("hallo world")
-    assert view is not None and view.correction_text == "hallo there"
-    assert view.correction_review is not None
-    assert fits(view.correction_review, "hallo world")
+    assert state.answer_text == "hallo there"
+    assert state.answer_source_hash == text_identity("hallo world")
+    assert view is not None and view.corrected == "hallo there"
+    assert view.answer_review is not None
+    assert fits(view.answer_review, "hallo world")
+
+
+@pytest.mark.unit
+def test_a_fix_back_to_the_reading_keeps_the_teachers_corrections(tmp_path: Path) -> None:
+    """
+    Given  a proofread document whose teacher's corrected text took a carried fix
+    When   edit_transcription() fixes the reading's own words back in
+    Then   their text is theirs still, and comes with the answer the fix carried over
+    """
+    repo, source = _document_with_proofreading(tmp_path)
+    commands = _commands_for(repo)
+    config = make_config(tmp_path)
+    assert commands.edit_corrected(config, source=source, text="hello there.") is not None
+    commands.edit_transcription(config, source=source, text="hallo world")
+
+    view = commands.edit_transcription(config, source=source, text="hello world")
+
+    assert view is not None
+    assert view.corrected == "hello there."
+    work = TeacherWorkStore().load(compute_file_hash(source))
+    assert work is not None and work.transcription is None
+    assert work.corrections is not None
+    assert work.corrections.text == "hello there."
 
 
 @pytest.mark.unit
@@ -470,7 +494,11 @@ def test_a_carried_proofreading_was_made_from_the_text_the_document_has(tmp_path
     state = repo.load_valid(source)
     assert state is not None
     work = TeacherWorkStore().load(compute_file_hash(source))
-    hashes = stage_hashes(state, work, commands._expected(config, source, ()))
+    hashes = stage_hashes(
+        state,
+        document_texts_of(state, work, TextFormatter.text),
+        commands._expected(config, source, ()),
+    )
     assert hashes.correction_source == hashes.expected_correction_source != ""
 
 
@@ -506,14 +534,14 @@ def test_a_carried_fix_rebinds_the_teachers_corrections_and_unchecks_them(tmp_pa
     repo, source = _document_with_proofreading(tmp_path)
     commands = _commands_for(repo)
     config = make_config(tmp_path)
-    assert commands.edit_corrected_text(config, source=source, text="hello there.") is not None
+    assert commands.edit_corrected(config, source=source, text="hello there.") is not None
     assert commands.set_checked(config, source=source, checked=True) is not None
     commands.mark_looked_at(config, source=source, keys=["edit:1"])
 
     view = commands.edit_transcription(config, source=source, text="hallo world")
 
     assert view is not None
-    assert view.correction_text == "hallo there."
+    assert view.corrected == "hallo there."
     assert view.work.corrections_checked is False
     work = TeacherWorkStore().load(compute_file_hash(source))
     assert work is not None and work.corrections is not None
@@ -537,7 +565,7 @@ def test_edit_transcription_resets_when_a_fix_touches_a_correction(tmp_path: Pat
     state = repo.load_valid(source)
     assert state is not None
     assert state.correction_done is False
-    assert view is not None and view.correction_text == ""
+    assert view is not None and view.corrected == ""
 
 
 @pytest.mark.unit
@@ -552,9 +580,7 @@ def test_the_teachers_own_text_that_cannot_take_the_fix_drops_the_proofreading(
     repo, source = _document_with_proofreading(tmp_path)
     commands = _commands_for(repo)
     config = make_config(tmp_path)
-    assert (
-        commands.edit_corrected_text(config, source=source, text="hello hello there.") is not None
-    )
+    assert commands.edit_corrected(config, source=source, text="hello hello there.") is not None
 
     commands.edit_transcription(config, source=source, text="hallo world")
 
@@ -566,26 +592,24 @@ def test_the_teachers_own_text_that_cannot_take_the_fix_drops_the_proofreading(
 @pytest.mark.unit
 def test_a_marked_up_transcription_carries_no_proofreading(tmp_path: Path) -> None:
     """
-    Given  a proofread document read as plain text
+    Given  a proofread document read as Markdown
     When   edit_transcription() stores a Markdown transcription with a safe fix in it
     Then   the proofreading is reset: its plain offsets say nothing about marked-up text
     """
-    repo, source = _document_with_proofreading(tmp_path)
+    repo, source = _document_with_proofreading(tmp_path, text_format="markdown")
     commands = _commands_for(repo)
 
-    view = commands.edit_transcription(
-        make_config(tmp_path), source=source, text="**hallo** world", text_format="markdown"
-    )
+    view = commands.edit_transcription(make_config(tmp_path), source=source, text="**hallo** world")
 
     state = repo.load_valid(source)
     assert state is not None
     assert state.correction_done is False
-    assert view is not None and view.raw_text_format == "markdown"
+    assert view is not None and view.text_format == "markdown"
 
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    ("text", "text_format", "expected"),
+    ("text", "notation", "expected"),
     [
         ("hallo world", "plain", ReadingFix.CARRIED),
         ("hello earth", "plain", ReadingFix.TOUCHED_CORRECTION),
@@ -593,21 +617,36 @@ def test_a_marked_up_transcription_carries_no_proofreading(tmp_path: Path) -> No
     ],
 )
 def test_the_view_says_what_the_fix_did_to_the_proofreading(
-    tmp_path: Path, text: str, text_format: str, expected: ReadingFix
+    tmp_path: Path, text: str, notation: str, expected: ReadingFix
 ) -> None:
     """
-    Given  a proofread document
+    Given  a proofread document, in a plain or a marked-up notation
     When   a fix away from the corrections, one in a correction, or one in a marked-up text is stored
     Then   the view says carried, touched a correction, or not carried
+    """
+    repo, source = _document_with_proofreading(tmp_path, text_format=notation)
+    commands = _commands_for(repo)
+
+    view = commands.edit_transcription(make_config(tmp_path), source=source, text=text)
+
+    assert view is not None and view.reading_fix is expected
+
+
+@pytest.mark.unit
+def test_a_carry_that_was_not_stored_is_not_shown(tmp_path: Path) -> None:
+    """
+    Given  a proofread document whose cache cannot be written
+    When   edit_transcription() stores a fix the proofreading could be carried over
+    Then   the view says nothing was carried and shows no proofreading the cache does not hold
     """
     repo, source = _document_with_proofreading(tmp_path)
     commands = _commands_for(repo)
 
-    view = commands.edit_transcription(
-        make_config(tmp_path), source=source, text=text, text_format=text_format
-    )
+    with patch.object(repo, "carry_correction", side_effect=OSError("read-only")):
+        view = commands.edit_transcription(make_config(tmp_path), source=source, text="hallo world")
 
-    assert view is not None and view.reading_fix is expected
+    assert view is not None and view.reading_fix is ReadingFix.NOT_CARRIED
+    assert view.corrected == ""
 
 
 @pytest.mark.unit
@@ -640,9 +679,9 @@ def test_a_proofreading_without_a_review_is_carried_without_one(tmp_path: Path) 
 
     state = repo.load_valid(source)
     assert state is not None
-    assert state.correction_review is None
-    assert view is not None and view.correction_review is None
-    assert view.correction_text == "hallo there"
+    assert state.answer_review is None
+    assert view is not None and view.answer_review is None
+    assert view.corrected == "hallo there"
 
 
 @pytest.mark.unit
@@ -689,7 +728,7 @@ def test_deleting_a_word_and_typing_another_keeps_the_proofreading(tmp_path: Pat
 
     assert view is not None
     assert view.correction_done is True
-    assert view.correction_text == "hallo there"
+    assert view.corrected == "hallo there"
 
 
 # ── Run preflight & model-list caching ──────────────────────────────────────
@@ -706,9 +745,9 @@ def test_checking_a_document_whose_proofreading_was_kept_leaves_it_kept(tmp_path
     _made, repo, [worked] = _proofread(tmp_path, "worked.txt")
     _change_work(
         worked,
-        lambda work: with_corrected(
-            work, "corrected by the teacher", current_texts(_machine_of(repo, worked), work)
-        ),
+        lambda work: edit(
+            _texts_of(repo, worked, work), "corrected by the teacher"
+        ).work_or_raise(),
     )
     other = make_config(tmp_path, correction_enabled=True, correction_model="qwen3.5:4b")
     svc = _make_svc(state_repository_factory=lambda _config: repo)
@@ -753,9 +792,9 @@ def test_corrections_of_no_stored_answer_are_dropped_and_not_asked_about_again(
     made, repo, [worked] = _proofread(tmp_path, "worked.txt")
     _change_work(
         worked,
-        lambda work: with_corrected(
-            work, "corrected by the teacher", current_texts(_machine_of(repo, worked), work)
-        ),
+        lambda work: edit(
+            _texts_of(repo, worked, work), "corrected by the teacher"
+        ).work_or_raise(),
     )
     shutil.rmtree(tmp_path / "state")
     svc = _make_svc(state_repository_factory=lambda _config: repo)
@@ -780,9 +819,9 @@ def test_corrections_that_apply_are_not_dropped_as_unbound(tmp_path: Path) -> No
     made, repo, [worked] = _proofread(tmp_path, "worked.txt")
     _change_work(
         worked,
-        lambda work: with_corrected(
-            work, "corrected by the teacher", current_texts(_machine_of(repo, worked), work)
-        ),
+        lambda work: edit(
+            _texts_of(repo, worked, work), "corrected by the teacher"
+        ).work_or_raise(),
     )
     svc = _make_svc(state_repository_factory=lambda _config: repo)
 
@@ -804,9 +843,9 @@ def test_keeping_the_changes_stamps_the_settings_on_corrections_that_apply(tmp_p
     _made, repo, [worked] = _proofread(tmp_path, "worked.txt")
     _change_work(
         worked,
-        lambda work: with_corrected(
-            work, "corrected by the teacher", current_texts(_machine_of(repo, worked), work)
-        ),
+        lambda work: edit(
+            _texts_of(repo, worked, work), "corrected by the teacher"
+        ).work_or_raise(),
     )
     other = make_config(tmp_path, correction_enabled=True, correction_model="qwen3.5:4b")
     svc = _make_svc(state_repository_factory=lambda _config: repo)
@@ -834,13 +873,13 @@ def test_keeping_the_changes_stamps_the_key_of_a_document_with_task_text(tmp_pat
     _made, repo, [worked] = _proofread(tmp_path, "worked.txt")
     state = repo.load_valid(worked)
     assert state is not None
-    first_line = state.raw_text.splitlines()[0]
+    first_line = state.reading.splitlines()[0]
     repo.save(worked, dataclasses.replace(state, task_passages=[first_line]))
     _change_work(
         worked,
-        lambda work: with_corrected(
-            work, "corrected by the teacher", current_texts(_machine_of(repo, worked), work)
-        ),
+        lambda work: edit(
+            _texts_of(repo, worked, work), "corrected by the teacher"
+        ).work_or_raise(),
     )
     other = make_config(tmp_path, correction_enabled=True, correction_model="qwen3.5:4b")
     svc = _make_svc(state_repository_factory=lambda _config: repo)
@@ -855,7 +894,7 @@ def test_keeping_the_changes_stamps_the_key_of_a_document_with_task_text(tmp_pat
     marked = repo.load_valid(worked)
     assert marked is not None
     assert stamped.corrections.kept_under == with_task_text(
-        other, settings_key, task_text_of(marked, stamped, TextFormatter.plain_text)
+        other, settings_key, task_text_of(marked, stamped, TextFormatter.text)
     )
     assert stamped.corrections.kept_under != settings_key
 
@@ -895,12 +934,10 @@ def test_a_rerun_that_cannot_drop_the_work_resets_nothing(tmp_path: Path) -> Non
     repo, source = _repo_with_document(tmp_path, corrected="Hello world.")
     work_store = MagicMock()
     work_store.update.side_effect = PermissionError("denied")
+    commands = _commands_for(repo, work_store=work_store)
 
-    failures = DocumentCommands._invalidate_from_stage(
-        stage="correction",
-        files=[source],
-        store=repo,
-        work_store=work_store,
+    failures = commands.invalidate_from_stage(
+        make_config(tmp_path), files=[source], stage="correction"
     )
 
     assert len(failures) == 1 and source.name in failures[0]

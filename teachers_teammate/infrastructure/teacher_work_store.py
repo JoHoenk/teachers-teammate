@@ -86,7 +86,8 @@ class TeacherWorkStore:
         """Apply *change* to the work of *source_hash* and store the result.
 
         The work is loaded, changed and written under one lock, so two writes of one document
-        cannot lose each other.  An empty result deletes the file.
+        cannot lose each other.  An empty result deletes the file; a result equal to the stored
+        work writes nothing.
 
         Raises:
             WorkTooNewError: the file was written by a newer version of the app.
@@ -95,15 +96,16 @@ class TeacherWorkStore:
         """
         with self._lock:
             # Read first: whether the file is too new is only known once it was read.
-            current = self._read(source_hash)
+            held = self._read(source_hash)
             if source_hash in self._too_new:
                 raise WorkTooNewError(work_saved_by_newer_version(name))
-            current = current or TeacherWork(source_hash=source_hash, name=name)
-            changed = change(current)
+            changed = change(held or TeacherWork(source_hash=source_hash, name=name))
             if changed.empty:
                 self.path_for(source_hash).unlink(missing_ok=True)
                 return changed
             stored = replace(changed, source_hash=source_hash, name=name)
+            if stored == held:
+                return stored
             write_text_atomic(
                 self.path_for(source_hash),
                 json.dumps(stored.to_dict(), indent=2, ensure_ascii=False),

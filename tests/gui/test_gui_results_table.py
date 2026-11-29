@@ -22,6 +22,7 @@ from teachers_teammate.gui._types import FileDoneEvent, StageStatus
 
 def _row(source_id: str = "/tmp/a.png", name: str = "a.png", **extra: Any) -> QueueRow:
     """Return a queue row as the store would report it."""
+    extra.setdefault("text_format", "plain")
     return QueueRow(source_id=source_id, name=name, **extra)
 
 

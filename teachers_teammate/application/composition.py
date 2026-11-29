@@ -27,6 +27,7 @@ from ..infrastructure.addon_packages import AddonPackages
 from ..infrastructure.addon_staging import prepare_packages_dir_once
 from ..infrastructure.compare_store import CompareStore
 from ..infrastructure.credential_store import CredentialStore
+from ..infrastructure.document_store import FileDocumentStore
 from ..infrastructure.file_discovery import FileDiscovery
 from ..infrastructure.gpu_detector import SystemHardwareProbe
 from ..infrastructure.key_facts import MachineKeyFacts
@@ -57,6 +58,7 @@ from .export import ExportService
 from .model_comparison import ComparisonParts, ModelComparisonService
 from .model_recommendations import ModelRecommendationService
 from .ollama_server import OllamaServerService
+from .ports import DocumentStore
 from .providers import ProviderService
 from .reader import ReaderService
 from .releases import ReleaseService
@@ -346,19 +348,22 @@ def _documents(
     # and the run all compute their cache keys with these two.
     state_store = functools.partial(state_store_for, repository=parts.state_repository_factory)
     windows = functools.partial(windows_for, recommendations=recommendations)
+
+    def documents_for(config: Config) -> DocumentStore:
+        # One JSON read per call, over the same cache and work store the run uses.
+        return FileDocumentStore(state_store(config), parts.work_store)
+
     documents = DocumentQueries(
-        state_store_factory=state_store,
-        work_store=parts.work_store,
+        documents_for=documents_for,
         facts=facts,
         windows_for=windows,
         data_flow=data_flow,
         anonymization=anonymization,
     )
     commands = DocumentCommands(
-        state_store_factory=state_store,
         windows_for=windows,
+        documents_for=documents_for,
         facts=facts,
-        work_store=parts.work_store,
     )
     return documents, commands
 

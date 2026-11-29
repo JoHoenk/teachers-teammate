@@ -304,3 +304,20 @@ def test_a_broken_file_that_cannot_be_moved_is_not_written_over(
         store.update(HASH, "essay.pdf", lambda work: _with_transcription(HASH, "essay.pdf"))
 
     assert path.read_text(encoding="utf-8") == "not json"
+
+
+def test_an_update_that_changes_nothing_writes_nothing(tmp_path: Path) -> None:
+    """
+    Given  a stored work
+    When   an update returns the work as it was
+    Then   the file is not written again
+    """
+    store = _store(tmp_path)
+    store.update(HASH, "essay.pdf", lambda work: _with_transcription(HASH, "essay.pdf"))
+    path = store.path_for(HASH)
+    path.write_text(path.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+    marked = path.read_text(encoding="utf-8")
+
+    store.update(HASH, "essay.pdf", lambda work: work)
+
+    assert path.read_text(encoding="utf-8") == marked

@@ -70,7 +70,7 @@ def test_preprocess_input_image_unit_calls_preprocessor(tmp_path: Path) -> None:
     preprocessor.preprocess.assert_called_once_with(img)
     assert proc_img in prepared.ocr_inputs
     assert prepared.steps == ["grayscale"]
-    assert prepared.raw_text_hint is None
+    assert prepared.reading_hint is None
     assert prepared.source_image == img
 
 
@@ -104,11 +104,11 @@ def test_preprocess_input_multiple_image_units_keep_their_own_steps(tmp_path: Pa
 # ── Text unit path ─────────────────────────────────────────────────────────
 
 
-def test_preprocess_input_text_unit_returns_raw_text_hint(tmp_path: Path) -> None:
+def test_preprocess_input_text_unit_returns_reading_hint(tmp_path: Path) -> None:
     """
     Given  an InputPayload with one text unit
     When   preprocess_input is called
-    Then   raw_text_hint is the unit's text and preprocessed list is empty
+    Then   reading_hint is the unit's text and preprocessed list is empty
     """
     payload = InputPayload(units=(_text_unit("hello world"),), source_image=None)
     svc, _, preprocessor = _make_svc(tmp_path=tmp_path, payload=payload)
@@ -116,7 +116,7 @@ def test_preprocess_input_text_unit_returns_raw_text_hint(tmp_path: Path) -> Non
     prepared = svc.preprocess_input(tmp_path / "doc.txt")
 
     assert prepared.ocr_inputs == []
-    assert prepared.raw_text_hint == "hello world"
+    assert prepared.reading_hint == "hello world"
     assert prepared.source_image is None
     preprocessor.preprocess.assert_not_called()
 
@@ -125,16 +125,16 @@ def test_preprocess_input_multiple_text_units_joined(tmp_path: Path) -> None:
     """
     Given  two text units in the payload
     When   preprocess_input is called
-    Then   raw_text_hint is the joined text of both units
+    Then   reading_hint is the joined text of both units
     """
     payload = InputPayload(units=(_text_unit("first"), _text_unit("second")), source_image=None)
     svc, _, _ = _make_svc(tmp_path=tmp_path, payload=payload)
 
     prepared = svc.preprocess_input(tmp_path / "doc.txt")
 
-    assert prepared.raw_text_hint is not None
-    assert "first" in prepared.raw_text_hint
-    assert "second" in prepared.raw_text_hint
+    assert prepared.reading_hint is not None
+    assert "first" in prepared.reading_hint
+    assert "second" in prepared.reading_hint
 
 
 def test_preprocess_input_keeps_each_page_as_it_was_loaded(tmp_path: Path) -> None:
@@ -264,4 +264,4 @@ def test_preprocess_input_text_unit_passes_with_recognition_off(tmp_path: Path) 
 
     prepared = svc.preprocess_input(tmp_path / "essay.txt", allow_images=False)
 
-    assert prepared.raw_text_hint == "typed essay"
+    assert prepared.reading_hint == "typed essay"

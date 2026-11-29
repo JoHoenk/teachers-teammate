@@ -30,7 +30,7 @@ Run ruff and ty through Bazel only; a local copy can be another version.
 **Architecture**
 - Layers, innermost first: `domain` → `texts` / core (`config.py`, `interfaces.py`, …) →
   `infrastructure` → `application` → `gui` / `cli.py`. A layer imports only inner ones;
-  `tests/unit/test_layer_imports.py` checks it. Diagrams: [docs/development.md](docs/development.md).
+  `tests/unit/test_layer_imports.py` checks it. Diagrams: [docs/architecture.md](docs/architecture.md).
 - GUI and CLI go through the application services and never import `infrastructure`; only the
   composition modules wire concrete classes.
 - No discovery or availability logic in widgets: it belongs in the service that owns the topic.
@@ -74,7 +74,8 @@ How to add a stage, provider, OCR engine, setting and more:
 
 | Guide | Contents |
 |---|---|
-| [docs/development.md](docs/development.md) | Architecture, model catalog, speed estimates, storage and caching, proofreading exchange, error handling |
+| [docs/architecture.md](docs/architecture.md) | Layers, components, ports, stores, the text engines, where text lives |
+| [docs/development.md](docs/development.md) | Model catalog, speed estimates, storage and caching, proofreading exchange, error handling |
 | [docs/gui.md](docs/gui.md) | Main window, Check tab, Settings window, Setup Assistant |
 | [docs/extension_points.md](docs/extension_points.md) | One section per extension task |
 | [docs/testing.md](docs/testing.md) | Test stack, markers, coverage |

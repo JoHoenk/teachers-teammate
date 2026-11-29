@@ -1,0 +1,147 @@
+@startuml architecture_text_engines
+!pragma layout smetana
+top to bottom direction
+title Teacher's Teammate — level 2: Text engines
+
+skinparam shadowing false
+skinparam defaultFontSize 11
+skinparam nodesep 25
+skinparam ranksep 40
+skinparam componentStyle rectangle
+skinparam component {
+  BackgroundColor #FFFFFF
+  BorderColor #555555
+}
+skinparam rectangle {
+  BorderColor #888888
+}
+skinparam rectangle<<API>> {
+  BackgroundColor #FFFFFF
+  BorderColor #1565C0
+  RoundCorner 15
+}
+skinparam rectangle<<port>> {
+  BackgroundColor #E1F5FE
+  BorderColor #0277BD
+  FontSize 10
+}
+skinparam rectangle<<extension>> {
+  BackgroundColor #FFF3E0
+  BorderColor #EF6C00
+}
+skinparam node {
+  BackgroundColor #F1F8E9
+  BorderColor #558B2F
+  FontSize 10
+}
+skinparam cloud {
+  BackgroundColor #FCE4EC
+  BorderColor #AD1457
+  FontSize 10
+}
+skinparam database {
+  BackgroundColor #FFF8E1
+  BorderColor #F9A825
+  FontSize 10
+}
+
+' ── Who calls the engines ───────────────────────────────────────────────────
+rectangle "Callers" as Callers #E8F5E9 {
+  component "**Run**\nreading pass ·\nproofreading · review" as CRun
+  component "**Comparison**\none text,\nmany models" as CCompare
+  component "**AI resources**\nspeed test" as CSpeed
+  component "**Documents · Privacy**\nwhat is sent" as CSent
+}
+component "**Evaluation tools**\ngates · runs · ocr_eval\nregister their own\nexchanges" as CTools #ECEFF1
+
+' ── The component ───────────────────────────────────────────────────────────
+rectangle "Text engines — application layer" as Engines #E8F5E9 {
+  rectangle "**Engine API**\nproofreader(spec) · reviewer(spec)\nreader(spec)\nprompts(spec) · identity(spec) · cost(spec)\nregister_exchange(kind, factory)" <<API>> as API
+
+  rectangle "Proofreading" as Proof #F1F8E9 {
+    component "**Proofread unit**\ncut out the task text\nhide names · proofread\nput names back" as Unit
+    component "**Chunking**\npieces the window\ncan carry; merges\ntheir reviews" as Chunking
+    rectangle "**Exchanges**\nkind → factory" <<extension>> as Registry
+    component "**Text-first**\n① correct · ② explain\n③ unclear" as TextFirst
+    component "**One-request**\nreview · text\n(registered by the tools)" as OneRequest #ECEFF1
+    component "**Content review**\nremarks on the\nwhole text" as Review
+    component "**Step runner**\ncut-off tries · one repair\nwindow check · timeout\nstep reports" as Runner
+    component "**Answer schemas**\nsteps ② and ③" as Schemas
+  }
+
+  rectangle "Reading" as Read #F1F8E9 {
+    rectangle "**Readers**\nengine declarations:\nbuilt-in reader · Ollama" <<extension>> as Readers
+    component "**Page reading**\nrecipe → prepare → read\nclean → notation\n→ canonical Text" as PageRead
+    component "**Scan places**\nwhere each line\nstands in the text" as Places
+  }
+
+  rectangle "**Domain** used here\nRequestProfile · prompts\nMarkdown shield · paragraph gaps\ntext chunks · context budget\nreview · edits · word diff\nText (parse, render) · OCR prompt" as Dom #FFFDE7
+
+  rectangle "**ModelConnections**\nopen(provider, model, window)\n→ ModelPort: ask text ·\nask schema · window" <<port>> as PModel
+  rectangle "**NameHider**\nhide · restore" <<port>> as PHide
+  rectangle "**PagePreparer**\nrun the recipe's steps" <<port>> as PPrep
+  rectangle "**PageReader**\npage → text, lines,\nrequest figures" <<port>> as PRead
+  rectangle "**NotationReader**\nmodel answer →\ndocument" <<port>> as PNote
+}
+
+CRun ..> API
+CCompare ..> API
+CSpeed ..> API
+CSent ..> API
+CTools ..> API
+CTools ..> Registry : registers
+
+API -down- Unit
+API -down- Review
+API -down- PageRead
+
+Unit --> Chunking
+Unit --> PHide
+Chunking --> Registry
+Registry --> TextFirst
+Registry --> OneRequest
+TextFirst --> Runner
+OneRequest --> Runner
+Review --> Runner
+TextFirst ..> Schemas
+Runner --> PModel
+
+PageRead --> Readers
+PageRead --> PPrep
+PageRead --> PNote
+Readers --> PRead
+Places --> PRead
+PageRead --> Places
+
+Schemas -[hidden]right- Dom
+
+' ── Adapters and the outside ────────────────────────────────────────────────
+rectangle "Infrastructure layer — adapters" as Infra #FBE9E7 {
+  component "**OllamaPort**\nOllama client" as AOllama
+  component "**LangChainPort**\nprovider plug-ins" as ALang
+  component "**spaCy hider**" as AHide
+  component "**Page preparation**\nOpenCV · ONNX\npage models" as APrep
+  component "**Built-in reader**\nONNX · OpenCV DNN" as APpocr
+  component "**Ollama vision reader**" as AVision
+  component "**Notation parsers**\nmarkdown-it · lxml\nlayout HTML" as ANote
+}
+
+PModel <|.. AOllama
+PModel <|.. ALang
+PHide <|.. AHide
+PPrep <|.. APrep
+PRead <|.. APpocr
+PRead <|.. AVision
+PNote <|.. ANote
+
+node "**Ollama server**" as NOllama
+cloud "**Online AI services**" as NVendors
+database "**Model files**\napp bundle ·\napp data models/" as DModels
+
+AOllama --> NOllama
+AVision --> NOllama : page images\n(local or private only)
+ALang --> NVendors : text only
+APpocr --> DModels
+APrep --> DModels
+
+@enduml

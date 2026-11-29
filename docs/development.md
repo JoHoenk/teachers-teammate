@@ -4,7 +4,8 @@
 
 How the code is built and why. Setup, everyday commands and the rules of a change are in
 [CONTRIBUTING.md](https://github.com/JoHoenk/teachers-teammate/blob/main/CONTRIBUTING.md); the
-windows in {doc}`gui`; model evaluation in `evaluations/README.md` and `evaluations/TOOLS.md`.
+windows in {doc}`gui`; the layers and components in {doc}`architecture`; model evaluation in
+`evaluations/README.md` and `evaluations/TOOLS.md`.
 
 ## Development checks
 
@@ -56,227 +57,6 @@ PlantUML draws the diagrams; its jar is the one Maven artifact (`MODULE.bazel`),
 afterwards. A diagram names modules and classes, never private methods, so it stays true when the
 code behind them moves; `tests/tools/test_diagrams.py` holds the exception diagram to
 `exceptions.py` and every diagram to a page that shows it.
-
-## Architecture
-
-The parts, innermost first. A part imports only from the parts in its row
-(`tests/unit/test_layer_imports.py` enforces it):
-
-| Part | Holds | May import |
-|---|---|---|
-| `pkg` | `exceptions.py`, `messages.py` | nothing |
-| `domain/` | pure rules and concepts (stage names, freshness, model catalog, review, privacy levels); no I/O | `pkg` |
-| core | `config.py`, `interfaces.py` (the ABC of every stage), `cache_keys.py`, `run_rules.py`, `settings_schema.py`, `atomic_file.py` | `pkg`, `domain` |
-| `texts/` | every sentence a teacher reads; Qt-free | `pkg`, `domain` |
-| `infrastructure/` | OCR engines, LLM providers, stores, the DOCX builder, the pipeline in `workflow/` | `pkg`, `domain`, core, `texts` |
-| `application/` | the services, one per topic; the only entry for the adapters | `pkg`, `domain`, core, `infrastructure` |
-| `gui/`, `cli.py` | adapters: translate input into service calls and render the answers | `pkg`, `domain`, core, `application`, `texts` |
-
-The presentation layer never imports `infrastructure`. The modules that wire concrete classes
-are the exception, and the only one: `gui/composition.py`, `gui/__main__.py`,
-`cli_composition.py`, `__main__.py` and `frozen_modes.py`. `tests/unit/test_layer_imports.py`
-holds both rules, and a third: a module publishes only the names it defines, neither with
-`from … import Name as Name` nor as an `__all__` entry it imported from another layer (a
-subpackage's `__init__.py` lists the names of its own modules, which is that package's API) — a
-name has one home, and a caller imports it from there.
-
-A service in `application/` does not reach into `infrastructure` from a method body. What it
-needs of a module comes in through its constructor, typed by a `Protocol` in
-`application/ports.py` (`OllamaServer`, `AddonState`, `HardwareProbe`, `NameModels`,
-`ReleaseFeed`);
-`application/composition.py` hands over the class of the running app, a test hands over a fake.
-What still needs a lazy import — an add-on package that must not be imported at start-up, a
-module that imports back — carries `# noqa: PLC0415`, and the count of those in `application/`
-is the ratchet of `tests/unit/test_lazy_import_budget.py`. The modules that still import
-`infrastructure` at all, and how many names each imports, are pinned the same way by
-`tests/unit/test_application_infrastructure_budget.py`: a store, the pipeline or a subprocess the
-service starts. A pure rule is never among them — it is imported from `domain` or the core.
-`application/composition.py` is not in the table: naming the concrete classes is its job.
-
-```{uml} assets/layers.puml
-:align: center
-:alt: The layers and what each may import
-:width: 100%
-```
-
-The same test holds two more rules:
-
-- Only the composition modules named in the diagram import `infrastructure`; every other adapter
-  module does not.
-- A module publishes only the names it defines, never `from … import Name as Name` and no
-  imported entry in `__all__` (a subpackage's `__init__.py` lists the names of its own modules).
-  A name has one home, and a caller imports it from there.
-
-**Services and ports.** A service in `application/` does not reach into `infrastructure` from a
-method body. What it needs comes in through its constructor, typed by a `Protocol` in
-`application/ports.py` (`OllamaServer`, `AddonState`, `HardwareProbe`, `NameModels`);
-`application/composition.py` hands over the running app's class, a test hands over a fake. A lazy
-import (an add-on package that must not load at start-up, a module that imports back) carries
-`# noqa: PLC0415`. Their count in `application/` and the modules that still import
-`infrastructure`, with how many names each takes, are ratchets
-(`tests/unit/test_lazy_import_budget.py`, `tests/unit/test_application_infrastructure_budget.py`):
-the numbers only fall. A pure rule is never among them; it belongs in `domain` or core.
-
-### What a run is made of
-
-```{uml} assets/runtime_components.puml
-:align: center
-:alt: The parts of a run and the stores
-:width: 100%
-```
-
-`application/composition.py` builds `AppServices` once per entry point; every other class is
-given the service it uses. `OCRPipeline` is the composition root of one run and holds no stage
-logic: `run_files()` iterates over the files and `FileProcessor` runs all stages for one file.
-Two stores keep two kinds of fact apart: the cache (`StateRepository`) holds what the models
-produced and no edit writes to it; `TeacherWorkStore` holds what the teacher changed and decided,
-and `DocumentCommands` is its one writer (see *Storage, hashing & caching*).
-
-### One run, one file
-
-```{uml} assets/sequence_run_documents.puml
-:align: center
-:alt: Run selected documents
-:width: 100%
-```
-
-```{uml} assets/activity_file_processor.puml
-:align: center
-:alt: The stages of one file and how it ends
-:width: 70%
-```
-
-### Stages and where they run
-
-```{uml} assets/pipeline_stages.puml
-:align: center
-:alt: The pipeline stages and the choices at each
-:width: 100%
-```
-
-```{uml} assets/data_flow.puml
-:align: center
-:alt: What runs where and what leaves the computer
-:width: 100%
-```
-
-### Glossary: the code's word, the teacher's word
-
-Both are in use, and neither renames the other: the code keeps the word the pipeline was built
-with, `texts/` and the interface use the one a teacher knows.
-
-| Code | What a teacher reads |
-|---|---|
-| correction, corrector, `Stage.CORRECTION` | proofreading — each change explained |
-| evaluation, evaluator, `Stage.EVALUATION` | content review — remarks on the text as a whole |
-| anonymization, anonymizer, `AnonymizationMap` | removing personal info: `[PERSON_1]` in place of a name |
-| OCR, `Stage.OCR`, recognition | text recognition — the write-up read into text |
-| review | three things: the *correction review* is the explanations of one proofreading (`domain/proofreading/review.py`), the *content review* is the evaluation, a *stored review* is what a run stored about a file, which the Check tab reads back. The module says which |
-| run | a batch — one start over the selected files |
-
-### Where text lives
-
-Every sentence a teacher reads is *defined* in `teachers_teammate/texts/` and *used* by
-reference everywhere else. The package is Qt-free, so `gui/`, `cli.py` and
-`infrastructure/` import it; `application/` and `domain/` do not. One module per surface:
-
-| Module | Owns |
-|---|---|
-| `texts/_types.py` | The shapes: `Notice`, `Question`, `Choice`, `FilePrompt`, `Answer`. Text and nothing else. |
-| `texts/dialogs.py` | Every message box, question and file picker. |
-| `texts/settings.py` | Settings page titles, the `WHERE_*` "where do I change this" sentences, tab names. |
-| `texts/privacy.py` | The "what is sent for this file" wording, and what each privacy level and each place means (the levels, the places, the advice, the tooltips of the data-flow summary). |
-| `texts/check.py` | What the Check tab's widgets say around its text: the two editable views' tooltips, the ⋯ button, the source dialog's button, the scan switch, the strips, the side panel's tabs and its filter row. |
-| `texts/cli.py` | The command line's own words: the arguments' help and what it prints while it works (the download counter, the data-flow block). |
-| `texts/report.py` | What a run writes to its log: the banner, the progress lines under each file and the closing block. |
-| `texts/fixes.py` | The readiness line's fixes: the line for what is missing and the label of the button that fixes it. |
-| `texts/main_window.py` | The main window itself: the input and results rows, the step switches, the panel's buttons, the results table and its menu, the export entries, the System Monitor. |
-| `texts/credentials.py` | The Settings list of access keys (API keys): its buttons, placeholder and the notes under the group and each key. |
-| `texts/menus.py` | The main window's menu bar: the four menus, their entries and what each entry offers. |
-| `texts/app.py` | The app's name, the update banner, and the Help, About and licence windows. |
-| `texts/setup.py` | Every sentence of the Setup Assistant's pages. |
-| `texts/issues.py` | One sentence per unmet requirement of a step or a run, worded from a `RequirementIssue`. |
-| `texts/run.py` | What a run says: the battery warning, a file it cannot use, a stage that failed, the output files it could not write, where they go. |
-| `texts/servers.py` | An Ollama server: its card, the models it offers and what it answered. |
-| `texts/review.py` | The review and the unclear expressions, the warnings of the proofreading and review requests, the prompt dialogs, the image-preparation caption, the settings wording that is not a page name, what is sent for a file, how a stored result was sent, the speed test, and the Check tab's panels and marks. |
-| `texts/models.py` | This computer, the suitability of a model, the download warnings, the model list, the labels of the recognition and model fields and the status line under a model field. |
-| `texts/addons.py` | The reading engines, the downloads of the built-in reader and the page models, and what the Add-ons page says during an install. |
-| `texts/messages.py` | The English wording of every `MessageKey`: one renderer per key, installed when `texts` is imported. |
-
-`texts/__init__.py` is the map — a docstring naming which module owns what, no logic.
-
-Wording that is built from application data (a stored result's `SentRecord`, an install
-failure, a model rating) lives here too: the function takes that data as an argument and
-returns the sentence — `sent_lines(status, stage, location)`, never a lookup of the service.
-So `texts` imports `domain` and `pkg`, nothing else.
-
-Rules:
-
-- **Dependencies point inward.** `texts` may import `domain` ids and enums; `domain` and
-  `application` never import `texts`. `infrastructure` does, for the warnings and reasons it
-  puts into a result and the lines it prints; every other layer returns an id and the caller asks
-  `texts` for the words.
-- **A failure carries a `Message`, not a sentence.** `teachers_teammate/messages.py` holds the
-  `MessageKey` (the name of a sentence, never changed once released), the `Message` (a key and
-  plain data: text, numbers, other messages), `message_of(exc)` and one factory per key, named
-  and parameterised like the `texts` function that words it. `infrastructure` raises
-  `OCRError(download_damaged(name))` and passes a caught error on as `message_of(exc)`.
-  `str(message)` gives the sentence once `texts` is imported, and `"key: args"` before.
-  `tests/unit/test_messages.py` holds the factories, the renderers and the golden key list
-  together and fails on a caught error handed to a factory as text.
-- **Dynamic parts are functions**, never `%`-formatting at the call site:
-  `dlg.no_files_found(folder)`, not `"No files found in %s" % folder`.
-- **One helper shows them.** `gui/_dialogs.py` is the only module that touches
-  `QMessageBox` or `QFileDialog`:
-
-  ```python
-  from ..texts import dialogs as dlg
-  from . import _dialogs
-
-  _dialogs.notify(self, dlg.no_files_found(str(folder)))
-  if _dialogs.ask(self, dlg.replace_existing_files(count, shown)):
-      ...
-  folder = _dialogs.pick_folder(self, dlg.select_output_folder(start))
-  ```
-
-  `notify(parent, notice)`, `choose(parent, question) -> Answer`,
-  `ask(parent, question) -> bool`, `pick_folder` / `pick_file` / `pick_files` /
-  `save_file(parent, prompt)`. A prompt carries where the dialog opens in `start` (for
-  `save_file`, the path it proposes); build it with that argument — `dlg.save_export_to_folder(label, start)` —
-  or the picker opens wherever Qt last was. A test patches this module once instead of every window.
-
-- **A failure goes through `gui/_errors.py`**, the only module that shows one:
-  `show_failure(parent, notice, error)` writes the error down and shows the notice, and
-  `show_unexpected(parent, error)` is a bug's generic notice with "Open Log Folder". A failed file
-  gets no dialog at all: the row says why, and the end-of-run line counts it.
-
-**The ratchet test.** `tests/unit/test_user_text_centralised.py` parses `gui/`, `cli.py`,
-`application/`, `infrastructure/` and `domain/` with `ast` and fails on:
-
-- a string literal or f-string handed to a sink that shows text: widget calls, dialogs, the
-  readiness line's fixes, a log line, a CLI line, a prose keyword, a raised exception (the tables
-  `_QUALIFIED`, `_SIMPLE`, `_MARKED`, `_KEYWORDS`, `_FIELD_KEYWORDS` in
-  `tools/user_text/inventory.py`);
-- a module constant whose name says a teacher reads it (`_CONSTANT_SUFFIXES`, `_SHORT_SUFFIXES`
-  for one-word values; list, tuple and dict constants item by item);
-- a sentence handed to a `texts` function (`dlg.copy_failed("Could not copy")`; a word without a
-  space is an id and passes);
-- a `texts` template filled with `.format` at a call site.
-
-A sentence only *returned* or kept in a local variable is not a sink and goes unseen: build it in
-`texts/`. Not sinks, listed in the same module: invariant raises (any in `domain/`,
-`INVARIANT_MESSAGES`), the step reasons of `infrastructure/preprocessing/` (debug log),
-`NON_TEXT_CONSTANTS`, and the Word file's label tables. A test fails on a listed entry whose literal
-is gone. The allowlist `tools/user_text/allowlist.py` is empty and stays empty: move the sentence to
-`texts/` instead. `bazel run //tools/user_text:inventory -- --out user_text.csv` writes a CSV of
-what the scan finds.
-
-**Out of scope, and must stay where it is:** the LLM prompts in
-`domain/correction_prompts.py` (versioned and hashed into the protocol fingerprint and the
-cache key — moving text changes cache keys), the developer log (`logging`, `logs/`), developer
-exceptions that never reach a teacher, `tools/`, tests and docs. The Word output's en/de
-label tables follow the *document* language, not the UI language, and stay in
-`docx_builder.py` / `docx_comments.py`.
 
 ## Ollama model catalog
 
@@ -561,7 +341,7 @@ answer tokens a reading model needs, `tools/ocr_eval/cli screen` its seconds a p
 | Decisions (the hardware profile and its detection) | `domain/hardware_profile.py` | Same, and the thresholds every one of them reads. |
 | The local hardware probe | `application/model_recommendations.py` | One owner: it runs once per process and describes this computer, not the server. The memory and GPU readers and the context choice live here too (`available_memory_gb`, `read_gpu_usage`, `read_system_usage`, `context_choice`). |
 | What a server answered (version, installed models with digests and sizes, what a model can do) | `application/ollama_server.py` | One owner. `snapshot(url)` asks and holds the answer, `cached_snapshot(url)` never asks, `forget(url)` drops it — a pull does by itself. No other service keeps an Ollama cache; what is in memory (`/api/ps`) is never held. |
-| Texts a teacher reads | `teachers_teammate/texts/` | Qt-free; widgets never build these sentences themselves. See "Where text lives" above. |
+| Texts a teacher reads | `teachers_teammate/texts/` | Qt-free; widgets never build these sentences themselves. See {doc}`architecture` → "Where text lives". |
 | Widgets | `gui/_hardware_profile_selector.py`, `gui/_model_guidance.py`, `gui/settings/_addons_page.py` | Presentation only. They rate models through `rate_for(..., cached_only=True)` — never contacting Ollama on the GUI thread. |
 
 Details that are easy to get wrong:
@@ -1975,7 +1755,7 @@ months, and a window that followed the card of the machine would make two runs i
 ### Exception hierarchy
 
 Every custom exception is in `teachers_teammate/exceptions.py`. A stage error carries a text or a
-`Message` (see *Where text lives*); `str(exc)` gives the sentence either way.
+`Message` (see {doc}`architecture` → "Where text lives"); `str(exc)` gives the sentence either way.
 
 ```{uml} assets/error_handling.puml
 :align: center

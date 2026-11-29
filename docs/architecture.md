@@ -1,0 +1,682 @@
+# Architecture
+
+The layers, the components, what they offer and need, where data lives, and the words for all of
+it. The code does not follow every part yet; "The code today" says where it differs and which
+test holds the difference. How each area works in detail is in
+{doc}`development`; where a change goes, in {doc}`extension_points`.
+
+## Overview
+
+```{uml} assets/architecture_context.puml
+:align: center
+:alt: The app and what it talks to
+:width: 100%
+```
+
+The app is one process per start: the desktop window or the command line. Page images go only to
+an Ollama server the teacher controls; online services receive text only, names hidden on request;
+downloads happen only on request, except the release check at start. The evaluation tools run the
+same code in-process and keep their records in a private store.
+
+## Layers
+
+```{uml} assets/architecture_layers.puml
+:align: center
+:alt: The layers, their tasks and the dependency rule
+:width: 90%
+```
+
+**Reading the arrows.** `A ← B` (in the diagram B → A) says *B depends on A*: B imports A, and A
+knows nothing of B. Dependencies point inward: `domain ← application ← presentation` and
+`domain ← application ← infrastructure`. The presentation calls the APIs the application offers;
+the infrastructure implements the ports the application declares. Only the composition root sees
+every layer.
+
+| Layer | Task — the question it answers | Holds | May use | Never | Tested with |
+|---|---|---|---|---|---|
+| **Domain** | What is true, however the app runs | Values and pure rules: `Text` and its notation (render and parse), review, edits, word diff, offsets, document state, freshness and cache keys, task text, run outcomes and run events, `Message` keys and error types, model catalog and request profiles, privacy rules, settings schema | the standard library; approved pure libraries | I/O of any kind (files, network, environment, clock, processes), threads, Qt, provider SDKs, wording | plain unit tests, no fakes |
+| **Application** | What the app does | The components below with their APIs; the per-file workflow; the text engines; the ports for everything outside; in-memory caches, one owner each | domain; approved pure libraries | infrastructure, Qt, `texts`, printing, files, network, `os.environ` | fakes of its ports |
+| **Infrastructure** | How the app talks to one outside thing | One adapter per outside resource: Ollama client, provider plug-ins, OCR engines, page preparation, input readers, notation parsers, Word writer, JSON and TOML stores, keychain, add-on installer, model files, GPU probe, power, release feed, logging | application ports, domain, third-party libraries | policy (what runs, what is sent, which model), wording (it returns `Message` keys) | fakes of the outside (`FakeOllama`, temporary folders) |
+| **Presentation** | How a person, or a script, drives the app | Desktop GUI (windows, controllers, view models), CLI, packaging entry, `texts`, theme, dialogs, window layout | application APIs, domain values | infrastructure, policy, availability logic, model state in widgets | pytest-qt with fake APIs |
+| **Composition root** | Who builds what | One module per entry point (GUI, CLI, packaging): builds each adapter once, plugs it into the ports, hands each driving adapter the APIs it uses | every layer | logic of its own | the app walkthrough, the smoke test |
+| **Evaluation tools** | How a developer measures models | A second driving app with its own adapters (record store, GPU agent) | the Engine and AI-resources APIs, domain values | the app's infrastructure | their own tests |
+
+Approved pure libraries do no I/O: `markdown-it-py` for the domain; `pydantic` (answer schemas) and
+`rapidfuzz` (line places) for the application.
+
+**May import** (the row imports the column):
+
+| | domain | application | infrastructure | presentation | composition root |
+|---|---|---|---|---|---|
+| domain | — | no | no | no | no |
+| application | yes | — | no | no | no |
+| infrastructure | yes | ports only | — | no | no |
+| presentation | values | APIs only | no | — | no |
+| composition root | yes | yes | yes | yes | — |
+| evaluation tools | values | Engine and AI-resources APIs | no | no | its own |
+
+**Where the other parts belong.**
+- `config.py`, `settings_schema.py`, `cache_keys.py`, `run_rules.py` (today "core"): values,
+  schema, keys and rules are domain; reading and writing `ocr.toml` is the *SettingsStore*
+  adapter; the Qt store location is presentation. The stage ABCs of `interfaces.py` are
+  application ports.
+- `messages.py`, `exceptions.py` (today "pkg"): domain — keys and error types, no sentences.
+- `texts/`: presentation.
+- `application/composition.py`: the composition root, outside the application.
+- `frozen_entry.py`, `frozen_modes.py`: the packaging entry; the smoke test and the script runner
+  belong to CI builds only.
+
+The layers, their tasks and the import table are the frame. The components, their APIs and their
+ports are refined inside it.
+
+## Words
+
+| Word | Meaning | Example |
+|---|---|---|
+| Layer | A ring with one task and one import rule | application |
+| Component | A part of one layer with one API, its own memory and the ports it needs | Run, Text engines |
+| API | What an application component offers to the presentation and the tools | Run API |
+| Port | What the application needs from outside: an interface it declares | ResultCache, ModelPort |
+| Adapter | Code that connects the app to one outside thing. *Driving*: someone uses the app through it (GUI, CLI). *Driven*: the app uses something through it (Ollama client, JSON store) | `OllamaPort` |
+| Extension point | A port with a registry, where variants are added without changing the caller | providers, OCR engines, exchanges, input kinds, OCR notations, preparation steps |
+| Plug-in | A variant at an extension point, **shipped with the app's code**, that declares itself (`ProviderInfo`, `EngineInfo`, `ExchangeKind`). A teacher never installs one | `providers/mistral_eu.py` |
+| Add-on | The teacher's word: **something installed on request after the app**. An *add-on package* is a Python package pip installs into `packages/` (a provider's LangChain package, spaCy and its language models); a *model download* is a model's files (the reader's and page models into `models/`; Ollama models pulled into the server). An add-on adds no code beyond what a plug-in already expects | `langchain-mistralai`; the reader's files |
+| Provider | A plug-in that connects a writing-model service | OpenAI, Ollama |
+| OCR engine, reader | A plug-in that reads a page image into text | built-in reader, Ollama |
+| Exchange | A plug-in that says how a text travels to a writing model and back | text-first: ① ② ③ |
+| Model | One network an engine or a provider runs, by its tag | `gemma4:e4b` |
+
+A plug-in may *need* an add-on package (`ProviderInfo.package`); an add-on never extends the app on
+its own. The teacher reads "Add-ons"; the code says *add-on package* and *model download*.
+
+"Ollama" names four things, and the code keeps them apart: the **Ollama engine** reads pages; the
+**`ollama` provider** proofreads, and only declares itself: its requests go through `OllamaPort`;
+the **Ollama server** (*OllamaServer*) is asked and administered (models, pull, unload); the
+**Ollama program** (*OllamaProgram*) is found and started on this computer. No add-on package
+belongs to Ollama.
+
+**The code's word and the teacher's word.** Both are in use, and neither renames the other: the
+code keeps the word the pipeline was built with, `texts/` and the interface use the one a teacher
+knows.
+
+| Code | What a teacher reads |
+|---|---|
+| correction, corrector, `Stage.CORRECTION` | proofreading — each change explained |
+| evaluation, evaluator, `Stage.EVALUATION` | content review — remarks on the text as a whole |
+| anonymization, anonymizer, `AnonymizationMap` | removing personal info: `[PERSON_1]` in place of a name |
+| OCR, `Stage.OCR`, recognition | text recognition — the write-up read into text |
+| review | three things: the *correction review* is the explanations of one proofreading (`domain/proofreading/review.py`), the *content review* is the evaluation, a *stored review* is what a run stored about a file, which the Check tab reads back. The module says which |
+| run | a batch — one start over the selected files |
+
+## Principles
+
+- **Dependencies point inward.** Nothing inner knows anything outer; only the composition root
+  sees all.
+- **Use cases live in the application.** The per-file workflow, the proofreading exchange and the
+  content review are policy. An adapter talks to one outside thing and holds none.
+- **One adapter per outside resource, one owner per memory.** Every file area, OS facility and
+  network service is reached through one adapter behind one port. Every in-memory cache has one
+  owning component, a key, an invalidation rule and a sensitivity.
+- **Outcomes, not sentences.** Failures, warnings, remarks and the run's narrative are `Message`
+  keys and run events. Only the presentation words them.
+- **Narrow APIs.** GUI, CLI, the packaging entry and the evaluation tools call application APIs,
+  and each gets the APIs it uses.
+- **Plug-ins declare themselves.** Providers, OCR engines, exchanges, input kinds and OCR
+  notations; nothing outside a plug-in branches on its name.
+- **One engine, one request shape.** The run, the comparison, the speed test and the evaluation
+  tools build readers and proofreaders through the same Engine API.
+
+## Components
+
+```{uml} assets/architecture_components.puml
+:align: center
+:alt: The components in their layers, their APIs, ports and stores
+:width: 100%
+```
+
+Read it in bands, top to bottom: the presentation layer (with the evaluation tools beside it); the
+application layer with its APIs (rounded), components, the memory each owns (purple), the domain
+nested inside, and the ports (blue) along its lower edge; the infrastructure layer, whose adapters
+realise the ports; and what lies outside the process.
+
+**`texts`** is the catalogue of every sentence a teacher reads: labels, dialogs, the readiness line,
+the run log, the wording of every `Message` key and every run event. It is no adapter by itself:
+GUI and CLI share it, which is why it is presentation. The application and the infrastructure
+return keys and values; the presentation turns them into sentences. The Word file's labels follow
+the *document's* language, not the app's, and stay with the Word writer. The rules:
+"Where text lives" below.
+
+| Component | Does | API | Memory it owns |
+|---|---|---|---|
+| **Run** | Preflight, the task-text pass, the per-file workflow with its freshness check, preview | Run API ("Run") | run activity, PDF text-layer answers |
+| **Text engines** | Reading a page and proofreading a text, the same for every caller | Engine API ("Text engines") | — |
+| **Documents** | The queue, the Check view, the teacher's edits and marks, export | `queue_rows`, `check_view`, edits, marks, export, what was sent | parsed texts, diffs, Check views |
+| **Comparison** | Several writing models on one text; the teacher's verdicts | `candidates`, `compare`, marks | — |
+| **AI resources** | Ollama server, providers and their models, reader model files, add-ons, hardware and ratings, context window, speed test and estimates, setup plan | AI resources API ("AI resources") | server snapshots, capabilities, provider model lists, hardware probe, speed memo |
+| **Privacy** | Where each step runs; name hiding and its rules; what is sent | data flow, refusal, hiding preview, hide and keep rules | anonymizers, anonymization results |
+| **Settings & keys** | Load, normalise and save the settings; restore defaults; API keys | load, save, restore defaults, config for a batch; keys | API keys held |
+| **Housekeeping** | Stored results and retention; the update check; log detail | stored size, delete, expire; newer release; log folder and detail | — |
+
+| Port | Operations | Used by | Adapter | Reaches |
+|---|---|---|---|---|
+| InputReader | a file into pages or text; page count | Run | input providers | Input folder |
+| PagePreparer | run a preparation recipe's steps | Text engines | OpenCV and ONNX page models | model files |
+| PageReader | page → text, lines, request figures | Text engines | built-in reader; Ollama vision reader | model files; Ollama server |
+| NotationReader | a model's answer → document | Text engines | notation parsers (`markdown-it-py`, `lxml`) | — |
+| NameHider | hide names → text and map; restore | Text engines, Privacy, Documents | spaCy anonymizer | `packages/` |
+| DocumentWriter | write Word or text output | Run, Documents | Word writer, text writer | Output folder |
+| ModelConnections | open a `ModelPort` for a provider and model: ask for text, ask for a schema, its window | Text engines | `OllamaPort`, `LangChainPort` | Ollama server, online services |
+| OllamaServer | a server's snapshot (version, models, sizes), a model's capabilities, activity, connection; pull, unload | AI resources | Ollama client | Ollama server(s) |
+| OllamaProgram | found, can start, start | AI resources | Ollama install | OS |
+| ServerDiscovery | Ollama servers on the local network, on a user action | AI resources | discovery | local network |
+| ProviderPlugins | every provider's declaration; an online provider's model list and connection check | AI resources, Privacy | provider plug-ins | online services |
+| ResultCache | per-document results and page images, by output folder | Run, Documents, Housekeeping | state repository, preview image store | Cache root `artifacts/` |
+| TeacherWork | load and update by source hash | Run (read), Documents | teacher work store | Data root `work/` |
+| CompareResults | answers per text and model | Comparison, Housekeeping | compare store | Cache root `compare/` |
+| OptionMarks | verdicts per text | Comparison | option mark store | Data root `compare_marks/` |
+| SpeedStore | samples and measurements | Run (write), AI resources | speed store | Data root `speed/` |
+| SettingsStore | read and write `ocr.toml`; keep a broken copy | Settings & keys | TOML settings file | Config root |
+| SecretStore | get, set, remove a key | Settings & keys | keychain with fallback | OS keychain |
+| ModelFiles | missing, verify, download, path | AI resources | model store | app bundle, `models/`, Hugging Face |
+| AddonPackages | state, install, update | AI resources | add-on folder and pip | `packages/`, PyPI |
+| NameModels | installed, install | Privacy, AI resources | spaCy models | `packages/`, GitHub |
+| HardwareProbe | cards, memory, usage | AI resources | GPU detector | OS GPU tools |
+| Power | hold awake; on battery | Run | power | OS |
+| ReleaseFeed | newest release | Housekeeping | GitHub release feed | GitHub |
+| Locality | this computer's names; the WSL host | Privacy, AI resources | host names, WSL | OS, DNS |
+| LogSink | the log file and its detail | Housekeeping | logging setup | Data root `logs/` |
+| Clock | now | AI resources | `time` | — |
+
+The window layout (geometry, splitters, last page, text size) is no application port: the GUI
+keeps it through `QSettings`.
+
+## Outside the process
+
+| Store or service | Holds | Rebuildable | Personal data | Removed by |
+|---|---|---|---|---|
+| Input folder (the teacher's) | scans, PDFs, text files | — | yes | never by the app |
+| Output folder (the teacher's) | `.docx`, `.txt`, `_anonymized.txt` | yes, by a run | yes | never by the app |
+| Cache root (`user_cache_dir`, or the override) | `artifacts/<output key>/state/*.json` (readings, corrections, reviews, hashes, `SentRecord`), page images; `compare/<text sha>/*.json` | yes | yes | retention, *Delete stored results* |
+| Data root (`user_data_dir`, or the override) | `work/` (the teacher's edits and decisions), `compare_marks/`, `speed/`, `logs/` | no | `work/` yes; logs never | `work/`: *Delete stored results*, when the teacher includes their work; `logs/` rotate; the rest never by the app |
+| Config root (`user_config_dir`, or the override) | `ocr.toml`: the settings, the send acknowledgements | no | no | restore defaults rewrites it |
+| App data (`user_data_dir`) | `packages/` (add-on packages), `models/` (model downloads) | yes, by download | no | the teacher, on the Add-ons page |
+| App bundle (read only) | bundled model files, add-on constraints, assets | — | no | — |
+| Native settings store (`QSettings`) | window layout; API keys in plain text where no keychain is usable | partly | keys | — |
+| OS keychain | API keys | no | secrets | the uninstaller (`forget_keys`) |
+| Ollama server(s) | models, pulled on request | — | requests carry text and page images | — |
+| Online AI services | — | — | requests carry text, names hidden on request | — |
+| Download sources: Hugging Face, PyPI, GitHub | model files, wheels, spaCy models, the release feed | — | no | — |
+
+## In memory
+
+| State | Owner | Key | Lifetime | Sensitivity |
+|---|---|---|---|---|
+| Server snapshot, capabilities | AI resources | Ollama URL; URL and digest | `SNAPSHOT_TTL_S`; forgotten after a pull | — |
+| Provider model lists | AI resources | provider, base URL | `ProviderService._MODEL_CACHE_TTL_S` | — |
+| Hardware probe | AI resources | — | once per process; refreshed on request | — |
+| Speed memo | AI resources (its store) | the file's stamp | until the file changes | — |
+| Anonymizers | Privacy | language, resolved settings | until the name models change | — |
+| Anonymization results | Privacy | settings, text hash | bounded LRU | **personal data** |
+| API keys held | Settings & keys | provider | process | **secrets** |
+| Parsed texts, diffs, Check views | Documents | text, notation | bounded LRUs | **student text** |
+| Run activity | Run | — | while a run or a comparison is going | — |
+| PDF text-layer answers | Run | file, size, time, mode | process | — |
+| Host names, WSL hosts | Privacy | — | process | — |
+| Queue rows, open document | GUI | — | window | student text |
+
+Memory that holds student text, personal data or secrets has one owner, which clears it on *Delete
+stored results* and on a settings change that makes it wrong.
+
+## Text engines
+
+```{uml} assets/architecture_text_engines.puml
+:align: center
+:alt: The text engines: API, inside, ports and adapters
+:width: 100%
+```
+
+The one place a page is read and a text is proofread. Run, Comparison, the speed test, *What is
+sent* and the evaluation tools ask it the same way, so they send the same requests.
+
+**Engine API.**
+
+| Operation | Gives | Used by |
+|---|---|---|
+| `proofreader(spec)` | a proofreader for one model: proofreads a `Text`, says how many pieces a text takes | Run, Comparison, evaluation tools |
+| `reviewer(spec)` | the content review for one model | Run |
+| `reader(spec)` | a page reader: prepares, reads, turns the answer into a canonical `Text`, with the lines' places and the request figures | Run, evaluation tools |
+| `prompts(spec)` | the system prompt of each step, as sent | Documents, Privacy |
+| `identity(spec)` | the exchange's part of the cache key | Run, Documents |
+| `cost(spec)` | requests and answer length per step, for the time estimates | AI resources |
+| `register_exchange(kind, factory)` | adds an exchange | evaluation tools |
+
+A *spec* is a domain value. For proofreading: provider and model, the request profile the catalog
+gives the model, the steps to run (all of them, step ① alone for *Corrections only*, any subset for
+the tools), level, explanation language, the teacher's notes, the window, and whether the
+connection is online (it sets the cut-off tries). For reading: the engine, its model, the
+preparation recipe, the language.
+
+**Inside.**
+- *Proofread unit* — cuts out the task text, hides the names, proofreads, puts the names back and
+  moves the review with them. One per proofreading; Run and Comparison share it.
+- *Chunking* — splits a text into the pieces a bounded window carries and merges their reviews; a
+  connection that brings its own window is not split.
+- *Exchanges* — the extension point, kind → factory. Text-first is the app's; the one-request
+  review and text exchanges are registered by the evaluation tools.
+- *Text-first* — ① the corrected text, ② the explanations of its edits, ③ the unclear wording.
+- *Content review* — remarks on the text as a whole.
+- *Step runner* — one place that sends a step: cut-off tries, one repair, the window check, the
+  timeout, a report per request.
+- *Answer schemas* — the shapes of steps ② and ③.
+- *Readers* — one declaration per OCR engine (`EngineInfo`): id, label, where it runs, the model
+  files it needs, whether it gives line places, its model category, its cache-key parts.
+- *Page reading* — the preparation recipe (automatic or original page) → *PagePreparer* →
+  *PageReader* → the answer cleaned → *NotationReader* for a model's notation → canonical `Text`.
+- *Scan places* — where each line stands in the text; a reader without line places is joined by
+  the built-in reader.
+
+**Run events and request figures.** The step reports, "waiting for the server" and "first token"
+go back to the caller as run events; the engines keep no reporter. Every answer carries its tokens,
+seconds and how it ended; the caller turns them into speed samples.
+
+**The evaluation tools** call the Engine API as the app does: `proofreader(spec)` with the steps
+they measure, `reader(spec)` for a page, and their own exchanges through `register_exchange`. A
+recording wraps the `ModelPort` they are given; nothing subclasses an adapter.
+
+## Run
+
+```{uml} assets/architecture_run.puml
+:align: center
+:alt: The run: API, inside, the components it asks, ports and adapters
+:width: 100%
+```
+
+One start over the selected files: whether it may start, then each file through reading,
+proofreading, the content review and the output. GUI and CLI start it the same way.
+
+**Run API.**
+
+| Operation | Gives | Used by |
+|---|---|---|
+| `preflight(config, files)` | whether a run may start, and what blocks it | GUI readiness line, CLI |
+| `stage_needs(config, stage)` | what one step needs when the teacher runs it by hand | GUI |
+| `inputs(config)`, `page_counts(files)` | the files of the input folder the app reads, and their pages | GUI queue, CLI |
+| `run(config, files, stop)` | run events while it goes, the summary at the end | GUI, CLI |
+| `preview(config, files)` | the prepared pages; nothing is read or proofread | GUI, CLI |
+| `busy()` | whether a run or a comparison is going | Housekeeping |
+
+`stop` carries two stops: *stop now* abandons the request being made, *stop after this file*
+starts no other. `run` works on the caller's thread; a stop is set from any thread.
+
+**Inside.**
+- *Preflight* — the output folder, the recognition rule, the server, the models, the steps, the
+  free memory. It asks AI resources whether the server and the models are ready and Privacy
+  whether a step may run where it would. The run session asks it again at start, so GUI and CLI
+  meet the same refusal.
+- *Run session* — keeps the computer awake (*Power*) and counts the run; opens the output folder's
+  *ResultCache*; gets a reader, a proofreader and a reviewer from the Text engines by spec, and the
+  windows from AI resources; ends with the summary.
+- *Task-text pass* — when the run leaves the printed text alone: reads every file up to its
+  transcription first, finds the lines that repeat across the queue, and stores the marks with
+  each document.
+- *File loop* — one file after another. A stop leaves the rest *not started*; an error no step
+  expected fails that file alone.
+- *Freshness* — the file's hash, its stored state and the teacher's work (*TeacherWork*); the
+  domain's cache keys say which stored step is still valid.
+- *Reading step* — the stored reading, the teacher's fixed transcription, the PDF text layer
+  (*InputReader*), or the pages read by the Text engines.
+- *Proofreading step*, *Review step* — the stored answer while its key matches, otherwise the Text
+  engines; what was sent is stored with the answer (`SentRecord`).
+- *Output step* — claims each output file once per run and writes Word, text and the anonymized
+  text (*DocumentWriter*; the names hidden through Privacy).
+- *Speed samples* — the request figures of each answer, one sample per step, into the
+  *SpeedStore*.
+
+One way out per file: a step that cannot do its work ends the file *failed*, with a `Message`; a
+file left out is *skipped*; a stop is *stopped*. The steps before keep what they stored.
+
+**Run events.** Domain values, in the order a run sends them. The CLI prints them, the GUI shows
+and logs them; `texts` words both.
+
+| Event | Carries | Replaces |
+|---|---|---|
+| Run started | engine, provider and model, outputs, storage root, keep-awake state | `run_report.banner`, `on_keep_awake` |
+| Reading the queue | file, number, total; then how many carry printed text | `on_read_first`, the task-text lines |
+| File started | file, number, total | `on_file_started` |
+| Step started | file, step | `on_stage_started` |
+| Waiting | file, what the server is doing | `on_stage_detail` |
+| First token | file | `on_first_token` |
+| Step progress | file, page or part *n* of *m*, names hidden | the reporter's page and part lines |
+| Reading done | file | `on_ocr_done` |
+| File done | file, outcome, warnings as `Message`s, the review line | `on_file_done`, the saved and step lines |
+| Run finished | the summary | `run_report.summary` |
+
+## AI resources
+
+```{uml} assets/architecture_ai_resources.puml
+:align: center
+:alt: AI resources: API parts, inside, the components it asks, ports and adapters
+:width: 100%
+```
+
+The models the app can use: which servers and providers there are and what they offer, what to
+download, what suits this computer, how fast it is, and the Setup Assistant's plan. Nothing here
+reads or proofreads a teacher's text.
+
+**AI resources API.** One part per question; a window gets only the parts it uses.
+
+| Part | Operations | Used by |
+|---|---|---|
+| servers | a server's status and snapshot (version, models, sizes); a model's capabilities; activity; connection check; servers nearby; pull, unload; whether the program is found, start it | readiness and status lines, Add-ons (Ollama models), server search, speed panel, Setup Assistant, Run |
+| providers | the providers; one's declaration; what it misses (package, key); its models; a connection check; the model for a task | AI models page, access keys, Add-ons (providers), Setup Assistant, CLI, Comparison |
+| downloads | the state of the reader's and the page models, the add-on packages and the name models; download, install, update; what waits for a restart | Add-ons pages, the install dialog and round, CLI |
+| advice | this computer and its usage; how models fit it and run on it; the first models of a new install; the context window and a run's windows | AI models page, This computer, model guidance, Run |
+| speed | the speed test; the estimates and page times | speed panel, This computer, the run's estimate |
+| setup | this computer's facts; a setup plan from the teacher's answers | Setup Assistant, CLI |
+
+A pull, a download, an install, the speed test and the search for servers start only on the
+teacher's request, report progress as events and work on the caller's thread.
+
+**Inside.**
+- *Servers* — the address the teacher chose, never replaced by this computer (`ServerAddress`, a
+  domain value). One snapshot per address: version, models and sizes are one answer, held for
+  `SNAPSHOT_TTL_S` and forgotten after a pull. Capabilities per model. Whether an address is this
+  computer: *Locality*.
+- *Providers* — the plug-ins' declarations (`ProviderInfo`): label, region, key, package, whether
+  self-hosted, known models. A self-hosted provider gets its models and its connection check from
+  *Servers*; an online provider from its plug-in. Model lists are held per provider and address;
+  keys come from Settings & keys; the model for a task from the catalog.
+- *Downloads* — the model files each OCR engine declares (`EngineInfo`), the page models, the
+  add-on packages a plug-in names, the name models.
+- *Advice* — this computer, probed once per process and again on request; how each catalog model
+  fits and runs on it; the models a new install starts with; what the context setting resolves to
+  and the windows a run uses. Pure over the catalog, the hardware and the server's facts.
+- *Speed* — the speed test asks the Text engines for a proofreader and a reader by spec, so it
+  sends the requests a run sends, on a drawn page and paragraph; it stores the measurement in the
+  *SpeedStore*. The estimates combine the measurements, the run samples and `cost(spec)`.
+- *Setup plan* — the teacher's answers and this computer's facts → the settings to write, the rows
+  the summary shows, the downloads the install round runs. Pure; the Setup Assistant saves the
+  settings through Settings & keys and runs the downloads through *downloads*.
+
+**Not here.** Where a step runs and whether it may is Privacy's one classification. The
+preparation preview of a page is the Text engines' reader. The settings file's path and the
+first start's settings are Settings & keys.
+
+## Data
+
+```{uml} assets/architecture_data.puml
+:align: center
+:alt: Who writes and who reads each store
+:width: 100%
+```
+
+Two kinds of fact are kept apart. What the models produced is a cache: it can be made again, and
+the retention and *Delete stored results* remove it. What the teacher did — their work, their
+marks, the settings, the keys — is never in the cache and goes only when the teacher names it.
+Each store in detail: {doc}`development` → "Storage, hashing & caching".
+
+| Data | Identity | Written by | Read by | Valid while |
+|---|---|---|---|---|
+| Document state | output folder and path, checked against the content hash | Run, the one writer | Run, Documents, Housekeeping | per step, while its key is unchanged |
+| Comparison answers | text and proofreading key, a repeat number | Comparison | Comparison, Housekeeping | the key |
+| Teacher's work | the document's content hash | Documents, the one writer | Run, Documents | the content |
+| Comparison marks | the text's hash | Comparison | Comparison | the text |
+| Speed | model and step | AI resources (tests), Run (samples) | AI resources | real runs win over the test |
+| Settings | — | Settings & keys | every component, as the `Config` it is handed | — |
+| API keys | provider | Settings & keys | Settings & keys, for the providers | — |
+| Model files, add-ons | engine, model, package | AI resources | Text engines, Privacy | their version |
+| Output files | output folder and name | Run, Documents (export) | the teacher | until a run writes them again |
+
+- **A key says what a result was made from**: a pure function of the settings, the run's windows
+  and the computer's facts (`cache_keys.py`). It changes only with an intended version bump;
+  golden digests hold it.
+- **What was sent stays with the result** (`SentRecord`). The privacy settings are no part of a
+  key, so hiding names does not send a text again.
+- **The teacher's fix wins.** A run reads the teacher's transcription where they fixed it, and
+  their corrections apply while the stored answer is the one they corrected; the machine's texts
+  stay in the cache untouched.
+- **A finished step is stored at once**, so a stop or a crash keeps it. Every store writes a whole
+  file and swaps it in.
+- **Versions.** A state file of another schema is read as missing and made again; a work file
+  from a newer app is left alone.
+
+## Threads
+
+```{uml} assets/architecture_threads.puml
+:align: center
+:alt: The threads, who starts them and how they talk back
+:width: 100%
+```
+
+| Thread | Started by | Runs | Talks back | Stops |
+|---|---|---|---|---|
+| GUI thread | Qt | widgets and view models; API calls that answer from memory | — | — |
+| Query pools, local and network | a widget's task | one API call; the network pool for model lists, the release check and the server search | the result, queued; dropped when superseded or the widget is gone | not at all; closing waits a bounded moment |
+| Long job | a window | a pull, a download, an install, a comparison | progress and the end, queued | between chunks |
+| Run worker | the start of a run | `run(config, files, stop)` | run events, queued | stop now; stop after this file |
+| CLI main thread | the command | one call after another | prints the run events | — |
+| Scan places | the reading step | the built-in reader beside the Ollama reader | joined by the step | the run's stop |
+| Stream pump | the Ollama client, per streaming request | reads the answer | a queue | abandoned; the connection is closed |
+| Discovery pool | the server search | one probe per address | joined | its timeout |
+| Short helpers | the start (this computer's names); keep awake (a helper's first line) | one lookup or read | — | daemon |
+| Diagnostics watcher | the GUI's start | watches the GUI thread's heartbeat | `logs/diagnostics.log` | daemon |
+
+- **The presentation owns the threads that call the APIs**, in the kinds above
+  (`tests/unit/test_thread_kinds.py`; {doc}`gui` → "Background tasks in the GUI"). A call blocks;
+  progress and run events come on the calling thread, and the GUI moves them to its own with a
+  queued signal.
+- **An API is safe from any thread.** Each component guards its memory with its own lock.
+- **The application starts one thread**, scan places, where one use case does two things at once.
+  An adapter keeps a thread only to wait on its outside thing.
+- **One run at a time.** `busy()` counts runs and comparisons; Housekeeping deletes nothing under
+  one.
+- **A stop is passed in**, never looked up: the run's two, a long job's one. The Ollama client and
+  the built-in reader honour it ({doc}`development` → "Stopping a run and run outcomes").
+
+## Decisions
+
+- **The canonical Markdown parser is domain.** The domain reads the notation it writes
+  (`markdown-it-py`), so a `Text` can be built in every layer, and `parse(render(doc)) == doc` is
+  tested where both live. A model's answer — any notation, HTML included — goes through the
+  *NotationReader* port.
+- **Four layers and a composition root**, as above. "Core" and "pkg" are no layers; the composition
+  root is outside the application.
+- **The run's narrative is events.** One stream of run events replaces the reporter, the progress
+  callbacks and the client's sinks; the CLI prints them and the GUI shows and logs them, both
+  through `texts`.
+- **The one-request baseline is an exchange of the evaluation tools.** It runs on the same step
+  runner, chunking and connections as text-first; its request stays byte-identical, held by the
+  tools' request tests and the protocol fingerprint.
+- **Words** as in "Words".
+- **OCR engines are declared, not discovered.** One `EngineInfo` per engine in the domain, one
+  factory; the branches on an engine's id become lookups.
+- **Application components with several modules are packages**: Run, Text engines, Documents, AI
+  resources. The package's `__init__` names its API, the rest is private, a test holds the other
+  components to the API, and each is one Bazel library.
+- **Each window gets its APIs.** A window's context holds only the APIs it uses, typed.
+- **The send acknowledgements are a setting.** Whether the app asks before it sends is in
+  `ocr.toml` and on the Privacy page, not in the window layout.
+- **AI resources is one component with six API parts**: servers, providers, downloads, advice,
+  speed, setup. The parts share their memory; a window takes the parts it uses.
+- **The Ollama port is three**: *OllamaServer* (ask, pull, unload), *OllamaProgram* (found, start)
+  and *ServerDiscovery*. Whether an address is this computer is *Locality*.
+- **One provider contract**, *ProviderPlugins*, every operation declared. A self-hosted provider
+  gets its models and its connection check from the server, chosen by `self_hosted`, not by name.
+  The `ollama` plug-in builds no LangChain model: `langchain-ollama` is no add-on package.
+- **The speed test goes through the Text engines**, so it measures the requests a run sends.
+
+## The code today
+
+Where the code differs, a test holds the difference and it only shrinks:
+
+| Test | Holds |
+|---|---|
+| `tests/unit/test_layer_imports.py` | `ALLOWED`: the Bazel libraries' order today, with the application above the infrastructure. `TARGET_ALLOWED`: the "May import" table of "Layers". `CROSSINGS`: the modules that still cross it. `UNAPPROVED_LIBRARIES`, `REACHES_OUT`: the inner modules that still import an outside library, or touch files, the environment or processes |
+| `tests/unit/test_application_infrastructure_budget.py` | the names each application module still imports from the infrastructure |
+| `tests/unit/test_lazy_import_budget.py` | the lazy imports in the application |
+
+| Component or part | Lives today in |
+|---|---|
+| Run | `application/run.py`, `run_checks.py`, `task_text.py`; `infrastructure/pipeline.py`, `workflow/*`, `run_report.py`, `run_stats.py`; the decisions of `stage_builder.py` |
+| Text engines | `infrastructure/proofreading/*`, `evaluation.py`, `workflow/proofread_text.py`, `proofread_unit.py`, `hidden_names.py`, `ocr_service.py`, `scan_places.py`, `text_alignment.py`; `preprocessing/recipes.py`; `ocr_formats/` (the notation choice); `stage_builder.build_corrector`, `build_evaluation` |
+| Documents | `application/documents.py`, `commands.py`, `check_document.py`, `check_items.py`, `document_view.py`, `merged_view.py`, `queue.py`, `export.py`, `formatting.py`, `sent_text.py` |
+| Comparison | `application/model_comparison.py`, `compare_candidates.py` |
+| AI resources | `application/ollama_server.py`, `providers.py`, `reader.py`, `addons.py`, `model_recommendations.py`, `context_choice.py`, `speed_estimates.py`, `setup_plan.py` |
+| Privacy | `application/data_flow.py`, `anonymization.py`; the privacy decisions of `stage_builder.py` |
+| Settings & keys | `config.py`, `application/api_keys.py`, the settings-file part of `setup_plan.py` and `gui/_settings_file.py` |
+| Housekeeping | `application/stored_results.py`, `releases.py`; the logging helpers of `application/composition.py` |
+| Ports | `interfaces.py` (stages), `application/ports.py` |
+| `ModelPort` adapters | `infrastructure/proofreading/port.py` (`OllamaPort`, `LangChainPort`), `_llm_invoke.py` |
+| Canonical Markdown parser | `infrastructure/ocr_formats/markdown.py` |
+| Composition root | `application/composition.py`, `gui/composition.py`, `gui/__main__.py`, `cli_composition.py`, `__main__.py`, `frozen_entry.py`, `frozen_modes.py` |
+| One-request baseline | `tools/evaluation/run/one_request/` (correctors of their own) |
+| Ollama port | `OllamaServer` in `application/ports.py`, one port of 15 operations; `is_local` and URL normalising on it |
+| Provider contract | `LLMProviderModule` in `interfaces.py`; the other operations found with `getattr`; `providers/ollama.py:create()` (`ChatOllama`, never called) and `langchain-ollama` in the `llm` extra |
+| Speed test | `infrastructure/performance_probe.py`, its own requests through the Ollama client; in the GUI a query task, without a stop |
+
+### What a run is made of
+
+```{uml} assets/runtime_components.puml
+:align: center
+:alt: The parts of a run and the stores
+:width: 100%
+```
+
+`application/composition.py` builds `AppServices` once per entry point; every other class is
+given the service it uses. `OCRPipeline` is the composition root of one run and holds no stage
+logic: `run_files()` iterates over the files and `FileProcessor` runs all stages for one file.
+Two stores keep two kinds of fact apart: the cache (`StateRepository`) holds what the models
+produced and no edit writes to it; `TeacherWorkStore` holds what the teacher changed and decided,
+and `DocumentCommands` is its one writer (see {doc}`development` → "Storage, hashing & caching").
+
+### One run, one file
+
+```{uml} assets/sequence_run_documents.puml
+:align: center
+:alt: Run selected documents
+:width: 100%
+```
+
+```{uml} assets/activity_file_processor.puml
+:align: center
+:alt: The stages of one file and how it ends
+:width: 70%
+```
+
+### Stages and where they run
+
+```{uml} assets/pipeline_stages.puml
+:align: center
+:alt: The pipeline stages and the choices at each
+:width: 100%
+```
+
+```{uml} assets/data_flow.puml
+:align: center
+:alt: What runs where and what leaves the computer
+:width: 100%
+```
+
+## Where text lives
+
+Every sentence a teacher reads is *defined* in `teachers_teammate/texts/` and *used* by
+reference everywhere else. The package is Qt-free, so `gui/`, `cli.py` and, today,
+`infrastructure/` import it; `application/` and `domain/` do not. One module per surface:
+
+| Module | Owns |
+|---|---|
+| `texts/_types.py` | The shapes: `Notice`, `Question`, `Choice`, `FilePrompt`, `Answer`. Text and nothing else. |
+| `texts/dialogs.py` | Every message box, question and file picker. |
+| `texts/settings.py` | Settings page titles, the `WHERE_*` "where do I change this" sentences, tab names. |
+| `texts/privacy.py` | The "what is sent for this file" wording, and what each privacy level and each place means (the levels, the places, the advice, the tooltips of the data-flow summary). |
+| `texts/check.py` | What the Check tab's widgets say around its text: the two editable views' tooltips, the ⋯ button, the source dialog's button, the scan switch, the strips, the side panel's tabs and its filter row. |
+| `texts/cli.py` | The command line's own words: the arguments' help and what it prints while it works (the download counter, the data-flow block). |
+| `texts/report.py` | What a run writes to its log: the banner, the progress lines under each file and the closing block. |
+| `texts/fixes.py` | The readiness line's fixes: the line for what is missing and the label of the button that fixes it. |
+| `texts/main_window.py` | The main window itself: the input and results rows, the step switches, the panel's buttons, the results table and its menu, the export entries, the System Monitor. |
+| `texts/credentials.py` | The Settings list of access keys (API keys): its buttons, placeholder and the notes under the group and each key. |
+| `texts/menus.py` | The main window's menu bar: the four menus, their entries and what each entry offers. |
+| `texts/app.py` | The app's name, the update banner, and the Help, About and licence windows. |
+| `texts/setup.py` | Every sentence of the Setup Assistant's pages. |
+| `texts/issues.py` | One sentence per unmet requirement of a step or a run, worded from a `RequirementIssue`. |
+| `texts/run.py` | What a run says: the battery warning, a file it cannot use, a stage that failed, the output files it could not write, where they go. |
+| `texts/servers.py` | An Ollama server: its card, the models it offers and what it answered. |
+| `texts/review.py` | The review and the unclear expressions, the warnings of the proofreading and review requests, the prompt dialogs, the image-preparation caption, the settings wording that is not a page name, what is sent for a file, how a stored result was sent, the speed test, and the Check tab's panels and marks. |
+| `texts/models.py` | This computer, the suitability of a model, the download warnings, the model list, the labels of the recognition and model fields and the status line under a model field. |
+| `texts/addons.py` | The reading engines, the downloads of the built-in reader and the page models, and what the Add-ons page says during an install. |
+| `texts/messages.py` | The English wording of every `MessageKey`: one renderer per key, installed when `texts` is imported. |
+
+`texts/__init__.py` is the map — a docstring naming which module owns what, no logic.
+
+Wording that is built from application data (a stored result's `SentRecord`, an install
+failure, a model rating) lives here too: the function takes that data as an argument and
+returns the sentence — `sent_lines(status, stage, location)`, never a lookup of the service.
+So `texts` imports `domain` and `pkg`, nothing else.
+
+Rules:
+
+- **Dependencies point inward.** `texts` may import `domain` ids and enums; `domain` and
+  `application` never import `texts`. `infrastructure` does today, for the warnings and reasons it
+  puts into a result and the lines it prints; in the layers above those are `Message` keys and run
+  events, and only the presentation imports `texts`.
+- **A failure carries a `Message`, not a sentence.** `teachers_teammate/messages.py` holds the
+  `MessageKey` (the name of a sentence, never changed once released), the `Message` (a key and
+  plain data: text, numbers, other messages), `message_of(exc)` and one factory per key, named
+  and parameterised like the `texts` function that words it. `infrastructure` raises
+  `OCRError(download_damaged(name))` and passes a caught error on as `message_of(exc)`.
+  `str(message)` gives the sentence once `texts` is imported, and `"key: args"` before.
+  `tests/unit/test_messages.py` holds the factories, the renderers and the golden key list
+  together and fails on a caught error handed to a factory as text.
+- **Dynamic parts are functions**, never `%`-formatting at the call site:
+  `dlg.no_files_found(folder)`, not `"No files found in %s" % folder`.
+- **One helper shows them.** `gui/_dialogs.py` is the only module that touches
+  `QMessageBox` or `QFileDialog`:
+
+  ```python
+  from ..texts import dialogs as dlg
+  from . import _dialogs
+
+  _dialogs.notify(self, dlg.no_files_found(str(folder)))
+  if _dialogs.ask(self, dlg.replace_existing_files(count, shown)):
+      ...
+  folder = _dialogs.pick_folder(self, dlg.select_output_folder(start))
+  ```
+
+  `notify(parent, notice)`, `choose(parent, question) -> Answer`,
+  `ask(parent, question) -> bool`, `pick_folder` / `pick_file` / `pick_files` /
+  `save_file(parent, prompt)`. A prompt carries where the dialog opens in `start` (for
+  `save_file`, the path it proposes); build it with that argument — `dlg.save_export_to_folder(label, start)` —
+  or the picker opens wherever Qt last was. A test patches this module once instead of every window.
+
+- **A failure goes through `gui/_errors.py`**, the only module that shows one:
+  `show_failure(parent, notice, error)` writes the error down and shows the notice, and
+  `show_unexpected(parent, error)` is a bug's generic notice with "Open Log Folder". A failed file
+  gets no dialog at all: the row says why, and the end-of-run line counts it.
+
+**The ratchet test.** `tests/unit/test_user_text_centralised.py` parses `gui/`, `cli.py`,
+`application/`, `infrastructure/` and `domain/` with `ast` and fails on:
+
+- a string literal or f-string handed to a sink that shows text: widget calls, dialogs, the
+  readiness line's fixes, a log line, a CLI line, a prose keyword, a raised exception (the tables
+  `_QUALIFIED`, `_SIMPLE`, `_MARKED`, `_KEYWORDS`, `_FIELD_KEYWORDS` in
+  `tools/user_text/inventory.py`);
+- a module constant whose name says a teacher reads it (`_CONSTANT_SUFFIXES`, `_SHORT_SUFFIXES`
+  for one-word values; list, tuple and dict constants item by item);
+- a sentence handed to a `texts` function (`dlg.copy_failed("Could not copy")`; a word without a
+  space is an id and passes);
+- a `texts` template filled with `.format` at a call site.
+
+A sentence only *returned* or kept in a local variable is not a sink and goes unseen: build it in
+`texts/`. Not sinks, listed in the same module: invariant raises (any in `domain/`,
+`INVARIANT_MESSAGES`), the step reasons of `infrastructure/preprocessing/` (debug log),
+`NON_TEXT_CONSTANTS`, and the Word file's label tables. A test fails on a listed entry whose literal
+is gone. The allowlist `tools/user_text/allowlist.py` is empty and stays empty: move the sentence to
+`texts/` instead. `bazel run //tools/user_text:inventory -- --out user_text.csv` writes a CSV of
+what the scan finds.
+
+**Out of scope, and must stay where it is:** the LLM prompts in
+`domain/correction_prompts.py` (versioned and hashed into the protocol fingerprint and the
+cache key — moving text changes cache keys), the developer log (`logging`, `logs/`), developer
+exceptions that never reach a teacher, `tools/`, tests and docs. The Word output's en/de
+label tables follow the *document* language, not the UI language, and stay in
+`docx_builder.py` / `docx_comments.py`.

@@ -1,0 +1,174 @@
+@startuml architecture_ai_resources
+!pragma layout smetana
+top to bottom direction
+title Teacher's Teammate — level 2: AI resources
+
+skinparam shadowing false
+skinparam defaultFontSize 11
+skinparam nodesep 25
+skinparam ranksep 40
+skinparam componentStyle rectangle
+skinparam component {
+  BackgroundColor #FFFFFF
+  BorderColor #555555
+}
+skinparam rectangle {
+  BorderColor #888888
+}
+skinparam rectangle<<API>> {
+  BackgroundColor #FFFFFF
+  BorderColor #1565C0
+  RoundCorner 15
+}
+skinparam rectangle<<port>> {
+  BackgroundColor #E1F5FE
+  BorderColor #0277BD
+  FontSize 10
+}
+skinparam collections {
+  BackgroundColor #F3E5F5
+  BorderColor #6A1B9A
+  FontSize 10
+}
+skinparam database {
+  BackgroundColor #FFF8E1
+  BorderColor #F9A825
+  FontSize 10
+}
+skinparam cloud {
+  BackgroundColor #FCE4EC
+  BorderColor #AD1457
+  FontSize 10
+}
+skinparam node {
+  BackgroundColor #F1F8E9
+  BorderColor #558B2F
+  FontSize 10
+}
+
+' ── Who asks ────────────────────────────────────────────────────────────────
+rectangle "Callers" as Callers #E3F2FD {
+  component "**GUI**\nAI models · Add-ons · This computer\nreadiness and status lines\nSetup Assistant" as CGui
+  component "**CLI**\ndownloads\nmodel lists" as CCli
+  component "**Run**\npreflight · windows" as CRun
+  component "**Comparison**\ncandidates" as CCompare
+}
+
+' ── The component ───────────────────────────────────────────────────────────
+rectangle "AI resources — application layer" as Ai #E8F5E9 {
+  rectangle "**AI resources API** — one part per question\n**servers**: status · snapshot · capabilities · activity · discover · pull · unload · start\n**providers**: list · declaration · what is missing · models · check · model for a task\n**downloads**: state · download · install · update · waits for restart\n**advice**: this computer · usage · fit and ratings · first models · context window\n**speed**: test · estimates · page times      **setup**: facts · plan" <<API>> as API
+
+  component "**Servers**\na snapshot per address\ncapabilities · activity\npull · unload · start\ndiscovery on request" as Servers
+  component "**Providers**\ndeclarations · key · package\nmodel lists\nconnection check\nmodel for a task" as Providers
+  component "**Downloads**\nreader and page model files\nadd-on packages\nname models" as Downloads
+  component "**Advice**\nthis computer, probed once\nfit and ratings\nfirst models\ncontext window" as Advice
+  component "**Speed**\nthe test, through the engines\nestimates from tests\nand run samples" as Speed
+  component "**Setup plan**\nanswers + facts →\nsettings · rows · downloads" as Setup
+
+  collections "server snapshots (TTL)\ncapabilities\nmodel lists (TTL)\nhardware probe\nspeed memo" as Ram
+
+  rectangle "Ports" as Ports #FFFFFF {
+    rectangle "**OllamaServer**\nask · pull · unload" <<port>> as POllama
+    rectangle "**OllamaProgram**\nfound · start" <<port>> as PProgram
+    rectangle "**ServerDiscovery**\naddresses nearby" <<port>> as PDiscovery
+    rectangle "**Locality**\nthis computer · WSL" <<port>> as PLocality
+    rectangle "**ProviderPlugins**\ndeclarations · models\nkey check" <<port>> as PProviders
+    rectangle "**ModelFiles**\nmissing · verify\ndownload · path" <<port>> as PFiles
+    rectangle "**AddonPackages**\nstate · install · update" <<port>> as PAddons
+    rectangle "**NameModels**\ninstalled · install" <<port>> as PNames
+    rectangle "**HardwareProbe**\ncards · memory · usage" <<port>> as PHardware
+    rectangle "**SpeedStore**\nmeasurements · samples" <<port>> as PSpeed
+  }
+}
+
+' ── The components it asks ──────────────────────────────────────────────────
+rectangle "Other components" as Others #E8F5E9 {
+  rectangle "**Text engines API**\nproofreader · reader · cost" <<API>> as XEngines
+  rectangle "**Settings & keys API**\nkey for a provider" <<API>> as XKeys
+}
+
+rectangle "**Domain** used here\nmodel catalog · request profiles\nmodel fit · performance estimate\nserver address · context budget\nEngineInfo · ProviderInfo · setup rules" as Dom #FFFDE7
+
+CGui ..> API
+CCli ..> API
+CRun ..> API
+CCompare ..> API
+
+API -down- Servers
+API -down- Providers
+API -down- Downloads
+API -down- Advice
+API -down- Speed
+API -down- Setup
+
+Providers --> Servers : self-hosted
+Advice --> Servers : sizes · server facts
+Speed --> Advice : machine factors
+Setup --> Advice
+Setup --> Servers
+Setup --> Downloads : planned downloads
+Servers ..> Ram
+
+Speed ..> XEngines
+Providers ..> XKeys
+
+Servers --> POllama
+Servers --> PProgram
+Servers --> PDiscovery
+Servers --> PLocality
+Providers --> PProviders
+Downloads --> PFiles
+Downloads --> PAddons
+Downloads --> PNames
+Advice --> PHardware
+Speed --> PSpeed
+
+Ram -[hidden]right- Dom
+
+' ── Adapters and the outside ────────────────────────────────────────────────
+rectangle "Infrastructure layer — adapters" as Infra #FBE9E7 {
+  component "**Ollama client**" as AOllama
+  component "**Ollama install**" as AProgram
+  component "**discovery**" as ADiscovery
+  component "**host names · WSL**" as ALocality
+  component "**provider plug-ins**" as AProviders
+  component "**model store**" as AFiles
+  component "**add-on folder · pip**" as AAddons
+  component "**spaCy models**" as ANames
+  component "**GPU detector**" as AHardware
+  component "**speed store**" as ASpeed
+}
+
+POllama <|.. AOllama
+PProgram <|.. AProgram
+PDiscovery <|.. ADiscovery
+PLocality <|.. ALocality
+PProviders <|.. AProviders
+PFiles <|.. AFiles
+PAddons <|.. AAddons
+PNames <|.. ANames
+PHardware <|.. AHardware
+PSpeed <|.. ASpeed
+
+node "**Ollama server(s)**" as NOllama
+node "**OS**\nprograms · GPU tools\nnetwork names" as NOs
+cloud "**Online AI services**" as NVendors
+cloud "**Download sources**\nHugging Face · PyPI\nGitHub" as NDownloads
+database "**App data**\nmodels/ · packages/" as DApp
+database "**Data root**\nspeed/" as DData
+
+AOllama --> NOllama
+ADiscovery --> NOllama
+AProgram --> NOs
+ALocality --> NOs
+AHardware --> NOs
+AProviders --> NVendors
+AFiles --> NDownloads
+AFiles --> DApp
+AAddons --> NDownloads
+AAddons --> DApp
+ANames --> NDownloads
+ANames --> DApp
+ASpeed --> DData
+
+@enduml

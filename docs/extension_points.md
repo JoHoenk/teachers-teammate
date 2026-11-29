@@ -242,7 +242,7 @@ a module constant whose name says a teacher reads it and on a template of `texts
 `.format` at a call site; the sinks and the name suffixes are in `tools/user_text/inventory.py`. The
 allowlist in `tools/user_text/allowlist.py` is empty and stays empty. A constant whose name says
 text but whose value no teacher reads is listed in `inventory.NON_TEXT_CONSTANTS`. See
-{doc}`development` → "Where text lives"
+{doc}`architecture` → "Where text lives"
 
 A failure raised in `infrastructure` is a `Message`, not a `texts` call: add the `MessageKey`, its
 factory in `messages.py` (the name and parameters of the `texts` function), the line in

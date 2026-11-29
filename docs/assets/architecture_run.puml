@@ -1,0 +1,154 @@
+@startuml architecture_run
+!pragma layout smetana
+top to bottom direction
+title Teacher's Teammate — level 2: Run
+
+skinparam shadowing false
+skinparam defaultFontSize 11
+skinparam nodesep 25
+skinparam ranksep 40
+skinparam componentStyle rectangle
+skinparam component {
+  BackgroundColor #FFFFFF
+  BorderColor #555555
+}
+skinparam rectangle {
+  BorderColor #888888
+}
+skinparam rectangle<<API>> {
+  BackgroundColor #FFFFFF
+  BorderColor #1565C0
+  RoundCorner 15
+}
+skinparam rectangle<<port>> {
+  BackgroundColor #E1F5FE
+  BorderColor #0277BD
+  FontSize 10
+}
+skinparam collections {
+  BackgroundColor #F3E5F5
+  BorderColor #6A1B9A
+  FontSize 10
+}
+skinparam database {
+  BackgroundColor #FFF8E1
+  BorderColor #F9A825
+  FontSize 10
+}
+skinparam node {
+  BackgroundColor #F1F8E9
+  BorderColor #558B2F
+  FontSize 10
+}
+
+' ── Who calls the run ───────────────────────────────────────────────────────
+rectangle "Callers" as Callers #E3F2FD {
+  component "**GUI**\nreadiness line · queue\nrun controller · preview" as CGui
+  component "**CLI**" as CCli
+  component "**Housekeeping**\nnothing deleted\nunder a run" as CHouse
+}
+
+' ── The component ───────────────────────────────────────────────────────────
+rectangle "Run — application layer" as Run #E8F5E9 {
+  rectangle "**Run API**\npreflight(config, files) · stage_needs(config, stage)\ninputs(config) · page_counts(files)\nrun(config, files, stop) → run events, summary\npreview(config, files) · busy()" <<API>> as API
+
+  component "**Preflight**\nfolders · recognition rule\nserver · models · stages\nfree memory" as Preflight
+  component "**Run session**\nkeep awake · count the run\nthe output folder's stores\nengines by spec\nclosing summary" as Session
+  component "**Task-text pass**\nread the queue first\nfind the printed text\nmark each document" as TaskPass
+  component "**File loop**\none file after another\nstop now · stop after this file\none file never ends the run" as Loop
+
+  rectangle "Per-file workflow" as Workflow #F1F8E9 {
+    component "**Freshness**\nhashes · stored state\nthe teacher's work\nwhat is still valid" as Fresh
+    component "**Reading step**\nstored, the teacher's fix,\nthe PDF text layer,\nor read the pages" as ReadStep
+    component "**Proofreading step**\nstored or proofread\nwhat was sent" as ProofStep
+    component "**Review step**\nstored or reviewed" as ReviewStep
+    component "**Output step**\nclaim each file once\nWord · text · anonymized" as OutStep
+  }
+  component "**Speed samples**\nrequest figures\n→ one sample per step" as Samples
+
+  collections "run activity\nPDF text-layer\nanswers" as Ram
+
+  rectangle "Ports" as Ports #FFFFFF {
+    rectangle "**InputReader**\nfile → pages or text\npage count" <<port>> as PInput
+    rectangle "**ResultCache**\nopen(output folder):\nstate · page images" <<port>> as PCache
+    rectangle "**TeacherWork**\nload by source hash" <<port>> as PWork
+    rectangle "**DocumentWriter**\nWord · text" <<port>> as PWrite
+    rectangle "**SpeedStore**\nadd samples" <<port>> as PSpeed
+    rectangle "**Power**\nhold awake · on battery" <<port>> as PPower
+  }
+}
+
+' ── The components it asks ──────────────────────────────────────────────────
+rectangle "Other components" as Others #E8F5E9 {
+  rectangle "**Text engines API**\nreader · proofreader\nreviewer · identity" <<API>> as XEngines
+  rectangle "**Privacy API**\nwhere steps run · refusal\nhide names for a file" <<API>> as XPrivacy
+  rectangle "**AI resources API**\nserver and models ready\ncontext window · hardware" <<API>> as XAi
+}
+
+rectangle "**Domain** used here\ncache keys · freshness · document state\ntask text · run outcomes · run events\nfolder rules · output file names" as Dom #FFFDE7
+
+CGui ..> API
+CCli ..> API
+CHouse ..> API : busy
+
+API -down- Preflight
+API -down- Session
+Session --> Preflight : at start
+Session --> TaskPass
+Session --> Loop
+TaskPass --> ReadStep
+Loop --> Fresh
+Fresh --> ReadStep
+ReadStep --> ProofStep
+ProofStep --> ReviewStep
+ReviewStep --> OutStep
+Session --> Samples
+Session ..> Ram
+
+Preflight ..> XAi
+Preflight ..> XPrivacy
+ReadStep ..> XEngines : reader
+ProofStep ..> XEngines : proofreader
+ReviewStep ..> XEngines : reviewer
+OutStep ..> XPrivacy : anonymized text
+
+ReadStep --> PInput
+Fresh --> PCache
+Fresh --> PWork
+OutStep --> PWrite
+Samples --> PSpeed
+Session --> PPower
+
+Ram -[hidden]right- Dom
+
+' ── Adapters and the outside ────────────────────────────────────────────────
+rectangle "Infrastructure layer — adapters" as Infra #FBE9E7 {
+  component "**input providers**\nimages · PDF · text" as AInput
+  component "**state repository**\npreview image store" as ACache
+  component "**teacher work store**" as AWork
+  component "**Word writer**\ntext writer" as AWrite
+  component "**speed store**" as ASpeed
+  component "**power**" as APower
+}
+
+PInput <|.. AInput
+PCache <|.. ACache
+PWork <|.. AWork
+PWrite <|.. AWrite
+PSpeed <|.. ASpeed
+PPower <|.. APower
+
+database "**Input folder**" as DIn
+database "**Output folder**" as DOut
+database "**Cache root**\nartifacts/" as DCache
+database "**Data root**\nwork/ · speed/" as DData
+node "**OS**\nsleep · battery" as NOs
+
+AInput --> DIn
+AWrite --> DOut
+ACache --> DCache
+AWork --> DData
+ASpeed --> DData
+APower --> NOs
+
+@enduml

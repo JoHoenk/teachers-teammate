@@ -1,0 +1,202 @@
+@startuml architecture_components
+!pragma layout smetana
+top to bottom direction
+title Teacher's Teammate — level 1: components in their layers, interfaces, stores
+
+skinparam shadowing false
+skinparam defaultFontSize 11
+skinparam nodesep 25
+skinparam ranksep 45
+skinparam componentStyle rectangle
+skinparam component {
+  BackgroundColor #FFFFFF
+  BorderColor #555555
+}
+skinparam rectangle {
+  BorderColor #888888
+}
+skinparam rectangle<<port>> {
+  BackgroundColor #E1F5FE
+  BorderColor #0277BD
+  FontSize 10
+}
+skinparam database {
+  BackgroundColor #FFF8E1
+  BorderColor #F9A825
+  FontSize 10
+}
+skinparam collections {
+  BackgroundColor #F3E5F5
+  BorderColor #7B1FA2
+  FontSize 10
+}
+skinparam cloud {
+  BackgroundColor #FCE4EC
+  BorderColor #AD1457
+  FontSize 10
+}
+skinparam node {
+  BackgroundColor #F1F8E9
+  BorderColor #558B2F
+  FontSize 10
+}
+skinparam rectangle<<API>> {
+  BackgroundColor #FFFFFF
+  BorderColor #1565C0
+  FontSize 10
+  RoundCorner 15
+}
+skinparam interface {
+  BackgroundColor #FFFFFF
+  BorderColor #1565C0
+}
+
+actor Teacher
+actor Developer
+
+' ── Band 1: driving adapters ────────────────────────────────────────────────
+rectangle "Presentation layer — driving adapters" as Presentation #E3F2FD {
+  component "**Desktop GUI**\nwindows · tabs\ncontrollers" as GUI
+  component "**CLI**\nbatch run\ndownloads" as CLI
+  component "**Packaging entry**\ninstaller hooks" as Frozen
+  component "**texts**\nevery sentence\na teacher reads" as Texts
+  collections "GUI state\nqueue rows\nopen document" as RamGui
+}
+component "**Evaluation tools**\n(developer tooling)" as Tools #ECEFF1
+
+Teacher --> GUI
+Teacher --> CLI
+Developer --> Tools
+GUI .right.> Texts
+CLI .left.> Texts
+GUI -down- RamGui
+
+' ── Band 2+3: application, its APIs, its memory and its ports ───────────────
+rectangle "Application layer — use cases with their APIs, memory and ports; the domain inside" as AppLayer #E8F5E9 {
+  rectangle "Run API\n+ run events" <<API>> as IRun
+  rectangle "Engine API" <<API>> as IEngine
+  rectangle "Documents API" <<API>> as IDocs
+  rectangle "Compare API" <<API>> as ICompare
+  rectangle "AI resources API" <<API>> as IAi
+  rectangle "Privacy API" <<API>> as IPriv
+  rectangle "Settings API" <<API>> as ISettings
+  rectangle "Housekeeping API" <<API>> as IHouse
+
+  component "**Run**\npreflight\ntask-text pass\nper-file workflow\nfreshness" as Run
+  component "**Text engines**\nreading: prepare, read,\nnotation\nproofreading: exchange,\nsteps, chunking\ncontent review" as Engines
+  component "**Documents**\nqueue · Check view\nteacher's edits\nexport" as Docs
+  component "**Comparison**\nmodels side by side\nverdicts" as Compare
+  component "**AI resources**\nOllama server\nproviders · reader models\nadd-ons · hardware\nspeed · setup plan" as Ai
+  component "**Privacy**\nwhere steps run\nname hiding\nwhat is sent" as Privacy
+  component "**Settings & keys**\nload · normalise\nsave · API keys" as Settings
+  component "**Housekeeping**\nstored results\nretention · update\ncheck · log detail" as House
+
+  IRun -down- Run
+  IEngine -down- Engines
+  IDocs -down- Docs
+  ICompare -down- Compare
+  IAi -down- Ai
+  IPriv -down- Privacy
+  ISettings -down- Settings
+  IHouse -down- House
+
+  note bottom of Engines
+    one engine, one request shape:
+    used by Run, Comparison,
+    the speed test and the
+    evaluation tools
+  end note
+
+  collections "run activity\nPDF text-layer\nanswers" as RamRun
+  collections "parsed texts · diffs\nCheck views (LRU)\n<color:#C62828>student text</color>" as RamText
+  collections "server snapshots (TTL)\ncapabilities\nmodel lists (TTL)\nhardware probe\nspeed memo" as RamAi
+  collections "anonymizers\nresults (LRU)\n<color:#C62828>personal data</color>" as RamPriv
+  collections "API keys held\n<color:#C62828>secrets</color>" as RamKeys
+
+  Run -down- RamRun
+  Docs -down- RamText
+  Ai -down- RamAi
+  Privacy -down- RamPriv
+  Settings -down- RamKeys
+
+  rectangle "**Pipeline ports**\nInputReader\nPagePreparer · PageReader\nNotationReader · NameHider\nDocumentWriter" <<port>> as PPipe
+  rectangle "**Model ports**\nModelConnections → ModelPort\nOllamaServer · OllamaProgram\nServerDiscovery · ProviderPlugins" <<port>> as PModel
+  rectangle "**Store ports**\nResultCache · TeacherWork\nCompareResults · OptionMarks\nSpeedStore · SettingsStore\nSecretStore" <<port>> as PStore
+  rectangle "**Resource ports**\nModelFiles\nAddonPackages\nNameModels" <<port>> as PRes
+  rectangle "**System ports**\nHardwareProbe · Power\nReleaseFeed · Locality\nLogSink · Clock" <<port>> as PSys
+
+  RamRun -[hidden]down- PPipe
+  RamText -[hidden]down- PStore
+  RamAi -[hidden]down- PModel
+  RamPriv -[hidden]down- PRes
+  RamKeys -[hidden]down- PSys
+
+  rectangle "**Domain layer**\nrules and values\nno I/O\n(layer view)" as Domain #FFFDE7
+  House -[hidden]down- Domain
+}
+
+GUI ..> IRun
+GUI ..> IDocs
+GUI ..> ICompare
+GUI ..> IAi
+GUI ..> IPriv
+GUI ..> ISettings
+GUI ..> IHouse
+CLI ..> IRun
+CLI ..> IAi
+CLI ..> ISettings
+Frozen ..> ISettings
+Tools ..> IEngine
+Tools ..> IAi
+
+
+rectangle "**Composition root**\none per entry point:\nbuilds each adapter once,\ngives each driving adapter\nthe APIs it uses" as Root #FFF3E0
+
+' ── Band 4: driven adapters ─────────────────────────────────────────────────
+rectangle "Infrastructure layer — driven adapters, no policy" as Infra #FBE9E7 {
+  component "**Pipeline adapters**\nPDF · image · text readers\nOpenCV + ONNX preparation\nbuilt-in reader (ONNX)\nOllama vision reader\nnotation parsers\nspaCy name hider\nWord / text writers" as APipe
+  component "**Model connections**\nOllamaPort · Ollama client\nLangChainPort · provider\nplug-ins" as AModel
+  component "**Stores**\nJSON stores\nTOML settings\nkeyring + fallback" as AStore
+  component "**Resource managers**\nONNX model store\nadd-on folder + pip\nspaCy models" as ARes
+  component "**System adapters**\nGPU probe · sleep blocker\nrelease feed · host names\nlogging · locale" as ASys
+}
+
+PPipe <|.down. APipe
+PModel <|.down. AModel
+PStore <|.down. AStore
+PRes <|.down. ARes
+PSys <|.down. ASys
+
+' ── Band 5: outside the process ─────────────────────────────────────────────
+database "**Input folder**\nPDF · PNG · JPG\nTXT (read only)" as DInput
+database "**Output folder**\n.docx · .txt\n_anonymized.txt" as DOutput
+node "**Ollama server(s)**\n/api/chat · tags · ps\nshow · pull · version" as NOllama
+cloud "**Online AI services**\nOpenAI · Anthropic\nGoogle · Mistral (EU)\nCohere" as NVendors
+database "**Cache root**\nrebuildable\nartifacts/<output key>/\n  state/*.json, page images\ncompare/<text sha>/*.json" as DCache
+database "**Data root**\nnot rebuildable\nwork/ · compare_marks/\nspeed/ · logs/" as DData
+database "**Config root**\nocr.toml (settings,\nsend acknowledgements)" as DConfig
+database "**Native settings store**\nwindow layout\nAPI key fallback" as DNative
+database "**OS keychain**\nAPI keys" as DKeychain
+database "**App data**\npackages/ · models/" as DAppData
+database "**App bundle**\nONNX models\nconstraints · assets" as DBundle
+cloud "**Download sources**\nHugging Face · PyPI\nGitHub (spaCy, releases)" as NDownloads
+node "**OS facilities**\nGPU tools · power\nlocale · DNS\nprocess start" as NOS
+
+APipe --> DInput : read
+APipe --> DOutput : write
+AModel --> NOllama
+AModel --> NVendors : text only
+AStore --> DCache
+AStore --> DData
+AStore --> DConfig
+AStore --> DNative
+AStore --> DKeychain
+ARes --> DAppData
+ARes --> DBundle
+ARes --> NDownloads : on request
+ASys --> NOS
+ASys --> NDownloads : release feed
+ASys --> DData : logs
+
+AppLayer -[hidden]right- Root
+@enduml

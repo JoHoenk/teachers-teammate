@@ -1,0 +1,81 @@
+@startuml architecture_threads
+!pragma layout smetana
+top to bottom direction
+title Teacher's Teammate — threads
+
+skinparam shadowing false
+skinparam defaultFontSize 11
+skinparam nodesep 25
+skinparam ranksep 45
+skinparam componentStyle rectangle
+skinparam component {
+  BackgroundColor #FFFFFF
+  BorderColor #555555
+}
+skinparam rectangle {
+  BorderColor #888888
+}
+skinparam rectangle<<API>> {
+  BackgroundColor #FFFFFF
+  BorderColor #1565C0
+  RoundCorner 15
+}
+skinparam queue {
+  BackgroundColor #F3E5F5
+  BorderColor #6A1B9A
+  FontSize 10
+}
+skinparam node {
+  BackgroundColor #F1F8E9
+  BorderColor #558B2F
+  FontSize 10
+}
+
+rectangle "Presentation — the threads that call the APIs" as Pres #E3F2FD {
+  component "**GUI thread**\nwidgets · view models\nnever waits on the outside" as Gui
+  component "**Query pools**\nlocal · network\nnewest answer wins" as Pools
+  component "**Long jobs**\npull · download · install\ncomparison" as Jobs
+  component "**Run worker**\none run at a time" as Worker
+  component "**CLI main thread**\none call after another" as Cli
+  queue "**queued signals**\nresults · progress\nrun events" as Signals
+}
+
+rectangle "Application" as AppLayer #E8F5E9 {
+  rectangle "**Application APIs**\nblocking calls, safe from any thread\neach owner's memory under its lock\nprogress and run events on the caller's thread\na stop passed in" <<API>> as Apis
+  component "**scan places**\nthe built-in reader\nbeside the Ollama reader\nthe one thread it starts" as Places
+}
+
+rectangle "Infrastructure — threads an adapter keeps to itself" as Infra #FBE9E7 {
+  component "**stream pump**\none per streaming\nOllama request" as Pump
+  component "**discovery pool**\none probe per address\non the teacher's request" as Discovery
+  component "**host names · helper output**\nshort, daemon" as Short
+  component "**diagnostics watcher**\nGUI stalls" as Watch
+}
+
+node "**Ollama server(s)**" as NOllama
+node "**OS**" as NOs
+
+Gui --> Pools : submit
+Gui --> Jobs : start · stop
+Gui --> Worker : start · stop now ·\nstop after this file
+Pools --> Signals
+Jobs --> Signals
+Worker --> Signals
+Signals --> Gui
+
+Pools --> Apis
+Jobs --> Apis
+Worker --> Apis
+Cli --> Apis
+
+Apis --> Pump
+Apis --> Places
+Apis --> Discovery
+Apis --> Short
+Watch ..> Gui : heartbeat
+
+Pump --> NOllama
+Discovery --> NOllama
+Short --> NOs
+
+@enduml

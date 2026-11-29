@@ -1,0 +1,44 @@
+@startuml architecture_layers
+!pragma layout smetana
+top to bottom direction
+title Teacher's Teammate — layers, their tasks and the dependency rule
+
+skinparam shadowing false
+skinparam defaultFontSize 11
+skinparam nodesep 30
+skinparam ranksep 50
+skinparam rectangle {
+  BorderColor #888888
+}
+skinparam rectangle<<layer>> {
+  FontSize 11
+}
+
+rectangle "**Presentation layer** — driving adapters\n<i>how a person (or a script) drives the app</i>\n\nholds: Desktop GUI (windows, controllers, view models), CLI, packaging entry,\ntexts (every sentence a teacher reads), theme, dialogs, UI state\nuses: application APIs, domain values\nnever: infrastructure, policy, availability logic, model state in widgets" <<layer>> as P #E3F2FD
+
+rectangle "**Evaluation tools** — a second driving app\n<i>how a developer measures models</i>\n\nholds: gates, runs, reports, record store, GPU agent\nuses: Engine API, AI resources API, domain values\nnever: app infrastructure internals" <<layer>> as T #ECEFF1
+
+rectangle "**Application layer** — use cases\n<i>what the app does</i>\n\nholds: 8 components with their APIs; the per-file workflow; the proofreading engine;\nthe ports (interfaces for everything outside); run events; in-memory caches, one owner each\nuses: domain, approved pure libraries\nnever: infrastructure, Qt, wording, printing, files, network, environment" <<layer>> as A #E8F5E9 {
+  rectangle "**Domain layer** — rules and values\n<i>what is true, however the app runs</i>\n\nholds: Text and notation, review, edits, word diff, offsets, document state,\nfreshness and cache keys, task text, run outcomes, Message keys,\nmodel catalog and request profiles, privacy rules, settings schema\nuses: the standard library and approved pure libraries\nnever: I/O, threads, Qt, provider SDKs, wording" <<layer>> as D #FFFDE7
+}
+
+rectangle "**Infrastructure layer** — driven adapters\n<i>how the app talks to one outside thing</i>\n\nholds: Ollama client, provider plug-ins, OCR engines, page preparation, input readers,\nWord writer, JSON and TOML stores, keychain, add-on installer, model files,\nGPU probe, power, release feed, logging\nuses: application ports, domain values, third-party libraries\nnever: policy (what runs, what is sent), wording (returns Message keys)" <<layer>> as I #FBE9E7
+
+rectangle "**Composition root**\none per entry point\n\nthe only code that knows\nevery layer: builds each\nadapter once, plugs it into\nthe ports, hands each driving\nadapter the APIs it uses" as C #FFF3E0
+
+P -down-> A
+T -down-> A
+D -[hidden]down- I
+I -up-> A
+C ..> P : wires
+C ..> I : builds
+
+legend right
+  An arrow reads "depends on".
+  The domain is the innermost layer:
+  every layer may use its values,
+  it uses none of them.
+  Every dependency points inward:
+  adapters → application → domain.
+endlegend
+@enduml

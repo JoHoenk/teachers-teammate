@@ -17,25 +17,35 @@ bazel build //docs:html
 
 ## Architecture
 
-Layers, innermost first; each imports only inner ones (`tests/unit/test_layer_imports.py`):
-`pkg` (`exceptions.py`, `messages.py`) → `domain/` (pure, no I/O) → `texts/` (every sentence a
-teacher reads) and core (`config.py`, `interfaces.py`, `cache_keys.py`, `run_rules.py`,
-`settings_schema.py`), which do not import each other → `infrastructure/` → `application/` (one
-service per topic; the only entry for GUI and CLI; does not import `texts/`) → `gui/`, `cli.py`.
+`docs/architecture.md` is the frame: layers, components, ports, stores, words. Before touching an
+area, read its section in `docs/extension_points.md`.
 
-- `gui/` and `cli.py` never import `infrastructure`. Only the composition modules wire concrete
-  classes: `gui/composition.py`, `gui/__main__.py`, `cli_composition.py`, `__main__.py`,
-  `frozen_entry.py`, `frozen_modes.py`.
+Dependencies point inward: domain ← application ← infrastructure, presentation.
+
+| Layer | Modules | May import |
+|---|---|---|
+| domain | `domain/`, `exceptions.py`, `messages.py`; the values and rules of `config.py`, `settings_schema.py`, `cache_keys.py`, `run_rules.py` | the standard library, `markdown-it-py`; no I/O, no wording |
+| application | `application/`; its ports in `application/ports.py` and `interfaces.py` | domain, `pydantic`, `rapidfuzz`; no files, environment, Qt or `texts` |
+| infrastructure | `infrastructure/`, `atomic_file.py`: one adapter per outside thing | domain, the ports; no policy, no wording |
+| presentation | `gui/`, `cli.py`, `texts/` | domain values, application services |
+| composition root | `application/composition.py`, `gui/composition.py`, `gui/__main__.py`, `cli_composition.py`, `__main__.py`, `frozen_entry.py`, `frozen_modes.py` | everything; the only modules that build concrete classes |
+
+- Where today's code crosses this table, `tests/unit/test_layer_imports.py` lists the module
+  (`CROSSINGS`, `REACHES_OUT`, `UNAPPROVED_LIBRARIES`), and the application's two budgets count
+  it. The lists only shrink: new code adds no entry, a fix removes one.
+- The Bazel libraries still build in today's order (`ALLOWED`, same test): `pkg` → `domain` →
+  `texts`, core → `infrastructure` → `application` → `gui`, `cli`. An adapter cannot import
+  `application/ports.py` yet; it satisfies the `Protocol` without naming it.
 - A name has one home; no module re-exports a name it does not define.
-- Stages are ABCs in `interfaces.py`. `OCRPipeline` wires them, `FileProcessor` runs one file,
-  `run_files()` the list.
-- Before touching an area, read its section in `docs/extension_points.md`.
+- Stages are ABCs in `interfaces.py`. `OCRPipeline` builds them through `StageBuilder`,
+  `FileProcessor` runs one file, `run_files()` the list.
 
 ## Hard rules
 
 **Privacy**
-- Text recognition never uses an online engine (`LOCAL_OCR_ENGINES`). An LLM provider counts as
-  online unless `PROVIDER.self_hosted`.
+- Text recognition never uses an online engine (`LOCAL_OCR_ENGINES`). An LLM step is online
+  unless its provider is `self_hosted`, its server is this computer or on a private network, and
+  the model is no Ollama cloud model: `llm_stage_location()` is the one rule.
 - Privacy settings are not part of the proofreading and review fingerprints; what a run sent is
   stored with its result (`SentRecord`).
 - A log line never holds a document's text, a prompt or a key.
@@ -56,9 +66,16 @@ service per topic; the only entry for GUI and CLI; does not import `texts/`) →
   caught error as `message_of(exc)`, never `str(exc)`. A new key: enum value, factory, renderer,
   golden line in `tests/unit/test_messages.py`; a released key's value never changes.
 - A service is built once per entry point (`application/composition.py`) and passed in, never built
-  or looked up elsewhere.
-- A collaborator a service branches on is a `Protocol` in `application/ports.py`, passed through the
-  constructor. The lazy-import and infrastructure-import budgets of `application/` only shrink.
+  or looked up elsewhere. A window or command takes the services it uses, typed, never
+  `AppServices`.
+- What the application needs from outside `domain/` and `application/` is a port: a `Protocol` in
+  `application/ports.py`, passed through the constructor. The lazy-import and
+  infrastructure-import budgets of `application/` only shrink, to zero.
+- A plug-in (provider, OCR engine, exchange) declares itself; add no branch on its name outside
+  it.
+- An in-memory cache has one owner, a key and an invalidation rule; one that holds student text,
+  personal data or secrets is cleared on *Delete stored results* (`docs/architecture.md` → "In
+  memory").
 - A setting lives on exactly one page of `gui/settings/` (or in `ConfigPanel` if per batch).
 - What a teacher cannot rebuild lives in the config or data root, never the cache.
 - Diagnostics go to `logging`; nothing prints. An `except` that only passes, continues or returns a

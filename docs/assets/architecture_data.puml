@@ -1,0 +1,95 @@
+@startuml architecture_data
+!pragma layout smetana
+top to bottom direction
+title Teacher's Teammate — data: who writes, who reads
+
+skinparam shadowing false
+skinparam defaultFontSize 11
+skinparam nodesep 20
+skinparam ranksep 50
+skinparam componentStyle rectangle
+skinparam component {
+  BackgroundColor #FFFFFF
+  BorderColor #555555
+}
+skinparam rectangle {
+  BorderColor #888888
+}
+skinparam database {
+  BackgroundColor #FFF8E1
+  BorderColor #F9A825
+  FontSize 10
+}
+skinparam legend {
+  BackgroundColor #FFFFFF
+  BorderColor #888888
+  FontSize 10
+}
+
+rectangle "The teacher's folders" as Folders #FFFFFF {
+  database "**Input**\nscans · PDF · text" as Input
+  database "**Output**\nWord · text\nanonymized text" as Output
+}
+
+rectangle "Application components" as App #E8F5E9 {
+  component "**Run**" as Run
+  component "**Documents**" as Docs
+  component "**Comparison**" as Compare
+  component "**AI resources**" as Ai
+  component "**Settings & keys**" as Settings
+  component "**Housekeeping**" as House
+}
+
+rectangle "What the models produced — rebuildable" as Machine #E3F2FD {
+  database "**Document state**\nreadings · corrections · reviews\nstep keys · SentRecord · task marks\npage images\n<i>by output folder and path</i>" as State
+  database "**Comparison answers**\n<i>by text and proofreading key</i>" as Answers
+}
+
+rectangle "What the teacher did — never in the cache" as Teacher #FFF3E0 {
+  database "**Teacher's work**\nfixed transcription · decisions\nown corrections · marks\n<i>by the document's content</i>" as Work
+  database "**Comparison marks**\nspans, no text\n<i>by text</i>" as Marks
+  database "**Settings**\nocr.toml" as Toml
+  database "**API keys**\nkeychain" as Keys
+}
+
+rectangle "Measured and installed" as Measured #F1F8E9 {
+  database "**Speed**\nmeasurements · run samples" as Speed
+  database "**Model files · add-ons**" as Files
+}
+
+
+Input --> Run
+Run --> Output
+Run <--> State
+Work --> Run
+Run --> Speed
+
+State --> Docs
+Docs <--> Work
+Docs --> Output
+
+Compare <--> Answers
+Compare <--> Marks
+
+Ai <--> Speed
+Ai --> Files
+
+Settings <--> Toml
+Settings <--> Keys
+
+House --> State
+House --> Answers
+House ..> Work
+
+State -[hidden]down- Work
+Answers -[hidden]down- Marks
+Output -[hidden]down- Speed
+
+legend right
+  An arrow points the way the data goes:
+  into a store is a write, out of it a read.
+  Housekeeping's arrows remove; **dashed**: only
+  when the teacher names their work.
+endlegend
+
+@enduml

@@ -1,9 +1,16 @@
-"""The package's import direction matches the Bazel libraries of ``//teachers_teammate``."""
+"""The package's import direction: today's Bazel libraries, and the target layers.
+
+Two tables.  ``ALLOWED`` is the build as it is: each Bazel library of ``//teachers_teammate`` and the
+libraries it depends on, so a test that lists only its layer finds everything it imports.
+``TARGET_ALLOWED`` is the frame of ``docs/architecture.md`` → "Layers"; where today's code still
+crosses it, ``CROSSINGS`` and ``REACHES_OUT`` name the module, and both only shrink.
+"""
 
 from __future__ import annotations
 
 import ast
 import os
+import sys
 from pathlib import Path
 
 #: Layer -> the layers it may import (``teachers_teammate/BUILD`` lists the same as ``deps``).
@@ -55,6 +62,13 @@ def _package_dir() -> Path:
     if runfiles and workspace:
         return Path(runfiles) / workspace / _PACKAGE
     return Path(__file__).resolve().parents[2] / _PACKAGE
+
+
+def _own_parts(relative: Path) -> list[str]:
+    """Return the dotted path of the module at *relative*, ``[]`` for the package itself."""
+    if relative.name == "__init__.py" and len(relative.parts) == 1:
+        return []
+    return list(relative.with_suffix("").parts)
 
 
 def _layer_of(parts: list[str], package: Path) -> str:
@@ -111,12 +125,7 @@ def test_every_import_points_down_the_layers() -> None:
     violations: list[str] = []
     for path in sorted(package.rglob("*.py")):
         relative = path.relative_to(package)
-        own = (
-            []
-            if relative.name == "__init__.py" and len(relative.parts) == 1
-            else list(relative.with_suffix("").parts)
-        )
-        layer = _layer_of(own, package)
+        layer = _layer_of(_own_parts(relative), package)
         allowed = ALLOWED[layer]
         if relative.as_posix() in _COMPOSITION_MODULES:
             allowed = allowed | {"infrastructure"}
@@ -175,12 +184,7 @@ def test_no_module_re_exports_a_name_it_does_not_define() -> None:
     violations: list[str] = []
     for path in sorted(package.rglob("*.py")):
         relative = path.relative_to(package)
-        own = (
-            []
-            if relative.name == "__init__.py" and len(relative.parts) == 1
-            else list(relative.with_suffix("").parts)
-        )
-        layer = _layer_of(own, package)
+        layer = _layer_of(_own_parts(relative), package)
         relative_to = list(relative.parts[:-1])
         for name, module in _re_exports(path, relative_to):
             if module.split(".")[0] == _PACKAGE:
@@ -226,3 +230,342 @@ def test_the_rule_recognises_a_name_passed_through(tmp_path: Path) -> None:
         "WorkTooNewError": "teachers_teammate.domain.teacher_work",
         "OCRError": "teachers_teammate.exceptions",
     }
+
+
+# ── The target layers (docs/architecture.md → "Layers") ──────────────────────────────────────────
+
+#: Target layer -> the layers it may import.  ``ports`` are the part of the application an adapter
+#: may name: the stage ABCs of ``interfaces.py`` and ``application/ports.py``.
+TARGET_ALLOWED: dict[str, frozenset[str]] = {
+    "domain": frozenset(),
+    "ports": frozenset({"domain", "application"}),
+    "application": frozenset({"domain", "ports"}),
+    "infrastructure": frozenset({"domain", "ports"}),
+    "presentation": frozenset({"domain", "application"}),
+    "composition root": frozenset(
+        {"domain", "ports", "application", "infrastructure", "presentation"}
+    ),
+}
+
+#: The modules that build the concrete classes, one per entry point, and the shared one.
+_TARGET_COMPOSITION = _COMPOSITION_MODULES | {"application/composition.py"}
+
+#: Today's core and package modules by the target layer they belong to.  ``config.py`` saves the
+#: settings itself; that part becomes the *SettingsStore* adapter.
+_TARGET_OF_MODULE = {
+    "exceptions": "domain",
+    "messages": "domain",
+    "__version__": "domain",
+    "cache_keys": "domain",
+    "config": "domain",
+    "run_rules": "domain",
+    "settings_schema": "domain",
+    "_model_defaults": "domain",
+    "interfaces": "ports",
+    "atomic_file": "infrastructure",
+    "cli": "presentation",
+}
+_TARGET_OF_FOLDER = {
+    "domain": "domain",
+    "application": "application",
+    "infrastructure": "infrastructure",
+    "texts": "presentation",
+    "gui": "presentation",
+}
+
+#: Where today's code crosses the target layers: crossing -> the modules that still make it.  Each
+#: set only shrinks.  ``application`` -> ``infrastructure`` is not here: it is counted name by name
+#: in ``test_application_infrastructure_budget.py``.
+CROSSINGS: dict[tuple[str, str], frozenset[str]] = {
+    # Saving the settings: the SettingsStore adapter.
+    ("domain", "infrastructure"): frozenset({"config.py"}),
+    # Warnings and the run's lines worded by adapters: Message keys and run events.
+    ("infrastructure", "presentation"): frozenset(
+        {
+            "infrastructure/_llm_invoke.py",
+            "infrastructure/anonymizer.py",
+            "infrastructure/evaluation.py",
+            "infrastructure/input_providers.py",
+            "infrastructure/llm_factory.py",
+            "infrastructure/ollama_client.py",
+            "infrastructure/onnx/store.py",
+            "infrastructure/performance_probe.py",
+            "infrastructure/pipeline.py",
+            "infrastructure/ppocr/engine.py",
+            "infrastructure/proofreading/chunking.py",
+            "infrastructure/proofreading/corrector.py",
+            "infrastructure/proofreading/exchanges/text_first.py",
+            "infrastructure/proofreading/port.py",
+            "infrastructure/providers/_mistral_common.py",
+            "infrastructure/reporting.py",
+            "infrastructure/run_report.py",
+            "infrastructure/stage_builder.py",
+            "infrastructure/workflow/coordinator.py",
+            "infrastructure/workflow/correction_stage.py",
+            "infrastructure/workflow/file_processor.py",
+            "infrastructure/workflow/output_writer.py",
+            "infrastructure/workflow/proofread_text.py",
+            "infrastructure/workflow/reading_stage.py",
+            "infrastructure/workflow/review_stage.py",
+            "infrastructure/workflow/task_text_pass.py",
+        }
+    ),
+    # The run's narrative through a ``Reporter``, and a preview value: run events, a domain value.
+    ("presentation", "ports"): frozenset(
+        {
+            "gui/_preprocess_preview.py",
+            "gui/_worker.py",
+            "gui/compare/_job.py",
+            "gui/compare/_window.py",
+        }
+    ),
+    # Windows handed ``AppServices``: each gets only the APIs it uses.
+    ("presentation", "composition root"): frozenset(
+        {
+            "cli.py",
+            "gui/_addon_installer_dialog.py",
+            "gui/_anonymizer_config_widget.py",
+            "gui/_app_bootstrap.py",
+            "gui/_check_controller.py",
+            "gui/_compare_launcher.py",
+            "gui/_config_panel.py",
+            "gui/_errors.py",
+            "gui/_export_controller.py",
+            "gui/_flow_confirm.py",
+            "gui/_hardware_profile_selector.py",
+            "gui/_install_round.py",
+            "gui/_main_window.py",
+            "gui/_model_guidance.py",
+            "gui/_ocr_config_selector.py",
+            "gui/_ollama_status_line.py",
+            "gui/_preprocess_preview.py",
+            "gui/_privacy_view_controller.py",
+            "gui/_pull_manager.py",
+            "gui/_readiness_controller.py",
+            "gui/_run_controller.py",
+            "gui/_run_start.py",
+            "gui/_settings_file.py",
+            "gui/_settings_launcher.py",
+            "gui/_setup_launcher.py",
+            "gui/_worker.py",
+            "gui/settings/_ai_service_section.py",
+            "gui/settings/_computer_box.py",
+            "gui/settings/_credentials.py",
+            "gui/settings/_page.py",
+            "gui/settings/_server_search_dialog.py",
+            "gui/settings/_speed_panel.py",
+            "gui/settings/addons/_detection.py",
+            "gui/settings/addons/_name_detection_tab.py",
+            "gui/settings/addons/_ollama_models_tab.py",
+            "gui/settings/addons/_providers_tab.py",
+            "gui/settings/addons/_reading_models_tab.py",
+            "gui/setup/_context.py",
+        }
+    ),
+}
+
+#: Outside libraries the inner layers may import: pure, no I/O.
+APPROVED_LIBRARIES: dict[str, frozenset[str]] = {
+    "domain": frozenset({"markdown_it"}),
+    "application": frozenset({"markdown_it", "pydantic", "rapidfuzz"}),
+}
+
+#: Where an inner layer still imports an unapproved library: module -> libraries.  Only shrinks.
+UNAPPROVED_LIBRARIES: dict[str, frozenset[str]] = {
+    # The LLM factory port hands out a LangChain model: ModelConnections opens a ModelPort.
+    "interfaces.py": frozenset({"langchain_core"}),
+}
+
+#: Standard-library modules that reach outside the process (files, environment, processes,
+#: network).  The inner layers leave them to adapters.
+_IO_MODULES = frozenset(
+    {
+        "asyncio",
+        "ctypes",
+        "ftplib",
+        "getpass",
+        "glob",
+        "http",
+        "mmap",
+        "multiprocessing",
+        "os",
+        "platform",
+        "select",
+        "selectors",
+        "shutil",
+        "signal",
+        "socket",
+        "socketserver",
+        "sqlite3",
+        "ssl",
+        "subprocess",
+        "tempfile",
+        "urllib.request",
+        "webbrowser",
+    }
+)
+
+#: Calls that touch a file.  Builtin ``open`` counts; a method named ``open`` does not.
+_FILE_CALLS = frozenset(
+    {
+        "exists",
+        "glob",
+        "is_dir",
+        "is_file",
+        "iterdir",
+        "mkdir",
+        "read_bytes",
+        "read_text",
+        "rglob",
+        "rmdir",
+        "rmtree",
+        "stat",
+        "touch",
+        "unlink",
+        "write_bytes",
+        "write_text",
+    }
+)
+
+#: Where an inner layer still reaches outside the process: module -> what it uses (an I/O module,
+#: or ``files`` for file calls).  Each entry only shrinks.
+REACHES_OUT: dict[str, frozenset[str]] = {
+    "application/api_keys.py": frozenset({"os"}),
+    "application/export.py": frozenset({"files"}),
+    "application/reader.py": frozenset({"files"}),
+    "application/run_checks.py": frozenset({"files"}),
+    "application/setup_plan.py": frozenset({"files"}),
+    "application/stored_results.py": frozenset({"files", "shutil"}),
+    "config.py": frozenset({"files", "os", "shutil"}),
+}
+
+
+def _target_of(parts: list[str]) -> str:
+    """Return the target layer of the module whose dotted path below the package is *parts*."""
+    if any("/".join(parts[:depth]) + ".py" in _TARGET_COMPOSITION for depth in (1, 2)):
+        return "composition root"
+    if not parts:
+        return "domain"
+    if parts[:2] == ["application", "ports"]:
+        return "ports"
+    if parts[0] in _TARGET_OF_FOLDER:
+        return _TARGET_OF_FOLDER[parts[0]]
+    if parts[0] in _TARGET_OF_MODULE:
+        return _TARGET_OF_MODULE[parts[0]]
+    raise AssertionError(f"{parts[0]} is in no target layer: add it to _TARGET_OF_MODULE")
+
+
+def _target_crossings() -> dict[tuple[str, str], set[str]]:
+    """Return every crossing of the target layers today: crossing -> the modules that make it."""
+    package = _package_dir()
+    found: dict[tuple[str, str], set[str]] = {}
+    for path in sorted(package.rglob("*.py")):
+        relative = path.relative_to(package)
+        layer = _target_of(_own_parts(relative))
+        for target in _imported_modules(path, list(relative.parts[:-1])):
+            other = _target_of(target)
+            if other != layer and other not in TARGET_ALLOWED[layer]:
+                found.setdefault((layer, other), set()).add(relative.as_posix())
+    return found
+
+
+def test_every_import_keeps_to_the_target_layers_or_is_a_listed_crossing() -> None:
+    """
+    Given  the target layers of docs/architecture.md and the module each part of today's package
+           belongs to
+    When   every import of every module is read
+    Then   it keeps to the target table, or its module is listed under its crossing; a listed
+           module that no longer crosses is taken off the list, so the list only shrinks
+    """
+    found = _target_crossings()
+    found.pop(("application", "infrastructure"), None)
+    _assert_only_shrinks(found, CROSSINGS, "CROSSINGS")
+
+
+def _outside_imports(path: Path) -> set[str]:
+    """Return the dotted names *path* imports from outside the package, inside functions too."""
+    found: set[str] = set()
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import):
+            found |= {alias.name for alias in node.names}
+        elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
+            found |= {node.module, *(f"{node.module}.{alias.name}" for alias in node.names)}
+    return {name for name in found if name.split(".")[0] != _PACKAGE}
+
+
+def _inner_modules() -> list[tuple[str, str, Path]]:
+    """Return ``(layer, relative path, path)`` for every module of the domain and the application."""
+    package = _package_dir()
+    found = []
+    for path in sorted(package.rglob("*.py")):
+        relative = path.relative_to(package)
+        layer = _target_of(_own_parts(relative))
+        layer = "application" if layer == "ports" else layer
+        if layer in APPROVED_LIBRARIES:
+            found.append((layer, relative.as_posix(), path))
+    return found
+
+
+def test_the_inner_layers_use_the_standard_library_and_approved_libraries_only() -> None:
+    """
+    Given  the modules of the target domain and application layers
+    When   the outside libraries they import are read
+    Then   each is in the standard library, approved for its layer, or listed for its module in
+           ``UNAPPROVED_LIBRARIES``; a listed library that is gone is taken off the list
+    """
+    found: dict[str, set[str]] = {}
+    for layer, relative, path in _inner_modules():
+        unapproved = {
+            name.split(".")[0]
+            for name in _outside_imports(path)
+            if name.split(".")[0] not in sys.stdlib_module_names
+            and name.split(".")[0] not in APPROVED_LIBRARIES[layer]
+        }
+        if unapproved:
+            found[relative] = unapproved
+    _assert_only_shrinks(found, UNAPPROVED_LIBRARIES, "UNAPPROVED_LIBRARIES")
+
+
+def _assert_only_shrinks[K](
+    found: dict[K, set[str]], listed: dict[K, frozenset[str]], table: str
+) -> None:
+    """Fail on what *found* has beyond *listed*, and on what *listed* names that is gone."""
+    new = {key: sorted(found[key] - listed.get(key, frozenset())) for key in found}
+    gone = {key: sorted(listed[key] - found.get(key, set())) for key in listed}
+    new = {key: value for key, value in new.items() if value}
+    gone = {key: value for key, value in gone.items() if value}
+    assert not new, f"not in {table} (go through a port or an API instead): {new}"
+    assert not gone, f"gone, take it off {table}: {gone}"
+
+
+def _reaches_out(path: Path) -> set[str]:
+    """Return the I/O modules *path* imports, and ``files`` when it calls a file operation."""
+    names = _outside_imports(path)
+    found = {
+        module
+        for module in _IO_MODULES
+        for name in names
+        if name == module or name.startswith(f"{module}.")
+    }
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if not isinstance(node, ast.Call):
+            continue
+        function = node.func
+        if (isinstance(function, ast.Attribute) and function.attr in _FILE_CALLS) or (
+            isinstance(function, ast.Name) and function.id == "open"
+        ):
+            found.add("files")
+    return found
+
+
+def test_the_inner_layers_reach_outside_the_process_only_where_listed() -> None:
+    """
+    Given  the modules of the target domain and application layers
+    When   their imports of I/O modules and their file calls are read
+    Then   each module reaches only as far as ``REACHES_OUT`` lists for it, and a listed reach that
+           is gone is taken off the list
+    """
+    found = {
+        relative: reach for _, relative, path in _inner_modules() if (reach := _reaches_out(path))
+    }
+    _assert_only_shrinks(found, REACHES_OUT, "REACHES_OUT")

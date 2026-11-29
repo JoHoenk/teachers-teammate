@@ -1,0 +1,52 @@
+@startuml architecture_context
+!pragma layout smetana
+title Teacher's Teammate — level 0: system context
+
+skinparam shadowing false
+skinparam defaultFontSize 12
+skinparam rectangle {
+  BackgroundColor #E3F2FD
+  BorderColor #1565C0
+}
+skinparam database {
+  BackgroundColor #FFF8E1
+  BorderColor #F9A825
+}
+skinparam cloud {
+  BackgroundColor #FCE4EC
+  BorderColor #AD1457
+}
+skinparam node {
+  BackgroundColor #F1F8E9
+  BorderColor #558B2F
+}
+
+actor Teacher
+actor "Developer\n(evaluation)" as Dev
+
+rectangle "**Teacher's Teammate**\none process per start:\ndesktop app (Qt) or command line" as App
+
+database "**Teacher's folders**\ninput: PDF · image · text\noutput: Word · text" as Folders
+database "**Per-user app folders**\nconfig · data · cache · app data" as UserFolders
+node "**Operating system**\nkeychain · settings store · power\nGPU tools · locale · host names" as OS
+node "**Ollama server**\nthis computer · WSL host\nschool network · internet" as Ollama
+cloud "**Online AI services**\nOpenAI · Anthropic · Google\nMistral · Mistral EU · Cohere" as Vendors
+cloud "**Download sources**\nHugging Face · GitHub · PyPI" as Downloads
+database "**Evaluation store**\nprivate repository" as Evals
+
+Teacher --> App : uses
+Dev --> App : evaluation tools\n(same code, in-process)
+Dev --> Evals : records, marks
+
+App --> Folders : reads scans,\nwrites results
+App --> UserFolders : settings, teacher's work,\nresults cache, logs
+App --> OS
+App --> Ollama : HTTP: page images (local\nor private host only), text
+App --> Vendors : HTTPS: text only,\nnames hidden on request
+App --> Downloads : on request only;\nrelease check at start (can be off)
+
+note bottom of Vendors
+  Page images never leave a computer
+  the teacher controls.
+end note
+@enduml

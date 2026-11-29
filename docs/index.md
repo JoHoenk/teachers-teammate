@@ -63,6 +63,7 @@ advanced_user_guide
 :maxdepth: 2
 :caption: Developer Guide
 
+architecture
 development
 gui
 extension_points

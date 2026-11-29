@@ -60,7 +60,7 @@ from ....texts.models import (
     too_large_confirmation,
     too_large_tooltip,
 )
-from ... import _dialogs
+from ... import _dialogs, _theme
 from .._computer_box import ProfileLine
 from ._common import is_model_tag
 from ._detection import DetectedAddons
@@ -71,8 +71,6 @@ _OLLAMA_GROUPS: dict[str, tuple[str, ModelCategory | None]] = {
     "general": (GROUP_WRITING, "general"),
     "other": (GROUP_OTHER, None),
 }
-
-_GREY = QColor("#888888")
 
 
 def _human_size(n: int) -> str:
@@ -165,7 +163,7 @@ class OllamaModelsTab(QWidget):
         br.addWidget(self._select_best_btn)
         br.addStretch(1)
         self._ollama_hint_lbl = QLabel()
-        self._ollama_hint_lbl.setStyleSheet("color: #888; font-size: 11px;")
+        _theme.set_role(self._ollama_hint_lbl, _theme.Role.NOTE)
         self._ollama_hint_lbl.setWordWrap(True)
         br.addWidget(self._ollama_hint_lbl, stretch=2)
         group_layout.addWidget(best_row)
@@ -188,7 +186,7 @@ class OllamaModelsTab(QWidget):
         cmr.addWidget(add_model_btn)
         group_layout.addWidget(custom_row)
         add_note = QLabel(ADD_MODEL_NOTE)
-        add_note.setStyleSheet("color: #888; font-size: 11px;")
+        _theme.set_role(add_note, _theme.Role.NOTE)
         add_note.setWordWrap(True)
         group_layout.addWidget(add_note)
         layout.addWidget(group, stretch=1)
@@ -549,8 +547,8 @@ class OllamaModelsTab(QWidget):
                     # Models outside the catalog: say what they can do, not how good.
                     child.setText(1, abilities_text(abilities.get(tag)))
                 if value is Suitability.TOO_LARGE:
-                    child.setForeground(0, _GREY)
-                    child.setForeground(1, _GREY)
+                    child.setForeground(0, QColor(_theme.MUTED))
+                    child.setForeground(1, QColor(_theme.MUTED))
                     child.setToolTip(
                         1,
                         too_large_tooltip(

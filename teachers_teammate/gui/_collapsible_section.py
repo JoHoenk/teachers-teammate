@@ -5,6 +5,8 @@ from __future__ import annotations
 from PySide6.QtCore import QPropertyAnimation, Qt
 from PySide6.QtWidgets import QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
+from . import _theme
+
 _MAX_HEIGHT = 16777215  # Qt QWIDGETSIZE_MAX
 
 
@@ -42,9 +44,7 @@ class CollapsibleSection(QWidget):
         )
         self._toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self._toggle.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self._toggle.setStyleSheet(
-            "QToolButton { border: none; font-weight: bold; text-align: left; padding: 4px 2px; }"
-        )
+        _theme.set_role(self._toggle, _theme.Role.DISCLOSURE)
         self._toggle.toggled.connect(self._on_toggled)
         outer.addWidget(self._toggle)
 

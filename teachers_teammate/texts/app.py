@@ -118,7 +118,7 @@ ABOUT_DESCRIPTION = (
 )
 
 ABOUT_CREDITS = (
-    '<p style="color:#888; font-size:8pt;">'
+    "<p>"
     "Powered by Ollama &bull; OpenCV &bull; PaddleOCR models &bull; LangChain<br>"
     "pypdfium2 &bull; PySide6 &bull; qdarkstyle<br><br>"
     'Inspired by <a href="https://github.com/imanoop7/Ollama-OCR">'
@@ -129,7 +129,7 @@ ABOUT_CREDITS = (
 #: The license block under the version: who holds the rights, the license, that there is no
 #: warranty, and where the license is read.
 ABOUT_LICENSE = (
-    '<p style="font-size:8pt;">'
+    "<p>"
     f"{COPYRIGHT}<br>"
     f"Licensed under the {LICENSE_TITLE}.<br>"
     f"{NO_WARRANTY}<br>"

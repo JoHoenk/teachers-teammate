@@ -49,3 +49,16 @@ jobs:
         run: >-
           python -m pytest tests/unit tests/gui -p no:cacheprovider
           -m "platform and not needs_reader_models and not needs_ollama and not needs_bazel"
+
+      # A native crash ends pytest without a word: its stack is only in the app's crash.log.
+      - name: Show the app's logs after a failure
+        if: failure()
+        shell: pwsh
+        run: |
+          $roots = @(
+            "$env:LOCALAPPDATA/teachers_teammate",
+            "$HOME/Library/Application Support/teachers_teammate",
+            [IO.Path]::GetTempPath()
+          ) | Where-Object { $_ -and (Test-Path $_) }
+          Get-ChildItem $roots -Recurse -File -Include crash.log, teachers-teammate.log -ErrorAction SilentlyContinue |
+            ForEach-Object { "== $($_.FullName)"; Get-Content $_.FullName -Tail 150 }

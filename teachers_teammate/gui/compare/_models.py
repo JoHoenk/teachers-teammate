@@ -20,6 +20,7 @@ from ...domain.data_location import DataLocation
 from ...domain.model_fit import Suitability
 from ...texts import compare as txt
 from ...texts.models import compact_suitability_text
+from .. import _theme
 
 __all__ = ["ModelRow", "ModelsPanel"]
 
@@ -65,7 +66,7 @@ class ModelsPanel(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self._table)
         self._empty = QLabel(txt.NOTHING_STORED)
-        self._empty.setStyleSheet("color: #888;")
+        _theme.set_role(self._empty, _theme.Role.LINE)
         self._empty.setWordWrap(True)
         layout.addWidget(self._empty)
 

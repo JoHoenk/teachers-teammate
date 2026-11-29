@@ -15,9 +15,6 @@ from PySide6.QtWidgets import QCheckBox, QScrollArea, QVBoxLayout, QWidget
 from ....domain.install_item import InstallItem, InstallKind
 from ....texts import addons as txt
 
-#: A small grey note under a control (the main content of a tab is never this small).
-GREY_NOTE_STYLE = "color: #888; font-size: 11px;"
-
 
 def is_model_tag(item: InstallItem) -> bool:
     """Return whether *item* names an Ollama model, rather than a package or a model file."""

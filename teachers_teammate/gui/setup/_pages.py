@@ -156,6 +156,7 @@ from ...texts.setup import (
     summary_downloads_needed,
     summary_downloads_total,
 )
+from .. import _theme
 from .._background import LatestTask
 from .._hardware_profile_selector import HardwareProfileSelector
 from .._model_item_delegate import ModelItem, fill_grouped
@@ -247,10 +248,7 @@ class SetupPage(QWizardPage):
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         # The page's own background shows through, in the light and the dark theme alike.
-        scroll.setStyleSheet(
-            "QScrollArea { background: transparent; border: none; } "
-            "QScrollArea > QWidget > QWidget { background: transparent; }"
-        )
+        _theme.set_role(scroll, _theme.Role.PLAIN)
         holder = QWidget()
         layout = QVBoxLayout(holder)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -274,10 +272,7 @@ class SetupPage(QWizardPage):
 def _heading(text: str) -> QLabel:
     """Return *text* as a bold heading line."""
     label = QLabel(text)
-    font = label.font()
-    font.setPointSize(12)
-    font.setBold(True)
-    label.setFont(font)
+    _theme.set_role(label, _theme.Role.HEADING)
     return label
 
 
@@ -285,7 +280,7 @@ def _note(text: str) -> QLabel:
     """Return *text* as a small grey note under a choice."""
     label = QLabel(text)
     label.setWordWrap(True)
-    label.setStyleSheet("color: #888; font-size: 11px;")
+    _theme.set_role(label, _theme.Role.NOTE)
     return label
 
 

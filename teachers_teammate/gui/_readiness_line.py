@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..texts import main_window as txt
+from . import _theme
 from ._fix_targets import Fix, FixAction
 
 
@@ -38,11 +39,11 @@ class Tone(StrEnum):
     BUSY = "busy"  # blue: a download is running
 
 
-_TONE_COLORS = {
-    Tone.WARNING: "#e67e22",
-    Tone.HINT: "#888",
-    Tone.READY: "#27ae60",
-    Tone.BUSY: "#3498db",
+_TONES = {
+    Tone.WARNING: _theme.Tone.WARNING,
+    Tone.HINT: _theme.Tone.MUTED,
+    Tone.READY: _theme.Tone.SUCCESS,
+    Tone.BUSY: _theme.Tone.INFO,
 }
 
 
@@ -168,7 +169,7 @@ class ReadinessLine(QWidget):
 
     def _render(self, state: Readiness) -> None:
         self.label.setText(state.text)
-        self.label.setStyleSheet(f"color: {_TONE_COLORS[state.tone]}; font-size: 9pt;")
+        _theme.set_role(self.label, _theme.Role.NOTE, tone=_TONES[state.tone])
         self._actions = {}
         for button, action in zip(self._buttons, state.actions, strict=False):
             button.setText(action.label)

@@ -62,6 +62,7 @@ from ...domain.teacher_work import (
 from ...texts import check as check_text
 from ...texts import compare as compare_text
 from ...texts import review as txt
+from .. import _theme
 from .._export_menu import ExportKind
 from .._handles import (
     CHECK_COMPARE_BUTTON,
@@ -72,7 +73,7 @@ from .._handles import (
 )
 from .._qt import present
 from ._masking import Masking
-from ._run_strip import PRIMARY_STYLE, NextStepStrip, RunState, RunStrip
+from ._run_strip import NextStepStrip, RunState, RunStrip
 from ._scan_link import mark_in_corrected, mark_in_transcription
 from ._scan_view import ScanPane
 from ._side_panel import SidePanel
@@ -376,7 +377,7 @@ class CheckBody(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(2)
         self._sent_caption = QLabel()
-        self._sent_caption.setStyleSheet("color: #888;")
+        _theme.set_role(self._sent_caption, _theme.Role.LINE)
         self._sent_caption.setWordWrap(True)
         self._sent_caption.setVisible(False)
         layout.addWidget(self._sent_caption)
@@ -1081,12 +1082,12 @@ class CheckPage(QWidget):
         layout.setSpacing(8)
 
         self._name_label = QLabel()
-        self._name_label.setStyleSheet("font-weight: bold;")
+        _theme.set_bold(self._name_label)
         self._name_label.setMaximumWidth(_NAME_WIDTH)
         layout.addWidget(self._name_label)
 
         self._position_label = QLabel()
-        self._position_label.setStyleSheet("color: #888;")
+        _theme.set_role(self._position_label, _theme.Role.LINE)
         self._position_label.setVisible(False)
         layout.addWidget(self._position_label)
 
@@ -1121,7 +1122,7 @@ class CheckPage(QWidget):
     def _build_header_tools(self, layout: QHBoxLayout) -> None:
         """Add what the header offers about the document: the names, more, and Copy."""
         self._again_btn = QPushButton(txt.PROOFREAD_AGAIN)
-        self._again_btn.setStyleSheet(PRIMARY_STYLE)
+        _theme.set_role(self._again_btn, _theme.Role.PRIMARY)
         self._again_btn.clicked.connect(self.proofread_requested)
         self._again_btn.setVisible(False)
         layout.addWidget(self._again_btn)
@@ -1164,7 +1165,7 @@ class CheckPage(QWidget):
         layout.addWidget(self._copy_btn)
 
         self._copied_label = QLabel()
-        self._copied_label.setStyleSheet("color: #888;")
+        _theme.set_role(self._copied_label, _theme.Role.LINE)
         self._copied_label.setVisible(False)
         layout.addWidget(self._copied_label)
 

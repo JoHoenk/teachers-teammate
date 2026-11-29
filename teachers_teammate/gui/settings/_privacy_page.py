@@ -40,7 +40,7 @@ from ...settings_schema import DEFAULTS
 from ...texts import privacy as priv
 from ...texts import review as txt
 from ...texts import settings as st
-from .. import _html
+from .. import _html, _theme
 from .._anonymizer_config_widget import AnonymizerConfigWidget
 from .._privacy_settings import DISPLAY_ANONYMIZED_DEFAULT, FlowAcknowledgements
 from ._page import (
@@ -99,7 +99,7 @@ class SendingDataTab(QWidget):
 
         self._empty = QLabel(priv.NOTHING_REMEMBERED)
         self._empty.setWordWrap(True)
-        self._empty.setStyleSheet("color: #888;")
+        _theme.set_role(self._empty, _theme.Role.LINE)
         layout.addWidget(self._empty)
 
         buttons = QHBoxLayout()
@@ -113,12 +113,12 @@ class SendingDataTab(QWidget):
         layout.addLayout(buttons)
 
         note = QLabel(priv.CHANGES_ON_OK)
-        note.setStyleSheet("color: #888; font-size: 11px;")
+        _theme.set_role(note, _theme.Role.NOTE)
         layout.addWidget(note)
 
         log_note = QLabel(priv.LOG_NOTE)
         log_note.setWordWrap(True)
-        log_note.setStyleSheet("color: #888; font-size: 11px;")
+        _theme.set_role(log_note, _theme.Role.NOTE)
         layout.addWidget(log_note)
 
         self._refresh()

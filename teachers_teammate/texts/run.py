@@ -43,7 +43,9 @@ STOPPING = "Stopping…"
 #: What the progress line adds once the run was asked to stop.
 STOPPING_SUFFIX = " — stopping after this document"
 
-#: The note the progress bar carries while a run is going, and the tooltip behind it.
+#: What the progress bar says when no run is going, and while one checks its requirements first.
+IDLE = "Idle"
+CHECKING_REQUIREMENTS = "Checking requirements…"
 
 
 def time_left(left: str) -> str:

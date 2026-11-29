@@ -7,7 +7,7 @@ from PySide6.QtCore import QPoint, QPointF
 from PySide6.QtGui import QColor, QImage
 
 from teachers_teammate.gui._chart_widget import ChartWidget, nice_ticks
-from teachers_teammate.gui._constants import _COLOUR_CORRECTION_BAR, _COLOUR_OCR_BAR
+from teachers_teammate.gui import _theme
 
 
 def _render(widget: ChartWidget) -> QImage:
@@ -48,8 +48,8 @@ def test_bars_are_painted_for_two_files(qtbot) -> None:
 
     image = _render(widget)
 
-    ocr = _bar_pixels(widget, image, _COLOUR_OCR_BAR)
-    correction = _bar_pixels(widget, image, _COLOUR_CORRECTION_BAR)
+    ocr = _bar_pixels(widget, image, _theme.STAGE_OCR)
+    correction = _bar_pixels(widget, image, _theme.STAGE_PROOFREADING)
     assert ocr and correction
     assert min(x for x, _ in ocr) < min(x for x, _ in correction)
     assert len({y for _, y in ocr}) > 1
@@ -61,8 +61,8 @@ def test_segment_at_returns_the_segment_under_the_pointer(qtbot) -> None:
     widget.update_data(["a.png"], [1.0], [0.5])
     qtbot.waitUntil(lambda: widget._progress == 1.0)
     image = _render(widget)
-    ocr_x, ocr_y = min(_bar_pixels(widget, image, _COLOUR_OCR_BAR))
-    corr_x, corr_y = min(_bar_pixels(widget, image, _COLOUR_CORRECTION_BAR))
+    ocr_x, ocr_y = min(_bar_pixels(widget, image, _theme.STAGE_OCR))
+    corr_x, corr_y = min(_bar_pixels(widget, image, _theme.STAGE_PROOFREADING))
 
     assert widget.segment_at(QPoint(ocr_x + 2, ocr_y)) == ("OCR", 1.0)
     assert widget.segment_at(QPoint(corr_x + 2, corr_y)) == ("Proofreading", 0.5)
@@ -94,7 +94,7 @@ def test_clear_data_leaves_no_bars(qtbot) -> None:
 
     inside = [
         pixel
-        for colour in (_COLOUR_OCR_BAR, _COLOUR_CORRECTION_BAR)
+        for colour in (_theme.STAGE_OCR, _theme.STAGE_PROOFREADING)
         for pixel in _bar_pixels(widget, image, colour)
     ]
     assert inside == []
@@ -126,7 +126,7 @@ def test_many_files_stay_inside_the_plot(qtbot) -> None:
 
     # One pixel of tolerance: a bar edge on a fractional row boundary rounds outwards.
     plot = widget._layout().plot.adjusted(-1.0, -1.0, 1.0, 1.0)
-    for colour in (_COLOUR_OCR_BAR, _COLOUR_CORRECTION_BAR):
+    for colour in (_theme.STAGE_OCR, _theme.STAGE_PROOFREADING):
         outside = [
             (x, y)
             for x, y in _pixels(image, colour)

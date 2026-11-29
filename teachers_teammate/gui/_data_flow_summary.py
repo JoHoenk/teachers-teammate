@@ -20,32 +20,29 @@ from ..domain.data_location import (
     PrivacyLevel,
     StageLocation,
 )
+from ..texts import main_window as win
 from ..texts import privacy
-from . import _html
+from . import _html, _theme
 
-#: One colour per level: green keeps everything here, yellow sends anonymized text into the
-#: EU, orange sends it out of it, red sends names.
-_LEVEL_COLORS = {
-    PrivacyLevel.LOCAL: "#27ae60",
-    PrivacyLevel.OWN_SERVER: "#e67e22",
-    PrivacyLevel.ANON_EU: "#c9a227",
-    PrivacyLevel.ANON_NON_EU: "#e67e22",
-    PrivacyLevel.NAMES_EU: "#c0392b",
-    PrivacyLevel.NAMES_NON_EU: "#c0392b",
+#: The tone of each level: green keeps everything on this machine, red sends names.
+_LEVEL_TONES = {
+    PrivacyLevel.LOCAL: _theme.Tone.SUCCESS,
+    PrivacyLevel.OWN_SERVER: _theme.Tone.WARNING,
+    PrivacyLevel.ANON_EU: _theme.Tone.CAUTION,
+    PrivacyLevel.ANON_NON_EU: _theme.Tone.WARNING,
+    PrivacyLevel.NAMES_EU: _theme.Tone.ERROR,
+    PrivacyLevel.NAMES_NON_EU: _theme.Tone.ERROR,
 }
 
-#: The grey of everything that is not a warning: a step that is off, a detail line.
-_GREY = "#888"
 
-
-def level_color(level: PrivacyLevel) -> str:
-    """Return the colour that stands for *level*."""
-    return _LEVEL_COLORS[level]
+def level_tone(level: PrivacyLevel) -> _theme.Tone:
+    """Return the tone that stands for *level*, for a label."""
+    return _LEVEL_TONES[level]
 
 
 def level_dot(level: PrivacyLevel) -> str:
     """Return the coloured dot that stands for *level*, as rich text."""
-    return f'<span style="color:{level_color(level)};">●</span>'
+    return _html.toned(win.DOT_MARK, level_tone(level))
 
 
 def location_level(location: StageLocation) -> PrivacyLevel:
@@ -60,12 +57,12 @@ def location_level(location: StageLocation) -> PrivacyLevel:
 def _marked(stage: DataFlowStage, text: str, *, enabled: bool) -> str:
     """Return *text* (plain words) behind the step's dot; grey all over while unticked."""
     if not enabled:
-        return f'<span style="color:{_GREY};">● {escape(text)}</span>'
+        return _html.toned(f"{win.DOT_MARK} {text}", _theme.Tone.MUTED)
     return f"{level_dot(stage.privacy_level)} {escape(text)}"
 
 
 def uses_line(stage: DataFlowStage, model: str, *, enabled: bool = True) -> str:
-    """Return the "uses" line under a step as rich text: ``● <model> · <place>``.
+    """Return the "uses" line under a step as rich text: a dot, the model and the place.
 
     The dot has the colour of the step's privacy level while the step is on; an unticked step
     is grey all over, but still names what ticking it would use.
@@ -81,7 +78,7 @@ def same_model_line(stage: DataFlowStage, *, enabled: bool = True) -> str:
 def names_line(stage: DataFlowStage) -> str:
     """Return the grey line under personal-info removal, empty while the step is off."""
     text = privacy.names_text(stage)
-    return f'<span style="color:{_GREY};">{escape(text)}</span>' if text else ""
+    return _html.toned(text, _theme.Tone.MUTED) if text else ""
 
 
 class LocationHint(QLabel):
@@ -91,7 +88,7 @@ class LocationHint(QLabel):
         super().__init__(parent)
         self.setTextFormat(Qt.TextFormat.RichText)
         self.setWordWrap(True)
-        self.setStyleSheet("font-size: 11px;")
+        _theme.set_role(self, _theme.Role.SMALL)
 
     def set_location(self, location: StageLocation, note: str = "", details: str = "") -> None:
         """Show *location* with a short *note* (one line); *details* go into the tooltip."""
@@ -119,12 +116,12 @@ class UsesLine(QWidget):
         layout.setContentsMargins(22, 0, 0, 0)  # under the text of the checkbox above
         layout.setSpacing(6)
         self.label = QLabel()
+        _theme.set_role(self.label, _theme.Role.SMALL)
         self.label.setTextFormat(Qt.TextFormat.RichText)
         self.label.setWordWrap(True)
-        self.label.setStyleSheet("font-size: 11px;")
         layout.addWidget(self.label, stretch=1)
         self.change_link = QLabel(_html.link("change", privacy.CHANGE_LINK))
-        self.change_link.setStyleSheet("font-size: 11px;")
+        _theme.set_role(self.change_link, _theme.Role.SMALL)
         self.change_link.linkActivated.connect(lambda _link: self.change_requested.emit())
         self.change_link.setVisible(with_link)
         layout.addWidget(self.change_link)
@@ -155,7 +152,7 @@ class DataFlowSummary(QFrame):
         layout.setContentsMargins(8, 6, 8, 6)
         layout.setSpacing(3)
         self._title = QLabel(privacy.DATA_FLOW_TITLE)
-        self._title.setStyleSheet("QLabel { font-size: 9pt; font-weight: bold; color: #aaa; }")
+        _theme.set_role(self._title, _theme.Role.HEADING)
         self._body = QLabel()
         self._body.setTextFormat(Qt.TextFormat.RichText)
         self._body.setWordWrap(True)
@@ -165,15 +162,14 @@ class DataFlowSummary(QFrame):
     def set_flow(self, flow: DataFlow) -> None:
         """Re-render for *flow*."""
         level = flow.level
+        dot = win.DOT_MARK if level is PrivacyLevel.LOCAL else win.TRIANGLE_MARK
         rows = [
-            f'<span style="color:{level_color(level)};">'
-            f"<b>{'●' if level is PrivacyLevel.LOCAL else '▲'} {escape(privacy.level_text(level))}"
-            "</b></span>"
+            _html.span(
+                f"<b>{dot} {escape(privacy.level_text(level))}</b>",
+                colour=_theme.TONE_COLOURS[level_tone(level)],
+            )
         ]
-        rows.extend(
-            f'<span style="color:#888;">{escape(privacy.advice_text(tip))}</span>'
-            for tip in flow.advice
-        )
+        rows.extend(_html.toned(privacy.advice_text(tip), _theme.Tone.MUTED) for tip in flow.advice)
         self._body.setText("<br>".join(rows))
         self._body.updateGeometry()  # the advice lines come and go: re-measure the height
         self.updateGeometry()

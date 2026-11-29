@@ -7,6 +7,7 @@ from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import QComboBox, QStyle, QStyleOptionViewItem
 
+from teachers_teammate.gui import _theme
 from teachers_teammate.gui._model_item_delegate import (
     ITEM_LABEL_COLOR_ROLE,
     ITEM_LABEL_ROLE,
@@ -17,7 +18,7 @@ from teachers_teammate.gui._model_item_delegate import (
     widen,
 )
 
-_RED = QColor("#c0392b")
+_RED = QColor(_theme.ERROR)
 
 
 def _combo(qtbot) -> QComboBox:

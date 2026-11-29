@@ -35,7 +35,7 @@ from ...application.composition import AppServices
 from ...domain.credentials import KeyLocation
 from ...texts import credentials as keys_text
 from ...texts import dialogs as dlg
-from .. import _html
+from .. import _html, _theme
 from .._errors import show_notice
 
 #: How long after the last keystroke a typed key counts as entered.
@@ -262,7 +262,7 @@ class ApiKeyRow(QWidget):
         self.line = QLabel()
         self.line.setTextFormat(Qt.TextFormat.RichText)
         self.line.setWordWrap(True)
-        self.line.setStyleSheet("color: #888; font-size: 11px;")
+        _theme.set_role(self.line, _theme.Role.NOTE)
         self.line.linkActivated.connect(self._open_key_page)
         self.line.setVisible(inline)
         layout.addWidget(self.line, 2, 0, 1, 2)
@@ -370,7 +370,7 @@ class CredentialsGroup(QGroupBox):
         in_keychain = self.drafts.location() is KeyLocation.KEYCHAIN
         note = QLabel(keys_text.GROUP_NOTE_KEYCHAIN if in_keychain else keys_text.GROUP_NOTE_FILE)
         note.setWordWrap(True)
-        note.setStyleSheet("color: #888; font-size: 11px;")
+        _theme.set_role(note, _theme.Role.NOTE)
         layout.addWidget(note)
 
         self._rows: list[ApiKeyRow] = []

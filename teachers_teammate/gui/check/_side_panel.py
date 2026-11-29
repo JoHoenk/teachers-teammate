@@ -21,7 +21,7 @@ a long explanation is read whole — and its text scrolls inside it, so neither 
 next to the list.
 
 All wording comes from :mod:`...texts.review` and :mod:`...texts.check`; the colours from
-:mod:`._style`.
+``gui/_theme.py``.
 """
 
 from __future__ import annotations
@@ -71,6 +71,7 @@ from ...application.check_items import (
 from ...domain.proofreading.review import CHANGE_CATEGORIES
 from ...texts import check as check_txt
 from ...texts import review as txt
+from .. import _html, _theme
 from .._handles import ITEM_LIST
 from . import _style
 from ._flow import FlowLayout
@@ -293,8 +294,8 @@ class _ItemDelegate(QStyledItemDelegate):
             return rect
         width = metrics.horizontalAdvance(category) + 10
         badge = QRect(rect.right() - width + 1, rect.top() + 3, width, rect.height() - 6)
-        painter.fillRect(badge, QColor(_style.CHIP_BACKGROUND))
-        painter.setPen(QColor(_style.CHIP_TEXT))
+        painter.fillRect(badge, QColor(_theme.CHIP_BACKGROUND))
+        painter.setPen(QColor(_theme.CHIP_TEXT))
         painter.drawText(badge, Qt.AlignmentFlag.AlignCenter, category)
         return rect.adjusted(0, 0, -(width + 6), 0)
 
@@ -362,10 +363,10 @@ def _column(*labels: QLabel) -> QWidget:
 
 def _chip(text: str) -> str:
     """Return *text* as a small neutral chip: a category, or a note about the change."""
-    return (
-        f'<span style="background-color:{_style.CHIP_BACKGROUND};'
-        f' color:{_style.CHIP_TEXT};">'
-        f"&nbsp;{html.escape(text)}&nbsp;</span>"
+    return _html.span(
+        f"&nbsp;{html.escape(text)}&nbsp;",
+        colour=_theme.CHIP_TEXT,
+        background=_theme.CHIP_BACKGROUND,
     )
 
 
@@ -376,17 +377,17 @@ def _escaped(text: str) -> str:
 
 def _swatch(colour: str) -> str:
     """Return a small square of *colour*: what one line of the legend is about."""
-    return f'<span style="background-color:{colour};">&nbsp;&nbsp;&nbsp;&nbsp;</span>'
+    return _html.span("&nbsp;&nbsp;&nbsp;&nbsp;", background=colour)
 
 
 def _struck(text: str, colour: str) -> str:
     """Return *text* struck through in *colour*: words a correction took out."""
-    return f'<span style="color:{colour};"><s>{_escaped(text)}</s></span>'
+    return _html.span(_escaped(text), colour=colour, strike=True)
 
 
 def _legend_html() -> str:
     """Return the legend of the tab's marks: one line per colour, per mark and per strike."""
-    accents = _style.MARK_ACCENTS
+    accents = _theme.MARK_ACCENTS
     lines = [
         f"{_swatch(colour)} {_escaped(text)}"
         for colour, text in (
@@ -394,14 +395,14 @@ def _legend_html() -> str:
             (accents[ItemKind.OWN], check_txt.LEGEND_OWN),
             (accents[ItemKind.UNCLEAR], check_txt.LEGEND_UNCLEAR),
             (accents[ItemKind.TAKEN_OUT], check_txt.LEGEND_TAKEN_OUT),
-            (_style.pale(accents[ItemKind.CORRECTION]), check_txt.LEGEND_PALER),
+            (_theme.pale(accents[ItemKind.CORRECTION]), check_txt.LEGEND_PALER),
         )
     ]
     lines.append(_escaped(check_txt.LEGEND_UNDERLINE))
     lines.append(
         f"{_escaped(check_txt.LEGEND_STRIKES)}: "
-        f"{_struck(check_txt.LEGEND_STRIKE_MODEL, _style.MODEL_STRIKE)}, "
-        f"{_struck(check_txt.LEGEND_STRIKE_STUDENT, _style.STUDENT_STRIKE)}"
+        f"{_struck(check_txt.LEGEND_STRIKE_MODEL, _theme.ERROR)}, "
+        f"{_struck(check_txt.LEGEND_STRIKE_STUDENT, _theme.MUTED)}"
     )
     lines.append(_escaped(check_txt.LEGEND_LIST))
     return "<br>".join(lines)
@@ -440,9 +441,8 @@ def _context_html(item: CheckItem, raw_plain: str, masking: Masking) -> str:
     if not words:
         return html.escape(masked)
     look = _style.look(item)
-    highlight = (
-        f'<span style="background-color:{look.background}; color:{look.text}; font-weight:bold;">'
-        f"{html.escape(words)}</span>"
+    highlight = _html.span(
+        html.escape(words), colour=look.text, background=look.background, bold=True
     )
     return f"{html.escape(masked[: span[0]])}{highlight}{html.escape(masked[span[1] :])}"
 
@@ -797,7 +797,7 @@ class SidePanel(QWidget):
         # Above the card, whose height only the teacher changes: Next stays where the pointer is.
         self._counts = QLabel()
         self._counts.setWordWrap(True)
-        self._counts.setStyleSheet("color: #888;")
+        _theme.set_role(self._counts, _theme.Role.LINE)
         self._next_button = QPushButton(txt.ALL_LOOKED_AT)
         self._next_button.setMinimumWidth(self._next_button.sizeHint().width())
         self._next_button.setText(txt.NEXT)

@@ -54,6 +54,7 @@ from ...domain.model_tags import short_model_name
 from ...domain.performance_estimate import ProbeResult, SpeedStep, StepOutcome
 from ...exceptions import RunStoppedError
 from ...texts import review as txt
+from .. import _theme
 from .._background import LatestTask
 from .._hardware_profile_selector import HardwareProfileSelector
 
@@ -63,8 +64,6 @@ _ROW_INDENT = 12
 _MODEL_WIDTH = 190
 #: How a model name that does not fit its column is shortened.
 _ELIDE = Qt.TextElideMode.ElideRight
-_HINT_STYLE = "color: #888; font-size: 11px;"
-_WARNING_STYLE = "color: #e67e22; font-size: 11px;"
 
 
 class _StepRow:
@@ -80,9 +79,9 @@ class _StepRow:
         self.model.setFixedWidth(_MODEL_WIDTH)
         self.per_page = QLabel("")
         self.memory = QLabel("")
-        self.memory.setStyleSheet(_HINT_STYLE)
+        _theme.set_role(self.memory, _theme.Role.NOTE)
         self.note = QLabel("")
-        self.note.setStyleSheet(_HINT_STYLE)
+        _theme.set_role(self.note, _theme.Role.NOTE)
         self._labels = (self.name, self.model, self.per_page, self.memory, self.note)
         for column, label in enumerate(self._labels):
             grid.addWidget(label, line, column)
@@ -154,7 +153,7 @@ class SpeedPanel(QWidget):
         outer.addWidget(self._body)
         self._nothing = QLabel(txt.SPEED_NOTHING_TO_MEASURE)
         self._nothing.setWordWrap(True)
-        self._nothing.setStyleSheet(_HINT_STYLE)
+        _theme.set_role(self._nothing, _theme.Role.NOTE)
         outer.addWidget(self._nothing)
 
         self._build_body(layout)
@@ -165,7 +164,7 @@ class SpeedPanel(QWidget):
         header = QHBoxLayout()
         self._note = QLabel(txt.SPEED_NOTE)
         self._note.setWordWrap(True)
-        self._note.setStyleSheet(_HINT_STYLE)
+        _theme.set_role(self._note, _theme.Role.NOTE)
         header.addWidget(self._note, stretch=1)
         self._button = QPushButton(txt.SPEED_TEST)
         self._button.setToolTip(txt.SPEED_TEST_TOOLTIP)
@@ -202,20 +201,20 @@ class SpeedPanel(QWidget):
         self._class_set.setVisible(False)
         layout.addWidget(self._class_set)
 
-        self._error = self._add_line(_WARNING_STYLE)
-        self._card_line = self._add_line(_WARNING_STYLE)
-        self._too_slow = self._add_line(_WARNING_STYLE)
-        self._busy = self._add_line(_WARNING_STYLE)
-        self._swaps = self._add_line(_WARNING_STYLE)
-        self._out_of_date = self._add_line(_WARNING_STYLE)
-        self._remote = self._add_line(_HINT_STYLE)
-        self._date = self._add_line(_HINT_STYLE)
+        self._error = self._add_line(_theme.Tone.WARNING)
+        self._card_line = self._add_line(_theme.Tone.WARNING)
+        self._too_slow = self._add_line(_theme.Tone.WARNING)
+        self._busy = self._add_line(_theme.Tone.WARNING)
+        self._swaps = self._add_line(_theme.Tone.WARNING)
+        self._out_of_date = self._add_line(_theme.Tone.WARNING)
+        self._remote = self._add_line(_theme.Tone.MUTED)
+        self._date = self._add_line(_theme.Tone.MUTED)
 
-    def _add_line(self, style: str) -> QLabel:
-        """Add a hidden line of text and return it."""
+    def _add_line(self, tone: _theme.Tone) -> QLabel:
+        """Add a hidden line of note, in *tone*, and return it."""
         label = QLabel("")
         label.setWordWrap(True)
-        label.setStyleSheet(style)
+        _theme.set_role(label, _theme.Role.NOTE, tone=tone)
         label.setVisible(False)
         self._layout.addWidget(label)
         return label

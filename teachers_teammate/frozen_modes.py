@@ -220,6 +220,7 @@ def _walk_setup_assistant(
     frozen: bool,
 ) -> str | None:
     """Build the wizard on *service*, click through to the summary, check the setup plan."""
+    from PySide6.QtCore import QEvent  # noqa: PLC0415
     from PySide6.QtWidgets import QApplication  # noqa: PLC0415
 
     from teachers_teammate.gui._background import wait_for_background_tasks  # noqa: PLC0415
@@ -251,6 +252,8 @@ def _walk_setup_assistant(
         assistant.reject()
         assistant.deleteLater()
         app.processEvents()
+        # Outside an event loop only an explicit call runs the deletion: the wizard goes now.
+        app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         wait_for_background_tasks()
 
 

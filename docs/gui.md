@@ -256,7 +256,7 @@ front to `gui/check/_scan_link.py`: *What was read* is diffed against the transc
 pair of texts (the string a request is made from included), the corrected views go through
 `Masking.back` and `mark_for_cursor` (`corrected=True`). `MarkedView` records the runs it inserts
 for the student's words, so a cursor inside one stands where the words it replaced begin.
-`ScanView.mark()` draws the polygons in the wash of the mark's shade (`_style.scan_wash`) and
+`ScanView.mark()` draws the polygons in the wash of the mark's shade (`_theme.scan_wash`) and
 scrolls only to a new mark, and only when it is out of view; nothing is drawn on *Original*, whose
 geometry is not the one the places were made on.
 
@@ -331,10 +331,12 @@ A checkable button in the Check header (`CheckPage.checked_toggled`, `refresh_ch
   else the category (*other* if there is none).
 - **Legend:** the info button between the counts and *Next* — `_legend_html()`, built from
   `MARK_ACCENTS` and `texts/check.py` — is its tooltip and what a click shows.
-- **Colours:** `gui/check/_style.py` says what happened to the text, the words say the category:
+- **Colours:** `gui/_theme.py` says what happened to the text, the words say the category:
   `MARK_COLOURS` (a mark's background and text), `MARK_ACCENTS` (its underline, the row's bar, the
   legend's swatch; a minor mark takes `pale()` of it), and one neutral `CHIP_BACKGROUND` /
-  `CHIP_TEXT` for every chip. The app always uses the dark theme: dark tints with light text, the chosen item the one bright background.
+  `CHIP_TEXT` for every chip. The app always uses the dark theme: dark tints with light text, the
+  chosen item `HIGHLIGHT` with `HIGHLIGHT_TEXT` on it. `gui/check/_style.py` keeps what is
+  behaviour and no colour: `MarkLook`, `look()`, `todo_mark()`, `row_text()`, the underline styles.
 
 ### Looked at and *Next*
 
@@ -776,3 +778,83 @@ class _PipInstallThread(LongJobThread):
 
 `tests/unit/test_thread_kinds.py` refuses any other `QThread` subclass, except `OCRWorker`,
 which runs and stops as a whole.
+
+## The theme
+
+Two modules hold the GUI's look, and no other module holds a colour, a `font-size`, a
+`color`/`background`/`font-weight` declaration or a `setStyleSheet` call:
+
+- `gui/_theme.py` — the colours, the font sizes and the role table.
+- `gui/_html.py` — the words of a `style` attribute in rich text: `toned()`, `highlighted()`,
+  `span()`, `block()`, and the fragments built on them (`bold`, `link`, `error_line`, …).
+
+`tools/style/inventory.py` finds what escapes; `tests/unit/test_styles_centralised.py` fails on a
+finding that is not in `tools/style/allowlist.py` — which is empty and only shrinks. A finding in
+one of the two homes is no finding: `HOMES` says which kinds each may hold. The Check tab's
+reading size is the teacher's zoom (`TEXT_POINT_SIZE`, 8 to 24), not a style: `EXEMPT` names that
+one call with its function.
+
+**Colours** say what a colour means: `MUTED` (a note, a caption, a step that is off, the student's
+strike), `ERROR` (a failure, the model's strike), `WARNING`, `CAUTION` (anonymised text sent within
+the EU), `SUCCESS`, `SUCCESS_STORED` (a ✓ that comes from the store rather than from the run going
+on now), `INFO` (busy), `INSERT` (what the correction put in). Each stage of a run has its own
+colour, in the chart and in the results table: `STAGE_OCR`, `STAGE_PROOFREADING`,
+`STAGE_EVALUATION`. Fills move in by name: the results table's `ROW_SAVED` / `ROW_ERROR` (also an
+invalid pattern row) / `ROW_NEUTRAL` with `HOVER_WASH`, `BANNER` with `BANNER_LINK`, `HIGHLIGHT` with `HIGHLIGHT_TEXT`, the `BUTTON_*` set,
+`OUTLINE_*`, `SEPARATOR`, and `SCAN_SURROUND` — the paper behind a scan, light in every theme.
+`TONE_COLOURS` says the colour of each `Tone`; the Check tab's palette is one section of the same
+module (`MARK_COLOURS`, `MARK_ACCENTS`, `CHIP_BACKGROUND` / `CHIP_TEXT`, `SCAN_WASHES`, `pale()`,
+`scan_wash()`, keyed by `ItemKind`).
+
+**Role and tone** are two axes. A role is *what* a widget is; a tone is what colour it reports.
+`RULES` gives each role the widgets it may be set on, its look, its step, its weight and how it
+takes a tone; `stylesheet()` is generated from that one table, so every role draws, every tone
+exists for every toned role, and a role with no rule cannot be named.
+
+| Role | Widgets | Tone | Look |
+|---|---|---|---|
+| `NOTE` | `QLabel` | text, muted by default | one point small |
+| `LINE` | `QLabel`, `QPlainTextEdit` | text, muted by default | normal size |
+| `SMALL` | `QLabel` | none | one point small, not bold |
+| `SYMBOL` | `QLabel` | text, required | three points up, bold |
+| `HEADING` | `QLabel` | none | one point up, bold, `TEXT_HEADING` |
+| `TITLE` | `QLabel` | none | four points up, bold |
+| `TABS` | `QTabBar` | none | four points up |
+| `PRIMARY` | `QPushButton` | none | filled, bold, hover and disabled fills |
+| `OUTLINED` | `QPushButton` | none | one point small, outlined, hover fill |
+| `LINK` | `QToolButton`, `QPushButton` | none | no frame, underlined |
+| `INFO_DISC` | `QLabel`, `QPushButton` | fill, info by default | a circle sized from its font, one point small, bold, hover edge |
+| `BANNER` | `QFrame` | none | dark amber box |
+| `BANNER_NOTE` | `QLabel` | none | dark amber, room around the words |
+| `DISCLOSURE` | `QToolButton`, `QPushButton` | none | no border, bold, left-aligned |
+| `PLAIN` | `QScrollArea` | none | shows the page through it |
+| `SIDEBAR` | `QListWidget` | none | one point up, padded items |
+| `SEPARATOR` | `QFrame` | none | thin line |
+
+```python
+label = QLabel(txt.install_ready())
+set_role(label, Role.NOTE)                     # a note under a choice: muted and small
+set_role(status, Role.LINE, tone=Tone.ERROR)   # a line in the colour of what it reports
+```
+
+`set_role` checks the widget and the tone against the rule and raises on a mismatch, so a role that
+would draw nothing fails where the widget is built. It then sets the property and re-polishes the
+widget, so a label that turns from a note into a warning redraws at once: the install status, the
+model guidance, the speed panel, the config panel and the readiness line call it again instead of
+writing a stylesheet. A colour a widget paints is `QColor(_theme.X)`.
+
+A rule's selectors name the widget class and the role attribute, never a descendant: the styles
+cascade cannot let a widget around a label outrank the role the label names. `font()` hands out a
+copy, so a widget that changes the weight of its own font changes nothing for the next one.
+
+`apply_theme(app)` is the only place a stylesheet is set on the application — qdarkstyle's, then
+`stylesheet()` — and its only callers are `create_app`, `main_gui` and the GUI tests' `dark_theme`
+fixture in `tests/conftest.py`.
+
+Every text colour reaches 4.5:1 against `BACKGROUND`, and every word on a fill against the fill it
+sits on (disabled controls aside); `tests/gui/test_theme.py` measures every role × tone pair over
+the table and checks that each role is in it.
+
+A new look is one `Role` member and one `RULES` entry; the tests cover the rest. A sentence that
+needs a colour of its own in rich text is a call into `_html`, not a `style` written where it is
+shown.

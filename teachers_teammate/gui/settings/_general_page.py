@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 
 from ...settings_schema import DEFAULTS, LogDetail, log_detail_of
 from ...texts import settings as st
+from .. import _theme
 from ._page import SettingsContext, SettingsPage, SettingsPageBase
 
 #: The two levels the window offers: errors only is for a start that has to be read afterwards.
@@ -46,7 +47,7 @@ class GeneralPage(SettingsPageBase):
         group_layout.addWidget(self._keep_awake)
         note = QLabel(st.KEEP_AWAKE_NOTE)
         note.setWordWrap(True)
-        note.setStyleSheet("color: #888888;")
+        _theme.set_role(note, _theme.Role.NOTE)
         group_layout.addWidget(note)
         layout.addWidget(group)
 
@@ -57,7 +58,7 @@ class GeneralPage(SettingsPageBase):
         start_layout.addWidget(self._check_updates)
         start_note = QLabel(st.CHECK_UPDATES_NOTE)
         start_note.setWordWrap(True)
-        start_note.setStyleSheet("color: #888888;")
+        _theme.set_role(start_note, _theme.Role.NOTE)
         start_layout.addWidget(start_note)
         layout.addWidget(start_group)
 
@@ -76,7 +77,7 @@ class GeneralPage(SettingsPageBase):
         log_layout.addLayout(log_row)
         log_note = QLabel(st.LOG_DETAIL_NOTE)
         log_note.setWordWrap(True)
-        log_note.setStyleSheet("color: #888888;")
+        _theme.set_role(log_note, _theme.Role.NOTE)
         log_layout.addWidget(log_note)
         layout.addWidget(log_group)
 

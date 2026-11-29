@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 
 from ..domain.system_facts import GpuUsage, SystemUsage
 from ..texts import main_window as txt
+from . import _theme
 from ._background import run_in_background
 
 
@@ -96,9 +97,7 @@ class SystemStatsWidget(QGroupBox):
         val = QLabel(txt.STATS_NO_READING)
         val.setFixedWidth(100)
         val.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        fnt = val.font()
-        fnt.setPointSize(8)
-        val.setFont(fnt)
+        _theme.set_role(val, _theme.Role.SMALL)
         h.addWidget(lbl)
         h.addWidget(progress_bar, stretch=1)
         h.addWidget(val)

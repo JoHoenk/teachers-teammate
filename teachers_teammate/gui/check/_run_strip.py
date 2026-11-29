@@ -26,14 +26,7 @@ from PySide6.QtWidgets import (
 
 from ...texts import check as check_text
 from ...texts import review as txt
-
-#: The accent of the primary button: the same green as *Run* in the Documents tab.
-PRIMARY_STYLE = (
-    "QPushButton { background: #27ae60; color: white; font-weight: bold; "
-    "padding: 4px 12px; border-radius: 4px; } "
-    "QPushButton:hover { background: #219a52; } "
-    "QPushButton:disabled { background: #95a5a6; }"
-)
+from .. import _theme
 
 
 class NextStepStrip(QWidget):
@@ -59,12 +52,12 @@ class NextStepStrip(QWidget):
         self._read_badly.setText(check_text.NEXT_STEP_READ_BADLY)
         self._read_badly.setToolTip(check_text.NEXT_STEP_READ_BADLY_TIP)
         self._read_badly.setAutoRaise(True)
-        self._read_badly.setStyleSheet("QToolButton { text-decoration: underline; }")
+        _theme.set_role(self._read_badly, _theme.Role.LINK)
         self._read_badly.clicked.connect(self.read_settings_requested)
         layout.addWidget(self._read_badly)
 
         self.button = QPushButton()
-        self.button.setStyleSheet(PRIMARY_STYLE)
+        _theme.set_role(self.button, _theme.Role.PRIMARY)
         self.button.clicked.connect(self._on_button)
         layout.addWidget(self.button)
 

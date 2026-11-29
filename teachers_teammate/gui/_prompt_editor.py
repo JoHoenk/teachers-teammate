@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 from ..domain.prompt_text import normalize_prompt_text
 from ..texts import main_window as win
 from ..texts import review as txt
+from . import _theme
 
 
 class PromptEditor(QWidget):
@@ -64,12 +65,12 @@ class PromptEditor(QWidget):
 
         self._status = QLabel()
         self._status.setWordWrap(True)
-        self._status.setStyleSheet("color: #888; font-size: 8pt;")
+        _theme.set_role(self._status, _theme.Role.NOTE)
         vbox.addWidget(self._status)
 
         self._conflict_hint = QLabel(txt.CONFLICT_HINT)
         self._conflict_hint.setWordWrap(True)
-        self._conflict_hint.setStyleSheet("color: #e67e22; font-size: 8pt;")
+        _theme.set_role(self._conflict_hint, _theme.Role.NOTE, _theme.Tone.WARNING)
         vbox.addWidget(self._conflict_hint)
 
         # ── What the app adds (collapsed) ─────────────────────────────────────────
@@ -86,7 +87,7 @@ class PromptEditor(QWidget):
         self._advanced_toggle = QPushButton(win.collapsed(txt.FIXED_HEADING))
         self._advanced_toggle.setFlat(True)
         self._advanced_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._advanced_toggle.setStyleSheet("text-align: left; font-weight: bold;")
+        _theme.set_role(self._advanced_toggle, _theme.Role.DISCLOSURE)
         self._advanced_toggle.setToolTip(txt.PROMPT_DIALOG_FIXED_TEXT)
         self._advanced_toggle.clicked.connect(self._on_toggle_advanced)
         self._advanced_toggle.setVisible(bool(fixed_text))
@@ -98,7 +99,7 @@ class PromptEditor(QWidget):
         self._fixed_view = QPlainTextEdit()
         self._fixed_view.setPlainText(fixed_text)
         self._fixed_view.setReadOnly(True)
-        self._fixed_view.setStyleSheet("color: #aaa;")
+        _theme.set_role(self._fixed_view, _theme.Role.LINE)
         self._fixed_view.setMaximumHeight(100)
         self._fixed_view.setVisible(bool(fixed_text))
         inner.addWidget(self._fixed_view)

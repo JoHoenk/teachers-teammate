@@ -55,11 +55,9 @@ _QUALIFIED: dict[str, tuple[str, tuple[int, ...] | None]] = {
     "QFileDialog.getOpenFileNames": (DIALOG, (1, 3)),
     "QFileDialog.getSaveFileName": (DIALOG, (1, 3)),
     # The few HTML fragments a widget puts around a label: every argument is a label, except
-    # the target of a link.
-    "_html.green": (WIDGET, None),
-    "_html.red": (WIDGET, None),
-    "_html.grey": (WIDGET, None),
-    "_html.amber": (WIDGET, None),
+    # the target of a link.  ``toned`` takes the sentence it colours; ``span``, ``block`` and
+    # ``highlighted`` take a body of markup that is already built from labels elsewhere.
+    "_html.toned": (WIDGET, (0,)),
     "_html.bold": (WIDGET, None),
     "_html.bold_with_note": (WIDGET, None),
     "_html.heading": (WIDGET, None),
@@ -104,6 +102,8 @@ _SIMPLE: dict[str, tuple[str, tuple[int, ...] | None]] = {
     "addAction": (WIDGET, (0,)),
     "addRow": (WIDGET, (0,)),
     "setSuffix": (WIDGET, (0,)),
+    # What a progress bar says instead of a percentage.
+    "setFormat": (WIDGET, (0,)),
     "setApplicationDisplayName": (WIDGET, (0,)),
     "setHorizontalHeaderLabels": (WIDGET, (0,)),
     "setVerticalHeaderLabels": (WIDGET, (0,)),
@@ -196,8 +196,9 @@ _DOCUMENT_TABLES: tuple[str, ...] = (
 _INVARIANT_ERRORS: tuple[str, ...] = ("teachers_teammate/domain/",)
 
 #: Messages raised outside ``domain`` that state an invariant too: a shape a model answered, a
-#: request our own code built without its schema, a structure Windows handed back.  Listed one by
-#: one, because the modules of ``infrastructure`` raise sentences for teachers as well.
+#: request our own code built without its schema, a structure Windows handed back, a role set on a
+#: widget the role is not drawn on.  Listed one by one, because the modules of ``infrastructure``
+#: raise sentences for teachers as well.
 INVARIANT_MESSAGES: frozenset[tuple[str, str]] = frozenset(
     {
         ("teachers_teammate/infrastructure/gpu_detector.py", "GlobalMemoryStatusEx failed"),
@@ -226,6 +227,12 @@ INVARIANT_MESSAGES: frozenset[tuple[str, str]] = frozenset(
             "a preview that did not fail has both pages and its steps",
         ),
         ("teachers_teammate/gui/_qt.py", "f'Qt returned no {what}'"),
+        (
+            "teachers_teammate/gui/_theme.py",
+            "f'role {role} is drawn on a {allowed}, not a {type(widget).__name__}'",
+        ),
+        ("teachers_teammate/gui/_theme.py", "f'role {role} has one look and takes no tone'"),
+        ("teachers_teammate/gui/_theme.py", "f'role {role} takes a tone'"),
         (
             "teachers_teammate/gui/setup/_assistant.py",
             "f'{page_id} is not a {kind.__name__}'",

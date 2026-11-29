@@ -38,31 +38,19 @@ from ..domain.formatted_text import (
     list_markers,
     merge_spans,
 )
+from . import _html, _theme
 
 _LINE_SEPARATOR = chr(0x2028)
 _NO_BREAK_SPACE = chr(0x00A0)
-
-STRIKE_COLOUR = "#c0392b"
-"""Colour of crossed-out words the model took out (the Word files')."""
-
-STUDENT_STRIKE_COLOUR = "#999999"
-"""Colour of the student's own crossed-out words: grey, so they read as the page's history
-and not as something the model did."""
-
-TASK_TEXT_COLOUR = "#8a8a8a"
-"""Colour of the printed text a document leaves alone: grey, so it reads as not the student's."""
-
-INSERT_COLOUR = "#1f6feb"
-MUTED_COLOUR = "#888888"
 
 
 def _span_html(span: Span, strike_colour: str) -> str:
     text = html.escape(span.text).replace("\n", "<br>")
     style = span.style
     if Style.STRIKE in style:
-        text = f'<span style="color:{strike_colour};"><s>{text}</s></span>'
+        text = _html.span(text, colour=strike_colour, strike=True)
     if Style.SUPERSCRIPT in style:
-        text = f'<span style="color:{INSERT_COLOUR};"><sup>{text}</sup></span>'
+        text = _html.span(text, colour=_theme.INSERT, raised=True)
     if Style.SUBSCRIPT in style:
         text = f"<sub>{text}</sub>"
     if Style.UNDERLINE in style:
@@ -113,13 +101,13 @@ class _ListWriter:
         return ("</li>" if li_open else "") + f"</{tag}>"
 
 
-def render_html(doc: FormattedDocument, *, strike_colour: str = STRIKE_COLOUR) -> str:
+def render_html(doc: FormattedDocument, *, strike: _theme.Tone = _theme.Tone.ERROR) -> str:
     """Return Qt-compatible HTML for *doc* (no newlines in the markup: spacing is literal).
 
-    *strike_colour* colours the crossed-out words.  The Word files keep the red of
-    :data:`STRIKE_COLOUR`; the Check tab passes :data:`STUDENT_STRIKE_COLOUR`, because
-    there the crossed-out words are the student's own and must not read as the model's work.
+    *strike* is the tone of the crossed-out words: a failure, because the model took them out —
+    except in the Check tab, where the words the student struck are muted.
     """
+    strike_colour = _theme.TONE_COLOURS[strike]
     parts: list[str] = ['<html><body style="white-space: pre-wrap;">']
     lists = _ListWriter()
     for block, _marker in list_markers(doc.blocks):
@@ -131,30 +119,20 @@ def render_html(doc: FormattedDocument, *, strike_colour: str = STRIKE_COLOUR) -
             parts.append(_table_html(block, strike_colour))
         elif block.kind == "figure":
             alt = html.escape(block.text.strip() or "image")
-            parts.append(f'<p><i style="color:{MUTED_COLOUR};">[{alt}]</i></p>')
+            parts.append(_html.block(f"<i>[{alt}]</i>", colour=_theme.MUTED))
         elif block.kind == "heading":
             level = min(max(block.level or 1, 1), 6)
             parts.append(f"<h{level}>{_spans_html(block.spans, strike_colour)}</h{level}>")
         elif block.kind in ("page_header", "page_footer"):
-            parts.append(
-                f'<p style="color:{MUTED_COLOUR};">{_spans_html(block.spans, strike_colour)}</p>'
-            )
+            parts.append(_html.block(_spans_html(block.spans, strike_colour), colour=_theme.MUTED))
         elif block.kind == "caption":
-            parts.append(f"<p><i>{_spans_html(block.spans, strike_colour)}</i></p>")
+            parts.append(_html.block(f"<i>{_spans_html(block.spans, strike_colour)}</i>"))
         elif block.text.strip():
             parts.append(f"<p>{_spans_html(block.spans, strike_colour)}</p>")
     parts.append(lists.close())
     parts.append("</body></html>")
     return "".join(parts)
 
-
-#: Highlight for a placeholder, so a teacher sees at once what was replaced.  The text colour
-#: is set too: the app runs on a dark theme whose light text is unreadable on this background.
-PLACEHOLDER_BACKGROUND = "#fde68a"
-PLACEHOLDER_TEXT = "#222222"
-PLACEHOLDER_STYLE = (
-    f"background-color:{PLACEHOLDER_BACKGROUND}; color:{PLACEHOLDER_TEXT}; font-weight:bold;"
-)
 
 _TAG_SPLIT = re.compile(r"(<[^>]*>)")
 
@@ -175,7 +153,7 @@ def chip_placeholders(html_text: str, placeholders: Sequence[str]) -> str:
     pattern = re.compile("(" + "|".join(re.escape(token) for token in tokens) + ")")
 
     def chip(match: re.Match[str]) -> str:
-        return f'<span style="{PLACEHOLDER_STYLE}">{match.group(0)}</span>'
+        return _html.highlighted(match.group(0))
 
     parts = _TAG_SPLIT.split(html_text)
     # Even indices are text, odd ones are tags: only the text may be wrapped.
@@ -196,18 +174,18 @@ def _table_html(block: Block, strike_colour: str) -> str:
 # ── Qt document -> model (in-place editing) ───────────────────────────────
 
 
-def foreground_of(style: Style, *, strike_colour: str = STRIKE_COLOUR) -> QBrush:
+def foreground_of(style: Style, *, strike: _theme.Tone = _theme.Tone.ERROR) -> QBrush:
     """Return the colour the views write words of *style* in, and none for a plain run.
 
-    Crossed-out words are the strike colour and an insertion above the line is blue; everything
-    else is written in the text's own colour.  ``clearForeground()`` only drops the property from
+    Crossed-out words are in the tone of *strike* and an insertion above the line is blue;
+    everything else is written in the text's own colour.  ``clearForeground()`` only drops the property from
     a format of its own, so merging it would leave an old colour in place: an explicit empty
     brush resets the text to the default colour.
     """
     if Style.STRIKE in style:
-        return QBrush(QColor(strike_colour))
+        return QBrush(QColor(_theme.TONE_COLOURS[strike]))
     if Style.SUPERSCRIPT in style:
-        return QBrush(QColor(INSERT_COLOUR))
+        return QBrush(QColor(_theme.INSERT))
     return QBrush()
 
 
@@ -249,11 +227,14 @@ def _is_figure_placeholder(block: QTextBlock, spans: tuple[Span, ...]) -> bool:
         return False
     if not all(Style.ITALIC in span.style for span in spans):
         return False
+    if any(Style.STRIKE in span.style for span in spans):
+        # A placeholder is never struck: a struck line in brackets is the student's marking.
+        return False
     iterator = block.begin()
     if iterator.atEnd():
         return False
     colour = iterator.fragment().charFormat().foreground().color()
-    return colour.isValid() and colour.name().lower() == MUTED_COLOUR
+    return colour.isValid() and colour.name().lower() == QColor(_theme.MUTED).name()
 
 
 def document_from_qt(document: QTextDocument) -> FormattedDocument:

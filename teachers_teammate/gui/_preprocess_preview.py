@@ -27,7 +27,7 @@ from ..interfaces import PreparedPreview
 from ..messages import message_of
 from ..texts import dialogs as dlg
 from ..texts.models import PREVIEW_ZOOM_HINT, preview_title
-from . import _dialogs
+from . import _dialogs, _theme
 from ._background import run_in_background
 from ._config_panel import ConfigPanel
 from ._errors import show_failure
@@ -155,7 +155,7 @@ class PreprocessPreview(QObject):
         vbox = QVBoxLayout(preview)
         hint = QLabel(PREVIEW_ZOOM_HINT)
         hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        hint.setStyleSheet("color: #888; font-size: 8pt;")
+        _theme.set_role(hint, _theme.Role.NOTE)
         vbox.addWidget(hint)
 
         img_row = QHBoxLayout()

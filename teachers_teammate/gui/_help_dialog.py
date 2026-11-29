@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..texts import app as app_text
+from . import _theme
 from ._image_utils import load_pixmap
 
 _MEIPASS = getattr(sys, "_MEIPASS", None)
@@ -122,12 +123,14 @@ class AboutDialog(QDialog):
         license_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         license_lbl.setOpenExternalLinks(True)
         license_lbl.setWordWrap(True)
+        _theme.set_role(license_lbl, _theme.Role.NOTE)
         layout.addWidget(license_lbl)
 
         credits_lbl = QLabel(app_text.ABOUT_CREDITS)
         credits_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         credits_lbl.setOpenExternalLinks(True)
         credits_lbl.setWordWrap(True)
+        _theme.set_role(credits_lbl, _theme.Role.NOTE)
         layout.addWidget(credits_lbl)
 
         layout.addStretch()

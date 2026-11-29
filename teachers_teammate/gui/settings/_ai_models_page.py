@@ -47,6 +47,7 @@ from ...settings_schema import CONTEXT_SETTINGS, DEFAULTS, normalize_saved_ollam
 from ...texts import models as words
 from ...texts import review as txt
 from ...texts import settings as st
+from .. import _theme
 from .._background import LatestTask
 from .._ocr_config_selector import OcrModelPicker
 from . import _page
@@ -61,8 +62,6 @@ from ._computer_box import ComputerBox
 from ._credentials import ApiKeyDrafts
 from ._page import SettingsContext, SettingsPage, SettingsPageBase
 
-_GREEN = "#27ae60"
-_ORANGE = "#e67e22"
 _OCR_KEYS = ("ocr_engine", "ocr_model")
 _PROOFREADING_KEYS = (PROOFREADING.provider_key, PROOFREADING.model_key)
 _REVIEW_KEYS = (CONTENT_REVIEW.provider_key, CONTENT_REVIEW.model_key)
@@ -160,7 +159,7 @@ class AiModelsPage(SettingsPageBase):
         layout = QVBoxLayout(reading)
         note = QLabel(words.READING_HANDWRITING_NOTE)
         note.setWordWrap(True)
-        note.setStyleSheet("color: #888; font-size: 11px;")
+        _theme.set_role(note, _theme.Role.NOTE)
         layout.addWidget(note)
         self._ocr_picker = OcrModelPicker(
             app_service=self._app_service,
@@ -523,26 +522,26 @@ class AiModelsPage(SettingsPageBase):
 
     def _draw_privacy_line(self) -> None:
         state = self._privacy_state
-        text, color, button = {
+        text, tone, button = {
             PrivacyLineState.NEEDS_DETECTION: (
                 words.line_needs_detection(self._context.language),
-                _ORANGE,
+                _theme.Tone.WARNING,
                 words.BUTTON_INSTALL_DETECTION,
             ),
-            PrivacyLineState.PROTECTED: (words.LINE_PROTECTED, _GREEN, ""),
+            PrivacyLineState.PROTECTED: (words.LINE_PROTECTED, _theme.Tone.SUCCESS, ""),
             PrivacyLineState.WILL_TURN_ON: (
                 words.LINE_TURNED_ON,
-                _GREEN,
+                _theme.Tone.SUCCESS,
                 words.BUTTON_KEEP_OFF,
             ),
             PrivacyLineState.NAMES_SENT: (
                 words.LINE_NAMES_SENT,
-                _ORANGE,
+                _theme.Tone.WARNING,
                 words.BUTTON_TURN_ON,
             ),
-        }.get(state, ("", "", ""))
+        }.get(state, ("", _theme.Tone.MUTED, ""))
         self._privacy_label.setText(text)
-        self._privacy_label.setStyleSheet(f"color: {color};" if color else "")
+        _theme.set_role(self._privacy_label, _theme.Role.LINE, tone=tone)
         self._privacy_label.setVisible(bool(text))
         self._privacy_button.setText(button)
         self._privacy_button.setVisible(bool(button))

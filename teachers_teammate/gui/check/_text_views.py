@@ -39,9 +39,8 @@ from ...domain.proofreading.quotes import map_forward
 from ...domain.proofreading.text_edits import TextEdit
 from ...texts import check as check_text
 from ...texts import review as txt
+from .. import _theme
 from .._formatted_text import (
-    STUDENT_STRIKE_COLOUR,
-    TASK_TEXT_COLOUR,
     FormattedTextEdit,
     _toggle,
     chip_placeholders,
@@ -149,14 +148,14 @@ def _text_font(point_size: int) -> QFont:
 def _task_format() -> QTextCharFormat:
     """Return the format of printed text: grey, with no underline of its own."""
     fmt = QTextCharFormat()
-    fmt.setForeground(QColor(TASK_TEXT_COLOUR))
+    fmt.setForeground(QColor(_theme.MUTED))
     return fmt
 
 
 def _struck_format() -> QTextCharFormat:
     """Return the format of the words the model took out: red and struck through."""
     fmt = QTextCharFormat()
-    fmt.setForeground(QColor(_style.MODEL_STRIKE))
+    fmt.setForeground(QColor(_theme.ERROR))
     fmt.setFontStrikeOut(True)
     return fmt
 
@@ -343,7 +342,7 @@ class CheckTextView(FormattedTextEdit):
 
     def _html_of(self, doc: FormattedDocument) -> str:
         """Return the HTML of *doc* as this view shows it; a view with chips adds them here."""
-        return render_html(doc, strike_colour=STUDENT_STRIKE_COLOUR)
+        return render_html(doc, strike=_theme.Tone.MUTED)
 
     def _map_of(self, plain: str) -> PlainMap | None:
         """Return the map of the current document, or ``None`` when it is not *plain*."""

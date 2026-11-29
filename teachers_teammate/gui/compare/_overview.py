@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 
 from ...domain.proofreading.model_comparison import Comparison
 from ...texts import compare as txt
+from .. import _theme
 from ._rows import overview_cells
 
 __all__ = ["OverviewPanel"]
@@ -31,7 +32,7 @@ class OverviewPanel(QWidget):
         super().__init__(parent)
         self._note = QLabel(txt.overview_note(), self)
         self._note.setWordWrap(True)
-        self._note.setStyleSheet("color: #888;")
+        _theme.set_role(self._note, _theme.Role.LINE)
         self._table = QTableWidget(0, 0, self)
         self._table.verticalHeader().setVisible(False)
         self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)

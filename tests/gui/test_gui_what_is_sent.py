@@ -34,10 +34,18 @@ from teachers_teammate.texts.privacy import (
     level_text,
     stage_tooltip,
 )
+from teachers_teammate.gui import _html, _theme
 from teachers_teammate.gui._results_table import ResultsTable
 from teachers_teammate.gui._what_is_sent_dialog import WhatIsSentDialog, highlighted_html
 
 _EU = StageLocation(DataLocation.ONLINE, "Mistral (EU)", region=DataRegion.EU)
+
+
+def _marked(text: str) -> str:
+    """Return *text* as the dialog marks a placeholder: the theme's chip around it."""
+    return _html.highlighted(text)
+
+
 _NON_EU = StageLocation(DataLocation.ONLINE, "OpenAI", region=DataRegion.NON_EU)
 _OWN = StageLocation(DataLocation.OTHER_COMPUTER, "Ollama", host="192.168.1.9")
 
@@ -79,10 +87,7 @@ def test_highlighted_html_marks_placeholders_and_escapes_the_text() -> None:
     """
     html = highlighted_html("Hallo [PERSON_1] & Co", ("[PERSON_1]",))
 
-    assert (
-        '<span style="background-color:#fde68a; color:#222222; font-weight:bold;">[PERSON_1]</span>'
-        in html
-    )
+    assert _marked("[PERSON_1]") in html
     assert "&amp;" in html
     assert "&lt;" not in html
 
@@ -97,7 +102,7 @@ def test_highlighted_html_without_placeholders_keeps_the_text() -> None:
     html = highlighted_html("Anna wrote this.", ())
 
     assert "Anna wrote this." in html
-    assert "fde68a" not in html
+    assert _theme.HIGHLIGHT not in html
 
 
 @pytest.mark.gui
@@ -109,10 +114,7 @@ def test_highlighted_html_prefers_the_longer_placeholder() -> None:
     """
     html = highlighted_html("[PERSON_NAME]", ("[PERSON]", "[PERSON_NAME]"))
 
-    assert (
-        '<span style="background-color:#fde68a; color:#222222; font-weight:bold;">[PERSON_NAME]</span>'
-        in html
-    )
+    assert _marked("[PERSON_NAME]") in html
 
 
 # ── The dialog ──────────────────────────────────────────────────────────────

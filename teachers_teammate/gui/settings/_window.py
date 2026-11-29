@@ -45,7 +45,7 @@ from ...domain.hardware_profile import profile_setting
 from ...domain.install_item import InstallItem
 from ...texts import dialogs as dlg
 from ...texts import settings as st
-from .. import _dialogs
+from .. import _dialogs, _theme
 from .._errors import show_notice
 from .._qsettings import app_settings
 from .._window_geometry import fit_to_screen, restore_geometry
@@ -69,13 +69,6 @@ from ._scan_quality_page import ScanQualityPage
 GEOMETRY_KEY = "gui/settings_geometry"
 LAST_PAGE_KEY = "gui/settings_page"
 
-#: Room around and between the topics, and a rounded highlight in the system's own colours.
-SIDEBAR_STYLE = (
-    "QListWidget { padding: 8px 6px; outline: 0; }"
-    "QListWidget::item { padding: 9px 12px; border-radius: 6px; }"
-    "QListWidget::item:selected { background: palette(highlight); "
-    "color: palette(highlighted-text); }"
-)
 #: Space above the first group of a page (a group's title would be cut at the edge), and
 #: between the page and the scroll bar.
 PAGE_MARGINS = (2, 12, 10, 4)
@@ -170,11 +163,8 @@ class SettingsWindow(QDialog):
 
         self._sidebar = QListWidget()
         self._sidebar.setFixedWidth(190)
-        font = self._sidebar.font()
-        font.setPointSize(11)
-        self._sidebar.setFont(font)
         self._sidebar.setSpacing(2)
-        self._sidebar.setStyleSheet(SIDEBAR_STYLE)
+        _theme.set_role(self._sidebar, _theme.Role.SIDEBAR)
         for page in _ORDER:
             self._sidebar.addItem(PAGE_TITLES[page])
         self._sidebar.setItemDelegate(_SidebarDelegate(self._sidebar))
@@ -192,7 +182,7 @@ class SettingsWindow(QDialog):
         body.addWidget(self._stack, stretch=1)
 
         self._addons_note = QLabel(st.ADDONS_CANCEL_NOTE)
-        self._addons_note.setStyleSheet("color: #888; font-size: 11px;")
+        _theme.set_role(self._addons_note, _theme.Role.NOTE)
         self._addons_note.setVisible(False)
         root.addWidget(self._addons_note)
 
@@ -231,14 +221,11 @@ class SettingsWindow(QDialog):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(4)
         title = QLabel(page.title)
-        font = title.font()
-        font.setPointSize(14)
-        font.setBold(True)
-        title.setFont(font)
+        _theme.set_role(title, _theme.Role.TITLE)
         layout.addWidget(title)
         description = QLabel(page.description)
         description.setWordWrap(True)
-        description.setStyleSheet("color: #888;")
+        _theme.set_role(description, _theme.Role.LINE)
         layout.addWidget(description)
         layout.addSpacing(6)
 

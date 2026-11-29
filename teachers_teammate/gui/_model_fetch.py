@@ -18,6 +18,7 @@ from PySide6.QtCore import QObject
 from PySide6.QtWidgets import QComboBox, QProgressBar, QWidget
 
 from ..domain.model_listing import ModelGroup, ModelListing
+from ..texts import main_window
 from ..texts.models import (
     STATUS_ERROR,
     STATUS_KEY_MISSING,
@@ -28,7 +29,7 @@ from ..texts.models import (
     model_count,
     models_from_text,
 )
-from . import _html
+from . import _html, _theme
 from ._background import LatestTask
 
 # ── busy bar ──────────────────────────────────────────────────────────────────
@@ -105,25 +106,25 @@ class ModelFetcher:
 # ── status label helpers ──────────────────────────────────────────────────────
 
 
-_STATUS_LOADING = _html.grey(STATUS_LOADING)
-_STATUS_KEY_MISSING = _html.amber(STATUS_KEY_MISSING)
-_STATUS_ERROR = _html.red(STATUS_ERROR)
+_STATUS_LOADING = _html.toned(STATUS_LOADING, _theme.Tone.MUTED)
+_STATUS_KEY_MISSING = _html.toned(STATUS_KEY_MISSING, _theme.Tone.WARNING)
+_STATUS_ERROR = _html.toned(STATUS_ERROR, _theme.Tone.ERROR)
 
 
 def _status_ok(n: int, service: str = "") -> str:
     """Return the finished status line: a green "✓ N models" (from *service* when given)."""
     what = models_from_text(n, service) if service else model_count(n)
-    return _html.green(f"✓ {what}")
+    return _html.toned(f"{main_window.DONE_MARK} {what}", _theme.Tone.SUCCESS)
 
 
 def _status_busy(text: str) -> str:
     """Return the grey line shown while the model list is still on its way."""
-    return _html.grey(f"● {text}")
+    return _html.toned(f"{main_window.DOT_MARK} {text}", _theme.Tone.MUTED)
 
 
 def _status_note(text: str) -> str:
     """Return an orange note to append to a status line."""
-    return _html.amber(text)
+    return _html.toned(text, _theme.Tone.WARNING)
 
 
 #: Status-link prefix that carries the model to take instead of the chosen one.
@@ -140,10 +141,10 @@ def _listing_status(listing: ModelListing, service: str = "") -> str:
     """
     count = len(listing.models)
     if listing.source == "failed":
-        failed = _html.amber(listing_failed(count, listing.problem))
+        failed = _html.toned(listing_failed(count, listing.problem), _theme.Tone.WARNING)
         return f"{failed} {_html.link('retry', STATUS_RETRY)}"
     if listing.source == "builtin":
-        return _html.grey(listing_builtin(count))
+        return _html.toned(listing_builtin(count), _theme.Tone.MUTED)
     return _status_ok(count, service)
 
 

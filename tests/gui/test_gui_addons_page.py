@@ -25,7 +25,7 @@ from teachers_teammate.domain.model_catalog import (
 )
 from teachers_teammate.domain.model_fit import RECOMMENDED
 from teachers_teammate.domain.providers import AddonPackage, ProviderInfo
-from teachers_teammate.gui import _dialogs
+from teachers_teammate.gui import _dialogs, _theme
 from teachers_teammate.texts import addons as txt
 from teachers_teammate.gui._constants import _SPACY_MODEL_CHOICES
 from teachers_teammate.domain.install_item import (
@@ -279,7 +279,7 @@ def test_too_large_rows_are_grey_but_checkable(qtbot) -> None:
     dlg = _make_dialog(qtbot)
     dlg._on_detection_done(_detection_results(dlg, set()))
     gpt_oss = dlg.ollama_models._model_items["gpt-oss:20b"]
-    assert gpt_oss.foreground(0).color().name().lower() == "#888888"
+    assert gpt_oss.foreground(0).color().name().lower() == _theme.MUTED.lower()
     assert bool(gpt_oss.flags() & Qt.ItemFlag.ItemIsUserCheckable)
     gpt_oss.setCheckState(0, Qt.CheckState.Checked)
     assert gpt_oss.checkState(0) is Qt.CheckState.Checked
@@ -1949,7 +1949,8 @@ def test_a_pending_package_asks_for_a_restart(qtbot) -> None:
     dlg.status.refresh()
 
     assert dlg.status._status.text() == txt.ADDONS_RESTART_NEEDED
-    assert "#e67e22" in dlg.status._status.styleSheet()
+    assert dlg.status._status.property("role") == _theme.Role.NOTE
+    assert dlg.status._status.property("tone") == _theme.Tone.WARNING
 
 
 def test_the_hint_names_the_package_pip_is_working_on(qtbot) -> None:

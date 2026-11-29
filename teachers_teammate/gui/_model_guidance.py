@@ -40,6 +40,7 @@ from ..texts.models import (
     role_text,
     suitability_text,
 )
+from . import _theme
 from ._hardware_profile_selector import HardwareProfileSelector
 from ._model_item_delegate import (
     ITEM_LABEL_COLOR_ROLE,
@@ -55,12 +56,6 @@ from ._model_item_delegate import (
 #: an install finished (``on_packages_changed``), and a profile change arrives through the
 #: window's wiring.
 OpenDownloads = Callable[[list[InstallItem], "QWidget | None"], None]
-
-_GREY = QColor("#888888")
-_ORANGE = QColor("#e67e22")
-_GREEN = QColor("#1e8449")
-_HINT_STYLE = "color: #888; font-size: 11px;"
-_WARNING_STYLE = "color: #e67e22; font-size: 11px;"
 
 #: Suitability → which group of the model list the model belongs to: 0 = suggested,
 #: 1 = works anyway, 2 = not suitable.  Groups 0 and 1 are what a teacher picks from;
@@ -107,7 +102,7 @@ class OllamaModelGuidance(QWidget):
         self._hint_lbl = QLabel("")
         self._hint_lbl.setTextFormat(Qt.TextFormat.RichText)
         self._hint_lbl.setWordWrap(True)
-        self._hint_lbl.setStyleSheet(_HINT_STYLE)
+        _theme.set_role(self._hint_lbl, _theme.Role.NOTE)
         self._hint_lbl.linkActivated.connect(self._on_download_link)
         layout.addWidget(self._hint_lbl, stretch=1)
         self._best_btn = QPushButton(USE_BEST_CHOICE)
@@ -218,15 +213,17 @@ class OllamaModelGuidance(QWidget):
             return
         rating = self._rating_for(tag)
         if rating.suitability is Suitability.TOO_LARGE:
-            self._combo.setItemData(index, _GREY, Qt.ItemDataRole.ForegroundRole)
-            label_color: QColor | None = _GREY
+            too_large = QColor(_theme.MUTED)
+            self._combo.setItemData(index, too_large, Qt.ItemDataRole.ForegroundRole)
+            label_color: QColor | None = too_large
         elif rating.suitability is Suitability.WRONG_KIND:
-            self._combo.setItemData(index, _ORANGE, Qt.ItemDataRole.ForegroundRole)
-            label_color = _ORANGE
+            wrong_kind = QColor(_theme.WARNING)
+            self._combo.setItemData(index, wrong_kind, Qt.ItemDataRole.ForegroundRole)
+            label_color = wrong_kind
         else:
             self._combo.setItemData(index, None, Qt.ItemDataRole.ForegroundRole)
             suggested = rating.suitability in (Suitability.BEST, Suitability.GOOD)
-            label_color = _GREEN if suggested else None
+            label_color = QColor(_theme.SUCCESS) if suggested else None
         label = role_text(rating.role) or compact_suitability_text(
             rating.suitability, self._category, very_slow=rating.very_slow
         )
@@ -276,7 +273,8 @@ class OllamaModelGuidance(QWidget):
                 card_gb=self.active_card_gb(),
                 very_slow=rating.very_slow,
             )
-        self._hint_lbl.setStyleSheet(_WARNING_STYLE if warning else _HINT_STYLE)
+        tone = _theme.Tone.WARNING if warning else _theme.Tone.MUTED
+        _theme.set_role(self._hint_lbl, _theme.Role.NOTE, tone)
         self._hint_lbl.setText(hint)
 
     def _update_button(self) -> None:

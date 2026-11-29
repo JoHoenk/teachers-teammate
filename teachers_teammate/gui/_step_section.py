@@ -6,9 +6,11 @@ everywhere; keeping them here means the look is set once and the panel only name
 
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ..texts import main_window as txt
+from . import _theme
 
 
 def step_header(text: str, tooltip: str) -> QWidget:
@@ -17,12 +19,10 @@ def step_header(text: str, tooltip: str) -> QWidget:
     h = QHBoxLayout(row)
     h.setContentsMargins(0, 4, 0, 2)
     lbl = QLabel(text.upper())
-    lbl.setStyleSheet("QLabel { font-size: 11pt; font-weight: bold; color: #aaa; }")
+    _theme.set_role(lbl, _theme.Role.HEADING)
     info = QLabel(txt.STEP_INFO_MARK)
-    info.setStyleSheet(
-        "QLabel { color: white; background: #2980b9; border-radius: 9px; "
-        "padding: 1px 5px; font-size: 11pt; font-weight: normal; }"
-    )
+    _theme.set_role(info, _theme.Role.INFO_DISC, tone=_theme.Tone.INFO)
+    info.setAlignment(Qt.AlignmentFlag.AlignCenter)
     info.setToolTip(tooltip)
     h.addWidget(lbl)
     h.addStretch()
@@ -38,6 +38,6 @@ def separator() -> QWidget:
     layout.setSpacing(0)
     line = QFrame()
     line.setFrameShape(QFrame.Shape.HLine)
-    line.setStyleSheet("color: #444;")
+    _theme.set_role(line, _theme.Role.SEPARATOR)
     layout.addWidget(line)
     return container

@@ -51,6 +51,7 @@ from ...texts.privacy import (
     plain_http_note,
     text_note,
 )
+from .. import _theme
 from .._data_flow_summary import LocationHint
 from .._hardware_profile_selector import HardwareProfileSelector
 from .._model_fetch import (
@@ -333,7 +334,7 @@ class AiServiceSection(QWidget):
 
         self._same_model_tip_lbl = QLabel(SAME_MODEL_TIP)
         self._same_model_tip_lbl.setWordWrap(True)
-        self._same_model_tip_lbl.setStyleSheet("color: #888; font-size: 11px;")
+        _theme.set_role(self._same_model_tip_lbl, _theme.Role.NOTE)
         self._same_model_tip_lbl.setVisible(False)
         form.addRow("", self._same_model_tip_lbl)
 

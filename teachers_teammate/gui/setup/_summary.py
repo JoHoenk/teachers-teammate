@@ -25,12 +25,12 @@ from ...domain.model_tags import short_model_name
 from ...domain.stages import Stage
 from ...texts import setup as words
 from ...texts.setup import name_model_label
+from .. import _theme
 
 _MB_BELOW_GB = 0.1
 
 #: How wide the step name column is, so the details line up.
 _NAME_WIDTH = 150
-_HINT_STYLE = "color: #666;"
 
 
 @dataclass(frozen=True)
@@ -277,6 +277,6 @@ class SummaryRows(QWidget):
 def _hint(text: str) -> QLabel:
     """Return *text* as a small grey note at the end of a row."""
     label = QLabel(text)
-    label.setStyleSheet(_HINT_STYLE)
+    _theme.set_role(label, _theme.Role.NOTE)
     label.setAlignment(Qt.AlignmentFlag.AlignTop)
     return label

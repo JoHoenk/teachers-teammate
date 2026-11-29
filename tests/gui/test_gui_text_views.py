@@ -25,7 +25,8 @@ from teachers_teammate.domain.proofreading.review import (
     edit_note,
 )
 from teachers_teammate.domain.proofreading.text_edits import TextEdit
-from teachers_teammate.gui._formatted_text import TASK_TEXT_COLOUR, document_from_qt
+from teachers_teammate.gui import _theme
+from teachers_teammate.gui._formatted_text import document_from_qt
 from teachers_teammate.gui.check import _style
 from teachers_teammate.gui.check._masking import Masking
 from teachers_teammate.gui.check._text_views import (
@@ -181,7 +182,7 @@ def test_the_printed_text_is_drawn_grey_under_the_marks(qtbot) -> None:
 
     selections = view._task_selections()
     assert [selection.cursor.selectedText() for selection in selections] == [RAW]
-    assert selections[0].format.foreground().color().name() == QColor(TASK_TEXT_COLOUR).name()
+    assert selections[0].format.foreground().color().name() == QColor(_theme.MUTED).name()
 
 
 def test_the_ranges_of_another_text_are_dropped(qtbot) -> None:
@@ -363,7 +364,7 @@ def test_the_students_crossed_out_words_are_grey(qtbot) -> None:
     qtbot.addWidget(view)
     view.set_text("Der ~~bunte~~ braune Hund.", "markdown")
 
-    assert _colour_at(view, "bunte") == _style.STUDENT_STRIKE
+    assert _colour_at(view, "bunte") == QColor(_theme.MUTED).name()
 
 
 @pytest.mark.gui
@@ -376,7 +377,7 @@ def test_the_model_took_out_words_are_red_in_the_marked_view(qtbot) -> None:
     view = _view(qtbot, MarkedView, _document())
 
     assert view.toPlainText() == "Der bunte braune Hund bellt laut."
-    assert _colour_at(view, "bunte") == _style.MODEL_STRIKE
+    assert _colour_at(view, "bunte") == QColor(_theme.ERROR).name()
 
 
 @pytest.mark.gui
@@ -401,7 +402,7 @@ def test_an_inserted_word_shows_no_struck_words(qtbot) -> None:
     view = _view(qtbot, MarkedView, _document("Der Hund bellt laut.", CORRECTED))
 
     assert view.toPlainText() == CORRECTED
-    assert _colour_at(view, "braune") != _style.MODEL_STRIKE
+    assert _colour_at(view, "braune") != QColor(_theme.ERROR).name()
 
 
 # ── Names hidden ──────────────────────────────────────────────────────────

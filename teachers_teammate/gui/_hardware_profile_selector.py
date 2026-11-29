@@ -38,10 +38,9 @@ from ..texts.models import (
     profile_text,
     read_only_profile_text,
 )
-from . import _html
+from . import _html, _theme
 from ._background import LatestTask
 
-_STATUS_STYLE = "color: #888; font-size: 11px;"
 #: How often the free memory is read again while the page is visible.
 _FREE_MEMORY_INTERVAL_MS = 10_000
 
@@ -85,7 +84,7 @@ class HardwareProfileSelector(QWidget):
         if read_only:
             self._status_lbl = QLabel(CHECKING_COMPUTER)
             self._status_lbl.setWordWrap(True)
-            self._status_lbl.setStyleSheet(_STATUS_STYLE)
+            _theme.set_role(self._status_lbl, _theme.Role.NOTE)
             self._status_lbl.setToolTip(READ_ONLY_PROFILE_TOOLTIP)
             layout.addWidget(self._status_lbl)
         else:
@@ -107,7 +106,7 @@ class HardwareProfileSelector(QWidget):
             status_layout.setContentsMargins(0, 0, 0, 0)
             self._status_lbl = QLabel(CHECKING_COMPUTER)
             self._status_lbl.setWordWrap(True)
-            self._status_lbl.setStyleSheet(_STATUS_STYLE)
+            _theme.set_role(self._status_lbl, _theme.Role.NOTE)
             status_layout.addWidget(self._status_lbl, stretch=1)
             self._detect_again_lbl = QLabel(_html.link("detect", DETECT_AGAIN))
             self._detect_again_lbl.linkActivated.connect(self._on_detect_again)

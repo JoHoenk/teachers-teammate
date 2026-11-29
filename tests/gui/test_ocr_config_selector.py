@@ -13,6 +13,7 @@ from teachers_teammate.domain.data_location import DataLocation, StageLocation
 from teachers_teammate.domain.install_item import InstallItem, InstallKind
 from teachers_teammate.domain.hardware_profile import HardwareProfileSetting
 from teachers_teammate.domain.model_catalog import DEFAULT_OCR_MODEL
+from teachers_teammate.gui import _theme
 from teachers_teammate.gui._model_item_delegate import ITEM_LABEL_ROLE
 from teachers_teammate.gui._ocr_config_selector import OcrConfigSelector
 
@@ -514,7 +515,7 @@ def test_the_ollama_hint_comes_back_when_ollama_does_not_answer(qtbot) -> None:
     widget._picker._on_models_fetched([])
 
     assert not widget._picker._guidance.isHidden()
-    assert "#c0392b" in widget._picker._status_lbl.text()
+    assert _theme.ERROR in widget._picker._status_lbl.text()
 
 
 # ── the built-in reader ─────────────────────────────────────────────────────

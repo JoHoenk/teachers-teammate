@@ -22,7 +22,7 @@ py_binary(
     srcs = ["inventory.py"],
     # The sources it scans: ``bazel run`` starts in the runfiles, where they sit under the
     # paths ``SCANNED`` names.
-    data = ["//teachers_teammate:user_text_sources"],
+    data = ["//teachers_teammate:app_sources"],
     main = "inventory.py",
     visibility = ["//visibility:public"],
     deps = [":user_text_lib"],

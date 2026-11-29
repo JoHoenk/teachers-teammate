@@ -1035,17 +1035,19 @@ def test_uses_line_is_grey_while_the_step_is_off_and_escapes_names() -> None:
            is grey all over
     """
     from teachers_teammate.domain.data_location import DataLocation  # noqa: PLC0415
-    from teachers_teammate.gui._data_flow_summary import level_color, uses_line  # noqa: PLC0415
+    from teachers_teammate.gui import _theme  # noqa: PLC0415
+    from teachers_teammate.gui._data_flow_summary import level_tone, uses_line  # noqa: PLC0415
 
     stage = _stage("correction", DataLocation.ONLINE, "<b>x</b>")
 
     on = uses_line(stage, "m")
     off = uses_line(stage, "m", enabled=False)
 
+    level = _theme.TONE_COLOURS[level_tone(stage.privacy_level)]
     assert "&lt;b&gt;x&lt;/b&gt;" in on
-    assert level_color(stage.privacy_level) in on
-    assert level_color(stage.privacy_level) not in off
-    assert "#888" in off
+    assert level in on
+    assert level not in off
+    assert _theme.MUTED in off
     assert "m · " in off  # still says what ticking it would use
 
 

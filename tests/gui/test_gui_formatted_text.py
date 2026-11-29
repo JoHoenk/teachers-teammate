@@ -9,10 +9,8 @@ from PySide6.QtTest import QTest
 
 from teachers_teammate.application.formatting import TextFormatter
 from teachers_teammate.domain.formatted_text import Block, FormattedDocument, Span, Style
+from teachers_teammate.gui import _theme
 from teachers_teammate.gui._formatted_text import (
-    INSERT_COLOUR,
-    STRIKE_COLOUR,
-    STUDENT_STRIKE_COLOUR,
     FormattedTextEdit,
     _toggle,
     document_from_qt,
@@ -42,9 +40,9 @@ def test_render_html_highlights_struck_and_inserted_text(qtbot) -> None:
 
     html_text = render_html(doc)
 
-    assert f"color:{STRIKE_COLOUR}" in html_text
+    assert f"color:{_theme.ERROR}" in html_text
     assert "<s>backpack</s>" in html_text
-    assert f"color:{INSERT_COLOUR}" in html_text
+    assert f"color:{_theme.INSERT}" in html_text
     assert "<sup>passport</sup>" in html_text
 
 
@@ -66,14 +64,14 @@ def test_render_html_escapes_text_and_keeps_line_breaks(qtbot) -> None:
 def test_render_html_colours_crossed_out_words_as_asked(qtbot) -> None:
     """
     Given  a paragraph with a crossed-out word
-    When   render_html is called with and without a strike colour
+    When   render_html is called with and without a strike tone
     Then   the default is the model's red and the given one is used instead
     """
     doc = TextFormatter.document("my ~~backpack~~ bag", "markdown")
 
-    assert f"color:{STRIKE_COLOUR}" in render_html(doc)
-    assert f"color:{STUDENT_STRIKE_COLOUR}" in render_html(doc, strike_colour=STUDENT_STRIKE_COLOUR)
-    assert STRIKE_COLOUR not in render_html(doc, strike_colour=STUDENT_STRIKE_COLOUR)
+    assert f"color:{_theme.ERROR}" in render_html(doc)
+    assert f"color:{_theme.MUTED}" in render_html(doc, strike=_theme.Tone.MUTED)
+    assert _theme.ERROR not in render_html(doc, strike=_theme.Tone.MUTED)
 
 
 @pytest.mark.gui
@@ -204,7 +202,7 @@ def test_toggling_strike_or_insert_twice_restores_the_default_colour(qtbot, attr
     marked = view.currentCharFormat().foreground().color().name()
     _toggle(view, attribute)
 
-    assert marked in (STRIKE_COLOUR, INSERT_COLOUR)
+    assert marked in (_theme.ERROR, _theme.INSERT)
     assert not view.currentCharFormat().fontStrikeOut()
     assert view.currentCharFormat().foreground().style() == Qt.BrushStyle.NoBrush
     assert view.currentCharFormat().verticalAlignment() == (
@@ -258,6 +256,24 @@ def test_enter_after_a_figure_placeholder_starts_an_unstyled_paragraph(qtbot) ->
 
 
 @pytest.mark.gui
+def test_a_bracketed_paragraph_the_student_struck_stays_a_paragraph(qtbot) -> None:
+    """
+    Given  an italic paragraph in brackets whose words the student struck, as the Check view
+           shows it
+    When   the view's document is read back
+    Then   it stays a paragraph carrying the strike, not the muted placeholder of a figure
+    """
+    doc = TextFormatter.document("*~~[Skizze]~~*", "markdown")
+    qt_doc = QTextDocument()
+    qt_doc.setHtml(render_html(doc, strike=_theme.Tone.MUTED))
+
+    result = document_from_qt(qt_doc)
+
+    assert [block.kind for block in result.blocks] == ["paragraph"]
+    assert any(Style.STRIKE in span.style for span in result.blocks[0].spans)
+
+
+@pytest.mark.gui
 def test_chip_placeholders_keeps_the_placeholder_text(qtbot) -> None:
     """
     Given  rendered HTML that contains placeholders and markup
@@ -281,13 +297,9 @@ def test_chip_placeholders_sets_a_text_colour_for_the_light_background(qtbot) ->
     When   chip_placeholders() wraps it
     Then   the chip also sets a dark text colour, so a dark theme's light text cannot wash out
     """
-    from teachers_teammate.gui._formatted_text import (  # noqa: PLC0415
-        PLACEHOLDER_BACKGROUND,
-        PLACEHOLDER_TEXT,
-        chip_placeholders,
-    )
+    from teachers_teammate.gui._formatted_text import chip_placeholders  # noqa: PLC0415
 
     marked = chip_placeholders("<p>[PERSON_1]</p>", ["[PERSON_1]"])
 
-    assert f"background-color:{PLACEHOLDER_BACKGROUND}" in marked
-    assert f"color:{PLACEHOLDER_TEXT}" in marked
+    assert f"background-color:{_theme.HIGHLIGHT}" in marked
+    assert f"color:{_theme.HIGHLIGHT_TEXT}" in marked

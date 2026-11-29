@@ -16,6 +16,7 @@ from ...config import OcrConfig
 from ...settings_schema import DEFAULTS
 from ...texts import settings as st
 from ...texts.models import EXPERT_SETTINGS
+from .. import _theme
 from .._collapsible_section import CollapsibleSection
 from .._ocr_config_selector import ScanQualityControls
 from ._page import SettingsContext, SettingsPage, SettingsPageBase
@@ -71,7 +72,7 @@ class ScanQualityPage(SettingsPageBase):
         marks_layout.addWidget(self._scan_marks)
         marks_note = QLabel(st.SCAN_MARKS_NOTE)
         marks_note.setWordWrap(True)
-        marks_note.setStyleSheet("color: #888888;")
+        _theme.set_role(marks_note, _theme.Role.NOTE)
         marks_layout.addWidget(marks_note)
         layout.addWidget(marks_group)
 

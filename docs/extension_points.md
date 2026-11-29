@@ -250,6 +250,26 @@ factory in `messages.py` (the name and parameters of the `texts` function), the 
 `tests/unit/test_messages.py`. A released key's value never changes. A test of the raise site
 checks `raised.value.args[0].key`, not the wording.
 
+## New colour, font size or widget look
+
+Two homes, no third: `gui/_theme.py` for a colour, a size and a widget's role, `gui/_html.py` for
+the words of a `style` attribute in rich text. `tools/style/inventory.py` finds a hex value, an
+`rgb()`, a `color`/`background`/`font-weight` declaration, a `font-size`, a `QColor` from numbers,
+a Qt colour (`Qt.white`), a sized `QFont`, a theme value renamed or imported by name, a
+`setProperty("role"|"tone")`, or a `setStyleSheet` / `setPointSize` / `setPixelSize` call in
+`gui/` and `texts/`;
+`tests/unit/test_styles_centralised.py` fails on a finding that is not in
+`tools/style/allowlist.py`, which is empty and may only shrink.
+
+A colour is a named value in `_theme.py` and a role that uses it, or a `Tone` where a line's
+colour says the state it reports. A size is a `step` in the role's `RoleRule`: the platform's font
+plus points, never a number at the widget. A widget calls `set_role(widget, Role.NOTE)` — again
+when its state changes, so it redraws — and paints through `QColor(_theme.X)`. A new role is one
+`Role` member and one `RULES` entry; a sentence that needs a colour of its own in rich text calls
+`_html`, never writes the `style` where it is shown. `tests/gui/test_theme.py` holds every role to
+a rule and every role × tone pair at 4.5:1 against `BACKGROUND` and against its fill.
+See {doc}`gui` → "The theme"
+
 ## The window's tabs
 
 Tab 0 *Documents*, tab 1 *Check* (`gui/check/_page.py:CheckPage`, driven by `CheckController`;

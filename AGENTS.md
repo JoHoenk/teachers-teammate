@@ -50,6 +50,8 @@ service per topic; the only entry for GUI and CLI; does not import `texts/`) →
 - No discovery or availability logic in GUI or CLI: it goes in the owning service.
 - Teacher-facing sentences live in `texts/`, never as literals; dialogs and file pickers go through
   `gui/_dialogs.py`.
+- Colours, font sizes and widget looks live in `gui/_theme.py`; a widget names a role, never a
+  stylesheet.
 - An `infrastructure` failure carries a `Message` (key + data), worded in `texts/messages.py`. Pass a
   caught error as `message_of(exc)`, never `str(exc)`. A new key: enum value, factory, renderer,
   golden line in `tests/unit/test_messages.py`; a released key's value never changes.

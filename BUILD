@@ -73,6 +73,7 @@ _LINTED = [
     "//tools/ocr_eval:records",
     "//tools/packaging:lint_lib",
     "//tools/release:lint_lib",
+    "//tools/style:style_lib",
     "//tools/user_text:user_text_lib",
 ]
 

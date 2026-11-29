@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import pytest
-import qdarkstyle
 from PySide6.QtCore import QPoint, QRect
 from PySide6.QtGui import QColor, QImage, QPalette
-from PySide6.QtWidgets import QApplication, QBoxLayout
+from PySide6.QtWidgets import QBoxLayout
 
 from teachers_teammate.application.check_document import CheckDocument, check_document_of
 from teachers_teammate.application.check_items import ItemKind
@@ -17,6 +16,7 @@ from teachers_teammate.domain.proofreading.review import (
     edit_note,
 )
 from teachers_teammate.texts import review as txt
+from teachers_teammate.gui import _theme
 from teachers_teammate.gui.check import _style
 from teachers_teammate.gui.check._masking import Masking
 from teachers_teammate.domain.teacher_work import WorkStatus
@@ -35,6 +35,8 @@ from teachers_teammate.gui.check._side_panel import (
 )
 from teachers_teammate.application.document_view import DocumentStateView
 from teachers_teammate.texts import check as check_txt
+
+from ._wcag import contrast
 
 RAW = "Der bunte Hund bellt. Die Katze mauzt."
 CORRECTED = "Der braune Hund bellt. Die Katze mauzt."
@@ -1091,8 +1093,8 @@ def test_the_card_shows_the_category_as_a_neutral_chip(qtbot) -> None:
     panel = _panel(qtbot, _document(review=_note(RAW, CORRECTED)))
     body = panel._card._body.text()
 
-    assert f"background-color:{_style.CHIP_BACKGROUND}" in body
-    assert f"color:{_style.CHIP_TEXT}" in body
+    assert f"background-color:{_theme.CHIP_BACKGROUND}" in body
+    assert f"color:{_theme.CHIP_TEXT}" in body
     assert "Word choice" in body
 
 
@@ -1118,7 +1120,7 @@ def test_the_notes_of_a_change_are_tags(qtbot) -> None:
     panel = _panel(qtbot, _document(review=review))
     body = panel._card._body.text()
 
-    assert f"background-color:{_style.CHIP_BACKGROUND}" in body
+    assert f"background-color:{_theme.CHIP_BACKGROUND}" in body
     assert txt.OPTIONAL_CHANGE in body
     assert txt.AI_NOT_SURE in body
     assert "Farbe." in body
@@ -1401,36 +1403,6 @@ def _has_colour_like(image: QImage, colour: QColor, *, tolerance: int = 24) -> b
     )
 
 
-def _luminance(colour: QColor) -> float:
-    """The relative luminance of *colour*, as WCAG defines it."""
-
-    def channel(value: int) -> float:
-        share = value / 255
-        return share / 12.92 if share <= 0.03928 else ((share + 0.055) / 1.055) ** 2.4
-
-    return (
-        0.2126 * channel(colour.red())
-        + 0.7152 * channel(colour.green())
-        + 0.0722 * channel(colour.blue())
-    )
-
-
-def _contrast(first: QColor, second: QColor) -> float:
-    """The contrast ratio between two colours, from 1 (none) to 21 (black on white)."""
-    lighter, darker = sorted((_luminance(first), _luminance(second)), reverse=True)
-    return (lighter + 0.05) / (darker + 0.05)
-
-
-@pytest.fixture
-def dark_theme():
-    """Give the session the theme the app runs with, and take it away again."""
-    app = QApplication.instance()
-    before = app.styleSheet()
-    app.setStyleSheet(qdarkstyle.load_stylesheet(qt_api="pyside6"))
-    yield
-    app.setStyleSheet(before)
-
-
 @pytest.mark.gui
 def test_a_looked_at_row_stays_readable(qtbot, dark_theme) -> None:
     """
@@ -1443,7 +1415,7 @@ def test_a_looked_at_row_stays_readable(qtbot, dark_theme) -> None:
     colour = _style.row_text(palette, looked_at=True, selected=False)
 
     assert _has_colour_like(_row_image(panel, 0), colour)
-    assert _contrast(colour, palette.color(QPalette.ColorRole.Base)) >= 4.5
+    assert contrast(colour, palette.color(QPalette.ColorRole.Base)) >= 4.5
 
 
 @pytest.mark.gui
@@ -1460,7 +1432,7 @@ def test_the_chosen_row_is_drawn_in_the_selection_colours(qtbot, dark_theme) -> 
     qtbot.wait(10)
 
     assert _has_colour_like(_row_image(panel, 0), colour)
-    assert _contrast(colour, palette.color(QPalette.ColorRole.Highlight)) >= 4.5
+    assert contrast(colour, palette.color(QPalette.ColorRole.Highlight)) >= 4.5
 
 
 def _ink_runs(image: QImage, background: QColor, *, after: int) -> list[tuple[int, int]]:
@@ -1495,7 +1467,7 @@ def test_a_row_has_the_accent_of_its_kind_at_the_left_edge(qtbot, dark_theme) ->
 
     for index, kind in enumerate((ItemKind.CORRECTION, ItemKind.UNCLEAR)):
         image = _row_image(panel, index)
-        assert image.pixelColor(0, image.height() // 2) == QColor(_style.MARK_ACCENTS[kind])
+        assert image.pixelColor(0, image.height() // 2) == QColor(_theme.MARK_ACCENTS[kind])
 
 
 @pytest.mark.gui
@@ -1510,7 +1482,7 @@ def test_the_bar_of_a_spelling_row_is_the_paler_accent(qtbot, dark_theme) -> Non
 
     assert panel._rows[0].is_minor
     assert image.pixelColor(0, image.height() // 2) == QColor(
-        _style.pale(_style.MARK_ACCENTS[ItemKind.CORRECTION])
+        _theme.pale(_theme.MARK_ACCENTS[ItemKind.CORRECTION])
     )
 
 
@@ -1523,7 +1495,7 @@ def test_the_accent_bar_stays_on_the_chosen_row(qtbot, dark_theme) -> None:
     """
     panel = _panel(qtbot, _document(review=_note(RAW, CORRECTED)))
     image = _row_image(panel, 0)
-    accent = QColor(_style.MARK_ACCENTS[ItemKind.CORRECTION])
+    accent = QColor(_theme.MARK_ACCENTS[ItemKind.CORRECTION])
 
     assert panel._list.currentRow() == 0
     assert image.pixelColor(0, image.height() // 2) == accent
@@ -1597,7 +1569,7 @@ def test_looking_at_a_row_does_not_move_its_words_or_its_badge(qtbot, dark_theme
     panel = _panel(qtbot, _walk_document())
     panel._list.setCurrentRow(-1)
     qtbot.wait(10)
-    chip = QColor(_style.CHIP_BACKGROUND)
+    chip = QColor(_theme.CHIP_BACKGROUND)
 
     def drawn() -> tuple[list[tuple[int, int]], int]:
         """The runs of ink right of the bar, and where the badge starts."""
@@ -1639,7 +1611,7 @@ def test_the_badge_keeps_its_colour_on_a_looked_at_row(qtbot, dark_theme) -> Non
     Then   the badge is the same grey in both, so the category still reads
     """
     panel = _panel(qtbot, _walk_document())
-    badge = QColor(_style.CHIP_BACKGROUND)
+    badge = QColor(_theme.CHIP_BACKGROUND)
     assert _has_colour(_row_image(panel, 0), badge)
 
     panel.set_looked_at(frozenset({"edit:1"}), (1, 3))
@@ -1657,8 +1629,8 @@ def test_a_grammar_row_and_a_spelling_row_draw_the_same_badge(qtbot) -> None:
     """
     panel = _panel(qtbot, _walk_document(categories=("grammar", "spelling", "spelling", "grammar")))
 
-    assert _has_colour(_row_image(panel, 0), QColor(_style.CHIP_BACKGROUND))
-    assert _has_colour(_row_image(panel, 1), QColor(_style.CHIP_BACKGROUND))
+    assert _has_colour(_row_image(panel, 0), QColor(_theme.CHIP_BACKGROUND))
+    assert _has_colour(_row_image(panel, 1), QColor(_theme.CHIP_BACKGROUND))
 
 
 @pytest.mark.gui
@@ -1681,8 +1653,8 @@ def test_a_row_without_a_category_says_what_kind_it_is(qtbot) -> None:
         check_txt.BADGE_UNCLEAR,
         check_txt.BADGE_LEFT_OUT,
     ]
-    assert _has_colour(_row_image(panel, 0), QColor(_style.CHIP_BACKGROUND))
-    assert _has_colour(_row_image(panel, 1), QColor(_style.CHIP_BACKGROUND))
+    assert _has_colour(_row_image(panel, 0), QColor(_theme.CHIP_BACKGROUND))
+    assert _has_colour(_row_image(panel, 1), QColor(_theme.CHIP_BACKGROUND))
 
 
 @pytest.mark.gui
@@ -1897,11 +1869,11 @@ def test_the_legend_says_what_every_colour_and_mark_of_the_tab_means(qtbot) -> N
     """
     legend = _legend_html()
 
-    for accent in set(_style.MARK_ACCENTS.values()):
+    for accent in set(_theme.MARK_ACCENTS.values()):
         assert accent in legend
-    assert _style.pale(_style.MARK_ACCENTS[ItemKind.CORRECTION]) in legend
-    assert _style.MODEL_STRIKE in legend
-    assert _style.STUDENT_STRIKE in legend
+    assert _theme.pale(_theme.MARK_ACCENTS[ItemKind.CORRECTION]) in legend
+    assert _theme.ERROR in legend
+    assert _theme.MUTED in legend
     for line in (
         check_txt.LEGEND_CORRECTION,
         check_txt.LEGEND_OWN,

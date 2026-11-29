@@ -1834,6 +1834,11 @@ app_test(
     deps = ["//tools/ocr_eval:lib"],
 )
 
+app_test(
+    "tools/test_ocr_eval_suspects.py",
+    deps = ["//tools/ocr_eval:lib"],
+)
+
 # Every tool binary starts: `--help` exits 0, and so does each subcommand's `--help`.  The binaries
 # are data, so the test starts them the way a person does, with the runfiles Bazel gives them.
 app_test(

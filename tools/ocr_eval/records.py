@@ -18,6 +18,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import MISSING, dataclass, fields, is_dataclass
 import re
+from types import NoneType, UnionType
 from typing import Any, get_args, get_origin, get_type_hints
 
 from teachers_teammate.domain.data_location import LOCAL_OCR_ENGINES
@@ -25,7 +26,7 @@ from tools.evaluation.core.formats import FormatError, check_format
 
 from . import presets
 
-FORMAT = 3
+FORMAT = 4
 """The version of a record; a field changes with a bump, never silently."""
 
 TYPE = "ocr-run"
@@ -114,6 +115,12 @@ class PageNumbers:
     seconds: float = 0.0
     answer_tokens: int = 0
     steps: tuple[StepTrace, ...] = ()
+    vram_peak_mb: int | None = None
+    """The card's peak memory while the page was read, from the sampler; ``None`` without one."""
+    shared: bool = False
+    """Another model was loaded before or after the page: its seconds are not this model's alone."""
+    missed: tuple[int, ...] = ()
+    """The indexes of the transcription's words the reading did not get right, by position only."""
 
 
 @dataclass(frozen=True)
@@ -149,6 +156,19 @@ class Header:
     """The licence the model's weights come under, as the catalog or a survey claims it."""
     memory_mb: int = 0
     """The model's memory as the server reported it, or the reader's peak memory."""
+    repeat: int = 1
+    """Which reading of this ask the run is: a repeat reads the same pages again, for the spread."""
+    sample: int = 0
+    """How many pages of the side the run drew, with a fixed seed; 0 for every page."""
+    ollama_version: str = ""
+    quantization: str = ""
+    parameter_size: str = ""
+    isolated: bool = False
+    """Whether every other model was unloaded first, and this one afterwards."""
+    gpu_sampler: str = ""
+    """What read the card's memory: ``amd`` or ``nvidia`` here, ``agent/<vendor>`` remotely."""
+    vram_baseline_mb: int | None = None
+    """The card's memory in use before the model was loaded; ``None`` without a sampler."""
 
 
 @dataclass(frozen=True)
@@ -279,8 +299,9 @@ def _value(hint: Any, value: Any, where: str) -> Any:
                 _decoded(item, one, f"{where}[{index}]") for index, one in enumerate(value)
             )
         return tuple(item(one) for one in value)
-    if hint == float | None:
-        return None if value is None else float(value)
+    if get_origin(hint) is UnionType:
+        inner = next(arg for arg in get_args(hint) if arg is not NoneType)
+        return None if value is None else inner(value)
     return hint(value)
 
 

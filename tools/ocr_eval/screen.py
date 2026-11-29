@@ -6,7 +6,7 @@ reader's row.
     bazel run //tools/ocr_eval:cli -- screen --url http://127.0.0.1:11434
 
 A drawn page is read, not one of the set, so the question *is this a reading model at all* is
-answered before a page of the set is spent on it: the tag pulls, the server says the model sees
+answered before a page of the set is spent on it: the server holds the tag and says the model sees
 images, the answer is not empty.  A tag the server does not hold is a row of the table and a line
 on stderr; every other row is timed all the same.  What a page costs is measured on the same
 pages: :data:`LINES` ruled line counts, the seconds of each and the memory the model holds.  The
@@ -77,7 +77,7 @@ class Presence:
 
     tag: str
     on_server: bool
-    """The server knows the tag: its weights are there to pull."""
+    """The server holds the tag."""
     vision: bool | None
     """Whether the server lists vision among the model's capabilities; ``None``: it did not say."""
     licence: str

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from tools.ocr_eval import report, records, runs
@@ -173,3 +175,96 @@ def test_a_row_says_how_many_pages_failed() -> None:
     text = report.table([_stored("qwen3-vl:8b", _page(flags=("cut_off",)))])
 
     assert "1 (100%)" in text
+
+
+def _run(
+    *pages: records.PageNumbers,
+    machine: str = "rx9070xt-server",
+    cpu_only: bool = False,
+    repeat: int = 1,
+    baseline_mb: int | None = None,
+) -> runs.Stored:
+    """Return a stored run of qwen3-vl:8b on *machine*, its device and repeat named."""
+    record = records.RunRecord(
+        header=records.Header(
+            model="qwen3-vl:8b",
+            engine="ollama",
+            prompt="app",
+            preset="R",
+            machine=machine,
+            cpu_only=cpu_only,
+            repeat=repeat,
+            memory_mb=6144,
+            vram_baseline_mb=baseline_mb,
+        ),
+        pages=pages or (_page(),),
+    )
+    return runs.Stored(runs.run_name(record.header), record)
+
+
+def test_the_card_and_the_processor_stand_in_one_row() -> None:
+    """Given one ask read on a machine's card and on another machine's processor
+    When   the report is made
+    Then   its seconds table has one row for the ask and one column per machine and device
+    """
+    card = _run(replace(_page(), seconds=2.0))
+    processor = _run(replace(_page(), seconds=30.0), machine="rx9070xt-server-cpu", cpu_only=True)
+
+    speed = report.speed_rows([card, processor])
+
+    assert speed[0] == "| Ask | rx9070xt-server (gpu) | rx9070xt-server-cpu (cpu) |"
+    assert len(speed) == 3
+    assert speed[2].endswith("| 2.0 | 30.0 |")
+
+
+def test_runs_of_one_machine_get_no_seconds_table() -> None:
+    """Given two runs made on one machine's card
+    When   the report is made
+    Then   there is no seconds table: the first table's column already says it all
+    """
+    found = [_run(), _run(_page("s02"), repeat=2)]
+
+    assert report.speed_rows(found) == []
+    assert "Seconds per page" not in report.table(found)
+
+
+def test_repeats_show_their_spread_and_stay_out_of_the_first_table() -> None:
+    """Given a run and its second repeat, which read one of two pages otherwise
+    When   the report is made
+    Then   the first table has one row, and the repeats table names the largest gap on one page
+    """
+    first = _run(_page("s01", cer=0.1), _page("s02", cer=0.2))
+    second = _run(_page("s01", cer=0.1), _page("s02", cer=0.3), repeat=2)
+
+    text = report.table([first, second])
+
+    assert len(report.rows([first, second])) == 3
+    assert "## Repeats" in text
+    spread = report.spread_rows([first, second])
+    assert spread[2] == f"| `{first.name}` | 2 | 2 | 15.0 % / 20.0 % | 10.0 | 1 |"
+
+
+def test_a_page_read_beside_another_model_is_left_out_of_the_seconds() -> None:
+    """Given a run of two pages, one read while another model was loaded
+    When   the report is made
+    Then   the seconds are the clean page's, starred, and a note says why
+    """
+    clean = replace(_page("s01"), seconds=2.0)
+    shared = replace(_page("s02"), seconds=9.0, shared=True)
+
+    text = report.table([_run(clean, shared)])
+
+    assert _column(text.split("\n\n")[0], "s/page") == ["2.0\\*"]
+    assert report.SHARED_NOTE in text
+
+
+def test_a_sampled_run_shows_what_the_card_took_over_its_idle_use() -> None:
+    """Given a run whose sampler read 800 MiB idle and a peak of 7,000 MiB
+    When   the report is made
+    Then   the memory is the rise, marked as sampled
+    """
+    page = replace(_page(), vram_peak_mb=7000)
+
+    text = report.table([_run(page, baseline_mb=800)])
+
+    assert _column(text, "Memory") == ["6.1 GB (card, sampled)"]

@@ -5,7 +5,8 @@ machine, beside the pages, and never goes into the store.  A campaign reads thir
 dozen models; without the cache every rerun pays for all of them again.
 
 The key is what decides the answer, :func:`key_of` lists it — the page, the ask, the machine and
-the device: seconds belong to one machine on one device, and the cache hands them back.  A changed
+the device: seconds belong to one machine on one device, and the cache hands them back.  The
+repeat is part of it too, so a repeat reads the page again instead of finding the first reading.  A changed
 tag digest, prompt or threshold therefore misses, and a campaign that only adds a report column
 reads nothing again.
 """
@@ -22,7 +23,7 @@ from tools.evaluation.core.hashing import sha256_json
 
 from .engine import Answer, Ask
 
-FORMAT = 2
+FORMAT = 3
 """The version of a cached reading; another version is read again, not guessed at."""
 
 APP_NAME = "teachers-teammate"
@@ -43,6 +44,7 @@ def key_of(
     image_sha256: str,
     auto_identity: tuple[str, ...],
     machine: str,
+    repeat: int = 1,
 ) -> str:
     """Return the key of one reading: everything that decides what the model answers.
 
@@ -63,6 +65,7 @@ def key_of(
             "detector": list(ask.detector),
             "machine": machine,
             "cpu_only": ask.cpu_only,
+            "repeat": repeat,
         }
     )
 
@@ -91,6 +94,10 @@ class ReadingCache:
                 answer_tokens=int(record.get("answer_tokens", 0)),
                 done_reason=str(record.get("done_reason", "")),
                 memory_mb=int(record.get("memory_mb", 0)),
+                vram_peak_mb=None
+                if record.get("vram_peak_mb") is None
+                else int(record["vram_peak_mb"]),
+                shared=bool(record.get("shared", False)),
             )
         except FormatError, KeyError, ValueError, OSError:
             # A cache is disposable: a file another version wrote, or a half-written one, is a
@@ -111,6 +118,8 @@ class ReadingCache:
                     "answer_tokens": reading.answer_tokens,
                     "done_reason": reading.done_reason,
                     "memory_mb": reading.memory_mb,
+                    "vram_peak_mb": reading.vram_peak_mb,
+                    "shared": reading.shared,
                 },
                 ensure_ascii=False,
                 sort_keys=True,

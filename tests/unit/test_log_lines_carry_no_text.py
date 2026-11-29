@@ -11,8 +11,7 @@ frames instead.
 from __future__ import annotations
 
 import ast
-import os
-from pathlib import Path
+from tests._repo import repo_root
 
 #: The package whose log lines are checked.
 SCANNED = "teachers_teammate"
@@ -34,15 +33,6 @@ FORBIDDEN = frozenset(
         "api_key",
     }
 )
-
-
-def _root() -> Path:
-    """Return the repository root, from the Bazel runfiles or from the source checkout."""
-    runfiles = os.environ.get("TEST_SRCDIR", "")
-    workspace = os.environ.get("TEST_WORKSPACE", "")
-    if runfiles and workspace:
-        return Path(runfiles) / workspace
-    return Path(__file__).resolve().parents[2]
 
 
 def _is_logger_call(node: ast.Call) -> bool:
@@ -133,8 +123,8 @@ def test_no_log_line_in_the_app_passes_text_a_prompt_or_a_key() -> None:
     Then   there are none
     """
     found = [
-        f"{path.relative_to(_root())}:{line}"
-        for path in sorted((_root() / SCANNED).rglob("*.py"))
+        f"{path.relative_to(repo_root())}:{line}"
+        for path in sorted((repo_root() / SCANNED).rglob("*.py"))
         for line in _findings(path.read_text(encoding="utf-8"))
     ]
 

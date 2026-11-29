@@ -9,23 +9,13 @@ or carries a comment that says why nothing happens.  A comment above the handler
 from __future__ import annotations
 
 import ast
-import os
-from pathlib import Path
+from tests._repo import repo_root
 
 #: The package whose handlers are checked.
 SCANNED = "teachers_teammate"
 
 #: The calls that write a line into the log, as the level names of the logging module.
 LEVELS = frozenset({"debug", "info", "warning", "error", "exception", "critical", "log"})
-
-
-def _root() -> Path:
-    """Return the repository root, from the Bazel runfiles or from the source checkout."""
-    runfiles = os.environ.get("TEST_SRCDIR", "")
-    workspace = os.environ.get("TEST_WORKSPACE", "")
-    if runfiles and workspace:
-        return Path(runfiles) / workspace
-    return Path(__file__).resolve().parents[2]
 
 
 def _is_value(node: ast.expr | None) -> bool:
@@ -144,7 +134,7 @@ def test_no_handler_in_the_app_says_nothing() -> None:
     When   its handlers are scanned
     Then   each writes a line or says in a comment why nothing happens
     """
-    root = _root()
+    root = repo_root()
     found = [
         finding
         for path in sorted((root / SCANNED).rglob("*.py"))

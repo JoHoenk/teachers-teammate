@@ -7,18 +7,24 @@ a stub class instead of re-implementing them.
 
 :class:`FinishedThreadStub` is the same idea for a fake install thread: the few ``QThread``
 methods the app calls on a thread it has started.
+
+:func:`services_of` turns one such stub into the grouped ``AppServices`` a widget is given: each
+group answers only the names its own class has, so a widget that asks the wrong one fails there.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+import annotationlib
+from collections.abc import Callable, Iterable, Mapping, Sequence
 import dataclasses
+import inspect
 from pathlib import Path
 from teachers_teammate.domain.anonymization import AnonymizerConfig
 from teachers_teammate.domain.stages import Stage
 import tempfile
 import threading
-from typing import TYPE_CHECKING
+from types import FunctionType
+from typing import TYPE_CHECKING, get_type_hints
 
 from teachers_teammate._model_defaults import default_model_for_task
 from teachers_teammate.application.api_keys import ApiKeys
@@ -62,15 +68,108 @@ if TYPE_CHECKING:
     from teachers_teammate.gui._config_panel import ConfigPanel
 
 
+class _CheckedCall:
+    """A stub's answer, called through the real method's signature and forwarding the rest."""
+
+    _answer: Callable[..., object]
+    _signature: inspect.Signature
+    _where: str
+
+    def __init__(
+        self, answer: Callable[..., object], signature: inspect.Signature, where: str
+    ) -> None:
+        self._answer = answer
+        self._signature = signature
+        self._where = where
+
+    def __call__(self, *args: object, **kwargs: object) -> object:
+        try:
+            self._signature.bind(*args, **kwargs)
+        except TypeError as exc:
+            raise TypeError(f"{self._where}: {exc}") from exc
+        return self._answer(*args, **kwargs)
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(object.__getattribute__(self, "_answer"), name)
+
+    def __repr__(self) -> str:
+        return repr(object.__getattribute__(self, "_answer"))
+
+
+def _annotated(service: type, name: str) -> bool:
+    """Return whether *service* or a base declares *name* as an attribute of its instances."""
+    return any(
+        name in annotationlib.get_annotations(cls, format=annotationlib.Format.FORWARDREF)
+        for cls in service.__mro__
+    )
+
+
+def _call_signature(member: object) -> inspect.Signature:
+    """Return the signature of a call to *member* on an instance, without the instance itself."""
+    function = member.__func__ if isinstance(member, (classmethod, staticmethod)) else member
+    parameters = list(inspect.signature(function).parameters.values())  # ty: ignore[invalid-argument-type]
+    if not isinstance(member, staticmethod):
+        parameters = parameters[1:]
+    return inspect.Signature(parameters)
+
+
+class _Grouped:
+    """One group of ``AppServices`` over a flat stub.
+
+    The group answers only the names its real class has, so a widget that asks the wrong group
+    fails here with the group's name instead of passing silently, and each call is bound against
+    the real method's signature before the stub sees it, so a stub that drifted fails too.
+    """
+
+    _stub: object
+    _group: str
+    _service: type
+
+    def __init__(self, stub: object, group: str, service: type) -> None:
+        self._stub = stub
+        self._group = group
+        self._service = service
+
+    def __getattr__(self, name: str) -> object:
+        group = object.__getattribute__(self, "_group")
+        service = object.__getattribute__(self, "_service")
+        stub = object.__getattribute__(self, "_stub")
+        try:
+            member = inspect.getattr_static(service, name)
+        except AttributeError:
+            if not _annotated(service, name):
+                raise AttributeError(
+                    f"{group}.{name}: {service.__name__} has no such name. The widget asks the "
+                    f"wrong group of AppServices, or the stub drifted from the class."
+                ) from None
+            return getattr(stub, name)
+        answer = getattr(stub, name)
+        if not isinstance(member, (FunctionType, classmethod, staticmethod)):
+            return answer
+        return _CheckedCall(answer, _call_signature(member), f"{group}.{name}")
+
+
+def _service_classes() -> Mapping[str, type]:
+    """Return the class of each group of ``AppServices``, by field name.
+
+    One group is named there only for type checkers, so its class is imported here.
+    """
+    from teachers_teammate.domain.key_facts import KeyFacts  # noqa: PLC0415
+
+    return get_type_hints(AppServices, localns={"KeyFacts": KeyFacts})
+
+
 def services_of(stub: object) -> AppServices:
     """Hand one flat stub to a widget as the grouped services it asks for.
 
-    The stubs answer for every service, so each group points at the same object: a test keeps
+    The stubs answer for every service, so each group wraps the same object: a test keeps
     overriding the one method it cares about, and a new service needs no change here.
     """
-    return AppServices(
-        **{field.name: stub for field in dataclasses.fields(AppServices)}  # ty: ignore[invalid-argument-type]
-    )
+    groups = _service_classes()
+    services = object.__new__(AppServices)
+    for field in dataclasses.fields(AppServices):
+        object.__setattr__(services, field.name, _Grouped(stub, field.name, groups[field.name]))
+    return services
 
 
 def make_config_panel(service: object | None = None) -> ConfigPanel:

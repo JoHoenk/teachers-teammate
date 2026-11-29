@@ -3,9 +3,20 @@
 load("@trlc//:trlc.bzl", "trlc_requirements", "trlc_requirements_test", "trlc_rst", "trlc_specification")
 
 exports_files([
+    "evaluation_tools.trlc",
     "qualification_model.rsl",
     "use_cases.trlc",
 ])
+
+# Every TRLC file of this folder, for the test that holds each use_case tag to a UseCase.
+filegroup(
+    name = "trlc_files",
+    srcs = glob(["*.trlc"]),
+    visibility = [
+        "//docs:__pkg__",
+        "//tests:__pkg__",
+    ],
+)
 
 trlc_specification(
     name = "qualification_spec",
@@ -18,11 +29,24 @@ trlc_requirements(
     spec = [":qualification_spec"],
 )
 
+# The use cases of the evaluation tools in tools/: they pick the models the app offers.
+trlc_requirements(
+    name = "evaluation_use_cases",
+    srcs = ["evaluation_tools.trlc"],
+    spec = [":qualification_spec"],
+)
+
 # trlc locks cvc5 and pyvcg for Python 3.9 - 3.12 only; the repository is on 3.14.
 trlc_requirements_test(
     name = "use_cases_validate",
     python_version = "3.12",
     reqs = [":use_cases"],
+)
+
+trlc_requirements_test(
+    name = "evaluation_use_cases_validate",
+    python_version = "3.12",
+    reqs = [":evaluation_use_cases"],
 )
 
 trlc_rst(

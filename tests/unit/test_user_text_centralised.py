@@ -13,11 +13,11 @@ the migration works from.
 from __future__ import annotations
 
 import ast
-import os
 from pathlib import Path
 
 from tools.user_text import inventory
 from tools.user_text.allowlist import ALLOWED
+from tests._repo import repo_root
 
 #: The package that owns every teacher-facing sentence.
 TEXTS = "teachers_teammate/texts"
@@ -26,18 +26,9 @@ TEXTS = "teachers_teammate/texts"
 _OWNED = ("Notice", "Question", "FilePrompt", "Choice")
 
 
-def _root() -> Path:
-    """Return the repository root, from the Bazel runfiles or from the source checkout."""
-    runfiles = os.environ.get("TEST_SRCDIR", "")
-    workspace = os.environ.get("TEST_WORKSPACE", "")
-    if runfiles and workspace:
-        return Path(runfiles) / workspace
-    return Path(__file__).resolve().parents[2]
-
-
 def _findings() -> list[inventory.Finding]:
     """Return every literal that reaches a teacher in the scanned modules."""
-    return inventory.scan(_root())
+    return inventory.scan(repo_root())
 
 
 def _called(node: ast.expr) -> str:
@@ -92,7 +83,7 @@ def test_the_invariant_messages_are_all_still_raised() -> None:
     When   they are compared with what the sources raise
     Then   no entry is left over, so a reworded raise deletes its entry
     """
-    raised = inventory.raised_messages(_root())
+    raised = inventory.raised_messages(repo_root())
     stale = sorted(entry for entry in inventory.INVARIANT_MESSAGES if entry not in raised)
 
     assert not stale, "Delete these entries; the raise is gone or reworded:\n" + "\n".join(
@@ -118,7 +109,7 @@ def test_only_texts_builds_a_notice() -> None:
     When   its calls are searched for the types that carry a sentence
     Then   none of them builds one, so a notice is defined in one place only
     """
-    root = _root()
+    root = repo_root()
     offenders: list[str] = []
     for path in sorted((root / "teachers_teammate").rglob("*.py")):
         relative = path.relative_to(root).as_posix()
@@ -281,7 +272,7 @@ def test_the_non_text_constants_are_all_still_there() -> None:
     When   they are compared with the constants the sources define
     Then   no entry is left over, so a renamed constant deletes its entry
     """
-    defined = inventory.module_constants(_root())
+    defined = inventory.module_constants(repo_root())
     stale = sorted(entry for entry in inventory.NON_TEXT_CONSTANTS if entry not in defined)
 
     assert not stale, "Delete these entries; the constant is gone or renamed:\n" + "\n".join(
@@ -472,7 +463,7 @@ def test_no_module_fills_a_template_of_texts_itself() -> None:
     When   its ``.format`` calls on names taken from ``texts`` are collected
     Then   there are none: the dynamic part is a function of ``texts``
     """
-    found = inventory.template_calls(_root())
+    found = inventory.template_calls(repo_root())
 
     assert not found, "Make each of these a function in teachers_teammate/texts:\n" + "\n".join(
         f"  {path}:{line}  {name}.format(…)" for path, line, name in found

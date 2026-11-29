@@ -21,79 +21,6 @@ Running tests
 load("@rules_python//python:defs.bzl", "py_library")
 load(":defs.bzl", "app_test")
 
-# ── Test files tagged with @pytest.mark.use_case (for doc extraction) ────
-
-filegroup(
-    name = "use_case_test_files",
-    srcs = [
-        "gui/test_gui_addon_installer_dialog.py",
-        "gui/test_gui_addons_page.py",
-        "gui/test_gui_addons_tabs.py",
-        "gui/test_gui_anonymizer_widget.py",
-        "gui/test_gui_main_window.py",
-        "gui/test_gui_privacy_settings.py",
-        "gui/test_gui_settings_pages.py",
-        "gui/test_gui_settings_window.py",
-        "gui/test_gui_setup_assistant.py",
-        "gui/test_gui_setup_flow.py",
-        "gui/test_gui_setup_pages.py",
-        "gui/test_gui_side_panel.py",
-        "gui/test_gui_speed_panel.py",
-        "gui/test_gui_text_views.py",
-        "gui/test_gui_widgets.py",
-        "gui/test_hardware_profile_selector.py",
-        "gui/test_model_wording.py",
-        "gui/test_ocr_config_selector.py",
-        "integration/test_pipeline_preview.py",
-        "integration/test_pipeline_run.py",
-        "integration/test_pipeline_scenarios.py",
-        "integration/test_pipeline_teacher_work.py",
-        "integration/test_pipeline_txt.py",
-        "unit/test_addon_folder.py",
-        "unit/test_addon_imports.py",
-        "unit/test_addon_pip.py",
-        "unit/test_addon_staging.py",
-        "unit/test_addons_service.py",
-        "unit/test_anonymization_service.py",
-        "unit/test_anonymizer.py",
-        "unit/test_api_keys.py",
-        "unit/test_cache_service.py",
-        "unit/test_cli.py",
-        "unit/test_commands_service.py",
-        "unit/test_config.py",
-        "unit/test_coordinator.py",
-        "unit/test_correction_options.py",
-        "unit/test_documents_service.py",
-        "unit/test_docx_builder.py",
-        "unit/test_docx_comments.py",
-        "unit/test_export_service.py",
-        "unit/test_file_discovery.py",
-        "unit/test_file_processor.py",
-        "unit/test_gpu_detector.py",
-        "unit/test_hardware_profile.py",
-        "unit/test_model_catalog.py",
-        "unit/test_model_fit.py",
-        "unit/test_model_listing.py",
-        "unit/test_ollama_address.py",
-        "unit/test_ollama_client.py",
-        "unit/test_ollama_discovery.py",
-        "unit/test_ollama_host.py",
-        "unit/test_ollama_request.py",
-        "unit/test_ollama_stream.py",
-        "unit/test_preprocessor.py",
-        "unit/test_provider_service.py",
-        "unit/test_recommendation_service.py",
-        "unit/test_run_checks.py",
-        "unit/test_run_service.py",
-        "unit/test_settings_schema.py",
-        "unit/test_setup_plan.py",
-        "unit/test_setup_service.py",
-        "unit/test_stage_builder.py",
-        "unit/test_state_repository.py",
-    ],
-    visibility = ["//docs:__pkg__"],
-)
-
 # The BUILD file itself, for //tests:test_test_targets: it holds the targets to the folders.
 exports_files(["BUILD"])
 
@@ -107,10 +34,12 @@ filegroup(
 )
 
 # Every test file of the package, so //tests:test_test_targets can hold them to the targets that
-# run them (a target's own data names only what it runs).
+# run them (a target's own data names only what it runs), and //docs:test_specs_rst can read the
+# tags of all of them.
 filegroup(
     name = "test_sources",
     srcs = glob(["**/test_*.py"]),
+    visibility = ["//docs:__pkg__"],
 )
 
 # Full pip dep set for the lint aspects (ruff/ty) so test sources resolve
@@ -702,6 +631,7 @@ app_test(
 
 app_test(
     "integration/test_pipeline_txt.py",
+    extra_srcs = ["fakes/fake_corrector.py"],
     deps = _PIPELINE_DEPS + _INFRASTRUCTURE_LIB,
 )
 
@@ -732,6 +662,7 @@ app_test(
 app_test(
     "integration/test_pipeline_run.py",
     extra_srcs = [
+        "fakes/fake_corrector.py",
         "fakes/fake_reader.py",
         "fakes/fake_client_factory.py",
     ],
@@ -938,6 +869,13 @@ app_test(
     data = ["//teachers_teammate:all_sources"],
 )
 
+# The suite's own doubles only go down: those that name no use case, the fixed waits, and the
+# files that patch OllamaClient or gpu_detector, or hand every service group one stub.
+app_test(
+    "unit/test_double_budgets.py",
+    data = [":all_sources"],
+)
+
 # The application layer reaches into infrastructure only where the pinned table says it does.
 app_test(
     "unit/test_application_infrastructure_budget.py",
@@ -1015,6 +953,24 @@ app_test(
         "//tools/licenses:licenses_lib",
         "//tools/release:release_tools_lib",
     ] + _INFRASTRUCTURE_LIB,
+)
+
+# Every @pytest.mark.use_case names a UseCase of docs/requirements: a renamed or invented name
+# would drop its tests off the page of test specifications silently.
+app_test(
+    "unit/test_use_case_names.py",
+    data = [
+        ":test_sources",
+        "//docs/requirements:trlc_files",
+    ],
+    deps = ["//tools:extract_test_specs"],
+)
+
+# Every collected test says what it needs in a Given, a When and a Then: its docstring is what
+# the page of test specifications shows.
+app_test(
+    "unit/test_test_docstrings.py",
+    data = [":test_sources"],
 )
 
 # The targets of this file: one per test file, each tagged by its folder, which is what the
@@ -2397,9 +2353,21 @@ app_test(
 )
 
 app_test(
+    "gui/test_service_stubs.py",
+    deps = _PIPELINE_DEPS + _APPLICATION_LIB,
+)
+
+app_test(
+    "integration/test_pipeline_proofreading.py",
+    extra_srcs = ["fakes/fake_ollama.py"],
+    deps = _PIPELINE_DEPS + _INFRASTRUCTURE_LIB + ["@ocr_test_dependencies//ollama:pkg"],
+)
+
+app_test(
     "integration/test_pipeline_scenarios.py",
     data = _READER_MODEL_DATA,
     env = _READER_MODEL_ENV,
+    extra_srcs = ["fakes/fake_corrector.py"],
     deps = _PIPELINE_DEPS + _INFRASTRUCTURE_LIB,
 )
 
@@ -2407,7 +2375,10 @@ app_test(
     "integration/test_pipeline_teacher_work.py",
     data = _READER_MODEL_DATA,
     env = _READER_MODEL_ENV,
-    extra_srcs = ["fakes/fake_reader.py"],
+    extra_srcs = [
+        "fakes/fake_corrector.py",
+        "fakes/fake_reader.py",
+    ],
     deps = _PIPELINE_DEPS + _INFRASTRUCTURE_LIB,
 )
 

@@ -13,10 +13,9 @@ construction from growing back.
 from __future__ import annotations
 
 import ast
-import os
 from pathlib import Path
+from tests._repo import repo_root
 
-ROOT = Path(__file__).resolve().parents[2]
 """The repository root, or the runfiles tree that holds the same files under Bazel."""
 
 PACKAGE = "teachers_teammate"
@@ -48,18 +47,9 @@ CONSTRUCTED = {
 """The names that build a service, and so the names only the composition module may call."""
 
 
-def _root() -> Path:
-    """Return the tree that holds the package, from the runfiles or the source checkout."""
-    runfiles = os.environ.get("TEST_SRCDIR", "")
-    workspace = os.environ.get("TEST_WORKSPACE", "")
-    if runfiles and workspace:
-        return Path(runfiles) / workspace
-    return ROOT
-
-
 def _modules() -> list[Path]:
     """Return every module of the package, in a stable order."""
-    return sorted((_root() / PACKAGE).rglob("*.py"))
+    return sorted((repo_root() / PACKAGE).rglob("*.py"))
 
 
 def _constructions(path: Path) -> list[str]:
@@ -83,7 +73,7 @@ def test_a_service_is_built_only_in_the_composition_module() -> None:
     Then   only ``application/composition.py`` builds one, so every adapter shares the same
            caches
     """
-    root = _root()
+    root = repo_root()
     offenders = [
         f"{path.relative_to(root).as_posix()}: {name}"
         for path in _modules()
@@ -103,6 +93,6 @@ def test_the_composition_module_builds_the_service() -> None:
     When   its calls are collected
     Then   it builds the service, so the rule above is not satisfied by an empty module
     """
-    root = _root()
+    root = repo_root()
 
     assert "RunService" in _constructions(root / COMPOSITION)

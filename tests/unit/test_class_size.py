@@ -15,10 +15,10 @@ from __future__ import annotations
 import ast
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
-import os
 from pathlib import Path
 
 import pytest
+from tests._repo import repo_root
 
 #: The package the ratchets cover.
 SCANNED = "teachers_teammate"
@@ -125,18 +125,9 @@ class _Ratchet:
     hint: str
 
 
-def _root() -> Path:
-    """Return the repository root, from the Bazel runfiles or from the source checkout."""
-    runfiles = os.environ.get("TEST_SRCDIR", "")
-    workspace = os.environ.get("TEST_WORKSPACE", "")
-    if runfiles and workspace:
-        return Path(runfiles) / workspace
-    return Path(__file__).resolve().parents[2]
-
-
 def _key(path: Path, name: str) -> str:
     """Return the ``path::name`` key the lists below are keyed by."""
-    return f"{path.relative_to(_root()).as_posix()}::{name}"
+    return f"{path.relative_to(repo_root()).as_posix()}::{name}"
 
 
 def _definitions() -> Iterator[tuple[Path, str, ast.AST]]:
@@ -145,7 +136,7 @@ def _definitions() -> Iterator[tuple[Path, str, ast.AST]]:
     Nested definitions carry their outer names, so a method reads ``Class.method``; a definition
     under an ``if`` or a ``try`` is at the place that block sits in.
     """
-    for path in sorted((_root() / SCANNED).rglob("*.py")):
+    for path in sorted((repo_root() / SCANNED).rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         yield from _walk(path, tree.body, "")
 
@@ -407,7 +398,7 @@ def test_a_method_is_named_with_the_class_it_belongs_to() -> None:
         "            pass\n"
         "        return helper\n"
     )
-    path = _root() / SCANNED / "sample.py"
+    path = repo_root() / SCANNED / "sample.py"
 
     keys = [key for _, key, _ in _walk(path, tree.body, "")]
 

@@ -448,7 +448,11 @@ def _work(**kwargs) -> TeacherWork:
 
 
 def test_proofreading_id_changes_with_the_review() -> None:
-    """Two answers with the same text but another review are two answers."""
+    """
+    Given  the same source and text with two different reviews
+    When   each is hashed into a proofreading id
+    Then   the two ids differ
+    """
     first = proofreading_id("source", WORK_CORRECTED, WORK_REVIEW)
     second = proofreading_id("source", WORK_CORRECTED, {"edits": []})
 
@@ -456,7 +460,11 @@ def test_proofreading_id_changes_with_the_review() -> None:
 
 
 def test_proofreading_id_ignores_the_key_order_of_the_review() -> None:
-    """The review is hashed with sorted keys, so its order does not matter."""
+    """
+    Given  one review written with its keys in two orders
+    When   each is hashed into a proofreading id
+    Then   the ids are the same
+    """
     first = proofreading_id("source", WORK_CORRECTED, {"edits": [], "unclear": []})
     second = proofreading_id("source", WORK_CORRECTED, {"unclear": [], "edits": []})
 
@@ -464,14 +472,22 @@ def test_proofreading_id_ignores_the_key_order_of_the_review() -> None:
 
 
 def test_proofreading_id_is_stable_for_the_same_answer() -> None:
-    """The same source, text and review are the same answer."""
+    """
+    Given  one source, text and review
+    When   it is hashed twice
+    Then   the two ids are the same
+    """
     assert proofreading_id("source", WORK_CORRECTED, WORK_REVIEW) == proofreading_id(
         "source", WORK_CORRECTED, WORK_REVIEW
     )
 
 
 def test_without_corrections_keeps_the_transcription() -> None:
-    """Dropping the corrections part leaves the transcription alone."""
+    """
+    Given  work with a transcription and corrections
+    When   the corrections are dropped
+    Then   the transcription stays
+    """
     work = _work(
         transcription=TranscriptionWork(text="Ein anderer Text.", text_format="plain"),
         corrections=CorrectionsWork(bound_to="answer", text="Anders"),
@@ -484,7 +500,11 @@ def test_without_corrections_keeps_the_transcription() -> None:
 
 
 def test_without_work_for_reading_drops_both_parts() -> None:
-    """Reading the pages again makes both texts new."""
+    """
+    Given  work with a transcription and corrections
+    When   the pages are read again
+    Then   both parts are gone, and the work is empty
+    """
     work = _work(
         transcription=TranscriptionWork(text="Ein anderer Text.", text_format="plain"),
         corrections=CorrectionsWork(bound_to="answer", text="Anders"),
@@ -496,13 +516,21 @@ def test_without_work_for_reading_drops_both_parts() -> None:
 
 
 def test_looked_at_progress_counts_the_keys_the_list_has() -> None:
-    """Only the items the list has now count, so a gone item is no work left over."""
+    """
+    Given  items looked at, some of them gone from the list
+    When   the progress is counted
+    Then   only the keys the list still has count, over the items it has
+    """
     assert looked_at_progress(["edit:1", "edit:2", "minor"], {"edit:1", "taken:9"}) == (1, 3)
     assert looked_at_progress([], {"edit:1"}) == (0, 0)
 
 
 def test_work_round_trips_through_its_stored_shape() -> None:
-    """What is written is what is read back."""
+    """
+    Given  work with both parts and every field set
+    When   it is written and read back
+    Then   it is the same work, at the version it is written with
+    """
     work = _work(
         transcription=TranscriptionWork(
             text="Ein anderer Text.", text_format="markdown", checked=True
@@ -551,7 +579,11 @@ def test_not_task_entries_are_added_once_and_taken_back_together() -> None:
 
 
 def test_work_of_a_newer_version_is_refused() -> None:
-    """A file of a newer version is never read: the app would lose what it does not know."""
+    """
+    Given  a stored work of a version newer than the app knows
+    When   it is read
+    Then   it is refused: the app would lose what it does not know
+    """
     stored = _work().to_dict()
     stored["version"] = WORK_VERSION + 1
 
@@ -560,7 +592,11 @@ def test_work_of_a_newer_version_is_refused() -> None:
 
 
 def test_a_file_that_is_not_work_is_refused() -> None:
-    """A file without a version or a source hash is not a work file."""
+    """
+    Given  a stored file with no version, and one with no source hash
+    When   each is read as work
+    Then   each is refused, naming what it misses
+    """
     with pytest.raises(ValueError, match="version"):
         TeacherWork.from_dict({"source_hash": "hash"})
     with pytest.raises(ValueError, match="source hash"):
@@ -568,6 +604,10 @@ def test_a_file_that_is_not_work_is_refused() -> None:
 
 
 def test_empty_work_has_no_parts() -> None:
-    """An empty work is what deletes its file."""
+    """
+    Given  a work with no part, and one with a transcription
+    When   each is asked whether it is empty
+    Then   the first is, so its file would be deleted, and the second is not
+    """
     assert _work().empty
     assert not _work(transcription=TranscriptionWork(text="x", text_format="plain")).empty

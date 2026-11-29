@@ -1,4 +1,4 @@
-"""Shared pytest fixtures for the professor's-pet test suite."""
+"""Shared pytest fixtures for the test suite."""
 
 from __future__ import annotations
 
@@ -247,8 +247,7 @@ def make_config(tmp_path: Path, **overrides: object):
     assert isinstance(output_dir, Path)
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    # Accept flat OCR overrides (ocr_engine=, ocr_model=, ...) for backwards
-    # compatibility and assemble them into the nested OcrConfig value object.
+    # Flat OCR overrides (ocr_engine=, ocr_model=, ...) are assembled into the nested OcrConfig.
     ocr_field_map = {
         "ocr_engine": "engine",
         "ocr_model": "model",
@@ -473,7 +472,7 @@ def pytest_configure(config: pytest.Config) -> None:
         "markers", "platform: covers code that differs per operating system; runs on all three"
     )
     config.addinivalue_line(
-        "markers", "use_case: links test to a named use case from use_cases.trlc"
+        "markers", "use_case: links the test to a UseCase of docs/requirements/*.trlc"
     )
 
 

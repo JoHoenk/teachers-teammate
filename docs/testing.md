@@ -95,7 +95,15 @@ genhtml --ignore-errors unmapped bazel-out/_coverage/_coverage_report.dat -o cov
 - **Optional packages:** under Bazel only `langchain-core` is installed. Mock provider imports with
   `patch.dict(sys.modules, {...})`; `{"langchain_anthropic": None}` simulates a missing one and
   `create()` raises `RuntimeError` ("is not installed").
-- **GUI:** pytest-qt (`qtbot`).
+- **Proofreading step:** a pipeline test that scripts the corrector's answers hands in
+  `tests/fakes/fake_corrector.py:FakeCorrector` through `proofreading_factory(corrector)`, which
+  also stands in for the LangChain model; it records the texts it was asked for. A test of the exchange itself runs the real corrector against `FakeOllama`.
+- **Doubles and waits:** `tests/unit/test_double_budgets.py` counts the `Mock()`s without a spec and
+  the fixed waits, and lists the files that patch `OllamaClient` or `gpu_detector` or call
+  `services_of`. The numbers only go down: give a double its `spec`, wait with
+  `qtbot.waitUntil` on a state.
+- **GUI:** pytest-qt (`qtbot`). `tests/gui/_service_stubs.py:services_of` hands a flat stub to a
+  widget as `AppServices` groups that check every name and call against the real classes.
 
 ## Test dependencies and Bazel's cache
 
@@ -126,7 +134,7 @@ changes.
 | `gui` | uses PySide6 widgets and the event loop |
 | `platform` | code that differs per operating system; runs on Linux, Windows and macOS |
 | `needs_bazel` | reads Bazel's runfiles; skipped unless `TEST_SRCDIR` is set |
-| `use_case` | links the test to a use case in `use_cases.trlc` |
+| `use_case` | links the test to a `UseCase` of `docs/requirements/*.trlc` |
 
 Two tests read the private evaluation repository and skip unless it is named:
 
@@ -304,4 +312,6 @@ Then   <the expected outcome>
 ```
 
 A test that covers a formal use case is tagged `@pytest.mark.use_case("UC_NAME")`; the catalogue
-is {doc}`Test Specifications by Use Case <test_specs>`.
+is {doc}`Test Specifications by Use Case <test_specs>`. `tests/unit/test_test_docstrings.py` holds
+every test to the three lines, and `tests/unit/test_use_case_names.py` every tag to a `UseCase` of
+`docs/requirements/`.

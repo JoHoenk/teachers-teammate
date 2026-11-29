@@ -12,10 +12,9 @@ service that hands it to the merge.
 from __future__ import annotations
 
 import ast
-import os
 from pathlib import Path
+from tests._repo import repo_root
 
-ROOT = Path(__file__).resolve().parents[2]
 """The repository root, or the runfiles tree that holds the same files under Bazel."""
 
 PACKAGE = "teachers_teammate"
@@ -36,18 +35,9 @@ CACHE = "teachers_teammate/infrastructure/"
 """The cache's own code, which is where a ``DocumentState`` is read and written."""
 
 
-def _root() -> Path:
-    """Return the tree that holds the package, from the runfiles or the source checkout."""
-    runfiles = os.environ.get("TEST_SRCDIR", "")
-    workspace = os.environ.get("TEST_WORKSPACE", "")
-    if runfiles and workspace:
-        return Path(runfiles) / workspace
-    return ROOT
-
-
 def _modules() -> list[Path]:
     """Return every module of the package, in a stable order."""
-    return sorted((_root() / PACKAGE).rglob("*.py"))
+    return sorted((repo_root() / PACKAGE).rglob("*.py"))
 
 
 def _names(path: Path) -> set[str]:
@@ -65,7 +55,7 @@ def test_only_the_merge_names_the_cache_state() -> None:
     Then   ``DocumentState`` appears only in the cache, in the merge and in the service, so no
            reader can show or write a machine text where the teacher's exists
     """
-    root = _root()
+    root = repo_root()
     offenders = [
         path.relative_to(root).as_posix()
         for path in _modules()
@@ -86,7 +76,7 @@ def test_the_gui_names_no_cache_state_at_all() -> None:
     When   its modules are searched for the cache's type
     Then   none of them names it, so the window reads views and never a stored document
     """
-    root = _root()
+    root = repo_root()
     offenders = [
         path.relative_to(root).as_posix()
         for path in sorted((root / PACKAGE / "gui").rglob("*.py"))

@@ -25,15 +25,17 @@ from teachers_teammate.domain.teacher_work import TeacherWork, text_identity
 from teachers_teammate.infrastructure import teacher_work_store
 from teachers_teammate.infrastructure.file_discovery import FileDiscovery
 from teachers_teammate.infrastructure.pipeline import OCRPipeline
-from teachers_teammate.infrastructure.stage_builder import StageBuilder
 from teachers_teammate.infrastructure.ocr_formats import text_of
+from teachers_teammate.infrastructure.stage_builder import PipelineComponentFactory
 from teachers_teammate.infrastructure.state_repository import (
     StateRepository,
     compute_file_hash,
 )
 from teachers_teammate.infrastructure.storage_root import resolve_artifact_dir
 from teachers_teammate.infrastructure.teacher_work_store import TeacherWorkStore
+from teachers_teammate.interfaces import Corrector
 from tests.conftest import make_config, pipeline_dependencies
+from tests.fakes.fake_corrector import FakeCorrector, no_llm, proofreading_factory
 from tests.fakes.fake_reader import mock_reader
 
 
@@ -76,19 +78,14 @@ def _look_at(cfg, source: Path, keys: list[str]) -> None:
     _change(source, lambda work: look_at(_texts_of(cfg, source, work), keys).work_or_raise())
 
 
-def _run(cfg, *, corrector: MagicMock | None = None, evaluator: MagicMock | None = None) -> int:
-    """Run the pipeline with the LLM stages replaced by doubles."""
+def _run(cfg, *, corrector: Corrector | None = None, evaluator: MagicMock | None = None) -> int:
+    """Run the pipeline with *corrector* proofreading and the evaluator replaced by a double."""
+    factory = (
+        proofreading_factory(corrector)
+        if corrector is not None
+        else PipelineComponentFactory(build_llm=no_llm)
+    )
     with ExitStack() as stack:
-        stack.enter_context(
-            patch(
-                "teachers_teammate.infrastructure.stage_builder.build_llm",
-                return_value=MagicMock(),
-            )
-        )
-        if corrector is not None:
-            stack.enter_context(
-                patch.object(StageBuilder, "build_corrector", return_value=corrector)
-            )
         if evaluator is not None:
             stack.enter_context(
                 patch(
@@ -100,7 +97,9 @@ def _run(cfg, *, corrector: MagicMock | None = None, evaluator: MagicMock | None
             OCRPipeline(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
-                dependencies=pipeline_dependencies(cfg.output_dir.parent),
+                dependencies=pipeline_dependencies(
+                    cfg.output_dir.parent, component_factory=factory
+                ),
             )
             .run()
             .exit_code
@@ -152,12 +151,10 @@ def test_a_proofreading_is_made_from_the_teachers_transcription(tmp_path: Path) 
     _fix_transcription(reading, second, "the second essay")
     _check(reading, second)
 
-    corrector = MagicMock()
-    corrector.pieces.return_value = None
-    corrector.correct.return_value = CorrectionOutcome("proofread")
+    corrector = FakeCorrector(CorrectionOutcome("proofread"))
     assert _run(_proofreading_config(tmp_path), corrector=corrector) == 0
 
-    assert sorted(call.args[0] for call in corrector.correct.call_args_list) == [
+    assert sorted(corrector.texts) == [
         "the first essay",
         "the second essay",
     ]
@@ -196,18 +193,16 @@ def test_a_changed_reading_setting_does_not_read_a_fixed_transcription_again(
     _fix_transcription(reading, fixed, "the fixed essay")
     frozen_hash = _state_for(reading, fixed).ocr_config_hash
 
-    corrector = MagicMock()
-    corrector.pieces.return_value = None
-    corrector.correct.return_value = CorrectionOutcome("proofread")
+    corrector = FakeCorrector(CorrectionOutcome("proofread"))
     assert _run(_proofreading_config(tmp_path), corrector=corrector) == 0
-    assert corrector.correct.call_count == 2
+    assert len(corrector.requests) == 2
 
-    corrector.reset_mock()
+    corrector.rearm(CorrectionOutcome("proofread"))
     reread = _proofreading_config(tmp_path, preprocess_method="grayscale")
     assert _run(reread, corrector=corrector) == 0
 
-    assert corrector.correct.call_count == 1
-    assert corrector.correct.call_args.args[0] == "teh plain essay"
+    assert len(corrector.requests) == 1
+    assert corrector.texts == ["teh plain essay"]
     assert _state_for(reread, fixed).ocr_config_hash == frozen_hash
     assert _state_for(reread, plain).ocr_config_hash != frozen_hash
 
@@ -232,21 +227,19 @@ def test_a_changed_proofreading_setting_keeps_corrections_the_teacher_worked_on(
     looked = first.input_dir / "looked.txt"
     looked.write_text("teh looked essay", encoding="utf-8")
 
-    corrector = MagicMock()
-    corrector.pieces.return_value = None
-    corrector.correct.return_value = CorrectionOutcome("proofread")
+    corrector = FakeCorrector(CorrectionOutcome("proofread"))
     assert _run(first, corrector=corrector) == 0
 
     _fix_corrected(first, worked, "the worked essay, proofread")
     _look_at(first, looked, ["edit:1"])
 
-    corrector.reset_mock()
+    corrector.rearm(CorrectionOutcome("proofread"))
     capsys.readouterr()
     changed = _proofreading_config(tmp_path, correction_model="other-model")
     assert _run(changed, corrector=corrector) == 0
 
-    assert corrector.correct.call_count == 1
-    assert corrector.correct.call_args.args[0] == "teh looked essay"
+    assert len(corrector.requests) == 1
+    assert corrector.texts == ["teh looked essay"]
     assert (
         "Proofreading kept: you worked on it (made with other settings)" in capsys.readouterr().out
     )
@@ -272,20 +265,18 @@ def test_a_proofreading_made_from_a_transcription_that_is_gone_is_stale(
     assert _run(reading) == 0
     _fix_transcription(reading, source, "the essay")
 
-    corrector = MagicMock()
-    corrector.pieces.return_value = None
-    corrector.correct.return_value = CorrectionOutcome("proofread")
+    corrector = FakeCorrector(CorrectionOutcome("proofread"))
     assert _run(_proofreading_config(tmp_path), corrector=corrector) == 0
-    assert corrector.correct.call_args.args[0] == "the essay"
+    assert corrector.texts == ["the essay"]
     assert _state_for(_proofreading_config(tmp_path), source).answer_source_hash == (
         text_identity("the essay")
     )
 
     shutil.rmtree(teacher_work_store.default_work_root())
 
-    corrector.reset_mock()
+    corrector.rearm(CorrectionOutcome("proofread"))
     assert _run(_proofreading_config(tmp_path), corrector=corrector) == 0
-    assert corrector.correct.call_args.args[0] == "teh essay"
+    assert corrector.texts == ["teh essay"]
 
 
 # ── Outputs are snapshots of the current texts ─────────────────────────────
@@ -305,13 +296,11 @@ def test_the_outputs_carry_the_teachers_texts(tmp_path: Path) -> None:
     assert _run(reading) == 0
     _fix_transcription(reading, source, "the essay, as read")
 
-    corrector = MagicMock()
-    corrector.pieces.return_value = None
-    corrector.correct.return_value = CorrectionOutcome("the essay")
+    corrector = FakeCorrector(CorrectionOutcome("the essay"))
     assert _run(_proofreading_config(tmp_path), corrector=corrector) == 0
     _fix_corrected(_proofreading_config(tmp_path), source, "the essay, corrected by the teacher")
 
-    corrector.reset_mock()
+    corrector.rearm(CorrectionOutcome("proofread"))
     evaluator = MagicMock()
     evaluator.evaluate.return_value = EvaluationOutcome("Grade: A")
     written = _proofreading_config(
@@ -324,7 +313,7 @@ def test_the_outputs_carry_the_teachers_texts(tmp_path: Path) -> None:
     )
     assert _run(written, corrector=corrector, evaluator=evaluator) == 0
 
-    assert corrector.correct.call_count == 0
+    assert corrector.requests == []
     assert evaluator.evaluate.call_args.args[0] == "the essay, corrected by the teacher"
     assert (written.output_dir / "essay.txt").read_text(encoding="utf-8") == "the essay, as read"
     word = _docx_text(written.output_dir / "essay.docx")
@@ -349,19 +338,17 @@ def test_an_emptied_cache_proofreads_the_teachers_transcription(tmp_path: Path) 
     assert _run(reading) == 0
     _fix_transcription(reading, source, "the essay, as read")
 
-    corrector = MagicMock()
-    corrector.pieces.return_value = None
-    corrector.correct.return_value = CorrectionOutcome("the essay")
+    corrector = FakeCorrector(CorrectionOutcome("the essay"))
     assert _run(_proofreading_config(tmp_path), corrector=corrector) == 0
     _fix_corrected(_proofreading_config(tmp_path), source, "the essay, corrected by the teacher")
 
     shutil.rmtree(resolve_artifact_dir(reading.output_dir))
 
-    corrector.reset_mock()
-    corrector.correct.return_value = CorrectionOutcome("another answer")
+    corrector.rearm(CorrectionOutcome("proofread"))
+    corrector.rearm(CorrectionOutcome("another answer"))
     assert _run(_proofreading_config(tmp_path), corrector=corrector) == 0
 
-    assert corrector.correct.call_args.args[0] == "the essay, as read"
+    assert corrector.texts == ["the essay, as read"]
     state = _state_for(_proofreading_config(tmp_path), source)
     assert state is not None
     texts = document_texts_of(state, TeacherWorkStore().load(compute_file_hash(source)), text_of)
@@ -384,7 +371,7 @@ def _scan(input_dir: Path, name: str = "page.png") -> Path:
     return path
 
 
-def _run_scans(cfg, reader: MagicMock, *, corrector: MagicMock | None = None) -> int:
+def _run_scans(cfg, reader: MagicMock, *, corrector: Corrector | None = None) -> int:
     """Run the pipeline with the built-in reader replaced by *reader*."""
     with patch(
         "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor", return_value=reader
@@ -451,14 +438,12 @@ def test_a_changed_reading_setting_does_not_read_a_scan_whose_corrections_were_w
     scan = _scan(first.input_dir)
     reader = mock_reader()
     reader.process_image.return_value = "teh essay"
-    corrector = MagicMock()
-    corrector.pieces.return_value = None
-    corrector.correct.return_value = CorrectionOutcome("the essay")
+    corrector = FakeCorrector(CorrectionOutcome("the essay"))
     assert _run_scans(first, reader, corrector=corrector) == 0
     _fix_corrected(first, scan, "the essay, corrected by the teacher")
     frozen_hash = _state_for(first, scan).ocr_config_hash
     reader.reset_mock()
-    corrector.reset_mock()
+    corrector.rearm(CorrectionOutcome("proofread"))
 
     changed = _reading_config(
         tmp_path,
@@ -469,7 +454,7 @@ def test_a_changed_reading_setting_does_not_read_a_scan_whose_corrections_were_w
     assert _run_scans(changed, reader, corrector=corrector) == 0
 
     reader.process_image.assert_not_called()
-    corrector.correct.assert_not_called()
+    assert corrector.requests == []
     state = _state_for(changed, scan)
     assert state is not None
     assert state.ocr_config_hash == frozen_hash

@@ -34,11 +34,15 @@ from teachers_teammate.interfaces import AnonymizationMap, Anonymizer, Corrector
 from teachers_teammate.infrastructure.speed_store import SampleStore
 from teachers_teammate.infrastructure.onnx.store import ModelStore
 from teachers_teammate.infrastructure.pipeline import OCRPipeline
-from teachers_teammate.infrastructure.stage_builder import StageBuilder
+from teachers_teammate.infrastructure.stage_builder import (
+    PipelineComponentFactory,
+    StageBuilder,
+)
 from teachers_teammate.infrastructure.state_repository import StateRepository
 from teachers_teammate.infrastructure.storage_root import document_stem, resolve_artifact_dir
 from teachers_teammate.infrastructure.workflow.preprocess_service import PreparedInput
 from tests.conftest import make_config, pipeline_dependencies
+from tests.fakes.fake_corrector import FakeCorrector, proofreading_factory
 from tests.fakes.fake_reader import mock_reader
 
 # ── Helpers ────────────────────────────────────────────────────────────────
@@ -993,23 +997,21 @@ def test_pipeline_run_with_correction_persists_correction_state(tmp_path: Path) 
     mock_ocr = mock_reader()
     mock_ocr.process_image.return_value = "raw text"
 
-    mock_corrector = MagicMock()
-    mock_corrector.pieces.return_value = None
-    mock_corrector.correct.return_value = CorrectionOutcome("corrected text")
+    mock_corrector = FakeCorrector(CorrectionOutcome("corrected text"))
 
     with (
         patch(
             "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
             return_value=mock_ocr,
         ),
-        patch("teachers_teammate.infrastructure.stage_builder.build_llm", return_value=MagicMock()),
-        patch.object(StageBuilder, "build_corrector", return_value=mock_corrector),
     ):
         rc = (
             OCRPipeline(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
-                dependencies=pipeline_dependencies(tmp_path),
+                dependencies=pipeline_dependencies(
+                    tmp_path, component_factory=proofreading_factory(mock_corrector)
+                ),
             )
             .run()
             .exit_code
@@ -2095,9 +2097,7 @@ def test_pipeline_ocr_and_correction_not_rerun_when_only_evaluation_config_chang
 
     first_ocr = mock_reader()
     first_ocr.process_image.return_value = "raw text"
-    first_corrector = MagicMock()
-    first_corrector.pieces.return_value = None
-    first_corrector.correct.return_value = CorrectionOutcome("corrected text")
+    first_corrector = FakeCorrector(CorrectionOutcome("corrected text"))
     first_evaluator = MagicMock()
     first_evaluator.evaluate.return_value = EvaluationOutcome("eval-v1")
 
@@ -2106,8 +2106,6 @@ def test_pipeline_ocr_and_correction_not_rerun_when_only_evaluation_config_chang
             "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
             return_value=first_ocr,
         ),
-        patch("teachers_teammate.infrastructure.stage_builder.build_llm", return_value=MagicMock()),
-        patch.object(StageBuilder, "build_corrector", return_value=first_corrector),
         patch(
             "teachers_teammate.infrastructure.stage_builder.PortEvaluator",
             return_value=first_evaluator,
@@ -2117,7 +2115,9 @@ def test_pipeline_ocr_and_correction_not_rerun_when_only_evaluation_config_chang
             OCRPipeline(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
-                dependencies=pipeline_dependencies(tmp_path),
+                dependencies=pipeline_dependencies(
+                    tmp_path, component_factory=proofreading_factory(first_corrector)
+                ),
             )
             .run()
             .exit_code
@@ -2128,9 +2128,7 @@ def test_pipeline_ocr_and_correction_not_rerun_when_only_evaluation_config_chang
     cfg = dataclasses.replace(cfg, evaluate_prompt="prompt-v2")
     second_ocr = mock_reader()
     second_ocr.process_image.side_effect = OCRError("OCR should be reused from cache")
-    second_corrector = MagicMock()
-    second_corrector.pieces.return_value = None
-    second_corrector.correct.side_effect = AssertionError("correction should be reused from cache")
+    second_corrector = FakeCorrector(fail=AssertionError("correction should be reused from cache"))
     second_evaluator = MagicMock()
     second_evaluator.evaluate.return_value = EvaluationOutcome("eval-v2")
 
@@ -2139,8 +2137,6 @@ def test_pipeline_ocr_and_correction_not_rerun_when_only_evaluation_config_chang
             "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
             return_value=second_ocr,
         ),
-        patch("teachers_teammate.infrastructure.stage_builder.build_llm", return_value=MagicMock()),
-        patch.object(StageBuilder, "build_corrector", return_value=second_corrector),
         patch(
             "teachers_teammate.infrastructure.stage_builder.PortEvaluator",
             return_value=second_evaluator,
@@ -2150,7 +2146,9 @@ def test_pipeline_ocr_and_correction_not_rerun_when_only_evaluation_config_chang
             OCRPipeline(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
-                dependencies=pipeline_dependencies(tmp_path),
+                dependencies=pipeline_dependencies(
+                    tmp_path, component_factory=proofreading_factory(second_corrector)
+                ),
             )
             .run()
             .exit_code
@@ -2158,7 +2156,7 @@ def test_pipeline_ocr_and_correction_not_rerun_when_only_evaluation_config_chang
 
     assert second_rc == 0
     second_ocr.process_image.assert_not_called()
-    second_corrector.correct.assert_not_called()
+    assert second_corrector.requests == []
     second_evaluator.evaluate.assert_called_once()
 
 
@@ -2188,9 +2186,7 @@ def test_pipeline_run_with_different_providers_per_stage_produces_full_state(
 
     mock_ocr = mock_reader()
     mock_ocr.process_image.return_value = "raw text"
-    mock_corrector = MagicMock()
-    mock_corrector.pieces.return_value = None
-    mock_corrector.correct.return_value = CorrectionOutcome("corrected text")
+    mock_corrector = FakeCorrector(CorrectionOutcome("corrected text"))
     mock_evaluator = MagicMock()
     mock_evaluator.evaluate.return_value = EvaluationOutcome("quality: good")
 
@@ -2199,8 +2195,6 @@ def test_pipeline_run_with_different_providers_per_stage_produces_full_state(
             "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
             return_value=mock_ocr,
         ),
-        patch("teachers_teammate.infrastructure.stage_builder.build_llm", return_value=MagicMock()),
-        patch.object(StageBuilder, "build_corrector", return_value=mock_corrector),
         patch(
             "teachers_teammate.infrastructure.stage_builder.PortEvaluator",
             return_value=mock_evaluator,
@@ -2210,7 +2204,9 @@ def test_pipeline_run_with_different_providers_per_stage_produces_full_state(
             OCRPipeline(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
-                dependencies=pipeline_dependencies(tmp_path),
+                dependencies=pipeline_dependencies(
+                    tmp_path, component_factory=proofreading_factory(mock_corrector)
+                ),
             )
             .run()
             .exit_code
@@ -2294,10 +2290,8 @@ def test_pipeline_tells_corrector_the_text_is_markdown_and_formats_the_docx(
     cfg, mock_proc = _run_with_ocr_output(
         tmp_path, _CHANDRA_OUTPUT, correction_enabled=True, docx_enabled=True
     )
-    mock_corrector = MagicMock()
-    mock_corrector.pieces.return_value = None
-    mock_corrector.correct.return_value = CorrectionOutcome(
-        "Dear **diary**, my ~~backpack~~ <sup>passport</sup> is here."
+    mock_corrector = FakeCorrector(
+        CorrectionOutcome("Dear **diary**, my ~~backpack~~ <sup>passport</sup> is here.")
     )
 
     with (
@@ -2305,21 +2299,21 @@ def test_pipeline_tells_corrector_the_text_is_markdown_and_formats_the_docx(
             "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
             return_value=mock_proc,
         ),
-        patch.object(StageBuilder, "build_corrector", return_value=mock_corrector),
-        patch("teachers_teammate.infrastructure.stage_builder.build_llm", return_value=MagicMock()),
     ):
         rc = (
             OCRPipeline(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
-                dependencies=pipeline_dependencies(tmp_path),
+                dependencies=pipeline_dependencies(
+                    tmp_path, component_factory=proofreading_factory(mock_corrector)
+                ),
             )
             .run()
             .exit_code
         )
 
     assert rc == 0
-    assert mock_corrector.correct.call_args.kwargs == {"text_format": "markdown"}
+    assert [request.text_format for request in mock_corrector.requests] == ["markdown"]
     state = StateRepository(resolve_artifact_dir(cfg.output_dir) / "state").load(
         cfg.input_dir / "page.png"
     )

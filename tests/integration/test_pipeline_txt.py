@@ -17,10 +17,10 @@ from teachers_teammate.infrastructure.file_discovery import FileDiscovery
 from teachers_teammate.interfaces import ProgressCallbacks
 from teachers_teammate.infrastructure.pipeline import OCRPipeline
 from teachers_teammate.domain.run_summary import FileOutcome, FileStatus
-from teachers_teammate.infrastructure.stage_builder import StageBuilder
 from teachers_teammate.infrastructure.state_repository import StateRepository
 from teachers_teammate.infrastructure.storage_root import resolve_artifact_dir
 from tests.conftest import make_config, pipeline_dependencies
+from tests.fakes.fake_corrector import FakeCorrector, proofreading_factory
 
 
 @pytest.mark.use_case("TXT_Ingestion_Without_OCR")
@@ -111,28 +111,22 @@ def test_pipeline_txt_input_enters_correction_pipeline(tmp_path: Path) -> None:
     source = cfg.input_dir / "document.txt"
     source.write_text("Text to be corrected", encoding="utf-8")
 
-    mock_corrector = MagicMock()
-    mock_corrector.pieces.return_value = None
-    mock_corrector.correct.return_value = CorrectionOutcome("corrected text")
+    corrector = FakeCorrector(CorrectionOutcome("corrected text"))
 
-    with (
-        patch("teachers_teammate.infrastructure.stage_builder.build_llm", return_value=MagicMock()),
-        patch.object(StageBuilder, "build_corrector", return_value=mock_corrector),
-    ):
-        rc = (
-            OCRPipeline(
-                cfg,
-                FileDiscovery().collect_input_files(cfg),
-                dependencies=pipeline_dependencies(tmp_path),
-            )
-            .run()
-            .exit_code
+    rc = (
+        OCRPipeline(
+            cfg,
+            FileDiscovery().collect_input_files(cfg),
+            dependencies=pipeline_dependencies(
+                tmp_path, component_factory=proofreading_factory(corrector)
+            ),
         )
+        .run()
+        .exit_code
+    )
 
     assert rc == 0
-    call_args = mock_corrector.correct.call_args
-    assert call_args is not None
-    assert call_args.args[0] == "Text to be corrected"
+    assert corrector.texts == ["Text to be corrected"]
     state = StateRepository(resolve_artifact_dir(cfg.output_dir) / "state").load(source)
     assert state is not None
     assert state.correction_done is True

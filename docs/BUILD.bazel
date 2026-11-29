@@ -55,14 +55,18 @@ sphinx_build_binary(
     ],
 )
 
+# The page of test specifications: every test file of the suite, and the requirements it is
+# grouped by, the app's first. A file without a use_case tag contributes nothing, so no list of
+# test files is kept by hand.
 genrule(
     name = "test_specs_rst",
     srcs = [
-        "//tests:use_case_test_files",
+        "//tests:test_sources",
+        "//docs/requirements:evaluation_tools.trlc",
         "//docs/requirements:use_cases.trlc",
     ],
     outs = ["test_specs.rst"],
-    cmd = "$(location //tools:extract_test_specs) $(locations //tests:use_case_test_files) --output $@ --use-cases $(location //docs/requirements:use_cases.trlc)",
+    cmd = "$(location //tools:extract_test_specs) $(locations //tests:test_sources) --output $@ --use-cases $(location //docs/requirements:use_cases.trlc) --use-cases $(location //docs/requirements:evaluation_tools.trlc)",
     tags = ["manual"],
     tools = ["//tools:extract_test_specs"],
 )

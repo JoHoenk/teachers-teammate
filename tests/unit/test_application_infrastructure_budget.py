@@ -27,12 +27,10 @@ PREFIX = "teachers_teammate.infrastructure"
 PINNED = {
     "addons.py": 6,
     "anonymization.py": 6,
-    "commands.py": 3,
     "correction_options.py": 1,
     "data_flow.py": 2,
-    "documents.py": 3,
     "export.py": 1,
-    "formatting.py": 4,
+    "formatting.py": 3,
     "ollama_server.py": 13,
     "reader.py": 4,
     "run.py": 13,

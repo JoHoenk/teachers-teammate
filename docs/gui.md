@@ -613,7 +613,7 @@ text they belong to. The page keeps texts *unmasked* in its `CheckDocument` and 
   Hovering one in *What was read* shows the original from the map; the other views name nothing.
 - **Marks** move to the masked text with `Masking.carry(span, text)` via the `OffsetMap` of
   `mask_with_offsets()`, the same map the notes use.
-- **Requests:** `Masking.needs_request(raw_text)`, once per text; `PrivacyViewController` answers
+- **Requests:** `Masking.needs_request(transcription)`, once per text; `PrivacyViewController` answers
   with a background `AnonymizationService.anonymize_text()`, sharing the run's cache. A result for a
   text no longer shown is dropped; `forget_anonymization()` runs when anonymizer settings change.
 
@@ -633,7 +633,7 @@ the text has words the student crossed out.
 
 | Situation | `SentKind` | The box holds |
 |---|---|---|
-| proofreading sent with names hidden | `SENT` | `correction_sent_text` as stored (the transcription for a result an older version stored) |
+| proofreading sent with names hidden | `SENT` | `sent_text` as stored (the transcription for a result an older version stored) |
 | that proofreading, with the names shown again | `NAMES_SHOWN` | the transcription |
 | proofreading sent as written | `AS_WRITTEN` | the transcription |
 | no proofreading, the run hides names, the eye is on, answer arrived | `WILL_BE_SENT` | the anonymizer's text of the transcription |
@@ -710,7 +710,7 @@ in its first tab (`SendingDataTab`); changes apply on OK.
 `application/sent_text.py` answers *which text does the service read?* without spaCy, a model or a
 widget:
 
-- `describe_sent_texts(flow, *, raw_text, correction_text, anonymize, preview_extracted,
+- `describe_sent_texts(flow, *, transcription, corrected, anonymize, preview_extracted,
   correction, evaluation_prompt)` walks `DataFlow.outbound` and returns a `SentText` per step:
   proofreading gets the extracted text, content review the proofread text, each anonymized when
   the step hides names. Without `anonymize`, the text is reported as written.

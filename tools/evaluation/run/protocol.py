@@ -297,14 +297,14 @@ def _captured(
         profile=profile,
     )("fingerprint", 0.0)
     name = LANGUAGE_NAMES[code]
-    corrector.correct(_PROBE_TEXT, name)
+    corrector.correct(_PROBE_TEXT, name, text_format=PLAIN)
     expected = 2 if exchange is Exchange.ONE_REQUEST_REVIEW else 1
     if len(client.requests) != expected:
         raise RuntimeError(
             f"the fingerprint expected {expected} request(s) for {exchange}/{code}, "
             f"the corrector sent {len(client.requests)}"
         )
-    budget = innermost(corrector).max_text_chars(name)
+    budget = innermost(corrector).max_text_chars(name, text_format=PLAIN)
     return client.requests, int(budget or 0)
 
 
@@ -382,14 +382,14 @@ def _captured_exchange(
         port=sent_to,
     )
     name = LANGUAGE_NAMES[code]
-    corrector.correct(_PROBE_TEXT, name)
+    corrector.correct(_PROBE_TEXT, name, text_format=PLAIN)
     expected = len(asked)
     if len(port.requests) != expected:
         raise RuntimeError(
             f"the fingerprint expected {expected} request(s) for exchange/{code}, "
             f"the exchange sent {len(port.requests)}"
         )
-    return port.requests, int(corrector.max_text_chars(name) or 0)
+    return port.requests, int(corrector.max_text_chars(name, text_format=PLAIN) or 0)
 
 
 def fingerprint() -> dict:

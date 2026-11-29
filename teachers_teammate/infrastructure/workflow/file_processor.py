@@ -14,10 +14,8 @@ import logging
 from pathlib import Path
 import threading
 
-from ...domain.document_state import machine_texts
 from ...domain.formatted_text import TextFormat
 from ...domain.task_text import Segment, locate
-from ...domain.teacher_work import CurrentTexts, current_texts
 from ...exceptions import (
     FILE_GONE_MESSAGE,
     FileSkipped,
@@ -168,12 +166,12 @@ class FileProcessor:
     def _process(self, file: Path) -> ProcessingResult:
         """Run every stage of *file*; a way out of it raises (see :meth:`process`)."""
         reading = self._reading.run(file, self._prepare_cache(file))
-        texts = self._current_texts(reading.ctx)
+        texts = reading.ctx.texts
 
         # The extracted text is anonymized once, and only when something asks for it: a
         # proofreading that is not served from the cache.  Without proofreading nothing
         # else would ask, so it runs here to fill the session cache the previews read.
-        anonymized = self._names.lazy(texts.transcription)
+        anonymized = self._names.lazy(texts.transcription.source)
         if self._correction is None and self._names.enabled and not self._shared.stopping():
             anonymized("")  # the anonymized text file, not one stage's request
 
@@ -181,26 +179,24 @@ class FileProcessor:
             file, texts, reading.preview_img, reading.ctx, anonymized
         )
         # Again: a new proofreading makes the teacher's corrections part not apply.
-        texts = self._current_texts(proofread.ctx)
+        texts = proofread.ctx.texts
         reviewed = self._review.run(file, texts, reading.preview_img, proofread=proofread)
         result = self._outputs.write(
             file,
             OutputTexts(
-                texts.transcription,
+                texts.transcription.source,
                 texts.corrected,
                 reviewed.text,
-                task=self._task_segments(
-                    proofread.ctx, texts.corrected, texts.transcription_format
-                ),
+                task=self._task_segments(proofread.ctx, texts.corrected, texts.format),
             ),
             reading.preview_img,
             reading.source_image,
             proofread.warnings + reviewed.warnings,
-            text_format=texts.transcription_format,
+            text_format=texts.format,
             review=proofread.review,
-            anonymized_raw=self._names.reusable_text(anonymized, self._text_anonymizer),
+            anonymized_transcription=self._names.reusable_text(anonymized, self._text_anonymizer),
         )
-        return replace(result, correction_warning=proofread.stored_warning)
+        return replace(result, answer_warning=proofread.stored_warning)
 
     def _guarded[T](self, work: Callable[[], T]) -> T | ProcessingResult:
         """Return what *work* returns, or the result each way out of a file ends in."""
@@ -233,11 +229,6 @@ class FileProcessor:
         if not corrected or not (ctx.task_marks or ctx.not_task):
             return ()
         return locate(plain_text_of(corrected, text_format), ctx.task_marks, ctx.not_task)
-
-    @staticmethod
-    def _current_texts(ctx: CacheContext) -> CurrentTexts:
-        """Return the texts the document has now: the teacher's where they exist."""
-        return current_texts(machine_texts(ctx.state), ctx.work)
 
     def _prepare_cache(self, file: Path) -> CacheContext:
         try:

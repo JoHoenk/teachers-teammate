@@ -17,7 +17,9 @@ from teachers_teammate.domain.proofreading.review import (
 )
 from teachers_teammate.domain.run_summary import RunStatus, RunSummary
 from teachers_teammate.domain.run_summary import FileOutcome, FileStatus
+from teachers_teammate.domain.text import Text
 from teachers_teammate.exceptions import UNEXPECTED_ERROR_MESSAGE
+from teachers_teammate.infrastructure.ocr_formats import text_of
 from teachers_teammate.infrastructure.workflow.coordinator import run_files
 from teachers_teammate.infrastructure.workflow.processing_result import ProcessingResult
 
@@ -25,11 +27,18 @@ from teachers_teammate.infrastructure.workflow.processing_result import Processi
 
 
 def _success(path: Path) -> ProcessingResult:
-    return ProcessingResult(True, path.stem + ".docx", "preview.png", "raw", "corrected", "eval")
+    return ProcessingResult(
+        True,
+        path.stem + ".docx",
+        "preview.png",
+        Text.plain_text("raw"),
+        Text.plain_text("corrected"),
+        "eval",
+    )
 
 
 def _failure(path: Path) -> ProcessingResult:
-    return ProcessingResult(False, "OCR model timeout", "", "", "", "")
+    return ProcessingResult(False, "OCR model timeout")
 
 
 # ── All succeed ────────────────────────────────────────────────────────────
@@ -136,7 +145,7 @@ def test_run_files_a_skipped_file_is_neither_succeeded_nor_failed(tmp_path: Path
 
     def process(path: Path) -> ProcessingResult:
         if path == f2:
-            return ProcessingResult(False, "Needs text recognition", "", "", "", "", skipped=True)
+            return ProcessingResult(False, "Needs text recognition", skipped=True)
         return _success(path)
 
     done: list = []
@@ -295,9 +304,7 @@ def test_run_files_a_stopped_file_is_neither_succeeded_nor_failed(tmp_path: Path
             False,
             "",
             "p.png",
-            "raw",
-            "",
-            "",
+            Text.plain_text("raw"),
             stopped=True,
             stopped_stage="proofreading",
         )
@@ -374,7 +381,7 @@ def test_run_files_reports_the_outcome_without_the_texts(tmp_path: Path) -> None
     on_done = MagicMock()
 
     def _markdown(_file: Path) -> ProcessingResult:
-        return ProcessingResult(True, "doc.docx", "", "**x**", "", "", text_format="markdown")
+        return ProcessingResult(True, "doc.docx", "", text_of("**x**", "markdown"))
 
     run_files([f1], process_file=_markdown, cleanup_tmp=MagicMock(), on_file_done=on_done)
 
@@ -383,7 +390,7 @@ def test_run_files_reports_the_outcome_without_the_texts(tmp_path: Path) -> None
     assert isinstance(result, FileOutcome)
     assert result.source_id == str(f1.resolve())
     assert result.status is FileStatus.SAVED
-    assert not hasattr(result, "raw_text")
+    assert not hasattr(result, "reading")
 
 
 def test_run_files_reports_the_counts_of_the_diff_not_of_the_notes(tmp_path: Path) -> None:
@@ -417,10 +424,9 @@ def test_run_files_reports_the_counts_of_the_diff_not_of_the_notes(tmp_path: Pat
         True,
         "doc.docx",
         "preview.png",
-        "She met his friend.",
-        "She met her friends.",
-        "",
-        correction_review=review,
+        Text.plain_text("She met his friend."),
+        Text.plain_text("She met her friends."),
+        answer_review=review,
     )
     reporter = MagicMock()
 

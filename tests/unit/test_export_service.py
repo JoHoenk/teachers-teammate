@@ -36,8 +36,8 @@ def _services(repo: StateRepository | None = None, *, tmp_path: Path | None = No
 def _services_with_document(
     tmp_path: Path,
     *,
-    raw_text: str = "hello world",
-    raw_text_format: str = "plain",
+    reading: str = "hello world",
+    text_format: str = "plain",
     corrected: str = "",
     review: dict | None = None,
 ) -> tuple[AppServices, Path]:
@@ -50,22 +50,22 @@ def _services_with_document(
         repo.load_or_create(source, compute_file_hash(source)),
         OcrResultRecord(
             source_hash=compute_file_hash(source),
-            raw_text=raw_text,
+            reading=reading,
             preview_img="",
             source_image="",
             ocr_config_hash="ocr",
             preview_config_hash="",
-            raw_text_format=raw_text_format,
+            text_format=text_format,
         ),
     )
     if corrected:
         repo.record_correction_result(
             source,
             state,
-            correction_text=corrected,
+            answer_text=corrected,
             correction_config_hash="corr",
-            correction_review=review,
-            source_hash=text_identity(raw_text),
+            answer_review=review,
+            source_hash=text_identity(reading),
         )
     return _services(repo, tmp_path=tmp_path / "reader"), source
 
@@ -83,7 +83,7 @@ def test_export_docx_keeps_markdown_formatting(tmp_path: Path) -> None:
     from docx import Document  # noqa: PLC0415
 
     services, source = _services_with_document(
-        tmp_path, raw_text="my ~~backpack~~ bag", raw_text_format="markdown"
+        tmp_path, reading="my ~~backpack~~ bag", text_format="markdown"
     )
     out = tmp_path / "out" / "doc.docx"
 
@@ -123,7 +123,7 @@ def test_export_docx_quotes_the_stored_review(tmp_path: Path) -> None:
     )
     services, source = _services_with_document(
         tmp_path,
-        raw_text="She have a dog.",
+        reading="She have a dog.",
         corrected="She has a dog.",
         review=review.to_dict(),
     )
@@ -136,6 +136,49 @@ def test_export_docx_quotes_the_stored_review(tmp_path: Path) -> None:
 
 
 @pytest.mark.unit
+def test_export_docx_quotes_a_review_of_a_markdown_text_with_escaped_characters(
+    tmp_path: Path,
+) -> None:
+    """
+    Given  a stored Markdown reading whose plain text holds ``*``, ``_`` and ``#`` as characters
+    When   export_docx() is called in the table layout
+    Then   the explanation is written into the document
+    """
+    from docx import Document  # noqa: PLC0415
+
+    from teachers_teammate.domain.proofreading.edits import edits  # noqa: PLC0415
+    from teachers_teammate.domain.proofreading.review import (  # noqa: PLC0415
+        CorrectionReview,
+        edit_note,
+    )
+
+    plain = "Sie schrieb *wichtig* in die ____ Zeile #1."
+    corrected_plain = "Sie schrieb *wichtig* in die erste Zeile #1."
+    review = CorrectionReview(
+        edits=(
+            edit_note(
+                edits(plain, corrected_plain)[0],
+                category="word_choice",
+                explanation="Das Wort fehlt.",
+            ),
+        )
+    )
+    services, source = _services_with_document(
+        tmp_path,
+        reading="Sie schrieb \\*wichtig\\* in die \\_\\_\\_\\_ Zeile \\#1.",
+        text_format="markdown",
+        corrected="Sie schrieb \\*wichtig\\* in die erste Zeile \\#1.",
+        review=review.to_dict(),
+    )
+    out = tmp_path / "doc.docx"
+
+    services.export.export_docx(make_config(tmp_path), source, out)
+
+    text = " ".join(para.text for para in Document(str(out)).paragraphs)
+    assert "Das Wort fehlt." in text
+
+
+@pytest.mark.unit
 def test_export_docx_defaults_to_plain_text(tmp_path: Path) -> None:
     """
     Given  a stored plain text that contains Markdown-looking characters
@@ -144,7 +187,7 @@ def test_export_docx_defaults_to_plain_text(tmp_path: Path) -> None:
     """
     from docx import Document  # noqa: PLC0415
 
-    services, source = _services_with_document(tmp_path, raw_text="~~keep~~")
+    services, source = _services_with_document(tmp_path, reading="~~keep~~")
     out = tmp_path / "doc.docx"
 
     services.export.export_docx(make_config(tmp_path), source, out)
@@ -162,10 +205,10 @@ def test_export_docx_writes_the_teachers_corrections(tmp_path: Path) -> None:
     from docx import Document  # noqa: PLC0415
 
     services, source = _services_with_document(
-        tmp_path, raw_text="hello world", corrected="Hello world."
+        tmp_path, reading="hello world", corrected="Hello world."
     )
     config = make_config(tmp_path)
-    services.commands.edit_corrected_text(config, source=source, text="Hello, world!")
+    services.commands.edit_corrected(config, source=source, text="Hello, world!")
     out = tmp_path / "doc.docx"
 
     services.export.export_docx(config, source, out)
@@ -184,7 +227,7 @@ def test_export_docx_writes_the_teachers_transcription(tmp_path: Path) -> None:
     """
     from docx import Document  # noqa: PLC0415
 
-    services, source = _services_with_document(tmp_path, raw_text="hello world")
+    services, source = _services_with_document(tmp_path, reading="hello world")
     config = make_config(tmp_path)
     services.commands.edit_transcription(config, source=source, text="hello, world")
     out = tmp_path / "doc.docx"
@@ -219,7 +262,7 @@ def test_export_text_writes_plain_text_unchanged(tmp_path: Path) -> None:
     When   export_text() is called without anonymization
     Then   the file holds exactly that text, UTF-8 encoded, and the folder is created
     """
-    services, source = _services_with_document(tmp_path, raw_text="Grüße, Anna")
+    services, source = _services_with_document(tmp_path, reading="Grüße, Anna")
     out = tmp_path / "out" / "scan.txt"
 
     services.export.export_text(make_config(tmp_path), source, out)
@@ -235,7 +278,7 @@ def test_export_text_writes_markdown_as_plain_text(tmp_path: Path) -> None:
     Then   the file holds the text without Markdown markup
     """
     services, source = _services_with_document(
-        tmp_path, raw_text="my **bold** bag", raw_text_format="markdown"
+        tmp_path, reading="my **bold** bag", text_format="markdown"
     )
     out = tmp_path / "scan.txt"
 
@@ -251,7 +294,7 @@ def test_export_text_writes_the_teachers_transcription(tmp_path: Path) -> None:
     When   export_text() is called
     Then   the file carries their text, not the machine's
     """
-    services, source = _services_with_document(tmp_path, raw_text="hello world")
+    services, source = _services_with_document(tmp_path, reading="hello world")
     config = make_config(tmp_path)
     services.commands.edit_transcription(config, source=source, text="hello, world")
     out = tmp_path / "scan.txt"
@@ -273,7 +316,7 @@ def test_export_text_anonymizes_with_the_given_language_and_config(tmp_path: Pat
     anonymizer.anonymize.return_value = ("Dear [PERSON_1]", {"[PERSON_1]": "Anna"})
     config = AnonymizerConfig()
     out = tmp_path / "scan_anonymized.txt"
-    services, source = _services_with_document(tmp_path, raw_text="Dear Anna")
+    services, source = _services_with_document(tmp_path, reading="Dear Anna")
 
     with patch(
         "teachers_teammate.infrastructure.anonymizer.SpacyAnonymizer", return_value=anonymizer
@@ -344,7 +387,7 @@ def test_export_text_anonymizes_markdown_before_converting_it_to_plain_text(
     anonymizer.anonymize.return_value = ("my **[PERSON_1]** bag", {"[PERSON_1]": "Anna"})
     out = tmp_path / "scan_anonymized.txt"
     services, source = _services_with_document(
-        tmp_path, raw_text="my **Anna** bag", raw_text_format="markdown"
+        tmp_path, reading="my **Anna** bag", text_format="markdown"
     )
 
     with patch(
@@ -358,7 +401,7 @@ def test_export_text_anonymizes_markdown_before_converting_it_to_plain_text(
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    ("raw_text", "text_format", "anonymize"),
+    ("reading", "text_format", "anonymize"),
     [
         ("Grüße, Anna", "plain", False),
         ("my **bold** bag", "markdown", False),
@@ -366,7 +409,7 @@ def test_export_text_anonymizes_markdown_before_converting_it_to_plain_text(
     ],
 )
 def test_text_for_copy_is_what_export_text_writes(
-    tmp_path: Path, raw_text: str, text_format: str, anonymize: bool
+    tmp_path: Path, reading: str, text_format: str, anonymize: bool
 ) -> None:
     """
     Given  a text in a notation, with and without names to hide
@@ -376,9 +419,7 @@ def test_text_for_copy_is_what_export_text_writes(
     anonymizer = MagicMock()
     anonymizer.anonymize.side_effect = lambda text: (text.replace("Anna", "[PERSON_1]"), {})
     out = tmp_path / "scan.txt"
-    services, source = _services_with_document(
-        tmp_path, raw_text=raw_text, raw_text_format=text_format
-    )
+    services, source = _services_with_document(tmp_path, reading=reading, text_format=text_format)
     config = make_config(tmp_path)
 
     with patch(
@@ -400,7 +441,7 @@ def test_export_text_reports_a_missing_spacy_model(tmp_path: Path) -> None:
     Then   the OSError reaches the caller and no file is written
     """
     out = tmp_path / "scan_anonymized.txt"
-    services, source = _services_with_document(tmp_path, raw_text="text")
+    services, source = _services_with_document(tmp_path, reading="text")
 
     with (
         patch(

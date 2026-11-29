@@ -52,7 +52,7 @@ def test_pipeline_run_txt_input_writes_raw_text_without_ocr(tmp_path: Path) -> N
     assert rc == 0
     state = StateRepository(resolve_artifact_dir(cfg.output_dir) / "state").load(source)
     assert state is not None
-    assert state.raw_text == "First line\nSecond line"
+    assert state.reading == "First line\nSecond line"
 
 
 @pytest.mark.use_case("TXT_Ingestion_Without_OCR")
@@ -99,7 +99,7 @@ def test_pipeline_txt_input_enters_correction_pipeline(tmp_path: Path) -> None:
     """
     Given  correction_enabled=True and a UTF-8 TXT file
     When   OCRPipeline.run() is called
-    Then   the correction LLM is invoked with the TXT content and correction_text is stored in state
+    Then   the correction LLM is invoked with the TXT content and answer_text is stored in state
     """
     cfg = make_config(
         tmp_path,
@@ -136,7 +136,7 @@ def test_pipeline_txt_input_enters_correction_pipeline(tmp_path: Path) -> None:
     state = StateRepository(resolve_artifact_dir(cfg.output_dir) / "state").load(source)
     assert state is not None
     assert state.correction_done is True
-    assert state.correction_text == "corrected text"
+    assert state.answer_text == "corrected text"
 
 
 @pytest.mark.use_case("TXT_Ingestion_Without_OCR")

@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-import re
 from typing import ClassVar
 
-from ...domain.formatted_text import Block, FormattedDocument, Span
+from ...domain.formatted_text import FormattedDocument, parse_plain
 from ...interfaces import OcrOutputParser
-
-_BLANK_LINE_RE = re.compile(r"\n(?:[ \t]*\n)+")
 
 
 class PlainTextParser(OcrOutputParser):
@@ -20,9 +17,4 @@ class PlainTextParser(OcrOutputParser):
         return True
 
     def parse(self, text: str) -> FormattedDocument:
-        blocks = [
-            Block("paragraph", (Span(chunk.rstrip()),))
-            for chunk in _BLANK_LINE_RE.split(text.strip("\n"))
-            if chunk.strip()
-        ]
-        return FormattedDocument(tuple(blocks))
+        return parse_plain(text)

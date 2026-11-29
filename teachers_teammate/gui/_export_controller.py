@@ -269,7 +269,7 @@ class ExportController(QObject):
             # The text and its notation come from the stored document, so the file carries the
             # teacher's transcription where they fixed or checked it.
             view = service.documents.load_view(config, Path(source_id))
-            if view is None or not view.raw_text.strip():
+            if view is None or not view.transcription.strip():
                 errors.append(dlg.export_no_text(Path(source_id).name))
             else:
                 jobs.append((Path(source_id), out_path))

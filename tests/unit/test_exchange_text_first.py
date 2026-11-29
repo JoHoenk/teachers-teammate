@@ -82,7 +82,7 @@ def _unclear(*quotes: str) -> str:
 
 def _ctx(**overrides: object) -> ProofreadContext:
     """Return the context of a German B1 text, with *overrides* applied."""
-    values: dict[str, object] = {"language": "German", "level": "B1"}
+    values: dict[str, object] = {"language": "German", "level": "B1", "text_format": "plain"}
     values.update(overrides)
     return ProofreadContext(**values)  # ty: ignore[invalid-argument-type]
 

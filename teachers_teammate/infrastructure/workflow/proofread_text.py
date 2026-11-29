@@ -111,7 +111,7 @@ def restore_review(
     anon_map: AnonymizationMap,
     *,
     sent_text: str,
-    raw_text: str,
+    transcription: str,
     text_format: TextFormat,
     name: str = "",
 ) -> tuple[CorrectionReview | None, bool]:
@@ -119,14 +119,14 @@ def restore_review(
 
     The corrector answers about the anonymized text, so the review's offsets are in the plain
     text of what was sent and its words quote placeholders.  The review is remapped through the
-    offsets of the restore and then checked against the plain text of the raw text.
+    offsets of the restore and then checked against the plain text of the transcription.
 
     Args:
         anonymizer: The anonymizer that made *anon_map*; ``None`` when hiding is off.
         review: The model's explanations, or ``None`` in corrections-only mode.
         anon_map: What was hidden in *sent_text*.
         sent_text: The text the model saw.
-        raw_text: The text the answer belongs to, with its names.
+        transcription: The text the answer belongs to, with its names.
         text_format: Notation of both texts.
         name: The document's name, for the log line only; empty in a comparison.
 
@@ -142,7 +142,7 @@ def restore_review(
     except (ValueError, KeyError) as exc:
         _logger.warning("Could not restore PII in the review of %s: %s", name, exc)
         return None, True
-    raw_plain = plain_text_of(raw_text, text_format)
+    raw_plain = plain_text_of(transcription, text_format)
     remapped = restored.remapped(offsets)
     if restored_plain != raw_plain or not fits(remapped, raw_plain):
         _logger.warning("Could not match the review of %s to the names in the text", name)
@@ -244,7 +244,7 @@ class ProofreadText:
     def __call__(
         self,
         text: str,
-        text_format: TextFormat = "plain",
+        text_format: TextFormat,
         *,
         name: str = "",
         stop_requested: Callable[[], bool] | None = None,
@@ -419,7 +419,7 @@ class ProofreadText:
 
     def _with_names(
         self,
-        raw_text: str,
+        transcription: str,
         text_format: TextFormat,
         pieces: int | None,
         outcome: CorrectionOutcome,
@@ -431,7 +431,7 @@ class ProofreadText:
         :attr:`ProofreadOutcome.sent_text` and its map hold only what the model was really sent.
         """
         sent_map = sent.map
-        corrected_text = restore_personal_info(
+        corrected = restore_personal_info(
             self._anonymizer, outcome.text or "", sent_map, stage=Stage.CORRECTION
         )
         review, unmatched = restore_review(
@@ -439,7 +439,7 @@ class ProofreadText:
             outcome.review,
             sent_map,
             sent_text=sent.text,
-            raw_text=raw_text,
+            transcription=transcription,
             text_format=text_format,
             name=name,
         )
@@ -452,12 +452,12 @@ class ProofreadText:
         warnings: list[str] = [outcome.warning] if outcome.warning else []
         if unmatched:
             warnings.append(REVIEW_UNMATCHED)
-        left_hidden = names_left_hidden(corrected_text, sent_map)
+        left_hidden = names_left_hidden(corrected, sent_map)
         if left_hidden:
             warnings.append(left_hidden)
         return ProofreadOutcome(
             outcome=outcome,
-            text=corrected_text,
+            text=corrected,
             review=review,
             warnings=tuple(warnings),
             stored_warning="; ".join(w for w in (outcome.warning, left_hidden) if w),

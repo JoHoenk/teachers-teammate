@@ -20,6 +20,7 @@ from teachers_teammate.domain.proofreading.result import CorrectionOutcome
 from teachers_teammate.domain.proofreading.review import CorrectionReview, EditNote, edit_note
 from teachers_teammate.domain.page_layout import LAYOUT_VERSION, PageReading, ReadLine
 from teachers_teammate.domain.performance_estimate import SpeedStep
+from teachers_teammate.domain.text import Text
 from teachers_teammate.domain.teacher_work import text_identity
 from teachers_teammate.infrastructure.proofreading.chunking import ChunkingCorrector
 from teachers_teammate.infrastructure.proofreading.corrector import (
@@ -30,7 +31,8 @@ from teachers_teammate.infrastructure.proofreading.exchanges import TextFirstExc
 from teachers_teammate.infrastructure.ollama_request import ChatStats
 from teachers_teammate.infrastructure.run_stats import RunStatsCollector
 from teachers_teammate.infrastructure.speed_store import RunSample, SampleKey
-from teachers_teammate.domain.document_state import DocumentState
+from teachers_teammate.domain.document_state import DocumentState, document_texts_of
+from teachers_teammate.infrastructure.ocr_formats import text_of
 from teachers_teammate.infrastructure.workflow.cache_service import CacheContext
 from teachers_teammate.infrastructure.workflow.preprocess_service import PreparedInput
 from teachers_teammate.infrastructure.workflow.scan_places import ScanPlaces
@@ -57,6 +59,11 @@ from tests.fakes.fake_port import FakePort, answer
 # ── Helpers ────────────────────────────────────────────────────────────────
 
 
+def _source(text: Text | None) -> str:
+    """The stored form of *text*, or ``""`` when the result carries none."""
+    return "" if text is None else text.source
+
+
 def _steps_per_page(steps: list[str], pages: int) -> list[tuple[str, ...]]:
     """The steps of a whole input as the first page's, which is what the stubs report."""
     return ([(tuple(steps)), *[() for _ in range(pages - 1)]]) if pages else []
@@ -77,9 +84,9 @@ class _StubReturns:
 def _make_state(
     *,
     ocr_done: bool = False,
-    raw_text: str = "",
+    reading: str = "",
     correction_done: bool = False,
-    correction_text: str = "",
+    answer_text: str = "",
     evaluation_done: bool = False,
     evaluation_text: str = "",
     preview_img: str = "",
@@ -89,10 +96,11 @@ def _make_state(
         schema_version=2,
         source_path="doc.png",
         source_hash="h",
+        text_format="plain",
         ocr_done=ocr_done,
-        raw_text=raw_text,
+        reading=reading,
         correction_done=correction_done,
-        correction_text=correction_text,
+        answer_text=answer_text,
         evaluation_done=evaluation_done,
         evaluation_text=evaluation_text,
         page_images=[preview_img] if preview_img else [],
@@ -103,6 +111,7 @@ def _make_state(
 def _make_ctx(state: DocumentState) -> CacheContext:
     return CacheContext(
         state=state,
+        texts=document_texts_of(state, None, text_of),
         source_hash="h",
         ocr_prompt="Transcribe.",
         ocr_config_hash="ocr_h",
@@ -118,11 +127,11 @@ def _record_ocr(_file: Path, ctx: CacheContext, **kwargs: Any) -> CacheContext:
         dataclasses.replace(
             ctx.state,
             ocr_done=True,
-            raw_text=kwargs["raw_text"],
-            raw_text_format=kwargs.get("raw_text_format", "plain"),
-            raw_layout=[box.to_dict() for box in layout],
+            reading=kwargs["reading"],
+            text_format=kwargs.get("text_format", "plain"),
+            reading_layout=[box.to_dict() for box in layout],
             layout_version=LAYOUT_VERSION if layout else 0,
-            layout_source=text_identity(kwargs["raw_text"]) if layout else "",
+            layout_source=text_identity(kwargs["reading"]) if layout else "",
         )
     )
 
@@ -132,10 +141,10 @@ def _record_correction(_file: Path, ctx: CacheContext, **kwargs: Any) -> CacheCo
         dataclasses.replace(
             ctx.state,
             correction_done=True,
-            correction_text=kwargs["correction_text"],
-            correction_review=kwargs.get("correction_review"),
-            correction_warning=kwargs.get("correction_warning", ""),
-            correction_source_hash=text_identity(kwargs.get("source_text", "")),
+            answer_text=kwargs["answer_text"],
+            answer_review=kwargs.get("answer_review"),
+            answer_warning=kwargs.get("answer_warning", ""),
+            answer_source_hash=text_identity(kwargs.get("source_text", "")),
         )
     )
 
@@ -240,7 +249,7 @@ def test_cache_hit_restoring_preview_keeps_recorded_original_and_steps(tmp_path:
     source_image = tmp_path / "page.png"
     source_image.write_bytes(b"png")
     state = dataclasses.replace(
-        _make_state(ocr_done=True, raw_text="cached text", source_image=str(source_image)),
+        _make_state(ocr_done=True, reading="cached text", source_image=str(source_image)),
         original_images=[str(tmp_path / "doc_original.png")],
         preprocess_steps=["grayscale"],
     )
@@ -263,11 +272,11 @@ def test_cache_hit_restoring_preview_keeps_recorded_original_and_steps(tmp_path:
 @pytest.mark.use_case("Config_Aware_Cache_Reuse")
 def test_cache_hit_skips_ocr_and_returns_cached_text(tmp_path: Path) -> None:
     """
-    Given  a file whose OCR is already cached (ocr_done=True, raw_text non-empty)
+    Given  a file whose OCR is already cached (ocr_done=True, reading non-empty)
     When   process() is called
-    Then   OCR stage is skipped and the cached raw_text is returned in the result tuple
+    Then   OCR stage is skipped and the cached reading is returned in the result tuple
     """
-    state = _make_state(ocr_done=True, raw_text="cached text", preview_img="p.png")
+    state = _make_state(ocr_done=True, reading="cached text", preview_img="p.png")
     ctx = _make_ctx(state)
     file = tmp_path / "doc.png"
     file.write_bytes(b"data")
@@ -276,7 +285,7 @@ def test_cache_hit_skips_ocr_and_returns_cached_text(tmp_path: Path) -> None:
     result = fp.process(file)
 
     assert result.ok is True
-    assert result.raw_text == "cached text"
+    assert _source(result.transcription) == "cached text"
     preprocess_svc.preprocess_input.assert_not_called()
     ocr_svc.read_pages.assert_not_called()
 
@@ -287,7 +296,7 @@ def test_cache_hit_invokes_on_ocr_done_callback(tmp_path: Path) -> None:
     When   process() is called
     Then   the callback is invoked with (str(file.resolve()), file.name)
     """
-    state = _make_state(ocr_done=True, raw_text="text", preview_img="p.png")
+    state = _make_state(ocr_done=True, reading="text", preview_img="p.png")
     ctx = _make_ctx(state)
     file = tmp_path / "doc.png"
     file.write_bytes(b"data")
@@ -320,8 +329,8 @@ def test_oserror_on_prepare_returns_false(tmp_path: Path) -> None:
     assert "Could not read input file" in result.message
     assert (
         result.preview_img
-        == result.raw_text
-        == result.correction_text
+        == _source(result.transcription)
+        == _source(result.corrected)
         == result.evaluation_text
         == ""
     )
@@ -377,8 +386,8 @@ def test_preprocessing_failure_returns_false(tmp_path: Path) -> None:
     assert "Preprocessing failed" in result.message
     assert (
         result.preview_img
-        == result.raw_text
-        == result.correction_text
+        == _source(result.transcription)
+        == _source(result.corrected)
         == result.evaluation_text
         == ""
     )
@@ -420,8 +429,8 @@ def test_stop_event_before_ocr_returns_stopped(tmp_path: Path) -> None:
     assert result.ok is False
     assert result.message == ""
     assert result.stopped_stage == "ocr"
-    assert result.raw_text == ""
-    assert result.correction_text == ""
+    assert _source(result.transcription) == ""
+    assert _source(result.corrected) == ""
     assert result.evaluation_text == ""
     ocr_svc.read_pages.assert_not_called()
 
@@ -464,7 +473,7 @@ def test_stop_after_ocr_without_proofreading_still_completes(tmp_path: Path) -> 
 
     assert result.ok is True
     assert result.stopped is False
-    assert result.raw_text == "extracted text"
+    assert _source(result.transcription) == "extracted text"
 
 
 def test_stop_after_ocr_skips_proofreading_and_keeps_the_text(tmp_path: Path) -> None:
@@ -489,8 +498,8 @@ def test_stop_after_ocr_skips_proofreading_and_keeps_the_text(tmp_path: Path) ->
     assert result.stopped is True
     assert result.message == ""
     assert result.stopped_stage == "correction"
-    assert result.raw_text == "extracted text"
-    assert result.correction_text == ""
+    assert _source(result.transcription) == "extracted text"
+    assert _source(result.corrected) == ""
     corrector.correct.assert_not_called()
 
 
@@ -532,7 +541,7 @@ def test_proofreading_raising_run_stopped_is_stopped(tmp_path: Path) -> None:
     result = fp.process(tmp_path / "doc.png")
 
     assert result.stopped is True
-    assert result.raw_text == "extracted text"
+    assert _source(result.transcription) == "extracted text"
     cache_svc.record_correction.assert_not_called()
 
 
@@ -555,7 +564,7 @@ def test_stop_before_review_keeps_the_stored_proofreading(tmp_path: Path) -> Non
         tmp_path, stop_event=stop, corrector=corrector, evaluator=evaluator
     )
     cache_svc.record_correction.return_value = _make_ctx(
-        _make_state(correction_done=True, correction_text="proofread")
+        _make_state(correction_done=True, answer_text="proofread")
     )
 
     result = fp.process(tmp_path / "doc.png")
@@ -563,7 +572,7 @@ def test_stop_before_review_keeps_the_stored_proofreading(tmp_path: Path) -> Non
     assert result.stopped is True
     assert result.message == ""
     assert result.stopped_stage == "evaluation"
-    assert result.correction_text == "proofread"
+    assert _source(result.corrected) == "proofread"
     evaluator.evaluate.assert_not_called()
 
 
@@ -579,7 +588,7 @@ def test_review_cut_off_by_stop_is_stopped_and_not_stored(tmp_path: Path) -> Non
     evaluator.evaluate.side_effect = RunStoppedError
     fp, cache_svc, _, _ = _make_processor(tmp_path, corrector=corrector, evaluator=evaluator)
     cache_svc.record_correction.return_value = _make_ctx(
-        _make_state(correction_done=True, correction_text="proofread")
+        _make_state(correction_done=True, answer_text="proofread")
     )
 
     result = fp.process(tmp_path / "doc.png")
@@ -616,15 +625,15 @@ def test_a_file_stopped_at_the_review_keeps_the_stored_review_and_warning(
     evaluator.evaluate.side_effect = RunStoppedError
     fp, cache_svc, _, _ = _make_processor(tmp_path, corrector=corrector, evaluator=evaluator)
     cache_svc.record_correction.return_value = _make_ctx(
-        _make_state(correction_done=True, correction_text="proofread")
+        _make_state(correction_done=True, answer_text="proofread")
     )
 
     result = fp.process(tmp_path / "doc.png")
 
     assert result.stopped is True
-    assert result.correction_text == "proofread"
-    assert result.correction_review == review
-    assert result.correction_warning == "only corrections"
+    assert _source(result.corrected) == "proofread"
+    assert result.answer_review == review
+    assert result.answer_warning == "only corrections"
 
 
 def test_a_stop_before_proofreading_does_not_wait_for_the_anonymizer(tmp_path: Path) -> None:
@@ -670,7 +679,7 @@ def test_a_stop_before_the_review_does_not_anonymize_for_it(tmp_path: Path) -> N
         tmp_path, stop_event=stop, corrector=corrector, evaluator=evaluator, anonymizer=anonymizer
     )
     cache_svc.record_correction.return_value = _make_ctx(
-        _make_state(correction_done=True, correction_text="done")
+        _make_state(correction_done=True, answer_text="done")
     )
 
     result = fp.process(tmp_path / "doc.png")
@@ -716,7 +725,7 @@ def test_text_input_skips_ocr_stage(tmp_path: Path) -> None:
     result = fp.process(file)
 
     assert result.ok is True
-    assert result.raw_text == "plain text content"
+    assert _source(result.transcription) == "plain text content"
     ocr_svc.read_pages.assert_not_called()
 
 
@@ -738,7 +747,7 @@ def test_pdf_text_layer_skips_ocr_and_reports_embedded_text(tmp_path: Path) -> N
     result = fp.process(tmp_path / "doc.pdf")
 
     assert result.ok is True
-    assert result.raw_text == "typed worksheet text"
+    assert _source(result.transcription) == "typed worksheet text"
     ocr_svc.read_pages.assert_not_called()
     assert "→ Embedded PDF text used (OCR skipped)" in reporter.lines
 
@@ -780,7 +789,7 @@ def test_fresh_ocr_single_page(tmp_path: Path) -> None:
     """
     Given  a fresh file with a single OCR page result
     When   process() is called
-    Then   raw_text equals the single-page text without any page prefix
+    Then   reading equals the single-page text without any page prefix
     """
     file = tmp_path / "doc.png"
     fp, _, _, _ = _make_processor(tmp_path, returns=_StubReturns(ocr_return=["hello world"]))
@@ -788,7 +797,7 @@ def test_fresh_ocr_single_page(tmp_path: Path) -> None:
     result = fp.process(file)
 
     assert result.ok is True
-    assert result.raw_text == "hello world"
+    assert _source(result.transcription) == "hello world"
 
 
 @pytest.mark.use_case("Batch_OCR_Processing")
@@ -796,7 +805,7 @@ def test_fresh_ocr_multi_page_joins_with_prefix(tmp_path: Path) -> None:
     """
     Given  a fresh file with two OCR pages
     When   process() is called
-    Then   raw_text contains 'Page 1:' and 'Page 2:' prefixes
+    Then   reading contains 'Page 1:' and 'Page 2:' prefixes
     """
     file = tmp_path / "doc.png"
     fp, _, _, _ = _make_processor(tmp_path, returns=_StubReturns(ocr_return=["first", "second"]))
@@ -804,10 +813,10 @@ def test_fresh_ocr_multi_page_joins_with_prefix(tmp_path: Path) -> None:
     result = fp.process(file)
 
     assert result.ok is True
-    assert "Page 1:" in result.raw_text
-    assert "Page 2:" in result.raw_text
-    assert "first" in result.raw_text
-    assert "second" in result.raw_text
+    assert "Page 1:" in _source(result.transcription)
+    assert "Page 2:" in _source(result.transcription)
+    assert "first" in _source(result.transcription)
+    assert "second" in _source(result.transcription)
 
 
 def test_fresh_ocr_error_returns_false(tmp_path: Path) -> None:
@@ -826,7 +835,9 @@ def test_fresh_ocr_error_returns_false(tmp_path: Path) -> None:
 
     assert result.ok is False
     assert result.message == "OCR model timed out"
-    assert result.raw_text == result.correction_text == result.evaluation_text == ""
+    assert (
+        _source(result.transcription) == _source(result.corrected) == result.evaluation_text == ""
+    )
 
 
 def test_empty_ocr_response_returns_false(tmp_path: Path) -> None:
@@ -850,15 +861,15 @@ def test_empty_ocr_response_returns_false(tmp_path: Path) -> None:
 @pytest.mark.use_case("Config_Aware_Cache_Reuse")
 def test_correction_cache_hit_skips_corrector(tmp_path: Path) -> None:
     """
-    Given  correction_done=True and non-empty correction_text in cached state
+    Given  correction_done=True and non-empty answer_text in cached state
     When   process() is called
     Then   corrector.correct is NOT called and cached text appears in the result
     """
     state = _make_state(
         ocr_done=True,
-        raw_text="raw",
+        reading="raw",
         correction_done=True,
-        correction_text="corrected cached",
+        answer_text="corrected cached",
         preview_img="p.png",
     )
     ctx = _make_ctx(state)
@@ -874,7 +885,7 @@ def test_correction_cache_hit_skips_corrector(tmp_path: Path) -> None:
     result = fp.process(file)
 
     assert result.ok is True
-    assert result.correction_text == "corrected cached"
+    assert _source(result.corrected) == "corrected cached"
     corrector.correct.assert_not_called()
 
 
@@ -883,20 +894,20 @@ def test_fresh_correction_calls_corrector_and_records(tmp_path: Path) -> None:
     """
     Given  correction_done=False and a corrector is provided
     When   process() is called
-    Then   corrector.correct is called and the result appears as correction_text
+    Then   corrector.correct is called and the result appears as answer_text
     """
     corrector = MagicMock()
     corrector.correct.return_value = CorrectionOutcome("freshly corrected")
     file = tmp_path / "doc.png"
 
     fp, cache_svc, _, _ = _make_processor(tmp_path, corrector=corrector)
-    updated_ctx = _make_ctx(_make_state(correction_done=True, correction_text="freshly corrected"))
+    updated_ctx = _make_ctx(_make_state(correction_done=True, answer_text="freshly corrected"))
     cache_svc.record_correction.return_value = updated_ctx
 
     result = fp.process(file)
 
     assert result.ok is True
-    assert result.correction_text == "freshly corrected"
+    assert _source(result.corrected) == "freshly corrected"
     corrector.correct.assert_called_once()
 
 
@@ -910,13 +921,13 @@ def test_fallback_warning_is_stored_with_the_correction(tmp_path: Path) -> None:
     corrector.correct.return_value = CorrectionOutcome("fixed", None, "no explanations")
     fp, cache_svc, _, _ = _make_processor(tmp_path, corrector=corrector)
     cache_svc.record_correction.return_value = _make_ctx(
-        _make_state(correction_done=True, correction_text="fixed")
+        _make_state(correction_done=True, answer_text="fixed")
     )
 
     result = fp.process(tmp_path / "doc.png")
 
-    assert result.correction_warning == "no explanations"
-    assert cache_svc.record_correction.call_args.kwargs["correction_warning"] == "no explanations"
+    assert result.answer_warning == "no explanations"
+    assert cache_svc.record_correction.call_args.kwargs["answer_warning"] == "no explanations"
 
 
 def test_cached_correction_replays_its_stored_warning(tmp_path: Path) -> None:
@@ -928,12 +939,12 @@ def test_cached_correction_replays_its_stored_warning(tmp_path: Path) -> None:
     state = dataclasses.replace(
         _make_state(
             ocr_done=True,
-            raw_text="raw",
+            reading="raw",
             correction_done=True,
-            correction_text="fixed",
+            answer_text="fixed",
             preview_img="p.png",
         ),
-        correction_warning="no explanations",
+        answer_warning="no explanations",
     )
     corrector = MagicMock()
     fp, cache_svc, _, _ = _make_processor(
@@ -944,7 +955,7 @@ def test_cached_correction_replays_its_stored_warning(tmp_path: Path) -> None:
     result = fp.process(tmp_path / "doc.png")
 
     corrector.correct.assert_not_called()
-    assert result.correction_warning == "no explanations"
+    assert result.answer_warning == "no explanations"
 
 
 def test_a_cached_review_that_no_longer_fits_is_dropped_and_left_stored(tmp_path: Path) -> None:
@@ -967,11 +978,11 @@ def test_a_cached_review_that_no_longer_fits_is_dropped_and_left_stored(tmp_path
     state = dataclasses.replace(
         _make_state(
             ocr_done=True,
-            raw_text="Der bunte Hund bellt laut.",  # the transcription it was made from is gone
+            reading="Der bunte Hund bellt laut.",  # the transcription it was made from is gone
             correction_done=True,
-            correction_text="Der bunte Hund bellt laut.",
+            answer_text="Der bunte Hund bellt laut.",
         ),
-        correction_review=review.to_dict(),
+        answer_review=review.to_dict(),
     )
     doc_creator = MagicMock()
     fp, cache_svc, _, _ = _make_processor(
@@ -984,9 +995,9 @@ def test_a_cached_review_that_no_longer_fits_is_dropped_and_left_stored(tmp_path
     result = fp.process(tmp_path / "doc.png")
 
     assert result.ok is True
-    assert result.correction_text == "Der bunte Hund bellt laut."
-    assert result.correction_review is None
-    assert REVIEW_DOES_NOT_FIT in result.correction_warning
+    assert _source(result.corrected) == "Der bunte Hund bellt laut."
+    assert result.answer_review is None
+    assert REVIEW_DOES_NOT_FIT in result.answer_warning
     assert doc_creator.create.call_args.kwargs["review"] is None
     cache_svc.record_correction.assert_not_called()
 
@@ -1004,16 +1015,13 @@ def test_personal_data_left_hidden_is_stored_with_the_correction(tmp_path: Path)
     anonymizer.restore.side_effect = lambda text, mapping: text
     fp, cache_svc, _, _ = _make_processor(tmp_path, corrector=corrector, anonymizer=anonymizer)
     cache_svc.record_correction.return_value = _make_ctx(
-        _make_state(correction_done=True, correction_text="Hallo PERSON_1.")
+        _make_state(correction_done=True, answer_text="Hallo PERSON_1.")
     )
 
     result = fp.process(tmp_path / "doc.png")
 
-    assert "[PERSON_1]" in result.correction_warning
-    assert (
-        cache_svc.record_correction.call_args.kwargs["correction_warning"]
-        == result.correction_warning
-    )
+    assert "[PERSON_1]" in result.answer_warning
+    assert cache_svc.record_correction.call_args.kwargs["answer_warning"] == result.answer_warning
 
 
 def test_cached_evaluation_replays_its_stored_warning(tmp_path: Path) -> None:
@@ -1025,9 +1033,9 @@ def test_cached_evaluation_replays_its_stored_warning(tmp_path: Path) -> None:
     state = dataclasses.replace(
         _make_state(
             ocr_done=True,
-            raw_text="raw",
+            reading="raw",
             correction_done=True,
-            correction_text="corrected",
+            answer_text="corrected",
             evaluation_done=True,
             evaluation_text="eval cached",
             preview_img="p.png",
@@ -1062,9 +1070,9 @@ def test_evaluation_cache_hit_skips_evaluator(tmp_path: Path) -> None:
     """
     state = _make_state(
         ocr_done=True,
-        raw_text="raw",
+        reading="raw",
         correction_done=True,
-        correction_text="corrected",
+        answer_text="corrected",
         evaluation_done=True,
         evaluation_text="eval cached",
         preview_img="p.png",
@@ -1155,7 +1163,7 @@ def test_failed_restore_after_evaluation_is_a_clean_failure(tmp_path: Path) -> N
 
     assert result.ok is False
     assert "PII restore failed" in result.message
-    assert result.correction_text == result.evaluation_text == ""
+    assert _source(result.corrected) == result.evaluation_text == ""
 
 
 @pytest.mark.use_case("Automatic_Content_Evaluation")
@@ -1306,12 +1314,12 @@ def test_fresh_evaluation_calls_evaluator(tmp_path: Path) -> None:
 @pytest.mark.use_case("Automatic_Content_Evaluation")
 def test_evaluation_skipped_when_no_correction_text(tmp_path: Path) -> None:
     """
-    Given  an evaluator is provided but correction_text ends up empty
+    Given  an evaluator is provided but answer_text ends up empty
     When   process() is called
     Then   evaluator.evaluate is NOT called
     """
     corrector = MagicMock()
-    corrector.correct.return_value = CorrectionOutcome("")  # empty → no correction_text
+    corrector.correct.return_value = CorrectionOutcome("")  # empty → no answer_text
     evaluator = MagicMock()
     file = tmp_path / "doc.png"
 
@@ -1324,7 +1332,7 @@ def test_evaluation_skipped_when_no_correction_text(tmp_path: Path) -> None:
 def test_evaluation_skipped_when_no_evaluator(tmp_path: Path) -> None:
     """
     Given  evaluator=None
-    When   process() is called even with correction_text present
+    When   process() is called even with answer_text present
     Then   no evaluation is performed and evaluation_text in result is empty
     """
     corrector = MagicMock()
@@ -1406,7 +1414,7 @@ def test_correction_record_oserror_is_nonfatal(tmp_path: Path) -> None:
     result = fp.process(file)
 
     assert result.ok is True
-    assert result.correction_text == "corrected"
+    assert _source(result.corrected) == "corrected"
 
 
 def test_evaluation_record_oserror_is_nonfatal(tmp_path: Path) -> None:
@@ -1629,7 +1637,7 @@ def test_markdown_text_is_written_without_markup_after_anonymizing(tmp_path: Pat
     """
     anonymizer = MagicMock()
     anonymizer.anonymize.return_value = ("**[PERSON_1]** wrote", {})
-    ctx = _markdown_ctx(ocr_done=True, raw_text="**Anna** wrote", preview_img="p.png")
+    ctx = _markdown_ctx(ocr_done=True, reading="**Anna** wrote", preview_img="p.png")
     fp, _, _, _ = _make_processor(
         tmp_path,
         returns=_StubReturns(cache_ctx=ctx),
@@ -1861,7 +1869,7 @@ def test_process_notifies_stage_started_when_the_proofreading_begins(tmp_path: P
     When   process() is called
     Then   the only stage reported is "correction", so the window's clock starts with it
     """
-    state = _make_state(ocr_done=True, raw_text="cached", preview_img="p.png")
+    state = _make_state(ocr_done=True, reading="cached", preview_img="p.png")
     corrector = MagicMock()
     corrector.correct.return_value = CorrectionOutcome("proofread")
     stages = MagicMock()
@@ -1884,7 +1892,7 @@ def test_process_cache_hit_does_not_notify_stage_started(tmp_path: Path) -> None
     When   process() is called
     Then   on_stage_started is never invoked (no preprocessing/OCR runs)
     """
-    state = _make_state(ocr_done=True, raw_text="cached", preview_img="p.png")
+    state = _make_state(ocr_done=True, reading="cached", preview_img="p.png")
     stages = MagicMock()
     fp, *_ = _make_processor(
         tmp_path, returns=_StubReturns(cache_ctx=_make_ctx(state)), on_stage_started=stages
@@ -2009,7 +2017,7 @@ def test_process_stores_the_pages_of_a_text_layer_pdf(tmp_path: Path) -> None:
 
 def _markdown_ctx(**state_kwargs: Any) -> CacheContext:
     """A cache context whose OCR text is stored as Markdown."""
-    state = dataclasses.replace(_make_state(**state_kwargs), raw_text_format="markdown")
+    state = dataclasses.replace(_make_state(**state_kwargs), text_format="markdown")
     return _make_ctx(state)
 
 
@@ -2031,12 +2039,12 @@ def test_postprocessed_ocr_text_and_format_are_recorded(tmp_path: Path) -> None:
     result = fp.process(tmp_path / "doc.png")
 
     assert result.ok is True
-    assert result.raw_text == "~~a~~ b"
-    assert result.text_format == "markdown"
+    assert _source(result.transcription) == "~~a~~ b"
+    assert result.transcription is not None and result.transcription.format == "markdown"
     postprocessor.process_pages.assert_called_once_with(["<del>a</del> b"])
     record_kwargs = cache_svc.record_ocr.call_args.kwargs
-    assert record_kwargs["raw_text"] == "~~a~~ b"
-    assert record_kwargs["raw_text_format"] == "markdown"
+    assert record_kwargs["reading"] == "~~a~~ b"
+    assert record_kwargs["text_format"] == "markdown"
 
 
 def test_text_input_is_recorded_as_plain_without_postprocessing(tmp_path: Path) -> None:
@@ -2054,9 +2062,9 @@ def test_text_input_is_recorded_as_plain_without_postprocessing(tmp_path: Path) 
 
     result = fp.process(tmp_path / "doc.txt")
 
-    assert result.raw_text == "**not markdown**"
+    assert _source(result.transcription) == "**not markdown**"
     postprocessor.process_pages.assert_not_called()
-    assert cache_svc.record_ocr.call_args.kwargs["raw_text_format"] == "plain"
+    assert cache_svc.record_ocr.call_args.kwargs["text_format"] == "plain"
 
 
 def test_without_postprocessor_pages_are_joined_as_before(tmp_path: Path) -> None:
@@ -2069,8 +2077,8 @@ def test_without_postprocessor_pages_are_joined_as_before(tmp_path: Path) -> Non
 
     result = fp.process(tmp_path / "doc.pdf")
 
-    assert result.raw_text == "Page 1:\none\nPage 2:\ntwo"
-    assert cache_svc.record_ocr.call_args.kwargs["raw_text_format"] == "plain"
+    assert _source(result.transcription) == "Page 1:\none\nPage 2:\ntwo"
+    assert cache_svc.record_ocr.call_args.kwargs["text_format"] == "plain"
 
 
 def test_markdown_text_format_reaches_corrector_evaluator_and_docx(tmp_path: Path) -> None:
@@ -2079,7 +2087,7 @@ def test_markdown_text_format_reaches_corrector_evaluator_and_docx(tmp_path: Pat
     When   process() is called
     Then   each of them is told the text is Markdown and the result carries the format
     """
-    ctx = _markdown_ctx(ocr_done=True, raw_text="~~a~~ b", preview_img="p.png")
+    ctx = _markdown_ctx(ocr_done=True, reading="~~a~~ b", preview_img="p.png")
     corrector = MagicMock()
     corrector.correct.return_value = CorrectionOutcome("~~a~~ b!")
     evaluator = MagicMock()
@@ -2098,11 +2106,11 @@ def test_markdown_text_format_reaches_corrector_evaluator_and_docx(tmp_path: Pat
     assert corrector.correct.call_args.kwargs == {"text_format": "markdown"}
     assert evaluator.evaluate.call_args.kwargs == {"text_format": "markdown"}
     assert doc_creator.create.call_args.kwargs["text_format"] == "markdown"
-    assert result.text_format == "markdown"
+    assert result.transcription is not None and result.transcription.format == "markdown"
     assert cache_svc.record_correction.call_args.kwargs == {
-        "correction_text": "~~a~~ b!",
-        "correction_review": None,
-        "correction_warning": "",
+        "answer_text": "~~a~~ b!",
+        "answer_review": None,
+        "answer_warning": "",
         # No anonymizer in this run: the text that was sent is the extracted text itself.
         "sent_text": "",
         "sent_map": None,
@@ -2173,12 +2181,12 @@ def test_names_are_restored_in_every_text_field_of_the_review(tmp_path: Path) ->
 
     result = fp.process(tmp_path / "doc.png")
 
-    assert result.correction_review is not None
-    note = result.correction_review.edits[0]
+    assert result.answer_review is not None
+    note = result.answer_review.edits[0]
     assert note.explanation == "Anna is third person."
     assert (note.parts[0].raw_start, note.parts[0].raw_end) == (5, 9)
-    assert result.raw_text[5:9] == note.parts[0].original
-    stored = cache.record_correction.call_args.kwargs["correction_review"]
+    assert _source(result.transcription)[5:9] == note.parts[0].original
+    stored = cache.record_correction.call_args.kwargs["answer_review"]
     assert stored["edits"][0]["parts"][0]["original"] == "have"
 
 
@@ -2205,9 +2213,9 @@ def test_failed_review_restore_drops_the_review_and_never_logs_the_text(
         result = fp.process(tmp_path / "doc.png")
 
     assert result.ok is True
-    assert result.correction_review is None
-    assert result.correction_text == "Anna has gone."
-    assert REVIEW_UNMATCHED in result.correction_warning
+    assert result.answer_review is None
+    assert _source(result.corrected) == "Anna has gone."
+    assert REVIEW_UNMATCHED in result.answer_warning
     assert "doc.png" in caplog.text
     assert "Anna" not in caplog.text
 
@@ -2243,10 +2251,10 @@ def test_a_review_that_does_not_fit_the_restored_text_is_dropped_and_says_so(
     result = fp.process(tmp_path / "doc.png")
 
     assert result.ok is True
-    assert result.correction_review is None
-    assert result.correction_text == "Anna has gone."
-    assert REVIEW_UNMATCHED in result.correction_warning
-    assert cache.record_correction.call_args.kwargs["correction_review"] is None
+    assert result.answer_review is None
+    assert _source(result.corrected) == "Anna has gone."
+    assert REVIEW_UNMATCHED in result.answer_warning
+    assert cache.record_correction.call_args.kwargs["answer_review"] is None
 
 
 def test_failed_correction_fails_the_file_and_stores_nothing(tmp_path: Path) -> None:
@@ -2266,7 +2274,7 @@ def test_failed_correction_fails_the_file_and_stores_nothing(tmp_path: Path) -> 
 
     assert result.ok is False
     assert result.message == "Correction failed"
-    assert result.correction_text == ""
+    assert _source(result.corrected) == ""
     cache_svc.record_correction.assert_not_called()
 
 
@@ -2308,7 +2316,7 @@ def test_a_failed_review_saves_the_file_with_a_warning(tmp_path: Path) -> None:
     result = fp.process(tmp_path / "doc.png")
 
     assert result.ok is True
-    assert result.correction_text == "corrected text"
+    assert _source(result.corrected) == "corrected text"
     assert result.evaluation_text == ""
     assert "Evaluation failed (no server)." in result.warnings
     cache_svc.record_evaluation.assert_not_called()
@@ -2383,7 +2391,7 @@ def test_cached_proofreading_does_not_run_the_anonymizer(tmp_path: Path) -> None
     """
     anonymizer = MagicMock()
     corrector = MagicMock()
-    state = _make_state(ocr_done=True, raw_text="raw", correction_done=True, correction_text="ok")
+    state = _make_state(ocr_done=True, reading="raw", correction_done=True, answer_text="ok")
     fp, *_ = _make_processor(
         tmp_path,
         returns=_StubReturns(cache_ctx=_make_ctx(state)),
@@ -2433,11 +2441,11 @@ class _BudgetCorrector(Corrector):
         return self._max_chars
 
     def correct(
-        self, raw_text: str, language: str, *, text_format: TextFormat = "plain"
+        self, reading: str, language: str, *, text_format: TextFormat = "plain"
     ) -> CorrectionOutcome:
         """Return the text unchanged."""
         del language, text_format
-        return CorrectionOutcome(text=raw_text)
+        return CorrectionOutcome(text=reading)
 
 
 def test_a_text_in_several_parts_is_announced_before_proofreading(tmp_path: Path) -> None:
@@ -2448,7 +2456,7 @@ def test_a_text_in_several_parts_is_announced_before_proofreading(tmp_path: Path
     """
     reporter = _ListReporter()
     corrector = ChunkingCorrector(_BudgetCorrector(max_chars=100))
-    state = _make_state(ocr_done=True, raw_text="Ein Satz. " * 60, preview_img="p.png")
+    state = _make_state(ocr_done=True, reading="Ein Satz. " * 60, preview_img="p.png")
     fp, cache_svc, _, _ = _make_processor(
         tmp_path,
         returns=_StubReturns(cache_ctx=_make_ctx(state)),
@@ -2456,7 +2464,7 @@ def test_a_text_in_several_parts_is_announced_before_proofreading(tmp_path: Path
         reporter=reporter,
     )
     cache_svc.record_correction.return_value = _make_ctx(
-        _make_state(correction_done=True, correction_text="x")
+        _make_state(correction_done=True, answer_text="x")
     )
 
     fp.process(tmp_path / "doc.png")
@@ -2475,7 +2483,7 @@ def test_a_text_that_goes_out_whole_is_not_announced(tmp_path: Path) -> None:
     """
     reporter = _ListReporter()
     corrector = ChunkingCorrector(_BudgetCorrector(max_chars=100_000))
-    state = _make_state(ocr_done=True, raw_text="Ein Satz. " * 60, preview_img="p.png")
+    state = _make_state(ocr_done=True, reading="Ein Satz. " * 60, preview_img="p.png")
     fp, cache_svc, _, _ = _make_processor(
         tmp_path,
         returns=_StubReturns(cache_ctx=_make_ctx(state)),
@@ -2483,7 +2491,7 @@ def test_a_text_that_goes_out_whole_is_not_announced(tmp_path: Path) -> None:
         reporter=reporter,
     )
     cache_svc.record_correction.return_value = _make_ctx(
-        _make_state(correction_done=True, correction_text="x")
+        _make_state(correction_done=True, answer_text="x")
     )
 
     fp.process(tmp_path / "doc.png")
@@ -2523,7 +2531,7 @@ def test_cached_scan_is_still_processed_when_recognition_is_off(tmp_path: Path) 
     When   process() is called
     Then   the stored text is used: nothing needs reading, so the file is not skipped
     """
-    state = _make_state(ocr_done=True, raw_text="cached text", preview_img="p.png")
+    state = _make_state(ocr_done=True, reading="cached text", preview_img="p.png")
     file = tmp_path / "scan.png"
     file.write_bytes(b"data")
     fp, _, preprocess_svc, _ = _make_processor(
@@ -2533,7 +2541,7 @@ def test_cached_scan_is_still_processed_when_recognition_is_off(tmp_path: Path) 
     result = fp.process(file)
 
     assert not result.skipped
-    assert result.raw_text == "cached text"
+    assert _source(result.transcription) == "cached text"
     preprocess_svc.preprocess_input.assert_not_called()
 
 
@@ -2568,9 +2576,9 @@ def test_a_cached_correction_gives_no_sample(tmp_path: Path) -> None:
     """
     state = _make_state(
         ocr_done=True,
-        raw_text="raw",
+        reading="raw",
         correction_done=True,
-        correction_text="cached",
+        answer_text="cached",
         preview_img="p.png",
     )
     samples: list[tuple[SampleKey, RunSample]] = []
@@ -2607,7 +2615,7 @@ def test_a_fallback_to_text_mode_gives_no_sample(tmp_path: Path) -> None:
     corrector.correct.side_effect = correct
     fp, cache_svc, _, _ = _make_processor(tmp_path, corrector=corrector, stats=collector)
     cache_svc.record_correction.return_value = _make_ctx(
-        _make_state(correction_done=True, correction_text="fixed")
+        _make_state(correction_done=True, answer_text="fixed")
     )
 
     fp.process(tmp_path / "doc.png")
@@ -2632,7 +2640,7 @@ def test_a_text_mode_correction_is_stored_as_text_mode(tmp_path: Path) -> None:
     corrector.correct.side_effect = correct
     fp, cache_svc, _, _ = _make_processor(tmp_path, corrector=corrector, stats=collector)
     cache_svc.record_correction.return_value = _make_ctx(
-        _make_state(correction_done=True, correction_text="fixed")
+        _make_state(correction_done=True, answer_text="fixed")
     )
 
     fp.process(tmp_path / "doc.png")
@@ -2684,7 +2692,7 @@ def test_a_sample_that_cannot_be_saved_does_not_fail_the_file(tmp_path: Path) ->
     corrector.correct.side_effect = correct
     fp, cache_svc, _, _ = _make_processor(tmp_path, corrector=corrector, stats=collector)
     cache_svc.record_correction.return_value = _make_ctx(
-        _make_state(correction_done=True, correction_text="fixed")
+        _make_state(correction_done=True, answer_text="fixed")
     )
 
     result = fp.process(tmp_path / "doc.png")
@@ -2718,11 +2726,11 @@ class _MeasuredCorrector(Corrector):
         self._collector = collector
 
     def correct(
-        self, raw_text: str, language: str, *, text_format: TextFormat = "plain"
+        self, reading: str, language: str, *, text_format: TextFormat = "plain"
     ) -> CorrectionOutcome:
         """Report one request's statistics and return the exchange's outcome."""
         self._collector.record("gemma4:e4b", _stats())
-        return self._inner.correct(raw_text, language, text_format=text_format)
+        return self._inner.correct(reading, language, text_format=text_format)
 
 
 def _hiding_anonymizer() -> MagicMock:
@@ -2773,7 +2781,7 @@ def test_the_exchange_sends_placeholders_and_stores_the_real_names(tmp_path: Pat
         stats=collector,
     )
     cache_svc.record_correction.return_value = _make_ctx(
-        _make_state(correction_done=True, correction_text=_CORRECTED)
+        _make_state(correction_done=True, answer_text=_CORRECTED)
     )
 
     fp.process(tmp_path / "doc.png")
@@ -2783,8 +2791,8 @@ def test_the_exchange_sends_placeholders_and_stores_the_real_names(tmp_path: Pat
         assert "[PERSON_1]" in request.user
         assert "Anna Weber" not in request.user
     stored = cache_svc.record_correction.call_args.kwargs
-    assert stored["correction_text"] == "Anna Weber hat einen großen Hund. Er ist nett."
-    assert "Anna Weber" in json.dumps(stored["correction_review"])
+    assert stored["answer_text"] == "Anna Weber hat einen großen Hund. Er ist nett."
+    assert "Anna Weber" in json.dumps(stored["answer_review"])
     assert [key.mode for key, _sample in samples] == ["exchange"]
 
 
@@ -2805,7 +2813,7 @@ def test_corrections_only_sends_one_request_and_is_stored_as_text(tmp_path: Path
         stats=collector,
     )
     cache_svc.record_correction.return_value = _make_ctx(
-        _make_state(correction_done=True, correction_text=_CORRECTED)
+        _make_state(correction_done=True, answer_text=_CORRECTED)
     )
 
     fp.process(tmp_path / "doc.png")
@@ -2952,7 +2960,7 @@ def test_the_built_in_reader_reads_each_page_alongside_an_ollama_reader(tmp_path
     result = fp.process(tmp_path / "doc.pdf")
 
     assert result.ok is True
-    raw = cache_svc.record_ocr.call_args.kwargs["raw_text"]
+    raw = cache_svc.record_ocr.call_args.kwargs["reading"]
     placed = _places_stored(cache_svc)
     assert [place.page for place in placed] == [0, 1]
     assert [raw[place.start : place.end] for place in placed] == texts
@@ -3036,7 +3044,7 @@ def test_a_failure_of_the_placing_costs_only_the_places(
         result = fp.process(tmp_path / "doc.png")
 
     assert result.ok is True
-    assert cache_svc.record_ocr.call_args.kwargs["raw_text"] == "extracted text"
+    assert cache_svc.record_ocr.call_args.kwargs["reading"] == "extracted text"
     assert _places_stored(cache_svc) == ()
     assert "The places of doc.png stay away" in caplog.text
 
@@ -3061,7 +3069,7 @@ def test_a_stop_while_the_built_in_reader_reads_keeps_the_reading(tmp_path: Path
 
     fp.process(tmp_path / "doc.png")
 
-    assert cache_svc.record_ocr.call_args.kwargs["raw_text"] == "extracted text"
+    assert cache_svc.record_ocr.call_args.kwargs["reading"] == "extracted text"
     assert _places_stored(cache_svc) == ()
 
 
@@ -3091,7 +3099,7 @@ def test_a_stored_reading_without_places_is_not_read_for_them(tmp_path: Path) ->
     Then   nothing is read: the places come only with a new reading
     """
     state = _make_state(
-        ocr_done=True, raw_text="extracted text", preview_img=str(tmp_path / "p.png")
+        ocr_done=True, reading="extracted text", preview_img=str(tmp_path / "p.png")
     )
     reader = _reader_with_lines("extracted text")
     fp, cache_svc, _, ocr_svc = _make_processor(

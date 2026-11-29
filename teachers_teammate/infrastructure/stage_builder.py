@@ -38,6 +38,7 @@ from ..domain.data_location import (
     llm_stage_location,
     online_ocr_reason,
 )
+from ..domain.formatted_text import MARKDOWN, PLAIN
 from ..domain.hardware_profile import HardwareDetection
 from ..domain.local_models import READER_MODELS
 from ..domain.request_profile import RequestProfile
@@ -188,9 +189,14 @@ def _chunked(corrector: Corrector, language: str) -> Corrector:
 
     Only a corrector with a bounded request window is wrapped; an online provider reports
     ``None`` and keeps handling any length in one request.  The wrapper asks for the budget
-    again on every call, because it depends on the text's notation.
+    again on every call, because it depends on the text's notation, so this asks for both
+    notations and wraps when either is bounded.
     """
-    if corrector.max_text_chars(language) is None:
+    budgets = (
+        corrector.max_text_chars(language, text_format=PLAIN),
+        corrector.max_text_chars(language, text_format=MARKDOWN),
+    )
+    if all(budget is None for budget in budgets):
         return corrector
     return ChunkingCorrector(corrector)
 

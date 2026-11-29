@@ -14,13 +14,14 @@ from teachers_teammate.domain.setting_values import PreprocessMethod
 from teachers_teammate.config import Config, OcrConfig
 from teachers_teammate.domain.context_budget import RunWindows
 from teachers_teammate.infrastructure.preview_image_store import PreviewImageStore
-from teachers_teammate.domain.document_state import DocumentState
+from teachers_teammate.domain.document_state import DocumentState, document_texts_of
 from teachers_teammate.infrastructure.state_repository import (
     OcrResultRecord,
     StateRepository,
     compute_file_hash,
 )
 from teachers_teammate.infrastructure.storage_root import document_stem
+from teachers_teammate.infrastructure.ocr_formats import text_of
 from teachers_teammate.domain.freshness import (
     ExpectedHashes,
     first_stale_stage_for_hashes,
@@ -52,12 +53,16 @@ _PDF = Path("worksheet.pdf")
 
 
 def _make_state(source_path: str = "doc.png") -> DocumentState:
-    return DocumentState(schema_version=2, source_path=source_path, source_hash="abc123")
+    return DocumentState(
+        schema_version=2, source_path=source_path, source_hash="abc123", text_format="plain"
+    )
 
 
-def _make_ctx(state: DocumentState | None = None) -> CacheContext:
+def _make_ctx(state: DocumentState | None = None, work: TeacherWork | None = None) -> CacheContext:
+    state = state or _make_state()
     return CacheContext(
-        state=state or _make_state(),
+        state=state,
+        texts=document_texts_of(state, work, text_of),
         source_hash="abc123",
         ocr_prompt="Transcribe the text.",
         ocr_config_hash="ocr_h",
@@ -167,7 +172,7 @@ def test_prepare_writes_the_state_file_once(tmp_path: Path, monkeypatch) -> None
         replace(
             repo.create(src, compute_file_hash(src)),
             ocr_done=True,
-            raw_text="raw",
+            reading="raw",
             ocr_config_hash="stale-ocr",
             preview_config_hash="stale-preview",
             page_images=[str(page)],
@@ -577,7 +582,12 @@ def test_record_ocr_delegates_to_repo_and_preserves_hashes(tmp_path: Path) -> No
 
     ctx = _make_ctx()
     result = svc.record_ocr(
-        file, ctx, raw_text="text", preview_img="prev.png", source_image="src.png"
+        file,
+        ctx,
+        reading="text",
+        preview_img="prev.png",
+        source_image="src.png",
+        text_format="plain",
     )
 
     repo.record_ocr_result.assert_called_once_with(
@@ -585,11 +595,12 @@ def test_record_ocr_delegates_to_repo_and_preserves_hashes(tmp_path: Path) -> No
         ctx.state,
         OcrResultRecord(
             source_hash=ctx.source_hash,
-            raw_text="text",
+            reading="text",
             preview_img="prev.png",
             source_image="src.png",
             ocr_config_hash=ctx.ocr_config_hash,
             preview_config_hash=ctx.preview_config_hash,
+            text_format="plain",
         ),
     )
     assert result.state is new_state
@@ -614,15 +625,15 @@ def test_record_correction_delegates_to_repo(tmp_path: Path) -> None:
     repo.record_correction_result.return_value = new_state
 
     ctx = _make_ctx()
-    result = svc.record_correction(file, ctx, correction_text="corrected")
+    result = svc.record_correction(file, ctx, answer_text="corrected")
 
     repo.record_correction_result.assert_called_once_with(
         file,
         ctx.state,
-        correction_text="corrected",
+        answer_text="corrected",
         correction_config_hash=ctx.correction_config_hash,
-        correction_review=None,
-        correction_warning="",
+        answer_review=None,
+        answer_warning="",
         sent_text="",
         sent_map=None,
         sent=sent_record(svc._config, Stage.CORRECTION, facts=make_key_facts()),
@@ -645,14 +656,65 @@ def test_record_ocr_forwards_text_format(tmp_path: Path) -> None:
     svc.record_ocr(
         file,
         _make_ctx(),
-        raw_text="**x**",
+        reading="**x**",
         preview_img="p.png",
         source_image="s.png",
-        raw_text_format="markdown",
+        text_format="markdown",
     )
 
     record = repo.record_ocr_result.call_args.args[2]
-    assert record.raw_text_format == "markdown"
+    assert record.text_format == "markdown"
+
+
+# ── The texts an event leaves behind ───────────────────────────────────────
+
+_FIXED = TeacherWork(
+    source_hash="abc123",
+    name="doc.png",
+    transcription=TranscriptionWork(text="Der Hund bellt laut.", text_format="plain"),
+)
+
+
+@pytest.mark.parametrize("event", ["read", "answered"])
+def test_each_event_returns_the_texts_the_state_it_wrote_makes(tmp_path: Path, event: str) -> None:
+    """
+    Given  a context for a document the teacher fixed, with a stored answer
+    When   an event records its part of the cache
+    Then   the texts it returns are the ones the state it wrote and the work make together
+    """
+    file = tmp_path / "doc.png"
+    svc, repo, _ = _make_svc(tmp_path)
+    state = replace(
+        _make_state(),
+        reading="Der Hund bellt.",
+        answer_text="Der Hund bellt.",
+        answer_source_hash=text_identity("Der Hund bellt."),
+    )
+    ctx = _make_ctx(state, _FIXED)
+
+    if event == "read":
+        repo.record_ocr_result.return_value = replace(
+            state, reading="Der Hund bellt laut.", answer_text="", answer_source_hash=""
+        )
+        result = svc.record_ocr(
+            file,
+            ctx,
+            reading="Der Hund bellt laut.",
+            preview_img="p.png",
+            source_image="s.png",
+            text_format="plain",
+        )
+    else:
+        repo.record_correction_result.return_value = replace(
+            state,
+            answer_text="Der Hund bellt laut!",
+            answer_source_hash=text_identity(_FIXED.transcription.text),
+        )
+        result = svc.record_correction(
+            file, ctx, answer_text="Der Hund bellt laut!", source_text=_FIXED.transcription.text
+        )
+
+    assert result.texts == document_texts_of(result.state, ctx.texts.work, text_of)
 
 
 # ── record_evaluation() ───────────────────────────────────────────────────
@@ -699,7 +761,7 @@ def test_record_correction_forwards_the_text_that_was_sent(tmp_path: Path) -> No
     svc.record_correction(
         file,
         _make_ctx(),
-        correction_text="corrected",
+        answer_text="corrected",
         sent_text="raw with <PERSON_1>",
         sent_map={"<PERSON_1>": "Anna"},
     )
@@ -1334,12 +1396,12 @@ def _proofread_state() -> DocumentState:
     return replace(
         _make_state(),
         ocr_done=True,
-        raw_text="Der bunte Hund",
+        reading="Der bunte Hund",
         ocr_config_hash="ocr_h",
         correction_done=True,
-        correction_text="Der braune Hund",
+        answer_text="Der braune Hund",
         correction_config_hash="corr_h",
-        correction_source_hash=text_identity("Der bunte Hund"),
+        answer_source_hash=text_identity("Der bunte Hund"),
     )
 
 
@@ -1352,9 +1414,7 @@ def _expected() -> ExpectedHashes:
 
 def _answer_of(state: DocumentState) -> str:
     """Return the identity of the answer *state* holds."""
-    return proofreading_id(
-        text_identity(state.raw_text), state.correction_text, state.correction_review
-    )
+    return proofreading_id(text_identity(state.reading), state.answer_text, state.answer_review)
 
 
 def test_stage_hashes_without_work_freezes_and_keeps_nothing() -> None:
@@ -1365,7 +1425,7 @@ def test_stage_hashes_without_work_freezes_and_keeps_nothing() -> None:
     """
     state = _proofread_state()
 
-    hashes = stage_hashes(state, None, _expected())
+    hashes = stage_hashes(state, document_texts_of(state, None, text_of), _expected())
 
     assert hashes.ocr_frozen is False
     assert hashes.correction_kept is False
@@ -1386,7 +1446,7 @@ def test_stage_hashes_freezes_the_reading_when_the_teacher_fixed_it() -> None:
         transcription=TranscriptionWork(text="Der bunte Hunt", text_format="plain"),
     )
 
-    hashes = stage_hashes(state, work, _expected())
+    hashes = stage_hashes(state, document_texts_of(state, work, text_of), _expected())
 
     assert hashes.ocr_frozen is True
     assert hashes.expected_correction_source == text_identity("Der bunte Hunt")
@@ -1405,7 +1465,7 @@ def test_stage_hashes_keeps_a_proofreading_the_teacher_worked_on() -> None:
         corrections=CorrectionsWork(bound_to=_answer_of(state), text="Der braune Hund!"),
     )
 
-    hashes = stage_hashes(state, work, _expected())
+    hashes = stage_hashes(state, document_texts_of(state, work, text_of), _expected())
 
     assert hashes.correction_kept is True
 
@@ -1424,7 +1484,7 @@ def test_stage_hashes_freezes_the_reading_for_corrections_the_teacher_worked_on(
         corrections=CorrectionsWork(bound_to=_answer_of(state), text="Der braune Hund!"),
     )
 
-    hashes = stage_hashes(state, work, _expected())
+    hashes = stage_hashes(state, document_texts_of(state, work, text_of), _expected())
 
     assert hashes.ocr_frozen is True
     assert first_stale_stage_for_hashes(replace(hashes, expected_ocr_config_hash="other")) is None
@@ -1443,7 +1503,10 @@ def test_stage_hashes_does_not_freeze_the_reading_for_items_only_looked_at() -> 
         corrections=CorrectionsWork(bound_to=_answer_of(state), looked_at=frozenset({"edit:1"})),
     )
 
-    assert stage_hashes(state, work, _expected()).ocr_frozen is False
+    assert (
+        stage_hashes(state, document_texts_of(state, work, text_of), _expected()).ocr_frozen
+        is False
+    )
 
 
 def test_stage_hashes_does_not_keep_a_part_bound_to_another_answer() -> None:
@@ -1459,7 +1522,7 @@ def test_stage_hashes_does_not_keep_a_part_bound_to_another_answer() -> None:
         corrections=CorrectionsWork(bound_to="another-answer", text="Der braune Hund!"),
     )
 
-    hashes = stage_hashes(state, work, _expected())
+    hashes = stage_hashes(state, document_texts_of(state, work, text_of), _expected())
 
     assert hashes.correction_kept is False
 
@@ -1477,7 +1540,7 @@ def test_stage_hashes_does_not_keep_a_part_the_teacher_only_looked_at() -> None:
         corrections=CorrectionsWork(bound_to=_answer_of(state), looked_at=frozenset({"edit:1"})),
     )
 
-    hashes = stage_hashes(state, work, _expected())
+    hashes = stage_hashes(state, document_texts_of(state, work, text_of), _expected())
 
     assert hashes.correction_kept is False
 
@@ -1514,7 +1577,7 @@ def test_prepare_loads_the_work_of_the_documents_content(tmp_path: Path) -> None
         ctx = svc.prepare(src)
 
     work_store.load.assert_called_once_with("filehash")
-    assert ctx.work is work
+    assert ctx.texts.work is work
 
 
 def test_prepare_keys_the_task_text_of_the_document_it_reads(tmp_path: Path) -> None:
@@ -1530,7 +1593,7 @@ def test_prepare_keys_the_task_text_of_the_document_it_reads(tmp_path: Path) -> 
     plain = "Aufgabe 1 Lies den Text!\nAnna schreibt ihrer Freundin."
     marked = replace(
         _make_state(),
-        raw_text=plain,
+        reading=plain,
         ocr_done=True,
         task_passages=["Aufgabe 1 Lies den Text!"],
     )
@@ -1561,7 +1624,7 @@ def test_prepare_with_the_switch_off_leaves_no_text_alone(tmp_path: Path) -> Non
     src.write_bytes(b"data")
     state = replace(
         _make_state(),
-        raw_text="Aufgabe 1 Lies den Text!\nAnna schreibt ihrer Freundin.",
+        reading="Aufgabe 1 Lies den Text!\nAnna schreibt ihrer Freundin.",
         ocr_done=True,
         task_passages=["Aufgabe 1 Lies den Text!"],
     )
@@ -1592,7 +1655,7 @@ def test_prepare_takes_the_not_task_entries_from_the_teachers_work(tmp_path: Pat
     task = "Aufgabe 1 Lies den Text!"
     state = replace(
         _make_state(),
-        raw_text=f"{task}\nAnna schreibt ihrer Freundin.",
+        reading=f"{task}\nAnna schreibt ihrer Freundin.",
         ocr_done=True,
         task_passages=[task],
     )
@@ -1641,7 +1704,7 @@ def test_prepare_without_a_store_reads_no_work(tmp_path: Path) -> None:
     ):
         ctx = svc.prepare(src)
 
-    assert ctx.work is None
+    assert ctx.texts.work is None
 
 
 def test_prepare_freezes_the_reading_of_a_document_the_teacher_fixed(tmp_path: Path) -> None:
@@ -1653,7 +1716,7 @@ def test_prepare_freezes_the_reading_of_a_document_the_teacher_fixed(tmp_path: P
     src = tmp_path / "doc.png"
     src.write_bytes(b"data")
     state = replace(
-        _make_state(), ocr_done=True, raw_text="Der bunte Hund", ocr_config_hash="old-ocr"
+        _make_state(), ocr_done=True, reading="Der bunte Hund", ocr_config_hash="old-ocr"
     )
     work = TeacherWork(
         source_hash="h",

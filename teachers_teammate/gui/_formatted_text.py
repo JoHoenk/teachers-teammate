@@ -196,7 +196,22 @@ def _table_html(block: Block, strike_colour: str) -> str:
 # ── Qt document -> model (in-place editing) ───────────────────────────────
 
 
-def _style_of(fmt: QTextCharFormat) -> Style:
+def foreground_of(style: Style, *, strike_colour: str = STRIKE_COLOUR) -> QBrush:
+    """Return the colour the views write words of *style* in, and none for a plain run.
+
+    Crossed-out words are the strike colour and an insertion above the line is blue; everything
+    else is written in the text's own colour.  ``clearForeground()`` only drops the property from
+    a format of its own, so merging it would leave an old colour in place: an explicit empty
+    brush resets the text to the default colour.
+    """
+    if Style.STRIKE in style:
+        return QBrush(QColor(strike_colour))
+    if Style.SUPERSCRIPT in style:
+        return QBrush(QColor(INSERT_COLOUR))
+    return QBrush()
+
+
+def style_of(fmt: QTextCharFormat) -> Style:
     style = Style.NONE
     if fmt.fontWeight() >= QFont.Weight.Bold.value:
         style |= Style.BOLD
@@ -222,7 +237,7 @@ def _block_spans(block: QTextBlock) -> tuple[Span, ...]:
         if fragment.isValid():
             # Qt stores soft line breaks as U+2028 and non-breaking blanks as U+00A0.
             text = fragment.text().replace(_LINE_SEPARATOR, "\n").replace(_NO_BREAK_SPACE, " ")
-            spans.append(Span(text, _style_of(fragment.charFormat())))
+            spans.append(Span(text, style_of(fragment.charFormat())))
         iterator += 1
     return merge_spans(spans)
 
@@ -320,9 +335,6 @@ def _toggle(view: QTextEdit, attribute: str) -> None:
     """Toggle one character style on the selection (or at the cursor for new text)."""
     current = view.currentCharFormat()
     fmt = QTextCharFormat()
-    # ``clearForeground()`` only drops the property from *fmt*, so merging it would leave the
-    # old colour in place; an explicit empty brush resets the text to the default colour.
-    default_colour = QBrush()
     if attribute == "bold":
         on = current.fontWeight() < QFont.Weight.Bold.value
         fmt.setFontWeight(QFont.Weight.Bold.value if on else QFont.Weight.Normal.value)
@@ -333,7 +345,7 @@ def _toggle(view: QTextEdit, attribute: str) -> None:
     elif attribute == "strike":
         on = not current.fontStrikeOut()
         fmt.setFontStrikeOut(on)
-        fmt.setForeground(QColor(STRIKE_COLOUR) if on else default_colour)
+        fmt.setForeground(foreground_of(Style.STRIKE if on else Style.NONE))
     elif attribute == "insert":
         raised = current.verticalAlignment() == QTextCharFormat.VerticalAlignment.AlignSuperScript
         fmt.setVerticalAlignment(
@@ -341,7 +353,7 @@ def _toggle(view: QTextEdit, attribute: str) -> None:
             if raised
             else QTextCharFormat.VerticalAlignment.AlignSuperScript
         )
-        fmt.setForeground(default_colour if raised else QColor(INSERT_COLOUR))
+        fmt.setForeground(foreground_of(Style.NONE if raised else Style.SUPERSCRIPT))
     view.mergeCurrentCharFormat(fmt)
 
 

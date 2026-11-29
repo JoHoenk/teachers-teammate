@@ -57,9 +57,9 @@ class _Corrector(Corrector):
         self.sent: list[str] = []
 
     def correct(
-        self, raw_text: str, language: str, *, text_format: TextFormat = "plain"
+        self, reading: str, language: str, *, text_format: TextFormat = "plain"
     ) -> CorrectionOutcome:
-        self.sent.append(raw_text)
+        self.sent.append(reading)
         return self._outcome
 
     def pieces(
@@ -80,10 +80,10 @@ class _Echo(Corrector):
         self.sent: list[str] = []
 
     def correct(
-        self, raw_text: str, language: str, *, text_format: TextFormat = "plain"
+        self, reading: str, language: str, *, text_format: TextFormat = "plain"
     ) -> CorrectionOutcome:
-        self.sent.append(raw_text)
-        return CorrectionOutcome(raw_text)
+        self.sent.append(reading)
+        return CorrectionOutcome(reading)
 
     def pieces(
         self,
@@ -155,7 +155,7 @@ def test_without_an_anonymizer_the_text_goes_out_as_it_is() -> None:
     corrector = _Corrector(CorrectionOutcome(STUDENT))
     unit = ProofreadText(corrector, None, "German", reporter=_Reporter())
 
-    result = unit(STUDENT)
+    result = unit(STUDENT, text_format="plain")
 
     assert corrector.sent == [STUDENT]
     assert (result.text, result.sent_text, result.sent_map) == (STUDENT, STUDENT, {})
@@ -172,7 +172,7 @@ def test_the_names_are_hidden_before_the_model_and_back_in_the_answer() -> None:
     corrector = _Corrector(CorrectionOutcome(SENT))
     unit = ProofreadText(corrector, _Anonymizer(), "German", reporter=_Reporter())
 
-    result = unit(STUDENT)
+    result = unit(STUDENT, text_format="plain")
 
     assert corrector.sent == [SENT]
     assert result.text == STUDENT
@@ -190,7 +190,7 @@ def test_hiding_is_reported_before_the_request() -> None:
         _Corrector(CorrectionOutcome(SENT)), _Anonymizer(), "German", reporter=reporter
     )
 
-    unit(STUDENT)
+    unit(STUDENT, text_format="plain")
 
     assert len(reporter.lines) == 1
     assert "Personal info removed (1 items)" in reporter.lines[0]
@@ -208,7 +208,7 @@ def test_the_review_gets_the_names_back_at_the_right_offsets() -> None:
     )
     unit = ProofreadText(corrector, _Anonymizer(), "German", reporter=_Reporter())
 
-    result = unit(STUDENT)
+    result = unit(STUDENT, text_format="plain")
 
     assert result.text == "Lena geht gleich heim."
     assert result.review is not None
@@ -229,7 +229,7 @@ def test_a_review_of_another_text_is_dropped() -> None:
         review,
         dict(NAMES),
         sent_text=SENT,
-        raw_text="Lena geht heute heim.",
+        transcription="Lena geht heute heim.",
         text_format="plain",
     )
 
@@ -250,7 +250,7 @@ def test_a_failing_restore_ends_the_file_with_its_sentence() -> None:
     )
 
     with pytest.raises(AnonymizerError) as raised:
-        unit(STUDENT)
+        unit(STUDENT, text_format="plain")
 
     assert "restore" in str(raised.value).lower()
 
@@ -269,7 +269,7 @@ def test_a_placeholder_the_answer_keeps_is_reported() -> None:
         reporter=_Reporter(),
     )
 
-    result = unit(STUDENT)
+    result = unit(STUDENT, text_format="plain")
 
     assert result.warnings
     assert result.stored_warning == result.warnings[-1]
@@ -285,7 +285,7 @@ def test_a_stopped_run_never_reaches_the_model() -> None:
     unit = ProofreadText(corrector, _Anonymizer(), "German", reporter=_Reporter())
 
     with pytest.raises(RunStoppedError):
-        unit(STUDENT, stop_requested=lambda: True)
+        unit(STUDENT, stop_requested=lambda: True, text_format="plain")
 
     assert corrector.sent == []
 
@@ -301,7 +301,7 @@ def test_a_long_text_says_how_many_requests_it_takes_before_they_start() -> None
         _Corrector(CorrectionOutcome(STUDENT), pieces=3), None, "German", reporter=reporter
     )
 
-    result = unit(STUDENT, name="Lena.txt")
+    result = unit(STUDENT, name="Lena.txt", text_format="plain")
 
     assert result.pieces == 3
     assert "Proofreading Lena.txt in 3 parts" in reporter.lines[0]
@@ -322,7 +322,7 @@ def test_a_finished_answer_records_its_sample_in_the_mode_it_used() -> None:
         sampler=sampler,
     )
 
-    unit(STUDENT)
+    unit(STUDENT, text_format="plain")
 
     assert sampler.begun == [SpeedStep.PROOFREADING]
     assert sampler.finished == [{"words": 3, "mode": "text", "usable": True}]
@@ -343,7 +343,7 @@ def test_a_fallen_back_answer_records_no_sample() -> None:
         sampler=sampler,
     )
 
-    unit(STUDENT)
+    unit(STUDENT, text_format="plain")
 
     assert sampler.finished == [{"words": 3, "mode": "text", "usable": False}]
 
@@ -359,7 +359,7 @@ def test_hiding_twice_is_the_callers_choice() -> None:
         _Corrector(CorrectionOutcome(SENT)), anonymizer, "German", reporter=_Reporter()
     )
 
-    result = unit(STUDENT, hide=lambda _text, _format: (SENT, dict(NAMES)))
+    result = unit(STUDENT, hide=lambda _text, _format: (SENT, dict(NAMES)), text_format="plain")
 
     assert anonymizer.anonymize_calls == 0
     assert result.text == STUDENT
@@ -418,7 +418,7 @@ def test_the_printed_text_never_reaches_the_model() -> None:
     unit = ProofreadText(corrector, None, "German", reporter=_Reporter())
     text = f"Gymnasium Musterstadt\n{TASK}\nLena geht heim."
 
-    result = unit(text, passages=(TASK,))
+    result = unit(text, passages=(TASK,), text_format="plain")
 
     assert corrector.sent == ["Gymnasium Musterstadt\n", "\nLena geht heim."]
     assert result.text == text
@@ -436,7 +436,7 @@ def test_a_name_inside_the_task_is_hidden_from_the_model_too() -> None:
     task = f"{TASK} Lena liest den Text!"
     text = f"Gymnasium Musterstadt\n{task}\nLena geht heim."
 
-    result = unit(text, passages=(task,))
+    result = unit(text, passages=(task,), text_format="plain")
 
     assert corrector.sent == ["Gymnasium Musterstadt\n", "\n[PERSON_1] geht heim."]
     assert result.text == text
@@ -455,7 +455,7 @@ def test_the_requests_count_the_student_stretches_only() -> None:
     unit = ProofreadText(corrector, None, "German", reporter=reporter)
     text = f"Gymnasium Musterstadt\n{TASK}\nLena geht heim."
 
-    result = unit(text, passages=(TASK,))
+    result = unit(text, passages=(TASK,), text_format="plain")
 
     assert result.pieces == 2
     assert any("parts" in line for line in reporter.lines)
@@ -468,11 +468,11 @@ class _Fixing(Corrector):
         self.sent: list[str] = []
 
     def correct(
-        self, raw_text: str, language: str, *, text_format: TextFormat = "plain"
+        self, reading: str, language: str, *, text_format: TextFormat = "plain"
     ) -> CorrectionOutcome:
-        self.sent.append(raw_text)
-        corrected = raw_text.replace("geht", "ging")
-        found = edits(plain_text_of(raw_text, text_format), plain_text_of(corrected, text_format))
+        self.sent.append(reading)
+        corrected = reading.replace("geht", "ging")
+        found = edits(plain_text_of(reading, text_format), plain_text_of(corrected, text_format))
         review = CorrectionReview(
             edits=tuple(edit_note(edit, explanation="Zeitform") for edit in found)
         )
@@ -564,7 +564,7 @@ def test_the_sample_counts_the_words_that_were_sent() -> None:
     sampler = _Sampler()
     unit = ProofreadText(_Echo(), None, "German", reporter=_Reporter(), sampler=sampler)
 
-    unit(f"{TASK} Bitte\n{STUDENT}", passages=(f"{TASK} Bitte",))
+    unit(f"{TASK} Bitte\n{STUDENT}", passages=(f"{TASK} Bitte",), text_format="plain")
 
     assert [sample["words"] for sample in sampler.finished] == [3]
 
@@ -579,7 +579,7 @@ def test_a_text_that_is_all_print_makes_no_sample() -> None:
     corrector = _Echo()
     unit = ProofreadText(corrector, None, "German", reporter=_Reporter(), sampler=sampler)
 
-    result = unit(TASK, passages=(TASK,))
+    result = unit(TASK, passages=(TASK,), text_format="plain")
 
     assert corrector.sent == []
     assert result.text == TASK

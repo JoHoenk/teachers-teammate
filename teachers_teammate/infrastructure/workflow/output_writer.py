@@ -28,7 +28,7 @@ from ...messages import (
     output_replaces_another,
 )
 from ...texts.run import RESULTS_CACHED, docx_failed, output_not_saved, text_files_failed
-from ..ocr_formats import plain_text_of
+from ..ocr_formats import plain_text_of, text_of
 from .processing_result import ProcessingResult
 
 
@@ -36,7 +36,7 @@ from .processing_result import ProcessingResult
 class OutputTexts:
     """The three texts one output pass writes: source, proofread and evaluation."""
 
-    raw: str
+    transcription: str
     corrected: str
     evaluation: str
     task: tuple[Segment, ...] = ()
@@ -74,9 +74,9 @@ class OutputWriter:
         source_image: Path | None,
         warnings: tuple[str, ...] = (),
         *,
-        text_format: TextFormat = "plain",
+        text_format: TextFormat,
         review: CorrectionReview | None = None,
-        anonymized_raw: str | None = None,
+        anonymized_transcription: str | None = None,
     ) -> ProcessingResult:
         """Write every planned output of *file*; return the result a teacher reads."""
 
@@ -95,7 +95,7 @@ class OutputWriter:
                 docx_file = targets[DOCX_SUFFIX]
                 docx_file.parent.mkdir(parents=True, exist_ok=True)
                 self._doc_creator.create(
-                    texts.raw,
+                    texts.transcription,
                     texts.corrected,
                     docx_file,
                     docx_file.stem,
@@ -108,19 +108,20 @@ class OutputWriter:
         except Exception as exc:  # python-docx / PIL errors vary widely; surface the message
             raise failed(docx_failed(exc)) from exc
         try:
-            self._write_text_files(targets, texts.raw, text_format, saved, anonymized_raw)
+            self._write_text_files(
+                targets, texts.transcription, text_format, saved, anonymized_transcription
+            )
         except Exception as exc:  # NER / file-system errors vary; surface the message
             raise failed(text_files_failed(exc, saved)) from exc
         return ProcessingResult(
             True,
             ", ".join(saved) or RESULTS_CACHED,
             preview_img=preview_img,
-            raw_text=texts.raw,
-            correction_text=texts.corrected,
+            transcription=text_of(texts.transcription, text_format),
+            corrected=text_of(texts.corrected, text_format),
             evaluation_text=texts.evaluation,
             warnings=warnings,
-            text_format=text_format,
-            correction_review=review,
+            answer_review=review,
         )
 
     def _output_file(self, file: Path, suffix: str) -> Path:
@@ -171,10 +172,10 @@ class OutputWriter:
     def _write_text_files(
         self,
         targets: dict[str, Path],
-        raw_text: str,
+        transcription: str,
         text_format: TextFormat,
         saved: list[str],
-        anonymized_raw: str | None = None,
+        anonymized_transcription: str | None = None,
     ) -> None:
         """Save the extracted text (plain and/or anonymized) as UTF-8 text.
 
@@ -182,16 +183,16 @@ class OutputWriter:
         its stored notation, and the placeholder mapping is dropped. Every file is appended
         to *saved* as soon as it is written, so a failure still reports what already exists.
 
-        *anonymized_raw* is the anonymized *raw_text* of the pre-pass, when the same anonymizer
-        produced it; otherwise the text file anonymizes on its own.
+        *anonymized_transcription* is the anonymized text of the pre-pass, when the same
+        anonymizer produced it; otherwise the text file anonymizes on its own.
         """
         jobs: list[tuple[Path, str]] = []
         if TEXT_SUFFIX in targets:
-            jobs.append((targets[TEXT_SUFFIX], raw_text))
+            jobs.append((targets[TEXT_SUFFIX], transcription))
         if ANONYMIZED_TEXT_SUFFIX in targets and self._text_anonymizer is not None:
-            if anonymized_raw is None:
-                anonymized_raw, _mapping = self._text_anonymizer.anonymize(raw_text)
-            jobs.append((targets[ANONYMIZED_TEXT_SUFFIX], anonymized_raw))
+            if anonymized_transcription is None:
+                anonymized_transcription, _mapping = self._text_anonymizer.anonymize(transcription)
+            jobs.append((targets[ANONYMIZED_TEXT_SUFFIX], anonymized_transcription))
         if jobs and text_format == "markdown":
             # Only Markdown needs the parser (and its dependencies); plain text is written as is.
             jobs = [(target, plain_text_of(text, text_format)) for target, text in jobs]

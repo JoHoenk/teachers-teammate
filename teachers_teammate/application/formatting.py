@@ -11,27 +11,15 @@ Parser imports are lazy so importing this module does not require ``markdown-it-
 
 from __future__ import annotations
 
-from functools import lru_cache
-
 from ..domain.formatted_text import FormattedDocument, TextFormat, normalize_text_format
-
-# Parsing is the expensive step and the same stored text is asked for repeatedly (to show,
-# to diff, to count words); results are immutable, so they are memoised by text and format.
-_CACHE_SIZE = 128
+from ..domain.text import Text
 
 
-@lru_cache(maxsize=_CACHE_SIZE)
-def _document(text: str, text_format: TextFormat) -> FormattedDocument:
-    from ..infrastructure.ocr_formats import parse_stored_text  # noqa: PLC0415
+def _text(source: str, text_format: TextFormat) -> Text:
+    """Return stored *source* as the :class:`Text` it is, parsed once and memoised there."""
+    from ..infrastructure.ocr_formats import text_of  # noqa: PLC0415
 
-    return parse_stored_text(text, text_format)
-
-
-@lru_cache(maxsize=_CACHE_SIZE)
-def _markdown_plain_text(text: str) -> str:
-    from ..infrastructure.ocr_formats import plain_text_of  # noqa: PLC0415
-
-    return plain_text_of(text, "markdown")
+    return text_of(source, text_format)
 
 
 class TextFormatter:
@@ -43,16 +31,19 @@ class TextFormatter:
         return normalize_text_format(text_format)
 
     @staticmethod
+    def text(source: str, text_format: str | None) -> Text:
+        """Return stored *source* as one :class:`Text`: its notation, its plain form, its model."""
+        return _text(source, normalize_text_format(text_format))
+
+    @staticmethod
     def document(text: str, text_format: str | None) -> FormattedDocument:
         """Return the structured document for stored *text*."""
-        return _document(text, normalize_text_format(text_format))
+        return _text(text, normalize_text_format(text_format)).document
 
     @staticmethod
     def plain_text(text: str, text_format: str | None) -> str:
         """Return *text* without markup; crossed-out words are kept (diffs, metrics)."""
-        if normalize_text_format(text_format) != "markdown":
-            return text
-        return _markdown_plain_text(text)
+        return _text(text, normalize_text_format(text_format)).plain
 
     @staticmethod
     def markdown(doc: FormattedDocument) -> str:

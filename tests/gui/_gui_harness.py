@@ -36,6 +36,7 @@ from teachers_teammate.application.providers import ProviderService
 from teachers_teammate.application.run_checks import RunChecks, RunPreflight
 from teachers_teammate.application.stored_results import StoredSummary
 from teachers_teammate.domain.anonymization import AnonymizerConfig
+from teachers_teammate.domain.formatted_text import PLAIN, TextFormat
 from teachers_teammate.domain.hardware_profile import (
     DetectionReason,
     HardwareDetection,
@@ -425,6 +426,7 @@ def queue_row(
     evaluation: StageState = StageState.NONE,
     has_text: bool = False,
     has_scan: bool = False,
+    text_format: TextFormat = PLAIN,
     **extra: Any,
 ) -> QueueRow:
     """Return a queue row for *source_id*, named after the file unless told otherwise."""
@@ -432,6 +434,7 @@ def queue_row(
         source_id=source_id,
         name=name or Path(source_id).name,
         ocr=ocr,
+        text_format=text_format,
         correction=correction,
         evaluation=evaluation,
         has_text=has_text,
@@ -588,11 +591,11 @@ def store_document(
         source,
         dataclasses.replace(
             state,
-            raw_text=raw,
-            correction_text=corrected,
-            correction_review=review.to_dict() if review is not None else None,
-            correction_warning=warning,
-            raw_text_format=text_format,
+            reading=raw,
+            answer_text=corrected,
+            answer_review=review.to_dict() if review is not None else None,
+            answer_warning=warning,
+            text_format=text_format,
             ocr_done=bool(raw),
             correction_done=bool(corrected),
         ),

@@ -202,14 +202,14 @@ class _Scripted(Corrector):
         self._fail_on = fail_on
         self.seen: list[str] = []
 
-    def correct(self, raw_text, language, *, text_format="plain") -> CorrectionOutcome:
+    def correct(self, reading, language, *, text_format="plain") -> CorrectionOutcome:
         """Note the request, then answer with the text it was given."""
-        self.seen.append(raw_text)
-        self._log.append(f"correct {raw_text}")
+        self.seen.append(reading)
+        self._log.append(f"correct {reading}")
         self._client.requests.append(RequestStats.failure(MODEL, 0.1))
-        if raw_text == self._fail_on:
+        if reading == self._fail_on:
             raise RuntimeError("the server went away")
-        return CorrectionOutcome(text=raw_text)
+        return CorrectionOutcome(text=reading)
 
 
 class _Sampler:
@@ -690,7 +690,7 @@ def test_a_warm_up_that_fails_does_not_stop_the_run() -> None:
     """
 
     class _Unreachable(Corrector):
-        def correct(self, raw_text, language, *, text_format="plain") -> CorrectionOutcome:
+        def correct(self, reading, language, *, text_format="plain") -> CorrectionOutcome:
             raise StageError("no server", kind=StageErrorKind.PROVIDER, stage="correction")
 
     runner._warm_up(_Unreachable())
@@ -810,12 +810,12 @@ class _FailingOn(Corrector):
         self._probe = probe
         self._outage = outage
 
-    def correct(self, raw_text, language, *, text_format="plain") -> CorrectionOutcome:
+    def correct(self, reading, language, *, text_format="plain") -> CorrectionOutcome:
         """Answer with the text, or fail the one text the test names."""
-        if raw_text != self._fail_on:
-            return CorrectionOutcome(text=raw_text)
+        if reading != self._fail_on:
+            return CorrectionOutcome(text=reading)
         self._probe.down = self._outage
-        return CorrectionOutcome(text=raw_text, warning="Correction failed", failed=True)
+        return CorrectionOutcome(text=reading, warning="Correction failed", failed=True)
 
 
 @pytest.mark.parametrize(("outage", "written"), [(True, 0), (False, 2)])

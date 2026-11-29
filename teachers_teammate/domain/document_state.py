@@ -10,29 +10,39 @@ Pure: no I/O.  ``state_repository`` turns a record into JSON and back.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
-from .formatted_text import normalize_text_format
+from .document_texts import DocumentTexts, document_texts
+from .formatted_text import TextFormat, normalize_text_format
 from .page_layout import LAYOUT_VERSION, ScanBox, layout_from
 from .proofreading.review import CorrectionReview
 from .stages import Stage, normalize_stage
 from .task_text import passage_parts
-from .teacher_work import MachineTexts, TeacherWork, current_texts, text_identity
+from .teacher_work import TeacherWork, text_identity
+from .text import Text
 
 
-def machine_texts(state: DocumentState) -> MachineTexts:
-    """Return what the cache holds for *state*, as the domain reads it.
+def document_texts_of(
+    state: DocumentState,
+    work: TeacherWork | None,
+    text_of: Callable[[str, TextFormat], Text],
+) -> DocumentTexts:
+    """Return the texts *state* and *work* make together: the one merge point of every reader.
 
-    The machine's own texts, untouched by the teacher: the merge point
-    (``domain.teacher_work.current_texts``) puts their work over them.
+    The cache's reading and answer, put under the teacher's work
+    (``domain.document_texts.document_texts``): their transcription where they fixed one, and the
+    answer only while it was made from that transcription.  *text_of* is the reader's parser for
+    a stored text (``infrastructure.ocr_formats.text_of``); the domain has none.
     """
-    return MachineTexts(
-        raw_text=state.raw_text,
-        raw_text_format=normalize_text_format(state.raw_text_format),
-        corrected_text=state.correction_text,
-        review=state.correction_review,
-        correction_source_hash=state.correction_source_hash,
+    return document_texts(
+        reading=state.reading,
+        text_format=normalize_text_format(state.text_format),
+        text_of=text_of,
+        answer_text=state.answer_text,
+        answer_review=state.answer_review,
+        answer_source=state.answer_source_hash,
+        work=work,
     )
 
 
@@ -43,11 +53,11 @@ def stored_layout(state: DocumentState) -> tuple[ScanBox, ...]:
     version of the placing.  Places are made only while a page is read: a reading without them
     gets them when it is read again.
     """
-    if state.layout_version != LAYOUT_VERSION or not state.raw_layout:
+    if state.layout_version != LAYOUT_VERSION or not state.reading_layout:
         return ()
-    if state.layout_source != text_identity(state.raw_text):
+    if state.layout_source != text_identity(state.reading):
         return ()
-    return layout_from(state.raw_layout)
+    return layout_from(state.reading_layout)
 
 
 @dataclass(frozen=True)
@@ -58,38 +68,40 @@ class DocumentState:
     source_path: str
     source_hash: str
     source_image: str = ""
-    raw_text: str = ""
-    correction_text: str = ""
+    reading: str = ""
+    """The document's first text: what the reader read, cleaned and parsed."""
+    answer_text: str = ""
+    """The corrected text of the stored answer; empty without a proofreading."""
     # Explanations and unclear expressions of the proofreading (``CorrectionReview.to_dict``);
     # empty/None when the file was corrected without a review (corrections-only mode).  The
-    # offsets are in the plain text of ``raw_text``, crossed-out words included.
-    correction_review: dict | None = None
-    # Why ``correction_review`` is missing or incomplete (e.g. the fallback to corrections only,
+    # offsets are in the plain text of ``reading``, crossed-out words included.
+    answer_review: dict | None = None
+    # Why ``answer_review`` is missing or incomplete (e.g. the fallback to corrections only,
     # or suggestions that could not be placed); replayed when the cached correction is reused.
-    correction_warning: str = ""
+    answer_warning: str = ""
     # The text the stored proofreading was made from, with its placeholder map, and how it was
     # sent (``SentRecord.to_dict()``).  Only when names were hidden: with hiding off the text
-    # that was sent is ``raw_text`` itself, and an edit of ``raw_text`` clears the result, so
+    # that was sent is ``reading`` itself, and an edit of ``reading`` clears the result, so
     # the two cannot drift apart.  Stored with the result and never overwritten while it
     # exists, so the window can show what really went out after the settings changed.
-    correction_sent_text: str = ""
-    correction_sent_map: dict[str, str] | None = None
-    correction_sent: dict | None = None
+    sent_text: str = ""
+    sent_map: dict[str, str] | None = None
+    sent: dict | None = None
     evaluation_text: str = ""
     # What the content review's run reported, replayed when the cached review is reused.
     evaluation_warning: str = ""
     # How the stored content review was sent (``SentRecord.to_dict()``).  Its text is not
     # stored: the content review is being redesigned, and what it sends is stored with that.
     evaluation_sent: dict | None = None
-    # Notation of ``raw_text`` and ``correction_text`` (the corrector answers in the notation
-    # it was given): "plain" (verbatim) or "markdown".  The default keeps state written
-    # before this field existed rendering as plain text.
-    raw_text_format: str = "plain"
-    # The lines of the reading, each with its range in the plain text of ``raw_text``
+    # Notation of ``reading`` and ``answer_text`` (the corrector answers in the notation
+    # it was given): "plain" (verbatim) or "markdown".  ``StateRepository.load`` gives a record
+    # written before this field existed plain, or drops it when its text is raw markup.
+    text_format: str = field(kw_only=True)
+    # The lines of the reading, each with its range in the plain text of ``reading``
     # (``ScanBox.to_dict``): what the Check tab marks on the page.  Made while the pages are read,
     # never afterwards.
-    raw_layout: list[dict] = field(default_factory=list)
-    # The version the places were made with, and the identity of the ``raw_text`` they were made
+    reading_layout: list[dict] = field(default_factory=list)
+    # The version the places were made with, and the identity of the ``reading`` they were made
     # from.  A layout of another version, or of a text the document no longer has, is stale.
     layout_version: int = 0
     layout_source: str = ""
@@ -107,8 +119,8 @@ class DocumentState:
     # proofreading is stale when that differs from the current transcription, whatever the
     # settings: it guards against a store emptied on one side only (the teacher's transcription
     # gone while the cache still holds a proofreading made from it).  Empty means "made from
-    # ``raw_text``", which is what state written before this field existed holds.
-    correction_source_hash: str = ""
+    # ``reading``", which is what state written before this field existed holds.
+    answer_source_hash: str = ""
     eval_config_hash: str = ""
     preview_config_hash: str = ""
     # Every prepared page of the document, in page order.  The first entry is the preview the
@@ -130,7 +142,7 @@ class DocumentState:
     @property
     def review(self) -> CorrectionReview | None:
         """Return the stored proofreading review, or ``None`` when there is none to show."""
-        return CorrectionReview.from_dict(self.correction_review)
+        return CorrectionReview.from_dict(self.answer_review)
 
     @property
     def preview_img(self) -> str:
@@ -151,6 +163,21 @@ class DocumentState:
     def originals(self) -> tuple[str, ...]:
         """Return the stored original pages in page order."""
         return tuple(self.original_images)
+
+
+@dataclass(frozen=True)
+class StoredDocument:
+    """One document as its two stores hold it: the cache's record, the work, and their texts.
+
+    *state* is ``None`` for a document the cache holds no result for — the teacher typed its
+    transcription before the pages were read — and *texts* is ``None`` with it, because the
+    texts are what the record and the work make together (:func:`document_texts_of`).  *work*
+    is ``None`` for a document nobody worked on.
+    """
+
+    state: DocumentState | None
+    work: TeacherWork | None
+    texts: DocumentTexts | None
 
 
 @dataclass(frozen=True)
@@ -207,22 +234,22 @@ _CLEARED: Mapping[Stage, Mapping[str, object]] = {
         **_PREVIEW_FIELDS,
         "ocr_done": False,
         "ocr_config_hash": "",
-        "raw_text": "",
-        "raw_text_format": "plain",
-        "raw_layout": (),
+        "reading": "",
+        "text_format": "plain",
+        "reading_layout": (),
         "layout_version": 0,
         "layout_source": "",
     },
     Stage.CORRECTION: {
         "correction_done": False,
         "correction_config_hash": "",
-        "correction_source_hash": "",
-        "correction_text": "",
-        "correction_review": None,
-        "correction_warning": "",
-        "correction_sent_text": "",
-        "correction_sent_map": None,
-        "correction_sent": None,
+        "answer_source_hash": "",
+        "answer_text": "",
+        "answer_review": None,
+        "answer_warning": "",
+        "sent_text": "",
+        "sent_map": None,
+        "sent": None,
     },
     Stage.EVALUATION: {
         "evaluation_done": False,
@@ -264,21 +291,25 @@ def reset_fields(stage: Stage) -> dict[str, object]:
     return cleared
 
 
-def task_text_of(
-    state: DocumentState, work: TeacherWork | None, plain_of: Callable[[str, str], str]
-) -> tuple[str, ...]:
-    """Return what the marks of *state* really cover in the transcription the document has now.
+def task_text(texts: DocumentTexts, marks: Sequence[str]) -> tuple[str, ...]:
+    """Return what *marks* really cover in the transcription of *texts*.
 
     The document's part of its proofreading key: marking a passage, or taking it back,
     re-proofreads this document and no other.  The marks are looked for in the current
     transcription, the teacher's where they fixed it, because that is the text the proofreading
     cuts.  A mark the text no longer holds counts for nothing, and a "not task" entry of the
-    teacher takes its line back out.  *plain_of* converts the text from its notation as the
-    proofreading does, so both see the same lines.
+    teacher takes its line back out.
     """
-    marks = state.task_marks
     if not marks:
         return ()
-    texts = current_texts(machine_texts(state), work)
-    plain = plain_of(texts.transcription, texts.transcription_format)
-    return passage_parts(plain, marks, work.not_task if work is not None else ())
+    not_task = texts.work.not_task if texts.work is not None else ()
+    return passage_parts(texts.transcription.plain, marks, not_task)
+
+
+def task_text_of(
+    state: DocumentState,
+    work: TeacherWork | None,
+    text_of: Callable[[str, TextFormat], Text],
+) -> tuple[str, ...]:
+    """Return :func:`task_text` of the texts *state* and *work* make."""
+    return task_text(document_texts_of(state, work, text_of), state.task_marks)

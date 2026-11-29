@@ -17,22 +17,16 @@ from unittest.mock import MagicMock, patch
 from docx import Document
 import pytest
 
-from teachers_teammate.domain.document_state import DocumentState, machine_texts
+from teachers_teammate.domain.document_state import DocumentState, document_texts_of
+from teachers_teammate.domain.document_texts import DocumentTexts, check, edit, fix_reading, look_at
 from teachers_teammate.domain.evaluation import EvaluationOutcome
 from teachers_teammate.domain.proofreading.result import CorrectionOutcome
-from teachers_teammate.domain.teacher_work import (
-    TeacherWork,
-    current_texts,
-    text_identity,
-    with_checked,
-    with_corrected,
-    with_looked_at,
-    with_transcription,
-)
+from teachers_teammate.domain.teacher_work import TeacherWork, text_identity
 from teachers_teammate.infrastructure import teacher_work_store
 from teachers_teammate.infrastructure.file_discovery import FileDiscovery
 from teachers_teammate.infrastructure.pipeline import OCRPipeline
 from teachers_teammate.infrastructure.stage_builder import StageBuilder
+from teachers_teammate.infrastructure.ocr_formats import text_of
 from teachers_teammate.infrastructure.state_repository import (
     StateRepository,
     compute_file_hash,
@@ -50,10 +44,11 @@ def _state_for(cfg, source: Path) -> DocumentState | None:
     return StateRepository(resolve_artifact_dir(cfg.output_dir) / "state").load(source)
 
 
-def _machine(cfg, source: Path):
+def _texts_of(cfg, source: Path, work: TeacherWork) -> DocumentTexts:
+    """Return the texts *source* has under *work*, as the window's commands see them."""
     state = _state_for(cfg, source)
     assert state is not None
-    return machine_texts(state)
+    return document_texts_of(state, work, text_of)
 
 
 def _change(source: Path, change: Callable[[TeacherWork], TeacherWork]) -> TeacherWork:
@@ -62,35 +57,23 @@ def _change(source: Path, change: Callable[[TeacherWork], TeacherWork]) -> Teach
 
 
 def _fix_transcription(cfg, source: Path, text: str) -> None:
-    machine = _machine(cfg, source)
-    _change(source, lambda work: with_transcription(work, text, machine.raw_text_format, machine))
+    def change(work: TeacherWork) -> TeacherWork:
+        texts = _texts_of(cfg, source, work)
+        return fix_reading(texts, text_of(text, texts.format)).texts.work_or_raise()
+
+    _change(source, change)
 
 
 def _fix_corrected(cfg, source: Path, text: str) -> None:
-    machine = _machine(cfg, source)
-
-    def change(work: TeacherWork) -> TeacherWork:
-        return with_corrected(work, text, current_texts(machine, work))
-
-    _change(source, change)
+    _change(source, lambda work: edit(_texts_of(cfg, source, work), text).work_or_raise())
 
 
 def _check(cfg, source: Path, checked: bool = True) -> None:
-    machine = _machine(cfg, source)
-
-    def change(work: TeacherWork) -> TeacherWork:
-        return with_checked(work, checked, current_texts(machine, work))
-
-    _change(source, change)
+    _change(source, lambda work: check(_texts_of(cfg, source, work), checked).work_or_raise())
 
 
 def _look_at(cfg, source: Path, keys: list[str]) -> None:
-    machine = _machine(cfg, source)
-
-    def change(work: TeacherWork) -> TeacherWork:
-        return with_looked_at(work, keys, current_texts(machine, work))
-
-    _change(source, change)
+    _change(source, lambda work: look_at(_texts_of(cfg, source, work), keys).work_or_raise())
 
 
 def _run(cfg, *, corrector: MagicMock | None = None, evaluator: MagicMock | None = None) -> int:
@@ -180,7 +163,7 @@ def test_a_proofreading_is_made_from_the_teachers_transcription(tmp_path: Path) 
     ]
     state = _state_for(_proofreading_config(tmp_path), first)
     assert state is not None
-    assert state.correction_source_hash == text_identity("the first essay")
+    assert state.answer_source_hash == text_identity("the first essay")
 
     work = TeacherWorkStore().load(compute_file_hash(second))
     assert work is not None
@@ -267,7 +250,7 @@ def test_a_changed_proofreading_setting_keeps_corrections_the_teacher_worked_on(
     assert (
         "Proofreading kept: you worked on it (made with other settings)" in capsys.readouterr().out
     )
-    assert _state_for(changed, worked).correction_text == "proofread"
+    assert _state_for(changed, worked).answer_text == "proofread"
 
 
 # ── A proofreading remembers the transcription it was made from ────────────
@@ -294,7 +277,7 @@ def test_a_proofreading_made_from_a_transcription_that_is_gone_is_stale(
     corrector.correct.return_value = CorrectionOutcome("proofread")
     assert _run(_proofreading_config(tmp_path), corrector=corrector) == 0
     assert corrector.correct.call_args.args[0] == "the essay"
-    assert _state_for(_proofreading_config(tmp_path), source).correction_source_hash == (
+    assert _state_for(_proofreading_config(tmp_path), source).answer_source_hash == (
         text_identity("the essay")
     )
 
@@ -381,9 +364,9 @@ def test_an_emptied_cache_proofreads_the_teachers_transcription(tmp_path: Path) 
     assert corrector.correct.call_args.args[0] == "the essay, as read"
     state = _state_for(_proofreading_config(tmp_path), source)
     assert state is not None
-    texts = current_texts(machine_texts(state), TeacherWorkStore().load(compute_file_hash(source)))
+    texts = document_texts_of(state, TeacherWorkStore().load(compute_file_hash(source)), text_of)
     assert texts.corrected == "another answer"
-    assert texts.corrections_work is None
+    assert texts.corrections is None
 
 
 # ── A scan whose text the teacher has is not read again ────────────────────
@@ -448,10 +431,10 @@ def test_an_emptied_cache_does_not_read_a_scan_the_teacher_transcribed(
     state = _state_for(again, scan)
     assert state is not None
     assert state.ocr_done is True
-    assert state.raw_text == "the essay"
+    assert state.reading == "the essay"
     assert state.preview_img
-    texts = current_texts(machine_texts(state), TeacherWorkStore().load(compute_file_hash(scan)))
-    assert texts.transcription == "the essay"
+    texts = document_texts_of(state, TeacherWorkStore().load(compute_file_hash(scan)), text_of)
+    assert texts.transcription.source == "the essay"
 
 
 @pytest.mark.use_case("Config_Aware_Cache_Reuse")
@@ -490,5 +473,5 @@ def test_a_changed_reading_setting_does_not_read_a_scan_whose_corrections_were_w
     state = _state_for(changed, scan)
     assert state is not None
     assert state.ocr_config_hash == frozen_hash
-    texts = current_texts(machine_texts(state), TeacherWorkStore().load(compute_file_hash(scan)))
+    texts = document_texts_of(state, TeacherWorkStore().load(compute_file_hash(scan)), text_of)
     assert texts.corrected == "the essay, corrected by the teacher"

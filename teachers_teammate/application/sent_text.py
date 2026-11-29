@@ -69,7 +69,7 @@ class SentTexts:
     page_stages: tuple[DataFlowStage, ...] = ()
     level: PrivacyLevel = PrivacyLevel.LOCAL
     #: The extracted text as written, for the original-vs-anonymized comparison.
-    raw_text: str = ""
+    transcription: str = ""
     #: The extracted text with names replaced — the dialog's second view.  Empty when
     #: personal-info removal is off.
     anonymized_raw: str = ""
@@ -93,8 +93,8 @@ class SentTexts:
 def describe_sent_texts(
     flow: DataFlow,
     *,
-    raw_text: str,
-    correction_text: str = "",
+    transcription: str,
+    corrected: str = "",
     anonymize: Anonymize | None = None,
     preview_extracted: bool = False,
     correction: CorrectionInstructions | None = None,
@@ -116,7 +116,7 @@ def describe_sent_texts(
     what the next run would send.
     """
     asked = correction or CorrectionInstructions()
-    corpus = {Stage.CORRECTION: raw_text, Stage.EVALUATION: correction_text}
+    corpus = {Stage.CORRECTION: transcription, Stage.EVALUATION: corrected}
     prompts = {
         Stage.CORRECTION: asked.prompts,
         Stage.EVALUATION: (("", evaluation_prompt),) if evaluation_prompt else (),
@@ -146,15 +146,15 @@ def describe_sent_texts(
         )
 
     anonymized_raw, preview_placeholders = "", ()
-    if preview_extracted and raw_text:
-        anonymized_raw, mapping = hidden(raw_text)
+    if preview_extracted and transcription:
+        anonymized_raw, mapping = hidden(transcription)
         preview_placeholders = tuple(mapping)
 
     return SentTexts(
         sections=tuple(sections),
         page_stages=tuple(page_stages),
         level=flow.level,
-        raw_text=raw_text,
+        transcription=transcription,
         anonymized_raw=anonymized_raw,
         preview_placeholders=preview_placeholders,
         stored=dict(stored or {}),

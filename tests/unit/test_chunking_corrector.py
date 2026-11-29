@@ -95,22 +95,22 @@ class _RecordingCorrector(Corrector):
         return self._max_chars - (self._notation_overhead if text_format == "markdown" else 0)
 
     def correct(
-        self, raw_text: str, language: str, *, text_format: TextFormat = "plain"
+        self, reading: str, language: str, *, text_format: TextFormat = "plain"
     ) -> CorrectionOutcome:
         """Return the scripted answer for this call."""
         del language
         index = len(self.calls)
-        self.calls.append(raw_text)
+        self.calls.append(reading)
         if index in self._failing:
             raise StageError("server unreachable", kind=StageErrorKind.PROVIDER, stage="correction")
         if index in self._without_review:
             return CorrectionOutcome(
-                text=raw_text.upper(),
+                text=reading.upper(),
                 review=None,
                 warning=self._fallback_warning,
                 fell_back=True,
             )
-        return CorrectionOutcome(text=raw_text.upper(), review=_review_of(raw_text, text_format))
+        return CorrectionOutcome(text=reading.upper(), review=_review_of(reading, text_format))
 
 
 @pytest.mark.use_case("Chunking_Corrector")
@@ -123,7 +123,7 @@ def test_a_short_text_goes_to_the_wrapped_corrector_unchanged() -> None:
     inner = _RecordingCorrector()
     corrector = ChunkingCorrector(inner)
 
-    outcome = corrector.correct("Ein kurzer Satz.", "German")
+    outcome = corrector.correct("Ein kurzer Satz.", "German", text_format="plain")
 
     assert inner.calls == ["Ein kurzer Satz."]
     assert outcome.text == "EIN KURZER SATZ."
@@ -140,10 +140,10 @@ def test_a_long_text_is_proofread_in_three_requests() -> None:
     inner = _RecordingCorrector()
     corrector = ChunkingCorrector(inner)
 
-    outcome = corrector.correct(text, "German")
+    outcome = corrector.correct(text, "German", text_format="plain")
 
     assert len(inner.calls) == 3
-    chunks = split_for_budget(text, 10_000)
+    chunks = split_for_budget(text, 10_000, text_format="plain")
     assert outcome.text == "".join(chunk.text.upper() + chunk.separator for chunk in chunks)
     assert outcome.failed is False
 
@@ -159,9 +159,17 @@ def test_the_corrector_counts_the_requests_a_text_takes() -> None:
     """
     text = _german_text()
 
-    assert ChunkingCorrector(_RecordingCorrector()).pieces(text, "German") == 3
-    assert ChunkingCorrector(_RecordingCorrector(max_chars=None)).pieces(text, "German") is None
-    assert ChunkingCorrector(_RecordingCorrector()).pieces("Ein Satz.", "German") == 1
+    assert ChunkingCorrector(_RecordingCorrector()).pieces(text, "German", text_format="plain") == 3
+    assert (
+        ChunkingCorrector(_RecordingCorrector(max_chars=None)).pieces(
+            text, "German", text_format="plain"
+        )
+        is None
+    )
+    assert (
+        ChunkingCorrector(_RecordingCorrector()).pieces("Ein Satz.", "German", text_format="plain")
+        == 1
+    )
 
 
 @pytest.mark.use_case("Chunking_Corrector")
@@ -174,12 +182,14 @@ def test_the_pieces_are_the_original_text_piece_by_piece() -> None:
     text = _german_text()
     inner = _RecordingCorrector()
 
-    ChunkingCorrector(inner).correct(text, "German")
+    ChunkingCorrector(inner).correct(text, "German", text_format="plain")
 
     assert (
         "".join(
             call + chunk.separator
-            for call, chunk in zip(inner.calls, split_for_budget(text, 10_000), strict=True)
+            for call, chunk in zip(
+                inner.calls, split_for_budget(text, 10_000, text_format="plain"), strict=True
+            )
         )
         == text
     )
@@ -196,7 +206,7 @@ def test_the_reviews_of_all_pieces_are_merged_onto_the_whole_text() -> None:
     text = _german_text()
     corrector = ChunkingCorrector(_RecordingCorrector())
 
-    outcome = corrector.correct(text, "German")
+    outcome = corrector.correct(text, "German", text_format="plain")
 
     assert outcome.review is not None
     assert [note.id for note in outcome.review.edits] == [1, 2, 3]
@@ -234,11 +244,11 @@ def test_a_piece_whose_review_does_not_fit_loses_it_and_warns() -> None:
         """A corrector whose review quotes words that are not where it says they are."""
 
         def correct(
-            self, raw_text: str, language: str, *, text_format: TextFormat = "plain"
+            self, reading: str, language: str, *, text_format: TextFormat = "plain"
         ) -> CorrectionOutcome:
-            self.calls.append(raw_text)
+            self.calls.append(reading)
             return CorrectionOutcome(
-                text=raw_text.upper(),
+                text=reading.upper(),
                 review=CorrectionReview(
                     edits=(
                         EditNote(
@@ -254,7 +264,7 @@ def test_a_piece_whose_review_does_not_fit_loses_it_and_warns() -> None:
                 ),
             )
 
-    outcome = ChunkingCorrector(_WrongOffsets()).correct(text, "German")
+    outcome = ChunkingCorrector(_WrongOffsets()).correct(text, "German", text_format="plain")
 
     assert outcome.failed is False
     assert outcome.review is None
@@ -274,7 +284,7 @@ def test_one_failed_piece_fails_the_whole_file() -> None:
     corrector = ChunkingCorrector(inner)
 
     with pytest.raises(StageError) as raised:
-        corrector.correct(text, "German")
+        corrector.correct(text, "German", text_format="plain")
 
     assert raised.value.kind == StageErrorKind.PROVIDER
     assert raised.value.stage == "correction"
@@ -294,13 +304,13 @@ class _Unusable(Corrector):
         return 60
 
     def correct(
-        self, raw_text: str, language: str, *, text_format: TextFormat = "plain"
+        self, reading: str, language: str, *, text_format: TextFormat = "plain"
     ) -> CorrectionOutcome:
         """Answer the first piece, and return the source with ``failed`` for the second."""
-        self.calls.append(raw_text)
+        self.calls.append(reading)
         if len(self.calls) == 2:
-            return CorrectionOutcome(text=raw_text, warning=self._warning, failed=True)
-        return CorrectionOutcome(text=raw_text.upper())
+            return CorrectionOutcome(text=reading, warning=self._warning, failed=True)
+        return CorrectionOutcome(text=reading.upper())
 
 
 @pytest.mark.use_case("Chunking_Corrector")
@@ -314,7 +324,7 @@ def test_a_piece_with_an_unusable_answer_fails_the_whole_text_with_the_original(
     text = _german_text()
     inner = _Unusable("The model added text of its own; keeping original text.")
 
-    outcome = ChunkingCorrector(inner).correct(text, "German")
+    outcome = ChunkingCorrector(inner).correct(text, "German", text_format="plain")
 
     assert outcome.failed is True
     assert outcome.text == text
@@ -330,7 +340,9 @@ def test_an_unusable_piece_without_a_reason_says_the_file_failed() -> None:
     When   it is proofread through the chunking corrector
     Then   the warning is the chunking failure message, so the teacher is not left without one
     """
-    outcome = ChunkingCorrector(_Unusable(None)).correct(_german_text(), "German")
+    outcome = ChunkingCorrector(_Unusable(None)).correct(
+        _german_text(), "German", text_format="plain"
+    )
 
     assert outcome.failed is True
     assert outcome.warning == CHUNK_FAILURE
@@ -347,13 +359,13 @@ def test_a_failure_without_a_message_reaches_the_caller_unchanged() -> None:
 
     class _Silent(_RecordingCorrector):
         def correct(
-            self, raw_text: str, language: str, *, text_format: TextFormat = "plain"
+            self, reading: str, language: str, *, text_format: TextFormat = "plain"
         ) -> CorrectionOutcome:
-            self.calls.append(raw_text)
+            self.calls.append(reading)
             raise StageError("", kind=StageErrorKind.PROVIDER, stage="correction")
 
     with pytest.raises(StageError):
-        ChunkingCorrector(_Silent()).correct(text, "German")
+        ChunkingCorrector(_Silent()).correct(text, "German", text_format="plain")
 
 
 @pytest.mark.use_case("Chunking_Corrector")
@@ -366,7 +378,7 @@ def test_a_piece_that_fell_back_to_text_mode_only_warns() -> None:
     text = _german_text()
     corrector = ChunkingCorrector(_RecordingCorrector(without_review=frozenset({1})))
 
-    outcome = corrector.correct(text, "German")
+    outcome = corrector.correct(text, "German", text_format="plain")
 
     assert outcome.failed is False
     assert outcome.warning is not None
@@ -386,7 +398,7 @@ def test_corrections_only_mode_never_warns_about_missing_explanations() -> None:
     every = frozenset({0, 1, 2})
     corrector = ChunkingCorrector(_RecordingCorrector(without_review=every, fallback_warning=None))
 
-    outcome = corrector.correct(text, "German")
+    outcome = corrector.correct(text, "German", text_format="plain")
 
     assert outcome.failed is False
     assert outcome.review is None
@@ -403,7 +415,7 @@ def test_a_non_positive_budget_disables_the_split() -> None:
     text = _german_text()
     inner = _RecordingCorrector(max_chars=0)
 
-    ChunkingCorrector(inner).correct(text, "German")
+    ChunkingCorrector(inner).correct(text, "German", text_format="plain")
 
     assert inner.calls == [text]
 
@@ -418,7 +430,7 @@ def test_an_unbounded_corrector_gets_the_whole_text() -> None:
     text = _german_text()
     inner = _RecordingCorrector(max_chars=None)
 
-    ChunkingCorrector(inner).correct(text, "German")
+    ChunkingCorrector(inner).correct(text, "German", text_format="plain")
 
     assert inner.calls == [text]
 
@@ -434,7 +446,7 @@ def test_the_budget_follows_the_notation_of_each_call() -> None:
     plain = _RecordingCorrector(notation_overhead=4_000)
     markdown = _RecordingCorrector(notation_overhead=4_000)
 
-    ChunkingCorrector(plain).correct(text, "German")
+    ChunkingCorrector(plain).correct(text, "German", text_format="plain")
     ChunkingCorrector(markdown).correct(text, "German", text_format="markdown")
 
     assert max(len(call) for call in plain.calls) > 6_000
@@ -453,7 +465,7 @@ def test_the_pieces_after_a_failed_one_are_not_sent() -> None:
     inner = _RecordingCorrector(failing=frozenset({0}))
 
     with pytest.raises(StageError):
-        ChunkingCorrector(inner).correct(text, "German")
+        ChunkingCorrector(inner).correct(text, "German", text_format="plain")
 
     assert len(inner.calls) == 1
 
@@ -470,8 +482,8 @@ def test_a_piece_that_fell_back_marks_the_merged_outcome_as_fallen_back() -> Non
     fell_back = ChunkingCorrector(_RecordingCorrector(without_review=frozenset({1})))
     clean = ChunkingCorrector(_RecordingCorrector())
 
-    assert fell_back.correct(text, "German").fell_back is True
-    assert clean.correct(text, "German").fell_back is False
+    assert fell_back.correct(text, "German", text_format="plain").fell_back is True
+    assert clean.correct(text, "German", text_format="plain").fell_back is False
 
 
 @pytest.mark.use_case("Chunking_Corrector")
@@ -484,7 +496,7 @@ def test_a_repeated_piece_is_not_found_at_the_place_of_an_earlier_one_without_a_
     text = _german_text()
     corrector = ChunkingCorrector(_RecordingCorrector(without_review=frozenset({0})))
 
-    outcome = corrector.correct(text, "German")
+    outcome = corrector.correct(text, "German", text_format="plain")
 
     assert outcome.review is not None
     starts = [note.raw_start for note in outcome.review.edits]
@@ -503,12 +515,12 @@ def test_stretches_left_out_in_the_pieces_are_added_up_and_keep_their_flag() -> 
     text = _german_text()
 
     class _LeavesOut(_RecordingCorrector):
-        def correct(self, raw_text, language, *, text_format="plain"):
-            outcome = super().correct(raw_text, language, text_format=text_format)
+        def correct(self, reading, language, *, text_format="plain"):
+            outcome = super().correct(reading, language, text_format=text_format)
             note = UnclearNote(
                 raw_start=0,
-                raw_end=min(10, len(raw_text)),
-                expression=raw_text[:10],
+                raw_end=min(10, len(reading)),
+                expression=reading[:10],
                 why="left out",
                 recommendation="",
                 left_out=True,
@@ -520,7 +532,7 @@ def test_stretches_left_out_in_the_pieces_are_added_up_and_keep_their_flag() -> 
                 left_out=1,
             )
 
-    outcome = ChunkingCorrector(_LeavesOut()).correct(text, "German")
+    outcome = ChunkingCorrector(_LeavesOut()).correct(text, "German", text_format="plain")
 
     assert outcome.left_out == 3
     assert outcome.review is not None

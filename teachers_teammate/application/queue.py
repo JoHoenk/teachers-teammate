@@ -13,7 +13,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from ..domain.data_location import SentStatus
-from ..domain.formatted_text import TextFormat
+from ..domain.formatted_text import PLAIN, TextFormat
 from ..domain.proofreading.review import CorrectionReview
 from .document_view import DocumentStateView
 
@@ -50,17 +50,17 @@ class QueueRow:
     """How each stored result was sent, keyed by stage."""
     checked: str = ""
     """What the teacher checked: ``"checked"``, ``"text"`` or ``""``."""
-    text_format: TextFormat = "plain"
+    text_format: TextFormat = field(kw_only=True)
     """Notation of the stored texts."""
     review: CorrectionReview | None = None
     """Explanations and unclear expressions, ``None`` when the file has no review."""
-    correction_warning: str = ""
+    answer_warning: str = ""
     """Why the file has no (or only a partial) review; empty when there is nothing to say."""
 
     @classmethod
     def empty(cls, source: Path) -> QueueRow:
         """Return the row of a file the store knows nothing about."""
-        return cls(source_id=str(source.resolve()), name=source.name)
+        return cls(source_id=str(source.resolve()), name=source.name, text_format=PLAIN)
 
     @property
     def path(self) -> Path:
@@ -104,12 +104,12 @@ def queue_row(view: DocumentStateView, stored: StoredStages) -> QueueRow:
             view.correction_done, stored.correction, kept=view.work.kept_over_settings
         ),
         evaluation=_stage_state(view.evaluation_done, stored.evaluation),
-        has_text=bool(view.raw_text.strip()),
+        has_text=bool(view.transcription.strip()),
         has_scan=bool(view.preview_img or view.original_img),
-        unclear_count=view.correction_review.unclear_count if view.correction_review else 0,
+        unclear_count=view.answer_review.unclear_count if view.answer_review else 0,
         sent=view.sent,
         checked=view.work.checked_label,
-        text_format="markdown" if view.raw_text_format == "markdown" else "plain",
-        review=view.correction_review,
-        correction_warning=view.correction_warning,
+        text_format="markdown" if view.text_format == "markdown" else "plain",
+        review=view.answer_review,
+        answer_warning=view.answer_warning,
     )

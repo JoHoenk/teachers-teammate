@@ -17,7 +17,8 @@ from ...cache_keys import (
 )
 from ...config import Config
 from ...domain.context_budget import RunWindows
-from ...domain.document_state import DocumentState, task_text_of
+from ...domain.document_state import DocumentState, document_texts_of, task_text
+from ...domain.document_texts import DocumentTexts, answered, read
 from ...domain.freshness import (
     ExpectedHashes,
     correction_kept_over_settings,
@@ -28,8 +29,8 @@ from ...domain.key_facts import KeyFacts
 from ...domain.ocr_prompt import get_ocr_prompt
 from ...domain.page_layout import ScanBox
 from ...domain.stages import Stage
-from ...domain.teacher_work import TeacherWork, text_identity
-from ..ocr_formats import plain_text_of
+from ...domain.teacher_work import text_identity
+from ..ocr_formats import text_of
 from ..preview_image_store import PreviewImageStore
 from ..state_repository import OcrResultRecord, StateRepository, compute_file_hash
 from ..storage_root import document_stem
@@ -43,14 +44,15 @@ class CacheContext:
     """All hash/state data resolved for one source file before stage execution."""
 
     state: DocumentState
+    texts: DocumentTexts
+    """The texts the document has now, as the run works with them: the reading, the teacher's
+    fix where there is one, and the answer while it was made from that transcription."""
     source_hash: str
     ocr_prompt: str
     ocr_config_hash: str
     correction_config_hash: str
     eval_config_hash: str
     preview_config_hash: str
-    work: TeacherWork | None = None
-    """What the teacher did to this document, as it was when the run prepared it."""
     proofreading_kept: bool = False
     """Whether the stored proofreading is kept although the settings changed (the teacher
     worked on its corrections).  The run says so instead of "using cached output"."""
@@ -112,9 +114,10 @@ class CacheReconciliationService:
 
         ocr_prompt = get_ocr_prompt(cfg.language)
         ocr_config_hash = self._ocr_config_hash(file)
+        texts = document_texts_of(state, work, text_of)
         # The task text this document leaves alone belongs to its proofreading key alone.
         correction_config_hash = with_task_text(
-            cfg, self._correction_config_hash(), task_text_of(state, work, plain_text_of)
+            cfg, self._correction_config_hash(), task_text(texts, state.task_marks)
         )
         eval_config_hash = self._eval_config_hash()
         preview_config_hash = preview_key(cfg, file, source_hash, self._facts)
@@ -128,7 +131,7 @@ class CacheReconciliationService:
 
         flags = stage_hashes(
             state,
-            work,
+            texts,
             ExpectedHashes(
                 ocr_config_hash=ocr_config_hash,
                 correction_config_hash=correction_config_hash,
@@ -155,18 +158,20 @@ class CacheReconciliationService:
                 old_original_images,
             )
 
+        # Again: reconciliation may have cleared the answer the stages would have read.
+        texts = document_texts_of(state, work, text_of)
         return CacheContext(
             state=state,
+            texts=texts,
             source_hash=source_hash,
             ocr_prompt=ocr_prompt,
             ocr_config_hash=ocr_config_hash,
             correction_config_hash=correction_config_hash,
             eval_config_hash=eval_config_hash,
             preview_config_hash=preview_config_hash,
-            work=work,
             proofreading_kept=correction_kept_over_settings(flags),
             task_marks=state.task_marks if cfg.skip_task_text else (),
-            not_task=work.not_task if cfg.skip_task_text and work is not None else (),
+            not_task=texts.work.not_task if cfg.skip_task_text and texts.work else (),
         )
 
     def persist_preview_artifact(
@@ -231,41 +236,46 @@ class CacheReconciliationService:
         file: Path,
         ctx: CacheContext,
         *,
-        raw_text: str,
+        reading: str,
         preview_img: str,
         source_image: str,
-        raw_text_format: str = "plain",
+        text_format: str,
         layout: Sequence[ScanBox] = (),
     ) -> CacheContext:
         """Persist OCR result and return updated context.
 
-        *layout* is where the lines of the reading stand in it, for the scan's marks; empty when
-        none could be placed, which costs the marks and nothing else.
+        The texts are the event of a new reading
+        (:func:`~teachers_teammate.domain.document_texts.read`): the teacher's fix stays the
+        transcription, and the answer is none, because it was made from the text the document
+        had.  *layout* is where the lines of the reading stand in it, for the scan's marks; empty
+        when none could be placed, which costs the marks and nothing else.
         """
         new_state = self._repo.record_ocr_result(
             file,
             ctx.state,
             OcrResultRecord(
                 source_hash=ctx.source_hash,
-                raw_text=raw_text,
+                reading=reading,
                 preview_img=preview_img,
                 source_image=source_image,
                 ocr_config_hash=ctx.ocr_config_hash,
                 preview_config_hash=ctx.preview_config_hash,
-                raw_text_format=raw_text_format,
+                text_format=text_format,
                 layout=tuple(layout),
             ),
         )
-        return dataclasses.replace(ctx, state=new_state)
+        return dataclasses.replace(
+            ctx, state=new_state, texts=read(ctx.texts, text_of(reading, text_format))
+        )
 
     def record_correction(
         self,
         file: Path,
         ctx: CacheContext,
         *,
-        correction_text: str,
-        correction_review: dict | None = None,
-        correction_warning: str = "",
+        answer_text: str,
+        answer_review: dict | None = None,
+        answer_warning: str = "",
         sent_text: str = "",
         sent_map: dict[str, str] | None = None,
         source_text: str = "",
@@ -284,10 +294,10 @@ class CacheReconciliationService:
         new_state = self._repo.record_correction_result(
             file,
             ctx.state,
-            correction_text=correction_text,
+            answer_text=answer_text,
             correction_config_hash=ctx.correction_config_hash,
-            correction_review=correction_review,
-            correction_warning=correction_warning,
+            answer_review=answer_review,
+            answer_warning=answer_warning,
             sent_text=sent_text,
             sent_map=sent_map,
             sent=sent_record(
@@ -298,7 +308,16 @@ class CacheReconciliationService:
             ),
             source_hash=text_identity(source_text),
         )
-        return dataclasses.replace(ctx, state=new_state)
+        return dataclasses.replace(
+            ctx,
+            state=new_state,
+            texts=answered(
+                ctx.texts,
+                corrected=answer_text,
+                review=answer_review,
+                made_from=text_identity(source_text),
+            ),
+        )
 
     def record_evaluation(
         self,

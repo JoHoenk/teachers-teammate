@@ -302,8 +302,8 @@ model"
 ## Stored review / Word file explanations
 
 `domain/proofreading/review.py` is the one review: `EditNote`s with `EditPart`s, and
-`UnclearNote`s. Its offsets are in the **plain text of the stored `raw_text`**
-(`plain_text_of(raw_text, raw_text_format)`), so a producer that changes that text fixes them
+`UnclearNote`s. Its offsets are in the **plain text of the stored `transcription`**
+(`plain_text_of(transcription, text_format)`), so a producer that changes that text fixes them
 first: `ChunkingCorrector` merges the pieces (`merge_reviews`), `FileProcessor` restores the
 names (`restore_with_offsets`); both check `fits()`. A teacher's fix of the reading goes through
 `domain/proofreading/carry.py`, which carries the review and the corrected text over the fix or

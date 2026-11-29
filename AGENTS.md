@@ -69,8 +69,11 @@ service per topic; the only entry for GUI and CLI; does not import `texts/`) →
   pane.
 
 **Results and caches**
-- `raw_text` / `correction_text` are plain or Markdown: use `TextFormatter.plain_text` / `.document`
-  and `PlainMap` for positions, never string arithmetic on a widget's text.
+- A text and its notation travel as one `Text` (`domain/text.py`): `source`, `format`, `plain` and
+  `document`, and `apply(edits)` for plain-position edits. Build one with
+  `TextFormatter.text(...)` or `infrastructure/ocr_formats.text_of(...)`; the domain parses nothing
+  itself. A `text_format` parameter never has a default (`tests/unit/test_no_hidden_defaults.py`).
+- Positions are offsets in `Text.plain`: use `PlainMap`, never string arithmetic on a widget's text.
 - A stored review that fails `fits(review, raw_plain)` is dropped with a warning; readers go through
   `align()`.
 - A stopped file is `ProcessingResult.stopped`, never a failure or half stored. Recognition off makes

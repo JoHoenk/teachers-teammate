@@ -24,8 +24,8 @@ LEVELS = frozenset({"debug", "info", "warning", "error", "exception", "critical"
 FORBIDDEN = frozenset(
     {
         "text",
-        "raw_text",
-        "correction_text",
+        "reading",
+        "answer_text",
         "prompt",
         "answer",
         "response",
@@ -93,7 +93,7 @@ def test_a_log_line_that_passes_the_text_of_a_document_is_a_finding() -> None:
         '    _logger.debug("prompt", prompt=prompt)\n'
         '    LOG.error("key", api_key=api_key)\n'
         '    _logger.debug("rejected %s", answer)\n'
-        '    _logger.info(f"read {self.raw_text}")\n'
+        '    _logger.info(f"read {self.reading}")\n'
         '    _logger.info("{}".format(text))\n'
         '    _logger.exception("failed")\n'
     )
@@ -103,7 +103,7 @@ def test_a_log_line_that_passes_the_text_of_a_document_is_a_finding() -> None:
         "api_key@4",
         "exception@8",
         "prompt@3",
-        "raw_text@6",
+        "reading@6",
         "text@2",
         "text@7",
     ]

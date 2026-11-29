@@ -303,7 +303,7 @@ class RunChecks:
         if not config.recognition_enabled and files:
             plan = self._plan_recognition(
                 files,
-                recognised={*recognised, *self._documents.with_stored_transcription(files)},
+                recognised={*recognised, *self._documents.with_stored_transcription(config, files)},
                 pdf_text_layer=config.ocr.pdf_text_layer,
             )
             if not plan.readable:

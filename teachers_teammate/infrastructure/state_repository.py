@@ -13,7 +13,7 @@ What this module does NOT do
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 import dataclasses
 from dataclasses import asdict, dataclass
 import hashlib
@@ -30,6 +30,7 @@ from ..domain.document_state import (
     cleared_preview_fields,
     reset_fields,
 )
+from ..domain.formatted_text import PLAIN
 from ..domain.freshness import should_invalidate_preview_artifact
 from ..domain.page_layout import LAYOUT_VERSION, ScanBox
 from ..domain.stages import Stage, normalize_stage
@@ -86,12 +87,12 @@ class OcrResultRecord:
     """OCR output payload persisted by `StateRepository.record_ocr_result`."""
 
     source_hash: str
-    raw_text: str
+    reading: str
     preview_img: str
     source_image: str
     ocr_config_hash: str
     preview_config_hash: str
-    raw_text_format: str = "plain"
+    text_format: str
     layout: tuple[ScanBox, ...] = ()
     """Where the lines of the reading stand in it; empty when none could be placed."""
 
@@ -109,9 +110,9 @@ def _inconsistent(state: DocumentState) -> bool:
     record of what was sent without its result is *not* in this list: it is only dropped
     (:func:`_without_orphan_sent`), because the expensive text recognition is still good.
     """
-    if state.ocr_done and not state.raw_text:
+    if state.ocr_done and not state.reading:
         return True
-    if state.correction_done and not state.correction_text:
+    if state.correction_done and not state.answer_text:
         return True
     if state.evaluation_done and not state.evaluation_text:
         return True
@@ -182,21 +183,70 @@ def _without_orphan_sent(state: DocumentState) -> DocumentState:
     """
     updates: dict[str, object] = {}
     if not state.correction_done:
-        if state.correction_sent_text:
-            updates["correction_sent_text"] = ""
-        if state.correction_sent_map is not None:
-            updates["correction_sent_map"] = None
-        if state.correction_sent is not None:
-            updates["correction_sent"] = None
+        if state.sent_text:
+            updates["sent_text"] = ""
+        if state.sent_map is not None:
+            updates["sent_map"] = None
+        if state.sent is not None:
+            updates["sent"] = None
     if not state.evaluation_done and state.evaluation_sent is not None:
         updates["evaluation_sent"] = None
     return dataclasses.replace(state, **updates) if updates else state
 
 
+#: The record version this app writes.
+SCHEMA_VERSION = 4
+
+#: The record version before the texts were renamed, and the names it wrote them under.
+PREVIOUS_SCHEMA_VERSION = 3
+
+#: The names the record used for its texts before, and the names this version reads them under.
+_UPGRADED_FIELDS: Mapping[str, str] = {
+    "raw_text": "reading",
+    "raw_text_format": "text_format",
+    "raw_layout": "reading_layout",
+    "correction_text": "answer_text",
+    "correction_review": "answer_review",
+    "correction_warning": "answer_warning",
+    "correction_sent_text": "sent_text",
+    "correction_sent_map": "sent_map",
+    "correction_sent": "sent",
+    "correction_source_hash": "answer_source_hash",
+}
+
+
+def _upgraded(raw: dict) -> dict:
+    """Return *raw* under the names this version reads, when it is the version before them.
+
+    A known older record is read as it is, not dropped: what a run took from it — the reading,
+    the answer, the layout, what was sent — is worth more than the reading again.
+    """
+    if raw.get("schema_version") != PREVIOUS_SCHEMA_VERSION:
+        return raw
+    renamed = {now: raw[was] for was, now in _UPGRADED_FIELDS.items() if was in raw}
+    return {**raw, **renamed, "schema_version": SCHEMA_VERSION}
+
+
+#: One lock per document, taken by every write of its record.  The window and a run write the
+#: same record, and a write that was decided on an answer must not overwrite a newer one.
+_ANSWER_LOCKS: dict[str, threading.RLock] = {}
+_ANSWER_LOCKS_LOCK = threading.Lock()
+
+
+def _answer_lock(input_file: Path) -> threading.RLock:
+    """Return the lock that guards the record of *input_file*."""
+    key = str(input_file.resolve())
+    with _ANSWER_LOCKS_LOCK:
+        return _ANSWER_LOCKS.setdefault(key, threading.RLock())
+
+
+def _answer_of(state: DocumentState) -> tuple[str, str]:
+    """Return what a decision about a document's answer was made on: its text and its source."""
+    return (state.answer_text, state.answer_source_hash)
+
+
 class StateRepository:
     """Persistence service for loading, validating, and invalidating state records."""
-
-    _SCHEMA_VERSION = 3
 
     def __init__(self, state_root: Path) -> None:
         self._state_root = state_root
@@ -208,9 +258,10 @@ class StateRepository:
     def create(self, input_file: Path, source_hash: str) -> DocumentState:
         """Create a new empty state record for *input_file*."""
         return DocumentState(
-            schema_version=self._SCHEMA_VERSION,
+            schema_version=SCHEMA_VERSION,
             source_path=document_identity(input_file),
             source_hash=source_hash,
+            text_format=PLAIN,
         )
 
     def load_or_create(self, input_file: Path, source_hash: str) -> DocumentState:
@@ -223,10 +274,14 @@ class StateRepository:
         if not path.exists():
             return None
         try:
-            raw = json.loads(path.read_text(encoding="utf-8"))
+            raw = _upgraded(json.loads(path.read_text(encoding="utf-8")))
             known = {field.name for field in dataclasses.fields(DocumentState)}
             # Fields dropped by newer versions are ignored rather than discarding the cache.
-            state = DocumentState(**{key: value for key, value in raw.items() if key in known})
+            values = {key: value for key, value in raw.items() if key in known}
+            # A record written before notations were tracked holds plain-looking text: this is
+            # the one place the storage rule lives, so no field of the record guesses it.
+            values.setdefault("text_format", PLAIN)
+            state = DocumentState(**values)
             # A record written before the app kept every page has one page and one original:
             # fold them into the lists the rest of the app reads.
             if not state.page_images and raw.get("preview_img"):
@@ -236,9 +291,9 @@ class StateRepository:
         except (OSError, json.JSONDecodeError, TypeError, ValueError) as exc:
             _logger.warning("Cannot read %s, the document is processed from scratch: %s", path, exc)
             return None
-        if state.schema_version != self._SCHEMA_VERSION:
+        if state.schema_version != SCHEMA_VERSION:
             return None
-        if "raw_text_format" not in raw and self._is_unrecognised_markup(state.raw_text):
+        if "text_format" not in raw and self._is_unrecognised_markup(state.reading):
             # Written before notations were tracked: this OCR text is raw model markup that
             # would be shown (and corrected) as literal text.  Treat it as missing so the
             # document is re-processed; plain-looking legacy text stays valid.
@@ -246,17 +301,28 @@ class StateRepository:
         return state
 
     @staticmethod
-    def _is_unrecognised_markup(raw_text: str) -> bool:
-        if not raw_text:
+    def _is_unrecognised_markup(
+        reading: str,
+    ) -> bool:
+        if not reading:
             return False
         from .ocr_formats import looks_like_markup  # noqa: PLC0415
 
-        return looks_like_markup(raw_text)
+        return looks_like_markup(reading)
 
     def save(self, input_file: Path, state: DocumentState) -> None:
-        write_text_atomic(
-            self.state_path_for_input(input_file), json.dumps(asdict(state), indent=2)
-        )
+        with _answer_lock(input_file):
+            write_text_atomic(
+                self.state_path_for_input(input_file), json.dumps(asdict(state), indent=2)
+            )
+
+    def locked(self, input_file: Path) -> threading.RLock:
+        """Return the lock every write of *input_file*'s record takes.
+
+        Held around a read, a decision and its writes, it keeps a run from storing an answer in
+        between.
+        """
+        return _answer_lock(input_file)
 
     def record_preview_artifact(
         self,
@@ -304,12 +370,12 @@ class StateRepository:
             state,
             source_hash=record.source_hash,
             source_image=record.source_image,
-            raw_text=record.raw_text,
-            raw_text_format=record.raw_text_format,
-            raw_layout=_layout_rows(record.layout),
+            reading=record.reading,
+            text_format=record.text_format,
+            reading_layout=_layout_rows(record.layout),
             layout_version=LAYOUT_VERSION if record.layout else 0,
-            layout_source=text_identity(record.raw_text) if record.layout else "",
-            ocr_done=bool(record.raw_text),
+            layout_source=text_identity(record.reading) if record.layout else "",
+            ocr_done=bool(record.reading),
             ocr_config_hash=record.ocr_config_hash,
             preview_config_hash=record.preview_config_hash,
             page_images=pages,
@@ -324,10 +390,10 @@ class StateRepository:
         input_file: Path,
         state: DocumentState,
         *,
-        correction_text: str,
+        answer_text: str,
         correction_config_hash: str,
-        correction_review: dict | None = None,
-        correction_warning: str = "",
+        answer_review: dict | None = None,
+        answer_warning: str = "",
         sent_text: str = "",
         sent_map: dict[str, str] | None = None,
         sent: SentRecord | None = None,
@@ -336,9 +402,9 @@ class StateRepository:
         """Persist correction output and invalidate evaluation output.
 
         The corrector answers in the notation of the text it was given, so the correction
-        shares the state's ``raw_text_format``.  *correction_review* is the review payload of
+        shares the state's ``text_format``.  *answer_review* is the review payload of
         a structured proofreading answer, or ``None`` in corrections-only mode;
-        *correction_warning* says why a file has no review or an incomplete one.
+        *answer_warning* says why a file has no review or an incomplete one.
 
         *sent_text* and *sent_map* are the text the proofreading was made from and its
         placeholder map (only when names were hidden); *sent* says how it was sent.
@@ -347,15 +413,15 @@ class StateRepository:
         """
         new_state = dataclasses.replace(
             state,
-            correction_done=bool(correction_text),
-            correction_text=correction_text,
-            correction_review=correction_review,
-            correction_warning=correction_warning,
-            correction_sent_text=sent_text,
-            correction_sent_map=sent_map,
-            correction_sent=sent.to_dict() if sent is not None else None,
+            correction_done=bool(answer_text),
+            answer_text=answer_text,
+            answer_review=answer_review,
+            answer_warning=answer_warning,
+            sent_text=sent_text,
+            sent_map=sent_map,
+            sent=sent.to_dict() if sent is not None else None,
             correction_config_hash=correction_config_hash,
-            correction_source_hash=source_hash,
+            answer_source_hash=source_hash,
             **cleared_fields(Stage.EVALUATION),
         )
         self.save(input_file, new_state)
@@ -389,7 +455,7 @@ class StateRepository:
         corrected: str,
         review: dict | None,
         source_hash: str,
-    ) -> DocumentState:
+    ) -> DocumentState | None:
         """Persist a proofreading that a reading fix carried over to the new transcription.
 
         *corrected* and *review* are the answered text and its explanations with the fix made, and
@@ -397,17 +463,54 @@ class StateRepository:
         proofreading is current again.  The settings, the text that was sent and the warning stay:
         they describe this answer.  The content review was made from the old text, so it is one
         model call to redo and is cleared.
+
+        Returns:
+            The stored state, or ``None`` when another answer was stored since *state* was read.
         """
-        new_state = dataclasses.replace(
+        return self._save_unless_answered(
+            input_file,
             state,
-            correction_done=bool(corrected),
-            correction_text=corrected,
-            correction_review=review,
-            correction_source_hash=source_hash,
-            **cleared_fields(Stage.EVALUATION),
+            lambda current: dataclasses.replace(
+                current,
+                correction_done=bool(corrected),
+                answer_text=corrected,
+                answer_review=review,
+                answer_source_hash=source_hash,
+                **cleared_fields(Stage.EVALUATION),
+            ),
         )
-        self.save(input_file, new_state)
-        return new_state
+
+    def reset_correction(self, input_file: Path, state: DocumentState) -> DocumentState | None:
+        """Reset the stored proofreading, as a fix that carried it over nothing leaves it.
+
+        Returns:
+            The stored state, or ``None`` when another answer was stored since *state* was read.
+        """
+        return self._save_unless_answered(
+            input_file,
+            state,
+            lambda current: dataclasses.replace(current, **reset_fields(Stage.CORRECTION)),
+        )
+
+    def _save_unless_answered(
+        self,
+        input_file: Path,
+        state: DocumentState,
+        change: Callable[[DocumentState], DocumentState],
+    ) -> DocumentState | None:
+        """Store *change* of the record, unless its answer is another one than *state* has.
+
+        The answer is what a write of the teacher's side is decided on, so a run that stored a new
+        one meanwhile is not overwritten.  The check and the write run under the document's lock,
+        which every write of the record takes, on the record as it is on disk.
+        """
+        with _answer_lock(input_file):
+            current = self.load(input_file)
+            if current is None or _answer_of(current) != _answer_of(state):
+                return None
+            new_state = change(current)
+            self.save(input_file, new_state)
+            return new_state
 
     def record_evaluation_result(
         self,

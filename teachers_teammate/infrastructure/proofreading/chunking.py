@@ -54,20 +54,20 @@ class ChunkingCorrector(Corrector):
         return self._inner
 
     def split(
-        self, raw_text: str, language: str, *, text_format: TextFormat = "plain"
+        self, transcription: str, language: str, *, text_format: TextFormat
     ) -> tuple[Chunk, ...] | None:
-        """Return the pieces *raw_text* is proofread in, or ``None`` when it goes out whole.
+        """Return the pieces *transcription* is proofread in, or ``None`` when it goes out whole.
 
         A text goes out whole when the wrapped corrector has no budget, or the text fits it.
         The one place that decides, so :meth:`correct` and a tool that counts the requests of a
         text cannot disagree.
         """
         max_chars = self._inner.max_text_chars(language, text_format=text_format)
-        if max_chars is None or max_chars <= 0 or len(raw_text) <= max_chars:
+        if max_chars is None or max_chars <= 0 or len(transcription) <= max_chars:
             return None
-        return tuple(split_for_budget(raw_text, max_chars, text_format))
+        return tuple(split_for_budget(transcription, max_chars, text_format))
 
-    def pieces(self, text: str, language: str, *, text_format: TextFormat = "plain") -> int | None:
+    def pieces(self, text: str, language: str, *, text_format: TextFormat) -> int | None:
         """Return how many requests proofreading *text* takes, ``None`` when unbounded."""
         if self._inner.max_text_chars(language, text_format=text_format) is None:
             return None
@@ -77,12 +77,12 @@ class ChunkingCorrector(Corrector):
         return max(1, sum(1 for chunk in chunks if chunk.text.strip()))
 
     def correct(
-        self, raw_text: str, language: str, *, text_format: TextFormat = "plain"
+        self, transcription: str, language: str, *, text_format: TextFormat
     ) -> CorrectionOutcome:
         """Return the proofread text, merging the reviews of all the pieces."""
-        chunks = self.split(raw_text, language, text_format=text_format)
+        chunks = self.split(transcription, language, text_format=text_format)
         if chunks is None:
-            return self._inner.correct(raw_text, language, text_format=text_format)
+            return self._inner.correct(transcription, language, text_format=text_format)
         outcomes: list[CorrectionOutcome] = []
         for chunk in chunks:
             if not chunk.text.strip():
@@ -92,7 +92,7 @@ class ChunkingCorrector(Corrector):
             outcome = self._inner.correct(chunk.text, language, text_format=text_format)
             if outcome.failed:
                 return CorrectionOutcome(
-                    text=raw_text,
+                    text=transcription,
                     review=None,
                     warning=outcome.warning or CHUNK_FAILURE,
                     failed=True,
@@ -103,7 +103,7 @@ class ChunkingCorrector(Corrector):
         ]
         reviews = [outcome.review for outcome in answerable if outcome.review is not None]
         merged, lost = merged_review(
-            outcomes, [chunk.text for chunk in chunks], raw_text, text_format
+            outcomes, [chunk.text for chunk in chunks], transcription, text_format
         )
         incomplete = lost or (bool(reviews) and len(reviews) < len(answerable))
         warning = join_warnings(
@@ -135,10 +135,10 @@ def _join_text(outcomes: list[CorrectionOutcome], chunks: tuple[Chunk, ...]) -> 
 def merged_review(
     outcomes: Sequence[CorrectionOutcome],
     pieces: Sequence[str],
-    raw_text: str,
+    transcription: str,
     text_format: TextFormat,
 ) -> tuple[CorrectionReview | None, bool]:
-    """Return one review over *raw_text* from the answers to its *pieces*, and whether a piece
+    """Return one review over *transcription* from the answers to its *pieces*, and whether a piece
     lost its review.
 
     A piece's review is anchored in the plain text of that piece, so it is found in the plain
@@ -146,7 +146,7 @@ def merged_review(
     found, or whose shifted review no longer quotes the words it points at, loses its review:
     the file keeps the explanations of the other pieces and says that some are missing.
     """
-    whole = plain_text_of(raw_text, text_format)
+    whole = plain_text_of(transcription, text_format)
     cursor = 0
     found: list[tuple[int, CorrectionReview]] = []
     lost = False

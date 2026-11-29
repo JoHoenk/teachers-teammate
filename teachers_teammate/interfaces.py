@@ -243,7 +243,7 @@ class Corrector(ABC):
 
     @abstractmethod
     def correct(
-        self, raw_text: str, language: str, *, text_format: TextFormat = "plain"
+        self, transcription: str, language: str, *, text_format: TextFormat
     ) -> CorrectionOutcome:
         """Return the proofreading result: corrected text, review and warning.
 
@@ -258,9 +258,9 @@ class Corrector(ABC):
                 model, so no proofread text exists.  The caller ends the file.
 
         Args:
-            raw_text: Text to proofread.
+            transcription: Text to proofread.
             language: Language of the text.
-            text_format: Notation of *raw_text*.  ``"markdown"`` text uses ``~~crossed out~~``
+            text_format: Notation of *transcription*.  ``"markdown"`` text uses ``~~crossed out~~``
                 and ``<sup>inserted</sup>`` marks that the implementation should explain
                 to the model and keep intact.
 
@@ -272,7 +272,7 @@ class Corrector(ABC):
         self,
         language: str,  # noqa: ARG002  # interface parameter; unbounded by default
         *,
-        text_format: TextFormat = "plain",  # noqa: ARG002  # interface parameter
+        text_format: TextFormat,  # noqa: ARG002  # interface parameter
     ) -> int | None:
         """Return how many characters one request can carry, or ``None`` when unbounded.
 
@@ -294,7 +294,7 @@ class Corrector(ABC):
         text: str,  # noqa: ARG002  # interface parameter; one request by default
         language: str,  # noqa: ARG002  # interface parameter
         *,
-        text_format: TextFormat = "plain",  # noqa: ARG002  # interface parameter
+        text_format: TextFormat,  # noqa: ARG002  # interface parameter
     ) -> int | None:
         """Return how many requests proofreading *text* takes, or ``None`` when unbounded.
 
@@ -323,16 +323,16 @@ class Evaluator(ABC):
 
     @abstractmethod
     def evaluate(
-        self, corrected_text: str, language: str, *, text_format: TextFormat = "plain"
+        self, corrected: str, language: str, *, text_format: TextFormat
     ) -> EvaluationOutcome:
         """Return the review, with a warning when it could not be written or cover the whole text.
 
         A review that failed has no text and a warning: the file is saved all the same.
 
         Args:
-            corrected_text: The corrected text to assess.
+            corrected: The corrected text to assess.
             language: Language of the text.
-            text_format: Notation of *corrected_text* (see :meth:`Corrector.correct`).
+            text_format: Notation of *corrected* (see :meth:`Corrector.correct`).
 
         Returns:
             An :class:`~teachers_teammate.domain.evaluation.EvaluationOutcome`.
@@ -354,7 +354,7 @@ class Anonymizer(ABC):
         *mapping* records the inverse: ``placeholder → original text``.
 
         Args:
-            text: Raw text that may contain PII.
+            text: The text that may contain personal data.
 
         Returns:
             Tuple of the anonymized text and the restoration mapping.
@@ -379,29 +379,29 @@ class DocumentCreator(ABC):
     @abstractmethod
     def create(
         self,
-        raw_text: str,
-        corrected_text: str | None,
+        transcription: str,
+        corrected: str | None,
         out_path: Path,
         title: str,
         *,
         source_image: str | Path | None = None,
-        text_format: TextFormat = "plain",
+        text_format: TextFormat,
         review: CorrectionReview | None = None,
         task: Sequence[Segment] = (),
     ) -> None:
         """Write output document to *out_path*.
 
         Args:
-            raw_text: Raw OCR output.
-            corrected_text: Proofread text, or ``None`` when correction was skipped.
+            transcription: The document's text.
+            corrected: Proofread text, or ``None`` when correction was skipped.
             out_path: Destination file path (parent directory must exist).
             title: Document heading.
             source_image: Optional path to the source image for visual preview.
-            text_format: Notation of *raw_text* and *corrected_text*; ``"markdown"`` text
+            text_format: Notation of *transcription* and *corrected*; ``"markdown"`` text
                 should be written with its formatting (bold, strikethrough, ...).
             review: Explanations and unclear expressions of the proofreading, or ``None``
                 when the file was corrected without a review.
-            task: Where the printed text stands in the plain *corrected_text*; it is written
+            task: Where the printed text stands in the plain *corrected*; it is written
                 as it came back, marked as text that was left alone.
         """
 

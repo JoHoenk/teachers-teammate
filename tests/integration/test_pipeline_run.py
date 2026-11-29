@@ -106,7 +106,7 @@ def test_pipeline_run_processes_image_and_persists_ocr_state(tmp_path: Path) -> 
     source = cfg.input_dir / "page.png"
     state = StateRepository(resolve_artifact_dir(cfg.output_dir) / "state").load(source)
     assert state is not None
-    assert state.raw_text == "hello world"
+    assert state.reading == "hello world"
 
 
 def test_pipeline_run_returns_0_when_no_input_files(tmp_path: Path) -> None:
@@ -358,7 +358,7 @@ def test_each_failing_stage_fails_its_own_file_and_the_run_goes_on(tmp_path: Pat
     class _FailingCorrector(Corrector):
         """A provider that does not answer at all."""
 
-        def correct(self, raw_text, language, *, text_format="plain") -> CorrectionOutcome:
+        def correct(self, reading, language, *, text_format="plain") -> CorrectionOutcome:
             raise StageError(
                 "The model did not answer.", kind=StageErrorKind.PROVIDER, stage="correction"
             )
@@ -1020,7 +1020,7 @@ def test_pipeline_run_with_correction_persists_correction_state(tmp_path: Path) 
         cfg.input_dir / "page.png"
     )
     assert state is not None
-    assert state.correction_text == "corrected text"
+    assert state.answer_text == "corrected text"
 
 
 # ── DOCX path ──────────────────────────────────────────────────────────────
@@ -1945,9 +1945,9 @@ def test_pipeline_batch_mixed_types_all_processed(tmp_path: Path) -> None:
     png_state = repo.load(cfg.input_dir / "page.png")
     txt_state = repo.load(cfg.input_dir / "note.txt")
     assert png_state is not None
-    assert png_state.raw_text == "ocr text"
+    assert png_state.reading == "ocr text"
     assert txt_state is not None
-    assert txt_state.raw_text == "plain text content"
+    assert txt_state.reading == "plain text content"
 
 
 @pytest.mark.use_case("Batch_OCR_Processing")
@@ -1988,7 +1988,7 @@ def test_pipeline_batch_failure_does_not_stop_remaining_files(tmp_path: Path) ->
     repo = StateRepository(resolve_artifact_dir(cfg.output_dir) / "state")
     second_state = repo.load(cfg.input_dir / "second.png")
     assert second_state is not None
-    assert second_state.raw_text == "success text"
+    assert second_state.reading == "success text"
 
 
 # ── Selective queue (UC4) ────────────────────────────────────────────────
@@ -2276,8 +2276,8 @@ def test_pipeline_stores_layout_html_as_markdown(tmp_path: Path) -> None:
         cfg.input_dir / "page.png"
     )
     assert state is not None
-    assert state.raw_text == "Dear **diary**, my ~~backpack~~ <sup>passport</sup> is here"
-    assert state.raw_text_format == "markdown"
+    assert state.reading == "Dear **diary**, my ~~backpack~~ <sup>passport</sup> is here"
+    assert state.text_format == "markdown"
 
 
 def test_pipeline_tells_corrector_the_text_is_markdown_and_formats_the_docx(
@@ -2324,8 +2324,8 @@ def test_pipeline_tells_corrector_the_text_is_markdown_and_formats_the_docx(
         cfg.input_dir / "page.png"
     )
     assert state is not None
-    assert state.raw_text_format == "markdown"
-    assert state.correction_text.startswith("Dear **diary**")
+    assert state.text_format == "markdown"
+    assert state.answer_text.startswith("Dear **diary**")
     docx = Document(str(cfg.output_dir / "page.docx"))
     runs = [
         run
@@ -2366,7 +2366,7 @@ def test_pipeline_keeps_plain_reader_text_verbatim(tmp_path: Path) -> None:
         cfg.input_dir / "page.png"
     )
     assert state is not None
-    assert (state.raw_text, state.raw_text_format) == (text, "plain")
+    assert (state.reading, state.text_format) == (text, "plain")
 
 
 # ── every prepared page is kept ────────────────────────────────────────────

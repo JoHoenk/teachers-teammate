@@ -50,17 +50,17 @@ class CheckDocument:
 
     source_id: str
     name: str
-    raw_text: str
+    transcription: str
     """The transcription as stored, Markdown marks included."""
-    corrected_text: str
+    corrected: str
     """The proofread text as stored; empty when the document has no proofreading."""
-    machine_corrected_text: str
-    """The machine's own proofread text; equals :attr:`corrected_text` when the teacher changed
+    answer_text: str
+    """The machine's own proofread text; equals :attr:`corrected` when the teacher changed
     nothing.  It is what tells a change the model made without an explanation from one the
     teacher made."""
     text_format: TextFormat
     raw_plain: str
-    """The plain text of :attr:`raw_text` — what the review's offsets are in."""
+    """The plain text of :attr:`transcription` — what the review's offsets are in."""
     corrected_plain: str
     review: CorrectionReview | None
     warning: str
@@ -115,35 +115,35 @@ class CheckDocument:
     @property
     def has_proofreading(self) -> bool:
         """Whether the document has a proofread text to show."""
-        return bool(self.corrected_text.strip())
+        return bool(self.corrected.strip())
 
 
 def check_document_of(view: DocumentStateView) -> CheckDocument:
     """Return the Check tab's data for a stored document."""
-    text_format = normalize_text_format(view.raw_text_format)
-    raw_plain = TextFormatter.plain_text(view.raw_text, text_format)
-    corrected_plain = TextFormatter.plain_text(view.correction_text, text_format)
+    text_format = normalize_text_format(view.text_format)
+    raw_plain = TextFormatter.plain_text(view.transcription, text_format)
+    corrected_plain = TextFormatter.plain_text(view.corrected, text_format)
     reading = TextFormatter.plain_text(
-        view.machine_raw_text or view.raw_text,
-        normalize_text_format(view.machine_raw_text_format or text_format),
+        view.reading or view.transcription,
+        normalize_text_format(view.reading_format or text_format),
     )
-    machine_text = view.machine_correction_text or view.correction_text
+    machine_text = view.answer_text or view.corrected
     machine_plain = TextFormatter.plain_text(machine_text, text_format)
-    review = view.correction_review
-    aligned = _aligned(raw_plain, corrected_plain, review, view.correction_text, machine_plain)
+    review = view.answer_review
+    aligned = _aligned(raw_plain, corrected_plain, review, view.corrected, machine_plain)
     pages = tuple(Path(page) for page in view.page_images)
     items = _items(aligned)
     return CheckDocument(
         source_id=view.source_id,
         name=view.name,
-        raw_text=view.raw_text,
-        corrected_text=view.correction_text,
-        machine_corrected_text=machine_text,
+        transcription=view.transcription,
+        corrected=view.corrected,
+        answer_text=machine_text,
         text_format=text_format,
         raw_plain=raw_plain,
         corrected_plain=corrected_plain,
         review=review,
-        warning=view.correction_warning,
+        warning=view.answer_warning,
         aligned=aligned,
         items=items,
         pages=pages,
@@ -155,7 +155,7 @@ def check_document_of(view: DocumentStateView) -> CheckDocument:
         sent_map=view.sent_map,
         work=view.work,
         looked_at_progress=looked_at_progress(countable_keys(items), view.work.looked_at),
-        scan_boxes=_scan_boxes(view.raw_layout, reading, raw_plain),
+        scan_boxes=_scan_boxes(view.reading_layout, reading, raw_plain),
         task_segments=_task_stretches(raw_plain, view.task_marks, view.not_task),
         task_text_taken_back=bool(view.not_task)
         and _task_stretches(raw_plain, view.task_marks)
@@ -209,7 +209,7 @@ def _aligned(
     raw_plain: str,
     corrected_plain: str,
     review: CorrectionReview | None,
-    corrected_text: str,
+    corrected: str,
     machine_plain: str,
 ) -> AlignedReview | None:
     """Return *review* matched to the two plain texts, or ``None`` without a proofreading.
@@ -219,7 +219,7 @@ def _aligned(
     explanation.  *machine_plain* is the machine's own text, so a change it made without an
     explanation is not mistaken for the teacher's.
     """
-    if not corrected_text.strip():
+    if not corrected.strip():
         return None
     return _align_cached(raw_plain, corrected_plain, review or CorrectionReview(), machine_plain)
 
@@ -342,22 +342,22 @@ def sent_view_of(
         return _stored_view(doc, hiding=hiding)
     if not run_hides:
         if not (available and hiding):
-            return _shown(doc.raw_text, doc, SentKind.AS_WRITTEN)
+            return _shown(doc.transcription, doc, SentKind.AS_WRITTEN)
         return _anonymized_view(doc, preview, SentKind.HIDDEN_HERE)
     if not available:
-        return _shown(doc.raw_text, doc, SentKind.UNAVAILABLE)
+        return _shown(doc.transcription, doc, SentKind.UNAVAILABLE)
     if not hiding:
-        return _shown(doc.raw_text, doc, SentKind.NAMES_SHOWN)
+        return _shown(doc.transcription, doc, SentKind.NAMES_SHOWN)
     return _anonymized_view(doc, preview, SentKind.WILL_BE_SENT)
 
 
 def _stored_view(doc: CheckDocument, *, hiding: bool) -> SentView:
     """Return the box for a stored proofreading: what its request carried."""
     if not _sent_hidden(doc):
-        return _shown(doc.raw_text, doc, SentKind.AS_WRITTEN)
+        return _shown(doc.transcription, doc, SentKind.AS_WRITTEN)
     if hiding:
-        return _shown(doc.sent_text or doc.raw_text, doc, SentKind.SENT, doc.sent_map)
-    return _shown(doc.raw_text, doc, SentKind.NAMES_SHOWN)
+        return _shown(doc.sent_text or doc.transcription, doc, SentKind.SENT, doc.sent_map)
+    return _shown(doc.transcription, doc, SentKind.NAMES_SHOWN)
 
 
 def _anonymized_view(
@@ -365,7 +365,7 @@ def _anonymized_view(
 ) -> SentView:
     """Return the box with the anonymizer's *preview* as *kind*, or the transcription while it is out."""
     if preview is None:
-        return _shown(doc.raw_text, doc, SentKind.WORKING)
+        return _shown(doc.transcription, doc, SentKind.WORKING)
     text, names = preview
     return _shown(text, doc, kind, names)
 

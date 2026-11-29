@@ -225,7 +225,9 @@ def test_the_exchange_factory_builds_the_exchange_corrector_in_the_chunking_wrap
 
     assert isinstance(small, ChunkingCorrector)
     assert isinstance(small.inner, ExchangeCorrector)
-    assert small.inner.max_text_chars("German") < large.inner.max_text_chars("German")
+    assert small.inner.max_text_chars("German", text_format="plain") < large.inner.max_text_chars(
+        "German", text_format="plain"
+    )
 
 
 def _as_client(stand_in: _OneStepClient) -> OllamaClient:
@@ -267,7 +269,7 @@ def test_a_correct_only_corrector_sends_step_one_alone_and_returns_the_text_with
         _as_client(client), timeout=5.0, exchange=Exchange.TEXT_FIRST, steps=(Step.CORRECT,)
     )("gemma4:e4b", 0.2)
 
-    outcome = corrector.correct("Ich habe ein Hund.", "German")
+    outcome = corrector.correct("Ich habe ein Hund.", "German", text_format="plain")
 
     assert client.systems == [CORRECT_SYSTEM]
     assert outcome.text == "Ich habe einen Hund."
@@ -291,7 +293,7 @@ def test_a_correct_only_file_whose_step_one_failed_keeps_its_failure() -> None:
     )("gemma4:e4b", 0.2)
 
     with pytest.raises(StageError) as raised:
-        corrector.correct("Ich habe ein Hund.", "German")
+        corrector.correct("Ich habe ein Hund.", "German", text_format="plain")
 
     assert raised.value.kind == StageErrorKind.PROVIDER
     assert raised.value.stage == "correction"
@@ -315,7 +317,9 @@ def test_a_correct_only_corrector_splits_a_long_text_exactly_as_the_exchange_doe
     )("m", 0.2)
 
     assert isinstance(full, ChunkingCorrector) and isinstance(only, ChunkingCorrector)
-    assert only.inner.max_text_chars("German") == full.inner.max_text_chars("German")
+    assert only.inner.max_text_chars("German", text_format="plain") == full.inner.max_text_chars(
+        "German", text_format="plain"
+    )
 
 
 @pytest.mark.use_case("Model_Eval_Comparison")
@@ -355,7 +359,7 @@ def test_a_correct_only_file_that_lost_text_keeps_the_count_of_what_was_put_back
         steps=(Step.CORRECT,),
     )("gemma4:e4b", 0.2)
 
-    outcome = corrector.correct(f"{first}\n\n{second}", "German")
+    outcome = corrector.correct(f"{first}\n\n{second}", "German", text_format="plain")
 
     assert not outcome.failed
     assert first in outcome.text

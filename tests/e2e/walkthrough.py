@@ -1519,7 +1519,7 @@ class Walk:
     def _checked_text(self, source_id: str) -> str:
         """Return the stored text the walk's typed word goes into: the corrected one if proofread."""
         document = self._stored(source_id)
-        return document.corrected_text if self._proofreading is not None else document.raw_text
+        return document.corrected if self._proofreading is not None else document.transcription
 
     def _run_words(self, *words: str) -> tuple[str, ...]:
         """Return *words*, the pieces of one document's text, as a run's Word file holds them.
@@ -1763,7 +1763,7 @@ class Walk:
         config = self._config()
         store = state_store_for(config, repository=StateRepository)
         state = store.load(Path(pdf))
-        review = None if state is None else CorrectionReview.from_dict(state.correction_review)
+        review = None if state is None else CorrectionReview.from_dict(state.answer_review)
         if state is None or review is None or not review.edits:
             raise _Failed(f"the store holds no review for {PDF_NAME}")
         if any(not note.parts for note in review.edits):
@@ -1772,7 +1772,7 @@ class Walk:
         before = len(self._warnings)
         store.save(
             Path(pdf),
-            dataclasses.replace(state, correction_review=_shifted(review).to_dict()),
+            dataclasses.replace(state, answer_review=_shifted(review).to_dict()),
         )
         if self._stored(pdf).review is not None:
             raise _Failed("the app kept a review that no longer fits its text")
@@ -2143,8 +2143,8 @@ class Walk:
         if row is None or row.ocr is not StageState.NONE:
             raise _Failed(f"{PDF_NAME} has a reading although the stop came first")
         document = self._service.documents.check_document(self._config(), Path(pdf))
-        if document is not None and document.raw_text.strip():
-            raise _Failed(f"the stopped file left {document.raw_text[:80]!r} stored")
+        if document is not None and document.transcription.strip():
+            raise _Failed(f"the stopped file left {document.transcription[:80]!r} stored")
 
     def _step_finish(self) -> None:
         """Run the whole queue once more, so the walk ends on a complete result."""
@@ -2402,7 +2402,7 @@ class Walk:
         for source_id in queued:
             name = Path(source_id).name
             state = store.load(Path(source_id))
-            self._had_review[source_id] = bool(state is not None and state.correction_review)
+            self._had_review[source_id] = bool(state is not None and state.answer_review)
             document = self._service.documents.check_document(config, Path(source_id))
             if document is None:
                 # The earlier version never ran this document: there is nothing to keep of it.
@@ -2450,14 +2450,14 @@ class Walk:
         for source_id, before in self._stored_before.items():
             name = Path(source_id).name
             now = self._service.documents.check_document(config, Path(source_id))
-            if now is None or not now.raw_text.strip():
+            if now is None or not now.transcription.strip():
                 raise _Failed(f"the upgrade left no text for {name}")
-            if now.raw_text != before.raw_text:
+            if now.transcription != before.transcription:
                 # The version rules asked for a new reading: the teacher's work on the old text
                 # cannot be compared with a new one.
                 read_again.append(name)
                 continue
-            if now.corrected_text != before.corrected_text:
+            if now.corrected != before.corrected:
                 raise _Failed(f"the proofreading of {name} changed although nothing was read again")
             if now.review != before.review:
                 raise _Failed(f"the review of {name} changed although nothing was read again")

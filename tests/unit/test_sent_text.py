@@ -58,7 +58,7 @@ def test_a_local_run_sends_nothing() -> None:
     """
     flow = _flow(DataFlowStage(Stage.OCR, _LOCAL, "page images"))
 
-    report = describe_sent_texts(flow, raw_text="Anna wrote this.")
+    report = describe_sent_texts(flow, transcription="Anna wrote this.")
 
     assert report.sections == ()
     assert report.leaves_computer is False
@@ -79,7 +79,7 @@ def test_proofreading_receives_the_extracted_text() -> None:
 
     report = describe_sent_texts(
         flow,
-        raw_text="Anna wrote this.",
+        transcription="Anna wrote this.",
         correction=CorrectionInstructions((("correct", "Fix it."),)),
     )
 
@@ -104,8 +104,8 @@ def test_content_review_receives_the_proofread_text() -> None:
 
     report = describe_sent_texts(
         flow,
-        raw_text="Anna wrotes this.",
-        correction_text="Anna wrote this.",
+        transcription="Anna wrotes this.",
+        corrected="Anna wrote this.",
         correction=CorrectionInstructions((("correct", "Fix it."),), "Year 9."),
         evaluation_prompt="Review it.",
     )
@@ -131,7 +131,7 @@ def test_hidden_names_replace_the_text_and_list_the_placeholders() -> None:
     flow = _flow(_stage(_EU, hidden=True))
     counter = _Counter()
 
-    report = describe_sent_texts(flow, raw_text="Anna wrote this.", anonymize=counter)
+    report = describe_sent_texts(flow, transcription="Anna wrote this.", anonymize=counter)
 
     section = report.sections[0]
     assert section.text == "hidden(Anna wrote this.)"
@@ -152,7 +152,7 @@ def test_a_text_is_anonymized_once_for_both_steps() -> None:
     )
     counter = _Counter()
 
-    report = describe_sent_texts(flow, raw_text="same", correction_text="same", anonymize=counter)
+    report = describe_sent_texts(flow, transcription="same", corrected="same", anonymize=counter)
 
     assert counter.texts == ["same"]
     assert [section.text for section in report.sections] == ["hidden(same)", "hidden(same)"]
@@ -167,7 +167,7 @@ def test_without_an_anonymizer_the_text_is_reported_as_written() -> None:
     """
     flow = _flow(_stage(_EU, hidden=True))
 
-    report = describe_sent_texts(flow, raw_text="Anna wrote this.")
+    report = describe_sent_texts(flow, transcription="Anna wrote this.")
 
     assert report.sections[0].text == "Anna wrote this."
     assert report.sections[0].placeholders == ()
@@ -187,11 +187,11 @@ def test_preview_extracted_anonymizes_the_extracted_text() -> None:
     counter = _Counter()
 
     report = describe_sent_texts(
-        flow, raw_text="Anna wrote this.", anonymize=counter, preview_extracted=True
+        flow, transcription="Anna wrote this.", anonymize=counter, preview_extracted=True
     )
 
     assert report.has_preview is True
-    assert report.raw_text == "Anna wrote this."
+    assert report.transcription == "Anna wrote this."
     assert report.anonymized_raw == "hidden(Anna wrote this.)"
     assert report.preview_placeholders == ("[PERSON_1]",)
 
@@ -203,7 +203,7 @@ def test_preview_off_has_no_comparison() -> None:
     When   describe_sent_texts() is asked what is sent
     Then   the comparison view has nothing to show
     """
-    report = describe_sent_texts(_flow(_stage(_EU)), raw_text="Anna wrote this.")
+    report = describe_sent_texts(_flow(_stage(_EU)), transcription="Anna wrote this.")
 
     assert report.has_preview is False
     assert report.anonymized_raw == ""
@@ -221,7 +221,7 @@ def test_section_details_name_the_destination() -> None:
     """
     flow = _flow(_stage(_EU))
 
-    section = describe_sent_texts(flow, raw_text="text").sections[0]
+    section = describe_sent_texts(flow, transcription="text").sections[0]
 
     assert "Online service (Mistral (EU)) · EU" in section.details
 
@@ -248,7 +248,7 @@ def test_page_images_sent_to_another_computer_leave_the_computer() -> None:
     """
     ocr = _stage(_OWN, Stage.OCR)
 
-    report = describe_sent_texts(_flow(ocr), raw_text="text")
+    report = describe_sent_texts(_flow(ocr), transcription="text")
 
     assert report.sections == ()
     assert report.page_stages == (ocr,)

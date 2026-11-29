@@ -17,14 +17,18 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 import logging
 
 from ...domain.formatted_text import (
+    PLAIN,
     FormattedDocument,
     TextFormat,
     join_labelled_pages,
     normalize_text_format,
 )
+from ...domain.markdown_render import render_plain
+from ...domain.text import Text
 from ...interfaces import DocumentFilter, OcrOutputParser, TextRenderer
 from ..ocr_text_cleaner import clean_ocr_text
 from .chandra_html import ChandraHtmlParser
@@ -51,6 +55,7 @@ __all__ = [
     "normalize_llm_answer",
     "parse_stored_text",
     "plain_text_of",
+    "text_of",
     "upgrade_legacy_text",
 ]
 
@@ -159,6 +164,25 @@ def plain_text_of(text: str, text_format: str | None) -> str:
     if normalize_text_format(text_format) != "markdown":
         return text
     return PlainTextRenderer().render(MarkdownParser().parse(text))
+
+
+# Parsing is the expensive step, and the same stored text is asked for again and again (to
+# show, to diff, to count words).  A ``Text`` is immutable, so it is memoised by text and
+# notation — the one cache of the one parse.
+_TEXT_CACHE_SIZE = 128
+
+
+@lru_cache(maxsize=_TEXT_CACHE_SIZE)
+def text_of(source: str, text_format: str | None) -> Text:
+    """Return stored *source* as the :class:`~teachers_teammate.domain.text.Text` it is.
+
+    The one place a stored text is parsed and its plain form derived from that one parse, so a
+    reader never holds the two apart and no offset is counted in a space the text does not have.
+    """
+    notation = normalize_text_format(text_format)
+    document = parse_stored_text(source, notation)
+    plain = source if notation == PLAIN else render_plain(document)
+    return Text(source, notation, plain, document)
 
 
 def looks_like_markup(text: str) -> bool:

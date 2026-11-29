@@ -48,7 +48,7 @@ def test_a_text_that_fits_is_one_piece() -> None:
     When   the text is split
     Then   it comes back as one piece and no separator
     """
-    chunks = split_for_budget("Ein kurzer Satz.", max_chars=100)
+    chunks = split_for_budget("Ein kurzer Satz.", max_chars=100, text_format="plain")
 
     assert chunks == (Chunk(text="Ein kurzer Satz."),)
 
@@ -62,7 +62,7 @@ def test_short_paragraphs_are_packed_up_to_the_budget() -> None:
     """
     text = "Erster Ab.\n\nZweiter Ab.\n\nDritter Ab."
 
-    chunks = split_for_budget(text, max_chars=40)
+    chunks = split_for_budget(text, max_chars=40, text_format="plain")
 
     assert len(chunks) == 1
     assert chunks[0].text == text
@@ -77,7 +77,7 @@ def test_paragraphs_are_kept_together_while_they_fit() -> None:
     """
     text = "A" * 30 + "\n\n" + "B" * 30 + "\n\n" + "C" * 30
 
-    chunks = split_for_budget(text, max_chars=40)
+    chunks = split_for_budget(text, max_chars=40, text_format="plain")
 
     assert [chunk.text for chunk in chunks] == ["A" * 30, "B" * 30, "C" * 30]
     assert _joined(chunks) == text
@@ -92,7 +92,7 @@ def test_a_long_paragraph_is_cut_at_sentence_ends() -> None:
     """
     text = "Erster Satz hier. Zweiter Satz hier! Dritter Satz hier?"
 
-    chunks = split_for_budget(text, max_chars=20)
+    chunks = split_for_budget(text, max_chars=20, text_format="plain")
 
     assert [chunk.text for chunk in chunks] == [
         "Erster Satz hier.",
@@ -112,7 +112,7 @@ def test_a_paragraph_without_punctuation_is_cut_at_line_breaks() -> None:
     lines = [f"Zeile Nummer {number} ohne Punkt" for number in range(20)]
     text = "\n".join(lines)
 
-    chunks = split_for_budget(text, max_chars=100)
+    chunks = split_for_budget(text, max_chars=100, text_format="plain")
 
     assert len(chunks) > 1
     assert all(chunk.length <= 100 for chunk in chunks)
@@ -130,7 +130,7 @@ def test_a_long_run_without_punctuation_or_lines_is_cut_between_words() -> None:
     words = [f"wort{number}" for number in range(60)]
     text = " ".join(words)
 
-    chunks = split_for_budget(text, max_chars=50)
+    chunks = split_for_budget(text, max_chars=50, text_format="plain")
 
     assert all(chunk.length <= 50 for chunk in chunks)
     assert [word for chunk in chunks for word in chunk.text.split()] == words
@@ -146,7 +146,7 @@ def test_a_single_word_longer_than_the_budget_stays_one_piece() -> None:
     """
     text = "x" * 30
 
-    chunks = split_for_budget(text, max_chars=10)
+    chunks = split_for_budget(text, max_chars=10, text_format="plain")
 
     assert chunks == (Chunk(text=text),)
 
@@ -207,4 +207,4 @@ def test_a_non_positive_budget_returns_the_whole_text() -> None:
     """
     text = "Ein Satz. Noch einer."
 
-    assert split_for_budget(text, max_chars=0) == (Chunk(text=text),)
+    assert split_for_budget(text, max_chars=0, text_format="plain") == (Chunk(text=text),)

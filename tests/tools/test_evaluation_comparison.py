@@ -66,10 +66,10 @@ class _ScriptedCorrector(Corrector):
         self.calls: list[tuple[str, str]] = []
 
     def correct(
-        self, raw_text: str, language: str, *, text_format: TextFormat = "plain"
+        self, reading: str, language: str, *, text_format: TextFormat = "plain"
     ) -> CorrectionOutcome:
         """Record the call and return the scripted answer."""
-        self.calls.append((raw_text, language))
+        self.calls.append((reading, language))
         return CorrectionOutcome(
             text=self._text,
             review=self._review,
@@ -271,11 +271,11 @@ class _FallingBackCorrector(_BudgetedCorrector):
         self._answered = 0
 
     def correct(
-        self, raw_text: str, language: str, *, text_format: TextFormat = "plain"
+        self, reading: str, language: str, *, text_format: TextFormat = "plain"
     ) -> CorrectionOutcome:
         """Fall back on the first piece, answer normally afterwards."""
         self._answered += 1
-        outcome = super().correct(raw_text, language, text_format=text_format)
+        outcome = super().correct(reading, language, text_format=text_format)
         if self._answered == 1:
             return CorrectionOutcome(text=outcome.text, warning=FALLBACK_WARNING, fell_back=True)
         return outcome
@@ -325,7 +325,7 @@ class _Unreachable(Corrector):
     """A corrector whose request never reaches the model."""
 
     def correct(
-        self, raw_text: str, language: str, *, text_format: TextFormat = "plain"
+        self, reading: str, language: str, *, text_format: TextFormat = "plain"
     ) -> CorrectionOutcome:
         """Raise the failure of the proofreading stage."""
         raise StageError("no server", kind=StageErrorKind.PROVIDER, stage="correction")
@@ -370,10 +370,10 @@ class _OrderedCorrector(_ScriptedCorrector):
         self._events = events
 
     def correct(
-        self, raw_text: str, language: str, *, text_format: TextFormat = "plain"
+        self, reading: str, language: str, *, text_format: TextFormat = "plain"
     ) -> CorrectionOutcome:
         self._events.append("correct")
-        return super().correct(raw_text, language, text_format=text_format)
+        return super().correct(reading, language, text_format=text_format)
 
 
 @pytest.mark.use_case("Model_Eval_Comparison")

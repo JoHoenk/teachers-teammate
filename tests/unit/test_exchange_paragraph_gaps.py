@@ -37,7 +37,7 @@ def _fake() -> Iterator[FakeOllama]:
 
 def _ctx() -> ProofreadContext:
     """Return the context of a German B1 text."""
-    return ProofreadContext(language="German", level="B1")
+    return ProofreadContext(language="German", level="B1", text_format="plain")
 
 
 def _asked_text(fake: FakeOllama) -> str:

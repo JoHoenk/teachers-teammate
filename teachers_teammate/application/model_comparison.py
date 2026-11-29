@@ -269,17 +269,17 @@ class ModelComparisonService:
         thread, when it opens and when the document changes.
         """
         view = self._documents(config, path)
-        if view is None or not view.raw_text.strip():
+        if view is None or not view.transcription.strip():
             return None
-        text_format = normalize_text_format(view.raw_text_format)
-        plain = TextFormatter.plain_text(view.raw_text, text_format)
+        text_format = normalize_text_format(view.text_format)
+        plain = TextFormatter.plain_text(view.transcription, text_format)
         if not plain.strip():
             return None
         # A comparison leaves out what a run with these settings leaves out.
         marks = view.task_marks if config.skip_task_text else ()
         not_task = view.not_task if config.skip_task_text else ()
         return CompareSource(
-            text=view.raw_text,
+            text=view.transcription,
             plain=plain,
             text_format=text_format,
             language=config.language,
@@ -298,13 +298,13 @@ class ModelComparisonService:
             return None
         # Only the machine's own text: a proofreading made from another transcription has none,
         # and the teacher's text is theirs, not an answer of the model.
-        machine = view.machine_correction_text
+        machine = view.answer_text
         if not machine.strip():
             return None
         return Version(
             key=view.correction_config_hash,
             text=TextFormatter.plain_text(machine, text_format),
-            review=view.correction_review,
+            review=view.answer_review,
         )
 
     # ── asking the models ──────────────────────────────────────────────────

@@ -199,16 +199,16 @@ class _Scripted(Corrector):
         self._client = client
         self._references = references
 
-    def correct(self, raw_text, language, *, text_format="plain") -> CorrectionOutcome:
-        """Note the request, then answer with the reference of *raw_text*.
+    def correct(self, reading, language, *, text_format="plain") -> CorrectionOutcome:
+        """Note the request, then answer with the reference of *reading*.
 
         The warm-up is not one of the texts, so it is answered with itself and not scored.
         """
         self._client.requests.append(RequestStats.failure(MODEL, 0.1))
-        reference = self._references.get(raw_text)
+        reference = self._references.get(reading)
         if reference is None:
-            return CorrectionOutcome(text=raw_text)
-        return CorrectionOutcome(text=reference, review=_review(raw_text, reference))
+            return CorrectionOutcome(text=reading)
+        return CorrectionOutcome(text=reference, review=_review(reading, reference))
 
 
 class _Harness:

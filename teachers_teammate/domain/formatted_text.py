@@ -37,7 +37,7 @@ def join_labelled_pages(pages: Sequence[str], *, markdown: bool = False) -> str:
 
     In Markdown the label is followed by a blank line and pages without text are dropped
     (numbering is kept).  Every source of multi-page text (OCR, embedded PDF text) uses
-    this so the stored ``raw_text`` has one shape.
+    this so the stored ``reading`` has one shape.
     """
     if len(pages) == 1:
         return pages[0]
@@ -112,6 +112,24 @@ class FormattedDocument:
     """An ordered sequence of :class:`Block` values."""
 
     blocks: tuple[Block, ...] = field(default_factory=tuple)
+
+
+#: The blank line that separates two paragraphs of a verbatim text.
+_BLANK_LINE = re.compile(r"\n(?:[ \t]*\n)+")
+
+
+def parse_plain(text: str) -> FormattedDocument:
+    """Return verbatim *text* as the model: one paragraph per blank-line-separated chunk.
+
+    The inverse of rendering a document without markup; a stored plain text needs no parser
+    beyond this, so :class:`~.text.Text` can apply an edit without one.
+    """
+    blocks = [
+        Block("paragraph", (Span(chunk.rstrip()),))
+        for chunk in _BLANK_LINE.split(text.strip("\n"))
+        if chunk.strip()
+    ]
+    return FormattedDocument(tuple(blocks))
 
 
 def merge_spans(spans: list[Span]) -> tuple[Span, ...]:

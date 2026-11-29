@@ -17,7 +17,7 @@ from teachers_teammate.application.document_view import DocumentStateView
 
 
 def _document(
-    name: str, source_id: str, *, raw_text: str = "", work: WorkStatus | None = None
+    name: str, source_id: str, *, transcription: str = "", work: WorkStatus | None = None
 ) -> CheckDocument:
     """Return the Check tab's data for a stored document, with what the teacher did to it."""
     return check_document_of(
@@ -25,17 +25,17 @@ def _document(
             source_id=source_id,
             name=name,
             preview_img="",
-            raw_text=raw_text,
-            correction_text="",
+            transcription=transcription,
+            corrected="",
             evaluation_text="",
             ocr_done=False,
             correction_done=False,
             evaluation_done=False,
             original_img="",
             preprocess_steps=(),
-            raw_text_format="plain",
-            correction_review=None,
-            correction_warning="",
+            text_format="plain",
+            answer_review=None,
+            answer_warning="",
             sent={},
             page_images=(),
             original_images=(),
@@ -359,7 +359,9 @@ def test_check_page_checked_toggle_says_what_was_checked(
     page = CheckPage()
     qtbot.addWidget(page)
 
-    page.show_document(_document("a.pdf", "/tmp/a.pdf", raw_text="what was read", work=work), 1, 1)
+    page.show_document(
+        _document("a.pdf", "/tmp/a.pdf", transcription="what was read", work=work), 1, 1
+    )
 
     assert page._checked_btn.text() == shown
     assert page._checked_btn.isChecked() is checked
@@ -389,7 +391,7 @@ def test_check_page_checked_toggle_is_disabled_while_the_run_holds_the_document(
     """
     page = CheckPage()
     qtbot.addWidget(page)
-    page.show_document(_document("a.pdf", "/tmp/a.pdf", raw_text="what was read"), 1, 1)
+    page.show_document(_document("a.pdf", "/tmp/a.pdf", transcription="what was read"), 1, 1)
 
     page.set_lock(txt.BEING_PROOFREAD)
     locked = page._checked_btn.isEnabled()
@@ -408,7 +410,7 @@ def test_check_page_checked_toggle_asks_for_the_new_state(qtbot) -> None:
     """
     page = CheckPage()
     qtbot.addWidget(page)
-    page.show_document(_document("a.pdf", "/tmp/a.pdf", raw_text="what was read"), 1, 1)
+    page.show_document(_document("a.pdf", "/tmp/a.pdf", transcription="what was read"), 1, 1)
 
     with qtbot.waitSignal(page.checked_toggled, timeout=1000) as sig:
         page._checked_btn.click()
@@ -425,7 +427,7 @@ def test_check_page_mark_looked_at_says_whether_it_was_new(qtbot) -> None:
     """
     page = CheckPage()
     qtbot.addWidget(page)
-    page.show_document(_document("a.pdf", "/tmp/a.pdf", raw_text="what was read"), 1, 1)
+    page.show_document(_document("a.pdf", "/tmp/a.pdf", transcription="what was read"), 1, 1)
 
     first = page.mark_looked_at("edit:1")
     second = page.mark_looked_at("edit:1")
@@ -443,7 +445,7 @@ def test_check_page_records_nothing_as_looked_at_while_the_run_holds_the_documen
     """
     page = CheckPage()
     qtbot.addWidget(page)
-    page.show_document(_document("a.pdf", "/tmp/a.pdf", raw_text="what was read"), 1, 1)
+    page.show_document(_document("a.pdf", "/tmp/a.pdf", transcription="what was read"), 1, 1)
     page.set_lock(txt.BEING_PROOFREAD)
 
     held = page.mark_looked_at("edit:1")
@@ -463,7 +465,7 @@ def test_check_page_refresh_checked_puts_the_button_back_to_what_the_document_sa
     """
     page = CheckPage()
     qtbot.addWidget(page)
-    page.show_document(_document("a.pdf", "/tmp/a.pdf", raw_text="what was read"), 1, 1)
+    page.show_document(_document("a.pdf", "/tmp/a.pdf", transcription="what was read"), 1, 1)
     page._checked_btn.click()
     assert page._checked_btn.isChecked() is True
 
@@ -513,7 +515,7 @@ def test_the_next_step_strip_tells_what_to_do_after_reading(qtbot) -> None:
     asked: list[str] = []
     page.proofread_requested.connect(lambda: asked.append("proofread"))
 
-    page.show_document(_document("a.png", "/tmp/a.png", raw_text="Hallo"), 1, 1)
+    page.show_document(_document("a.png", "/tmp/a.png", transcription="Hallo"), 1, 1)
 
     assert not page._next_step.isHidden()
     assert page._next_step.button.text() == txt.PROOFREAD_THIS_DOCUMENT
@@ -530,7 +532,7 @@ def test_the_next_step_strip_goes_while_a_run_holds_the_document(qtbot) -> None:
     """
     page = CheckPage()
     qtbot.addWidget(page)
-    page.show_document(_document("a.png", "/tmp/a.png", raw_text="Hallo"), 1, 1)
+    page.show_document(_document("a.png", "/tmp/a.png", transcription="Hallo"), 1, 1)
     assert not page._next_step.isHidden()
 
     page.set_lock(txt.BEING_PROOFREAD)
@@ -552,7 +554,7 @@ def test_the_next_step_button_sets_proofreading_up_when_it_cannot_run(qtbot) -> 
     seen: list[str] = []
     page.proofread_requested.connect(lambda: seen.append("proofread"))
     page.proofreading_setup_requested.connect(lambda: seen.append("setup"))
-    page.show_document(_document("a.png", "/tmp/a.png", raw_text="Hallo"), 1, 1)
+    page.show_document(_document("a.png", "/tmp/a.png", transcription="Hallo"), 1, 1)
 
     page.set_proofreading_ready(False)
     assert page._next_step.button.text() == "Set up proofreading…"
@@ -572,7 +574,7 @@ def test_the_next_step_strip_offers_to_change_how_pages_are_read(qtbot) -> None:
     """
     page = CheckPage()
     qtbot.addWidget(page)
-    page.show_document(_document("a.png", "/tmp/a.png", raw_text="Hallo"), 1, 1)
+    page.show_document(_document("a.png", "/tmp/a.png", transcription="Hallo"), 1, 1)
 
     with qtbot.waitSignal(page.read_settings_requested, timeout=1000):
         page._next_step._read_badly.click()
@@ -588,7 +590,7 @@ def test_the_run_strip_shows_what_the_run_does_and_stops_it(qtbot) -> None:
     """
     page = CheckPage()
     qtbot.addWidget(page)
-    page.show_document(_document("a.png", "/tmp/a.png", raw_text="Hallo"), 1, 1)
+    page.show_document(_document("a.png", "/tmp/a.png", transcription="Hallo"), 1, 1)
 
     page.set_run(
         RunState("Proofreading with qwen3…", time_left="about 2 min left", stop_text="Stop")
@@ -613,7 +615,7 @@ def test_the_run_strip_counts_the_steps_of_the_document(qtbot) -> None:
     """
     page = CheckPage()
     qtbot.addWidget(page)
-    page.show_document(_document("a.png", "/tmp/a.png", raw_text="Hallo"), 1, 1)
+    page.show_document(_document("a.png", "/tmp/a.png", transcription="Hallo"), 1, 1)
 
     page.set_run(RunState("Proofreading with qwen3…", steps=2, steps_done=1))
 

@@ -7,7 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from teachers_teammate.application.formatting import TextFormatter
-from teachers_teammate.domain.document_state import DocumentState, task_text_of
+from teachers_teammate.domain.document_state import DocumentState, document_texts_of, task_text_of
 from teachers_teammate.domain.task_text import Segment
 from teachers_teammate.domain.teacher_work import TeacherWork, TranscriptionWork
 from teachers_teammate.infrastructure.state_repository import (
@@ -31,9 +31,10 @@ def _state(
 ) -> DocumentState:
     """Return a read document with *text* and the marks given."""
     return replace(
-        DocumentState(schema_version=3, source_path="doc.png", source_hash="h"),
-        raw_text=text,
-        raw_text_format=text_format,
+        DocumentState(
+            schema_version=3, source_path="doc.png", source_hash="h", text_format=text_format
+        ),
+        reading=text,
         ocr_done=True,
         task_passages=list(marks),
     )
@@ -53,13 +54,14 @@ def _work(*, not_task: Sequence[str] = (), transcription: str | None = None) -> 
 
 def _task_text(state: DocumentState, work: TeacherWork | None = None) -> tuple[str, ...]:
     """Return the task text of *state* as the queue keys it."""
-    return task_text_of(state, work, TextFormatter.plain_text)
+    return task_text_of(state, work, TextFormatter.text)
 
 
 def _segments(state: DocumentState, text: str, work: TeacherWork | None = None) -> tuple:
     """Return the segments a run writes into the Word file of *state* for the corrected *text*."""
     ctx = CacheContext(
         state=state,
+        texts=document_texts_of(state, work, TextFormatter.text),
         source_hash="h",
         ocr_prompt="",
         ocr_config_hash="",
@@ -142,7 +144,7 @@ def test_the_marks_of_a_document_survive_a_stored_record(tmp_path: Path) -> None
     repository = StateRepository(tmp_path / "state")
     state = replace(
         repository.create(source, compute_file_hash(source)),
-        raw_text=f"{TASK}\n{ANSWER}\n",
+        reading=f"{TASK}\n{ANSWER}\n",
         ocr_done=True,
         task_passages=[TASK],
     )

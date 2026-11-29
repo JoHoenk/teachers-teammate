@@ -126,12 +126,12 @@ def _open_document(
         source,
         dataclasses.replace(
             state,
-            raw_text=raw,
-            correction_text=corrected,
+            reading=raw,
+            answer_text=corrected,
             ocr_done=bool(raw),
             correction_done=bool(corrected),
-            correction_sent=sent,
-            correction_sent_text=sent_text,
+            sent=sent,
+            sent_text=sent_text,
         ),
     )
     main_window._results_table.set_queue(
@@ -140,6 +140,7 @@ def _open_document(
                 source_id=str(source),
                 name="page.png",
                 ocr=StageState.DONE if raw else StageState.NONE,
+                text_format="plain",
                 correction=StageState.DONE if corrected else StageState.NONE,
                 has_text=bool(raw),
             )

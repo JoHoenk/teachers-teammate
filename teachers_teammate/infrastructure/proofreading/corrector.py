@@ -6,7 +6,7 @@ with an :class:`~.exchanges.base.ExchangeResult`.  :class:`ExchangeCorrector` is
 between the two, so the stage builder, ``ChunkingCorrector`` (which splits a long text by
 :meth:`ExchangeCorrector.max_text_chars`) and the evaluation tools do not know there is a new
 shape underneath.  The review it returns is the exchange's own, unchanged: the edit-based review
-whose offsets are in the plain text of the raw text.
+whose offsets are in the plain text of the transcription.
 
 The three functions beside it answer what a run sends without sending anything:
 :func:`exchange_identity` is the cache-key part, :func:`exchange_prompts` is what the dialog and
@@ -95,7 +95,7 @@ class ExchangeCorrector(Corrector):
         )
 
     def correct(
-        self, raw_text: str, language: str, *, text_format: TextFormat = "plain"
+        self, transcription: str, language: str, *, text_format: TextFormat
     ) -> CorrectionOutcome:
         """Return the proofread text, its review and what the teacher should know.
 
@@ -106,7 +106,7 @@ class ExchangeCorrector(Corrector):
             :exc:`~teachers_teammate.exceptions.StageError`: when a request never reached the
                 model, so there was no answer to judge.
         """
-        result = self._exchange.proofread(raw_text, self._context(language, text_format))
+        result = self._exchange.proofread(transcription, self._context(language, text_format))
         warning = "\n".join(result.warnings) or None
         if result.failed:
             if any(report.failure == "transport" for report in result.reports):
@@ -116,7 +116,7 @@ class ExchangeCorrector(Corrector):
                     stage=Stage.CORRECTION,
                 )
             return CorrectionOutcome(
-                text=raw_text, review=None, warning=warning or PROOFREADING_FAILED, failed=True
+                text=transcription, review=None, warning=warning or PROOFREADING_FAILED, failed=True
             )
         return CorrectionOutcome(
             text=result.text,
@@ -127,7 +127,7 @@ class ExchangeCorrector(Corrector):
             fell_back=_partial(result.warnings) or result.left_out > 0,
         )
 
-    def max_text_chars(self, language: str, *, text_format: TextFormat = "plain") -> int | None:
+    def max_text_chars(self, language: str, *, text_format: TextFormat) -> int | None:
         """Return how many characters one request of the exchange can carry."""
         return self._exchange.max_text_chars(self._context(language, text_format))
 

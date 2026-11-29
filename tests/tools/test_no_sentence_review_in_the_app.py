@@ -15,8 +15,8 @@ ROOT = Path(__file__).resolve().parents[2]
 """The repository root, or the runfiles tree that holds the same files under Bazel."""
 
 _IMPORT = re.compile(
-    r"^\s*(?:import|from)\s+(?:teachers_teammate\.)?(?:domain\.)?correction_review\b"
-    r"|importlib\.import_module\(\s*[\"'](?:teachers_teammate\.)?(?:domain\.)?correction_review"
+    r"^\s*(?:import|from)\s+(?:teachers_teammate\.)?(?:domain\.)?answer_review\b"
+    r"|importlib\.import_module\(\s*[\"'](?:teachers_teammate\.)?(?:domain\.)?answer_review"
 )
 
 

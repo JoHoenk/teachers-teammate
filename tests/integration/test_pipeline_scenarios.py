@@ -207,7 +207,7 @@ def test_anonymizer_runs_before_correction_and_restores(tmp_path: Path) -> None:
     anonymizer.restore.assert_called_once()
     state = _state_for(cfg, source)
     assert state is not None
-    assert state.correction_text == "Dear Alice (corrected)"
+    assert state.answer_text == "Dear Alice (corrected)"
 
 
 # ── resume / freshness ───────────────────────────────────────────────────────
@@ -372,10 +372,10 @@ def test_multipage_pdf_ocr_concatenates_pages(
     assert rc == 0
     state = _state_for(cfg, pdf_path)
     assert state is not None
-    assert "Page 1:" in state.raw_text
-    assert "Page 2:" in state.raw_text
-    assert "Hello World" in state.raw_text
-    assert "Second Page" in state.raw_text
+    assert "Page 1:" in state.reading
+    assert "Page 2:" in state.reading
+    assert "Hello World" in state.reading
+    assert "Second Page" in state.reading
 
 
 # ── corrupt inputs ────────────────────────────────────────────────────────────
@@ -433,12 +433,12 @@ class _ScriptedReviewCorrector(Corrector):
         return self._budget
 
     def correct(
-        self, raw_text: str, language: str, *, text_format: str = "plain"
+        self, reading: str, language: str, *, text_format: str = "plain"
     ) -> CorrectionOutcome:
         del language, text_format
-        self.sent.append(raw_text)
-        corrected = raw_text.replace("have", "has")
-        return CorrectionOutcome(text=corrected, review=_review_of(raw_text, corrected))
+        self.sent.append(reading)
+        corrected = reading.replace("have", "has")
+        return CorrectionOutcome(text=corrected, review=_review_of(reading, corrected))
 
 
 def _review_of(raw: str, corrected: str) -> CorrectionReview:
@@ -508,8 +508,8 @@ def test_a_text_with_names_hidden_in_pieces_stores_a_review_that_fits(tmp_path: 
     assert len(corrector.inner.sent) == 3
     state = _state_for(cfg, source)
     assert state is not None
-    assert state.correction_review is not None
-    review = CorrectionReview.from_dict(state.correction_review)
+    assert state.answer_review is not None
+    review = CorrectionReview.from_dict(state.answer_review)
     assert review is not None
-    assert fits(review, plain_text_of(state.raw_text, state.raw_text_format))
+    assert fits(review, plain_text_of(state.reading, state.text_format))
     assert [note.original for note in review.edits] == ["have", "have", "have"]

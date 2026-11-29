@@ -14,10 +14,13 @@ import pytest
 from teachers_teammate.config import Config
 from teachers_teammate.application.composition import AppServices, build_app_services
 from teachers_teammate.application.commands import DocumentCommands
-from teachers_teammate.domain.document_state import machine_texts
-from teachers_teammate.domain.teacher_work import text_identity
+from teachers_teammate.domain.document_state import document_texts_of
+from teachers_teammate.domain.document_texts import DocumentTexts
+from teachers_teammate.domain.teacher_work import TeacherWork, text_identity
+from teachers_teammate.infrastructure.document_store import FileDocumentStore
 from teachers_teammate.infrastructure.file_discovery import FileDiscovery
 from teachers_teammate.infrastructure.input_provider_factory import supported_suffixes
+from teachers_teammate.infrastructure.ocr_formats import text_of
 from teachers_teammate.infrastructure.onnx.store import ModelStore
 from teachers_teammate.infrastructure.preview_image_store import PreviewImageStore
 from teachers_teammate.infrastructure.state_repository import (
@@ -72,8 +75,8 @@ def _make_svc(
 def _svc_with_document(
     tmp_path: Path,
     *,
-    raw_text: str = "hello world",
-    raw_text_format: str = "plain",
+    reading: str = "hello world",
+    text_format: str = "plain",
     corrected: str = "",
     review: dict | None = None,
 ) -> tuple[AppServices, Path]:
@@ -86,22 +89,22 @@ def _svc_with_document(
         repo.load_or_create(source, compute_file_hash(source)),
         OcrResultRecord(
             source_hash=compute_file_hash(source),
-            raw_text=raw_text,
+            reading=reading,
             preview_img="",
             source_image="",
             ocr_config_hash="ocr",
             preview_config_hash="",
-            raw_text_format=raw_text_format,
+            text_format=text_format,
         ),
     )
     if corrected:
         repo.record_correction_result(
             source,
             state,
-            correction_text=corrected,
+            answer_text=corrected,
             correction_config_hash="corr",
-            correction_review=review,
-            source_hash=text_identity(raw_text),
+            answer_review=review,
+            source_hash=text_identity(reading),
         )
     return _make_svc(state_repository_factory=lambda _path: repo), source
 
@@ -110,7 +113,7 @@ def _svc_with_document(
 
 
 def _repo_with_document(
-    tmp_path: Path, *, corrected: str = "", review: dict | None = None
+    tmp_path: Path, *, corrected: str = "", review: dict | None = None, text_format: str = "plain"
 ) -> tuple[StateRepository, Path]:
     """A state store holding one document the machine read, and proofread when asked."""
     source = tmp_path / "input" / "note.txt"
@@ -122,20 +125,21 @@ def _repo_with_document(
         repo.load_or_create(source, compute_file_hash(source)),
         OcrResultRecord(
             source_hash=compute_file_hash(source),
-            raw_text="hello world",
+            reading="hello world",
             preview_img="",
             source_image="",
             ocr_config_hash="ocr",
             preview_config_hash="",
+            text_format=text_format,
         ),
     )
     if corrected:
         repo.record_correction_result(
             source,
             state,
-            correction_text=corrected,
+            answer_text=corrected,
             correction_config_hash="corr",
-            correction_review=review,
+            answer_review=review,
             source_hash=text_identity("hello world"),
         )
     return repo, source
@@ -143,12 +147,12 @@ def _repo_with_document(
 
 def _commands_for(repo: StateRepository, **kwargs) -> DocumentCommands:
     """The window's write commands over *repo*, with the teacher's work in a temporary folder."""
-    kwargs.setdefault("work_store", TeacherWorkStore())
-    return DocumentCommands(
-        state_store_factory=lambda _config: repo,
-        facts=make_key_facts(),
-        **kwargs,
+    work_store = kwargs.pop("work_store", TeacherWorkStore())
+    kwargs.setdefault(
+        "documents_for",
+        lambda _config: FileDocumentStore(repo, work_store),
     )
+    return DocumentCommands(facts=make_key_facts(), **kwargs)
 
 
 def _empty_store() -> MagicMock:
@@ -235,12 +239,17 @@ def _proofread(
         source.write_text(f"text of {name}")
         ctx = recon.prepare(source)
         ctx = recon.record_ocr(
-            source, ctx, raw_text=f"text of {name}", preview_img="", source_image=""
+            source,
+            ctx,
+            reading=f"text of {name}",
+            preview_img="",
+            source_image="",
+            text_format="plain",
         )
         recon.record_correction(
             source,
             ctx,
-            correction_text=f"corrected {name}",
+            answer_text=f"corrected {name}",
             source_text=f"text of {name}",
         )
         sources.append(source)
@@ -252,10 +261,11 @@ def _change_work(source: Path, change) -> None:
     TeacherWorkStore().update(compute_file_hash(source), source.name, change)
 
 
-def _machine_of(repo: StateRepository, source: Path):
+def _texts_of(repo: StateRepository, source: Path, work: TeacherWork | None) -> DocumentTexts:
+    """Return the texts *source* has under *work*, as the window's commands see them."""
     state = repo.load(source)
     assert state is not None
-    return machine_texts(state)
+    return document_texts_of(state, work, text_of)
 
 
 def reader_models_in_place(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

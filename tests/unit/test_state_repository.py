@@ -15,9 +15,18 @@ from teachers_teammate.domain.data_location import SentRecord
 from teachers_teammate.application.document_view import to_view
 from teachers_teammate.domain.freshness import StageHashes, first_stale_stage_for_hashes
 from teachers_teammate.domain.stages import STAGE_ORDER, Stage
-from teachers_teammate.domain.document_state import DocumentState, stored_layout
+from teachers_teammate.domain.document_state import (
+    DocumentState,
+    document_texts_of,
+    stored_layout,
+)
 from teachers_teammate.domain.page_layout import LAYOUT_VERSION, ScanBox
-from teachers_teammate.domain.teacher_work import text_identity
+from teachers_teammate.domain.teacher_work import (
+    CorrectionsWork,
+    TeacherWork,
+    proofreading_id,
+    text_identity,
+)
 from teachers_teammate.domain.freshness import compute_config_hash
 from teachers_teammate.infrastructure.state_repository import (
     OcrResultRecord,
@@ -25,6 +34,7 @@ from teachers_teammate.infrastructure.state_repository import (
     compute_file_hash,
 )
 from teachers_teammate.infrastructure import storage_root
+from teachers_teammate.infrastructure.ocr_formats import text_of
 from teachers_teammate.infrastructure.storage_root import document_stem
 
 
@@ -57,12 +67,12 @@ def _processed_state(repo: StateRepository, source: Path, source_hash: str) -> D
     return dataclasses.replace(
         repo.create(source, source_hash),
         ocr_done=True,
-        raw_text="raw",
+        reading="raw",
         correction_done=True,
-        correction_text="corrected",
-        correction_sent_text="raw with <PERSON_1>",
-        correction_sent_map={"<PERSON_1>": "Anna"},
-        correction_sent=_sent().to_dict(),
+        answer_text="corrected",
+        sent_text="raw with <PERSON_1>",
+        sent_map={"<PERSON_1>": "Anna"},
+        sent=_sent().to_dict(),
         evaluation_done=True,
         evaluation_text="evaluated",
         evaluation_sent=_sent(names_hidden=0).to_dict(),
@@ -132,7 +142,7 @@ def test_load_or_create_creates_new_state_when_none_exists(tmp_path: Path) -> No
     repo = _repo(tmp_path)
     state = repo.load_or_create(source, "somehash")
     assert state.ocr_done is False
-    assert state.raw_text == ""
+    assert state.reading == ""
 
 
 @pytest.mark.use_case("Config_Aware_Cache_Reuse")
@@ -140,7 +150,7 @@ def test_load_or_create_returns_existing_state_after_save(tmp_path: Path) -> Non
     """
     Given  a state has been persisted via record_ocr_result
     When   load_or_create() is called again with the same source
-    Then   the persisted state (with raw_text) is returned
+    Then   the persisted state (with reading) is returned
     """
     source = _source_file(tmp_path)
     source_hash = compute_file_hash(source)
@@ -151,15 +161,16 @@ def test_load_or_create_returns_existing_state_after_save(tmp_path: Path) -> Non
         state,
         OcrResultRecord(
             source_hash=source_hash,
-            raw_text="hello world",
+            reading="hello world",
             preview_img="",
             source_image="",
             ocr_config_hash="h1",
             preview_config_hash="",
+            text_format="plain",
         ),
     )
     loaded = repo.load_or_create(source, source_hash)
-    assert loaded.raw_text == "hello world"
+    assert loaded.reading == "hello world"
     assert loaded.ocr_done is True
 
 
@@ -184,18 +195,19 @@ def test_a_state_is_found_through_another_spelling_of_the_folder(
         repo.create(first, source_hash),
         OcrResultRecord(
             source_hash=source_hash,
-            raw_text="hello world",
+            reading="hello world",
             preview_img="",
             source_image="",
             ocr_config_hash="h1",
             preview_config_hash="",
+            text_format="plain",
         ),
     )
 
     loaded = repo.load_valid(other / "doc.txt")
 
     assert loaded is not None
-    assert loaded.raw_text == "hello world"
+    assert loaded.reading == "hello world"
 
 
 # ── record_ocr_result ─────────────────────────────────────────────────────
@@ -204,7 +216,7 @@ def test_a_state_is_found_through_another_spelling_of_the_folder(
 def test_record_ocr_result_sets_ocr_done_and_persists(tmp_path: Path) -> None:
     """
     Given  a new state and a source file
-    When   record_ocr_result() is called with raw_text
+    When   record_ocr_result() is called with reading
     Then   ocr_done is True, correction_done is False, and the state is persisted to disk
     """
     source = _source_file(tmp_path)
@@ -217,18 +229,19 @@ def test_record_ocr_result_sets_ocr_done_and_persists(tmp_path: Path) -> None:
         state,
         OcrResultRecord(
             source_hash=source_hash,
-            raw_text="extracted text",
+            reading="extracted text",
             preview_img="",
             source_image="",
             ocr_config_hash="ocr-hash",
             preview_config_hash="",
+            text_format="plain",
         ),
     )
 
     loaded = repo.load(source)
     assert loaded is not None
     assert loaded.ocr_done is True
-    assert loaded.raw_text == "extracted text"
+    assert loaded.reading == "extracted text"
     assert loaded.correction_done is False
 
 
@@ -246,7 +259,7 @@ def test_record_ocr_result_clears_correction_and_evaluation(tmp_path: Path) -> N
         repo.create(source, source_hash),
         correction_done=True,
         evaluation_done=True,
-        correction_text="old correction",
+        answer_text="old correction",
         evaluation_text="old eval",
     )
 
@@ -255,11 +268,12 @@ def test_record_ocr_result_clears_correction_and_evaluation(tmp_path: Path) -> N
         state,
         OcrResultRecord(
             source_hash=source_hash,
-            raw_text="new ocr",
+            reading="new ocr",
             preview_img="",
             source_image="",
             ocr_config_hash="",
             preview_config_hash="",
+            text_format="plain",
         ),
     )
 
@@ -267,7 +281,7 @@ def test_record_ocr_result_clears_correction_and_evaluation(tmp_path: Path) -> N
     assert loaded is not None
     assert loaded.correction_done is False
     assert loaded.evaluation_done is False
-    assert loaded.correction_text == ""
+    assert loaded.answer_text == ""
     assert loaded.evaluation_text == ""
 
 
@@ -277,25 +291,25 @@ def test_record_ocr_result_clears_correction_and_evaluation(tmp_path: Path) -> N
 def test_record_correction_result_sets_correction_done(tmp_path: Path) -> None:
     """
     Given  a state with ocr_done=True
-    When   record_correction_result() is called with non-empty correction_text
+    When   record_correction_result() is called with non-empty answer_text
     Then   correction_done is True and the text is persisted
     """
     source = _source_file(tmp_path)
     source_hash = compute_file_hash(source)
     repo = _repo(tmp_path)
-    state = dataclasses.replace(repo.create(source, source_hash), ocr_done=True, raw_text="raw")
+    state = dataclasses.replace(repo.create(source, source_hash), ocr_done=True, reading="raw")
 
     repo.record_correction_result(
         source,
         state,
-        correction_text="corrected text",
+        answer_text="corrected text",
         correction_config_hash="c-hash",
     )
 
     loaded = repo.load(source)
     assert loaded is not None
     assert loaded.correction_done is True
-    assert loaded.correction_text == "corrected text"
+    assert loaded.answer_text == "corrected text"
     assert loaded.evaluation_done is False
 
 
@@ -315,10 +329,10 @@ def test_invalidate_from_stage_correction_clears_correction_and_eval(tmp_path: P
     state = dataclasses.replace(
         repo.create(source, source_hash),
         ocr_done=True,
-        raw_text="raw",
+        reading="raw",
         ocr_config_hash="ocr-h",
         correction_done=True,
-        correction_text="corrected",
+        answer_text="corrected",
         correction_config_hash="corr-h",
         evaluation_done=True,
         evaluation_text="evaluated",
@@ -331,9 +345,9 @@ def test_invalidate_from_stage_correction_clears_correction_and_eval(tmp_path: P
     loaded = repo.load(source)
     assert loaded is not None
     assert loaded.ocr_done is True
-    assert loaded.raw_text == "raw"
+    assert loaded.reading == "raw"
     assert loaded.correction_done is False
-    assert loaded.correction_text == ""
+    assert loaded.answer_text == ""
     assert loaded.evaluation_done is False
     assert loaded.evaluation_text == ""
 
@@ -351,9 +365,9 @@ def test_invalidate_from_stage_ocr_clears_all_stages(tmp_path: Path) -> None:
     state = dataclasses.replace(
         repo.create(source, source_hash),
         ocr_done=True,
-        raw_text="raw",
+        reading="raw",
         correction_done=True,
-        correction_text="corrected",
+        answer_text="corrected",
         evaluation_done=True,
         evaluation_text="evaluated",
     )
@@ -364,7 +378,7 @@ def test_invalidate_from_stage_ocr_clears_all_stages(tmp_path: Path) -> None:
     loaded = repo.load(source)
     assert loaded is not None
     assert loaded.ocr_done is False
-    assert loaded.raw_text == ""
+    assert loaded.reading == ""
     assert loaded.correction_done is False
     assert loaded.evaluation_done is False
 
@@ -406,13 +420,13 @@ def test_load_valid_returns_state_matching_current_file_hash(tmp_path: Path) -> 
     source_hash = compute_file_hash(source)
     repo = _repo(tmp_path)
     state = dataclasses.replace(
-        repo.create(source, source_hash), ocr_done=True, raw_text="hello", ocr_config_hash="h1"
+        repo.create(source, source_hash), ocr_done=True, reading="hello", ocr_config_hash="h1"
     )
     repo.save(source, state)
 
     loaded = repo.load_valid(source)
     assert loaded is not None
-    assert loaded.raw_text == "hello"
+    assert loaded.reading == "hello"
 
 
 @pytest.mark.use_case("Config_Aware_Cache_Reuse")
@@ -447,7 +461,7 @@ def test_reconcile_marks_stale_when_ocr_hash_changes(tmp_path: Path) -> None:
     source_hash = compute_file_hash(source)
     repo = _repo(tmp_path)
     state = dataclasses.replace(
-        repo.create(source, source_hash), ocr_done=True, raw_text="raw", ocr_config_hash="old-hash"
+        repo.create(source, source_hash), ocr_done=True, reading="raw", ocr_config_hash="old-hash"
     )
 
     reconciled = _reconcile(repo, source, state, expected_ocr_config_hash="new-hash")
@@ -470,7 +484,7 @@ def test_reconcile_clears_every_stage_after_the_stale_one(tmp_path: Path) -> Non
 
     assert not reconciled.ocr_done
     assert not reconciled.correction_done
-    assert reconciled.correction_text == ""
+    assert reconciled.answer_text == ""
     assert not reconciled.evaluation_done
     assert reconciled.evaluation_text == ""
     assert reconciled.evaluation_sent is None
@@ -489,10 +503,10 @@ def test_reconcile_leaves_state_unchanged_when_hashes_match(tmp_path: Path) -> N
     state = dataclasses.replace(
         repo.create(source, source_hash),
         ocr_done=True,
-        raw_text="raw",
+        reading="raw",
         ocr_config_hash="ocr-h",
         correction_done=True,
-        correction_text="corrected",
+        answer_text="corrected",
         correction_config_hash="corr-h",
         evaluation_done=True,
         evaluation_text="eval",
@@ -522,10 +536,10 @@ def test_invalidate_from_stage_evaluation_clears_only_eval(tmp_path: Path) -> No
     state = dataclasses.replace(
         repo.create(source, source_hash),
         ocr_done=True,
-        raw_text="raw",
+        reading="raw",
         ocr_config_hash="ocr-h",
         correction_done=True,
-        correction_text="corrected",
+        answer_text="corrected",
         correction_config_hash="corr-h",
         evaluation_done=True,
         evaluation_text="evaluated",
@@ -538,9 +552,9 @@ def test_invalidate_from_stage_evaluation_clears_only_eval(tmp_path: Path) -> No
     loaded = repo.load(source)
     assert loaded is not None
     assert loaded.ocr_done is True
-    assert loaded.raw_text == "raw"
+    assert loaded.reading == "raw"
     assert loaded.correction_done is True
-    assert loaded.correction_text == "corrected"
+    assert loaded.answer_text == "corrected"
     assert loaded.evaluation_done is False
     assert loaded.evaluation_text == ""
 
@@ -554,7 +568,7 @@ def test_invalidate_from_stage_invalid_stage_raises_value_error(tmp_path: Path) 
     source = _source_file(tmp_path)
     source_hash = compute_file_hash(source)
     repo = _repo(tmp_path)
-    state = dataclasses.replace(repo.create(source, source_hash), ocr_done=True, raw_text="raw")
+    state = dataclasses.replace(repo.create(source, source_hash), ocr_done=True, reading="raw")
     repo.save(source, state)
 
     with pytest.raises(ValueError, match="Invalid stage"):
@@ -564,9 +578,9 @@ def test_invalidate_from_stage_invalid_stage_raises_value_error(tmp_path: Path) 
 @pytest.mark.use_case("Manual_Evaluation_On_Demand")
 def test_invalidate_from_stage_evaluation_preserves_ocr_and_correction_text(tmp_path: Path) -> None:
     """
-    Given  a state with raw_text="ocr" and correction_text="fixed" and all stages done
+    Given  a state with reading="ocr" and answer_text="fixed" and all stages done
     When   invalidate_from_stage('evaluation') is called
-    Then   raw_text and correction_text are unchanged after invalidation
+    Then   reading and answer_text are unchanged after invalidation
     """
     source = _source_file(tmp_path)
     source_hash = compute_file_hash(source)
@@ -574,10 +588,10 @@ def test_invalidate_from_stage_evaluation_preserves_ocr_and_correction_text(tmp_
     state = dataclasses.replace(
         repo.create(source, source_hash),
         ocr_done=True,
-        raw_text="ocr",
+        reading="ocr",
         ocr_config_hash="ocr-h",
         correction_done=True,
-        correction_text="fixed",
+        answer_text="fixed",
         correction_config_hash="corr-h",
         evaluation_done=True,
         evaluation_text="evaluated",
@@ -589,8 +603,8 @@ def test_invalidate_from_stage_evaluation_preserves_ocr_and_correction_text(tmp_
 
     loaded = repo.load(source)
     assert loaded is not None
-    assert loaded.raw_text == "ocr"
-    assert loaded.correction_text == "fixed"
+    assert loaded.reading == "ocr"
+    assert loaded.answer_text == "fixed"
 
 
 # ── How a stored result was sent ──────────────────────────────────────────
@@ -605,12 +619,12 @@ def test_record_correction_result_stores_the_text_that_was_sent(tmp_path: Path) 
     source = _source_file(tmp_path)
     source_hash = compute_file_hash(source)
     repo = _repo(tmp_path)
-    state = dataclasses.replace(repo.create(source, source_hash), ocr_done=True, raw_text="raw")
+    state = dataclasses.replace(repo.create(source, source_hash), ocr_done=True, reading="raw")
 
     repo.record_correction_result(
         source,
         state,
-        correction_text="corrected",
+        answer_text="corrected",
         correction_config_hash="c-hash",
         sent_text="raw with <PERSON_1>",
         sent_map={"<PERSON_1>": "Anna"},
@@ -619,9 +633,9 @@ def test_record_correction_result_stores_the_text_that_was_sent(tmp_path: Path) 
 
     loaded = repo.load(source)
     assert loaded is not None
-    assert loaded.correction_sent_text == "raw with <PERSON_1>"
-    assert loaded.correction_sent_map == {"<PERSON_1>": "Anna"}
-    assert loaded.correction_sent == _sent().to_dict()
+    assert loaded.sent_text == "raw with <PERSON_1>"
+    assert loaded.sent_map == {"<PERSON_1>": "Anna"}
+    assert loaded.sent == _sent().to_dict()
 
     view = to_view(source, loaded)
     assert view is not None
@@ -641,9 +655,9 @@ def test_record_evaluation_result_stores_how_it_was_sent(tmp_path: Path) -> None
     state = dataclasses.replace(
         repo.create(source, source_hash),
         ocr_done=True,
-        raw_text="raw",
+        reading="raw",
         correction_done=True,
-        correction_text="corrected",
+        answer_text="corrected",
     )
 
     repo.record_evaluation_result(
@@ -675,9 +689,9 @@ def test_a_state_without_a_sent_record_reports_none(tmp_path: Path) -> None:
     state = dataclasses.replace(
         repo.create(source, source_hash),
         ocr_done=True,
-        raw_text="raw",
+        reading="raw",
         correction_done=True,
-        correction_text="corrected",
+        answer_text="corrected",
     )
 
     view = to_view(source, state)
@@ -703,19 +717,20 @@ def test_record_ocr_result_clears_the_sent_records(tmp_path: Path) -> None:
         state,
         OcrResultRecord(
             source_hash=source_hash,
-            raw_text="new ocr",
+            reading="new ocr",
             preview_img="",
             source_image="",
             ocr_config_hash="",
             preview_config_hash="",
+            text_format="plain",
         ),
     )
 
     loaded = repo.load(source)
     assert loaded is not None
-    assert loaded.correction_sent_text == ""
-    assert loaded.correction_sent_map is None
-    assert loaded.correction_sent is None
+    assert loaded.sent_text == ""
+    assert loaded.sent_map is None
+    assert loaded.sent is None
     assert loaded.evaluation_sent is None
 
 
@@ -735,9 +750,9 @@ def test_invalidate_from_stage_correction_clears_the_sent_records(tmp_path: Path
 
     loaded = repo.load(source)
     assert loaded is not None
-    assert loaded.correction_sent_text == ""
-    assert loaded.correction_sent_map is None
-    assert loaded.correction_sent is None
+    assert loaded.sent_text == ""
+    assert loaded.sent_map is None
+    assert loaded.sent is None
     assert loaded.evaluation_sent is None
 
 
@@ -755,20 +770,20 @@ def test_record_correction_result_clears_the_review_sent_record(tmp_path: Path) 
     repo.record_correction_result(
         source,
         state,
-        correction_text="corrected again",
+        answer_text="corrected again",
         correction_config_hash="c-hash",
         sent=_sent(names_hidden=0),
     )
 
     loaded = repo.load(source)
     assert loaded is not None
-    assert loaded.correction_sent == _sent(names_hidden=0).to_dict()
+    assert loaded.sent == _sent(names_hidden=0).to_dict()
     assert loaded.evaluation_sent is None
 
 
 @pytest.mark.parametrize(
     "field",
-    ["correction_sent", "evaluation_sent"],
+    ["sent", "evaluation_sent"],
     ids=["proofreading", "review"],
 )
 def test_load_valid_drops_a_sent_record_without_its_result_and_keeps_the_rest(
@@ -787,7 +802,7 @@ def test_load_valid_drops_a_sent_record_without_its_result_and_keeps_the_rest(
     state = dataclasses.replace(
         repo.create(source, source_hash),
         ocr_done=True,
-        raw_text="raw",
+        reading="raw",
         **{field: _sent().to_dict()},
     )
     repo.save(source, state)
@@ -796,7 +811,7 @@ def test_load_valid_drops_a_sent_record_without_its_result_and_keeps_the_rest(
 
     assert loaded is not None
     assert loaded.ocr_done is True
-    assert loaded.raw_text == "raw"
+    assert loaded.reading == "raw"
     assert getattr(loaded, field) is None
 
 
@@ -815,18 +830,18 @@ def test_load_valid_drops_the_sent_text_without_its_result_and_keeps_the_rest(
     state = dataclasses.replace(
         repo.create(source, source_hash),
         ocr_done=True,
-        raw_text="raw",
-        correction_sent_text="raw with <PERSON_1>",
-        correction_sent_map={"<PERSON_1>": "Anna"},
+        reading="raw",
+        sent_text="raw with <PERSON_1>",
+        sent_map={"<PERSON_1>": "Anna"},
     )
     repo.save(source, state)
 
     loaded = repo.load_valid(source)
 
     assert loaded is not None
-    assert loaded.raw_text == "raw"
-    assert loaded.correction_sent_text == ""
-    assert loaded.correction_sent_map is None
+    assert loaded.reading == "raw"
+    assert loaded.sent_text == ""
+    assert loaded.sent_map is None
 
 
 def test_the_view_has_no_sent_line_for_a_stage_that_is_not_done(tmp_path: Path) -> None:
@@ -882,12 +897,101 @@ def test_a_state_of_the_previous_schema_loads_as_none(tmp_path: Path) -> None:
         "source_path": str(source.resolve()),
         "source_hash": "some-hash",
         "ocr_done": True,
-        "raw_text": "stale ocr text",
+        "reading": "stale ocr text",
     }
     repo.state_path_for_input(source).parent.mkdir(parents=True, exist_ok=True)
     repo.state_path_for_input(source).write_text(json.dumps(stale), encoding="utf-8")
 
     assert repo.load(source) is None
+
+
+LEGACY_READING = "Der bunte Hund bellt laut."
+LEGACY_ANSWER = "Der braune Hund bellt laut."
+
+
+def _legacy_v3_record(source: Path) -> dict:
+    """Return a version-3 state as the app wrote it before the texts were renamed."""
+    return {
+        "schema_version": 3,
+        "source_path": str(source.resolve()),
+        "source_hash": compute_file_hash(source),
+        "raw_text": LEGACY_READING,
+        "raw_text_format": "markdown",
+        "raw_layout": [ScanBox(0, 0, 12, 0.9, (((0.1, 0.2), (0.9, 0.2)),)).to_dict()],
+        "layout_version": LAYOUT_VERSION,
+        "layout_source": text_identity(LEGACY_READING),
+        "correction_text": LEGACY_ANSWER,
+        "correction_review": CorrectionReview().to_dict(),
+        "correction_warning": "Die Erklärungen fehlen.",
+        "correction_sent_text": "Der <PERSON_1> bellt laut.",
+        "correction_sent_map": {"<PERSON_1>": "braune Hund"},
+        "correction_sent": _sent().to_dict(),
+        "correction_source_hash": text_identity(LEGACY_READING),
+        "task_passages": ["Gymnasium Musterstadt"],
+        "ocr_done": True,
+        "correction_done": True,
+        "ocr_config_hash": "ocr",
+        "correction_config_hash": "corr",
+    }
+
+
+def test_a_record_of_the_previous_schema_is_upgraded_on_load(tmp_path: Path) -> None:
+    """
+    Given  a version-3 state file, written before the texts were renamed
+    When   load() is called
+    Then   every value is under its new name, and the record says it is version 4
+    """
+    source = _source_file(tmp_path)
+    repo = _repo(tmp_path)
+    legacy = _legacy_v3_record(source)
+    repo.state_path_for_input(source).parent.mkdir(parents=True, exist_ok=True)
+    repo.state_path_for_input(source).write_text(json.dumps(legacy), encoding="utf-8")
+
+    state = repo.load(source)
+
+    assert state is not None
+    assert state.schema_version == 4
+    assert state.reading == LEGACY_READING
+    assert state.text_format == "markdown"
+    assert state.answer_text == LEGACY_ANSWER
+    assert state.answer_review == CorrectionReview().to_dict()
+    assert state.answer_warning == "Die Erklärungen fehlen."
+    assert state.sent_text == "Der <PERSON_1> bellt laut."
+    assert state.sent_map == {"<PERSON_1>": "braune Hund"}
+    assert state.sent == _sent().to_dict()
+    assert state.answer_source_hash == text_identity(LEGACY_READING)
+    assert state.task_passages == ["Gymnasium Musterstadt"]
+    assert stored_layout(state)
+
+
+def test_the_corrections_of_an_upgraded_record_still_apply(tmp_path: Path) -> None:
+    """
+    Given  a version-3 record with corrections the teacher wrote on its answer
+    When   it is upgraded and its texts are made with that work
+    Then   the corrections apply: the upgrade keeps the identity the answer had
+    """
+    source = _source_file(tmp_path)
+    repo = _repo(tmp_path)
+    legacy = _legacy_v3_record(source)
+    repo.state_path_for_input(source).parent.mkdir(parents=True, exist_ok=True)
+    repo.state_path_for_input(source).write_text(json.dumps(legacy), encoding="utf-8")
+    state = repo.load(source)
+    assert state is not None
+    work = TeacherWork(
+        source_hash=state.source_hash,
+        name=source.name,
+        corrections=CorrectionsWork(
+            bound_to=proofreading_id(
+                text_identity(LEGACY_READING), LEGACY_ANSWER, CorrectionReview().to_dict()
+            ),
+            text="Der braune Hund bellt laut!",
+        ),
+    )
+
+    texts = document_texts_of(state, work, text_of)
+
+    assert texts.corrections is not None
+    assert texts.corrected == "Der braune Hund bellt laut!"
 
 
 def test_load_or_create_returns_fresh_state_on_schema_version_mismatch(tmp_path: Path) -> None:
@@ -903,7 +1007,7 @@ def test_load_or_create_returns_fresh_state_on_schema_version_mismatch(tmp_path:
         "schema_version": 1,
         "source_path": str(source.resolve()),
         "source_hash": source_hash,
-        "raw_text": "stale ocr text",
+        "reading": "stale ocr text",
         "ocr_done": True,
     }
     repo.state_path_for_input(source).parent.mkdir(parents=True, exist_ok=True)
@@ -912,7 +1016,7 @@ def test_load_or_create_returns_fresh_state_on_schema_version_mismatch(tmp_path:
     state = repo.load_or_create(source, source_hash)
 
     assert state.ocr_done is False
-    assert state.raw_text == ""
+    assert state.reading == ""
 
 
 # ── original image + preprocessing steps ───────────────────────────────────
@@ -985,7 +1089,7 @@ def test_invalidate_from_stage_ocr_clears_original_and_steps(tmp_path: Path) -> 
         src,
         dataclasses.replace(
             repo.create(src, compute_file_hash(src)),
-            raw_text="text",
+            reading="text",
             ocr_done=True,
             original_images=["o.png"],
             preprocess_steps=["grayscale"],
@@ -1204,7 +1308,7 @@ def test_resetting_from_ocr_clears_the_pages(tmp_path: Path) -> None:
         src,
         dataclasses.replace(
             repo.create(src, compute_file_hash(src)),
-            raw_text="text",
+            reading="text",
             ocr_done=True,
             page_images=[str(page) for page in pages],
         ),
@@ -1235,11 +1339,12 @@ def test_a_new_ocr_result_keeps_the_pages(tmp_path: Path) -> None:
         state,
         OcrResultRecord(
             source_hash=compute_file_hash(src),
-            raw_text="text",
+            reading="text",
             preview_img=str(pages[0]),
             source_image=str(pages[0]),
             ocr_config_hash="ocr-hash",
             preview_config_hash="ph",
+            text_format="plain",
         ),
     )
 
@@ -1381,7 +1486,7 @@ def test_resetting_from_ocr_clears_the_originals(tmp_path: Path) -> None:
         src,
         dataclasses.replace(
             repo.create(src, compute_file_hash(src)),
-            raw_text="text",
+            reading="text",
             ocr_done=True,
             page_images=[str(page) for page in pages],
             original_images=[str(page) for page in originals],
@@ -1394,35 +1499,36 @@ def test_resetting_from_ocr_clears_the_originals(tmp_path: Path) -> None:
     assert cleared.original_images == []
 
 
-# ── Text notation (raw_text_format) ───────────────────────────────────────
+# ── Text notation (text_format) ───────────────────────────────────────
 
 
 def _ocr_record(source_hash: str, **overrides: object) -> OcrResultRecord:
     fields: dict[str, object] = {
         "source_hash": source_hash,
-        "raw_text": "**x**",
+        "reading": "**x**",
         "preview_img": "",
         "source_image": "",
         "ocr_config_hash": "ocr-hash",
         "preview_config_hash": "",
+        "text_format": "plain",
     }
     fields.update(overrides)
     return OcrResultRecord(**fields)  # ty: ignore[invalid-argument-type]
 
 
-def _write_legacy_state(repo: StateRepository, src: Path, raw_text: str) -> None:
-    """Write a state JSON without raw_text_format, as older versions did."""
+def _write_legacy_state(repo: StateRepository, src: Path, reading: str) -> None:
+    """Write a state JSON without text_format, as older versions did."""
     state = repo.create(src, compute_file_hash(src))
     legacy = dataclasses.asdict(
-        dataclasses.replace(state, raw_text=raw_text, ocr_done=True, correction_done=False)
+        dataclasses.replace(state, reading=reading, ocr_done=True, correction_done=False)
     )
-    del legacy["raw_text_format"]
+    del legacy["text_format"]
     repo.state_path_for_input(src).write_text(json.dumps(legacy), encoding="utf-8")
 
 
 def test_plain_state_written_before_text_format_fields_loads_as_plain(tmp_path: Path) -> None:
     """
-    Given  a state JSON on disk that lacks raw_text_format and holds ordinary plain text
+    Given  a state JSON on disk that lacks text_format and holds ordinary plain text
     When   load_valid() and load_view() are called
     Then   it still loads, and the text is treated as plain
     """
@@ -1433,8 +1539,8 @@ def test_plain_state_written_before_text_format_fields_loads_as_plain(tmp_path: 
     loaded = repo.load_valid(src)
 
     assert loaded is not None
-    assert loaded.raw_text_format == "plain"
-    assert to_view(src, loaded).raw_text_format == "plain"
+    assert loaded.text_format == "plain"
+    assert to_view(src, loaded).text_format == "plain"
 
 
 @pytest.mark.parametrize(
@@ -1445,7 +1551,7 @@ def test_markup_state_written_before_text_format_fields_is_dropped(
     tmp_path: Path, markup: str
 ) -> None:
     """
-    Given  a state JSON without raw_text_format whose OCR text is raw Markdown / layout HTML
+    Given  a state JSON without text_format whose OCR text is raw Markdown / layout HTML
     When   load_valid() and load_view() are called
     Then   no state is returned, so the document is processed again instead of showing the
            markup as literal text
@@ -1459,21 +1565,19 @@ def test_markup_state_written_before_text_format_fields_is_dropped(
 
 def test_markup_state_with_text_format_field_is_kept(tmp_path: Path) -> None:
     """
-    Given  a current state JSON (with raw_text_format) whose plain text contains "**"
+    Given  a current state JSON (with text_format) whose plain text contains "**"
     When   load_valid() is called
     Then   the state is kept: only states without the field are treated as legacy
     """
     repo = _repo(tmp_path)
     src = _source_file(tmp_path)
     state = repo.create(src, compute_file_hash(src))
-    repo.save(
-        src, dataclasses.replace(state, raw_text="**x**", raw_text_format="plain", ocr_done=True)
-    )
+    repo.save(src, dataclasses.replace(state, reading="**x**", text_format="plain", ocr_done=True))
 
     loaded = repo.load_valid(src)
 
     assert loaded is not None
-    assert loaded.raw_text == "**x**"
+    assert loaded.reading == "**x**"
 
 
 def test_state_with_fields_dropped_by_newer_versions_still_loads(tmp_path: Path) -> None:
@@ -1486,7 +1590,7 @@ def test_state_with_fields_dropped_by_newer_versions_still_loads(tmp_path: Path)
     src = _source_file(tmp_path)
     state = repo.create(src, compute_file_hash(src))
     payload = dataclasses.asdict(
-        dataclasses.replace(state, raw_text="**x**", raw_text_format="markdown", ocr_done=True)
+        dataclasses.replace(state, reading="**x**", text_format="markdown", ocr_done=True)
     )
     payload["ocr_source_output"] = "<b>x</b>"
     payload["correction_text_format"] = "markdown"
@@ -1495,27 +1599,25 @@ def test_state_with_fields_dropped_by_newer_versions_still_loads(tmp_path: Path)
     loaded = repo.load_valid(src)
 
     assert loaded is not None
-    assert (loaded.raw_text, loaded.raw_text_format) == ("**x**", "markdown")
+    assert (loaded.reading, loaded.text_format) == ("**x**", "markdown")
 
 
 def test_record_ocr_result_persists_the_text_format(tmp_path: Path) -> None:
     """
     Given  an OCR record whose text was parsed into Markdown from layout HTML
     When   record_ocr_result() is called and the state reloaded
-    Then   raw_text_format is persisted and exposed on the view
+    Then   text_format is persisted and exposed on the view
     """
     repo = _repo(tmp_path)
     src = _source_file(tmp_path)
     state = repo.create(src, compute_file_hash(src))
 
-    repo.record_ocr_result(
-        src, state, _ocr_record(compute_file_hash(src), raw_text_format="markdown")
-    )
+    repo.record_ocr_result(src, state, _ocr_record(compute_file_hash(src), text_format="markdown"))
 
     loaded = repo.load_valid(src)
     assert loaded is not None
-    assert loaded.raw_text_format == "markdown"
-    assert to_view(src, loaded).raw_text_format == "markdown"
+    assert loaded.text_format == "markdown"
+    assert to_view(src, loaded).text_format == "markdown"
 
 
 def test_correction_shares_the_raw_text_format_on_the_view(tmp_path: Path) -> None:
@@ -1528,23 +1630,23 @@ def test_correction_shares_the_raw_text_format_on_the_view(tmp_path: Path) -> No
     src = _source_file(tmp_path)
     state = dataclasses.replace(
         repo.create(src, compute_file_hash(src)),
-        raw_text="~~a~~",
-        raw_text_format="markdown",
+        reading="~~a~~",
+        text_format="markdown",
         ocr_done=True,
     )
 
     repo.record_correction_result(
         src,
         state,
-        correction_text="~~a~~ fixed",
+        answer_text="~~a~~ fixed",
         correction_config_hash="c",
     )
 
     loaded = repo.load_valid(src)
     assert loaded is not None
     view = to_view(src, loaded)
-    assert view.correction_text == "~~a~~ fixed"
-    assert view.raw_text_format == "markdown"
+    assert view.answer_text == "~~a~~ fixed"
+    assert view.text_format == "markdown"
 
 
 def test_reset_from_ocr_stage_returns_the_format_to_plain(tmp_path: Path) -> None:
@@ -1557,17 +1659,17 @@ def test_reset_from_ocr_stage_returns_the_format_to_plain(tmp_path: Path) -> Non
     src = _source_file(tmp_path)
     state = dataclasses.replace(
         repo.create(src, compute_file_hash(src)),
-        raw_text="**x**",
-        raw_text_format="markdown",
-        correction_text="**x!**",
+        reading="**x**",
+        text_format="markdown",
+        answer_text="**x!**",
         ocr_done=True,
         correction_done=True,
     )
 
     cleared = repo.reset_from_stage(src, state, "ocr")
 
-    assert cleared.raw_text_format == "plain"
-    assert (cleared.raw_text, cleared.correction_text) == ("", "")
+    assert cleared.text_format == "plain"
+    assert (cleared.reading, cleared.answer_text) == ("", "")
 
 
 def test_save_writes_through_a_temp_file_and_leaves_none_behind(tmp_path: Path) -> None:
@@ -1582,11 +1684,11 @@ def test_save_writes_through_a_temp_file_and_leaves_none_behind(tmp_path: Path) 
     first = repo.load_or_create(source, "somehash")
     repo.save(source, first)
 
-    second = dataclasses.replace(first, raw_text="new text", ocr_done=True)
+    second = dataclasses.replace(first, reading="new text", ocr_done=True)
     repo.save(source, second)
 
     path = repo.state_path_for_input(source)
-    assert json.loads(path.read_text(encoding="utf-8"))["raw_text"] == "new text"
+    assert json.loads(path.read_text(encoding="utf-8"))["reading"] == "new text"
     assert list(path.parent.glob("*.tmp")) == []
 
 
@@ -1606,7 +1708,7 @@ def test_two_saves_never_share_a_temporary_file(tmp_path: Path) -> None:
     def work(text: str) -> None:
         try:
             for _ in range(30):
-                repo.save(source, dataclasses.replace(state, raw_text=text))
+                repo.save(source, dataclasses.replace(state, reading=text))
         except BaseException as exc:  # noqa: BLE001
             errors.append(exc)
 
@@ -1617,7 +1719,7 @@ def test_two_saves_never_share_a_temporary_file(tmp_path: Path) -> None:
         thread.join()
 
     assert errors == []
-    assert repo.load(source).raw_text in {"a", "b"}
+    assert repo.load(source).reading in {"a", "b"}
 
 
 def test_the_state_file_is_named_after_the_document_stem(tmp_path: Path) -> None:
@@ -1645,11 +1747,11 @@ def test_two_documents_of_one_name_get_two_state_files(tmp_path: Path) -> None:
     first = _source_file(tmp_path / "a", name="Anna.pdf", content="one")
     second = _source_file(tmp_path / "b", name="Anna.pdf", content="two")
 
-    repo.save(first, dataclasses.replace(repo.load_or_create(first, "h1"), raw_text="first"))
-    repo.save(second, dataclasses.replace(repo.load_or_create(second, "h2"), raw_text="second"))
+    repo.save(first, dataclasses.replace(repo.load_or_create(first, "h1"), reading="first"))
+    repo.save(second, dataclasses.replace(repo.load_or_create(second, "h2"), reading="second"))
 
-    assert repo.load(first).raw_text == "first"
-    assert repo.load(second).raw_text == "second"
+    assert repo.load(first).reading == "first"
+    assert repo.load(second).reading == "second"
 
 
 # ── the transcription a proofreading was made from ────────────────────────
@@ -1663,17 +1765,17 @@ def test_record_correction_result_stores_the_source_it_was_made_from(tmp_path: P
     """
     repo = _repo(tmp_path)
     source = _source_file(tmp_path)
-    state = dataclasses.replace(repo.load_or_create(source, "h"), ocr_done=True, raw_text="raw")
+    state = dataclasses.replace(repo.load_or_create(source, "h"), ocr_done=True, reading="raw")
 
     updated = repo.record_correction_result(
         source,
         state,
-        correction_text="corrected",
+        answer_text="corrected",
         correction_config_hash="corr-h",
         source_hash="text-identity",
     )
 
-    assert updated.correction_source_hash == "text-identity"
+    assert updated.answer_source_hash == "text-identity"
 
 
 def test_record_ocr_result_clears_the_source_of_the_proofreading(tmp_path: Path) -> None:
@@ -1687,10 +1789,10 @@ def test_record_ocr_result_clears_the_source_of_the_proofreading(tmp_path: Path)
     state = dataclasses.replace(
         repo.load_or_create(source, "h"),
         ocr_done=True,
-        raw_text="raw",
+        reading="raw",
         correction_done=True,
-        correction_text="corrected",
-        correction_source_hash="text-identity",
+        answer_text="corrected",
+        answer_source_hash="text-identity",
     )
 
     updated = repo.record_ocr_result(
@@ -1698,15 +1800,16 @@ def test_record_ocr_result_clears_the_source_of_the_proofreading(tmp_path: Path)
         state,
         OcrResultRecord(
             source_hash="h",
-            raw_text="new raw",
+            reading="new raw",
             preview_img="",
             source_image="",
             ocr_config_hash="ocr-h",
             preview_config_hash="",
+            text_format="plain",
         ),
     )
 
-    assert updated.correction_source_hash == ""
+    assert updated.answer_source_hash == ""
 
 
 def test_resetting_the_correction_clears_the_source_it_was_made_from(tmp_path: Path) -> None:
@@ -1720,15 +1823,15 @@ def test_resetting_the_correction_clears_the_source_it_was_made_from(tmp_path: P
     state = dataclasses.replace(
         repo.load_or_create(source, "h"),
         ocr_done=True,
-        raw_text="raw",
+        reading="raw",
         correction_done=True,
-        correction_text="corrected",
-        correction_source_hash="text-identity",
+        answer_text="corrected",
+        answer_source_hash="text-identity",
     )
 
     updated = repo.reset_from_stage(source, state, "correction")
 
-    assert updated.correction_source_hash == ""
+    assert updated.answer_source_hash == ""
 
 
 #: The ``DocumentState`` fields that belong to each stage, by their prefix.  A field added for
@@ -1736,7 +1839,7 @@ def test_resetting_the_correction_clears_the_source_it_was_made_from(tmp_path: P
 _STAGE_FIELD_PREFIXES: dict[str, tuple[str, ...]] = {
     "ocr": (
         "ocr_",
-        "raw_text",
+        "reading",
         "preview_",
         "page_images",
         "original_images",
@@ -1762,8 +1865,8 @@ def _full_state(repo: StateRepository, source: Path) -> DocumentState:
     """Return a state with every stage done and every stage field set."""
     return dataclasses.replace(
         repo.create(source, compute_file_hash(source)),
-        raw_text="raw",
-        raw_text_format="markdown",
+        reading="raw",
+        text_format="markdown",
         ocr_done=True,
         ocr_config_hash="ocr-h",
         preview_config_hash="prev-h",
@@ -1772,14 +1875,14 @@ def _full_state(repo: StateRepository, source: Path) -> DocumentState:
         source_image="p1.png",
         preprocess_steps=["grayscale"],
         correction_done=True,
-        correction_text="corrected",
-        correction_review={"edits": []},
-        correction_warning="warning",
-        correction_sent_text="sent",
-        correction_sent_map={"<PERSON_1>": "Anna"},
-        correction_sent=_sent().to_dict(),
+        answer_text="corrected",
+        answer_review={"edits": []},
+        answer_warning="warning",
+        sent_text="sent",
+        sent_map={"<PERSON_1>": "Anna"},
+        sent=_sent().to_dict(),
         correction_config_hash="corr-h",
-        correction_source_hash="text-id",
+        answer_source_hash="text-id",
         evaluation_done=True,
         evaluation_text="eval",
         evaluation_sent=_sent().to_dict(),
@@ -1826,8 +1929,8 @@ def test_a_record_with_the_dropped_fields_still_serves_its_results(tmp_path: Pat
     loaded = repo.load_valid(src)
 
     assert loaded is not None
-    assert loaded.raw_text == "raw"
-    assert loaded.correction_text == "corrected"
+    assert loaded.reading == "raw"
+    assert loaded.answer_text == "corrected"
     assert loaded.evaluation_text == "eval"
 
 
@@ -1854,8 +1957,8 @@ def _reconcile(
         "evaluation_done": state.evaluation_done,
         "eval_config_hash": state.eval_config_hash,
         "expected_eval_config_hash": state.eval_config_hash,
-        "correction_source": state.correction_source_hash,
-        "expected_correction_source": state.correction_source_hash,
+        "correction_source": state.answer_source_hash,
+        "expected_correction_source": state.answer_source_hash,
     }
     values.update(expected)
     return repo.reconcile(
@@ -1874,12 +1977,12 @@ def _done_state(repo: StateRepository, source: Path) -> DocumentState:
     return dataclasses.replace(
         repo.load_or_create(source, "h"),
         ocr_done=True,
-        raw_text="raw",
+        reading="raw",
         ocr_config_hash="ocr-h",
         correction_done=True,
-        correction_text="corrected",
+        answer_text="corrected",
         correction_config_hash="corr-h",
-        correction_source_hash="text-identity",
+        answer_source_hash="text-identity",
     )
 
 
@@ -1896,7 +1999,7 @@ def test_a_frozen_reading_is_not_reset_by_changed_settings(tmp_path: Path) -> No
     reconciled = _reconcile(repo, source, state, expected_ocr_config_hash="other", ocr_frozen=True)
 
     assert reconciled.ocr_done is True
-    assert reconciled.raw_text == "raw"
+    assert reconciled.reading == "raw"
 
 
 def test_a_proofreading_the_teacher_worked_on_is_not_reset_by_changed_settings(
@@ -1921,7 +2024,7 @@ def test_a_proofreading_the_teacher_worked_on_is_not_reset_by_changed_settings(
     )
 
     assert reconciled.correction_done is True
-    assert reconciled.correction_text == "corrected"
+    assert reconciled.answer_text == "corrected"
 
 
 def test_a_proofreading_made_from_another_text_is_reset_even_when_kept(tmp_path: Path) -> None:
@@ -1939,7 +2042,7 @@ def test_a_proofreading_made_from_another_text_is_reset_even_when_kept(tmp_path:
     )
 
     assert reconciled.correction_done is False
-    assert reconciled.correction_source_hash == ""
+    assert reconciled.answer_source_hash == ""
 
 
 @pytest.mark.parametrize("stage", STAGE_ORDER)
@@ -1968,7 +2071,7 @@ def test_reconcile_clears_the_stale_stage_and_the_later_ones(tmp_path: Path, sta
             assert getattr(reconciled, name) == getattr(blank, name), name
 
 
-# ── The places of the scan (raw_layout) ────────────────────────────────────
+# ── The places of the scan (reading_layout) ────────────────────────────────────
 
 
 def _place(start: int = 0, end: int = 3) -> ScanBox:
@@ -1983,7 +2086,7 @@ def _read_with_places(repo: StateRepository, src: Path, text: str, layout: tuple
     return repo.record_ocr_result(
         src,
         state,
-        _ocr_record(compute_file_hash(src), raw_text=text, layout=layout),
+        _ocr_record(compute_file_hash(src), reading=text, layout=layout),
     )
 
 
@@ -2018,11 +2121,11 @@ def test_a_layout_of_another_text_is_not_served(tmp_path: Path) -> None:
     src = _source_file(tmp_path)
     state = _read_with_places(repo, src, "abc", (_place(),))
 
-    repo.save(src, dataclasses.replace(state, raw_text="abc def"))
+    repo.save(src, dataclasses.replace(state, reading="abc def"))
 
     loaded = repo.load_valid(src)
     assert loaded is not None
-    assert loaded.raw_text == "abc def"
+    assert loaded.reading == "abc def"
     assert stored_layout(loaded) == ()
 
 
@@ -2056,5 +2159,5 @@ def test_an_ocr_reset_drops_the_places(tmp_path: Path) -> None:
     cleared = repo.invalidate_from_stage(src, "ocr")
 
     assert cleared is not None
-    assert cleared.raw_layout == []
+    assert cleared.reading_layout == []
     assert cleared.layout_version == 0

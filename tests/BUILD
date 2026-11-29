@@ -464,8 +464,18 @@ app_test(
 )
 
 app_test(
+    "unit/test_document_texts.py",
+    deps = _DOMAIN_LIB,
+)
+
+app_test(
     "unit/test_atomic_file.py",
     deps = _INFRASTRUCTURE_LIB,
+)
+
+app_test(
+    "unit/test_document_store.py",
+    deps = _FORMAT_DEPS + _INFRASTRUCTURE_LIB,
 )
 
 app_test(
@@ -1177,6 +1187,16 @@ app_test(
 )
 
 # What the store says about a document.
+app_test(
+    "unit/test_document_edits.py",
+    deps = _DOMAIN_LIB,
+)
+
+app_test(
+    "unit/test_text.py",
+    deps = _FORMAT_DEPS + _INFRASTRUCTURE_LIB,
+)
+
 app_test(
     "unit/test_documents_service.py",
     deps = _PIPELINE_DEPS + _APPLICATION_LIB,

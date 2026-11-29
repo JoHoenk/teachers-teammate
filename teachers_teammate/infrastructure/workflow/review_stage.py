@@ -6,12 +6,13 @@ from dataclasses import dataclass
 import logging
 from pathlib import Path
 
+from ...domain.document_texts import DocumentTexts
 from ...domain.performance_estimate import SpeedStep
 from ...domain.stages import Stage
-from ...domain.teacher_work import CurrentTexts
 from ...exceptions import RunStoppedError
 from ...interfaces import Evaluator
 from ...texts import report as report_text
+from ..ocr_formats import text_of
 from .correction_stage import Proofread
 from .hidden_names import NameHiding
 from .processing_result import Stopped, stopped_result
@@ -43,7 +44,7 @@ class ReviewStage:
     def run(
         self,
         file: Path,
-        texts: CurrentTexts,
+        texts: DocumentTexts,
         preview_img: str,
         *,
         proofread: Proofread,
@@ -57,8 +58,8 @@ class ReviewStage:
         with the stored correction, so its row keeps the explanations of the proofreading.
         """
         ctx = proofread.ctx
-        correction_text = texts.corrected
-        if self._evaluation is None or not correction_text:
+        corrected = texts.corrected
+        if self._evaluation is None or not corrected:
             return Reviewed(text="")
 
         cache_state = ctx.state
@@ -74,11 +75,10 @@ class ReviewStage:
             return stopped_result(
                 Stage.EVALUATION,
                 preview_img=preview_img,
-                raw_text=texts.transcription,
-                correction_text=correction_text if stored else "",
-                text_format=texts.transcription_format,
-                correction_review=review if stored else None,
-                correction_warning=review_warning if stored else "",
+                transcription=texts.transcription,
+                corrected=text_of(corrected, texts.format) if stored else None,
+                answer_review=review if stored else None,
+                answer_warning=review_warning if stored else "",
             )
 
         # Before the anonymization: it is a spaCy pass that a stop should not wait for.
@@ -88,7 +88,7 @@ class ReviewStage:
         # The proofread text has its real names back, so hide them again: the review may
         # run on an online service just like proofreading.
         text_for_evaluation, anon_map = self._names.hide(
-            correction_text, stage=Stage.EVALUATION, before_model=True
+            corrected, stage=Stage.EVALUATION, before_model=True
         )
         if self._shared.stopping():
             raise stopped()
@@ -97,7 +97,7 @@ class ReviewStage:
             evaluation = self._evaluation.evaluate(
                 text_for_evaluation,
                 self._shared.language,
-                text_format=texts.transcription_format,
+                text_format=texts.format,
             )
         except RunStoppedError as exc:
             raise stopped() from exc

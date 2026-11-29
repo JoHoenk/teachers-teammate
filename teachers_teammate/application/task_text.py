@@ -5,9 +5,9 @@ labels — while a student's own words do not.  The detection (:mod:`domain.task
 lines across the documents of a run, and this service stores what it found with each document, so
 the proofreading leaves them as they came back from the reader.
 
-The detection reads the transcription as it was read, the one reader of a document's texts
-besides ``merged_view``: the printed lines are what the scan shows, and the teacher's fixes of the
-student's sentences do not move them.  The marks are then looked for in the current transcription
+The detection reads the reading, the one reader of a document's texts besides ``merged_view``:
+the printed lines are what the scan shows, and the teacher's fixes of the student's sentences do
+not move them.  The marks are then looked for in the current transcription
 (``domain.document_state.task_text_of``).
 """
 
@@ -34,7 +34,7 @@ class TaskTextService:
     def mark_a_queue(self, config: Config, files: Sequence[Path]) -> TaskTextFound:
         """Store the printed text found in *files*, and say what was found.
 
-        The documents of *files* with a transcription are compared.  What a document already
+        The documents of *files* with a reading are compared.  What a document already
         holds stays: a passage is added only when it marks a line the document's marks do not
         mark yet, and none is dropped.
         """
@@ -43,7 +43,7 @@ class TaskTextService:
         by_name: dict[str, Path] = {}
         for file in files:
             state = store.load_valid(file)
-            if state is None or not state.raw_text.strip():
+            if state is None or not state.reading.strip():
                 continue
             name = str(file.resolve())
             by_name[name] = file
@@ -52,7 +52,7 @@ class TaskTextService:
                 TaskDocument(
                     name=name,
                     # The reading itself, not the teacher's transcription: see the module.
-                    plain=TextFormatter.plain_text(state.raw_text, state.raw_text_format),
+                    plain=TextFormatter.plain_text(state.reading, state.text_format),
                     marks=state.task_marks,
                     not_task=work.not_task if work is not None else (),
                 )

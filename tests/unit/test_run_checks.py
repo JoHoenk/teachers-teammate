@@ -14,7 +14,8 @@ from teachers_teammate.application.composition import inject_addon_packages_dir
 from teachers_teammate.application.run_checks import RunChecks, RunPreflight
 from teachers_teammate.domain.output_files import FolderProblem
 from teachers_teammate.domain.requirements import IssueKind, RequirementIssue
-from teachers_teammate.domain.teacher_work import MachineTexts, with_transcription
+from teachers_teammate.domain.document_texts import document_texts, fix_reading
+from teachers_teammate.infrastructure.ocr_formats import text_of
 from teachers_teammate.run_rules import ollama_models
 from teachers_teammate.texts.issues import issue_text
 from tests.conftest import fake_reader_store, make_config
@@ -23,7 +24,7 @@ from ._service_helpers import (
     _change_work,
     _computer,
     _discovery_of,
-    _machine_of,
+    _texts_of,
     _make_svc,
     _ollama_config,
     _proofread,
@@ -73,7 +74,7 @@ def test_page_models_are_reported_skipped_only_for_an_automatic_run_that_reads_p
     assert svc.run_checks.check_run_preflight(off).page_models_skipped is False
 
 
-# ── _invalidate_from_stage (static helper) ────────────────────────────────
+# ── What a run needs before it starts ─────────────────────────────────────
 
 
 @pytest.mark.unit
@@ -1321,12 +1322,10 @@ def test_preflight_reads_a_scan_the_teacher_transcribed_with_recognition_off(
     scan.write_bytes(b"page")
     _change_work(
         scan,
-        lambda work: with_transcription(
-            work,
-            "what the teacher read",
-            "plain",
-            MachineTexts(raw_text="", raw_text_format="plain"),
-        ),
+        lambda work: fix_reading(
+            document_texts(reading="", text_format="plain", text_of=text_of, work=work),
+            text_of("what the teacher read", "plain"),
+        ).texts.work_or_raise(),
     )
 
     with _server_answers([]):
@@ -1345,9 +1344,11 @@ def test_preflight_looks_at_the_teachers_work_only_when_asked(tmp_path: Path) ->
     Then   only the second names the document, so a check that is not a run reads no file
     """
     made, repo, [source] = _proofread(tmp_path, "essay.txt")
-    machine = _machine_of(repo, source)
     _change_work(
-        source, lambda work: with_transcription(work, "the essay", machine.raw_text_format, machine)
+        source,
+        lambda work: fix_reading(
+            _texts_of(repo, source, work), text_of("the essay", "plain")
+        ).texts.work_or_raise(),
     )
     svc = _make_svc(state_repository_factory=lambda _config: repo)
 

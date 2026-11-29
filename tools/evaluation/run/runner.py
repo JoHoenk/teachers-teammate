@@ -24,6 +24,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
+from teachers_teammate.domain.formatted_text import PLAIN
 from teachers_teammate.exceptions import StageError
 
 from ..core import axes
@@ -563,7 +564,7 @@ def _warm_up(corrector: Corrector) -> None:
     row in the run file is where a failure belongs.
     """
     try:
-        corrector.correct(WARM_UP_TEXT, "German")
+        corrector.correct(WARM_UP_TEXT, "German", text_format=PLAIN)
     except StageError:
         pass
 

@@ -12,12 +12,12 @@ from dataclasses import dataclass
 import hashlib
 from typing import TYPE_CHECKING
 
-from .document_state import DocumentState, machine_texts
+from .document_state import DocumentState
 from .stages import Stage
-from .teacher_work import current_texts, text_identity
+from .teacher_work import text_identity
 
 if TYPE_CHECKING:
-    from .teacher_work import TeacherWork
+    from .document_texts import DocumentTexts
 
 
 def compute_config_hash(*parts: str) -> str:
@@ -75,20 +75,22 @@ class ExpectedHashes:
 
 
 def stage_hashes(
-    state: DocumentState, work: TeacherWork | None, expected: ExpectedHashes
+    state: DocumentState,
+    texts: DocumentTexts,
+    expected: ExpectedHashes,
 ) -> StageHashes:
-    """Return the freshness snapshot of *state* under *expected*, with the teacher's work.
+    """Return the freshness snapshot of *state* under *expected*, with the teacher's *texts*.
 
-    The one place that turns a work into the three flags freshness needs: a transcription part
-    freezes the reading, and so does a corrections part the teacher worked on (reading the pages
-    again could change the transcription the proofreading was made from, and the corrections
-    would stop applying); the current transcription is what a proofreading must have been made
-    from, and a corrections part the teacher worked on keeps its answer.  Both the run
-    (``CacheReconciliationService.prepare``) and the queue (``reconciled_view``) ask
+    The one place that turns the teacher's work into the three flags freshness needs: a
+    transcription part freezes the reading, and so does a corrections part the teacher worked on
+    (reading the pages again could change the transcription the proofreading was made from, and
+    the corrections would stop applying); the current transcription is what a proofreading must
+    have been made from, and a corrections part the teacher worked on keeps its answer.  Both the
+    run (``CacheReconciliationService.prepare``) and the queue (``reconciled_view``) ask
     here, so they agree on what is stale and what is kept.
     """
-    texts = current_texts(machine_texts(state), work)
-    corrections = texts.corrections_work
+    corrections = texts.corrections
+    work = texts.work
     return StageHashes(
         ocr_done=state.ocr_done,
         ocr_config_hash=state.ocr_config_hash,
@@ -101,8 +103,8 @@ def stage_hashes(
         expected_eval_config_hash=expected.eval_config_hash,
         ocr_frozen=(work is not None and work.transcription is not None)
         or (corrections is not None and corrections.worked_on),
-        correction_source=state.correction_source_hash,
-        expected_correction_source=text_identity(texts.transcription),
+        correction_source=state.answer_source_hash,
+        expected_correction_source=text_identity(texts.transcription.source),
         correction_kept=corrections is not None and corrections.worked_on,
         correction_enabled=expected.correction_enabled,
         evaluation_enabled=expected.evaluation_enabled,

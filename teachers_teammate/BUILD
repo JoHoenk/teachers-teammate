@@ -32,7 +32,9 @@ _DOMAIN_SRCS = [
     "domain/credentials.py",
     "domain/correction_prompts.py",
     "domain/data_location.py",
+    "domain/document_edits.py",
     "domain/document_state.py",
+    "domain/document_texts.py",
     "domain/evaluation.py",
     "domain/formatted_text.py",
     "domain/freshness.py",
@@ -41,6 +43,7 @@ _DOMAIN_SRCS = [
     "domain/key_facts.py",
     "domain/language.py",
     "domain/local_models.py",
+    "domain/markdown_render.py",
     "domain/model_catalog.py",
     "domain/model_fit.py",
     "domain/model_listing.py",
@@ -86,6 +89,7 @@ _DOMAIN_SRCS = [
     "domain/system_facts.py",
     "domain/task_text.py",
     "domain/teacher_work.py",
+    "domain/text.py",
     "domain/text_chunks.py",
 ]
 
@@ -141,6 +145,7 @@ _INFRASTRUCTURE_SRCS = [
     "infrastructure/anonymizer.py",
     "infrastructure/compare_store.py",
     "infrastructure/credential_store.py",
+    "infrastructure/document_store.py",
     "infrastructure/docx_builder.py",
     "infrastructure/docx_comments.py",
     "infrastructure/evaluation.py",

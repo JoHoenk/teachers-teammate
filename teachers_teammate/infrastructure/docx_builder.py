@@ -254,13 +254,13 @@ class DocxDocumentCreator(DocumentCreator):
 
     def create(
         self,
-        raw_text: str,
-        corrected_text: str | None,
+        transcription: str,
+        corrected: str | None,
         out_path: Path,
         title: str,
         *,
         source_image: str | Path | None = None,
-        text_format: TextFormat = "plain",
+        text_format: TextFormat,
         review: CorrectionReview | None = None,
         task: Sequence[Segment] = (),
     ) -> None:
@@ -270,22 +270,22 @@ class DocxDocumentCreator(DocumentCreator):
         to the constructor.
 
         Args:
-            raw_text:       Raw OCR output.
-            corrected_text: Proofread text, or ``None`` when correction was skipped.
+            transcription:  The document's text.
+            corrected:      Proofread text, or ``None`` when correction was skipped.
             out_path:       Destination path (parent directory must exist).
             title:          Document heading.
             source_image:   Path to the source image shown in column 1.
             text_format:    ``"markdown"`` keeps bold/strikethrough/... as Word formatting.
             review:         Explanations and unclear expressions, added as comments and
                             tables; ``None`` writes the document exactly as before.
-            task:           Where the printed text stands in the plain *corrected_text*; it is
+            task:           Where the printed text stands in the plain *corrected*; it is
                             written as it came back, grey and italic.
         """
         text_format = normalize_text_format(text_format)
         if self._fmt == "comments":
             self._build_with_comments(
-                raw_text,
-                corrected_text,
+                transcription,
+                corrected,
                 out_path,
                 title,
                 image_path=source_image,
@@ -294,8 +294,8 @@ class DocxDocumentCreator(DocumentCreator):
             )
         else:
             self._build_table(
-                raw_text,
-                corrected_text,
+                transcription,
+                corrected,
                 out_path,
                 title,
                 image_path=source_image,
@@ -306,13 +306,13 @@ class DocxDocumentCreator(DocumentCreator):
 
     def _build_table(
         self,
-        raw_text: str,
-        corrected_text: str | None,
+        transcription: str,
+        corrected: str | None,
         out_path: Path,
         title: str,
         *,
         image_path: str | Path | None = None,
-        text_format: TextFormat = "plain",
+        text_format: TextFormat,
         review: CorrectionReview | None = None,
         task: Sequence[Segment] = (),
     ) -> None:
@@ -320,14 +320,14 @@ class DocxDocumentCreator(DocumentCreator):
         Write a landscape three-column .docx file to *out_path*.
 
         Args:
-            raw_text:       Raw OCR output.
-            corrected_text: Proofread text, or None when correction was skipped.
+            transcription:  The document's text.
+            corrected:      Proofread text, or None when correction was skipped.
             out_path:       Destination path (parent directory must exist).
             title:          Document heading (typically the source file stem).
             image_path:     Path to the original source image shown in column 1.
                             When ``None``, the image cell is left blank.
             review:         Explanations and unclear expressions appended below the table.
-            task:           Where the printed text stands in the plain *corrected_text*; the
+            task:           Where the printed text stands in the plain *corrected*; the
                             column writes it grey and italic, because it was left alone.
         """
         doc = Document()
@@ -363,13 +363,13 @@ class DocxDocumentCreator(DocumentCreator):
         content[2].width = _TXT_COL_WIDTH
         if image_path is not None:
             self._insert_image(content[0], str(image_path), _IMG_COL_WIDTH)
-        self._fill_text_columns(content, raw_text, corrected_text, text_format, task)
+        self._fill_text_columns(content, transcription, corrected, text_format, task)
 
         if review is not None:
             labels = labels_for(self._labels_language)
-            if corrected_text:
-                raw_plain = plain_text_of(raw_text, text_format)
-                corrected_plain = plain_text_of(corrected_text, text_format)
+            if corrected:
+                raw_plain = plain_text_of(transcription, text_format)
+                corrected_plain = plain_text_of(corrected, text_format)
                 aligned = align(raw_plain, corrected_plain, review)
                 self._add_explanations(
                     doc, explained_sentences(aligned, raw_plain, corrected_plain), labels
@@ -380,26 +380,26 @@ class DocxDocumentCreator(DocumentCreator):
 
     def _build_with_comments(
         self,
-        raw_text: str,
-        corrected_text: str | None,
+        transcription: str,
+        corrected: str | None,
         out_path: Path,
         title: str,
         *,
         image_path: str | Path | None = None,
-        text_format: TextFormat = "plain",
+        text_format: TextFormat,
         review: CorrectionReview | None = None,
     ) -> None:
         """
         Write a landscape .docx to *out_path* (two-column: image + OCR text).
 
         The column shows the extracted text as plain text, one paragraph per line.  When
-        *corrected_text* is provided, every change is highlighted in yellow and commented with
+        *corrected* is provided, every change is highlighted in yellow and commented with
         what it does to the words, and every unclear expression is commented on its own words,
         so reviewers can accept or reject each change directly in Word.
 
         Args:
-            raw_text:       Raw OCR output.
-            corrected_text: Proofread text used to compute the changes, or None.
+            transcription:  The document's text.
+            corrected:      Proofread text used to compute the changes, or None.
             out_path:       Destination path (parent directory must exist).
             title:          Document heading.
             image_path:     Source image embedded in column 1.
@@ -436,12 +436,10 @@ class DocxDocumentCreator(DocumentCreator):
 
         labels = labels_for(self._labels_language)
         pending: list[tuple[int, str]] = []
-        raw_plain = plain_text_of(raw_text, text_format)
+        raw_plain = plain_text_of(transcription, text_format)
         # Without a corrected text the two texts are the same: there is no change to mark, but the
         # unclear expressions of the review are still commented on their words.
-        corrected_plain = (
-            plain_text_of(corrected_text, text_format) if corrected_text else raw_plain
-        )
+        corrected_plain = plain_text_of(corrected, text_format) if corrected else raw_plain
         aligned = align(raw_plain, corrected_plain, review or CorrectionReview())
         write_marked_text(content[1], raw_plain, marks_for(aligned, labels, raw_plain), pending)
         if review is not None:
@@ -489,24 +487,24 @@ class DocxDocumentCreator(DocumentCreator):
     def _fill_text_columns(
         self,
         cells: Any,
-        raw_text: str,
-        corrected_text: str | None,
+        transcription: str,
+        corrected: str | None,
         text_format: TextFormat,
         task: Sequence[Segment],
     ) -> None:
         """Fill the extracted column and the proofread column of the table layout."""
         if text_format == "markdown":
-            self._fill_cell_formatted(cells[1], raw_text)
+            self._fill_cell_formatted(cells[1], transcription)
         else:
-            self._fill_cell(cells[1], raw_text)
-        if not corrected_text:
+            self._fill_cell(cells[1], transcription)
+        if not corrected:
             self._fill_cell(cells[2], "(correction skipped)", italic=True)
         elif text_format == "markdown":
-            self._fill_cell_formatted(cells[2], corrected_text, task)
+            self._fill_cell_formatted(cells[2], corrected, task)
         elif task:
-            self._fill_cell_greyed(cells[2], corrected_text, task)
+            self._fill_cell_greyed(cells[2], corrected, task)
         else:
-            self._fill_cell(cells[2], corrected_text)
+            self._fill_cell(cells[2], corrected)
 
     def _fill_cell_greyed(self, cell: Any, text: str, task: Sequence[Segment]) -> None:
         """Fill *cell* with the plain *text*, its task segments grey and italic."""

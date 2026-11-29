@@ -26,42 +26,42 @@ class DocumentStateView:
     source_id: str
     name: str
     preview_img: str
-    raw_text: str
-    correction_text: str
+    transcription: str
+    corrected: str
     evaluation_text: str
     ocr_done: bool
     correction_done: bool
     evaluation_done: bool
     original_img: str = ""
     preprocess_steps: tuple[str, ...] | None = None
-    raw_text_format: str = "plain"
-    """Notation of ``raw_text`` and ``correction_text`` (the corrector answers in the
+    text_format: str = field(kw_only=True)
+    """Notation of ``transcription`` and ``corrected`` (the corrector answers in the
     notation it was given)."""
-    machine_correction_text: str = ""
+    answer_text: str = ""
     """The machine's own proofread text, before the teacher changed anything.
 
-    Equals :attr:`correction_text` when the teacher changed nothing, and is empty for a view
+    Equals :attr:`corrected` when the teacher changed nothing, and is empty for a view
     built by hand that does not say.  It is what tells a change the model made without an
     explanation from one the teacher made."""
 
-    machine_raw_text: str = ""
-    """The transcription as the recognition read it, before the teacher's fix.
+    reading: str = ""
+    """The reading: the text as recognition read it, before the teacher's fix.
 
-    Equals :attr:`raw_text` when they changed nothing, and is empty for a view built by hand
-    that does not say.  :attr:`raw_layout`'s places are offsets in this text."""
+    Equals :attr:`transcription` when they changed nothing, and is empty for a view built by hand
+    that does not say.  :attr:`reading_layout`'s places are offsets in this text."""
 
-    machine_raw_text_format: str = ""
-    """The format of :attr:`machine_raw_text`; empty for a view built by hand that does not say."""
+    reading_format: str = ""
+    """The format of :attr:`reading`; empty for a view built by hand that does not say."""
 
-    raw_layout: tuple[ScanBox, ...] = ()
+    reading_layout: tuple[ScanBox, ...] = ()
     """Where the lines of the scan stand in the reading, with their boxes and confidence.
 
     Empty when the reader had no layout to give, its models were not there, or the places are
     stale — the scan then marks nothing."""
 
-    correction_review: CorrectionReview | None = None
+    answer_review: CorrectionReview | None = None
     """Explanations and unclear expressions; ``None`` when the file has no review."""
-    correction_warning: str = ""
+    answer_warning: str = ""
     """Why the file has no (or only a partial) review; empty when there is nothing to say."""
     task_marks: tuple[str, ...] = ()
     """The passages of the document that are printed text, not the student's writing.
@@ -117,11 +117,11 @@ def to_view(input_file: Path, state: DocumentState) -> DocumentStateView:
         source_id=str(input_file.resolve()),
         name=input_file.name,
         preview_img=state.preview_img,
-        raw_text=state.raw_text,
-        machine_raw_text=state.raw_text,
-        machine_raw_text_format=state.raw_text_format,
-        raw_layout=stored_layout(state),
-        correction_text=state.correction_text,
+        transcription=state.reading,
+        reading=state.reading,
+        reading_format=state.text_format,
+        reading_layout=stored_layout(state),
+        corrected=state.answer_text,
         evaluation_text=state.evaluation_text,
         ocr_done=state.ocr_done,
         correction_done=state.correction_done,
@@ -130,13 +130,13 @@ def to_view(input_file: Path, state: DocumentState) -> DocumentStateView:
         preprocess_steps=(
             None if state.preprocess_steps is None else tuple(state.preprocess_steps)
         ),
-        raw_text_format=state.raw_text_format,
-        machine_correction_text=state.correction_text,
-        correction_review=state.review,
-        correction_warning=state.correction_warning,
+        text_format=state.text_format,
+        answer_text=state.answer_text,
+        answer_review=state.review,
+        answer_warning=state.answer_warning,
         sent=sent_statuses(state),
-        sent_text=state.correction_sent_text,
-        sent_map=dict(state.correction_sent_map or {}),
+        sent_text=state.sent_text,
+        sent_map=dict(state.sent_map or {}),
         page_images=state.pages,
         original_images=state.originals,
         correction_config_hash=state.correction_config_hash,
@@ -155,7 +155,7 @@ def sent_statuses(state: DocumentState) -> dict[str, SentStatus]:
     """
     statuses: dict[str, SentStatus] = {}
     for stage, done, raw in (
-        (Stage.CORRECTION, state.correction_done, state.correction_sent),
+        (Stage.CORRECTION, state.correction_done, state.sent),
         (Stage.EVALUATION, state.evaluation_done, state.evaluation_sent),
     ):
         if not done:

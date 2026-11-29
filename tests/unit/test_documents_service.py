@@ -13,13 +13,8 @@ from teachers_teammate.application.correction_options import proofreading_prompt
 from teachers_teammate.application.queue import StageState
 from teachers_teammate.application.run import windows_for
 from teachers_teammate.domain.anonymization import AnonymizerConfig
-from teachers_teammate.domain.teacher_work import (
-    current_texts,
-    kept_over,
-    with_corrected,
-    with_looked_at,
-    with_transcription,
-)
+from teachers_teammate.domain.document_texts import edit, fix_reading, keep, look_at
+from teachers_teammate.infrastructure.ocr_formats import text_of
 from teachers_teammate.infrastructure.preview_image_store import PreviewImageStore
 from teachers_teammate.infrastructure.state_repository import StateRepository
 from teachers_teammate.cache_keys import correction_key, sent_record
@@ -29,7 +24,7 @@ from teachers_teammate.infrastructure.workflow.cache_service import (
 from tests.conftest import make_config, make_key_facts
 from ._service_helpers import (
     _change_work,
-    _machine_of,
+    _texts_of,
     _make_svc,
     _ollama_config,
     _proofread,
@@ -64,8 +59,10 @@ def test_a_privacy_setting_change_keeps_the_proofreading_and_says_so(tmp_path: P
         facts=make_key_facts(), state_repo=repo, artifact_store=artifacts, config=off
     )
     ctx = recon.prepare(source)
-    ctx = recon.record_ocr(source, ctx, raw_text="hello", preview_img="", source_image="")
-    recon.record_correction(source, ctx, correction_text="hello corrected", source_text="hello")
+    ctx = recon.record_ocr(
+        source, ctx, reading="hello", preview_img="", source_image="", text_format="plain"
+    )
+    recon.record_correction(source, ctx, answer_text="hello corrected", source_text="hello")
 
     svc = _make_svc(state_repository_factory=lambda _config: repo)
     row = svc.documents.queue_rows(on, [source])[0]
@@ -83,11 +80,8 @@ def test_a_privacy_setting_change_keeps_the_proofreading_and_says_so(tmp_path: P
     ).prepare(source)
 
     assert after.state.correction_done is True
-    assert after.state.correction_text == "hello corrected"
-    assert (
-        after.state.correction_sent
-        == sent_record(off, Stage.CORRECTION, facts=make_key_facts()).to_dict()
-    )
+    assert after.state.answer_text == "hello corrected"
+    assert after.state.sent == sent_record(off, Stage.CORRECTION, facts=make_key_facts()).to_dict()
 
 
 @pytest.mark.unit
@@ -111,8 +105,10 @@ def test_a_stale_stage_shows_no_line_about_how_it_was_sent(tmp_path: Path) -> No
         config=made,
     )
     ctx = recon.prepare(source)
-    ctx = recon.record_ocr(source, ctx, raw_text="hello", preview_img="", source_image="")
-    recon.record_correction(source, ctx, correction_text="hello corrected")
+    ctx = recon.record_ocr(
+        source, ctx, reading="hello", preview_img="", source_image="", text_format="plain"
+    )
+    recon.record_correction(source, ctx, answer_text="hello corrected")
 
     svc = _make_svc(state_repository_factory=lambda _config: repo)
     row = svc.documents.queue_rows(now, [source])[0]
@@ -140,8 +136,10 @@ def test_a_switched_off_proofreading_stays_done_and_is_kept(tmp_path: Path) -> N
         facts=make_key_facts(), state_repo=repo, artifact_store=artifacts, config=on
     )
     ctx = recon.prepare(source)
-    ctx = recon.record_ocr(source, ctx, raw_text="hello", preview_img="", source_image="")
-    recon.record_correction(source, ctx, correction_text="hello corrected", source_text="hello")
+    ctx = recon.record_ocr(
+        source, ctx, reading="hello", preview_img="", source_image="", text_format="plain"
+    )
+    recon.record_correction(source, ctx, answer_text="hello corrected", source_text="hello")
 
     svc = _make_svc(state_repository_factory=lambda _config: repo)
     row = svc.documents.queue_rows(off, [source])[0]
@@ -153,7 +151,7 @@ def test_a_switched_off_proofreading_stays_done_and_is_kept(tmp_path: Path) -> N
     ).prepare(source)
 
     assert after.state.correction_done is True
-    assert after.state.correction_text == "hello corrected"
+    assert after.state.answer_text == "hello corrected"
 
 
 @pytest.mark.unit
@@ -175,8 +173,10 @@ def test_the_queue_and_the_check_view_agree_after_reconciliation(tmp_path: Path)
         facts=make_key_facts(), state_repo=repo, artifact_store=artifacts, config=made
     )
     ctx = recon.prepare(source)
-    ctx = recon.record_ocr(source, ctx, raw_text="hello", preview_img="", source_image="")
-    recon.record_correction(source, ctx, correction_text="hello corrected", source_text="hello")
+    ctx = recon.record_ocr(
+        source, ctx, reading="hello", preview_img="", source_image="", text_format="plain"
+    )
+    recon.record_correction(source, ctx, answer_text="hello corrected", source_text="hello")
     CacheReconciliationService(
         facts=make_key_facts(), state_repo=repo, artifact_store=artifacts, config=now
     ).prepare(source)
@@ -187,10 +187,10 @@ def test_the_queue_and_the_check_view_agree_after_reconciliation(tmp_path: Path)
 
     assert view is not None
     assert row.has_text is True
-    assert row.has_text == bool(view.raw_text.strip())
+    assert row.has_text == bool(view.transcription.strip())
     assert row.ocr is StageState.DONE and view.ocr_done is True
     assert row.correction is StageState.NONE and view.correction_done is False
-    assert view.correction_text == ""
+    assert view.corrected == ""
     assert row.evaluation is StageState.NONE and view.evaluation_done is False
 
 
@@ -236,7 +236,9 @@ def test_views_without_a_stored_result_cost_no_privacy_fingerprint(tmp_path: Pat
         config=cfg,
     )
     ctx = recon.prepare(source)
-    recon.record_ocr(source, ctx, raw_text="hello", preview_img="", source_image="")
+    recon.record_ocr(
+        source, ctx, reading="hello", preview_img="", source_image="", text_format="plain"
+    )
     svc = _make_svc(state_repository_factory=lambda _config: repo)
 
     with patch("teachers_teammate.application.documents.privacy_key", side_effect=AssertionError):
@@ -265,14 +267,16 @@ def test_check_document_answers_for_a_stored_document_and_none_without_one(
         config=cfg,
     )
     ctx = recon.prepare(source)
-    recon.record_ocr(source, ctx, raw_text="hello", preview_img="", source_image="")
+    recon.record_ocr(
+        source, ctx, reading="hello", preview_img="", source_image="", text_format="plain"
+    )
     svc = _make_svc(state_repository_factory=lambda _config: repo)
 
     doc = svc.documents.check_document(cfg, source)
 
     assert doc is not None
     assert doc.source_id == str(source.resolve())
-    assert doc.raw_text == "hello"
+    assert doc.transcription == "hello"
     assert doc.has_proofreading is False
     assert svc.documents.check_document(cfg, tmp_path / "other.txt") is None
 
@@ -302,10 +306,11 @@ def test_check_document_serves_the_places_only_with_scan_marks_on(
     recon.record_ocr(
         source,
         recon.prepare(source),
-        raw_text="hello",
+        reading="hello",
         preview_img="",
         source_image="",
         layout=(place,),
+        text_format="plain",
     )
     svc = _make_svc(state_repository_factory=lambda _config: repo)
 
@@ -315,7 +320,7 @@ def test_check_document_serves_the_places_only_with_scan_marks_on(
     assert len(doc.scan_boxes) == served
 
 
-# ── _invalidate_from_stage ValueError ────────────────────────────────────
+# ── The live settings a view is reconciled against ────────────────────────
 
 
 @pytest.mark.unit
@@ -354,7 +359,7 @@ def test_describe_sent_texts_shows_the_cached_text_that_a_run_sends(tmp_path: Pa
     """
     anonymizer = MagicMock()
     anonymizer.anonymize.return_value = ("[PERSON_1] wrote", {"[PERSON_1]": "Anna"})
-    svc, source = _svc_with_document(tmp_path, raw_text="Anna wrote")
+    svc, source = _svc_with_document(tmp_path, reading="Anna wrote")
     config = dataclasses.replace(
         make_config(tmp_path),
         correction_enabled=True,
@@ -386,7 +391,7 @@ def test_describe_sent_texts_without_anonymization_sends_names_as_written(
     When   describe_sent_texts() is asked what is sent
     Then   the text is the extracted text, and no spaCy model is loaded
     """
-    svc, source = _svc_with_document(tmp_path, raw_text="Anna wrote")
+    svc, source = _svc_with_document(tmp_path, reading="Anna wrote")
     config = dataclasses.replace(
         make_config(tmp_path), correction_enabled=True, anonymization_enabled=False
     )
@@ -409,7 +414,7 @@ def test_describe_sent_texts_carries_the_prompts_the_steps_send(tmp_path: Path) 
     When   describe_sent_texts() builds the report
     Then   the section carries every step the exchange sends, with its own prompt
     """
-    svc, source = _svc_with_document(tmp_path, raw_text="Anna schrieb das.")
+    svc, source = _svc_with_document(tmp_path, reading="Anna schrieb das.")
     config = dataclasses.replace(make_config(tmp_path, language="German"), correction_enabled=True)
 
     view = svc.documents.load_view(config, source)
@@ -427,7 +432,7 @@ def test_describe_sent_texts_carries_the_notes_for_the_ai(tmp_path: Path) -> Non
     When   describe_sent_texts() builds the report
     Then   the languages, the level and the notes travel with the section, apart from the prompts
     """
-    svc, source = _svc_with_document(tmp_path, raw_text="Anna wrote this.")
+    svc, source = _svc_with_document(tmp_path, reading="Anna wrote this.")
     config = dataclasses.replace(
         make_config(tmp_path),
         correction_enabled=True,
@@ -461,15 +466,13 @@ def test_worked_on_documents_lists_a_stale_proofreading_the_teacher_worked_on(
     _made, repo, [worked, looked] = _proofread(tmp_path, "worked.txt", "looked.txt")
     _change_work(
         worked,
-        lambda work: with_corrected(
-            work, "corrected by the teacher", current_texts(_machine_of(repo, worked), work)
-        ),
+        lambda work: edit(
+            _texts_of(repo, worked, work), "corrected by the teacher"
+        ).work_or_raise(),
     )
     _change_work(
         looked,
-        lambda work: with_looked_at(
-            work, ["edit:1"], current_texts(_machine_of(repo, looked), work)
-        ),
+        lambda work: look_at(_texts_of(repo, looked, work), ["edit:1"]).work_or_raise(),
     )
     other = make_config(tmp_path, correction_enabled=True, correction_model="qwen3.5:4b")
     svc = _make_svc(state_repository_factory=lambda _config: repo)
@@ -496,9 +499,9 @@ def test_worked_on_documents_asks_nothing_about_a_proofreading_a_run_does_not_re
     _made, repo, [worked] = _proofread(tmp_path, "worked.txt")
     _change_work(
         worked,
-        lambda work: with_corrected(
-            work, "corrected by the teacher", current_texts(_machine_of(repo, worked), work)
-        ),
+        lambda work: edit(
+            _texts_of(repo, worked, work), "corrected by the teacher"
+        ).work_or_raise(),
     )
     other = make_config(tmp_path, correction_enabled=False, correction_model="qwen3.5:4b")
     svc = _make_svc(state_repository_factory=lambda _config: repo)
@@ -520,9 +523,9 @@ def test_worked_on_documents_does_not_ask_again_after_keep_my_changes(tmp_path: 
     _made, repo, [worked] = _proofread(tmp_path, "worked.txt")
     _change_work(
         worked,
-        lambda work: with_corrected(
-            work, "corrected by the teacher", current_texts(_machine_of(repo, worked), work)
-        ),
+        lambda work: edit(
+            _texts_of(repo, worked, work), "corrected by the teacher"
+        ).work_or_raise(),
     )
     other = make_config(tmp_path, correction_enabled=True, correction_model="qwen3.5:4b")
     svc = _make_svc(state_repository_factory=lambda _config: repo)
@@ -532,7 +535,7 @@ def test_worked_on_documents_does_not_ask_again_after_keep_my_changes(tmp_path: 
 
     _change_work(
         worked,
-        lambda work: kept_over(work, expected, current_texts(_machine_of(repo, worked), work)),
+        lambda work: keep(_texts_of(repo, worked, work), expected).work_or_raise(),
     )
     result = svc.documents.worked_on_documents(other, [worked], run_proofreads=True)
 
@@ -555,9 +558,9 @@ def test_worked_on_documents_names_corrections_that_belong_to_no_stored_answer(
     made, repo, [worked] = _proofread(tmp_path, "worked.txt")
     _change_work(
         worked,
-        lambda work: with_corrected(
-            work, "corrected by the teacher", current_texts(_machine_of(repo, worked), work)
-        ),
+        lambda work: edit(
+            _texts_of(repo, worked, work), "corrected by the teacher"
+        ).work_or_raise(),
     )
     shutil.rmtree(tmp_path / "state")
     svc = _make_svc(state_repository_factory=lambda _config: repo)
@@ -579,9 +582,11 @@ def test_worked_on_documents_names_a_transcription_the_teacher_fixed(tmp_path: P
     Then   it is named as one whose reading a re-read would replace
     """
     made, repo, [source] = _proofread(tmp_path, "essay.txt")
-    machine = _machine_of(repo, source)
     _change_work(
-        source, lambda work: with_transcription(work, "the essay", machine.raw_text_format, machine)
+        source,
+        lambda work: fix_reading(
+            _texts_of(repo, source, work), text_of("the essay", "plain")
+        ).texts.work_or_raise(),
     )
     svc = _make_svc(state_repository_factory=lambda _config: repo)
 
@@ -628,7 +633,9 @@ def test_a_reading_made_with_other_settings_is_not_a_recognised_file(tmp_path: P
         config=made,
     )
     ctx = recon.prepare(source)
-    recon.record_ocr(source, ctx, raw_text="page text", preview_img="", source_image="")
+    recon.record_ocr(
+        source, ctx, reading="page text", preview_img="", source_image="", text_format="plain"
+    )
     svc = _make_svc(state_repository_factory=lambda _config: repo)
 
     assert svc.documents.recognised_files(made, [source]) == {source}

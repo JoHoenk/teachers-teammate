@@ -8,7 +8,7 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ...domain.formatted_text import TextFormat, join_labelled_pages
+from ...domain.formatted_text import PLAIN, TextFormat, join_labelled_pages
 from ...domain.page_layout import ScanBox
 from ...domain.performance_estimate import SpeedStep
 from ...domain.stages import ProgressStage, Stage
@@ -66,12 +66,12 @@ class Reading:
     """The cache state the reading left: the text it read is in it."""
 
 
-def _teacher_reading(work: TeacherWork | None) -> TranscriptionWork | None:
+def _teacher_fix(work: TeacherWork | None) -> TranscriptionWork | None:
     """Return the teacher's transcription of the file, or ``None`` when there is none to go by."""
-    reading = work.transcription if work is not None else None
-    if reading is None or not reading.text.strip():
+    fix = work.transcription if work is not None else None
+    if fix is None or not fix.text.strip():
         return None  # an emptied text is not a reading to go by
-    return reading
+    return fix
 
 
 class ReadingStage:
@@ -103,7 +103,7 @@ class ReadingStage:
         its turn, and the turn itself says the reading is done.
         """
         cache_state = ctx.state
-        if cache_state.ocr_done and cache_state.raw_text:
+        if cache_state.ocr_done and cache_state.reading:
             return self._load_ocr_from_cache(file, ctx, announce=announce)
         return self._run_preprocess_and_ocr(file, ctx, announce=announce)
 
@@ -132,31 +132,29 @@ class ReadingStage:
 
     def _run_preprocess_and_ocr(self, file: Path, ctx: CacheContext, *, announce: bool) -> Reading:
         """Prepare the pages of *file* and read them, or take the text the file already has."""
-        reading = _teacher_reading(ctx.work)
-        prepared = self._prepared(file, reading)
+        fix = _teacher_fix(ctx.texts.work)
+        prepared = self._prepared(file, fix)
         pages: Sequence[Path] = prepared.ocr_inputs or prepared.page_images
         preview_img, ctx = self._persist_preview(file, ctx, prepared, pages)
         _report_preparation(self._shared.reporter, prepared)
-        reading = reading if prepared.raw_text_hint is None else None
-        if reading is not None:
-            prepared = prepared._replace(raw_text_hint=reading.text)
-        if self._shared.stopping() and prepared.raw_text_hint is None:
+        fix = fix if prepared.reading_hint is None else None
+        if fix is not None:
+            prepared = prepared._replace(reading_hint=fix.text)
+        if self._shared.stopping() and prepared.reading_hint is None:
             raise stopped_result(Stage.OCR, preview_img=preview_img)
         try:
-            ctx = self._run_ocr(
-                file, prepared, preview_img, ctx, reading=reading, announce=announce
-            )
+            ctx = self._run_ocr(file, prepared, preview_img, ctx, fix=fix, announce=announce)
         except RunStoppedError as exc:
             raise stopped_result(Stage.OCR, preview_img=preview_img) from exc
         return Reading(preview_img=preview_img, source_image=prepared.source_image, ctx=ctx)
 
-    def _prepared(self, file: Path, reading: TranscriptionWork | None) -> PreparedInput:
+    def _prepared(self, file: Path, fix: TranscriptionWork | None) -> PreparedInput:
         """Return the pages of *file*, prepared; raises when the file cannot be read."""
         if file.suffix.lower() != ".txt":
             self._shared.reporter.status(report_text.PREPROCESSING)
             self._shared.notify(file, ProgressStage.PREPROCESSING)
         try:
-            if self._recognize or reading is not None:
+            if self._recognize or fix is not None:
                 return self._preprocess_service.preprocess_input(file)
             return self._preprocess_service.preprocess_input(file, allow_images=False)
         except RecognitionSwitchedOffError as exc:
@@ -210,44 +208,48 @@ class ReadingStage:
         preview_img: str,
         ctx: CacheContext,
         *,
-        reading: TranscriptionWork | None = None,
+        fix: TranscriptionWork | None = None,
         announce: bool = True,
     ) -> CacheContext:
-        """Read the pages of *prepared*, or take the text it already carries; record the text."""
-        raw_text_hint = prepared.raw_text_hint
+        """Read the pages of *prepared*, or take the text it already carries; record the text.
+
+        *fix* is the teacher's transcription: when the file carries no text of its own, their text
+        is the reading.
+        """
+        reading_hint = prepared.reading_hint
         page_count = 0
-        raw_text_format: TextFormat = "plain"
+        text_format: TextFormat = PLAIN
         layout: tuple[ScanBox, ...] = ()
-        if raw_text_hint is not None:
-            raw_text = raw_text_hint
-            if reading is not None:
-                raw_text_format = reading.text_format
+        if reading_hint is not None:
+            reading = reading_hint
+            if fix is not None:
+                text_format = fix.text_format
                 self._shared.reporter.status(report_text.USED_TRANSCRIPTION)
             elif prepared.text_origin == "pdf_text_layer":
                 self._shared.reporter.status(report_text.USED_PDF_TEXT)
             else:
                 self._shared.reporter.status(report_text.USED_TEXT_INPUT)
         else:
-            raw_text, raw_text_format, page_count, layout = self._read_pages(file, prepared)
+            reading, text_format, page_count, layout = self._read_pages(file, prepared)
 
-        if not raw_text:
+        if not reading:
             raise StageError(empty_ocr_answer(), kind=StageErrorKind.ENGINE, stage=Stage.OCR)
 
         try:
             ctx = self._shared.cache_service.record_ocr(
                 file,
                 ctx,
-                raw_text=raw_text,
+                reading=reading,
                 preview_img=preview_img,
                 source_image=preview_img
                 or (str(prepared.source_image) if prepared.source_image else ""),
-                raw_text_format=raw_text_format,
+                text_format=text_format,
                 layout=layout,
             )
         except OSError as exc:
             raise stage_error(cache_save_failed, exc, StageErrorKind.STORAGE) from exc
 
-        if raw_text_hint is None:
+        if reading_hint is None:
             self._shared.reporter.status(report_text.ocr_done(page_count))
             if announce and self._on_ocr_done:
                 self._on_ocr_done(str(file.resolve()), file.name)
@@ -285,22 +287,22 @@ class ReadingStage:
                 on_page_done=page_done,
             )
             page_texts = [page.text for page in readings]
-            raw_text_format: TextFormat = "plain"
+            text_format: TextFormat = PLAIN
             if self._postprocessor is not None:
                 processed = self._postprocessor.process_pages(page_texts)
-                raw_text, raw_text_format = processed.text, processed.text_format
+                reading, text_format = processed.text, processed.text_format
             else:
-                raw_text = join_labelled_pages(page_texts)
+                reading = join_labelled_pages(page_texts)
             layout: tuple[ScanBox, ...] = ()
-            if pending is not None and raw_text:
+            if pending is not None and reading:
                 layout = pending.places(
                     readings,
-                    raw_text,
-                    raw_text_format,
+                    reading,
+                    text_format,
                     name=file.name,
                     on_wait=lambda: self._shared.reporter.status(report_text.PLACING_LINES),
                 )
         finally:
             if pending is not None:
                 pending.close()
-        return raw_text, raw_text_format, len(page_texts), layout
+        return reading, text_format, len(page_texts), layout

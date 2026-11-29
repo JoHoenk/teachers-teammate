@@ -31,11 +31,12 @@ def test_create_table_format_produces_docx_file(tmp_path: Path, sample_png: Path
     out = tmp_path / "test.docx"
     creator = DocxDocumentCreator(fmt="table")
     creator.create(
-        raw_text="raw ocr output",
-        corrected_text="corrected output",
+        transcription="raw ocr output",
+        corrected="corrected output",
         out_path=out,
         title="Test Page",
         source_image=sample_png,
+        text_format="plain",
     )
     assert out.is_file()
     assert out.stat().st_size > 0
@@ -50,10 +51,11 @@ def test_create_table_format_without_image(tmp_path: Path) -> None:
     out = tmp_path / "no_image.docx"
     creator = DocxDocumentCreator(fmt="table")
     creator.create(
-        raw_text="text",
-        corrected_text=None,
+        transcription="text",
+        corrected=None,
         out_path=out,
         title="No Image",
+        text_format="plain",
     )
     assert out.is_file()
 
@@ -67,10 +69,11 @@ def test_create_table_format_contains_title(tmp_path: Path) -> None:
     out = tmp_path / "titled.docx"
     creator = DocxDocumentCreator(fmt="table")
     creator.create(
-        raw_text="some text",
-        corrected_text="corrected",
+        transcription="some text",
+        corrected="corrected",
         out_path=out,
         title="My Title",
+        text_format="plain",
     )
     doc = Document(str(out))
     all_text = " ".join(p.text for p in doc.paragraphs)
@@ -79,17 +82,18 @@ def test_create_table_format_contains_title(tmp_path: Path) -> None:
 
 def test_create_table_format_contains_raw_and_corrected_text(tmp_path: Path) -> None:
     """
-    Given  raw_text='raw content' and corrected_text='corrected content'
+    Given  transcription='raw content' and corrected='corrected content'
     When   create() produces a table-format DOCX
     Then   both strings appear somewhere in the document
     """
     out = tmp_path / "content.docx"
     creator = DocxDocumentCreator(fmt="table")
     creator.create(
-        raw_text="raw content",
-        corrected_text="corrected content",
+        transcription="raw content",
+        corrected="corrected content",
         out_path=out,
         title="Test",
+        text_format="plain",
     )
     doc = Document(str(out))
     all_text = " ".join(
@@ -101,13 +105,15 @@ def test_create_table_format_contains_raw_and_corrected_text(tmp_path: Path) -> 
 
 def test_create_table_with_none_corrected_text(tmp_path: Path) -> None:
     """
-    Given  corrected_text=None (correction disabled)
+    Given  corrected=None (correction disabled)
     When   create() is called
     Then   a .docx file is produced without error
     """
     out = tmp_path / "no_corr.docx"
     creator = DocxDocumentCreator(fmt="table")
-    creator.create(raw_text="raw", corrected_text=None, out_path=out, title="T")
+    creator.create(
+        transcription="raw", corrected=None, out_path=out, title="T", text_format="plain"
+    )
     assert out.is_file()
 
 
@@ -124,10 +130,11 @@ def test_create_comments_format_produces_docx_file(tmp_path: Path) -> None:
     out = tmp_path / "comments.docx"
     creator = DocxDocumentCreator(fmt="comments")
     creator.create(
-        raw_text="hello world",
-        corrected_text="hello world",
+        transcription="hello world",
+        corrected="hello world",
         out_path=out,
         title="Comments Test",
+        text_format="plain",
     )
     assert out.is_file()
     assert out.stat().st_size > 0
@@ -135,17 +142,18 @@ def test_create_comments_format_produces_docx_file(tmp_path: Path) -> None:
 
 def test_create_comments_format_with_diff(tmp_path: Path) -> None:
     """
-    Given  raw_text and corrected_text that differ
+    Given  transcription and corrected that differ
     When   create() is called in comments format
     Then   a .docx is produced without error
     """
     out = tmp_path / "diff.docx"
     creator = DocxDocumentCreator(fmt="comments")
     creator.create(
-        raw_text="The qick brown fox",
-        corrected_text="The quick brown fox",
+        transcription="The qick brown fox",
+        corrected="The quick brown fox",
         out_path=out,
         title="Diff Test",
+        text_format="plain",
     )
     assert out.is_file()
 
@@ -163,10 +171,11 @@ def test_create_comments_format_with_multiline_diff_attaches_comments_xml(
     out = tmp_path / "multi_diff.docx"
     creator = DocxDocumentCreator(fmt="comments")
     creator.create(
-        raw_text="helo world\nthis iz rong\nextra deleted line",
-        corrected_text="hello world\nthis is correct\nnew inserted line",
+        transcription="helo world\nthis iz rong\nextra deleted line",
+        corrected="hello world\nthis is correct\nnew inserted line",
         out_path=out,
         title="MultiDiff",
+        text_format="plain",
     )
     assert out.is_file()
     with zipfile.ZipFile(out) as z:
@@ -183,11 +192,12 @@ def test_create_comments_format_with_image(tmp_path: Path, sample_png: Path) -> 
     out = tmp_path / "img_comments.docx"
     creator = DocxDocumentCreator(fmt="comments")
     creator.create(
-        raw_text="hello wrold",
-        corrected_text="hello world",
+        transcription="hello wrold",
+        corrected="hello world",
         out_path=out,
         title="Doc",
         source_image=sample_png,
+        text_format="plain",
     )
     assert out.is_file()
 
@@ -221,8 +231,8 @@ def test_table_layout_shows_a_placeholder_for_figures_without_alt_text(tmp_path:
     out = tmp_path / "figure.docx"
 
     DocxDocumentCreator(fmt="table").create(
-        raw_text="before\n\n![]()\n\n**after**",
-        corrected_text=None,
+        transcription="before\n\n![]()\n\n**after**",
+        corrected=None,
         out_path=out,
         title="t",
         text_format="markdown",
@@ -255,10 +265,11 @@ def test_create_comments_format_deleted_lines(tmp_path: Path) -> None:
     out = tmp_path / "deleted.docx"
     creator = DocxDocumentCreator(fmt="comments")
     creator.create(
-        raw_text="keep this\ndelete this\nkeep also",
-        corrected_text="keep this\nkeep also",
+        transcription="keep this\ndelete this\nkeep also",
+        corrected="keep this\nkeep also",
         out_path=out,
         title="Deleted",
+        text_format="plain",
     )
     assert out.is_file()
 
@@ -272,10 +283,11 @@ def test_create_comments_format_inserted_lines(tmp_path: Path) -> None:
     out = tmp_path / "inserted.docx"
     creator = DocxDocumentCreator(fmt="comments")
     creator.create(
-        raw_text="first line\nlast line",
-        corrected_text="first line\nnew middle line\nlast line",
+        transcription="first line\nlast line",
+        corrected="first line\nnew middle line\nlast line",
         out_path=out,
         title="Inserted",
+        text_format="plain",
     )
     assert out.is_file()
 
@@ -291,7 +303,9 @@ def test_table_format_round_trip_is_parseable_with_shaded_header(tmp_path: Path)
     """Given raw and corrected text, when table format is written, then the .docx is
     readable by python-docx and contains a table with at least two header cells."""
     out = tmp_path / "smoke_table.docx"
-    DocxDocumentCreator(fmt="table").create("raw text", "corrected text", out, "title")
+    DocxDocumentCreator(fmt="table").create(
+        "raw text", "corrected text", out, "title", text_format="plain"
+    )
 
     doc = Document(str(out))
     assert len(doc.tables) >= 1
@@ -302,7 +316,9 @@ def test_comments_format_round_trip_is_parseable(tmp_path: Path) -> None:
     """Given raw and corrected text, when comments format is written, then the .docx is
     readable by python-docx and contains paragraphs."""
     out = tmp_path / "smoke_comments.docx"
-    DocxDocumentCreator(fmt="comments").create("raw text", "corrected text", out, "title")
+    DocxDocumentCreator(fmt="comments").create(
+        "raw text", "corrected text", out, "title", text_format="plain"
+    )
 
     assert Document(str(out)).paragraphs
 
@@ -332,8 +348,8 @@ def test_table_format_keeps_markdown_styles_as_word_runs(tmp_path: Path) -> None
     out = tmp_path / "md.docx"
 
     DocxDocumentCreator(fmt="table").create(
-        raw_text="**Dear diary** my ~~backpack~~ <sup>passport</sup> and *me*",
-        corrected_text=None,
+        transcription="**Dear diary** my ~~backpack~~ <sup>passport</sup> and *me*",
+        corrected=None,
         out_path=out,
         title="T",
         text_format="markdown",
@@ -364,11 +380,12 @@ def test_table_format_writes_task_text_grey_and_italic(tmp_path: Path) -> None:
     split = len(task_line)
 
     DocxDocumentCreator(fmt="table").create(
-        raw_text=corrected,
-        corrected_text=corrected,
+        transcription=corrected,
+        corrected=corrected,
         out_path=out,
         title="T",
         task=(Segment(0, split, "task"), Segment(split, len(corrected), "student")),
+        text_format="plain",
     )
 
     doc = Document(str(out))
@@ -392,8 +409,8 @@ def test_table_format_keeps_markdown_and_greys_its_task_text(tmp_path: Path) -> 
     split = len("Aufgabe 1 Lies den Text")
 
     DocxDocumentCreator(fmt="table").create(
-        raw_text=corrected,
-        corrected_text=corrected,
+        transcription=corrected,
+        corrected=corrected,
         out_path=out,
         title="T",
         text_format="markdown",
@@ -417,7 +434,11 @@ def test_table_format_plain_text_is_written_verbatim(tmp_path: Path) -> None:
     out = tmp_path / "plain.docx"
 
     DocxDocumentCreator(fmt="table").create(
-        raw_text="**not bold**", corrected_text="~~not struck~~", out_path=out, title="T"
+        transcription="**not bold**",
+        corrected="~~not struck~~",
+        out_path=out,
+        title="T",
+        text_format="plain",
     )
 
     doc = Document(str(out))
@@ -435,8 +456,8 @@ def test_table_format_renders_markdown_lists_headings_and_tables(tmp_path: Path)
     out = tmp_path / "blocks.docx"
 
     DocxDocumentCreator(fmt="table").create(
-        raw_text="# Title\n\n- one\n- two\n\n| A | B |\n| --- | --- |\n| 1 | 2 |",
-        corrected_text=None,
+        transcription="# Title\n\n- one\n- two\n\n| A | B |\n| --- | --- |\n| 1 | 2 |",
+        corrected=None,
         out_path=out,
         title="T",
         text_format="markdown",
@@ -462,8 +483,8 @@ def test_comments_format_writes_markdown_as_plain_text(tmp_path: Path) -> None:
     out = tmp_path / "md_comments.docx"
 
     DocxDocumentCreator(fmt="comments").create(
-        raw_text="I ~~hate~~ lov this",
-        corrected_text="I ~~hate~~ love this",
+        transcription="I ~~hate~~ lov this",
+        corrected="I ~~hate~~ love this",
         out_path=out,
         title="T",
         text_format="markdown",
@@ -565,11 +586,12 @@ def test_comments_layout_puts_the_explanation_in_the_change_comment(tmp_path: Pa
     out = tmp_path / "review_comments.docx"
 
     DocxDocumentCreator(fmt="comments").create(
-        raw_text=_RAW,
-        corrected_text=_CORRECTED,
+        transcription=_RAW,
+        corrected=_CORRECTED,
         out_path=out,
         title="T",
         review=_REVIEW,
+        text_format="plain",
     )
 
     comments_xml = _comments_xml(out)
@@ -588,11 +610,12 @@ def test_comments_layout_comments_unclear_expressions(tmp_path: Path) -> None:
     out = tmp_path / "unclear_comments.docx"
 
     DocxDocumentCreator(fmt="comments").create(
-        raw_text=_RAW,
-        corrected_text=_CORRECTED,
+        transcription=_RAW,
+        corrected=_CORRECTED,
         out_path=out,
         title="T",
         review=_REVIEW,
+        text_format="plain",
     )
 
     comments_xml = _comments_xml(out)
@@ -614,11 +637,12 @@ def test_comments_layout_comments_unclear_expressions_without_a_corrected_text(
     out = tmp_path / "unclear_without_correction.docx"
 
     DocxDocumentCreator(fmt="comments").create(
-        raw_text=_RAW,
-        corrected_text=None,
+        transcription=_RAW,
+        corrected=None,
         out_path=out,
         title="T",
         review=CorrectionReview(unclear=_REVIEW.unclear),
+        text_format="plain",
     )
 
     assert "Which cinema is meant is not stated." in _comments_xml(out)
@@ -636,11 +660,12 @@ def test_comments_layout_comments_the_line_of_an_unclear_expression_without_a_sp
     note = UnclearNote(0, 0, "very nice", "Vague.", "Say what was nice.")
 
     DocxDocumentCreator(fmt="comments").create(
-        raw_text=_RAW,
-        corrected_text=_CORRECTED,
+        transcription=_RAW,
+        corrected=_CORRECTED,
         out_path=out,
         title="T",
         review=CorrectionReview(unclear=(note,)),
+        text_format="plain",
     )
 
     assert "Unclear: Vague." in _comments_xml(out)
@@ -657,11 +682,12 @@ def test_unclear_table_is_appended_with_three_columns(tmp_path: Path) -> None:
         out = tmp_path / f"unclear_{fmt}.docx"
 
         DocxDocumentCreator(fmt=fmt).create(
-            raw_text=_RAW,
-            corrected_text=_CORRECTED,
+            transcription=_RAW,
+            corrected=_CORRECTED,
             out_path=out,
             title="T",
             review=_REVIEW,
+            text_format="plain",
         )
 
         assert "Unclear or ambiguous expressions" in _headings(out)
@@ -689,11 +715,12 @@ def test_table_layout_lists_the_explanations_per_sentence(tmp_path: Path) -> Non
     out = tmp_path / "explanations.docx"
 
     DocxDocumentCreator(fmt="table").create(
-        raw_text=_RAW,
-        corrected_text=_CORRECTED,
+        transcription=_RAW,
+        corrected=_CORRECTED,
         out_path=out,
         title="T",
         review=_REVIEW,
+        text_format="plain",
     )
 
     assert "Explanations" in _headings(out)
@@ -721,7 +748,12 @@ def test_explanations_list_leaves_out_spelling_and_punctuation(tmp_path: Path) -
     out = tmp_path / "minor.docx"
 
     DocxDocumentCreator(fmt="table").create(
-        raw_text=raw, corrected_text=corrected, out_path=out, title="T", review=review
+        transcription=raw,
+        corrected=corrected,
+        out_path=out,
+        title="T",
+        review=review,
+        text_format="plain",
     )
 
     bullets = [p.text for p in Document(str(out)).paragraphs if p.style.name == "List Bullet"]
@@ -738,11 +770,12 @@ def test_review_sections_use_the_explanation_language(tmp_path: Path) -> None:
     out = tmp_path / "german.docx"
 
     DocxDocumentCreator(fmt="table", labels_language="de").create(
-        raw_text=_RAW,
-        corrected_text=_CORRECTED,
+        transcription=_RAW,
+        corrected=_CORRECTED,
         out_path=out,
         title="T",
         review=_REVIEW,
+        text_format="plain",
     )
 
     headings = _headings(out)
@@ -765,10 +798,14 @@ def test_without_review_the_document_keeps_todays_output(tmp_path: Path) -> None
     comments_out = tmp_path / "no_review_comments.docx"
 
     DocxDocumentCreator(fmt="table").create(
-        raw_text=_RAW, corrected_text=_CORRECTED, out_path=table_out, title="T"
+        transcription=_RAW, corrected=_CORRECTED, out_path=table_out, title="T", text_format="plain"
     )
     DocxDocumentCreator(fmt="comments").create(
-        raw_text=_RAW, corrected_text=_CORRECTED, out_path=comments_out, title="T"
+        transcription=_RAW,
+        corrected=_CORRECTED,
+        out_path=comments_out,
+        title="T",
+        text_format="plain",
     )
 
     assert _headings(table_out) == ["T"]
@@ -829,7 +866,12 @@ def test_comments_layout_explains_multi_word_and_punctuation_edits(tmp_path: Pat
     out = tmp_path / "multi.docx"
 
     DocxDocumentCreator(fmt="comments").create(
-        raw_text=raw, corrected_text=corrected, out_path=out, title="T", review=review
+        transcription=raw,
+        corrected=corrected,
+        out_path=out,
+        title="T",
+        review=review,
+        text_format="plain",
     )
 
     comments = _comments_xml(out)
@@ -849,7 +891,12 @@ def test_comments_layout_marks_an_insertion_with_its_words(tmp_path: Path) -> No
     out = tmp_path / "insertion.docx"
 
     DocxDocumentCreator(fmt="comments").create(
-        raw_text=raw, corrected_text=corrected, out_path=out, title="T", review=review
+        transcription=raw,
+        corrected=corrected,
+        out_path=out,
+        title="T",
+        review=review,
+        text_format="plain",
     )
 
     cell_text = Document(str(out)).tables[0].rows[1].cells[1].text
@@ -871,7 +918,12 @@ def test_comments_layout_highlights_a_change_across_a_line_break(tmp_path: Path)
     out = tmp_path / "across.docx"
 
     DocxDocumentCreator(fmt="comments").create(
-        raw_text=raw, corrected_text=corrected, out_path=out, title="T", review=review
+        transcription=raw,
+        corrected=corrected,
+        out_path=out,
+        title="T",
+        review=review,
+        text_format="plain",
     )
 
     doc = Document(str(out))
@@ -898,7 +950,11 @@ def test_comments_layout_writes_one_paragraph_per_line(tmp_path: Path) -> None:
     out = tmp_path / "lines.docx"
 
     DocxDocumentCreator(fmt="comments").create(
-        raw_text="line one\n\nline three", corrected_text=None, out_path=out, title="T"
+        transcription="line one\n\nline three",
+        corrected=None,
+        out_path=out,
+        title="T",
+        text_format="plain",
     )
 
     doc = Document(str(out))
@@ -918,7 +974,12 @@ def test_comments_layout_comments_nothing_on_identical_texts(tmp_path: Path) -> 
     out = tmp_path / "identical.docx"
 
     DocxDocumentCreator(fmt="comments").create(
-        raw_text=_RAW, corrected_text=_RAW, out_path=out, title="T", review=review
+        transcription=_RAW,
+        corrected=_RAW,
+        out_path=out,
+        title="T",
+        review=review,
+        text_format="plain",
     )
 
     assert "commentReference" not in Document(str(out)).element.body.xml
@@ -933,7 +994,12 @@ def test_unclear_comment_covers_only_the_expression(tmp_path: Path) -> None:
     out = tmp_path / "anchored.docx"
 
     DocxDocumentCreator(fmt="comments").create(
-        raw_text=_RAW, corrected_text=_CORRECTED, out_path=out, title="T", review=_REVIEW
+        transcription=_RAW,
+        corrected=_CORRECTED,
+        out_path=out,
+        title="T",
+        review=_REVIEW,
+        text_format="plain",
     )
 
     comments = _comment_texts(out)
@@ -957,7 +1023,12 @@ def test_unclear_comment_covers_the_stored_span_not_a_longer_word(tmp_path: Path
     out = tmp_path / "whole_word.docx"
 
     DocxDocumentCreator(fmt="comments").create(
-        raw_text=text, corrected_text=text, out_path=out, title="T", review=review
+        transcription=text,
+        corrected=text,
+        out_path=out,
+        title="T",
+        review=review,
+        text_format="plain",
     )
 
     comments = _comment_texts(out)
@@ -974,7 +1045,12 @@ def test_suggestion_comment_keeps_the_reason(tmp_path: Path) -> None:
     out = tmp_path / "suggestion.docx"
 
     DocxDocumentCreator(fmt="comments").create(
-        raw_text=_RAW, corrected_text=_CORRECTED, out_path=out, title="T", review=_REVIEW
+        transcription=_RAW,
+        corrected=_CORRECTED,
+        out_path=out,
+        title="T",
+        review=_REVIEW,
+        text_format="plain",
     )
 
     assert any(
@@ -1001,7 +1077,12 @@ def test_a_change_inside_an_unclear_expression_gives_two_overlapping_ranges(
     out = tmp_path / "overlap.docx"
 
     DocxDocumentCreator(fmt="comments").create(
-        raw_text=raw, corrected_text=corrected, out_path=out, title="T", review=review
+        transcription=raw,
+        corrected=corrected,
+        out_path=out,
+        title="T",
+        review=review,
+        text_format="plain",
     )
 
     comments = _comment_texts(out)
@@ -1034,7 +1115,12 @@ def test_a_two_hunk_edit_is_explained_once(tmp_path: Path) -> None:
     out = tmp_path / "two_hunks.docx"
 
     DocxDocumentCreator(fmt="comments").create(
-        raw_text=raw, corrected_text=corrected, out_path=out, title="T", review=review
+        transcription=raw,
+        corrected=corrected,
+        out_path=out,
+        title="T",
+        review=review,
+        text_format="plain",
     )
 
     comments_xml = _comments_xml(out)
@@ -1056,18 +1142,20 @@ def test_a_change_the_teacher_made_afterwards_is_not_explained(tmp_path: Path) -
     comments_out = tmp_path / "changed_comments.docx"
 
     DocxDocumentCreator(fmt="table").create(
-        raw_text=raw,
-        corrected_text="She had gone home.",
+        transcription=raw,
+        corrected="She had gone home.",
         out_path=table_out,
         title="T",
         review=review,
+        text_format="plain",
     )
     DocxDocumentCreator(fmt="comments").create(
-        raw_text=raw,
-        corrected_text="She had gone home.",
+        transcription=raw,
+        corrected="She had gone home.",
         out_path=comments_out,
         title="T",
         review=review,
+        text_format="plain",
     )
 
     bullets = [p.text for p in Document(str(table_out)).paragraphs if p.style.name == "List Bullet"]
@@ -1106,7 +1194,12 @@ def test_table_layout_lists_only_explanations_of_changes_in_the_text(tmp_path: P
     out = tmp_path / "only_real.docx"
 
     DocxDocumentCreator(fmt="table").create(
-        raw_text=raw, corrected_text=corrected, out_path=out, title="T", review=review
+        transcription=raw,
+        corrected=corrected,
+        out_path=out,
+        title="T",
+        review=review,
+        text_format="plain",
     )
 
     doc = Document(str(out))
@@ -1139,7 +1232,12 @@ def test_a_stretch_the_model_left_out_is_not_in_the_word_files_unclear_table(
     for layout in ("table", "comments"):
         out = tmp_path / f"left_out_{layout}.docx"
         DocxDocumentCreator(fmt=layout).create(
-            raw_text=_RAW, corrected_text=_CORRECTED, out_path=out, title="T", review=review
+            transcription=_RAW,
+            corrected=_CORRECTED,
+            out_path=out,
+            title="T",
+            review=review,
+            text_format="plain",
         )
 
         assert "Unclear or ambiguous expressions" not in _headings(out)
@@ -1160,10 +1258,11 @@ def test_a_control_character_in_the_text_does_not_stop_the_document(
     out = tmp_path / f"control-{fmt}.docx"
     creator = DocxDocumentCreator(fmt=fmt)
     creator.create(
-        raw_text="Seite eins\x0cSeite zwei",
-        corrected_text="Seite eins\x0cSeite zwei",
+        transcription="Seite eins\x0cSeite zwei",
+        corrected="Seite eins\x0cSeite zwei",
         out_path=out,
         title="Kontrolle",
+        text_format="plain",
     )
 
     from docx import Document  # noqa: PLC0415
@@ -1183,7 +1282,11 @@ def test_a_control_character_in_the_title_does_not_stop_the_document(tmp_path: P
     """
     out = tmp_path / "title.docx"
     DocxDocumentCreator(fmt="table").create(
-        raw_text="Text", corrected_text="Text", out_path=out, title="Auf\x0bgabe"
+        transcription="Text",
+        corrected="Text",
+        out_path=out,
+        title="Auf\x0bgabe",
+        text_format="plain",
     )
 
     from docx import Document  # noqa: PLC0415

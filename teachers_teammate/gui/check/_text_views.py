@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import cast
 
 from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer, Signal
@@ -23,6 +24,7 @@ from PySide6.QtGui import (
     QMouseEvent,
     QTextCharFormat,
     QTextCursor,
+    QTextDocument,
     QWheelEvent,
 )
 from PySide6.QtWidgets import QMenu, QTextEdit, QToolTip, QWidget
@@ -31,7 +33,8 @@ from ...application.check_document import CheckDocument, SentView
 from ...application.check_items import CheckItem, ItemKind
 from ...application.formatting import TextFormatter
 from ...domain.anonymization import surface_pattern
-from ...domain.formatted_text import FormattedDocument, TextFormat
+from ...domain.document_edits import split_at_gaps
+from ...domain.formatted_text import FormattedDocument, Style, TextFormat
 from ...domain.proofreading.quotes import map_forward
 from ...domain.proofreading.text_edits import TextEdit
 from ...texts import check as check_text
@@ -43,7 +46,9 @@ from .._formatted_text import (
     _toggle,
     chip_placeholders,
     document_from_qt,
+    foreground_of,
     render_html,
+    style_of,
 )
 from . import _style
 from ._masking import Masking
@@ -153,6 +158,99 @@ def _struck_format() -> QTextCharFormat:
     fmt = QTextCharFormat()
     fmt.setForeground(QColor(_style.MODEL_STRIKE))
     fmt.setFontStrikeOut(True)
+    return fmt
+
+
+def _fragment_styles(document: QTextDocument, first: int, last: int) -> set[Style]:
+    """Return the styles of the characters *first*..*last* of *document*."""
+    styles: set[Style] = set()
+    block = document.findBlock(first)
+    while block.isValid() and block.position() <= last:
+        iterator = block.begin()
+        while not iterator.atEnd():
+            fragment = iterator.fragment()
+            if fragment.isValid():
+                start = fragment.position()
+                end = start + fragment.length()
+                if start < last and first < end:
+                    styles.add(style_of(fragment.charFormat()))
+            iterator += 1
+        block = block.next()
+    return styles
+
+
+def _places(plain_map: PlainMap, start: int, end: int) -> list[tuple[int, int]]:
+    """Return the ranges of the plain text *start*..*end* covers that the document shows.
+
+    A list marker, the `` | `` between two table cells and the blank line between two blocks are
+    not part of any place: they end one and start the next.
+    """
+    places: list[tuple[int, int]] = []
+    for offset in range(start, end):
+        if plain_map.virtual(offset):
+            continue
+        if places and places[-1][1] == offset:
+            places[-1] = (places[-1][0], offset + 1)
+            continue
+        places.append((offset, offset + 1))
+    return places
+
+
+def _edit_style(document: QTextDocument, first: int, last: int) -> Style:
+    """Return the style the words of an edit are written in, as the domain's rule decides.
+
+    A replacement takes the style of the runs it replaces, and none when they differ.  An
+    insertion takes a style only where both neighbours are the same run, which is what equal
+    formats in one block say.
+    """
+    if first < last:
+        styles = _fragment_styles(document, first, last)
+        return next(iter(styles)) if len(styles) == 1 else Style.NONE
+    if first <= 0:
+        return Style.NONE
+    before, after = document.findBlock(first - 1), document.findBlock(first)
+    if not before.isValid() or before != after:
+        return Style.NONE
+    styles = _fragment_styles(document, first - 1, first - 1 + 1) | _fragment_styles(
+        document, first, first + 1
+    )
+    return next(iter(styles)) if len(styles) == 1 else Style.NONE
+
+
+def _format_at(document: QTextDocument, first: int, last: int) -> QTextCharFormat:
+    """Return the character format the words stand in, so a font or colour survives an edit."""
+    for position in (first, first - 1, last):
+        if 0 <= position < document.characterCount():
+            block = document.findBlock(position)
+            iterator = block.begin()
+            while not iterator.atEnd():
+                fragment = iterator.fragment()
+                if fragment.isValid():
+                    start = fragment.position()
+                    if start <= position < start + fragment.length():
+                        return QTextCharFormat(fragment.charFormat())
+                iterator += 1
+    return QTextCharFormat()
+
+
+def _with_style(base: QTextCharFormat, style: Style) -> QTextCharFormat:
+    """Return *base* with its character styles set to *style*: the font is left alone.
+
+    The colour is the one the view shows the style in, so words written over a struck run are
+    red and an insertion mark is blue; a run of no style takes the text's own colour again.
+    """
+    fmt = QTextCharFormat(base)
+    fmt.setForeground(foreground_of(style))
+    fmt.setFontWeight(QFont.Weight.Bold if Style.BOLD in style else QFont.Weight.Normal)
+    fmt.setFontItalic(Style.ITALIC in style)
+    fmt.setFontUnderline(Style.UNDERLINE in style)
+    fmt.setFontStrikeOut(Style.STRIKE in style)
+    if Style.SUPERSCRIPT in style:
+        fmt.setVerticalAlignment(QTextCharFormat.VerticalAlignment.AlignSuperScript)
+    elif Style.SUBSCRIPT in style:
+        fmt.setVerticalAlignment(QTextCharFormat.VerticalAlignment.AlignSubScript)
+    else:
+        fmt.setVerticalAlignment(QTextCharFormat.VerticalAlignment.AlignNormal)
     return fmt
 
 
@@ -633,18 +731,48 @@ class FinalView(_EditableView):
 
         The edits are applied last to first, so an earlier one never moves a later one, and the
         whole action is one edit block: one Ctrl+Z takes it back.
+
+        Every edit carries its character format, because Qt's own rule differs from the one the
+        domain applies (:func:`~teachers_teammate.domain.document_edits.apply_edits`): a
+        replacement takes the style of the run it replaces, and an insertion only a style both
+        neighbours share.  The font of the place is kept, so the written words look like the ones
+        around them.
         """
         if self._map is None or not edits or self.isReadOnly():
             return
-        cursor = QTextCursor(self.document())
+        document = self.document()
+        cursor = QTextCursor(document)
         cursor.beginEditBlock()
         for edit in sorted(edits, key=lambda edit: edit.start, reverse=True):
-            first, last = self._map.span(edit.start, edit.end)
-            cursor.setPosition(first)
-            cursor.setPosition(last, QTextCursor.MoveMode.KeepAnchor)
-            cursor.insertText(edit.text)
+            for piece in self._pieces(edit):
+                first, last = self._map.span(piece.start, piece.end)
+                style = _edit_style(document, first, last)
+                cursor.setPosition(first)
+                cursor.setPosition(last, QTextCursor.MoveMode.KeepAnchor)
+                cursor.insertText(piece.text, _with_style(_format_at(document, first, last), style))
         cursor.endEditBlock()
         self.flush()
+
+    def _pieces(self, edit: TextEdit) -> list[TextEdit]:
+        """Return *edit* split into the places it reaches into, the last place first.
+
+        A place is what the document shows as one stretch of text: a paragraph, a list item, a
+        table cell.  The gap between two of them — the blank line, the marker, the separator — is
+        part of neither, so the text of an edit that crosses one is split at it, one part per
+        place; a place left without a part loses the words the edit covered there.  Qt would merge
+        the two places instead, and the domain's rule keeps them.
+        """
+        if self._map is None or edit.start == edit.end:
+            return [edit]
+        places = _places(self._map, edit.start, edit.end)
+        if not places:
+            return []
+        gaps = [self._plain[before[1] : after[0]] for before, after in pairwise(places)]
+        parts = split_at_gaps(edit.text, gaps)
+        return [
+            TextEdit(start, end, part)
+            for (start, end), part in reversed(list(zip(places, parts, strict=False)))
+        ]
 
 
 class MarkedView(CheckTextView):
@@ -660,7 +788,7 @@ class MarkedView(CheckTextView):
 
     def show_document(self, doc: CheckDocument, masking: Masking, *, chosen: str = "") -> None:
         """Show *doc*: the corrected text, the student's words, and the marks of the review."""
-        text = masking.mask(doc.corrected_text)
+        text = masking.mask(doc.corrected)
         self._struck = ()
         self.set_text(text, doc.text_format)
         self._chosen = chosen

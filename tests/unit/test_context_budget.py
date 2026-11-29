@@ -135,8 +135,8 @@ def test_a_text_of_a_page_and_a_half_is_split_at_the_review_budget() -> None:
     short = (sentence * 70)[:2_555]
     long = (sentence * 100)[:3_714]
 
-    assert len(split_for_budget(short, budget)) == 1
-    assert len(split_for_budget(long, budget)) > 1
+    assert len(split_for_budget(short, budget, text_format="plain")) == 1
+    assert len(split_for_budget(long, budget, text_format="plain")) > 1
 
 
 @pytest.mark.use_case("Context_Budget")

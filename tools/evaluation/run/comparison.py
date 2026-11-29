@@ -18,6 +18,7 @@ from collections.abc import Callable, Iterator, Sequence
 import time
 from typing import TYPE_CHECKING, Protocol
 
+from teachers_teammate.domain.formatted_text import PLAIN
 from teachers_teammate.domain.proofreading.result import CorrectionOutcome
 from teachers_teammate.exceptions import StageError
 
@@ -112,7 +113,7 @@ class WritingModelComparison:
         started = self._clock()
         failure = ""
         try:
-            outcome = corrector.correct(record.source, language)
+            outcome = corrector.correct(record.source, language, text_format=PLAIN)
         except StageError as exc:
             # A proofreading that did not happen is a row in the run file, not the end of the
             # run: the answer keeps the source and says what the stage reported.

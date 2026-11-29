@@ -105,7 +105,7 @@ class AnonymizationService:
         never hide different things in the same document.
 
         Args:
-            text: Raw text to anonymize.
+            text: The text to anonymize.
             language: Document language — selects the primary spaCy model.
             config: :class:`AnonymizerConfig` controlling the optional secondary
                 NER model and regex patterns.  ``None`` uses the default config.

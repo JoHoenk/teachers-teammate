@@ -10,11 +10,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from ...domain.formatted_text import TextFormat
-
 if TYPE_CHECKING:
     from ...domain.proofreading.review import CorrectionReview
     from ...domain.stages import Stage
+    from ...domain.text import Text
 
 
 @dataclass(frozen=True)
@@ -28,15 +27,16 @@ class ProcessingResult:
     ok: bool
     message: str
     preview_img: str = ""
-    raw_text: str = ""
-    correction_text: str = ""
+    transcription: Text | None = None
+    """The document's text: what was read, or the teacher's fix where they made one."""
+    corrected: Text | None = None
+    """The text a teacher reads: the teacher's own where they edited it, else the machine's
+    answer.  ``None`` until something was proofread."""
     evaluation_text: str = ""
     warnings: tuple[str, ...] = ()
-    text_format: TextFormat = "plain"
-    """Notation of ``raw_text`` and ``correction_text`` (``"plain"`` or ``"markdown"``)."""
-    correction_review: CorrectionReview | None = None
+    answer_review: CorrectionReview | None = None
     """Explanations and unclear expressions of the proofreading, ``None`` without a review."""
-    correction_warning: str = ""
+    answer_warning: str = ""
     """Why this file has no review (e.g. the fallback to corrections-only); empty when none."""
     skipped: bool = False
     """The file was left out on purpose (a scan while text recognition is off): neither a
@@ -66,11 +66,10 @@ class ProcessingResult:
         stage: str = "",
         *,
         preview_img: str = "",
-        raw_text: str = "",
-        correction_text: str = "",
-        text_format: TextFormat = "plain",
-        correction_review: CorrectionReview | None = None,
-        correction_warning: str = "",
+        transcription: Text | None = None,
+        corrected: Text | None = None,
+        answer_review: CorrectionReview | None = None,
+        answer_warning: str = "",
     ) -> ProcessingResult:
         """Return the result of a file stopped at *stage*, carrying only what is stored.
 
@@ -80,11 +79,10 @@ class ProcessingResult:
             False,
             "",
             preview_img=preview_img,
-            raw_text=raw_text,
-            correction_text=correction_text,
-            text_format=text_format,
-            correction_review=correction_review,
-            correction_warning=correction_warning,
+            transcription=transcription,
+            corrected=corrected,
+            answer_review=answer_review,
+            answer_warning=answer_warning,
             stopped=True,
             stopped_stage=stage,
         )
@@ -106,11 +104,10 @@ def stopped_result(
     stage: Stage,
     *,
     preview_img: str = "",
-    raw_text: str = "",
-    correction_text: str = "",
-    text_format: TextFormat = "plain",
-    correction_review: CorrectionReview | None = None,
-    correction_warning: str = "",
+    transcription: Text | None = None,
+    corrected: Text | None = None,
+    answer_review: CorrectionReview | None = None,
+    answer_warning: str = "",
 ) -> Stopped:
     """Return the stop that ends a file at *stage*.
 
@@ -121,10 +118,9 @@ def stopped_result(
         ProcessingResult.stopped_at(
             stage,
             preview_img=preview_img,
-            raw_text=raw_text,
-            correction_text=correction_text,
-            text_format=text_format,
-            correction_review=correction_review,
-            correction_warning=correction_warning,
+            transcription=transcription,
+            corrected=corrected,
+            answer_review=answer_review,
+            answer_warning=answer_warning,
         )
     )

@@ -132,13 +132,7 @@ def _outcome(source_id: str, name: str, result: ProcessingResult) -> FileOutcome
 
 def _review_line(result: ProcessingResult) -> str:
     """Return ``"7 changes, 2 unclear"`` for *result*, counted on the diff of the saved texts."""
-    if result.correction_review is None:
+    if result.answer_review is None or result.transcription is None or result.corrected is None:
         return ""
-    from ..ocr_formats import plain_text_of  # noqa: PLC0415
-
-    aligned = align(
-        plain_text_of(result.raw_text, result.text_format),
-        plain_text_of(result.correction_text, result.text_format),
-        result.correction_review,
-    )
+    aligned = align(result.transcription.plain, result.corrected.plain, result.answer_review)
     return review_summary(aligned)

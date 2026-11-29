@@ -38,9 +38,19 @@ REPEATS = 3
 """How many repeats a group needs before a comparison judges it."""
 
 MODEL_AXES: frozenset[str] = frozenset(
-    {"model", "model_digest", "temperature", "sampling", "step_one_prompt", "compact_json"}
+    {
+        "model",
+        "model_digest",
+        "temperature",
+        "sampling",
+        "step_one_prompt",
+        "compact_json",
+        "replay",
+    }
 )
 """The axes a comparison may vary: each model is run with its own request, at its own temperature.
+
+A replay is of one model's own run, so its source varies with the model.
 
 Every model starts at the temperature the app sends it, which differs between models, and a
 refinement compares one model at two temperatures; the comparison prints both.  Everything else has

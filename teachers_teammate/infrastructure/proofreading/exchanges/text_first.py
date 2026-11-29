@@ -168,7 +168,26 @@ class TextFirstExchange:
                 reports=tuple(reports),
                 left_out=len(left_out),
             )
+        return self._reviewed(source, corrected, ctx, reports, warnings, left_out)
 
+    def review(self, source: str, corrected: str, ctx: ProofreadContext) -> ExchangeResult:
+        """Return the review of *corrected*, a step-① text of *source*, from steps ② and ③ alone.
+
+        The steps after ① exactly as :meth:`proofread` runs them, for a corrected text that was
+        made earlier: the evaluation tools replay stored step-① answers through it.
+        """
+        return self._reviewed(source, corrected, ctx, [], [], ())
+
+    def _reviewed(
+        self,
+        source: str,
+        corrected: str,
+        ctx: ProofreadContext,
+        reports: list[StepReport],
+        warnings: list[str],
+        left_out: Sequence[LeftOut],
+    ) -> ExchangeResult:
+        """Return *corrected* with the review steps ② and ③ make of it."""
         raw_plain = plain_text_of(source, ctx.text_format)
         corrected_plain = plain_text_of(corrected, ctx.text_format)
         hunks = word_diff(raw_plain, corrected_plain)

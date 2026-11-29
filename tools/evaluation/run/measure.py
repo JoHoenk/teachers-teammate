@@ -599,6 +599,7 @@ def run_header(  # noqa: PLR0913  # a record of many independent facts
     question_sha256: str,
     texts: int,
     provider: str = OLLAMA,
+    replay: str = "",
 ) -> RunHeader:
     """Return the header every session of one run shares: what it was run on and how.
 
@@ -616,7 +617,8 @@ def run_header(  # noqa: PLR0913  # a record of many independent facts
     silently rewriting the record.
 
     *steps* is narrowed to what the profile lets run: a model whose profile switches the unclear
-    check off never sends step ③, so the header does not claim it did.
+    check off never sends step ③, so the header does not claim it did.  *replay* is the series key
+    hash of the run whose step-① answers a replay reviews (:mod:`.replay`), empty otherwise.
     """
     ran = steps_that_run(steps, profile)
     info = probe.model_info(model)
@@ -655,6 +657,7 @@ def run_header(  # noqa: PLR0913  # a record of many independent facts
                 )
             ),
             fingerprint=stamp.fingerprint,
+            replay=replay,
         ),
         run=RunSettings(seed=seed, repeat=repeat, timeout=timeout),
         model_info=info,

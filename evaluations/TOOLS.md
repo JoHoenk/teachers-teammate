@@ -202,6 +202,21 @@ was loaded is *shared* and left out of speed and memory figures (`run/measure.py
 only the server probe. `--log FILE` writes one JSON line per event. A run that skipped setups lists
 them at the end and still exits 0.
 
+**Replay.** `evaluate replay --run FILE` sends steps ② and ③ again on the corrected text a stored
+`text-first` run kept, so a setup of the later steps is measured on the same corrections without
+step ①:
+
+```bash
+bazel run //tools:evaluate -- replay --store $EVALS --machine ID --run runs/<file> [--steps explain]
+```
+
+The source decides the test set, the model, step ①'s request and the repeat; the server's digest of
+the model must be the source's. `--steps explain` turns step ③ off (default `explain,unclear`). The
+stored text is cut where the app cuts the source today, and each piece goes through
+`TextFirstExchange.review`. A text whose step ① failed stays failed. Each source writes its own file,
+whose `replay` axis is the source's series key hash; its requests are steps ② and ③ only
+(`run/replay.py`).
+
 **Protocol version.** `run` fingerprints the request side (every request the probe text produces,
 the text budget, the repair message, the answer format version) and exits 2 when
 `core/protocol.json` does not accept it, committed or not. Then add an entry with the new

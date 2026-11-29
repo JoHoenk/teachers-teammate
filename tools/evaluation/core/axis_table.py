@@ -172,6 +172,11 @@ def _label_hash(value: Any) -> str:
     return ",".join(f"{code}={digest8(str(digest))}" for code, digest in sorted(value.items()))
 
 
+def _label_short_hash(value: Any) -> str:
+    """Return a hash as its first eight digits, enough to tell two sources apart in a name."""
+    return str(value)[:8]
+
+
 def _label_temperature(value: Any) -> str:
     """Return a temperature as ``temperature 0.4``, never as ``T0.4``."""
     return f"temperature {_label_value(value)}"
@@ -325,6 +330,16 @@ AXES: tuple[Axis, ...] = (
         tag=lambda value: _tag_value(model_slug(str(value))),
         compare_role=FIXED,
         doc="The model tag that wrote the explanations, when another model did.",
+    ),
+    Axis(
+        "replay",
+        "replay",
+        "",
+        label=_label_short_hash,
+        tag=_label_short_hash,
+        compare_role=FIXED,
+        doc="The series key hash of the run whose step-① answers steps ② and ③ were replayed on; "
+        "empty for a run that sent step ① itself.",
     ),
     Axis(
         "instructions",

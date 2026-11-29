@@ -10,6 +10,8 @@ import pytest
 from teachers_teammate.exceptions import OCRDeadlineError, OCRError, OllamaUnreachableError
 from teachers_teammate.infrastructure.ppocr.detect import DetectorSettings
 from teachers_teammate.messages import Message, MessageKey, detail, unreachable
+from tools.evaluation.core.performance import LoadedModel
+from tools.evaluation.run.measure import CardUsedError, MeasuredRun
 from tools.ocr_eval import pages, presets, records, runs, runner
 from tools.ocr_eval.engine import Answer, Ask, detector_settings, numbers_of
 
@@ -64,6 +66,80 @@ class FakeEngine:
         if text is None:
             raise OCRError(Message(MessageKey.MODELS_NOT_DOWNLOADED))
         return Answer(text=text, seconds=0.5, memory_mb=128)
+
+
+class _Recorder:
+    """The recording client a measured run drains: it sends no seed and holds no request."""
+
+    seed = None
+
+    def drain(self) -> tuple:
+        """Return no request: the fake engine sends none."""
+        return ()
+
+
+class _Probe:
+    """A server that reports its version, the model's details and what it holds."""
+
+    def __init__(self, *, on_card_mb: int = 6000, others: tuple[str, ...] = ()) -> None:
+        self._loaded = (
+            LoadedModel("qwen3-vl:8b", on_card_mb << 20, on_card_mb << 20),
+            *(LoadedModel(name, 1 << 30, 1 << 30) for name in others),
+        )
+        self.unloaded: list[str] = []
+
+    def version(self) -> str:
+        """Return the server's version."""
+        return "0.12.3"
+
+    def model_info(self, tag: str) -> dict:
+        """Return the model's details as the server lists them."""
+        return {"digest": "sha", "quantization": "Q4_K_M", "parameter_size": "8.8B"}
+
+    def loaded(self) -> tuple[LoadedModel, ...]:
+        """Return what the server holds."""
+        return self._loaded
+
+    def unload(self, name: str) -> None:
+        """Note the model asked to go."""
+        self.unloaded.append(name)
+
+    def unload_all(self, **_kwargs) -> None:
+        """Hold nothing else."""
+
+
+class _Sampler:
+    """A card whose memory rises by the model's size while a page is read."""
+
+    baseline_mb: int | None = 800
+
+    def __init__(self) -> None:
+        self.running = False
+
+    def start(self) -> None:
+        """Start sampling."""
+        self.running = True
+
+    def stop(self) -> None:
+        """Stop sampling."""
+        self.running = False
+
+    def peak_mb(self, since: float, until: float) -> int | None:
+        """Return the peak while a page was read."""
+        return 6800
+
+
+def _gauge(probe: _Probe, sampler: _Sampler | None, *, cpu_only: bool = False) -> runner.Gauge:
+    """Return a model's gauge: the measurement protocol around a fake server and card."""
+    measured = MeasuredRun(
+        client=_Recorder(), probe=probe, model="qwen3-vl:8b", sampler=sampler, cpu_only=cpu_only
+    )
+    return runner.Gauge(measured, probe, "amd" if sampler else "", isolate=True)
+
+
+def _model() -> FakeEngine:
+    """Return an Ollama model that reads every page right."""
+    return FakeEngine("Hallo Welt", engine="ollama", model="qwen3-vl:8b", digest="sha")
 
 
 def _set(
@@ -440,3 +516,118 @@ def test_a_second_run_of_one_name_is_refused_until_it_is_replaced(tmp_path: Path
     again, _record = runner.run(plan, engine=FakeEngine("Hallo Welt"), replace=True)
 
     assert again == first
+
+
+def test_a_repeat_reads_every_page_again(tmp_path: Path) -> None:
+    """Given a finished run
+    When   the same plan is run as its second repeat
+    Then   every page is asked again, and the record and its name say which repeat it is
+    """
+    set_root = _set(tmp_path / "pages")
+    plan = _plan(set_root, tmp_path / "store", tmp_path / "cache")
+    first, _record = runner.run(plan, engine=FakeEngine("Hallo Welt"))
+    again = FakeEngine("Hallo Welt")
+
+    second, record = runner.run(replace(plan, repeat=2), engine=again)
+
+    assert len(again.read_pages) == 2
+    assert record.header.repeat == 2
+    assert second.name == first.name.replace(runs.RUN_SUFFIX, f"--r2{runs.RUN_SUFFIX}")
+
+
+def test_a_sample_reads_the_same_few_pages_every_time(tmp_path: Path) -> None:
+    """Given a set of six pages
+    When   two runs each read a sample of three
+    Then   both read the same three pages, in the set's order
+    """
+    names = ("s01", "s02", "s03", "s04", "s05", "s06")
+    set_root = _set(tmp_path / "pages", names=names)
+    plan = replace(_plan(set_root, tmp_path / "store", tmp_path / "cache"), sample=3)
+
+    first = runner.execute(plan, engine=FakeEngine())
+    second = runner.execute(replace(plan, repeat=2), engine=FakeEngine())
+
+    read = [page.page for page in first.pages]
+    assert len(read) == 3
+    assert read == sorted(read)
+    assert read == [page.page for page in second.pages]
+    assert first.header.sample == 3
+
+
+def test_a_measured_run_records_the_server_and_the_card(tmp_path: Path) -> None:
+    """Given a model's run with a gauge that samples the card
+    When   the run is made
+    Then   the header holds the server's version, the quantisation, the sampler and the idle card,
+           each page its peak, the model is unloaded afterwards and the sampler stopped
+    """
+    set_root = _set(tmp_path / "pages")
+    probe, sampler = _Probe(), _Sampler()
+
+    record = runner.execute(
+        _plan(set_root, tmp_path / "store", tmp_path / "cache", model="qwen3-vl:8b"),
+        engine=_model(),
+        gauge=_gauge(probe, sampler),
+    )
+
+    header = record.header
+    assert (header.ollama_version, header.quantization, header.parameter_size) == (
+        "0.12.3",
+        "Q4_K_M",
+        "8.8B",
+    )
+    assert (header.gpu_sampler, header.vram_baseline_mb, header.isolated) == ("amd", 800, True)
+    assert [page.vram_peak_mb for page in record.pages] == [6800, 6800]
+    assert probe.unloaded == ["qwen3-vl:8b"]
+    assert not sampler.running
+
+
+def test_a_page_read_beside_another_model_is_marked_shared(tmp_path: Path) -> None:
+    """Given a server that holds another model besides the one read with
+    When   the run is made
+    Then   every page is marked as shared, so the report leaves its seconds out
+    """
+    set_root = _set(tmp_path / "pages")
+
+    record = runner.execute(
+        _plan(set_root, tmp_path / "store", tmp_path / "cache", model="qwen3-vl:8b"),
+        engine=_model(),
+        gauge=_gauge(_Probe(others=("gemma4:e4b",)), None),
+    )
+
+    assert all(page.shared for page in record.pages)
+
+
+def test_a_cpu_only_model_on_the_card_ends_the_run(tmp_path: Path) -> None:
+    """Given a CPU-only run whose model the server put on the card anyway
+    When   the run is made
+    Then   it ends before the first page, writes nothing, and the sampler is stopped
+    """
+    set_root = _set(tmp_path / "pages")
+    plan = _plan(set_root, tmp_path / "store", tmp_path / "cache", model="qwen3-vl:8b")
+    sampler = _Sampler()
+    engine = _model()
+
+    with pytest.raises(CardUsedError):
+        runner.run(
+            replace(plan, cpu_only=True),
+            engine=engine,
+            gauge=_gauge(_Probe(), sampler, cpu_only=True),
+        )
+
+    assert engine.read_pages == []
+    assert runs.run_files(plan.store) == []
+    assert not sampler.running
+
+
+def test_a_page_records_where_the_reading_missed_a_word(tmp_path: Path) -> None:
+    """Given a page whose transcription reads "Hallo Welt" and a reading of "Hallo Welf"
+    When   the run is made
+    Then   the page holds the position of the second word, and no word itself
+    """
+    set_root = _set(tmp_path / "pages", names=("s01",))
+
+    record = runner.execute(
+        _plan(set_root, tmp_path / "store", tmp_path / "cache"), engine=FakeEngine("Hallo Welf")
+    )
+
+    assert record.pages[0].missed == (1,)

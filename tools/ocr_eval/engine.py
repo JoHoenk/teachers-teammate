@@ -89,6 +89,10 @@ class Answer:
     done_reason: str = ""
     """Ollama's reason for stopping, or :data:`DEADLINE`; ``""`` for the reader, which has none."""
     memory_mb: int = 0
+    vram_peak_mb: int | None = None
+    """The card's peak memory while the page was read; ``None`` when no sampler watched it."""
+    shared: bool = False
+    """Another model was loaded while the page was read, so its seconds are not clean."""
 
     @property
     def cut_off(self) -> bool:

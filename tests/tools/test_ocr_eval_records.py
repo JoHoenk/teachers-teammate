@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+from dataclasses import replace
 import importlib
 from pathlib import Path
 
@@ -61,6 +62,36 @@ def test_a_record_reads_back_as_it_was_written() -> None:
     read = records.RunRecord.from_dict(written.to_dict())
 
     assert read == written
+
+
+def test_a_measured_repeat_reads_back_as_it_was_written() -> None:
+    """Given a record of a repeat with the card sampled and the words a reading missed
+    When   it is written and read back
+    Then   the peaks, the idle baseline, the repeat and the missed positions are the same
+    """
+    written = _record()
+    written = records.RunRecord(
+        header=replace(
+            written.header,
+            repeat=2,
+            sample=10,
+            ollama_version="0.12.3",
+            quantization="Q8_0",
+            parameter_size="7.6B",
+            isolated=True,
+            gpu_sampler="agent/amd",
+            vram_baseline_mb=812,
+        ),
+        pages=(
+            replace(written.pages[0], vram_peak_mb=7340, shared=True, missed=(3, 7)),
+            replace(written.pages[0], page="s02", vram_peak_mb=None),
+        ),
+    )
+
+    read = records.RunRecord.from_dict(written.to_dict())
+
+    assert read == written
+    records.validate(written.to_dict())
 
 
 def test_a_page_without_a_field_that_has_no_default_is_refused() -> None:

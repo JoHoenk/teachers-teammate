@@ -216,3 +216,13 @@ def test_a_long_answer_without_a_repeated_sequence_is_no_loop() -> None:
     answer = " ".join(f"w{index}" for index in range(16))
 
     assert "loop" not in metrics.score(answer, answer).flags.names()
+
+
+def test_missed_names_the_words_read_otherwise_or_not_at_all() -> None:
+    """Given a transcription of four words and an answer that misreads one and drops another
+    When   it is scored
+    Then   missed holds the positions of those two, and not of the illegible mark
+    """
+    score = metrics.score("Der Hunt bellt", "Der Hund [?] bellt laut")
+
+    assert score.missed == (1, 4)

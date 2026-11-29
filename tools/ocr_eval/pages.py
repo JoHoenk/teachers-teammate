@@ -27,6 +27,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 import json
 from pathlib import Path
+import random
 import sys
 
 from teachers_teammate.domain.language import language_name
@@ -49,6 +50,9 @@ SPLIT_SEED = 20261128
 
 TUNE_SHARE = 0.7
 """The share of the pages a campaign may choose on; the rest is the check set."""
+
+SAMPLE_SEED = 20261129
+"""The seed a run's page sample is drawn with, so every repeat of a sample reads the same pages."""
 
 
 @dataclass(frozen=True)
@@ -305,3 +309,16 @@ def _duplicated_id(found: Sequence[Case]) -> str:
             )
         seen[case.page_id] = where
     return ""
+
+
+def sampled(found: Sequence[Case], count: int) -> tuple[Case, ...]:
+    """Return *count* of *found*, drawn with a fixed seed and kept in the set's order.
+
+    The draw depends only on the page ids, so a repeat of a sample reads the same pages.  A
+    *count* of 0, or one the pages do not reach, is every page.
+    """
+    if not count or count >= len(found):
+        return tuple(found)
+    ids = sorted(case.page_id for case in found)
+    chosen = set(random.Random(SAMPLE_SEED).sample(ids, count))
+    return tuple(case for case in found if case.page_id in chosen)

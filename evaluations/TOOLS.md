@@ -61,41 +61,46 @@ Then write the gate record in `$EVALS/gates/` and enter the catalog values
 
 ## Gate 1: the structured-output check
 
-**Request.** The one-request review of the evaluation baseline (`tools/evaluation/run/one_request/`):
-the B2 system prompt in the text's language, the JSON schema as `format`, `think=False`, the model's
-step-① temperature (`--temperature` overrides it) and the proofreading window (`--num-ctx`). A test
-pins it to the one-request corrector's request.
+**Request.** The app's own exchange, `TextFirstExchange`
+(`infrastructure/proofreading/exchanges/text_first.py`), on the app's `OllamaPort` with every request
+recorded: ① the corrected text, ② the explanation of every change, ③ the unclear wording. No
+request is rebuilt here, so the gate cannot drift from the app — the prompt, the answers' shapes,
+the window check, the timeouts, the cut-off retry, the text budget and what a failed step means
+are the app's. The gate adds only its deadline for a whole answer, and stops on an outage instead
+of failing the model. A test pins the gate's requests to an app run's.
 
 **Fixtures** (`checks/gate1_fixtures.py`): plain English, German and French; Markdown; one full
-German page; one German page filling the corrector's budget (`structured_check.review_budget`,
-pinned to `NativeOllamaCorrector.max_text_chars`). A fixture over budget is reported, not sent; CI
-keeps the shipped ones within it.
+German page; one German page filling the exchange's own budget
+(`TextFirstExchange.max_text_chars` at the checked window). A fixture over budget is reported, not
+sent; CI keeps the shipped ones within it.
 
 **Verdict per run**, first failure wins:
 
-| Hard | Soft |
-| --- | --- |
-| too long, request failed, cut off (`done_reason == "length"`) | invalid, no sentences, unchanged, too few sentences placed, partial coverage of a long fixture, too few explained |
+| Step | Hard | Soft |
+| --- | --- | --- |
+| ① the corrected text | too long, request failed, cut off (`done_reason == "length"`), unusable — the exchange kept the source | cut off once and answered on the app's second try (`CUT_OFF_ONCE`), unchanged |
+| ② explanations, ③ unclear | invalid against the app's `ExplainAnswer` / `UnclearAnswer`, or no answer at all | too few explained (`count_explained`), partial coverage of a long fixture |
 
 Every fixture runs three times above temperature 0, once at 0. How many soft failures pass, when a
 second round runs and the explained share: `CheckRule` (`checks/check_rule.py`).
 
-**Second try.** As in the app, a cut-off answer is asked once more; `RecordingClient` sends
-`seed + k` for the *k*-th identical request. Cut off twice is `TRUNCATED` (hard), cut off once then
-answered is `CUT_OFF_ONCE` (soft).
+**Second try.** As in the app: a cut-off ① is asked once more inside the run, so a run records both
+requests. Cut off twice is `TRUNCATED` (hard), cut off once and answered is `CUT_OFF_ONCE` (soft).
 
-**Output.** Per run: placed, explained, orphans, covered, tokens, margin (what the window had left),
+**Output.** Per run: explained, orphans, covered, tokens, margin (what the window had left),
 `done_reason`, seconds. The summary warns when the smallest margin on the budget fixture is below a
-tenth of the window. The header names what the verdict is valid for: tool commit, Ollama version,
-window, temperature, eval version and fingerprint, `ANSWER_FORMAT_VERSION`, and per model its digest,
+tenth of the window. The header names what the verdict is valid for: the exchange, tool commit,
+Ollama version, window, temperature, eval version and fingerprint, and per model its digest,
 quantisation and size. It notes when the app would run the model at a larger window than checked.
 
-**Re-judging.** `--answers DIR` saves every answer (kept local). `recheck FILE` judges them again
-with the current rule, without a server; it refuses another fingerprint or a changed text.
+**Re-judging.** `--answers DIR` saves every request and answer (kept local), one line per step.
+`recheck FILE` replays them through the exchange with the current rule, without a server; it refuses
+another fingerprint, another exchange or a changed text.
 
-**A verdict belongs to the exact tag.** The app sends only the temperature and `num_ctx`; `top_k`,
-`top_p`, penalties and the chat template come from the tag's packaging, which the check prints.
-Check a Hugging Face build as its own tag.
+**A verdict belongs to the exact tag.** The app sends the temperature, `num_ctx` and the sampling
+values a step's request profile names; everything else (`top_k`, `top_p`, penalties, the chat
+template) comes from the tag's packaging, which the check prints. Check a Hugging Face build as its
+own tag.
 
 ### The smoke check
 
@@ -113,8 +118,9 @@ A pass means "no sign of a systematic fault", not "passes gate 1". `--no-smoke` 
   loads the model). `--deadline` bounds the whole answer (`0`: none), since a model on Ollama's
   llama.cpp runner can run past the window and the app sends no `num_predict`; past it the stream
   is closed and the run counts as cut off.
-- **Per exchange:** `one-request-review` gets gate 1's own requests; `text-first` step ①'s request
-  on the plain fixtures; `one-request-text` its request on the short fixtures.
+- **Per exchange:** `text-first` (and `correct-only`) gets step ①'s request on the plain fixtures;
+  `one-request-text` its request on the short fixtures. `one-request-review` is not screened — gate 1
+  asks the app's exchange, and nothing judges a review answer.
 - **Continuing:** the smoke runs are gate 1 runs. `structured-output --continue FILE` sends only the
   missing ones. A failed smoke check is continued only with `--force`, never after a hard failure.
 

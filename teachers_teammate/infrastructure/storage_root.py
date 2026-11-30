@@ -29,6 +29,12 @@ but time to rebuild.  Settings and speed measurements cannot be rebuilt, so they
 per-user *config* and *data* folders (``platformdirs.user_config_dir`` / ``user_data_dir``).  With ``TEACHERS_TEAMMATE_TMPDIR`` set all three roots are that one folder.
 Files an earlier version wrote into the cache are moved over once.
 
+Downloads ignore the temporary folder
+-------------------------------------
+The add-on packages and the models a teacher downloaded live under
+:func:`app_data_folder`, which never follows ``TEACHERS_TEAMMATE_TMPDIR``: a test run must not
+download hundreds of megabytes into a temporary folder, and must not find another test's copy.
+
 What this module does NOT do
 -----------------------------
 - It does not decide how files are laid out inside the storage root — that is
@@ -53,7 +59,7 @@ from platformdirs import user_cache_dir
 
 from ..config import override_root
 from ..exceptions import ConfigFileNotFoundError, StorageResolutionError
-from ..messages import config_file_missing, storage_root_unresolved
+from ..messages import config_file_missing, kind_of, storage_root_unresolved
 
 __all__ = [
     "StorageRoot",
@@ -177,7 +183,9 @@ def _user_root(kind: str) -> Path:
     try:
         path.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
-        _log.warning("Cannot use %s (%s); keeping the %s in the storage root", path, exc, kind)
+        _log.warning(
+            "Cannot use %s (%s); keeping the %s in the storage root", path, kind_of(exc), kind
+        )
         return resolve_storage_root().path
     return path
 
@@ -186,7 +194,8 @@ def app_data_folder() -> Path:
     """Return the per-user data folder of the app, without creating it.
 
     What belongs next to the data root but not in it — the add-on packages and the downloaded
-    models — hangs off this folder.
+    models — hangs off this folder.  It ignores ``TEACHERS_TEAMMATE_TMPDIR`` on purpose: no
+    test downloads into a temporary folder, and a test never finds another one's models.
     """
     return _platform_dir("data")
 
@@ -216,7 +225,7 @@ def migrate_once(old: Path, new: Path) -> bool:
         new.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(old, new)
     except OSError as exc:
-        _log.warning("Could not move %s to %s: %s", old, new, exc)
+        _log.warning("Could not move %s to %s: %s", old, new, kind_of(exc))
         return False
     _log.info("Moved %s to %s", old, new)
     return True

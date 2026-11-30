@@ -58,7 +58,7 @@ from ..domain.teacher_work import text_identity
 from ..domain.text import Text
 from ..exceptions import RunStoppedError, StageError
 from ..interfaces import LoggingReporter, Reporter
-from ..messages import Message, detail, log_failure, message_of, model_not_compared
+from ..messages import Message, detail, kind_of, log_failure, message_of, model_not_compared
 from .document_view import DocumentStateView
 from .ports import (
     CompareResults,
@@ -491,7 +491,7 @@ class ModelComparisonService:
         try:
             return frozenset(self._ollama.activity(config.ollama_url).loaded_names())
         except Exception as exc:  # noqa: BLE001  # nothing to unload later; the answer still comes
-            _logger.debug("Cannot read what the server holds: %s", exc)
+            _logger.debug("Cannot read what the server holds: %s", kind_of(exc))
             return frozenset()
 
     def _unload_models_it_loaded(
@@ -507,7 +507,7 @@ class ModelComparisonService:
         try:
             loaded = self._ollama.activity(config.ollama_url).loaded_names()
         except Exception as exc:  # noqa: BLE001  # the answer stands; only the memory stays taken
-            _logger.warning("Cannot read what the server holds: %s", exc)
+            _logger.warning("Cannot read what the server holds: %s", kind_of(exc))
             return
         for name in loaded:
             if name not in before:

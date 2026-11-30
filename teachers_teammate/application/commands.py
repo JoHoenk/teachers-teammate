@@ -35,7 +35,7 @@ from ..domain.stages import normalize_stage
 from ..domain.task_text import locate
 from ..domain.teacher_work import WorkTooNewError
 from ..domain.text import Text
-from ..messages import Message, log_failure, message_of
+from ..messages import Message, kind_of, log_failure, message_of
 from ..run_rules import resolve_run_windows
 from .document_view import DocumentStateView
 from .merged_view import reconciled_view
@@ -316,10 +316,14 @@ class DocumentCommands:
         try:
             return documents.change(source, change)
         except WorkTooNewError as exc:
-            _logger.warning("Could not save the teacher's work for %s: %s", source.name, exc)
+            _logger.warning(
+                "Could not save the teacher's work for %s: %s", source.name, kind_of(exc)
+            )
             raise WorkNotSavedError(source.name, too_new=True) from exc
         except OSError as exc:
-            _logger.warning("Could not save the teacher's work for %s: %s", source.name, exc)
+            _logger.warning(
+                "Could not save the teacher's work for %s: %s", source.name, kind_of(exc)
+            )
             raise WorkNotSavedError(source.name, too_new=False) from exc
 
     def _view(self, config: Config, source: Path) -> DocumentStateView | None:

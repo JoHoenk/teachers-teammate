@@ -22,7 +22,7 @@ from PIL import Image as _PILImage
 
 from ...exceptions import PipelineInputError
 from ...interfaces import ImagePreprocessor
-from ...messages import image_unreadable
+from ...messages import image_unreadable, kind_of
 from ..image_io import read_image, write_image
 
 _logger = logging.getLogger(__name__)
@@ -158,7 +158,7 @@ def _read_source_info(image_path: Path) -> _SourceInfo:
                 camera_tags=bool(exif.get(_EXIF_MAKE) or exif.get(_EXIF_MODEL)),
             )
     except Exception as exc:  # noqa: BLE001  # PIL may raise format-specific errors; log and continue
-        _logger.warning("Could not read the metadata of %s: %s", image_path, exc)
+        _logger.warning("Could not read the metadata of %s: %s", image_path, kind_of(exc))
         return _SourceInfo()
 
 
@@ -170,4 +170,4 @@ def _restore_dpi(out_path: Path, dpi: tuple[float, float] | None) -> None:
         with _PILImage.open(out_path) as written:
             written.save(str(out_path), dpi=dpi)
     except Exception as exc:  # noqa: BLE001  # PIL save errors (permissions, disk full, unsupported format) are non-fatal; log and continue
-        _logger.warning("Could not restore DPI metadata on %s: %s", out_path, exc)
+        _logger.warning("Could not restore DPI metadata on %s: %s", out_path, kind_of(exc))

@@ -899,7 +899,7 @@ app_test(
 
 app_test(
     "services/test_stored_results.py",
-    deps = _APPLICATION_LIB,
+    deps = _PIPELINE_DEPS + _APPLICATION_LIB + [":service_helpers"],
 )
 
 app_test(
@@ -1007,6 +1007,16 @@ app_test(
 )
 
 app_test(
+    "release/test_run_scripts.py",
+    data = [
+        "//:repo_config",
+        "//tools/packaging:test_deb_install.sh",
+        "//tools/packaging:test_macos_install.sh",
+    ],
+    deps = ["//tools/build:build_tools_lib"],
+)
+
+app_test(
     "harness/test_walkthrough_folder.py",
     extra_srcs = [
         "e2e/__init__.py",
@@ -1055,7 +1065,10 @@ app_test(
 # No default stands in for a forgotten argument.
 app_test(
     "architecture/test_no_hidden_defaults.py",
-    data = ["//teachers_teammate:all_sources"],
+    data = [
+        "//teachers_teammate:all_sources",
+        "//tools:all_sources",
+    ],
 )
 
 # The window keeps no log pane: the log file holds the record, the status bar the last line.
@@ -1073,7 +1086,10 @@ app_test(
 
 app_test(
     "architecture/test_layer_imports.py",
-    data = ["//teachers_teammate:all_sources"],
+    data = [
+        "//teachers_teammate:all_sources",
+        "//tools:all_sources",
+    ],
 )
 
 app_test(
@@ -1135,6 +1151,13 @@ app_test(
 app_test(
     "architecture/test_silent_handlers.py",
     data = ["//teachers_teammate:all_sources"],
+)
+
+# Every cache of the package is either emptied by *Delete stored results* or declared harmless.
+app_test(
+    "architecture/test_owned_caches.py",
+    data = ["//teachers_teammate:all_sources"],
+    deps = _FORMAT_DEPS + _INFRASTRUCTURE_LIB + _APPLICATION_LIB,
 )
 
 app_test(
@@ -2743,6 +2766,13 @@ app_test(
     deps = _PIPELINE_DEPS + _INFRASTRUCTURE_LIB + ["@ocr_test_dependencies//ollama:pkg"] + [
         ":fake_ollama",
     ] + [":docx_text"],
+)
+
+app_test(
+    "integration/test_log_holds_no_error_words.py",
+    deps = _PIPELINE_DEPS + _INFRASTRUCTURE_LIB + ["@ocr_test_dependencies//ollama:pkg"] + [
+        ":fake_ollama",
+    ],
 )
 
 app_test(

@@ -13,29 +13,20 @@ from .domain.data_location import PROVIDER_OLLAMA
 from .domain.model_catalog import DEFAULT_WRITING_MODEL
 from .domain.stages import Stage
 
-_OLLAMA_GENERAL_DEFAULT = DEFAULT_WRITING_MODEL
+#: The tasks that send text to a model.  Proofreading and the content review ask the same
+#: provider for the same kind of answer, so they share one table of defaults.
+_TEXT_TASKS: tuple[Stage, ...] = (Stage.CORRECTION, Stage.EVALUATION)
 
-#: The online correction defaults must answer the review JSON schema, so each of them
-#: supports structured output.
-_DEFAULT_MODELS: dict[Stage, dict[str, str]] = {
-    Stage.CORRECTION: {
-        PROVIDER_OLLAMA: _OLLAMA_GENERAL_DEFAULT,
-        "openai": "gpt-4o-mini",
-        "anthropic": "claude-haiku-4-5",
-        "google": "gemini-2.0-flash",
-        "mistral": "mistral-small-latest",
-        "mistral_eu": "mistral-small-latest",
-        "cohere": "command-r-plus",
-    },
-    Stage.EVALUATION: {
-        PROVIDER_OLLAMA: _OLLAMA_GENERAL_DEFAULT,
-        "openai": "gpt-4o-mini",
-        "anthropic": "claude-haiku-4-5",
-        "google": "gemini-2.0-flash",
-        "mistral": "mistral-small-latest",
-        "mistral_eu": "mistral-small-latest",
-        "cohere": "command-r-plus",
-    },
+#: The online defaults must answer the review JSON schema, so each of them supports
+#: structured output.
+_DEFAULT_MODELS: dict[str, str] = {
+    PROVIDER_OLLAMA: DEFAULT_WRITING_MODEL,
+    "openai": "gpt-4o-mini",
+    "anthropic": "claude-haiku-4-5",
+    "google": "gemini-2.0-flash",
+    "mistral": "mistral-small-latest",
+    "mistral_eu": "mistral-small-latest",
+    "cohere": "command-r-plus",
 }
 
 
@@ -46,10 +37,8 @@ def default_model_for_task(provider: str, task: Stage | str) -> str:
         ValueError: For a task no provider serves (text recognition) or a name no provider
             declares.  A fallback here would answer for a typo with another service's model.
     """
-    stage = Stage._value2member_map_.get(task)
-    defaults = _DEFAULT_MODELS.get(stage) if stage is not None else None
-    if defaults is None:
+    if task not in _TEXT_TASKS:
         raise ValueError(f"no default model for task {task!r}")
-    if provider not in defaults:
-        raise ValueError(f"no default model for provider {provider!r} at {stage}")
-    return defaults[provider]
+    if provider not in _DEFAULT_MODELS:
+        raise ValueError(f"no default model for provider {provider!r} at {task}")
+    return _DEFAULT_MODELS[provider]

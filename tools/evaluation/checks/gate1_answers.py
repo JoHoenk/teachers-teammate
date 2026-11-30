@@ -11,13 +11,13 @@ Only the command's output, the record, is committed.
 
 A file is one header line and one line per run::
 
-    {"schema": 1, "kind": "gate1-answers", "date": ..., "eval_version": ...}
-    {"tag": ..., "fixture": ..., "attempt": 1, "text_sha256": ..., "answer": ..., "verdict": ...}
+    {"schema": 2, "kind": "gate1-answers", "date": ..., "exchange": "text-first", ...}
+    {"tag": ..., "fixture": ..., "run": 1, "step": "correct", "text_sha256": ..., ...}
 
 ``text_sha256`` is what makes a stale file visible: a fixture that changed since the answers were
-saved is refused instead of judged against a text the model never saw.  ``attempt`` is 1 for the
-first try and 2 for the second one after a cut-off answer, so ``recheck`` judges the pair the way
-the live run did.
+saved is refused instead of judged against a text the model never saw.  One line per request of
+the exchange, in the order they were made, so ``recheck`` replays the run the way the live run
+made it — a cut-off answer and the one that answered after it are two lines of the same run.
 """
 
 from __future__ import annotations
@@ -30,7 +30,9 @@ import json
 from pathlib import Path
 from typing import Any
 
-SCHEMA = 1
+from ..core.modes import Exchange, Step
+
+SCHEMA = 2
 """The layout of the file.  A reader refuses a file it does not know."""
 
 KIND = "gate1-answers"
@@ -44,7 +46,6 @@ class Header:
     date: str
     eval_version: int
     fingerprint: str
-    answer_format_version: int
     num_ctx: int
     temperature: float | None
     """The temperature every model was asked at, or ``None`` when each got its profile's."""
@@ -54,6 +55,9 @@ class Header:
     """The ``--compact-json`` choice of the invocation: ``catalog`` (each model's own), ``on`` or
     ``off``.  A word, where an answer's ``request_profile["compact_json"]`` is the boolean that
     model was really asked with."""
+    exchange: str = Exchange.TEXT_FIRST.value
+    """The exchange the runs asked: a gate 1 record names it, so an answer of another exchange is
+    never judged as a text-first run's."""
     fit_limit: str = ""
     """The ``--fit-limit`` the setups were screened under, so a record says what was checked.
     Empty in a file written before the screen applied a size limit."""
@@ -66,12 +70,12 @@ class Header:
             "date": self.date,
             "eval_version": self.eval_version,
             "fingerprint": self.fingerprint,
-            "answer_format_version": self.answer_format_version,
             "num_ctx": self.num_ctx,
             "temperature": self.temperature,
             "tool_commit": self.tool_commit,
             "ollama_version": self.ollama_version,
             "compact_json": self.compact_json,
+            "exchange": self.exchange,
             "fit_limit": self.fit_limit,
         }
 
@@ -91,12 +95,12 @@ class Header:
             date=str(data["date"]),
             eval_version=int(data["eval_version"]),
             fingerprint=str(data["fingerprint"]),
-            answer_format_version=int(data["answer_format_version"]),
             num_ctx=int(data["num_ctx"]),
             temperature=None if data["temperature"] is None else float(data["temperature"]),
             tool_commit=str(data["tool_commit"]),
             ollama_version=str(data["ollama_version"]),
             compact_json=_choice(data),
+            exchange=str(data.get("exchange", "")),
             fit_limit=str(data.get("fit_limit", "")),
         )
 
@@ -132,8 +136,8 @@ class Answer:
     text_sha256: str
     round: int
     run: int
-    request_failed: bool
     too_long: bool
+    """Whether the text did not fit the exchange's budget, which is what a run of no requests is."""
     done_reason: str
     prompt_eval_count: int
     eval_count: int
@@ -141,8 +145,16 @@ class Answer:
     answer: str
     verdict: str
     """The verdict the live run gave, for comparison only: ``recheck`` judges again."""
-    attempt: int = 1
-    """1 for the first try, 2 for the second one after a cut-off answer."""
+    step: str = str(Step.CORRECT)
+    """The request of the exchange this answer belongs to: ``correct``, ``explain`` or ``unclear``."""
+    failure: str = ""
+    """How the request ended: ``""`` answered, ``transport``, ``truncated``, ``invalid``."""
+    valid: bool | None = None
+    """Whether a structured answer validated against the shape the exchange asked for."""
+    timed_out: bool = False
+    """Whether the request failed because no first token arrived in time."""
+    deadline_hit: bool = False
+    """Whether the answer was still being written when the deadline abandoned it."""
     request_profile: dict[str, Any] = field(default_factory=dict)
     """The profile the model was asked with: its compact-JSON rule and its temperature."""
 
@@ -160,7 +172,6 @@ class Answer:
             "text_sha256": self.text_sha256,
             "round": self.round,
             "run": self.run,
-            "request_failed": self.request_failed,
             "too_long": self.too_long,
             "done_reason": self.done_reason,
             "prompt_eval_count": self.prompt_eval_count,
@@ -168,7 +179,11 @@ class Answer:
             "seconds": self.seconds,
             "answer": self.answer,
             "verdict": self.verdict,
-            "attempt": self.attempt,
+            "step": self.step,
+            "failure": self.failure,
+            "valid": self.valid,
+            "timed_out": self.timed_out,
+            "deadline_hit": self.deadline_hit,
             "request_profile": self.request_profile,
         }
 
@@ -192,7 +207,6 @@ class Answer:
             text_sha256=str(data["text_sha256"]),
             round=int(data["round"]),
             run=int(data["run"]),
-            request_failed=bool(data["request_failed"]),
             too_long=bool(data["too_long"]),
             done_reason=str(data["done_reason"]),
             prompt_eval_count=int(data["prompt_eval_count"]),
@@ -200,7 +214,11 @@ class Answer:
             seconds=float(data["seconds"]),
             answer=str(data["answer"]),
             verdict=str(data["verdict"]),
-            attempt=int(data.get("attempt", 1)),
+            step=str(data.get("step", Step.CORRECT)),
+            failure=str(data.get("failure", "")),
+            valid=None if data.get("valid") is None else bool(data["valid"]),
+            timed_out=bool(data.get("timed_out", False)),
+            deadline_hit=bool(data.get("deadline_hit", False)),
             request_profile=recorded,
         )
 

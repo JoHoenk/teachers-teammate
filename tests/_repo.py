@@ -23,6 +23,14 @@ def package_root() -> Path:
     return repo_root() / PACKAGE
 
 
+def tools_root() -> Path:
+    """Return the developer tools' folder, from the Bazel runfiles or from the source checkout.
+
+    A scan of it declares ``//tools:all_sources`` as data.
+    """
+    return repo_root() / "tools"
+
+
 def layer_dir(layer: str) -> Path:
     """Return the folder of one layer of the app package."""
     return package_root() / layer

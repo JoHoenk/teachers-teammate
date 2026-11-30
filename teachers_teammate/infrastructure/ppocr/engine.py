@@ -19,7 +19,7 @@ from ...domain.local_models import PPOCR_SMALL_DET, PPOCR_SMALL_REC, READER_NOT_
 from ...domain.page_layout import Box, PageReading, ReadLine
 from ...exceptions import ModelMissingError, OCRError, RunStoppedError, stop_requested
 from ...interfaces import OCRProcessor
-from ...messages import image_unreadable, message_of, reader_model_mismatch
+from ...messages import image_unreadable, kind_of, message_of, reader_model_mismatch
 from ...texts.run import READER_PAGE_FAILED
 from ..image_io import read_image
 from ..onnx.runner import CvDnnNet, OnnxNet
@@ -109,7 +109,7 @@ class PpOcrProcessor(OCRProcessor):
         except RunStoppedError, OCRError:
             raise
         except Exception as exc:  # cv2.error and shape errors from the models
-            _logger.warning("built-in reader failed on %s: %s", image_path, exc)
+            _logger.warning("built-in reader failed on %s: %s", image_path, kind_of(exc))
             raise OCRError(READER_PAGE_FAILED) from exc
         _logger.debug(
             "built-in reader: %d boxes, %d lines, detection %.2fs, recognition %.2fs",

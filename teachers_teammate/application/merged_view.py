@@ -94,6 +94,11 @@ def _warn_dropped(
     _logger.warning("Dropped the review of %s: it does not match the text it was made for", name)
 
 
+def forget_texts() -> None:
+    """Empty the cache of this module: the reviews whose warning was already logged."""
+    _warn_dropped.cache_clear()
+
+
 def reconciled_view(
     file: Path,
     state: DocumentState,

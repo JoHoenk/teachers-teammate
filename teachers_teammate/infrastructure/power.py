@@ -34,6 +34,7 @@ import threading
 from typing import Any
 
 from ..interfaces import SleepBlocker
+from ..messages import kind_of
 from .subprocess_utils import child_env, no_console_window_kwargs
 from .wsl import running_in_wsl
 
@@ -98,7 +99,7 @@ class WindowsSleepBlocker(SleepBlocker):
             api = self._api()
             handle = self._create_request(api, reason)
         except Exception as exc:  # noqa: BLE001  # never fatal: the run goes on without it
-            _logger.warning("Could not keep the computer awake: %s", exc)
+            _logger.warning("Could not keep the computer awake: %s", kind_of(exc))
             yield False
             return
         if handle:
@@ -143,14 +144,14 @@ class WindowsSleepBlocker(SleepBlocker):
             api.PowerClearRequest(handle, _POWER_REQUEST_SYSTEM_REQUIRED)
             api.CloseHandle(handle)
         except Exception as exc:  # noqa: BLE001  # releasing is best effort; the OS frees it at exit
-            _logger.warning("Could not release the keep-awake request: %s", exc)
+            _logger.warning("Could not release the keep-awake request: %s", kind_of(exc))
 
     @contextmanager
     def _execution_state(self, api: Any) -> Iterator[bool]:
         try:
             held = bool(api.SetThreadExecutionState(_ES_CONTINUOUS | _ES_SYSTEM_REQUIRED))
         except Exception as exc:  # noqa: BLE001  # never fatal
-            _logger.warning("Could not keep the computer awake: %s", exc)
+            _logger.warning("Could not keep the computer awake: %s", kind_of(exc))
             held = False
         try:
             yield held
@@ -188,7 +189,7 @@ class _HelperProcessBlocker(SleepBlocker):
             if not held:
                 _logger.warning("Could not keep the computer awake: %s", _stderr_of(proc))
         except OSError as exc:
-            _logger.warning("Could not keep the computer awake: %s", exc)
+            _logger.warning("Could not keep the computer awake: %s", kind_of(exc))
             held = False
         try:
             yield held

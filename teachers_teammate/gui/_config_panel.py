@@ -46,7 +46,8 @@ from ..domain.data_location import (
     DataFlow,
 )
 from ..domain.install_item import InstallItem
-from ..domain.output_files import folder_problem
+from ..domain.language import LANGUAGES
+from ..domain.output_files import FolderProblem, folder_problem
 from ..domain.stages import Stage
 from ..settings_schema import DEFAULTS, normalize_notes, normalize_settings
 from ..texts import dialogs as dlg
@@ -55,7 +56,6 @@ from ..texts import review as txt
 from ..texts import run as run_text
 from ..texts.privacy import uses_tooltip
 from . import _anonymizer_settings, _theme
-from ._constants import _LANGUAGES
 from ._data_flow_summary import (
     DataFlowSummary,
     UsesLine,
@@ -194,7 +194,7 @@ class _ProofreadingDialog(QDialog):
 
         self._explanation_language = QComboBox()
         self._explanation_language.addItem(txt.SAME_AS_TEXT, "")
-        for name in _LANGUAGES:  # the item data is what option_values() reads back
+        for name in LANGUAGES:  # the item data is what option_values() reads back
             self._explanation_language.addItem(name, name)
         index = self._explanation_language.findData(language)
         self._explanation_language.setCurrentIndex(max(index, 0))
@@ -280,6 +280,25 @@ class _ProofreadingDialog(QDialog):
         """Show the prompts of the steps that run for the current *corrections only* choice."""
         steps = self._prompts(self._corrections_only.isChecked())
         self._prompts_view.setPlainText(txt.prompts_block(steps))
+
+
+def config_or_lookup(
+    panel: ConfigPanel, *, when_complete: Callable[[Config], None] | None = None
+) -> Config:
+    """Return the panel's :meth:`~ConfigPanel.to_config`, or its lookup config.
+
+    A setting that is not valid yet (no output folder) must not hide stored results: reading the
+    store needs no more than the lookup config does, so a queue the teacher can still see is not
+    a run.  *when_complete* is called with a config a run could start with, and not with the
+    lookup one — the window asks about this computer's card only then.
+    """
+    try:
+        config = panel.to_config()
+    except ValueError:
+        return panel.lookup_config()
+    if when_complete is not None:
+        when_complete(config)
+    return config
 
 
 class ConfigPanel(QScrollArea):
@@ -428,7 +447,7 @@ class ConfigPanel(QScrollArea):
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(6)
         self._language = QComboBox()
-        self._language.addItems(_LANGUAGES)
+        self._language.addItems(LANGUAGES)
         self._language.setEditable(True)
         self._language.setCurrentText("English")
         self._language.activated.connect(self._language.hidePopup)
@@ -893,6 +912,21 @@ class ConfigPanel(QScrollArea):
         """
         return self._build(strict=False)
 
+    def _folders_problem(self) -> FolderProblem | None:
+        """Return why a run cannot start with the folders as shown, or ``None``."""
+        values = self.to_dict()
+        input_text = str(values.get("input", ""))
+        return folder_problem(
+            input_text,
+            str(values.get("output", "")),
+            input_exists=(Path(input_text) if input_text else Path(".")).is_dir(),
+            writes_output_files=bool(
+                values.get("docx_enabled")
+                or values.get("text_enabled")
+                or values.get("text_anonymized_enabled")
+            ),
+        )
+
     def _build(self, *, strict: bool) -> Config:
         """Build the Config of the live panel values; *strict* validates the folders."""
         values = self.to_dict()
@@ -900,16 +934,7 @@ class ConfigPanel(QScrollArea):
         output_text = str(values.get("output", ""))
         input_dir = Path(input_text) if input_text else Path(".")
         if strict:
-            problem = folder_problem(
-                input_text,
-                output_text,
-                input_exists=input_dir.is_dir(),
-                writes_output_files=bool(
-                    values.get("docx_enabled")
-                    or values.get("text_enabled")
-                    or values.get("text_anonymized_enabled")
-                ),
-            )
+            problem = self._folders_problem()
             if problem is not None:
                 raise ValueError(dlg.folder_problem_text(problem, input_text=input_text))
         # A review without proofreading does not run, so the config says so: the data-flow box,

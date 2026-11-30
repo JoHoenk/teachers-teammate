@@ -1046,7 +1046,7 @@ def test_a_missing_spacy_is_told_apart_from_a_missing_model(tmp_path: Path) -> N
     assert spacy_missing[0].models == (svc.anonymization.spacy_model_for_language("german"),)
 
 
-# ── What is sent for this file (Phase 4) ─────────────────────────────────────
+# ── What is sent for this file ─────────────────────────────────────────────────
 
 
 def test_a_spacy_model_downloaded_while_the_app_runs_is_found_at_once(tmp_path: Path) -> None:

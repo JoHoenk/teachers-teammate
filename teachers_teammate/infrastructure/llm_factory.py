@@ -33,7 +33,7 @@ from ..domain.model_listing import ModelListing
 from ..domain.providers import ProviderInfo
 from ..exceptions import ProviderNotAvailableError
 from ..interfaces import LLMProviderModule
-from ..messages import provider_not_loaded, unknown_provider_error
+from ..messages import kind_of, provider_not_loaded, unknown_provider_error
 from ..texts.addons import (
     MODEL_LIST_UNREADABLE,
     NO_HEALTH_CHECK,
@@ -73,31 +73,22 @@ def get_provider_info(provider: str) -> ProviderInfo | None:
     return getattr(module, "PROVIDER", None) if module is not None else None
 
 
-def get_provider_data_region(provider: str, **settings: object) -> str:
+def get_provider_data_region(provider: str) -> str:
     """Return where *provider* processes data: ``"eu"``, ``"non_eu"`` or ``"unknown"``.
 
-    A provider declares the region in its ``PROVIDER.data_region``, or as a
-    ``data_region(**settings)`` function when the answer depends on the settings (a custom
-    base URL, a regional endpoint).  The function wins, so a provider that offers several
-    regions reports the one the current settings use.
+    A provider declares the region in its ``PROVIDER.data_region``.
 
-    Anything missing, unrecognised or broken is ``"unknown"``: a school can only rely on
-    what a vendor actually declares, so "not declared" must never read as "EU".
+    Anything missing or unrecognised is ``"unknown"``: a school can only rely on what a
+    vendor actually declares, so "not declared" must never read as "EU".
     """
     try:
-        return DataRegion(_declared_region(_load_provider(provider), settings)).value
+        return DataRegion(_declared_region(_load_provider(provider))).value
     except ValueError:
         return DataRegion.UNKNOWN.value
 
 
-def _declared_region(module: ModuleType | None, settings: dict[str, object]) -> str:
-    """Return what *module* declares as its region: its helper's answer, or its metadata."""
-    helper = getattr(module, "data_region", None)
-    if callable(helper):
-        try:
-            return str(helper(**settings))
-        except Exception:  # noqa: BLE001  # a provider helper may raise anything
-            return DataRegion.UNKNOWN.value
+def _declared_region(module: ModuleType | None) -> str:
+    """Return what *module* declares as its region, or ``"unknown"``."""
     info = getattr(module, "PROVIDER", None)
     return str(getattr(info, "data_region", DataRegion.UNKNOWN))
 
@@ -158,7 +149,7 @@ def list_provider_models(provider: str, **kwargs: object) -> list[str]:
         info = getattr(mod, "PROVIDER", None)
         return list(info.models) if info is not None else []
     except Exception as exc:  # noqa: BLE001  # provider list_models() may raise anything; return static fallback list
-        _logger.warning("Could not list models for provider '%s': %s", provider, exc)
+        _logger.warning("Could not list models for provider '%s': %s", provider, kind_of(exc))
         return []
 
 
@@ -178,7 +169,7 @@ def list_provider_models_checked(provider: str, **kwargs: object) -> ModelListin
         if checked is not None:
             return checked(**kwargs)
     except Exception as exc:  # noqa: BLE001  # provider list_models_checked() may raise anything; report as a failed listing
-        _logger.warning("Could not list models for provider '%s': %s", provider, exc)
+        _logger.warning("Could not list models for provider '%s': %s", provider, kind_of(exc))
         return ModelListing(_builtin_models(provider), "failed", MODEL_LIST_UNREADABLE)
     models = list_provider_models(provider, **kwargs)
     info = get_provider_info(provider)

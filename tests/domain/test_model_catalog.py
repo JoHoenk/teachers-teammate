@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import pytest
-from teachers_teammate._model_defaults import _DEFAULT_MODELS, default_model_for_task
+from teachers_teammate._model_defaults import (
+    _DEFAULT_MODELS,
+    _TEXT_TASKS,
+    default_model_for_task,
+)
 from teachers_teammate.domain.stages import Stage
 from teachers_teammate.settings_schema import DEFAULTS
 
@@ -78,7 +82,7 @@ def test_default_ocr_model_is_a_catalogued_reading_model() -> None:
     spec = find_spec(DEFAULTS["ocr_model"])
     assert spec is not None
     assert spec.category == "ocr"
-    assert Stage.OCR not in _DEFAULT_MODELS  # no online provider ever reads pages
+    assert Stage.OCR not in _TEXT_TASKS  # no online provider ever reads pages
 
 
 def test_default_writing_models_equal_the_default_writing_model() -> None:
@@ -93,8 +97,7 @@ def test_default_writing_models_equal_the_default_writing_model() -> None:
     assert spec.category == "general"
     assert DEFAULTS["correction_model"] == expected
     assert DEFAULTS["evaluate_model"] == expected
-    assert _DEFAULT_MODELS[Stage.CORRECTION]["ollama"] == expected
-    assert _DEFAULT_MODELS[Stage.EVALUATION]["ollama"] == expected
+    assert _DEFAULT_MODELS["ollama"] == expected
 
 
 def test_an_unknown_provider_or_task_has_no_default_model() -> None:

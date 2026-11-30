@@ -170,6 +170,10 @@ class RunChecks:
         # check asks again after every settings change, and opening a PDF is not free.
         self._pdf_text_cache: dict[tuple[str, int, int, str], bool] = {}
 
+    def forget_results(self) -> None:
+        """Drop the PDF text-layer answers: they are keyed by the documents' paths."""
+        self._pdf_text_cache.clear()
+
     def _page_models_skipped(self, config: Config, *, recognition: bool) -> bool:
         """Return whether a run skips turning and flattening the pages.
 

@@ -15,6 +15,7 @@ import shutil
 import time
 
 from ..exceptions import AddonInstallError, InstallFailure
+from ..messages import kind_of
 from .addon_folder import (
     distributions,
     drop_redundant_shared_packages,
@@ -105,13 +106,13 @@ def _move_distribution(source: Path, destination: Path, dist_info: Path) -> bool
             folders.update(p for p in target.parents if root in p.parents)
         shutil.move(str(dist_info), str(destination / dist_info.name))
     except OSError as exc:
-        _logger.warning("Could not move %s into %s: %s", dist_info.name, destination, exc)
+        _logger.warning("Could not move %s into %s: %s", dist_info.name, destination, kind_of(exc))
         for original, moved_to in reversed(moved):
             try:
                 original.parent.mkdir(parents=True, exist_ok=True)
                 shutil.move(str(moved_to), str(original))
             except OSError as undo_exc:
-                _logger.warning("Could not put %s back: %s", original, undo_exc)
+                _logger.warning("Could not put %s back: %s", original, kind_of(undo_exc))
         return False
     for folder in sorted(folders, key=lambda p: len(p.parts), reverse=True):
         remove_empty_folder(folder)
@@ -124,7 +125,7 @@ def _park(source: Path, live: Path, dist_info: Path) -> bool:
     try:
         pending.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
-        _logger.warning("Cannot make %s: %s", pending, exc)
+        _logger.warning("Cannot make %s: %s", pending, kind_of(exc))
         return False
     return _move_distribution(source, pending, dist_info)
 
@@ -257,7 +258,7 @@ def prepare_packages_dir() -> None:
         try:
             step()
         except OSError as exc:
-            _logger.warning("Could not %s in %s: %s", what, live, exc)
+            _logger.warning("Could not %s in %s: %s", what, live, kind_of(exc))
     _prepared.add(live)
 
 

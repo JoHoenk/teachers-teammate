@@ -26,6 +26,7 @@ from ...interfaces import OnOcrDoneFn, Reporter
 from ...messages import (
     cache_save_failed,
     empty_ocr_answer,
+    kind_of,
     preprocessing_failed,
     preview_save_failed,
 )
@@ -124,7 +125,7 @@ class ReadingStage:
                     preprocess_steps=ctx.state.preprocess_steps,
                 )
             except OSError as exc:
-                _logger.warning("Cannot store the preview image of %s: %s", file.name, exc)
+                _logger.warning("Cannot store the preview image of %s: %s", file.name, kind_of(exc))
         self._shared.reporter.status(report_text.CACHED_OCR)
         if announce and self._on_ocr_done:
             self._on_ocr_done(str(file.resolve()), file.name)

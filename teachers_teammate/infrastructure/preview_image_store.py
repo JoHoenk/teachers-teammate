@@ -40,6 +40,8 @@ from pathlib import Path
 import re
 import shutil
 
+from ..messages import kind_of
+
 _logger = logging.getLogger(__name__)
 
 #: The run's own intermediate page images: ``<anything>_page<digits>[_preprocessed].png``.
@@ -132,7 +134,9 @@ class PreviewImageStore:
             try:
                 candidate.unlink(missing_ok=True)
             except OSError as exc:
-                _logger.debug("Cannot delete the stale page preview %s: %s", candidate, exc)
+                _logger.debug(
+                    "Cannot delete the stale page preview %s: %s", candidate, kind_of(exc)
+                )
 
     def persist_original_image(self, *, stem: str, source_path: Path) -> Path:
         """Store the un-preprocessed page *source_path* next to the preview image.
@@ -209,7 +213,7 @@ class PreviewImageStore:
             try:
                 stale.unlink(missing_ok=True)
             except OSError as exc:
-                _logger.debug("Cannot delete the stale page image %s: %s", stale, exc)
+                _logger.debug("Cannot delete the stale page image %s: %s", stale, kind_of(exc))
 
     def delete_preview_artifacts(
         self,

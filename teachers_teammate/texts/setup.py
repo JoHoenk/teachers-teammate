@@ -138,6 +138,22 @@ def name_model_label(model: str) -> str:
     return NAME_MODEL_LANGUAGES.get(model, model)
 
 
+#: A name-detection model in a download list: its language and the package name.
+NAME_MODEL_CHOICE = "{language} ({model})"
+#: The multilingual model, for texts in languages the app has no model for.
+NAME_MODEL_MULTILINGUAL = "Multilingual ({model})"
+
+
+def name_model_choice(language: str, model: str) -> str:
+    """Return the label of the model that finds *language*'s names."""
+    return NAME_MODEL_CHOICE.format(language=language.title(), model=model)
+
+
+def name_model_multilingual(model: str) -> str:
+    """Return the label of the multilingual model, which serves the languages without one."""
+    return NAME_MODEL_MULTILINGUAL.format(model=model)
+
+
 PRIVACY_ALREADY_ON = "Already on."
 PRIVACY_SENT_NETWORK = (
     "Proofreading on {host} sends your students' text to that PC in your network."

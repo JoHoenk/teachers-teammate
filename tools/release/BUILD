@@ -36,3 +36,10 @@ py_binary(
     srcs = ["extract_wheel_requires.py"],
     visibility = ["//visibility:public"],
 )
+
+# Every source of this package, for the tests that scan the tools (//tools:all_sources).
+filegroup(
+    name = "all_sources",
+    srcs = glob(["**/*.py"]),
+    visibility = ["//visibility:public"],
+)

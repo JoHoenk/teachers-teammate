@@ -76,7 +76,8 @@ What CI checks on a build:
 - **Bundle:** the smoke test (`--_smoke_test`), every add-on installed and used
   (`--_addon_smoke_test`, needs the network), the update banner against the release feed
   (`tests/e2e/update_banner.py`, needs the network), and the walkthrough ([testing.md](testing.md)
-  → "The app walkthrough" and "The update banner").
+  → "The app walkthrough" and "The update banner"). A bundle runs those two scripts only: the
+  build records their digests (`tools/build/run_scripts.py`) and any other file is refused.
 - **System libraries (Linux):** the `.deb` does not ship the build image's libraries (X11, glib,
   OpenSSL, libstdc++, ...) but depends on the distribution's packages for them, so Ubuntu and
   Debian patch them and carry their sources. `teachers-teammate.spec` leaves out every host library

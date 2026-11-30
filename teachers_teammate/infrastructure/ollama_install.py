@@ -26,6 +26,7 @@ import subprocess
 import sys
 from typing import TYPE_CHECKING
 
+from ..messages import kind_of
 from .subprocess_utils import child_env
 
 if TYPE_CHECKING:
@@ -63,7 +64,7 @@ def _wsl_windows_app_paths() -> list[Path]:
     try:
         names = [entry for entry in users.iterdir() if entry.is_dir()]
     except OSError as exc:
-        _logger.debug("Cannot list the Windows user folders in %s: %s", users, exc)
+        _logger.debug("Cannot list the Windows user folders in %s: %s", users, kind_of(exc))
         return []
     return [name / "AppData" / "Local" / "Programs" / "Ollama" / "ollama app.exe" for name in names]
 

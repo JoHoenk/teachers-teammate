@@ -17,7 +17,7 @@ import threading
 from typing import Any
 
 from ..exceptions import AddonInstallError, AddonUpdateError, InstallFailure
-from ..messages import addons_update_needs_install
+from ..messages import addons_update_needs_install, kind_of
 from .addon_folder import (
     distributions,
     drop_addon_distribution,
@@ -106,7 +106,7 @@ def update_installed_addons(progress_cb: Callable[[str], None]) -> None:
         try:
             install_packages_subprocess([requirement], pkg_dir, progress_cb)
         except RuntimeError as exc:
-            _logger.warning("Could not update %s: %s", requirement, exc)
+            _logger.warning("Could not update %s: %s", requirement, kind_of(exc))
             failures.append((requirement, exc))
         else:
             installed_names.add(requirement_name(requirement))

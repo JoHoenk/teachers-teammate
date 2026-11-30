@@ -27,3 +27,10 @@ py_binary(
     visibility = ["//visibility:public"],
     deps = [":user_text_lib"],
 )
+
+# Every source of this package, for the tests that scan the tools (//tools:all_sources).
+filegroup(
+    name = "all_sources",
+    srcs = glob(["**/*.py"]),
+    visibility = ["//visibility:public"],
+)

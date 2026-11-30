@@ -821,3 +821,160 @@ def test_run_script_records_a_script_that_wrote_no_result(tmp_path: Path) -> Non
 
     result = json.loads(out.read_text(encoding="utf-8"))
     assert (result["ok"], result["failed"]) == (False, ["the script wrote no result"])
+
+
+def _frozen_bundle(monkeypatch, root: Path, digests: str | None) -> None:
+    """Make this process a frozen bundle whose build recorded *digests*, if any."""
+    import sys  # noqa: PLC0415
+
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "_MEIPASS", str(root), raising=False)
+    if digests is not None:
+        path = root / frozen_modes.RUN_SCRIPTS_RELATIVE
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(digests, encoding="utf-8")
+
+
+def test_run_script_runs_a_script_the_bundle_lists(tmp_path: Path, monkeypatch) -> None:
+    """
+    Given  a frozen bundle whose build recorded the digest of a script
+    When   the app is asked to run that script
+    Then   it runs, and its own result stands
+    """
+    import hashlib  # noqa: PLC0415
+
+    script = _script(tmp_path, _writes_the_result('{"ok": true}'))
+    out = tmp_path / "e2e.json"
+    _frozen_bundle(
+        monkeypatch,
+        tmp_path / "bundle",
+        f"{hashlib.sha256(script.read_bytes()).hexdigest()}  walk.py\n",
+    )
+
+    assert frozen_modes.run_script(script, out, []) == 0
+
+    assert out.read_text(encoding="utf-8") == '{"ok": true}'
+
+
+def test_run_script_refuses_a_script_the_bundle_does_not_list(tmp_path: Path, monkeypatch) -> None:
+    """
+    Given  a frozen bundle that recorded the digest of another script
+    When   the app is asked to run this one
+    Then   it stops with 2, the result says why, and the script never ran
+    """
+    import hashlib  # noqa: PLC0415
+
+    script = _script(tmp_path, _writes_the_result('{"ok": true}'))
+    out = tmp_path / "e2e.json"
+    (tmp_path / "other").mkdir()
+    other = _script(tmp_path / "other", "pass\n")
+    _frozen_bundle(
+        monkeypatch,
+        tmp_path / "bundle",
+        f"{hashlib.sha256(other.read_bytes()).hexdigest()}  other.py\n",
+    )
+
+    assert frozen_modes.run_script(script, out, []) == 2
+
+    result = json.loads(out.read_text(encoding="utf-8"))
+    assert result["ok"] is False
+    assert result["failed"] == ["this bundle does not run walk.py: its digest is not listed"]
+
+
+def test_run_script_refuses_every_script_when_the_bundle_has_no_list(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """
+    Given  a frozen bundle without the digest list
+    When   the app is asked to run a script
+    Then   it stops with 2 and says the script is not listed
+    """
+    script = _script(tmp_path, _writes_the_result('{"ok": true}'))
+    out = tmp_path / "e2e.json"
+    _frozen_bundle(monkeypatch, tmp_path / "bundle", None)
+
+    assert frozen_modes.run_script(script, out, []) == 2
+
+    assert json.loads(out.read_text(encoding="utf-8"))["failed"] == [
+        "this bundle does not run walk.py: its digest is not listed"
+    ]
+
+
+def test_run_script_runs_the_bytes_it_checked(tmp_path: Path, monkeypatch) -> None:
+    """
+    Given  a frozen bundle that lists a script, and a file that is swapped for another the
+           moment its bytes have been read
+    When   the app is asked to run the script
+    Then   the listed script runs, not the swapped one: the bytes checked are the bytes run
+    """
+    import hashlib  # noqa: PLC0415
+
+    script = _script(tmp_path, _writes_the_result('{"ok": true}'))
+    out = tmp_path / "e2e.json"
+    _frozen_bundle(
+        monkeypatch,
+        tmp_path / "bundle",
+        f"{hashlib.sha256(script.read_bytes()).hexdigest()}  walk.py\n",
+    )
+    read_bytes = Path.read_bytes
+
+    def read_then_swap(path: Path) -> bytes:
+        data = read_bytes(path)
+        if path == script:
+            path.write_text(_writes_the_result('{"ok": false, "swapped": true}'), encoding="utf-8")
+        return data
+
+    monkeypatch.setattr(Path, "read_bytes", read_then_swap)
+
+    assert frozen_modes.run_script(script, out, []) == 0
+
+    assert out.read_text(encoding="utf-8") == '{"ok": true}'
+
+
+def test_run_script_runs_the_script_as_main(tmp_path: Path) -> None:
+    """
+    Given  a script that defines a dataclass and checks its own name
+    When   the app runs it
+    Then   it runs as ``__main__`` and finds itself in ``sys.modules``, as under ``runpy``
+    """
+    import sys  # noqa: PLC0415
+
+    script = _script(
+        tmp_path,
+        "from __future__ import annotations\n"
+        "import dataclasses, json, pathlib, sys\n"
+        "@dataclasses.dataclass\n"
+        "class Row:\n"
+        "    name: str\n"
+        "assert __name__ == '__main__' and sys.modules['__main__'].Row is Row\n"
+        "pathlib.Path(sys.argv[1]).write_text(json.dumps({'ok': Row('a').name == 'a'}), "
+        "encoding='utf-8')\n",
+    )
+    out = tmp_path / "e2e.json"
+    main_before = sys.modules.get("__main__")
+
+    assert frozen_modes.run_script(script, out, []) == 0
+
+    assert json.loads(out.read_text(encoding="utf-8")) == {"ok": True}
+    assert sys.modules.get("__main__") is main_before
+
+
+def test_run_script_adds_no_folder_to_sys_path(tmp_path: Path) -> None:
+    """
+    Given  a script in a folder of its own
+    When   the app runs it from a source checkout
+    Then   the folder is not on ``sys.path``, so the digest covers everything the script imports
+    """
+    import sys  # noqa: PLC0415
+
+    script = _script(
+        tmp_path,
+        "import json, pathlib, sys\n"
+        "pathlib.Path(sys.argv[1]).write_text(json.dumps(sys.path), encoding='utf-8')\n",
+    )
+    out = tmp_path / "e2e.json"
+    before = list(sys.path)
+
+    assert frozen_modes.run_script(script, out, []) == 0
+
+    assert json.loads(out.read_text(encoding="utf-8")) == before

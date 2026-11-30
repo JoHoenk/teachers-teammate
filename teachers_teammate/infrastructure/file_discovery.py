@@ -6,6 +6,7 @@ import logging
 from pathlib import Path
 
 from ..config import Config
+from ..messages import kind_of
 from .input_provider_factory import supported_suffixes
 
 _logger = logging.getLogger(__name__)
@@ -33,5 +34,5 @@ class FileDiscovery:
                 if file_path.is_file() and file_path.suffix.lower() in suffixes
             )
         except OSError as exc:
-            _logger.warning("Cannot read the input folder %s: %s", input_dir, exc)
+            _logger.warning("Cannot read the input folder %s: %s", input_dir, kind_of(exc))
             return []

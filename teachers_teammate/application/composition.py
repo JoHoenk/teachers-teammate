@@ -54,7 +54,7 @@ from .api_keys import ApiKeys
 from .commands import DocumentCommands
 from .compare_candidates import ComparisonCandidates
 from .data_flow import DataFlowService
-from .documents import DocumentQueries
+from .documents import DocumentQueries, forget_texts
 from .export import ExportService
 from .model_comparison import ComparisonParts, ModelComparisonService
 from .model_recommendations import ModelRecommendationService
@@ -225,6 +225,11 @@ def build_app_services(  # noqa: PLR0913  # one keyword per part a caller replac
         stored=StoredResults(
             activity=run,
             work_store=parts.work_store,
+            forget=(
+                forget_texts,
+                anonymization.forget_results,
+                run_checks.forget_results,
+            ),
             compare=compare_root,
             own_work=_own_work_beside_the_store,
         ),
@@ -329,7 +334,6 @@ def _data_flow(
     return DataFlowService(
         provider_info=providers.get_provider_info,
         locate=parts.locate,
-        provider_region=providers.get_provider_data_region,
         anonymizer_models=anonymization.describe_anonymizer_models,
     )
 

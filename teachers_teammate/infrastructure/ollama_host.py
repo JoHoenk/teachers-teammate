@@ -8,6 +8,7 @@ import socket
 import threading
 
 from ..domain.ollama_address import ServerAddress, locate_server
+from ..messages import kind_of
 from .wsl import windows_host_addresses
 
 logger = logging.getLogger(__name__)
@@ -28,7 +29,7 @@ def own_host_names() -> frozenset[str]:
         names.update({hostname, socket.getfqdn()})
         names.update(socket.gethostbyname_ex(hostname)[2])
     except OSError as exc:
-        logger.debug("Cannot resolve the host names of this computer: %s", exc)
+        logger.debug("Cannot resolve the host names of this computer: %s", kind_of(exc))
     return frozenset(name.lower() for name in names if name)
 
 

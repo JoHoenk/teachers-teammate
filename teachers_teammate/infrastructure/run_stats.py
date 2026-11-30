@@ -19,6 +19,7 @@ import threading
 from ..domain.ollama_address import normalize_ollama_url
 from ..domain.performance_estimate import SpeedStep
 from ..domain.speed_records import RunSample, SampleKey
+from ..messages import kind_of
 from .ollama_request import ChatStats
 from .speed_store import now_stamp
 
@@ -117,7 +118,7 @@ class RunStatsCollector:
             except OSError as exc:
                 # Collecting statistics must never fail a document: a full or read-only disk
                 # only costs the sample.
-                _logger.warning("Could not save a speed sample: %s", exc)
+                _logger.warning("Could not save a speed sample: %s", kind_of(exc))
         return sample
 
 

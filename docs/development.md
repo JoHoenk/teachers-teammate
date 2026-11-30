@@ -387,10 +387,8 @@ the step.  What it relies on:
   `eu`, `non_eu` or `unknown`.  An undeclared region counts as `unknown`, which is shown
   like "outside the EU" — a school can only rely on what a vendor actually declares, so
   "not declared" must never read as "EU".  `PROVIDER.vendor_country` is optional
-  and only fills the tooltip.  A provider whose region depends on the settings (a custom
-  base URL, a regional endpoint such as `api.eu.mistral.ai`) adds a module function
-  `data_region(**settings) -> str`; `llm_factory.get_provider_data_region()` prefers it
-  over the key and returns `"unknown"` for anything missing, unrecognised or raising.
+  and only fills the tooltip.  `llm_factory.get_provider_data_region()` returns `"unknown"`
+  for anything missing or unrecognised.
   `application/data_flow.py` turns the answer into `StageLocation.region`
   (`domain/data_location.py:DataRegion`), which feeds `PrivacyLevel` and the
   "don't ask again" fingerprint.

@@ -1,8 +1,6 @@
 """The axes of a run: one declaration per axis, and the codec every surface derives from it.
 
-An axis is one attribute a run can vary in.  It used to be declared five times — in ``AXES``, in
-``Protocol``'s fields, in ``to_dict``, in ``from_dict`` and in ``axis_values`` — so adding one meant
-editing five places and forgetting one of them.  Here it is declared once:
+An axis is one attribute a run can vary in, declared once here:
 
 * :attr:`Axis.field` names the ``Protocol`` attribute it is stored in;
 * :attr:`Axis.dump` turns that attribute into the JSON value a file holds;

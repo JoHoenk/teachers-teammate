@@ -225,12 +225,14 @@ keeps it through `QSettings`.
 | API keys held | Settings & keys | provider | process | **secrets** |
 | Parsed texts, diffs, Check views | Documents | text, notation | bounded LRUs | **student text** |
 | Run activity | Run | — | while a run or a comparison is going | — |
-| PDF text-layer answers | Run | file, size, time, mode | process | — |
+| PDF text-layer answers | Run | file, size, time, mode | until *Delete stored results* | file names |
 | Host names, WSL hosts | Privacy | — | process | — |
 | Queue rows, open document | GUI | — | window | student text |
 
 Memory that holds student text, personal data or secrets has one owner, which clears it on *Delete
-stored results* and on a settings change that makes it wrong.
+stored results* and on a settings change that makes it wrong. API keys are the exception: *Delete
+stored results* leaves them, because a key is the teacher's own setup and not something a run
+wrote — *Remove key* on the Settings page deletes it.
 
 ## Text engines
 
@@ -501,7 +503,7 @@ Where the code differs, a test holds the difference and it only shrinks:
 
 | Test | Holds |
 |---|---|
-| `tests/architecture/test_layer_imports.py` | `ALLOWED`: the Bazel libraries' order today, with the application above the infrastructure. `TARGET_ALLOWED`: the "May import" table of "Layers". `CROSSINGS`: the modules that still cross it. `UNAPPROVED_LIBRARIES`, `REACHES_OUT`: the inner modules that still import an outside library, or touch files, the environment or processes |
+| `tests/architecture/test_layer_imports.py` | `ALLOWED`: the Bazel libraries' order today, with the application above the infrastructure. `TARGET_ALLOWED`: the "May import" table of "Layers"; `TOOL_CROSSINGS` the same for the evaluation tools' row. `CROSSINGS`: the modules that still cross it. `UNAPPROVED_LIBRARIES`, `REACHES_OUT`: the inner modules that still import an outside library, or touch files, the environment or processes. `ALIASES`: the `NAME = imported` that a module still passes on |
 | `tests/architecture/test_application_infrastructure_budget.py` | the names each application module still imports from the infrastructure |
 | `tests/architecture/test_lazy_import_budget.py` | the lazy imports in the application |
 

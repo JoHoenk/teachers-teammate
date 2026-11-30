@@ -29,6 +29,7 @@ from ..domain.pdf_text_layer import (
 )
 from ..domain.plain_text import decode_text, is_printable, printable_text, xml_safe_text
 from ..interfaces import ImageUnit, InputPayload, InputProvider, TextUnit
+from ..messages import kind_of
 from ..texts.run import PDF_NO_PAGES, text_layer_page_note
 
 _logger = logging.getLogger(__name__)
@@ -359,12 +360,12 @@ class PdfInputProvider(InputProvider):
         for page_num in range(page_count):
             try:
                 pages.append(self._render_page(pdf, page_num, file_path))
-            except Exception:  # a broken page must not fail the document
+            except Exception as exc:  # noqa: BLE001  # a broken page must not fail the document
                 _logger.warning(
-                    "Could not render page %d of %s for the scan",
+                    "Could not render page %d of %s for the scan: %s",
                     page_num + 1,
                     file_path,
-                    exc_info=True,
+                    kind_of(exc),
                 )
         return pages
 

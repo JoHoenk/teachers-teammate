@@ -1,50 +1,61 @@
-"""The structured-output check: does a model answer the review format reliably?
+"""Gate 1: does a model answer the app's text-first exchange reliably?
 
-This is what decides ``OllamaModelSpec.structured_output`` in the catalog.  It used to live inside
-``tools/verify_model_catalog.py``, where it built the prompt, checked the size, called the server,
-validated, scored and printed in one function and could not be tested without Ollama.  The server
-is now behind :class:`~.ports.ChatPort`, the fixtures are data, and the rule that turns runs into
-a verdict is :class:`~.check_rule.CheckRule`.
+This is what decides ``OllamaModelSpec.structured_output`` in the catalog.  It asks the model the
+app's own questions: the run is :class:`~teachers_teammate.infrastructure.proofreading.exchanges.
+text_first.TextFirstExchange` — ① the corrected text, ② the explanation of every change, ③ the
+unclear wording — on the app's ``OllamaPort`` with every request recorded
+(``run/app_corrector.ExchangePort``).  No request is rebuilt here, so the check cannot drift from
+the app: the prompt, the answers' shapes, the window check, the timeouts, the cut-off retry, the
+text budget and what a failed step means are the app's.
 
-Six fixtures cover what the answer format has to handle: plain English, plain German, plain
-French, Markdown with formatting marks, one full page of dense German prose, and one invented
-German page that is sent as the longest prefix of whole sentences the app's own budget allows.
-The two long ones are the ones that show a context window that is too small: German tokenises
-longest of the three languages, so it is the worst case for the size the app sends.
+Six fixtures cover what the exchange has to handle: plain English, plain German, plain French,
+Markdown with formatting marks, one full page of dense German prose, and one invented German page
+that is sent as the longest prefix of whole sentences the exchange's own budget allows.  The two
+long ones are the ones that show a context window that is too small: German tokenises longest of
+the three languages, so it is the worst case for the size the app sends.
 
 A fixture is built from sentences, so the coverage verdict needs no hand-counted token positions:
 :func:`text_of` joins them and records where each one lies.
 
-One request is :func:`sent_for` (the text cut to the budget) and :func:`judge` (what came back,
-judged).  ``judge`` is a pure function of the request and the answer, so an answer saved by
-``--answers`` is judged by the same code as a live one.  The order is the documented one: too
-long, request failed, cut off, invalid, no sentences, unchanged, then the rule's thresholds —
-including the coverage of a long fixture, which is what :class:`~.check_rule.Verdict.PARTIAL` is
-for.  :class:`~.check_rule.CheckRule` turns the runs into a decision, with a second round for a
-model that fails exactly two of its first eighteen runs.
+One run is :func:`sent_for` (the text cut to the exchange's budget) and :func:`judge` (what the
+exchange made of it).  ``judge`` is a pure function of the recorded requests, so an answer saved by
+``--answers`` is judged by the same code as a live one: it replays them through the exchange.
+The order is the documented one: too long, request failed, cut off, unusable, unchanged, an invalid
+later step, then the rule's thresholds — including the coverage of a long fixture, which is what
+:class:`~.check_rule.Verdict.PARTIAL` is for.  :class:`~.check_rule.CheckRule` turns the runs into a
+decision, with a second round for a model that fails exactly two of its first eighteen runs.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterator, Sequence, Set
-from dataclasses import dataclass, replace
-import time
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
+from teachers_teammate.domain.context_budget import ContextBudget
 from teachers_teammate.domain.correction_policy import cut_off_tries
 from teachers_teammate.domain.formatted_text import TextFormat
 from teachers_teammate.domain.proofreading.edit_agreement import count_explained
 from teachers_teammate.domain.proofreading.sentences import Span
+from teachers_teammate.domain.request_profile import RequestProfile
+from teachers_teammate.domain.text import Text
 
+from ..core.modes import Step
 from ..metrics.offsets import char_spans_to_tokens
 from ..metrics.quality import untouched_spans
-from ..run.ports import ChatPort, ServerUnavailableError
+from ..run.app_corrector import (
+    ExchangePort,
+    ScriptedPort,
+    StepSent,
+    exchange_budget,
+    exchange_systems,
+    run_exchange,
+)
 from .check_rule import CheckRule, CheckRun, Decision, FirstTry, Verdict
 from .gate1_fixtures import FIXTURES, Fixture
 
 if TYPE_CHECKING:
-    from teachers_teammate.domain.request_profile import RequestProfile
-    from teachers_teammate.infrastructure.ollama_request import ChatStats
+    from ..run.ports import ChatPort
 
 RUNS_AT_TEMPERATURE = 3
 """How often each fixture runs at a temperature above 0: a check that passes once says little."""
@@ -78,36 +89,36 @@ class SentText:
 
 @dataclass(frozen=True)
 class Sent:
-    """One request of the check: what was sent, what came back, and how it ended."""
+    """One run of the check: the text that was sent and every request the exchange made."""
 
     fixture: str
     temperature: float
     sent_text: SentText
     language: str = ""
-    """The language *name*, as the one-request corrector is asked for it."""
+    """The language *name*, as the exchange is asked for it."""
     text_format: TextFormat = "plain"
     num_ctx: int = 0
     round: int = 1
-    raw: str = ""
-    stats: ChatStats | None = None
-    seconds: float = 0.0
-    request_failed: bool = False
-    timed_out: bool = False
-    """Whether the request failed because no first token arrived in time: the model did not start,
-    which a second try may cure, unlike a request the server refused."""
-    deadline_hit: bool = False
-    """Whether the answer was still being written at the deadline and was abandoned."""
+    profile: RequestProfile = field(default_factory=RequestProfile)
+    """How the model is asked: the exchange's steps and their settings."""
+    steps: tuple[StepSent, ...] = ()
+    """Every request of the run, in the order the exchange made it, with its answer."""
     too_long: bool = False
-    attempt: int = 1
-    """1 for the first try, 2 for the second one after a cut-off answer."""
-    first_cut_off: bool = False
-    """Whether the first try was cut off, so this answer is the second one."""
-    compact_json: bool = False
-    """Whether the request carries the compact-JSON rule of the model's profile."""
-    system: str = ""
-    """The system text that went on the wire, so a check can see the profile it really sent."""
-    first_try: FirstTry | None = None
-    """What the first try cost, when this answer is the second one after a cut-off."""
+
+    @property
+    def system(self) -> str:
+        """Return the system text of step ①, so a check can see the prompt that went out."""
+        return exchange_systems(self.profile)[0]
+
+    @property
+    def timed_out(self) -> bool:
+        """Whether a request failed because no first token arrived in time."""
+        return any(step.timed_out for step in self.steps)
+
+    @property
+    def seconds(self) -> float:
+        """Return the wall-clock time of every request of the run."""
+        return sum(step.seconds for step in self.steps)
 
 
 def text_of(fixture: Fixture, max_chars: int | None = None) -> SentText:
@@ -151,83 +162,6 @@ def _sent_text(text: str, spans: list[Span], errors: list[int]) -> SentText:
     return SentText(text=text, char_spans=tuple(spans), errors=tuple(errors), late_errors=late)
 
 
-def review_budget(
-    language: str,
-    text_format: TextFormat,
-    num_ctx: int,
-    profile: RequestProfile | None = None,
-) -> int:
-    """Return how many characters of text one review request carries at *num_ctx*.
-
-    The figure is measured on the request :func:`review_request` builds, which is the one
-    :class:`~tools.evaluation.run.one_request.correction.NativeOllamaCorrector` sends
-    (``test_the_gate_sends_the_one_request_correctors_review_request`` pins that), so the gate and
-    the baseline cannot disagree about the size the baseline really sends: the system prompt and
-    the fixed part of the message come out of the window first, and what is left is shared with
-    an answer :data:`~teachers_teammate.domain.context_budget.REVIEW_ANSWER_FACTOR` times the
-    text.
-
-    Args:
-        language: The language *name*, as the one-request corrector is asked for it.
-        text_format: The notation of the text (Markdown adds a hint to the system prompt).
-        num_ctx: The context window the request is sent at.
-        profile: The request profile the request is built with; the default for a model the
-            catalog does not know.  The compact-JSON rule lengthens the system prompt, so it
-            shortens the text one request carries.
-    """
-    from teachers_teammate.domain.context_budget import (  # noqa: PLC0415
-        REVIEW_ANSWER_FACTOR,
-        ContextBudget,
-    )
-    from teachers_teammate.domain.request_profile import DEFAULT_REQUEST_PROFILE  # noqa: PLC0415
-
-    compact = DEFAULT_REQUEST_PROFILE.compact_json if profile is None else profile.compact_json
-    system, user = review_request(language, text_format, "", compact_json=compact)
-    return ContextBudget(num_ctx).max_text_chars(
-        len(system) + len(user), answer_factor=REVIEW_ANSWER_FACTOR
-    )
-
-
-def review_request(
-    language: str, text_format: TextFormat, text: str, *, compact_json: bool = False
-) -> tuple[str, str]:
-    """Return ``(system, user)`` of the one-request review for *text*.
-
-    Args:
-        language: The language *name*, as the one-request corrector is asked for it.
-        text_format: The notation of the text.
-        text: The text the message carries.
-        compact_json: Whether the model's profile asks for the compact-JSON rule, which lengthens
-            the system text (so a budget measured without it would send a text the app splits).
-    """
-    from tools.evaluation.run.one_request.correction import (  # noqa: PLC0415
-        request_messages,
-    )
-
-    return request_messages(
-        text, language, text_format=text_format, mode="review", compact_json=compact_json
-    )
-
-
-def text_request(language: str, text_format: TextFormat, text: str) -> tuple[str, str]:
-    """Return ``(system, user)`` of the text-mode request the one-request corrector sends for *text*.
-
-    Text mode answers with the corrected text only, so it has no schema and the shorter system
-    prompt.  The smoke check of that mode sends this request, which is the one a teacher's run
-    sends when the review answer is not usable.
-
-    Args:
-        language: The language *name*, as the one-request corrector is asked for it.
-        text_format: The notation of the text.
-        text: The text the message carries.
-    """
-    from tools.evaluation.run.one_request.correction import (  # noqa: PLC0415
-        request_messages,
-    )
-
-    return request_messages(text, language, text_format=text_format, mode="text")
-
-
 def step_one_request(
     language: str, text_format: TextFormat, text: str, variant: str = ""
 ) -> tuple[str, str]:
@@ -235,7 +169,8 @@ def step_one_request(
 
     The exchange asks for the corrected text with its own fixed system prompt, so a run of
     ``exchange`` or ``correct-only`` is screened with that request and not with text mode's.  The
-    comparison sends plain text, so *text_format* is only there to match :func:`text_request`.
+    comparison sends plain text, so *text_format* is only there to match a text answer's
+    request.
 
     Args:
         language: The language *name*, as the exchange is asked for it.
@@ -266,99 +201,62 @@ def fixture_named(name: str) -> Fixture:
     raise KeyError(f"no fixture called {name!r}; the check has {known}")
 
 
-def placeable(answer_json: str, source: str) -> tuple[int, int, str] | None:
-    """Return ``(placed, total, corrected)`` for an answer; ``None`` if it does not validate."""
-    from tools.evaluation.run.one_request.correction_schema import (  # noqa: PLC0415
-        validate_answer,
-    )
-
-    answer, _error = validate_answer(answer_json)
-    return None if answer is None else _placed(answer, source)
-
-
-def _placed(answer, source: str) -> tuple[int, int, str]:
-    """Return ``(placed, total, corrected)`` for a validated *answer*."""
-    from tools.evaluation.run.one_request.correction_schema import to_review  # noqa: PLC0415
-    from tools.evaluation.run.one_request.sentence_review import splice  # noqa: PLC0415
-
-    review = to_review(answer)
-    total = len(review.sentences)
-    if not total:
-        return 0, 0, source
-    corrected, unplaced = splice(source, review.sentences)
-    return total - len(unplaced), total, corrected
-
-
 def judge(sent: Sent) -> CheckRun:
-    """Return the run *sent* produced, judged from what came back.
+    """Return the run *sent* produced, judged from the exchange's own answer.
 
-    A pure function of the request and the answer, so a saved answer is judged by the same code
-    as a live one (``verify_model_catalog recheck``).  The order is the documented one: too
-    long, request failed, cut off, invalid, no sentences, unchanged, then the rule's thresholds.
-    An answer that is the second try after a cut-off one is :attr:`Verdict.CUT_OFF_ONCE` when it
-    is otherwise usable.
+    A pure function of the recorded requests: they are replayed through the exchange, so a saved
+    answer is judged by the same code as a live one (``verify_model_catalog recheck``).  The order
+    is the documented one: too long, request failed, cut off, unusable, unchanged, an invalid later
+    step, then the rule's thresholds.  A first answer that was cut off and a second one that
+    answered is :attr:`Verdict.CUT_OFF_ONCE` when the run is otherwise usable.
 
     Args:
-        sent: The request, the answer and the statistics Ollama reported for it.
+        sent: The text that was sent and the requests the exchange made, with their answers.
     """
-    from teachers_teammate.domain.text import Text  # noqa: PLC0415
-    from teachers_teammate.infrastructure.ollama_request import ChatStats  # noqa: PLC0415
-    from tools.evaluation.run.one_request.correction_schema import (  # noqa: PLC0415
-        to_review,
-        validate_answer,
-    )
-    from tools.evaluation.run.one_request.edit_review import edit_review  # noqa: PLC0415
-
-    stats = sent.stats or ChatStats()
-    answer, _error = validate_answer(sent.raw)
-    counted = None if answer is None else _placed(answer, sent.sent_text.text)
+    corrections = [step for step in sent.steps if step.step == Step.CORRECT]
+    widest = max(sent.steps, key=_prompt_tokens, default=None)
     run = CheckRun(
         fixture=sent.fixture,
         temperature=sent.temperature,
         verdict=Verdict.OK,
-        done_reason=stats.done_reason,
-        prompt_eval_count=stats.prompt_eval_count,
-        eval_count=stats.eval_count,
+        done_reason=corrections[-1].done_reason if corrections else "",
+        prompt_eval_count=widest.prompt_tokens or 0 if widest is not None else 0,
+        eval_count=widest.answer_tokens or 0 if widest is not None else 0,
         seconds=sent.seconds,
         num_ctx=sent.num_ctx,
         round=sent.round,
-        first_try=sent.first_try,
-        deadline_hit=sent.deadline_hit,
+        first_try=_first_try(corrections),
+        timed_out=sent.timed_out,
+        deadline_hit=any(step.deadline_hit for step in sent.steps),
     )
     if sent.too_long:
         return replace(run, verdict=Verdict.REQUEST_TOO_LONG)
-    if sent.request_failed:
-        return replace(run, verdict=Verdict.REQUEST_FAILED, timed_out=sent.timed_out)
-    if stats.truncated:
-        # A cut-off answer is cut off whether or not what arrived still validates: the partial
-        # counts are filled in when it does, and left at 0 when it does not.
-        placed, total = (counted[0], counted[1]) if counted is not None else (0, 0)
-        return replace(run, verdict=Verdict.TRUNCATED, placed=placed, total=total)
-    if counted is None:
+    if not corrections or corrections[-1].failure == "transport":
+        return replace(run, verdict=Verdict.REQUEST_FAILED)
+    if corrections[-1].failure == "truncated":
+        return replace(run, verdict=Verdict.TRUNCATED)
+    outcome = _replay(sent)
+    if outcome.failed:
+        # Step ① answered twice with something that is not the text: a remark around it, or much
+        # more of it.  The app stores nothing for such a file, and the model wrote no review.
         return replace(run, verdict=Verdict.INVALID)
-    assert answer is not None  # counted is None otherwise
-    placed, total, corrected = counted
-    if not total:
-        return replace(run, verdict=Verdict.NO_SENTENCES)
     source_plain = Text.parse(sent.sent_text.text, sent.text_format).plain
-    corrected_plain = Text.parse(corrected, sent.text_format).plain
-    explained = count_explained(
-        source_plain, corrected_plain, edit_review(source_plain, corrected_plain, to_review(answer))
-    )
-    covered, late_covered = _coverage(sent.sent_text, source_plain, corrected_plain)
+    corrected_plain = Text.parse(outcome.text, sent.text_format).plain
     if corrected_plain == source_plain:
-        verdict = Verdict.UNCHANGED
-    elif sent.first_cut_off:
-        # The first answer was cut off and this one is usable: the app asks once more before it
-        # falls back, so the teacher keeps the explanations.  Soft, and it costs time.
-        verdict = Verdict.CUT_OFF_ONCE
-    else:
-        verdict = Verdict.OK
+        return replace(run, verdict=Verdict.UNCHANGED)
+    if _invalid_later_step(sent.steps):
+        return replace(run, verdict=Verdict.INVALID)
+    explained = count_explained(source_plain, corrected_plain, outcome.review)
+    covered, late_covered = _coverage(sent.sent_text, source_plain, corrected_plain)
     return replace(
         run,
-        verdict=verdict,
-        placed=placed,
-        total=total,
+        # The exchange asks ① again after a cut-off answer, and after a framing problem too: only
+        # the cut-off is the soft "it answered on the second try" the rule knows.
+        verdict=(
+            Verdict.CUT_OFF_ONCE
+            if len(corrections) > 1 and corrections[0].failure == "truncated"
+            else Verdict.OK
+        ),
         explained=explained.explained,
         needed=explained.needed,
         orphans=explained.orphans,
@@ -367,6 +265,42 @@ def judge(sent: Sent) -> CheckRun:
         late_covered=late_covered,
         late_of=len(sent.sent_text.late_errors),
     )
+
+
+def _replay(sent: Sent):
+    """Return what the exchange made of *sent*, from the answers it recorded, sending nothing."""
+    port = ScriptedPort(sent.steps, window=ContextBudget(sent.num_ctx))
+    return run_exchange(
+        sent.sent_text.text,
+        language=sent.language,
+        text_format=sent.text_format,
+        profile=sent.profile,
+        port=port,
+        cut_off_tries=cut_off_tries(online=False, temperature=sent.temperature),
+    )
+
+
+def _prompt_tokens(step: StepSent) -> int:
+    """Return the tokens of a request, so the widest one can be found."""
+    return step.prompt_tokens or 0
+
+
+def _first_try(corrections: Sequence[StepSent]) -> FirstTry | None:
+    """Return what the first answer of step ① cost, when a second one had to answer after it."""
+    if len(corrections) < 2 or corrections[0].failure != "truncated":
+        return None
+    first = corrections[0]
+    return FirstTry(
+        prompt_eval_count=first.prompt_tokens or 0,
+        eval_count=first.answer_tokens or 0,
+        seconds=first.seconds,
+    )
+
+
+def _invalid_later_step(steps: Sequence[StepSent]) -> bool:
+    """Whether a step after ① answered nothing usable: an invalid answer, or no answer at all."""
+    later = [step for step in steps if step.step != Step.CORRECT]
+    return any(step.valid is False or step.failure == "transport" for step in later)
 
 
 def _coverage(sent_text: SentText, source_plain: str, corrected_plain: str) -> tuple[int, int]:
@@ -420,23 +354,26 @@ def sent_for(
     temperature: float,
     round_number: int = 1,
     budget: int | None = None,
+    profile: RequestProfile | None = None,
 ) -> Sent:
-    """Return the request the check sends for *fixture* at *num_ctx*, before sending it.
+    """Return the text the check sends for *fixture* at *num_ctx*, before sending it.
 
-    The text is cut to the app's own review budget, so the gate and the app cannot disagree
-    about what one request carries.  A fixture that is not cut to the budget and is longer than
-    it is marked too long instead of being sent: CI keeps the shipped fixtures within the
-    budget, so this only happens when the prompt grew between CI and the run.
+    The text is cut to the exchange's own budget, so the gate and the app cannot disagree about
+    what one request carries.  A fixture that is not cut to the budget and is longer than it is
+    marked too long instead of being sent: CI keeps the shipped fixtures within the budget, so this
+    only happens when a prompt grew between CI and the run.
 
     Args:
         fixture: The fixture to send.
-        num_ctx: The context window the request is sent at.
-        temperature: The temperature the request is sent at.
+        num_ctx: The context window the exchange is asked at.
+        temperature: The temperature the run is asked at.
         round_number: 1 for the first round, 2 for the second one.
         budget: The characters one request carries, when the caller already knows it.
+        profile: How the model is asked; the default for a model the catalog does not know.
     """
+    chosen = RequestProfile() if profile is None else profile
     if budget is None:
-        budget = review_budget(fixture.language, fixture.text_format, num_ctx)
+        budget = exchange_budget(fixture.language, fixture.text_format, chosen, num_ctx=num_ctx)
     sent_text = text_of(fixture, budget if fixture.fill_budget else None)
     return Sent(
         fixture=fixture.name,
@@ -446,12 +383,13 @@ def sent_for(
         text_format=fixture.text_format,
         num_ctx=num_ctx,
         round=round_number,
+        profile=chosen,
         too_long=len(sent_text.text) > budget,
     )
 
 
 class StructuredOutputCheck:
-    """Run the review answer format against every fixture and decide the catalog verdict."""
+    """Run the app's text-first exchange against every fixture and decide the catalog verdict."""
 
     def __init__(
         self,
@@ -466,7 +404,7 @@ class StructuredOutputCheck:
         self._timeout = timeout
         self._compact_json = compact_json
         self._deadline = deadline
-        self._budgets: dict[tuple[str, TextFormat, int, bool], int] = {}
+        self._budgets: dict[tuple[str, TextFormat, int], int] = {}
 
     def profile_of(self, tag: str, temperature: float) -> RequestProfile:
         """Return the request profile *tag* is checked with, as the app would ask it."""
@@ -590,10 +528,12 @@ class StructuredOutputCheck:
         return results
 
     def _budget(self, fixture: Fixture, profile: RequestProfile) -> int:
-        """Return the characters one review request carries for *fixture*, computed once."""
-        key = (fixture.language, fixture.text_format, window_of(self._chat), profile.compact_json)
+        """Return the characters one request of the exchange carries for *fixture*, once."""
+        key = (fixture.language, fixture.text_format, self.window)
         if key not in self._budgets:
-            self._budgets[key] = review_budget(*key[:3], profile)
+            self._budgets[key] = exchange_budget(
+                fixture.language, fixture.text_format, profile, num_ctx=self.window
+            )
         return self._budgets[key]
 
     def decision(self, runs: list[CheckRun]) -> Decision:
@@ -620,114 +560,48 @@ class StructuredOutputCheck:
         on_request=None,
         timeout: float | None = None,
     ) -> list[Sent]:
-        """Send the review request for *fixture* and return every attempt, unjudged.
+        """Run the exchange over *fixture* and return the one run it made, unjudged.
 
-        A first answer the window cut off is asked once more, as the app does for a model on
-        this computer (:func:`~teachers_teammate.domain.correction_policy.cut_off_tries`: not at
-        temperature 0, where a second try would be the same answer), so the check measures the
-        request a teacher's run sends.  A second cut-off is not asked again.  The list holds one
-        attempt, or two when the first was cut off.  *on_request* is told before each attempt is sent.  *timeout* replaces the check's own
-        wait for the first token, which the smoke check uses to give a cold model time to load.
+        The list holds one run: what step ① of the exchange does with a cut-off answer — ask once
+        more, at a temperature above 0 — is the exchange's own rule, so the check measures the
+        request a teacher's run sends instead of a copy of it.  *on_request* is told before the run
+        starts, so a progress display can name it.  *timeout* replaces the check's own wait for the
+        first token, which the smoke check uses to give a cold model time to load.
 
-        One request of the check, which is what the smoke check sends too: it asks the same
-        fixture the same way, so its answers are gate 1's answers.
+        One run of the check, which is what the smoke check sends too: it asks the same fixture the
+        same way, so its answers are gate 1's answers.
         """
         profile = self.profile_of(tag, temperature)
-        sent = replace(
-            sent_for(
-                fixture,
-                num_ctx=window_of(self._chat),
-                temperature=temperature,
-                round_number=round_number,
-                budget=self._budget(fixture, profile),
-            ),
-            compact_json=profile.compact_json,
+        sent = sent_for(
+            fixture,
+            num_ctx=self.window,
+            temperature=temperature,
+            round_number=round_number,
+            budget=self._budget(fixture, profile),
+            profile=profile,
         )
         if sent.too_long:
-            # CI keeps the shipped fixtures within the budget; this stays for a prompt that
-            # grew between CI and the run.
+            # CI keeps the shipped fixtures within the budget; this stays for a prompt that grew
+            # between CI and the run.
             return [sent]
         if on_request is not None:
             on_request(tag, fixture.name, run_number, 1)
-        first = self._ask(tag, sent, timeout)
-        if first.stats is None or not first.stats.truncated:
-            return [first]
-        if cut_off_tries(online=False, temperature=temperature) < 2:
-            return [first]
-        if on_request is not None:
-            on_request(tag, fixture.name, run_number, 2)
-        return [
-            first,
-            replace(
-                self._ask(tag, sent),
-                attempt=2,
-                first_cut_off=True,
-                first_try=FirstTry(
-                    prompt_eval_count=first.stats.prompt_eval_count,
-                    eval_count=first.stats.eval_count,
-                    seconds=first.seconds,
-                ),
-            ),
-        ]
-
-    def _ask(self, tag: str, sent: Sent, timeout: float | None = None) -> Sent:
-        """Send *sent* once and return what came back, unjudged."""
-        from teachers_teammate.domain.model_catalog import request_profile  # noqa: PLC0415
-        from teachers_teammate.exceptions import (  # noqa: PLC0415
-            OCRDeadlineError,
-            OCRError,
-            OCRTimeoutError,
-            OllamaUnreachableError,
+        port = ExchangePort(
+            self._chat,
+            tag,
+            num_ctx=self.window,
+            timeout=self._timeout if timeout is None else timeout,
+            deadline=self.deadline_of(fixture),
         )
-        from teachers_teammate.infrastructure.ollama_request import (  # noqa: PLC0415
-            proofreading_options,
+        run_exchange(
+            sent.sent_text.text,
+            language=sent.language,
+            text_format=sent.text_format,
+            profile=profile,
+            port=port,
+            cut_off_tries=cut_off_tries(online=False, temperature=temperature),
         )
-        from tools.evaluation.run.one_request.correction_schema import (  # noqa: PLC0415
-            schema_json,
-        )
-
-        system, user = review_request(
-            sent.language, sent.text_format, sent.sent_text.text, compact_json=sent.compact_json
-        )
-        deadline = self.deadline_of(fixture_named(sent.fixture))
-        started = time.monotonic()
-        try:
-            raw, stats = self._chat.chat_with_stats(
-                tag,
-                user,
-                system=system,
-                options=proofreading_options(sent.temperature, sent.num_ctx),
-                think=request_profile(tag).think,
-                timeout=self._timeout if timeout is None else timeout,
-                format=schema_json(),
-                total_timeout=deadline,
-            )
-        except OCRDeadlineError:
-            # A runaway: still writing at the deadline.  It is judged as cut off, which it is as
-            # far as a teacher is concerned, and asked once more like any cut-off answer.
-            from teachers_teammate.infrastructure.ollama_request import ChatStats  # noqa: PLC0415
-
-            return replace(
-                sent,
-                stats=ChatStats(done_reason="length"),
-                deadline_hit=True,
-                system=system,
-                seconds=time.monotonic() - started,
-            )
-        except OllamaUnreachableError as error:
-            # An outage says nothing about the model: stop, so nothing is recorded as its failure.
-            raise ServerUnavailableError(str(error)) from error
-        except OCRError as error:  # the model or the server failed this request; judge it
-            return replace(
-                sent,
-                request_failed=True,
-                timed_out=isinstance(error, OCRTimeoutError),
-                system=system,
-                seconds=time.monotonic() - started,
-            )
-        return replace(
-            sent, raw=raw, stats=stats, system=system, seconds=time.monotonic() - started
-        )
+        return [replace(sent, steps=port.sent)]
 
 
 def window_of(chat: ChatPort) -> int:

@@ -141,6 +141,16 @@ class AnonymizationService:
             self._anonymization_cache.clear()
         self.forget_installed_models()
 
+    def forget_results(self) -> None:
+        """Drop every anonymized text this session holds; the loaded anonymizers stay.
+
+        What *Delete stored results* clears: a hidden text is the student's own words, worked out
+        again in one spaCy pass.  An anonymizer is a loaded model, no document's content, and
+        loading it again costs seconds, so only the results go.
+        """
+        with self._anonymizer_lock:
+            self._anonymization_cache.clear()
+
     # ── The spaCy models ──────────────────────────────────────────────────
 
     def spacy_model_for_language(self, language: str) -> str:

@@ -644,28 +644,6 @@ def test_llm_location_reads_the_region_from_the_provider() -> None:
     assert outside.region is DataRegion.NON_EU
 
 
-def test_llm_location_prefers_a_region_that_depends_on_settings() -> None:
-    """
-    Given  a provider whose region depends on its settings and a provider_region callable
-    When   llm_location() classifies it
-    Then   the callable's answer wins over what the provider declares
-    """
-    location = llm_location(
-        "openai", "m", "", _info, locate, provider_region=lambda _p: DataRegion.EU.value
-    )
-    assert location.region is DataRegion.EU
-
-
-def test_llm_location_treats_an_unparsable_region_as_unknown() -> None:
-    """
-    Given  a provider_region callable that returns something unexpected
-    When   llm_location() classifies it
-    Then   the region is unknown rather than a crash or a claim of privacy
-    """
-    location = llm_location("openai", "m", "", _info, locate, provider_region=lambda _p: "mars")
-    assert location.region is DataRegion.UNKNOWN
-
-
 def test_ollama_cloud_keeps_its_name_and_gets_the_declared_region() -> None:
     """
     Given  an Ollama cloud model via a local server, with a vendor region declared
@@ -870,19 +848,6 @@ def test_describe_data_flow_hides_names_without_proofreading(tmp_path: Path) -> 
     flow = describe_data_flow(cfg, _info, locate)
     assert flow.stage(STAGE_ANONYMIZATION).personal_info_hidden is True
     assert flow.leaves_computer is False
-
-
-def test_describe_data_flow_uses_the_region_callback(tmp_path: Path) -> None:
-    """
-    Given  a provider_region callable that reports an EU region
-    When   describe_data_flow() classifies online proofreading
-    Then   the region comes from the callable, not from what the provider declares
-    """
-    cfg = make_config(
-        tmp_path, correction_enabled=True, correction_provider="openai", correction_model="m"
-    )
-    flow = describe_data_flow(cfg, _info, locate, provider_region=lambda _p: DataRegion.EU.value)
-    assert flow.stage(Stage.CORRECTION).location.region is DataRegion.EU
 
 
 # ── Fingerprint formats ────────────────────────────────────────────────────

@@ -47,6 +47,7 @@ from ..exceptions import (
     RunStoppedError,
     stop_requested,
 )
+from ..messages import kind_of
 from ..texts.review import (
     SPEED_NO_TOKEN_COUNTS_PAGE,
     SPEED_NO_TOKEN_COUNTS_PARAGRAPH,
@@ -315,7 +316,7 @@ class PerformanceProbe:
         try:
             steps, swaps = self._measure_steps(request, installed=installed, before=before)
         except OllamaUnreachableError as exc:
-            _logger.info("speed test: server unreachable: %s", exc)
+            _logger.info("speed test: server unreachable: %s", kind_of(exc))
             return ProbeResult(
                 facts=before,
                 on_battery=self._on_battery,
@@ -519,12 +520,12 @@ class PerformanceProbe:
         except RunStoppedError:
             raise
         except (OCRDeadlineError, OCRTimeoutError) as exc:
-            _logger.info("speed test: %s too slow: %s", model, exc)
+            _logger.info("speed test: %s too slow: %s", model, kind_of(exc))
             return None, StepOutcome.TOO_SLOW, str(exc)
         except OllamaUnreachableError:
             raise
         except OCRError as exc:
-            _logger.info("speed test: %s failed: %s", model, exc)
+            _logger.info("speed test: %s failed: %s", model, kind_of(exc))
             return None, StepOutcome.FAILED, str(exc)
         return stats, StepOutcome.MEASURED, ""
 

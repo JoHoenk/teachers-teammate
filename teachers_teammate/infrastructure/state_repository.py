@@ -33,6 +33,7 @@ from ..domain.freshness import should_invalidate_preview_artifact
 from ..domain.page_layout import LAYOUT_VERSION, ScanBox
 from ..domain.stages import Stage, normalize_stage
 from ..domain.teacher_work import text_identity
+from ..messages import kind_of
 from .json_record_file import JsonRecordFile, RecordPolicy
 from .storage_root import document_identity, document_stem
 
@@ -126,7 +127,7 @@ def _is_current(state: DocumentState, input_file: Path) -> bool:
     try:
         return state.source_hash == compute_file_hash_cached(input_file)
     except OSError as exc:
-        _logger.debug("Cannot hash %s, no state matches it: %s", input_file, exc)
+        _logger.debug("Cannot hash %s, no state matches it: %s", input_file, kind_of(exc))
         return False
 
 
@@ -298,7 +299,9 @@ class StateRepository:
             if not state.original_images and raw.get("original_img"):
                 state = dataclasses.replace(state, original_images=[raw["original_img"]])
         except (OSError, TypeError, ValueError) as exc:
-            _logger.warning("Cannot read %s, the document is processed from scratch: %s", path, exc)
+            _logger.warning(
+                "Cannot read %s, the document is processed from scratch: %s", path, kind_of(exc)
+            )
             return None
         if "text_format" not in raw and self._is_unrecognised_markup(state.reading):
             # Written before notations were tracked: this OCR text is raw model markup that

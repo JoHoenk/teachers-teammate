@@ -44,6 +44,7 @@ from ...application.check_document import (
     CheckDocument,
     SentKind,
     SentView,
+    mark_in_view,
     sent_view_of,
 )
 from ...application.check_items import CheckItem, ItemKind, countable_keys, minor_corrections
@@ -74,7 +75,7 @@ from .._handles import (
 from .._qt import present
 from ._masking import Masking
 from ._run_strip import NextStepStrip, RunState, RunStrip
-from ._scan_link import mark_in_corrected, mark_in_transcription
+from ._scan_link import mark_in_corrected
 from ._scan_view import ScanPane
 from ._side_panel import SidePanel
 from ._text_views import CheckTextView, FinalView, MarkedView, ReadView, marks_of
@@ -674,7 +675,7 @@ class CheckBody(QWidget):
             offset = view.plain_offset()
             if offset is None:
                 return None
-            return mark_in_transcription(doc, offset, view.plain)
+            return mark_in_view(doc, offset, view.plain)
         offset = view.corrected_offset()
         if offset is None:
             return None

@@ -18,6 +18,8 @@ import logging
 from pathlib import Path
 import sys
 
+from ..messages import kind_of
+
 #: Where the build puts the inventory, relative to the folder the bundle's files sit in.
 LICENSES_RELATIVE = Path("teachers_teammate") / "assets" / "third_party_inventory.csv"
 
@@ -41,7 +43,7 @@ def _licenses() -> dict[str, str]:
                 if row.get("Component") and row.get("License")
             }
     except (OSError, KeyError, csv.Error) as exc:
-        _logger.debug("Cannot read the license inventory, no licenses to show: %s", exc)
+        _logger.debug("Cannot read the license inventory, no licenses to show: %s", kind_of(exc))
         return {}
 
 

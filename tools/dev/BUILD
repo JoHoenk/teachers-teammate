@@ -94,8 +94,8 @@ py_binary(
     ] + _APP_RUNFILES,
 )
 
-# Every probe's source, for the tests that scan the tools' sources (//tools:all_sources does not
-# reach into this package). Not added to any wheel.
+# Every probe's source, for the tests that scan the tools (//tools:all_sources). Not added to
+# any wheel.
 filegroup(
     name = "all_sources",
     srcs = glob(["*.py"]),

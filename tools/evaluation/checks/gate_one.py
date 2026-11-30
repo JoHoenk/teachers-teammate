@@ -20,15 +20,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from teachers_teammate.infrastructure.ollama_request import ChatStats
-
+from ..core.modes import Exchange, Step
 from ..core.revision import tool_revision
 from ..run import defaults, protocol
+from ..run.app_corrector import StepSent
 from ..run.measure import ServerProbe
-from ..run.one_request.answer_format import ANSWER_FORMAT_VERSION
 from ..run.ports import OllamaChatPort
 from . import gate1_answers
-from .check_rule import CheckRule, CheckRun, FirstTry
+from .check_rule import CheckRule, CheckRun
 from .smoke import SMOKE_FIXTURES, smoke_decision, smoke_label
 from .structured_check import (
     FIXTURES,
@@ -37,7 +36,6 @@ from .structured_check import (
     StructuredOutputCheck,
     fixture_named,
     judge,
-    review_budget,
     sent_for,
 )
 
@@ -92,8 +90,10 @@ def answer_saver(
 ) -> Callable[[Sent, CheckRun, int], None]:
     """Return the callback that appends every answer to *path*, so ``recheck`` can judge it.
 
-    Both attempts of a cut-off answer are saved, each with its number, so ``recheck`` judges the
-    pair the way the live run did.
+    One line per request of the exchange, in the order they were made: a run that needed its
+    second try after a cut-off answer writes both, so ``recheck`` replays the pair the way the
+    live run played it.  A run that sent nothing — the text did not fit the budget — writes one
+    line that says so.
     """
     digest = str(model_info(probe, tag).get("digest", ""))
     recorded = {"compact_json": profile.compact_json, "temperature": profile.temperature}
@@ -101,27 +101,33 @@ def answer_saver(
     def save(sent: Sent, run: CheckRun, number: int) -> None:
         if path is None:
             return
-        gate1_answers.append_answer(
-            path,
-            gate1_answers.Answer(
-                tag=tag,
-                digest=digest,
-                fixture=sent.fixture,
-                text_sha256=gate1_answers.text_sha256(sent.sent_text.text),
-                round=sent.round,
-                run=number,
-                request_failed=sent.request_failed,
-                too_long=sent.too_long,
-                done_reason=run.done_reason,
-                prompt_eval_count=run.prompt_eval_count,
-                eval_count=run.eval_count,
-                seconds=sent.seconds,
-                answer=sent.raw,
-                verdict=run.verdict.value,
-                attempt=sent.attempt,
-                request_profile=recorded,
-            ),
-        )
+        sha = gate1_answers.text_sha256(sent.sent_text.text)
+        steps: tuple[StepSent | None, ...] = sent.steps or (None,)
+        for step in steps:
+            gate1_answers.append_answer(
+                path,
+                gate1_answers.Answer(
+                    tag=tag,
+                    digest=digest,
+                    fixture=sent.fixture,
+                    text_sha256=sha,
+                    round=sent.round,
+                    run=number,
+                    too_long=sent.too_long,
+                    done_reason=step.done_reason if step is not None else "",
+                    prompt_eval_count=(step.prompt_tokens or 0) if step is not None else 0,
+                    eval_count=(step.answer_tokens or 0) if step is not None else 0,
+                    seconds=step.seconds if step is not None else 0.0,
+                    answer=step.raw if step is not None else "",
+                    verdict=run.verdict.value,
+                    step=str(Step.CORRECT) if step is None else step.step,
+                    failure="" if step is None else step.failure,
+                    valid=None if step is None else step.valid,
+                    timed_out=False if step is None else step.timed_out,
+                    deadline_hit=False if step is None else step.deadline_hit,
+                    request_profile=recorded,
+                ),
+            )
 
     return save
 
@@ -144,12 +150,12 @@ def open_answers(
         date=now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         eval_version=stamp.eval_version,
         fingerprint=stamp.fingerprint,
-        answer_format_version=ANSWER_FORMAT_VERSION,
         num_ctx=window,
         temperature=temperature,
         tool_commit=tool_revision(),
         ollama_version=probe.version(),
         compact_json=compact_json,
+        exchange=Exchange.TEXT_FIRST.value,
         fit_limit=fit_limit,
     )
     path = gate1_answers.answers_path(Path(directory), window, temperature, now)
@@ -170,8 +176,8 @@ def continue_problem(
     """Return why the answers of *header* cannot be continued, or ``None`` when they can.
 
     Only the answers of requests that came back in time carry over, so everything that decides
-    what a request is has to match: the fingerprint of the request, the answer format, the
-    window, the temperature and the request profile.  The Ollama version may differ.
+    what a request is has to match: the exchange, the fingerprint of the request, the window, the
+    temperature and the request profile.  The Ollama version may differ.
 
     Args:
         header: The header of the answers file.
@@ -179,16 +185,17 @@ def continue_problem(
         temperature: The temperature asked for, or ``None`` for each model's own.
         compact_json: The ``--compact-json`` choice of this invocation.
     """
+    exchange = Exchange.TEXT_FIRST.value
+    if header.exchange != exchange:
+        return (
+            f"the answers were made by the {header.exchange or 'unknown'} exchange, not by "
+            f"{exchange}: another exchange is another request, so the answers are stale"
+        )
     current = protocol.fingerprint_sha256()
     if header.fingerprint != current:
         return (
             f"the answers were made with fingerprint {header.fingerprint}, the current one is "
             f"{current}: the request changed, so the answers are stale"
-        )
-    if header.answer_format_version != ANSWER_FORMAT_VERSION:
-        return (
-            f"the answers were made with answer format version {header.answer_format_version}, "
-            f"the current one is {ANSWER_FORMAT_VERSION}"
         )
     if num_ctx is not None and num_ctx != header.num_ctx:
         return f"the answers were made at num_ctx {header.num_ctx}, not {num_ctx}"
@@ -330,23 +337,11 @@ def profile_of_answer(answer: gate1_answers.Answer, header: gate1_answers.Header
 
 
 def by_attempt(saved: Sequence[gate1_answers.Answer]) -> list[list[gate1_answers.Answer]]:
-    """Return the saved answers grouped into the runs they belong to, attempts in order."""
+    """Return the saved answers grouped into the runs they belong to, in the order they were made."""
     grouped: dict[tuple[str, int, int], list[gate1_answers.Answer]] = {}
     for answer in saved:
         grouped.setdefault((answer.fixture, answer.round, answer.run), []).append(answer)
-    return [sorted(attempts, key=lambda answer: answer.attempt) for attempts in grouped.values()]
-
-
-def first_try(attempts: Sequence[gate1_answers.Answer]) -> FirstTry | None:
-    """Return what the first try of *attempts* cost, or ``None`` when there was only one."""
-    if len(attempts) < 2:
-        return None
-    first = attempts[0]
-    return FirstTry(
-        prompt_eval_count=first.prompt_eval_count,
-        eval_count=first.eval_count,
-        seconds=first.seconds,
-    )
+    return list(grouped.values())
 
 
 def judge_saved(
@@ -354,13 +349,14 @@ def judge_saved(
 ) -> list[CheckRun]:
     """Return the runs *saved* produce, judged by the current rule.
 
-    A cut-off answer was asked once more, so one run can hold two attempts: the last one is
-    judged, and it is marked as the second try when an earlier one was cut off.  That is the
-    verdict the live run gave, so a recheck of the same answers reproduces it.
+    The recorded answers are replayed through the exchange, which is what judged them live: a
+    cut-off answer and the one that answered after it are two requests of the same run, so the
+    run is judged as the app judged it.  That is why a recheck of the same answers reproduces
+    the verdict the live run gave.
 
-    The text is rebuilt with the profile the answer was made under: the compact rule lengthens
-    the system prompt, so it shortens the page that fills the budget, and a text rebuilt without
-    it would not be the text the model saw.
+    The text is rebuilt with the profile the answers were made under: a step's prompt variants and
+    the exchange's budget come from it, and a text rebuilt without it would not be the text the
+    model saw.
 
     Raises:
         StaleAnswersError: a fixture is gone, or its text changed since the answers were saved,
@@ -368,7 +364,7 @@ def judge_saved(
     """
     runs: list[CheckRun] = []
     for attempts in by_attempt(saved):
-        answer = attempts[-1]
+        answer = attempts[0]
         try:
             fixture = fixture_named(answer.fixture)
         except KeyError:
@@ -381,7 +377,7 @@ def judge_saved(
             num_ctx=header.num_ctx,
             temperature=temperature_of(answer, header),
             round_number=answer.round,
-            budget=review_budget(fixture.language, fixture.text_format, header.num_ctx, profile),
+            profile=profile,
         )
         if gate1_answers.text_sha256(sent.sent_text.text) != answer.text_sha256:
             raise StaleAnswersError(
@@ -392,19 +388,22 @@ def judge_saved(
             judge(
                 replace(
                     sent,
-                    raw=answer.answer,
-                    stats=ChatStats(
-                        done_reason=answer.done_reason,
-                        prompt_eval_count=answer.prompt_eval_count,
-                        eval_count=answer.eval_count,
+                    steps=tuple(
+                        StepSent(
+                            step=saved_answer.step,
+                            raw=saved_answer.answer,
+                            failure=saved_answer.failure,
+                            done_reason=saved_answer.done_reason,
+                            prompt_tokens=saved_answer.prompt_eval_count or None,
+                            answer_tokens=saved_answer.eval_count or None,
+                            seconds=saved_answer.seconds,
+                            valid=saved_answer.valid,
+                            timed_out=saved_answer.timed_out,
+                            deadline_hit=saved_answer.deadline_hit,
+                        )
+                        for saved_answer in attempts
                     ),
-                    seconds=answer.seconds,
-                    request_failed=answer.request_failed,
                     too_long=answer.too_long,
-                    attempt=answer.attempt,
-                    compact_json=answer.compact_json,
-                    first_cut_off=any(earlier.done_reason == "length" for earlier in attempts[:-1]),
-                    first_try=first_try(attempts),
                 )
             )
         )

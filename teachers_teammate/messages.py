@@ -174,11 +174,11 @@ def log_failure(logger: logging.Logger, what: str, error: BaseException) -> None
     if _is_expected(error):
         said = plain_text(message_of(error), own_words=False)
         if causes:
-            said += f" (caused by {', '.join(_kind_of(cause) for cause in causes)})"
+            said += f" (caused by {', '.join(kind_of(cause) for cause in causes)})"
         logger.warning("%s: %s", what, said)
         return
-    lines = [f"{what}: {_kind_of(error)}\n{_frames_of(error)}"]
-    lines += [f"caused by {_kind_of(cause)}\n{_frames_of(cause)}" for cause in causes]
+    lines = [f"{what}: {kind_of(error)}\n{_frames_of(error)}"]
+    lines += [f"caused by {kind_of(cause)}\n{_frames_of(cause)}" for cause in causes]
     logger.error("%s", "".join(lines))
 
 
@@ -233,7 +233,7 @@ def _is_expected(error: BaseException) -> bool:
     return bool(error.args) and isinstance(error.args[0], Message)
 
 
-def _kind_of(error: BaseException) -> str:
+def kind_of(error: BaseException) -> str:
     """Return what a line says of *error*: its kind, and an ``OSError``'s code and reason."""
     if not isinstance(error, OSError) or error.errno is None:
         return type(error).__name__

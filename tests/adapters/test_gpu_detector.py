@@ -821,11 +821,11 @@ def test_read_nvidia_usage_is_none_without_a_driver(monkeypatch) -> None:
     assert read_nvidia_usage() is None
 
 
-def test_a_failing_nvml_read_is_logged_once_per_changed_answer(monkeypatch, caplog) -> None:
+def test_a_failing_nvml_read_is_logged_once_per_changed_kind(monkeypatch, caplog) -> None:
     """
     Given  a system monitor that reads the load once a second, and NVML that fails the same way
     When   the load is read again and again, then NVML fails differently, then works, then fails
-    Then   the log holds one line per changed answer, not one per read
+    Then   the log holds one line per kind of error, never one per read, and never its words
     """
     fake = MagicMock()
     fake.nvmlInit.side_effect = RuntimeError("no driver")
@@ -841,7 +841,9 @@ def test_a_failing_nvml_read_is_logged_once_per_changed_answer(monkeypatch, capl
     with caplog.at_level(logging.INFO, logger=gpu_detector.__name__):
         assert reads(3) == 1
         fake.nvmlInit.side_effect = RuntimeError("no device")
-        assert reads(1) == 2
+        assert reads(1) == 1
+        fake.nvmlInit.side_effect = ValueError("no device")
+        assert reads(2) == 2
         fake.nvmlInit.side_effect = None
         fake.nvmlDeviceGetHandleByIndex.return_value = object()
         fake.nvmlDeviceGetUtilizationRates.return_value = SimpleNamespace(gpu=7)
@@ -849,6 +851,7 @@ def test_a_failing_nvml_read_is_logged_once_per_changed_answer(monkeypatch, capl
         assert read_nvidia_usage() == GpuUsage(7, vram_used_mb=1024, vram_total_mb=1024)
         fake.nvmlInit.side_effect = RuntimeError("no device")
         assert reads(2) == 3
+    assert "no driver" not in caplog.text
 
 
 def test_read_gpu_usage_prefers_nvml_and_falls_back_to_sysfs(monkeypatch) -> None:

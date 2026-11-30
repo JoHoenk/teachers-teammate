@@ -51,8 +51,8 @@ class OllamaChatPort:
     """Adapt :class:`~teachers_teammate.infrastructure.ollama_client.OllamaClient` to ``ChatPort``.
 
     The size of a request is not checked here: the structured-output check asks the app's own
-    corrector how much text one review request carries
-    (:func:`~.structured_check.review_budget`), so the tool and the app cannot disagree.
+    exchange how much text one request carries (:func:`~.app_corrector.exchange_budget`), so the
+    tool and the app cannot disagree.
     """
 
     def __init__(self, url: str, *, num_ctx: int | None = None) -> None:

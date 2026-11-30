@@ -44,21 +44,20 @@ without a request, and a model with no record in ``--fit-store`` is measured fir
 ``fit`` does, so the screen never decides on a guess.  The header of the run and of the answers
 file names the limit, so a gate-1 record says what was checked.
 
-``structured-output`` sends the review answer format to every writing model and checks that the
-answer is valid JSON-schema output, that at least 90 % of the returned sentences can be spliced
-back into the text, that a long text is answered to its end, that the changes carry explanations,
-and that Ollama did not stop at the context limit.  Six fixtures (English, German, French,
-Markdown, one full page of German, and one German page that fills the app's own review budget),
-three runs each above temperature 0, and a per-run report of placed / explained / orphans /
-covered / tokens / margin / ``done_reason`` / seconds.  A model with exactly two soft failures in
-its first eighteen runs gets a second round of eighteen.  The verdict is what
+``structured-output`` sends the app's text-first exchange to every writing model and judges each
+step's answer: step ① must come back whole (a failed or a cut-off request, or much more text than
+was sent, fails the run), steps ② and ③ must validate and cover their steps' work.  Six fixtures
+(English, German, French, Markdown, one full page of German, and one German page that fills the
+exchange's own text budget), three runs each above temperature 0, and a per-run report of
+explained / orphans / covered / tokens / margin / ``done_reason`` / seconds.  A model with exactly
+two soft failures in its first eighteen runs gets a second round of eighteen.  The verdict is what
 ``OllamaModelSpec.structured_output`` records; enter it in the catalog by hand, as the download
 sizes are.  Needs a pulled model.  The smoke check is its first stage (``--no-smoke`` skips it),
 and a setup that fails it is not sent the eighteen runs.
 
-The header says what the verdicts are valid for: the eval version and fingerprint of the request,
-``ANSWER_FORMAT_VERSION``, the window and the temperature.  ``--answers DIR`` saves every answer
-to a JSON-lines file, and ``recheck FILE`` judges those answers again with the current rule,
+The header says what the verdicts are valid for: the exchange, the eval version and fingerprint of
+the request, the window and the temperature.  ``--answers DIR`` saves every answer to a
+JSON-lines file, and ``recheck FILE`` replays them through the exchange with the current rule,
 without a server — a rule change then costs no evening on the server.  The files stay local.
 
 ``--tag TAG`` (repeatable) restricts any subcommand to the models named.  A tag the catalog knows
@@ -128,13 +127,13 @@ from tools.evaluation.checks.structured_check import (
 )
 from tools.evaluation.core.formats import FormatError
 from tools.evaluation.core.machines import require_machine
+from tools.evaluation.core.modes import Exchange
 from tools.evaluation.core.paths import store_argument, workspace_path
 from tools.evaluation.core.revision import tool_revision
 from tools.evaluation.core.sizes import SIZES_PATH, FitRecord, FitStore, size_for_decision
 from tools.evaluation.run import defaults, protocol
 from tools.evaluation.run.agent_client import AgentClient, AgentError
 from tools.evaluation.run.measure import ServerBusyError, ServerProbe
-from tools.evaluation.run.one_request.answer_format import ANSWER_FORMAT_VERSION
 from tools.evaluation.run.ports import OllamaChatPort, ServerUnavailableError
 from tools.evaluation.run.progress import STYLES, Progress
 
@@ -922,7 +921,7 @@ def _header_lines(
         f"tool commit: {tool_revision()}",
         f"ollama: {probe.version()}",
         f"eval version {stamp.eval_version}, fingerprint {stamp.fingerprint}",
-        f"answer format version {ANSWER_FORMAT_VERSION}",
+        f"exchange: {Exchange.TEXT_FIRST.value}",
         f"fit limit: {_limit_line(limit)}",
     ]
 
@@ -1026,7 +1025,7 @@ def _recheck(files: list[str]) -> int:
         print(
             f"── recheck of {path.name}: num_ctx {header.num_ctx}, "
             f"temperature {temperature}, eval version {header.eval_version}, "
-            f"answer format version {header.answer_format_version} ──"
+            f"exchange {header.exchange} ──"
         )
         for tag, saved in gate1_answers.by_tag(answers).items():
             try:
@@ -1102,11 +1101,11 @@ def _report_request(progress: Progress):
 
 
 def _normalise(argv: list[str]) -> list[str]:
-    """Map the older flag-only invocation onto a subcommand.
+    """Map the flag-only invocation onto a subcommand.
 
-    A bare call stays the registry check it used to be, ``--tag`` used to imply the
-    structured-output check, and ``--ollama`` was what enabled the capability check.  The
-    help option has to reach the top-level parser, so it is passed through.
+    A bare call is the registry check, ``--structured-output`` or ``--tag`` the structured-output
+    check and ``--ollama`` the capability check.  The help option has to reach the top-level
+    parser, so it is passed through.
     """
     if argv and argv[0] in SUBCOMMANDS:
         return argv

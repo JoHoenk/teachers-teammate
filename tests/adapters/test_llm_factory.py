@@ -478,43 +478,6 @@ def test_a_provider_without_the_key_counts_as_unknown(mocker) -> None:
     assert get_provider_data_region("old") == "unknown"
 
 
-def test_a_provider_function_decides_the_region_from_the_settings(mocker) -> None:
-    """
-    Given  a provider that answers its region from a module-level data_region() function
-    When   the settings select a European endpoint
-    Then   the function's answer is used, and it is passed the settings
-    """
-    module = mocker.Mock(spec=["PROVIDER", "data_region"])
-    module.PROVIDER = ProviderInfo(name="acme", display_name="Acme")
-    module.data_region = lambda **settings: "eu" if settings.get("eu") else "non_eu"
-    mocker.patch(
-        "teachers_teammate.infrastructure.llm_factory._load_provider",
-        return_value=module,
-    )
-
-    assert get_provider_data_region("custom", eu=True) == "eu"
-    assert get_provider_data_region("custom") == "non_eu"
-
-
-def test_a_region_function_that_raises_counts_as_unknown(mocker) -> None:
-    """
-    Given  a provider whose data_region() function raises
-    When   its data region is asked for
-    Then   it is "unknown" instead of an error reaching the user
-    """
-    module = mocker.Mock(spec=["PROVIDER", "data_region"])
-
-    def broken(**_settings: object) -> str:
-        raise RuntimeError("boom")
-
-    module.data_region = broken
-    mocker.patch(
-        "teachers_teammate.infrastructure.llm_factory._load_provider",
-        return_value=module,
-    )
-    assert get_provider_data_region("custom") == "unknown"
-
-
 def test_an_unrecognised_region_string_counts_as_unknown(mocker) -> None:
     """
     Given  a provider that declares a region the app does not know

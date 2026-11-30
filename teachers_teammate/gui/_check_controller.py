@@ -24,14 +24,14 @@ from ..application.commands import WorkNotSavedError
 from ..application.composition import AppServices
 from ..config import Config
 from ..domain.stages import Stage
-from ..messages import message_of
+from ..messages import kind_of, message_of
 from ..texts import check as check_text
 from ..texts import dialogs as dlg
 from ..texts import review as txt
 from ..texts import run as run_text
 from . import _handles
 from ._background import run_in_background
-from ._config_panel import ConfigPanel
+from ._config_panel import ConfigPanel, config_or_lookup
 from ._error_text import spacy_problem
 from ._errors import show_failure, show_notice
 from ._export_menu import ExportKind
@@ -270,12 +270,7 @@ class CheckController(QObject):
 
     def _config(self) -> Config:
         """Return the settings to read the store with, also while the panel is incomplete."""
-        try:
-            return self._panel.to_config()
-        except ValueError:
-            # A setting that is not valid yet (no output folder) must not hide stored results:
-            # reading them needs no more than the lookup config does.
-            return self._panel.lookup_config()
+        return config_or_lookup(self._panel)
 
     def position(self, source_id: str) -> tuple[int, int]:
         """Return where *source_id* sits among the documents the Check tab can open."""
@@ -503,7 +498,7 @@ class CheckController(QObject):
         try:
             config = self._panel.to_config()
         except ValueError as exc:
-            _logger.warning("Cannot store the edit of %s: %s", source.name, exc)
+            _logger.warning("Cannot store the edit of %s: %s", source.name, kind_of(exc))
             return
         source_id = str(source.resolve())
         try:
@@ -581,7 +576,7 @@ class CheckController(QObject):
         try:
             config = self._panel.to_config()
         except ValueError as exc:
-            _logger.warning("Cannot copy the text of %s: %s", Path(self._open).name, exc)
+            _logger.warning("Cannot copy the text of %s: %s", Path(self._open).name, kind_of(exc))
             return
         service = self._services
         # The text comes from the stored document, so a copy carries what the Check tab shows.

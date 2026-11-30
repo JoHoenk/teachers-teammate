@@ -33,6 +33,7 @@ import cv2
 import numpy as np
 
 from ...domain.local_models import PAGE_MODELS_NOT_DOWNLOADED, auto_output
+from ...messages import kind_of
 from ..onnx.store import ModelStore
 from .page_models import NetFactory, PageModels
 from .steps import Step, StepContext, StepResult
@@ -315,7 +316,9 @@ class Flatten:
         try:
             return StepResult(self.models.flatten(image), acted=True, reason="flattened")
         except Exception as exc:  # noqa: BLE001  # a model that fails must not fail the page
-            _logger.warning("Flattening the page failed, the page is used as it is: %s", exc)
+            _logger.warning(
+                "Flattening the page failed, the page is used as it is: %s", kind_of(exc)
+            )
             return StepResult(image, acted=False, reason=f"the flatten model failed: {exc}")
 
 
@@ -334,7 +337,9 @@ class Turn:
         try:
             degrees, confidence = self.models.orientation(image)
         except Exception as exc:  # noqa: BLE001  # a model that fails must not fail the page
-            _logger.warning("Finding the page's turn failed, the page is used as it is: %s", exc)
+            _logger.warning(
+                "Finding the page's turn failed, the page is used as it is: %s", kind_of(exc)
+            )
             return StepResult(image, acted=False, reason=f"the turn model failed: {exc}")
         if degrees == 0 or confidence < TURN_MIN_CONFIDENCE:
             return StepResult(image, acted=False, reason=f"{degrees}° at {confidence:.2f}")

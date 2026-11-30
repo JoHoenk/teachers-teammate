@@ -53,7 +53,7 @@ from ..domain.run_summary import KeepAwakeState, RunSummary
 from ..domain.task_text import MIN_DOCUMENTS
 from ..exceptions import OllamaUnreachableError, ProviderNotAvailableError
 from ..interfaces import ImageUnit, PreparedPreview, ProgressCallbacks, Reporter, TaskTextMarker
-from ..messages import preview_needs_images
+from ..messages import kind_of, log_failure, message_of, preview_needs_images
 from ..texts import report as report_text
 from ..texts.dialogs import folder_problem_text
 from . import run_report
@@ -413,7 +413,8 @@ class OCRPipeline:
             try:
                 self._preview_file(file, preprocess_service)
             except Exception as exc:  # noqa: BLE001  # preprocessing errors (OpenCV, PIL) skip the file; the pipeline must continue
-                reporter.error(f"{file.name}: {exc}")
+                log_failure(_logger, f"preview of {file.name}", exc)
+                reporter.error(f"{file.name}: {message_of(exc)}")
                 failed.append(file.name)
             else:
                 succeeded.append(file.name)
@@ -430,7 +431,7 @@ class OCRPipeline:
         try:
             store.cleanup_intermediate_images(keep_prepared_pages=True)
         except OSError as exc:
-            _logger.warning("Could not remove preview images: %s", exc)
+            _logger.warning("Could not remove preview images: %s", kind_of(exc))
 
     # ── private ───────────────────────────────────────────────────────────
 
@@ -623,4 +624,4 @@ class OCRPipeline:
         try:
             artifact_store.cleanup_intermediate_images()
         except OSError as exc:
-            _logger.warning("Could not remove temporary images: %s", exc)
+            _logger.warning("Could not remove temporary images: %s", kind_of(exc))

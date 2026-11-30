@@ -6,8 +6,8 @@ Usage (run from the repo root):
 
 The bundle's contents live in the committed spec next to this file
 (``teachers-teammate.spec``); this script generates the platform icons, writes the add-on
-constraints, fetches the model files the app carries itself, writes the Windows version
-resource and runs the spec.
+constraints and lock, writes the digests of the scripts ``--_run_script`` may run, fetches the
+model files the app carries itself, writes the Windows version resource and runs the spec.
 
 Outputs:
     dist/teachers-teammate/teachers-teammate      (Linux folder)
@@ -34,7 +34,7 @@ ASSETS = ROOT / "teachers_teammate" / "assets"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tools.build import platform_lock  # noqa: E402
+from tools.build import platform_lock, run_scripts  # noqa: E402
 
 
 def _ensure_assets() -> None:
@@ -118,6 +118,12 @@ def _write_addon_lock() -> None:
     if extra:
         print(f"    {len(extra)} of them are this platform's own: {' '.join(extra)}")
     print(f"    wrote {count} add-on pins")
+
+
+def _write_run_scripts() -> None:
+    """Write the digests of the scripts a bundle's ``--_run_script`` may run (the spec adds it)."""
+    count = run_scripts.write_digests()
+    print(f"    wrote the digests of {count} run scripts")
 
 
 def _fetch_models() -> None:
@@ -231,6 +237,7 @@ def main() -> None:
     _ensure_icons()
     _write_addon_constraints()
     _write_addon_lock()
+    _write_run_scripts()
     _fetch_models()
     _write_version_resource()
     print("==> Building standalone binary…")

@@ -32,6 +32,7 @@ from pathlib import Path
 import shutil
 
 from ..atomic_file import write_text_atomic
+from ..messages import kind_of
 
 __all__ = [
     "Damaged",
@@ -160,10 +161,10 @@ class JsonRecordFile:
         except FileNotFoundError:  # nothing stored here yet
             return Record(None, RecordState.MISSING)
         except UnicodeDecodeError as exc:
-            _logger.warning("%s holds no record: %s", self._path, exc)
+            _logger.warning("%s holds no record: %s", self._path, kind_of(exc))
             return self._damaged()
         except OSError as exc:
-            _logger.warning("Cannot read %s now: %s", self._path, exc)
+            _logger.warning("Cannot read %s now: %s", self._path, kind_of(exc))
             return Record(None, RecordState.LOCKED, exc)
         data = self._parse(text)
         if data is None:
@@ -209,7 +210,7 @@ class JsonRecordFile:
         try:
             raw = json.loads(text)
         except ValueError as exc:
-            _logger.warning("%s holds no record: %s", self._path, exc)
+            _logger.warning("%s holds no record: %s", self._path, kind_of(exc))
             return None
         if not isinstance(raw, dict):
             _logger.warning("%s holds no record: not a JSON object", self._path)
@@ -232,7 +233,7 @@ class JsonRecordFile:
             self.set_aside()
         except OSError as exc:
             # It could not be moved: it stays where it is, and nothing is written over it.
-            _logger.warning("Cannot set %s aside: %s", self._path, exc)
+            _logger.warning("Cannot set %s aside: %s", self._path, kind_of(exc))
             return Record(None, RecordState.LOCKED, exc)
         return Record(None, RecordState.DAMAGED)
 
@@ -262,6 +263,6 @@ class JsonRecordFile:
         try:
             shutil.copy2(self._path, backup)
         except OSError as exc:
-            _logger.warning("Cannot keep %s as %s: %s", self._path, backup, exc)
+            _logger.warning("Cannot keep %s as %s: %s", self._path, backup, kind_of(exc))
         else:
             _logger.info("Kept the record of another version as %s", backup)

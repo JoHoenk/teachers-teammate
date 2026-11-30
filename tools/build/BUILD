@@ -2,7 +2,7 @@
 
 The other scripts in this folder run as programs (build_standalone.py);
 addon_constraints.py, addon_lock.py, check_addon_resolution.py, fetch_models.py,
-install_nsis.py, make_constraints.py, make_venv.py, run_bundle.py, check_pins.py,
+install_nsis.py, make_constraints.py, make_venv.py, run_bundle.py, run_scripts.py, check_pins.py,
 check_linux_bundle.py and check_macos_bundle.py
 are also libraries, so a unit test can drive them.  The license inventory lives in
 //tools/licenses.
@@ -42,6 +42,7 @@ py_library(
         "make_version_resource.py",
         "platform_lock.py",
         "run_bundle.py",
+        "run_scripts.py",
     ],
     visibility = ["//visibility:public"],
     deps = [
@@ -73,5 +74,12 @@ sh_library(
     name = "scripts",
     srcs = glob(["*.sh"]),
     tags = ["manual"],
+    visibility = ["//visibility:public"],
+)
+
+# Every source of this package, for the tests that scan the tools (//tools:all_sources).
+filegroup(
+    name = "all_sources",
+    srcs = glob(["**/*.py"]),
     visibility = ["//visibility:public"],
 )

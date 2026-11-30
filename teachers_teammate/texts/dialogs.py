@@ -384,11 +384,22 @@ def installation_running() -> Notice:
 
 
 def key_not_in_keychain(services: str) -> Notice:
-    """Tell the teacher that a key had to be kept in the settings file instead."""
+    """Tell the teacher that a key had to be kept in the app's key file instead."""
     return Notice(
         "Key not saved in the keychain",
         f"The system keychain did not accept the key for {services} (it may be locked). It was "
-        "kept in this app's settings file instead, in plain text.",
+        "kept in a file of its own in your user folder instead, in plain text that only your "
+        "user account can read.",
+        NoticeKind.WARNING,
+    )
+
+
+def keys_not_saved(services: str, reason: str) -> Notice:
+    """Tell the teacher that a key could not be saved or deleted, and that it holds until closing."""
+    return Notice(
+        "Key not saved",
+        f"The key for {services} could not be saved ({reason}). The app uses what you entered "
+        "until you close it.",
         NoticeKind.WARNING,
     )
 

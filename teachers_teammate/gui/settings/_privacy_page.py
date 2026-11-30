@@ -107,7 +107,7 @@ class SendingDataTab(QWidget):
         self._forget_selected_btn.clicked.connect(self._forget_selected)
         buttons.addWidget(self._forget_selected_btn)
         self._forget_all_btn = QPushButton(priv.ASK_AGAIN_ALL)
-        self._forget_all_btn.clicked.connect(self._forget_all)
+        self._forget_all_btn.clicked.connect(self.forget_all)
         buttons.addWidget(self._forget_all_btn)
         buttons.addStretch(1)
         layout.addLayout(buttons)
@@ -155,7 +155,8 @@ class SendingDataTab(QWidget):
             self._remembered.pop(str(item.data(Qt.ItemDataRole.UserRole)), None)
         self._refresh()
 
-    def _forget_all(self) -> None:
+    def forget_all(self) -> None:
+        """Take back every answer in the working copy; OK writes it."""
         self._remembered.clear()
         self._refresh()
 
@@ -245,7 +246,8 @@ class PrivacyPage(SettingsPageBase):
     def restore_defaults(self) -> None:
         """Reset the detection models, the patterns, the "hide names" choice and the retention.
 
-        The remembered answers are kept: they have their own "Ask again" buttons.
+        The remembered answers go too: after a reset the app asks before it sends, which is the
+        safe direction.
         """
         from ...domain.anonymization import DEFAULT_PATTERNS  # noqa: PLC0415
 
@@ -259,6 +261,7 @@ class PrivacyPage(SettingsPageBase):
         if self._available:
             self._hide_personal_cb.setChecked(DISPLAY_ANONYMIZED_DEFAULT)
         self._stored.load({"results_keep_days": DEFAULTS["results_keep_days"]})
+        self._sending_tab.forget_all()
 
     def apply(self) -> None:
         """Write back the remembered answers taken back on the first tab."""

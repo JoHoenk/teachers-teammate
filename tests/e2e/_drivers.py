@@ -2,7 +2,9 @@
 
 The app walkthrough and the GUI tests drive the real window, and both drive it from here: every
 click and every read goes through the object names of :mod:`teachers_teammate.gui._handles`, so
-a test reaches the window the way a teacher does and knows no private attribute of it.
+a test reaches the window the way a teacher does.  What the window keeps rather than shows -- the
+answers to the sending questions, which live in the settings file -- goes through
+``MainWindow.acknowledgements()``.
 
 Only what a bundle carries is imported.  The walkthrough is mounted into a shipped app, and this
 module is mounted beside it, so nothing of ``tests`` may be imported here
@@ -27,6 +29,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from teachers_teammate.domain.data_location import DataFlow
 from teachers_teammate.gui import _handles
 from teachers_teammate.gui._main_window import MainWindow
 from teachers_teammate.gui._results_table import ResultsTable
@@ -174,6 +177,16 @@ class MainWindowDriver:
     def sources(self) -> list[str]:
         """Return the source ids of the queued rows, in row order."""
         return self.table().queued_source_ids()
+
+    # ── the answers to the sending questions ─────────────────────────────
+
+    def remembered_flows(self) -> set[str]:
+        """Return the fingerprints of the sending answers the window will not ask about again."""
+        return self.window.acknowledgements().fingerprints()
+
+    def remember_flow(self, flow: DataFlow) -> None:
+        """Answer *flow*, as the send dialog's \"Don't ask again\" does."""
+        self.window.acknowledgements().remember(flow)
 
     def source(self, name: str) -> str:
         """Return the source id of the queued document called *name*."""

@@ -37,7 +37,8 @@ from teachers_teammate.gui.settings._page import (
 from teachers_teammate.texts._types import Answer, Choice, Notice, Question
 
 from ..fakes.fake_keyring import FakeKeyring
-from ..fakes.memory_settings import MemorySettings, SharedMemorySettings
+from ..fakes.fake_sending_answers import FakeSendingAnswers
+from ..fakes.memory_settings import SharedMemorySettings
 from ._gui_harness import drain, settings_context
 from ._settings_stubs import (
     AddonsCapableService,
@@ -358,7 +359,7 @@ def test_ok_saves_a_key_pasted_on_the_ai_models_page_a_moment_ago(
 
     window.accept()
 
-    assert credential_file["credentials/MISTRAL_API_KEY"] == "k-pasted"
+    assert credential_file["MISTRAL_API_KEY"] == "k-pasted"
     assert service.key("MISTRAL_API_KEY") == "k-pasted"
     assert service.invalidated == []
 
@@ -405,14 +406,14 @@ def test_api_keys_are_saved_on_ok_and_not_on_cancel(qtbot, no_openai_key, creden
     cancelled.page(SettingsPage.ONLINE_SERVICES)._credentials.commit()
     assert cancelled_service.key("OPENAI_API_KEY") == "sk-typed"  # used right away
     cancelled.reject()
-    assert "credentials/OPENAI_API_KEY" not in credential_file
+    assert "OPENAI_API_KEY" not in credential_file
     assert cancelled_service.held("OPENAI_API_KEY") is None
 
     accepted_service = AddonsCapableService()
     accepted = _window(qtbot, SettingsPage.ONLINE_SERVICES, service=accepted_service)
     _enter_key(accepted)
     accepted.accept()
-    assert credential_file["credentials/OPENAI_API_KEY"] == "sk-typed"
+    assert credential_file["OPENAI_API_KEY"] == "sk-typed"
     assert accepted_service.held("OPENAI_API_KEY") == "sk-typed"
 
 
@@ -425,7 +426,7 @@ def test_escape_and_restore_all_put_the_keys_back(
     When   the window is closed with Esc, and another is closed through "Restore defaults → All"
     Then   the app holds no key again both times and the store is untouched
     """
-    credential_file["credentials/MISTRAL_API_KEY"] = "m-stored"
+    credential_file["MISTRAL_API_KEY"] = "m-stored"
     escaped_service = AddonsCapableService()
     escaped = _window(qtbot, SettingsPage.ONLINE_SERVICES, service=escaped_service)
     _enter_key(escaped)
@@ -439,7 +440,7 @@ def test_escape_and_restore_all_put_the_keys_back(
     restoring.page(SettingsPage.ONLINE_SERVICES)._credentials.commit()
     restoring.done(SettingsWindow.RESTORE_ALL_RESULT)
     assert restoring_service.held("OPENAI_API_KEY") is None
-    assert credential_file == {"credentials/MISTRAL_API_KEY": "m-stored"}
+    assert credential_file == {"MISTRAL_API_KEY": "m-stored"}
 
 
 @pytest.mark.gui
@@ -485,7 +486,7 @@ def test_ok_stores_a_key_and_warns_when_the_keychain_refused_it(
 
     window.accept()
 
-    assert credential_file["credentials/OPENAI_API_KEY"] == "sk-typed"
+    assert credential_file["OPENAI_API_KEY"] == "sk-typed"
     assert len(warned) == 1
     assert "OpenAI" in warned[0].body or "openai" in warned[0].body.lower()
 
@@ -505,8 +506,8 @@ def test_remembered_answers_are_written_back_on_ok_only(qtbot) -> None:
     )
     from teachers_teammate.gui._privacy_settings import FlowAcknowledgements  # noqa: PLC0415
 
-    store = MemorySettings()
-    acks = FlowAcknowledgements(lambda: store)
+    answers = FakeSendingAnswers()
+    acks = FlowAcknowledgements(answers.remembered_fingerprints, answers.keep_fingerprints)
     online = StageLocation(DataLocation.ONLINE, "Mistral")
     acks.remember(DataFlow((DataFlowStage("correction", online, "text"),)))
 

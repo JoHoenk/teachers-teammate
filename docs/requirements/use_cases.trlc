@@ -180,6 +180,16 @@ section "Functional Requirements" {
         ]
     }
 
+    UseCase Remember_Sending_Answers {
+        description = "As a user I want not to be asked again about a run that sends content away once I have agreed to it, and to be asked again after I reset the settings, so that the question neither nags nor is forgotten by accident."
+        criteria = [
+            "Ticking Don't ask again remembers that answer for exactly the settings of that run, and the next such run does not ask.",
+            "The answer is kept on this computer, outside the settings file, so it survives a restart and a settings file passed on carries no answer.",
+            "Settings - Privacy lists the remembered answers, and Ask again makes the question come back.",
+            "Restore defaults forgets every remembered answer, so the app asks before it sends again.",
+        ]
+    }
+
     UseCase Delete_Stored_Results {
         description = "As a user I want to empty the stored results, so that I can free the space they use and decide whether my own work goes with them."
         criteria = [

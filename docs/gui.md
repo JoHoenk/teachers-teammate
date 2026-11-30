@@ -84,12 +84,13 @@ Results) stay in `ConfigPanel`.
 - `ApiKeys` (`application/api_keys.py`) is the only place a key is kept. The environment is only
   read: an exported key counts, and the app writes none.
 - **Storage:** `infrastructure/credential_store.py` uses the system's secret store (Keychain,
-  Credential Manager, Secret Service) where there is one, else the plain-text `credentials/` group
-  of the settings file. It and `gui/_qsettings.py` both locate the file via
-  `config.gui_store_location()`. Built once in `application/composition.py`. Keys load at start
-  (`ApiKeys.load_stored`); a run that uses nothing online never touches the keychain. A key in the
-  settings file moves to the secret store at the next start (`CredentialStore.migrate`); the
-  uninstaller deletes all (`ApiKeys.forget_all`).
+  Credential Manager, Secret Service) where there is one, else `keys.json` in the config root,
+  mode `0600`. Built once in `application/composition.py`. Keys load at start
+  (`ApiKeys.load_stored`); a run that uses nothing online never touches the keychain. A plain copy
+  moves to the secret store at the next start (`CredentialStore.migrate`), and so does a key an
+  earlier version left in `QSettings` (`credentials/`): the window hands the store over
+  (`gui/_qsettings.py`), the command line opens it in `cli_composition.py`. The uninstaller
+  deletes all (`ApiKeys.forget_all`, then the key file).
 
 ### AI models page
 
@@ -697,10 +698,13 @@ privacy fingerprint (`cache_keys.anonymization_fingerprint()`).
 
 ## Remembered "don't ask again" answers
 
-`gui/_privacy_settings.py:FlowAcknowledgements` alone reads and writes them (QSettings
-`privacy/acknowledged_data_flows`, one fingerprint per line). The pre-run question, the list in
-Settings → Privacy and "Ask again" all use it. `texts/privacy.py:describe_fingerprint()` words a
-line when it is read, so no wording is stored.
+`gui/_privacy_settings.py:FlowAcknowledgements` alone reads and writes them, through
+`AppServices.sending_answers`: `sending_answers.json` in the config root, one fingerprint per answer
+(`infrastructure/sending_answers_file.py`). Not in `ocr.toml`, so a settings file passed on carries
+no consent; *restore defaults* (the Privacy page or all settings) forgets them. The pre-run
+question, the list in Settings → Privacy and "Ask again" all use it.
+`texts/privacy.py:describe_fingerprint()` words a line when it is read, so no wording is stored.
+Answers an earlier version kept in `QSettings` move to the file at start (`move_old_answers`).
 
 The fingerprint is versioned (`v2|…`, with the data region); another version does not match and
 the user is asked again. Parts are separated by `|`, fields by `:`; the host may contain a colon

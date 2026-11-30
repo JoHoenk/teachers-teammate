@@ -1,10 +1,10 @@
 """API keys for the online AI services: one draft per key, shown in two places.
 
 Keys are not part of the pipeline settings.  The app's key store keeps them in the system's
-secret store (Keychain, Credential Manager, Secret Service) when there is one, otherwise in the
-app's settings file in plain text, and the note on the group says which.  Saved keys are handed
-to the app at start-up, where a key set before the app started takes priority (see
-``MainWindow._load_credentials_from_settings``).
+secret store (Keychain, Credential Manager, Secret Service) when there is one, otherwise in a
+file of the app's own that only its user can read, and the note on the group says which.  Saved
+keys are handed to the app at start-up, where a key set before the app started takes priority
+(see ``MainWindow._load_credentials_from_settings``).
 
 While the Settings window is open, a key is edited as an :class:`ApiKeyDrafts` entry that every
 page shares.  A key takes effect as soon as it is committed -- the providers ask the app for it
@@ -14,6 +14,7 @@ store only on OK, and every other way out of the window puts it back.
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 import html
 from urllib.parse import urlparse
 
@@ -33,13 +34,26 @@ from PySide6.QtWidgets import (
 
 from ...application.composition import AppServices
 from ...domain.credentials import KeyLocation
+from ...messages import message_of
 from ...texts import credentials as keys_text
 from ...texts import dialogs as dlg
 from .. import _html, _theme
-from .._errors import show_notice
+from .._errors import show_failure, show_notice
 
 #: How long after the last keystroke a typed key counts as entered.
 COMMIT_DELAY_MS = 800
+
+
+@dataclass(frozen=True)
+class StoredKeys:
+    """What OK did with the keys the window changed."""
+
+    in_file: list[str] = field(default_factory=list)
+    """Kept in the key file although the keychain is in use (it refused them)."""
+    not_saved: list[str] = field(default_factory=list)
+    """Kept nowhere: the app holds them until it closes."""
+    error: OSError | None = None
+    """Why the first of :attr:`not_saved` was not kept."""
 
 
 class ApiKeyDrafts(QObject):
@@ -140,31 +154,35 @@ class ApiKeyDrafts(QObject):
 
     # ── leaving the window ────────────────────────────────────────────────────
 
-    def apply(self) -> list[str]:
+    def apply(self) -> StoredKeys:
         """Save the keys the window changed (OK).
 
         A key nobody touched is left alone: one that only came from the environment must not
-        be stored just because OK was pressed.  Returns the names of the keys that could not
-        go into the keychain although it is in use (locked, prompt cancelled) and were kept in
-        the settings file instead, so the caller can say so.
+        be stored just because OK was pressed.  Says which keys could not go into the keychain
+        although it is in use (locked, prompt cancelled) and were kept in the key file instead,
+        and which could not be saved or deleted at all, so the caller can say so.
         """
         in_file: list[str] = []
+        not_saved: list[str] = []
+        error: OSError | None = None
         for env_key, initial in self._initial.items():
             final = self.value(env_key)
             if final == initial:
                 continue
-            if final:
-                location = self._app_service.keys.save(env_key, final)
-                if (
-                    location is KeyLocation.SETTINGS_FILE
-                    and self.location() is KeyLocation.KEYCHAIN
-                ):
-                    in_file.append(env_key)
-            else:
-                self._app_service.keys.forget(env_key)
+            try:
+                if final:
+                    location = self._app_service.keys.save(env_key, final)
+                    if location is KeyLocation.KEY_FILE and self.location() is KeyLocation.KEYCHAIN:
+                        in_file.append(env_key)
+                else:
+                    self._app_service.keys.forget(env_key)
+            except OSError as exc:
+                # The other keys are still saved; the caller names this one.
+                not_saved.append(env_key)
+                error = error or exc
         self._initial.clear()
         self._held_before.clear()
-        return in_file
+        return StoredKeys(in_file, not_saved, error)
 
     def discard(self) -> list[str]:
         """Put back what the app held before, for every key the window changed.
@@ -183,16 +201,22 @@ class ApiKeyDrafts(QObject):
 def store_key_drafts(drafts: ApiKeyDrafts, parent: QWidget | None = None) -> None:
     """Save the keys the window changed, and say where they went when the keychain refused.
 
-    The note on the keys promised the keychain, so a key that had to be kept in the settings
-    file instead is called out by name.  Both windows that edit keys (Settings and the Setup
-    Assistant) leave through here, so neither can forget the warning.
+    The note on the keys promised the keychain, so a key that had to be kept in the key file
+    instead is called out by name, and so is a key that could not be saved at all.  Both windows
+    that edit keys (Settings and the Setup Assistant) leave through here, so neither can forget
+    the warning.
     """
-    in_file = drafts.apply()
-    if not in_file:
-        return
+    stored = drafts.apply()
     titles = drafts.titles()
-    services = ", ".join(titles.get(env_key, env_key) for env_key in in_file)
-    show_notice(parent, dlg.key_not_in_keychain(services))
+
+    def services(env_keys: list[str]) -> str:
+        return ", ".join(titles.get(env_key, env_key) for env_key in env_keys)
+
+    if stored.error is not None:
+        reason = str(message_of(stored.error))
+        show_failure(parent, dlg.keys_not_saved(services(stored.not_saved), reason), stored.error)
+    if stored.in_file:
+        show_notice(parent, dlg.key_not_in_keychain(services(stored.in_file)))
 
 
 def discard_key_drafts(drafts: ApiKeyDrafts, app_service: AppServices) -> None:

@@ -185,6 +185,7 @@ the newest release, the log folder and its detail.
 | SpeedStore | samples and measurements | Run (write), AI resources | speed store | Data root `speed/` |
 | SettingsStore | read and write `ocr.toml`; keep a broken copy | Settings & keys | TOML settings file | Config root |
 | SecretStore | get, set, remove a key | Settings & keys | keychain with fallback | OS keychain; where none is usable, a file in the Config root only the user can read |
+| SendingAnswers | the remembered "don't ask again" answers: read, keep | Privacy | sending answers file | Config root |
 | ModelFiles | missing, verify, download, path | AI resources | model store | app bundle, `models/`, Hugging Face |
 | AddonPackages | state, install, update | AI resources | add-on folder and pip | `packages/`, PyPI |
 | NameModels | installed, install | Privacy, AI resources | spaCy models | `packages/`, GitHub |
@@ -202,8 +203,9 @@ keeps it through `QSettings`.
 | Output folder (the teacher's) | `.docx`, `.txt`, `_anonymized.txt` | yes, by a run | yes | never by the app |
 | Cache root (`user_cache_dir`, or the override) | `artifacts/<output key>/state/*.json` (readings, corrections, reviews, hashes, `SentRecord`), page images; `compare/<text sha>/*.json` | yes | yes | retention, *Delete stored results* |
 | Data root (`user_data_dir`, or the override) | `work/` (the teacher's edits and decisions), `compare_marks/`, `speed/`, `logs/` | no | `work/` yes; logs never | `work/`: *Delete stored results*, when the teacher includes their work; `logs/` rotate; the rest never by the app |
-| Config root (`user_config_dir`, or the override) | `ocr.toml`: the settings, the send acknowledgements | no | no | restore defaults rewrites it |
-| Config root, key fallback | API keys in plain text where no keychain is usable; readable by the user only | no | secrets | the uninstaller (`forget_keys`) |
+| Config root (`user_config_dir`, or the override) | `ocr.toml`: the settings | no | no | restore defaults rewrites it |
+| Config root, send acknowledgements (`sending_answers.json`) | the "don't ask again" answers, one fingerprint each; not in `ocr.toml`, so a copied setup carries no consent | no | no | restore defaults |
+| Config root, key fallback (`keys.json`) | API keys in plain text where no keychain is usable; readable by the user only | no | secrets | the uninstaller (`forget_keys`) |
 | App data (`user_data_dir`) | `packages/` (add-on packages), `models/` (model downloads) | yes, by download | no | the teacher, on the Add-ons page |
 | App bundle (read only) | bundled model files, add-on constraints, assets | — | no | — |
 | Native settings store (`QSettings`) | window layout | yes | no | — |
@@ -485,9 +487,10 @@ Each store in detail: {doc}`development` → "Storage, hashing & caching".
   components to the API, and each is one Bazel library.
 - **Each window gets its APIs.** A window's context holds only the APIs it uses, typed.
 - **The window layout keeps only the window layout.** Whether the app asks before it sends is a
-  setting in `ocr.toml`, on the Privacy page. The plain-text key fallback is a file in the config
-  root that only the user can read, owned by the *SecretStore* adapter. Geometry, splitters, the
-  last page and the text size stay in `QSettings`.
+  file of its own in the config root (*SendingAnswers*), listed on the Privacy page; not in
+  `ocr.toml`, so a setup passed on carries no consent. The plain-text key fallback is a file in
+  the config root that only the user can read, owned by the *SecretStore* adapter. Geometry,
+  splitters, the last page and the text size stay in `QSettings`.
 - **AI resources is one component with six API parts**: servers, providers, downloads, advice,
   speed, setup. The parts share their memory; a window takes the parts it uses.
 - **The Ollama port is three**: *OllamaServer* (ask, pull, unload), *OllamaProgram* (found, start)
@@ -524,7 +527,8 @@ Where the code differs, a test holds the difference and it only shrinks:
 | Ollama port | `OllamaServer` in `application/ports.py`, one port of 14 operations |
 | Provider contract | `LLMProviderModule` in `interfaces.py`; the other operations found with `getattr`; `providers/ollama.py:create()` (`ChatOllama`, never called) and `langchain-ollama` in the `llm` extra |
 | Speed test | `infrastructure/performance_probe.py`, its own requests through the Ollama client; in the GUI a query task, without a stop |
-| Send acknowledgements, key fallback | `QSettings`, through `gui/_privacy_settings.py` and `infrastructure/credential_store.py` |
+| Send acknowledgements | `sending_answers.json` in the config root, through `infrastructure/sending_answers_file.py` and `gui/_privacy_settings.py` |
+| Key fallback | `keys.json` in the config root, through `infrastructure/credential_store.py` |
 
 ### What a run is made of
 

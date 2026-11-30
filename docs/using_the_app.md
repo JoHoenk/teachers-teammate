@@ -456,6 +456,8 @@ corrects a tilt. Clean scans pass unchanged. **Original page** sends pages as th
 
 **OK** saves, **Cancel** discards — except downloads on **Add-ons**, which start at once.
 **Restore defaults…** resets the page or all settings; downloaded models and keys are kept.
+Resetting **Privacy** or all settings also forgets the "don't ask again" answers, so the app
+asks again before it sends text away.
 
 **The update check.** Once per start the app asks GitHub whether a newer version exists and shows
 a note if one does. Nothing about you or your documents is sent. Turn it off under

@@ -185,3 +185,45 @@ def test_write_text_atomic_keeps_the_permissions_of_the_file(tmp_path: Path) -> 
 
     assert path.read_text(encoding="utf-8") == "new"
     assert path.stat().st_mode & 0o777 == 0o644
+
+
+@pytest.mark.skipif(os.name == "nt", reason="permission bits are POSIX")
+def test_a_mode_given_replaces_the_permissions_of_the_file(tmp_path: Path) -> None:
+    """
+    Given  a file that others may read (0644)
+    When   a new text is written atomically with the mode 0600
+    Then   the file holds the text and only its owner may read it
+    """
+    path = tmp_path / "keys.json"
+    path.write_text("old", encoding="utf-8")
+    path.chmod(0o644)
+
+    write_text_atomic(path, "new", mode=0o600)
+
+    assert path.read_text(encoding="utf-8") == "new"
+    assert path.stat().st_mode & 0o777 == 0o600
+
+
+@pytest.mark.skipif(os.name == "nt", reason="permission bits are POSIX")
+def test_a_mode_given_holds_when_the_text_is_written_in_place(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    Given  a file others may read, and a swap that is refused
+    When   a new text is written with the mode 0600
+    Then   the text is written in place and the file is 0600
+    """
+    path = tmp_path / "keys.json"
+    path.write_text("old", encoding="utf-8")
+    path.chmod(0o644)
+
+    def refused(*_args: object) -> None:
+        raise PermissionError("held open")
+
+    monkeypatch.setattr("teachers_teammate.atomic_file._REPLACE_WAIT_S", 0.0)
+    monkeypatch.setattr("teachers_teammate.atomic_file.os.replace", refused)
+
+    write_text_atomic(path, "new", mode=0o600)
+
+    assert path.read_text(encoding="utf-8") == "new"
+    assert path.stat().st_mode & 0o777 == 0o600

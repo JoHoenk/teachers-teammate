@@ -1034,6 +1034,11 @@ Section "Uninstall"
     ; beside packages\ and models\ (the config and data folders are the same on Windows).
     ; Earlier versions kept them in Cache\, which the line above already removed.
     Delete "$LOCALAPPDATA\teachers_teammate\ocr.toml"
+    ; The API keys kept without a keychain (infrastructure/credential_store.py).
+    Delete "$LOCALAPPDATA\teachers_teammate\keys.json"
+    Delete "$LOCALAPPDATA\teachers_teammate\keys.json.damaged"
+    ; The "don't ask again" answers before a run that sends text away.
+    Delete "$LOCALAPPDATA\teachers_teammate\sending_answers.json"
     RMDir /r "$LOCALAPPDATA\teachers_teammate\benchmark"
     RMDir /r "$LOCALAPPDATA\teachers_teammate\speed"
     ; The corrections and checks the teacher made, one file per essay (domain/teacher_work.py).

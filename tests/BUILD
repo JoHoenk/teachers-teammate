@@ -582,6 +582,11 @@ app_test(
 )
 
 app_test(
+    "adapters/test_sending_answers_file.py",
+    deps = _INFRASTRUCTURE_LIB,
+)
+
+app_test(
     "adapters/test_document_store.py",
     deps = _FORMAT_DEPS + _INFRASTRUCTURE_LIB,
 )
@@ -2364,6 +2369,10 @@ app_test(
 app_test(
     "gui/test_gui_main_window_settings.py",
     size = "medium",
+    extra_srcs = [
+        "e2e/__init__.py",
+        "e2e/_drivers.py",
+    ],
     deps = _MAIN_WINDOW_DEPS,
 )
 

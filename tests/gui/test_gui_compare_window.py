@@ -763,7 +763,7 @@ def test_the_main_window_asks_before_text_goes_to_an_online_model(
         agreed = confirm_comparison_flow(
             main_window._compare.window,
             main_window._app_service,
-            main_window._acknowledgements(),
+            main_window.acknowledgements(),
             make_config(tmp_path),
             [online],
         )
@@ -787,7 +787,7 @@ def test_the_main_window_does_not_ask_for_a_model_on_this_computer(
         agreed = confirm_comparison_flow(
             main_window._compare.window,
             main_window._app_service,
-            main_window._acknowledgements(),
+            main_window.acknowledgements(),
             config,
             [_candidate("gemma3:12b", "k-first")],
         )

@@ -55,3 +55,26 @@ def test_run_cli_entrypoint_prints_the_version_before_building_services(
 
     assert exit_info.value.code == 0
     assert "Copyright" in capsys.readouterr().out
+
+
+def test_the_command_line_moves_a_key_left_in_the_window_store(
+    credential_file, monkeypatch
+) -> None:
+    """
+    Given  a key an earlier version left in the window store, no keychain, and no window started
+    When   the command line builds its services
+    Then   the key reaches the app from the key file, and the window store no longer holds it
+    """
+    import teachers_teammate.cli_composition as mod  # noqa: PLC0415
+
+    from tests.fakes.memory_settings import MemorySettings  # noqa: PLC0415
+
+    window_store = MemorySettings({"credentials/OPENAI_API_KEY": "sk-old"})
+    monkeypatch.setattr(mod, "old_key_store", lambda: window_store)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
+    services = mod.build_cli_app_service()
+
+    assert services.keys.key("OPENAI_API_KEY") == "sk-old"
+    assert credential_file == {"OPENAI_API_KEY": "sk-old"}
+    assert window_store.store == {}

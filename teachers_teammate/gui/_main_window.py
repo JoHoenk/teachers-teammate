@@ -59,7 +59,11 @@ from ._export_controller import ExportController
 from ._image_utils import load_icon, load_pixmap
 from ._menu_bar import MenuBar, MenuHooks
 from ._preprocess_preview import PreprocessPreview
-from ._privacy_settings import DISPLAY_ANONYMIZED_DEFAULT, FlowAcknowledgements
+from ._privacy_settings import (
+    DISPLAY_ANONYMIZED_DEFAULT,
+    FlowAcknowledgements,
+    move_old_answers,
+)
 from ._privacy_view_controller import PrivacyHooks, PrivacyViewController
 from ._pull_manager import PullManager
 from ._qsettings import app_settings
@@ -147,6 +151,7 @@ class MainWindow(QMainWindow):
         self._setup_tray()
 
         self._load_credentials_from_settings()
+        move_old_answers(self._settings_store(), self.acknowledgements())
         self._load_toml_if_present()
         self._start_update_check()
 
@@ -214,12 +219,18 @@ class MainWindow(QMainWindow):
         self._tray.show()
 
     def _load_credentials_from_settings(self) -> None:
-        """Hand the stored provider API keys to the app (a key in the environment wins)."""
+        """Hand the stored provider API keys to the app (a key in the environment wins).
+
+        The window store goes along: an earlier version kept a plain-text key there, and that
+        copy moves where a key belongs now.
+        """
         env_keys = {
             self._app_service.providers.env_key(provider)
             for provider in self._app_service.providers.list_providers()
         }
-        self._app_service.keys.load_stored(sorted(key for key in env_keys if key))
+        self._app_service.keys.load_stored(
+            sorted(key for key in env_keys if key), self._settings_store()
+        )
 
     def _build_ui(self) -> None:
         """Build the widgets, hand them to the controllers, then lay them out."""
@@ -297,7 +308,7 @@ class MainWindow(QMainWindow):
                 say=self._say,
                 busy=self._run_in_progress,
                 warn_busy=lambda: self._run_controller.warn_busy(),  # noqa: PLW0108
-                acknowledgements=self._acknowledgements,
+                acknowledgements=self.acknowledgements,
                 save_settings=lambda: self._save_settings(notify=False),
                 settings_applied=self._after_settings_applied,
             ),
@@ -431,7 +442,7 @@ class MainWindow(QMainWindow):
             check=self._check_controller,
             privacy=self._privacy_controller,
             pull_manager=self._pull_manager,
-            acknowledgements=self._acknowledgements,
+            acknowledgements=self.acknowledgements,
             hooks=self._settings_hooks(),
         )
 
@@ -456,7 +467,7 @@ class MainWindow(QMainWindow):
                 recognition_needed=lambda source_ids=None: self._recognition_needed(source_ids),
                 run_in_progress=lambda: self._run_in_progress(),  # noqa: PLW0108
                 comparing=lambda: self._compare.running(),  # noqa: PLW0108
-                acknowledgements=lambda: self._acknowledgements(),  # noqa: PLW0108
+                acknowledgements=lambda: self.acknowledgements(),  # noqa: PLW0108
             ),
         )
         self._stop_btn = self._run_controller.stop_button
@@ -565,9 +576,10 @@ class MainWindow(QMainWindow):
         """Return the store of the window's GUI preferences (not pipeline settings)."""
         return app_settings()
 
-    def _acknowledgements(self) -> FlowAcknowledgements:
-        """Return the store of "don't ask again" answers (read and written through QSettings)."""
-        return FlowAcknowledgements(app_settings)
+    def acknowledgements(self) -> FlowAcknowledgements:
+        """Return the "don't ask again" answers, kept on this computer in a file of their own."""
+        store = self._app_service.sending_answers
+        return FlowAcknowledgements(store.remembered_fingerprints, store.keep_fingerprints)
 
     def _save_settings(self, *, notify: bool = True, silent_on_error: bool = False) -> None:
         """Write the settings file and remember the window geometry."""
@@ -696,7 +708,7 @@ class MainWindow(QMainWindow):
         # Not part of the settings file: the "hide personal information" view and the
         # remembered "Don't ask again" answers (so the next run asks before sending).
         self._privacy_controller.apply_display_anonymized(DISPLAY_ANONYMIZED_DEFAULT)
-        self._acknowledgements().forget_all()
+        self.acknowledgements().forget_all()
         self._check_controller.page.forget_anonymization()
         self._save_settings(notify=False)
         self._after_settings_applied()

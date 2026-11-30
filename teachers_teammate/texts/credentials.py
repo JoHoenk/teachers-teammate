@@ -22,17 +22,16 @@ GROUP_NOTE_KEYCHAIN = (
     "priority. A key you enter is used right away and saved when you press OK."
 )
 GROUP_NOTE_FILE = (
-    _GROUP_NOTE_SAME_KEYS + "No system keychain was found, so keys are kept in this app's "
-    "settings file on this computer, readable by anyone who can open your user account's files "
-    "(they are not encrypted), and loaded automatically when the app starts. A key set in the "
-    "environment before launching takes priority. A key you enter is used right away and saved "
-    "when you press OK."
+    _GROUP_NOTE_SAME_KEYS + "No system keychain was found, so keys are kept in a file of their "
+    "own on this computer that only your user account can read (they are not encrypted), and "
+    "loaded automatically when the app starts. A key set in the environment before launching "
+    "takes priority. A key you enter is used right away and saved when you press OK."
 )
 KEY_LINE_OUTSIDE = (
     "Set outside the app (environment variable). It is used instead of a key saved here."
 )
 KEY_LINE_KEYCHAIN = "Kept in your system's keychain."
-KEY_LINE_FILE = "Kept in this app's settings file, not encrypted (no keychain found)."
+KEY_LINE_FILE = "Kept in a file only your user account can read, not encrypted (no keychain)."
 KEY_LINE_GET_KEY = "Get a key at {link}."
 
 

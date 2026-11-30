@@ -8,23 +8,28 @@ Settings → Privacy and the reset all agree.
 An answer is stored as the fingerprint of what was agreed to, nothing else: the list says
 what that means ("Proofreading: Online service (Mistral) — names sent as written") by reading
 the fingerprint back (:func:`~teachers_teammate.texts.privacy.describe_fingerprint`), so a
-changed wording changes every line and no English is kept in the settings file.  A line may carry a tab and further
-text; only the part before the tab is the fingerprint.
+changed wording changes every line and no English is kept.  The answers live in a file of
+their own in the config root (``AppServices.sending_answers``), not in ``ocr.toml``: a settings
+file passed on carries no consent, and *restore defaults* forgets them here.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+import logging
 from typing import Any
 
 from ..domain.data_location import DataFlow
+from ..messages import log_failure
 from ..texts.privacy import describe_fingerprint
 
-SETTINGS_KEY = "privacy/acknowledged_data_flows"
-"""One line per remembered answer: the fingerprint of what was agreed to."""
+_logger = logging.getLogger(__name__)
 
-#: Separates the fingerprint from any text after it on a line; the text is ignored.
+LEGACY_SETTINGS_KEY = "privacy/acknowledged_data_flows"
+"""Where an earlier version kept the answers in the window store: one fingerprint per line."""
+
+#: Separates the fingerprint from any text after it on a legacy line; the text is ignored.
 _SUMMARY_SEPARATOR = "\t"
 
 
@@ -38,20 +43,24 @@ class RememberedFlow:
 
 
 class FlowAcknowledgements:
-    """Reads and writes the remembered answers through a ``QSettings``-like object.
+    """Reads and writes the remembered answers through the app's store of them.
 
-    *settings_factory* is called for every access (a ``QSettings`` is cheap to create and
-    this keeps it patchable in tests); the object needs ``value``, ``setValue`` and ``remove``.
+    *read* returns the remembered fingerprints and *keep* keeps exactly the ones it is given:
+    ``AppServices.sending_answers`` in the app, a fake in a test.  A write that fails is logged
+    and dropped: a forgotten "don't ask again" only means the app asks once more.
     """
 
-    def __init__(self, settings_factory: Callable[[], Any]) -> None:
-        self._settings_factory = settings_factory
+    def __init__(
+        self, read: Callable[[], Iterable[str]], keep: Callable[[Iterable[str]], None]
+    ) -> None:
+        self._read = read
+        self._keep = keep
 
     def remembered(self) -> list[RememberedFlow]:
         """Return every remembered answer, sorted by its summary."""
         flows = [
             RememberedFlow(fingerprint, describe_fingerprint(fingerprint))
-            for fingerprint in self._read()
+            for fingerprint in self.fingerprints()
         ]
         return sorted(flows, key=lambda flow: (flow.summary, flow.fingerprint))
 
@@ -61,35 +70,42 @@ class FlowAcknowledgements:
 
     def remember(self, flow: DataFlow) -> None:
         """Stop asking about *flow* (its steps that leave the computer, exactly)."""
-        self._write({*self._read(), flow.fingerprint})
+        self.add([flow.fingerprint])
+
+    def add(self, fingerprints: Iterable[str]) -> bool:
+        """Remember *fingerprints* beside the answers kept; return whether they were kept."""
+        return self._write(self.fingerprints() | set(fingerprints))
 
     def keep_only(self, fingerprints: Iterable[str]) -> None:
         """Forget every remembered answer whose fingerprint is not in *fingerprints*."""
         keep = set(fingerprints)
-        self._write({fp for fp in self._read() if fp in keep})
+        self._write({fp for fp in self.fingerprints() if fp in keep})
 
     def forget_all(self) -> None:
         """Forget every remembered answer: the question comes back before the next such run."""
-        self._write({})
+        self._write(set())
 
-    # ── storage ───────────────────────────────────────────────────────────────
+    def _write(self, fingerprints: set[str]) -> bool:
+        """Keep *fingerprints*; return whether they were kept."""
+        try:
+            self._keep(fingerprints)
+        except OSError as exc:
+            log_failure(_logger, "The sending answers could not be saved", exc)
+            return False
+        return True
 
-    def _read(self) -> set[str]:
-        raw = str(self._settings_factory().value(SETTINGS_KEY, "") or "")
-        fingerprints: set[str] = set()
-        for line in raw.split("\n"):
-            fingerprint, _sep, _summary = line.partition(_SUMMARY_SEPARATOR)
-            if fingerprint:
-                fingerprints.add(fingerprint)
-        return fingerprints
 
-    def _write(self, fingerprints: Iterable[str]) -> None:
-        settings = self._settings_factory()
-        lines = sorted(fingerprints)
-        if not lines:
-            settings.remove(SETTINGS_KEY)
-            return
-        settings.setValue(SETTINGS_KEY, "\n".join(lines))
+def move_old_answers(window_store: Any, acknowledgements: FlowAcknowledgements) -> None:
+    """Move the answers an earlier version kept in *window_store* (``QSettings``) to their file.
+
+    They are added to what the file holds; the old copy goes once they are kept.
+    """
+    raw = str(window_store.value(LEGACY_SETTINGS_KEY, "") or "")
+    old = {line.partition(_SUMMARY_SEPARATOR)[0].strip() for line in raw.split("\n")} - {""}
+    if not old:
+        return
+    if acknowledgements.add(old):
+        window_store.remove(LEGACY_SETTINGS_KEY)
 
 
 # ── The "hide personal information" view setting ──────────────────────────────

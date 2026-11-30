@@ -7,7 +7,7 @@ import importlib.util
 import ipaddress
 import logging
 import os
-from collections.abc import Iterator
+from collections.abc import Iterator, MutableMapping
 from pathlib import Path
 import shutil
 import socket
@@ -22,6 +22,7 @@ from hypothesis import settings
 
 from tests._places import locate
 from tests._qt_events import deliver_queued_events
+from tests.fakes.key_file import KeyFile
 from tests.fakes.memory_settings import MemorySettings
 
 if TYPE_CHECKING:
@@ -497,10 +498,10 @@ _DATA_FOLDER: Path | None = None
 def _the_teachers_own_folders_in_tmp(
     tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Point the teacher's own folders at a fresh temporary one: no test fills the real one.
+    """Point the teacher's own folders at fresh temporary ones: no test fills the real ones.
 
-    The composition root builds those folders from the data root, so it is the one seam patched
-    here.  The work is keyed by the document's content, so two tests that use the same
+    The composition root builds those folders from the data and config roots, so those are the
+    seams patched here.  The work is keyed by the document's content, so two tests that use the same
     ``sample_png`` inside one process would otherwise share one work.
     """
     global _DATA_FOLDER  # noqa: PLW0603  # the tests read the folder back through the helper below
@@ -510,6 +511,8 @@ def _the_teachers_own_folders_in_tmp(
     except ImportError:  # targets that build their stores themselves, without the composition root
         return
     monkeypatch.setattr(composition, "resolve_data_folder", lambda name: _DATA_FOLDER / name)
+    config_root = tmp_path_factory.mktemp("config")
+    monkeypatch.setattr(composition, "resolve_config_root", lambda: config_root)
 
 
 def teacher_work_store() -> TeacherWorkStore:
@@ -568,22 +571,38 @@ def _no_setup_offer_after_update(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
-def credential_file(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
-    """Keep API keys off the real machine: no system keychain, an in-memory settings file.
+def credential_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> MutableMapping[str, str]:
+    """Keep API keys off the real machine: no system keychain, a key file of the test's own.
 
-    Returns the stored ``{"credentials/<ENV_KEY>": value}`` entries, so a test can read what
-    was saved or plant a key as if an earlier session had saved it.
+    Returns the key file as a mapping, so a test can read what was saved or plant a key as if an
+    earlier session had saved it.  The app reads and writes the real file, whose mode a test can
+    therefore check.
     """
-    stored: dict[str, object] = {}
     try:
         from teachers_teammate.infrastructure import credential_store  # noqa: PLC0415
     except ImportError:  # pure-unit targets without PySide6
-        return stored
+        return {}
 
-    settings = MemorySettings(stored)
-    monkeypatch.setattr(credential_store, "app_settings", lambda: settings)
+    path = tmp_path / "config" / credential_store.KEY_FILE_NAME
+    monkeypatch.setattr(credential_store, "key_file", lambda: path)
     monkeypatch.setattr(credential_store, "_keyring", lambda: None)
-    return stored
+    return KeyFile(path)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_window_store_for_the_cli(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the command line off the developer's own window store, where an old key may be."""
+    try:
+        from teachers_teammate import cli_composition  # noqa: PLC0415
+    except ImportError:  # targets without the CLI library
+        return
+    monkeypatch.setattr(cli_composition, "old_key_store", MemorySettings)
+
+
+@pytest.fixture
+def legacy_keys() -> MemorySettings:
+    """The window store an earlier version kept API keys in, for a test of the move."""
+    return MemorySettings()
 
 
 # ── The theme ──────────────────────────────────────────────────────────────

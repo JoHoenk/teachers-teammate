@@ -207,16 +207,32 @@ def test_setup_assistant_check_leaves_no_wizard_behind() -> None:
 
 def test_forget_keys_removes_every_provider_key(credential_file, keychain) -> None:
     """Given keys of two providers and an unrelated one, When forget_keys runs, Then only the provider keys are gone."""
-    credential_file["credentials/OPENAI_API_KEY"] = "sk-openai"
-    credential_file["credentials/ANTHROPIC_API_KEY"] = "sk-anthropic"
-    credential_file["credentials/UNRELATED"] = "keep me"
+    credential_file["OPENAI_API_KEY"] = "sk-openai"
+    credential_file["ANTHROPIC_API_KEY"] = "sk-anthropic"
+    credential_file["UNRELATED"] = "keep me"
     keychain.passwords[(KEYRING_SERVICE, "OPENAI_API_KEY")] = "sk-openai"
 
     exit_code = frozen_modes.forget_keys()
 
     assert exit_code == 0
-    assert credential_file == {"credentials/UNRELATED": "keep me"}
+    assert credential_file == {"UNRELATED": "keep me"}
     assert keychain.passwords == {}
+
+
+def test_forget_keys_says_so_when_a_key_stays(credential_file, monkeypatch) -> None:
+    """
+    Given  a key in a key file that cannot be written
+    When   forget_keys runs
+    Then   it ends with exit code 1 for the uninstaller, which deletes the file itself
+    """
+    credential_file["OPENAI_API_KEY"] = "sk-openai"
+
+    def refuse(path: Path, text: str, **_options: object) -> None:
+        raise OSError("read-only folder")
+
+    monkeypatch.setattr(credential_store, "write_text_atomic", refuse)
+
+    assert frozen_modes.forget_keys() == 1
 
 
 def test_set_update_check_changes_only_that_key(tmp_path: Path, monkeypatch) -> None:

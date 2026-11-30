@@ -29,7 +29,8 @@ from teachers_teammate.infrastructure.state_repository import (
 from teachers_teammate.infrastructure.storage_root import resolve_artifact_dir
 from tests.conftest import make_config
 
-from ._gui_harness import install_scripted_settings_window, real_service
+from ..fakes.memory_settings import MemorySettings
+from ._gui_harness import install_scripted_settings_window, real_service, wait_until
 from teachers_teammate.texts.settings import WHERE_ADDONS
 
 RAW = "Anna Müller schreibt an Bernd."
@@ -86,22 +87,6 @@ class _DummyWorker:
 
 def _no_update_check(_newer_release, _on_available, *, owner=None) -> None:
     """Never ask GitHub for a newer release."""
-
-
-class _MemorySettings:
-    """Dict-backed stand-in for QSettings."""
-
-    def __init__(self) -> None:
-        self.store: dict[str, object] = {}
-
-    def value(self, key: str, default: object = None) -> object:
-        return self.store.get(key, default)
-
-    def setValue(self, key: str, value: object) -> None:
-        self.store[key] = value
-
-    def remove(self, key: str) -> None:
-        self.store.pop(key, None)
 
 
 def _open_document(
@@ -163,8 +148,8 @@ def _no_network(monkeypatch) -> None:
 
 
 @pytest.fixture
-def settings() -> _MemorySettings:
-    return _MemorySettings()
+def settings() -> MemorySettings:
+    return MemorySettings()
 
 
 @pytest.fixture
@@ -362,7 +347,7 @@ def test_the_eye_button_says_while_the_names_are_being_hidden(
     assert banner.isHidden()
 
     release.set()
-    _wait_for(lambda: not main_window._check_controller.page._masking.pending)
+    wait_until(lambda: not main_window._check_controller.page._masking.pending)
 
     assert box.text() == txt.HIDE_PERSONAL_INFO_BUTTON
     assert box.toolTip() == txt.HIDE_PERSONAL_INFO_BUTTON_TIP
@@ -385,7 +370,7 @@ def test_the_eye_button_makes_the_texts_editable(
     main_window.show()
     _open_document(main_window, monkeypatch, tmp_path, RAW)  # names are hidden by default
     body = main_window._check_controller.page.body
-    _wait_for(lambda: not main_window._check_controller.page._masking.pending)
+    wait_until(lambda: not main_window._check_controller.page._masking.pending)
     assert body.read_view.isReadOnly()
     assert body.read_view.toolTip() != txt.SHOW_NAMES_TO_CHANGE
 
@@ -495,21 +480,10 @@ def test_the_placeholders_arrive_from_the_service(main_window, monkeypatch, tmp_
     _open_document(main_window, monkeypatch, tmp_path, RAW)
     main_window._privacy_controller.apply_display_anonymized(True)
 
-    _wait_for(lambda: not main_window._check_controller.page._masking.pending)
+    wait_until(lambda: not main_window._check_controller.page._masking.pending)
 
     assert calls == [(RAW, main_window._config_panel.lookup_language())]
     assert main_window._check_controller.page.body.read_view.toPlainText() == ANONYMIZED
-
-
-def _wait_for(predicate, timeout_ms: int = 5000) -> None:
-    """Spin the Qt event loop until *predicate* holds."""
-    from PySide6.QtTest import QTest  # noqa: PLC0415
-
-    waited = 0
-    while not predicate() and waited < timeout_ms:
-        QTest.qWait(10)
-        waited += 10
-    assert predicate(), "condition not reached in time"
 
 
 @pytest.mark.gui
@@ -613,7 +587,7 @@ def test_only_the_newest_anonymization_reaches_the_page(
     main_window._privacy_controller.apply_display_anonymized(True)
     _open_document(main_window, monkeypatch, tmp_path, "Clara West ist hier.")
 
-    _wait_for(lambda: not main_window._check_controller.page._masking.pending)
+    wait_until(lambda: not main_window._check_controller.page._masking.pending)
     release_first.set()
     from PySide6.QtTest import QTest  # noqa: PLC0415
 
@@ -663,10 +637,10 @@ def test_hide_this_writes_the_rule_and_hides_the_text_again(
     asked = _record_anonymize(monkeypatch)
     said, saved, changed = _record_hooks(main_window)
     _open_document(main_window, monkeypatch, tmp_path, RAW)
-    _wait_for(lambda: not main_window._check_controller.page._masking.pending)
+    wait_until(lambda: not main_window._check_controller.page._masking.pending)
 
     main_window._check_controller.page.hide_requested.emit("Bernd")
-    _wait_for(lambda: len(asked) == 2)
+    wait_until(lambda: len(asked) == 2)
 
     assert asked[-1].hide == ("Bernd",)
     assert asked[-1].patterns == asked[0].patterns
@@ -687,10 +661,10 @@ def test_dont_hide_this_keeps_the_name_in_what_is_sent(
     asked = _record_anonymize(monkeypatch)
     said, saved, changed = _record_hooks(main_window)
     _open_document(main_window, monkeypatch, tmp_path, RAW)
-    _wait_for(lambda: not main_window._check_controller.page._masking.pending)
+    wait_until(lambda: not main_window._check_controller.page._masking.pending)
 
     main_window._check_controller.page.keep_requested.emit("Bernd")
-    _wait_for(lambda: len(asked) == 2)
+    wait_until(lambda: len(asked) == 2)
 
     assert asked[-1].keep == ("Bernd",)
     assert saved == [True]
@@ -720,7 +694,7 @@ def test_the_line_says_a_rule_applies_to_the_next_proofreading(
         sent=sent,
         sent_text=ANONYMIZED,
     )
-    _wait_for(lambda: not main_window._check_controller.page._masking.pending)
+    wait_until(lambda: not main_window._check_controller.page._masking.pending)
 
     main_window._check_controller.page.hide_requested.emit("Bernd")
 
@@ -750,11 +724,11 @@ def test_a_rule_written_while_the_placeholders_are_worked_out_asks_again(
     monkeypatch.setattr(AnonymizationService, "anonymize_text", _fake_anonymize)
     _record_hooks(main_window)
     _open_document(main_window, monkeypatch, tmp_path, RAW)
-    _wait_for(lambda: len(asked) == 1)
+    wait_until(lambda: len(asked) == 1)
 
     main_window._check_controller.page.hide_requested.emit("Bernd")
     release.set()
-    _wait_for(lambda: len(asked) == 2)
+    wait_until(lambda: len(asked) == 2)
 
     assert asked[0].hide == ()
     assert asked[1].hide == ("Bernd",)

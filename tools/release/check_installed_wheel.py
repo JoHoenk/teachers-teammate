@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check a pip-installed wheel: every console script loads, and the data files are there.
 
-The wheel is built by Bazel and tested against the source tree (``tests/unit/test_wheel.py``).
+The wheel is built by Bazel and tested against the source tree (``tests/release/test_wheel.py``).
 This is the other half, run by ``build_wheel.yml`` after ``pip install``: in a clean environment,
 from a folder that is not the repository (the repository root would shadow the installed package
 with the source tree), what ``pip`` put there has to start, and the license files and the versions

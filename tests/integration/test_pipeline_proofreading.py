@@ -14,7 +14,7 @@ import threading
 
 import pytest
 
-from docx import Document
+from ._docx import docx_text
 
 from teachers_teammate.domain.data_location import SentRecord
 from teachers_teammate.domain.proofreading.review import fits
@@ -72,17 +72,6 @@ def _run(cfg) -> int:
     return _summary(cfg).exit_code
 
 
-def _docx_text(path: Path) -> str:
-    """Return every text of a Word file, in the body and in the tables."""
-    document = Document(str(path))
-    parts = [paragraph.text for paragraph in document.paragraphs]
-    for table in document.tables:
-        for row in table.rows:
-            for cell in row.cells:
-                parts.extend(paragraph.text for paragraph in cell.paragraphs)
-    return "\n".join(parts)
-
-
 def _state(cfg, source: Path):
     """Return what the run stored about *source*."""
     return StateRepository(resolve_artifact_dir(cfg.output_dir) / "state").load(source)
@@ -111,7 +100,7 @@ def test_a_proofread_file_stores_the_answer_the_review_and_the_word_file(
     review = state.review
     assert review is not None
     assert fits(review, plain_text_of(RAW, state.text_format)) is True
-    assert "hat laut gebellt" in _docx_text(cfg.output_dir / "essay.docx")
+    assert "hat laut gebellt" in docx_text(cfg.output_dir / "essay.docx")
     sent = SentRecord(**state.sent)
     assert sent.provider == "ollama"
     assert sent.model == MODEL
@@ -171,6 +160,7 @@ def test_a_second_run_of_the_same_file_sends_no_request(tmp_path: Path, server: 
     assert state.answer_text == CORRECTED
 
 
+@pytest.mark.rule("A_Stopped_File_Is_Not_A_Failure")
 @pytest.mark.use_case("AI_Proofreading_Correction")
 def test_a_stop_during_the_exchange_leaves_the_file_stopped(
     tmp_path: Path, server: FakeOllama

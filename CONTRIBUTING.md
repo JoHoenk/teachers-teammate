@@ -15,7 +15,7 @@ own toolchain. Run the script again to recreate it.
 ## Commands
 
 ```bash
-bazel test //tests:unit_tests --test_output=errors   # fast, no external services
+bazel test //tests:fast_tests --test_output=errors   # fast, no external services
 bazel test //tests/... --test_output=errors           # full suite
 bazel test //:lint --test_output=errors               # ruff + ty
 bazel run //:format.fix                               # format + safe lint fixes
@@ -30,7 +30,7 @@ Run ruff and ty through Bazel only; a local copy can be another version.
 **Architecture**
 - Layers, innermost first: `domain` → `texts` / core (`config.py`, `interfaces.py`, …) →
   `infrastructure` → `application` → `gui` / `cli.py`. A layer imports only inner ones;
-  `tests/unit/test_layer_imports.py` checks it. Diagrams: [docs/architecture.md](docs/architecture.md).
+  `tests/architecture/test_layer_imports.py` checks it. Diagrams: [docs/architecture.md](docs/architecture.md).
 - GUI and CLI go through the application services and never import `infrastructure`; only the
   composition modules wire concrete classes.
 - No discovery or availability logic in widgets: it belongs in the service that owns the topic.

@@ -1,5 +1,10 @@
 package OCRQualification
 
 type UseCase {
-    description optional String
+    description String
+    criteria optional String [1 .. *]
+}
+
+type Rule {
+    description String
 }

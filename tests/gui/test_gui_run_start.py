@@ -116,7 +116,6 @@ def test_the_run_button_asks_the_server_again_which_models_it_has(
         qtbot.waitUntil(lambda: fake.paths().count("/api/tags") == 2, timeout=5000)
 
 
-@pytest.mark.unit
 def test_the_command_line_states_the_blocker_in_the_words_of_texts(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

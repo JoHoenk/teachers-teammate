@@ -6,7 +6,7 @@ PySide6 GUI) for handwritten documents.
 ## Commands
 
 ```bash
-bazel test //tests:unit_tests --test_output=errors   # fast
+bazel test //tests:fast_tests --test_output=errors   # fast
 bazel test //tests/... --test_output=errors           # full suite
 bazel test //tests:test_config --test_output=errors   # one test file
 bazel test //:lock_tests --test_output=errors         # after a dependency change
@@ -30,7 +30,7 @@ Dependencies point inward: domain ← application ← infrastructure, presentati
 | presentation | `gui/`, `cli.py`, `texts/` | domain values, application services |
 | composition root | `application/composition.py`, `gui/composition.py`, `gui/__main__.py`, `cli_composition.py`, `__main__.py`, `frozen_entry.py`, `frozen_modes.py` | everything; the only modules that build concrete classes |
 
-- Where today's code crosses this table, `tests/unit/test_layer_imports.py` lists the module
+- Where today's code crosses this table, `tests/architecture/test_layer_imports.py` lists the module
   (`CROSSINGS`, `REACHES_OUT`, `UNAPPROVED_LIBRARIES`), and the application's two budgets count
   it. The lists only shrink: new code adds no entry, a fix removes one.
 - The Bazel libraries still build in today's order (`ALLOWED`, same test): `pkg` → `domain` →
@@ -64,7 +64,7 @@ Dependencies point inward: domain ← application ← infrastructure, presentati
   stylesheet.
 - An `infrastructure` failure carries a `Message` (key + data), worded in `texts/messages.py`. Pass a
   caught error as `message_of(exc)`, never `str(exc)`. A new key: enum value, factory, renderer,
-  golden line in `tests/unit/test_messages.py`; a released key's value never changes.
+  golden line in `tests/domain/test_messages.py`; a released key's value never changes.
 - A service is built once per entry point (`application/composition.py`) and passed in, never built
   or looked up elsewhere. A window or command takes the services it uses, typed, never
   `AppServices`.
@@ -92,7 +92,7 @@ Dependencies point inward: domain ← application ← infrastructure, presentati
 - A text and its notation travel as one `Text` (`domain/text.py`): `source`, `format`, `plain` and
   `document`, and `apply(edits)` for plain-position edits. Build one with
   `TextFormatter.text(...)` or `infrastructure/ocr_formats.text_of(...)`; the domain parses nothing
-  itself. A `text_format` parameter never has a default (`tests/unit/test_no_hidden_defaults.py`).
+  itself. A `text_format` parameter never has a default (`tests/architecture/test_no_hidden_defaults.py`).
 - Positions are offsets in `Text.plain`: use `PlainMap`, never string arithmetic on a widget's text.
 - A stored review that fails `fits(review, raw_plain)` is dropped with a warning; readers go through
   `align()`.
@@ -124,14 +124,25 @@ Dependencies point inward: domain ← application ← infrastructure, presentati
 - Bazel `deps` name the highest layer the test imports (`_DOMAIN_LIB`, `_APPLICATION_LIB`, … in
   `tests/BUILD`), never `:ocr_lib` / `:gui_lib`. A new module goes into its layer's `_*_SRCS` in
   `teachers_teammate/BUILD`.
+- A test's folder names its layer (`domain/`, `adapters/`, `services/`) or its kind
+  (`architecture/`, `release/`, `harness/`); `docs/testing.md` has the table.
 - Configs: `make_config(tmp_path, **overrides)` (plain function). Patch at the import site, e.g.
   `teachers_teammate.infrastructure.stage_builder.PpOcrProcessor`, `langchain_openai.ChatOpenAI`.
 - An Ollama server in a test is `tests/fakes/fake_ollama.py:FakeOllama`; extend it, never write a
   second one or monkeypatch `OllamaClient`.
 - Only `langchain-core` is installed under Bazel: simulate a missing provider with
   `patch.dict(sys.modules, {"langchain_anthropic": None})` and expect `RuntimeError`.
+- A double of a port lives in `tests/fakes/`, typed as its Protocol. A service test hands it to
+  `build_app_services()`; it never patches the adapter's module.
+- A teacher-visible change adds or updates its `UseCase` and its criteria in
+  `docs/requirements/`, and its tests carry `use_case`. A test of a product rule carries `rule`.
 - Real reader models only in tests marked `needs_reader_models`; others use `fake_reader_store`. No
   test touches the network. GUI: pytest-qt.
+- An invariant of the text arithmetic is a property test with a strategy from
+  `tests/_properties.py`, not a list of hand-picked examples.
+- A GUI test drives the window through `tests/e2e/_drivers.py:MainWindowDriver` and the names of
+  `gui/_handles.py`, never a private attribute; it compares a line the app renders from `texts/`,
+  not a sentence of its own. `tests/architecture/test_gui_reach.py` holds both counts down.
 
 ## Writing
 

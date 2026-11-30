@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import ast
-from contextlib import contextmanager
 import hashlib
 import json
 from pathlib import Path
 import sys
-import threading
 import urllib.error
 import urllib.request
 from unittest.mock import patch
@@ -16,6 +14,8 @@ from unittest.mock import patch
 import pytest
 
 from tools.evaluation.run import gpu_agent
+
+from ._gpu_agent import serving
 
 _MIB = 1024 * 1024
 
@@ -66,20 +66,6 @@ def _agent(readings, *, clock=None, keep_s=600.0, cards=(), ram_total=None, sha=
         clock=clock or _Clock(),
         agent_sha256=sha,
     )
-
-
-@contextmanager
-def _serving(agent, token=None):
-    """Run *agent* on a free loopback port and yield its base URL."""
-    server = gpu_agent.AgentServer(("127.0.0.1", 0), agent, token)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_address[1]}"
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=5)
 
 
 def _request(url, *, method="GET", body=None, token=None):
@@ -366,7 +352,7 @@ def test_a_request_without_the_token_is_refused() -> None:
     When   a request arrives without it, and one with a wrong one
     Then   both are refused with 401
     """
-    with _serving(_agent([(100, None)]), token="secret") as url:
+    with serving(_agent([(100, None)]), token="secret") as url:
         missing = _request(f"{url}/info")
         wrong = _request(f"{url}/info", token="nope")
         right = _request(f"{url}/info", token="secret")
@@ -383,7 +369,7 @@ def test_an_agent_without_a_sample_says_so() -> None:
     When   a window is opened
     Then   the answer is 503, not a window on nothing
     """
-    with _serving(_agent([(100, None)])) as url:
+    with serving(_agent([(100, None)])) as url:
         status, answer = _request(f"{url}/window", method="POST", body=b"")
 
     assert status == 503
@@ -400,7 +386,7 @@ def test_a_body_over_a_kilobyte_is_refused() -> None:
     agent = _agent([(100, None)])
     agent.take_sample()
 
-    with _serving(agent) as url:
+    with serving(agent) as url:
         status, _ = _request(f"{url}/window", method="POST", body=b"x" * 2000)
 
     assert status == 413
@@ -416,7 +402,7 @@ def test_another_method_on_a_known_path_is_refused() -> None:
     agent = _agent([(100, None)])
     agent.take_sample()
 
-    with _serving(agent) as url:
+    with serving(agent) as url:
         on_info = _request(f"{url}/info", method="PUT")
         on_window = _request(f"{url}/window", method="GET")
 
@@ -434,7 +420,7 @@ def test_an_unknown_path_and_a_window_closed_twice_are_not_found() -> None:
     agent = _agent([(100, None)])
     agent.take_sample()
 
-    with _serving(agent) as url:
+    with serving(agent) as url:
         unknown = _request(f"{url}/nothing")
         window = _request(f"{url}/window", method="POST", body=b"")[1]["window"]
         first = _request(f"{url}/window/{window}/close", method="POST", body=b"")
@@ -455,7 +441,7 @@ def test_the_info_carries_the_hash_of_the_agent_file() -> None:
     agent = _agent([(100, None)], sha="deadbeef")
     agent.take_sample()
 
-    with _serving(agent) as url:
+    with serving(agent) as url:
         status, answer = _request(f"{url}/info")
 
     assert status == 200
@@ -643,7 +629,7 @@ def test_an_answer_to_head_has_no_body() -> None:
     agent = _agent([(100, None)])
     agent.take_sample()
 
-    with _serving(agent) as url:
+    with serving(agent) as url:
         request = urllib.request.Request(f"{url}/info", method="HEAD")
         with pytest.raises(urllib.error.HTTPError) as caught:
             urllib.request.urlopen(request, timeout=5)

@@ -1,7 +1,7 @@
 """NOTICE, read: its sections, the Qt modules it names, the parts inside the packages it names.
 
 ``NOTICE`` is hand-written and a test keeps it on the locked versions.  Two tools read it —
-``tests/unit/test_license_inventory.py`` for the versions, and ``tools/release/mirror_sources.py``
+``tests/release/test_license_inventory.py`` for the versions, and ``tools/release/mirror_sources.py``
 for the list of files a sources release has to hold — so the reading lives here, once, and needs
 nothing but the standard library.
 """

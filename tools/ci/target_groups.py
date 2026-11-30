@@ -13,12 +13,11 @@ their Bazel caches warm:
 
 * ``walkthrough``: the tests of ``//tests:walkthrough_tests`` (tag ``walkthrough``), the slowest
   and the ones that grow with the app.
-* ``gui``: what depends on the GUI layer.
+* ``gui``: what depends on the GUI layer or on Qt.
 * ``application``: what depends on the application layer and not on the GUI.
 * ``rest``: everything else, so a new test can only land in a group, never fall between them.
 
-Only ``walkthrough`` and ``gui`` import Qt (the layering keeps it in ``gui/``), so only their
-machines install the Qt system library.
+Only ``walkthrough`` and ``gui`` import Qt, so only their machines install the Qt system library.
 
 A test is in the first group, in this order, that claims it.
 """
@@ -33,6 +32,7 @@ import sys
 
 GUI_LIB = "//teachers_teammate:gui_layer_lib"
 APPLICATION_LIB = "//teachers_teammate:application_lib"
+QT_LIB = "@ocr_test_dependencies//pyside6_essentials:pkg"
 
 #: The test targets ``bazel test //tests/...`` runs: ``tests()`` also lists ``manual`` ones, which
 #: the wildcard skips.
@@ -50,7 +50,7 @@ def depending_on(library: str) -> str:
 #: group has no query: it is whatever the others left.
 CLAIMS: dict[str, str | None] = {
     "walkthrough": f"tests(//tests:walkthrough_tests) intersect ({ALL_TESTS})",
-    "gui": depending_on(GUI_LIB),
+    "gui": f"{depending_on(GUI_LIB)} union {depending_on(QT_LIB)}",
     "application": depending_on(APPLICATION_LIB),
     "rest": None,
 }

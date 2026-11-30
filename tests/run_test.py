@@ -2,7 +2,7 @@
 
 Usage (set for every target by ``app_test()`` in ``defs.bzl``):
 
-    python run_test.py unit/test_foo.py [extra pytest args …]
+    python run_test.py domain/test_foo.py [extra pytest args …]
 
 The path is interpreted relative to the directory that contains this script
 (i.e. the ``tests/`` package root), so conftest.py is always discoverable via

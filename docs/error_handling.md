@@ -10,7 +10,7 @@ everything.
 - **The log file** (`<data root>/logs/teachers-teammate.log`, rotated, four files) is the full
   record: what failed, where, and with which kind of error. It leaves the computer — a teacher
   sends it to whoever helps — so no line holds a document's text, a prompt or a key
-  (`tests/unit/test_log_lines_carry_no_text.py`). Help → Open Log Folder… opens the folder it
+  (`tests/architecture/test_log_lines_carry_no_text.py`). Help → Open Log Folder… opens the folder it
   sits in.
 
 ## Log once, where it is handled

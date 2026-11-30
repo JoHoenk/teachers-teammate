@@ -17,7 +17,7 @@ the build, packaging and release scripts of `tools/` included, because those dec
 libraries they visit are the one `_LINTED` list in the root `BUILD`;
 `tools/ci/check_lint_coverage.py` fails the lint job when a package is missing from it.
 
-Size is not a lint rule: `tests/unit/test_class_size.py` is the gate for a class or function that
+Size is not a lint rule: `tests/architecture/test_class_size.py` is the gate for a class or function that
 grew into several jobs, one ratchet per number.
 
 The workflow files have their own linters (`lint-ci` in `.github/workflows/format_lint.yml`):
@@ -82,7 +82,7 @@ recommended) its tag to the matching `RECOMMENDED` entries.  A reading model the
 know yet is a candidate in `tools/ocr_eval/candidates.py` — tag, licence, where it came from —
 and enters the catalog only after it has been read against the page set (see *Comparing reading
 models* under *Text recognition engines*). Consistency tests in
-`tests/unit/test_model_catalog.py` and `tests/unit/test_model_fit.py` check that every recommended
+`tests/domain/test_model_catalog.py` and `tests/domain/test_model_fit.py` check that every recommended
 tag exists with the right category and that every best pick runs at full speed on its profile — new
 entries must keep them green.
 
@@ -956,7 +956,7 @@ Every stage key and the keys of the stored results are computed by `cache_keys.p
 core: pure functions of the settings, the windows a run resolved and a `KeyFacts` port
 (`domain/key_facts.py`) that `infrastructure/key_facts.py:MachineKeyFacts` answers for the computer
 the app runs on.  So a key can be computed and tested without a file system, a server or a model
-store, and `tests/unit/test_cache_keys_golden.py` holds the digests that must not move.
+store, and `tests/adapters/test_cache_keys_golden.py` holds the digests that must not move.
 
 - `compute_file_hash(path)` (`state_repository.py`) — SHA-256 of the file
   contents; the **identity of a document** regardless of its path or name.
@@ -1088,7 +1088,7 @@ through it too.  A run keeps its own cache writes: its `CacheContext.texts` is w
 `answered` return, so a fix the teacher makes during a run does not appear halfway through a
 file.  Queue rows, *Export*, *Copy*, *Save*, *Hide names*, *What
 is sent* and `check_document` read the view.  **Nothing outside the cache's own code reads a
-`DocumentState` text** for display or output: `tests/unit/test_teacher_work_readers.py` holds the
+`DocumentState` text** for display or output: `tests/architecture/test_teacher_work_readers.py` holds the
 package to that, and the GUI may not name the type at all.
 
 **One helper for the flags.**  `domain/freshness.py:stage_hashes(state, work, expected)` is the only
@@ -1305,7 +1305,7 @@ its plain text once instead of passing a `(str, text_format)` pair around.
 plain-position edit — `domain/document_edits.py` decides which edits, the same rule the window
 applies through Qt so that a card action stays one undo step.  No `text_format` parameter has a
 default: a forgotten one reads a Markdown text as plain, which loses its marks without an error,
-and `tests/unit/test_no_hidden_defaults.py` holds the package to that.
+and `tests/architecture/test_no_hidden_defaults.py` holds the package to that.
 
 **Stored form.** `DocumentState.reading` is either the engine's text verbatim
 (`text_format == "plain"`, e.g. the built-in reader's output, `.txt` input) or canonical Markdown
@@ -1460,11 +1460,11 @@ explanation would show as `&quot;`.
 with `ollama`).
 
 `align()`, `fits()`, `merge_reviews()`, `explained_sentences()` and the offset map are pure and
-table-tested in `tests/unit/test_review_v2.py`, `tests/unit/test_offset_map.py`,
-`tests/unit/test_quotes.py` and `tests/unit/test_anonymization_mask.py`; the Check tab's views
+table-tested in `tests/domain/test_review_v2.py`, `tests/domain/test_offset_map.py`,
+`tests/domain/test_quotes.py` and `tests/domain/test_anonymization_mask.py`; the Check tab's views
 and list are tested with pytest-qt in `tests/gui/test_gui_text_views.py` and
-`tests/gui/test_gui_side_panel.py`, the Word layouts in `tests/unit/test_docx_builder.py` and
-`tests/unit/test_docx_comments.py`.
+`tests/gui/test_gui_side_panel.py`, the Word layouts in `tests/adapters/test_docx_builder.py` and
+`tests/adapters/test_docx_comments.py`.
 
 ## Proofreading exchange
 
@@ -1847,7 +1847,7 @@ stderr only; the app starts all the same. Help → Open Log Folder opens that fo
 A line may hold a file name, a stage name and the message of a failure the code expects — never
 a document's text, a prompt, a model's answer or an access key. An unexpected error logs its kind
 and its frames, not its message, which can quote the text it choked on
-(`tests/unit/test_log_lines_carry_no_text.py` fails on a forbidden name in a line and on
+(`tests/architecture/test_log_lines_carry_no_text.py` fails on a forbidden name in a line and on
 `.exception`). A
 sentence a teacher reads is not a log line: that is the `Reporter`'s, from `texts/`.
 
@@ -1857,7 +1857,7 @@ window shows the last of a run's successes in its status bar and keeps no pane o
 
 A handler that swallows a failure — its body only `pass`, `continue` or a constant `return` —
 writes a line or carries a comment saying why nothing happens
-(`tests/unit/test_silent_handlers.py`).
+(`tests/architecture/test_silent_handlers.py`).
 
 ### Diagnosing a slow start or a window that freezes
 

@@ -28,6 +28,11 @@ section "Functional Requirements" {
 
     UseCase Manual_Evaluation_On_Demand {
         description = "As a user I want to trigger a content review on selected results at any time so that I can review corrected text without reprocessing the full document."
+        criteria = [
+            "Right-clicking the rows of the results list and choosing Run Content Review reviews those documents and no other.",
+            "The review reads the corrected text: the pages are not read or proofread again.",
+            "The report appears under Content in the Check tab and stays there after a restart.",
+        ]
     }
 
     UseCase Automatic_Content_Evaluation {
@@ -44,6 +49,12 @@ section "Functional Requirements" {
 
     UseCase Manual_Text_Editing {
         description = "As a user I want to edit the recognised and proofread text directly in the Check tab, in the view that holds each of them, so that I can fix individual mistakes without reprocessing the document. My edits are stored as my own work, apart from the machine result, so a run never writes over them and emptying the results cache does not lose them."
+        criteria = [
+            "I type in the view of the text I want to change, and the typing is saved by itself a moment after I stop.",
+            "An edit I make away from every correction keeps the proofreading, and the document is no longer marked as checked.",
+            "An edit next to a correction, or in a text with formatting, takes the proofreading away, and the page then offers Proofread this document.",
+            "Emptying the stored results keeps my edits unless I also delete my corrections, marks and edited texts.",
+        ]
     }
 
     UseCase Mark_Document_Checked {
@@ -56,6 +67,12 @@ section "Functional Requirements" {
 
     UseCase Correction_Take_Out_And_Put_Back {
         description = "As a user I want to take a single correction out of the text, put it back, or use the suggestion for an unclear passage, from the list beside the text, so that the corrected text says what I decide without retyping it."
+        criteria = [
+            "The list beside the text holds one card per change and per unclear passage, and it follows the cursor in the text.",
+            "Taking a card out of the text takes its words back; putting it back restores them.",
+            "For an unclear passage the card offers the suggestion, which replaces the passage's words.",
+            "Undo takes one card's action back in one step.",
+        ]
     }
 
     UseCase PII_Anonymization_Before_Correction {
@@ -64,6 +81,11 @@ section "Functional Requirements" {
 
     UseCase Privacy_Preview_Diff {
         description = "As a user I want to preview a side-by-side comparison of original versus anonymized text for a file so that I can confirm the right information is hidden before enabling anonymization for a run."
+        criteria = [
+            "The Personal information tab shows the original and the anonymized text side by side, with the hidden spots marked.",
+            "The preview uses the anonymizer settings of a run, so it shows what a run would send.",
+            "The preview stays on the computer: it asks no service.",
+        ]
     }
 
     UseCase Runtime_Addon_Installation {
@@ -104,6 +126,97 @@ section "Functional Requirements" {
 
     UseCase Headless_CLI_Batch {
         description = "As an automation user I want to run the full pipeline from the command line using a settings file so that batch processing can be scripted and reproduced without the graphical interface."
+    }
+
+    UseCase Compare_Proofreading_Models {
+        description = "As a user I want to send one document to several writing models and see where their answers differ, so that I choose the model that suits my students' texts."
+        criteria = [
+            "Each model is asked with my settings and nothing else, so an answer is what a run with that model would give.",
+            "The list of changes says the student's words, what each model wrote there, and how many models agree.",
+            "A verdict I give a change counts for every model that wrote the same wording, and clicking it again takes it back.",
+            "Stop ends the comparison and nothing half done is kept.",
+            "Nothing leaves the computer before I press Run selected, and an online model is marked as such in its row."
+        ]
+    }
+
+    UseCase Leave_The_Printed_Text_Alone {
+        description = "As a user I want the school's header, the tasks and the form labels left alone, because they are not the student's work."
+        criteria = [
+            "A document that leaves passages alone draws them grey, and the strip above the text says how many passages that is.",
+            "The Word file keeps those passages grey and italic.",
+            "Proofread this after all sends the printed text of that one document like the rest, and the next run proofreads it.",
+            "Whether a run leaves printed text alone at all is the switch Don't proofread the task text in the options of Proofread; switched off, everything is proofread.",
+            "Printed text is found when a run works on three documents or more: one or two copies never make a pattern."
+        ]
+    }
+
+    UseCase Show_Where_A_Sentence_Was_Read {
+        description = "As a user I want the scan to shade the sentence the cursor stands in, so that I can tell a passage the reading made a mistake on from the page itself."
+        criteria = [
+            "The shade follows the cursor into all three texts of the Check tab.",
+            "The stronger the shade, the harder the line was to read.",
+            "A passage no full stop ends is shaded by its line.",
+            "Without the reading model that comes with the app, the scan shows the page unshaded.",
+            "The shade can be switched off under Settings - Scan quality, and a text read while it was off has no shade until it is read again."
+        ]
+    }
+
+    UseCase Check_For_Updates_At_Start {
+        description = "As a user I want the app to tell me once per start when a newer version exists, so that I can update without looking for it myself."
+        criteria = [
+            "The app asks once per start whether a newer version exists and shows a note if one does.",
+            "Nothing about me or my documents is sent by that check.",
+            "The check can be switched off under Settings - General."
+        ]
+    }
+
+    UseCase Show_What_Is_Sent {
+        description = "As a user I want to see, per step that leaves my computer, the service, whether names are hidden and the exact text that is sent, so that I can decide before paying for a run."
+        criteria = [
+            "What is sent for this file shows the text of every step that leaves the computer, with the stand-ins highlighted.",
+            "Show the instructions sent shows the instructions that go with that text.",
+            "The Personal information tab compares the original and the anonymized text.",
+            "Hovering over a Proofreading or Content review cell of the results list says where that result was sent."
+        ]
+    }
+
+    UseCase Delete_Stored_Results {
+        description = "As a user I want to empty the stored results, so that I can free the space they use and decide whether my own work goes with them."
+        criteria = [
+            "Deleting the stored results leaves my documents and the files a run wrote alone.",
+            "The next run reads and proofreads the pages again, so an online service is paid for again.",
+            "Also delete my corrections, marks and edited texts takes my own work as well, and it cannot be brought back.",
+            "Delete stored results older than a number of days drops what was last processed more than that many days ago, at the next start."
+        ]
+    }
+
+    UseCase Open_The_Data_Of_An_Earlier_Version {
+        description = "As a user I want an updated app to open the settings, the documents, the stored texts and the reviews an earlier version left, so that an update loses nothing I worked on."
+        criteria = [
+            "The settings are opened without replacing a value.",
+            "The documents the earlier version listed are listed again.",
+            "Their stored texts and reviews come back and open in the Check tab.",
+            "The add-ons are updated and the settings are written back unchanged."
+        ]
+    }
+
+    UseCase Stop_A_Run {
+        description = "As a user I want to stop a run and pick it up later, so that I do not have to wait for a folder I no longer need."
+        criteria = [
+            "One click on Stop finishes the current document and then stops; the button then reads Stop now, which stops at once.",
+            "A request to an online service cannot be taken back, so it finishes first.",
+            "A stopped run is not an error: everything that finished is kept, and the next Run Selected picks up where it left off.",
+            "Closing the window during a run asks first."
+        ]
+    }
+
+    UseCase Keep_The_Computer_Awake {
+        description = "As a user I want the computer kept awake while a run works, so that a long batch is not cut off by the machine going to sleep."
+        criteria = [
+            "During a run the computer does not go to sleep on its own; the screen may still turn off.",
+            "The app cannot prevent sleep when I close a laptop's lid or the battery runs empty.",
+            "The switch is under Settings - General."
+        ]
     }
 
 }

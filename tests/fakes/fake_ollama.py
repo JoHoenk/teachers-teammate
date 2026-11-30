@@ -18,7 +18,7 @@ a test that needs another answer teaches this one a switch instead of writing a 
 ``answer_chats()`` is that switch: :data:`CHAT_ANSWER` unless a test says otherwise, and
 :class:`ProofreadingAnswers` for a test that wants a model which really proofreads.
 
-It is not Ollama.  ``tests/unit/test_fake_ollama.py`` keeps it honest against the ``ollama``
+It is not Ollama.  ``tests/harness/test_fake_ollama.py`` keeps it honest against the ``ollama``
 client the app is locked to.  The shapes it sends were read off Ollama's own source (``api/types.go``,
 ``server/routes.go``, ``server/images.go``, at commit ``b8db8d5b``): a list entry always carries
 ``modified_at``, ``details.format`` and ``details.parent_model``, and a pull that fails says
@@ -48,6 +48,8 @@ from teachers_teammate.infrastructure.proofreading.schemas import (
 
 #: The version the fake reports; the app only shows it.
 VERSION = "0.12.3"
+#: An address on the loopback interface at which nothing listens: a request to it is refused.
+UNREACHABLE_URL = "http://127.0.0.1:1"
 #: The capabilities of a model a test does not describe: a text model.
 TEXT_CAPABILITIES: tuple[str, ...] = ("completion",)
 #: The families of a text model, for servers too old to send ``capabilities``.
@@ -196,6 +198,18 @@ class Request:
     body: dict[str, Any]
 
 
+@dataclass(frozen=True)
+class ChatReport:
+    """What the last chunk of an answer reports: its token counts and its durations in ns."""
+
+    prompt_eval_count: int = 10
+    eval_count: int = 2
+    total_duration: int = 2_000_000_000
+    load_duration: int = 1_500_000_000
+    prompt_eval_duration: int = 300_000_000
+    eval_duration: int = 200_000_000
+
+
 def _digest_of(tag: str) -> str:
     """Return the digest the fake reports for *tag*: one per model, as a real server has."""
     return "sha256:" + hashlib.sha256(tag.encode()).hexdigest()
@@ -246,6 +260,8 @@ class FakeOllama:
         self._chat_answer: ChatAnswer | None = None
         #: How long ``/api/tags`` waits before it answers, in seconds.
         self._tags_delay = 0.0
+        #: What the last chunk of an answer reports.
+        self._report = ChatReport()
         self._lock = threading.Lock()
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), _handler_for(self))
         self._thread = threading.Thread(
@@ -332,6 +348,16 @@ class FakeOllama:
         """Return how long ``/api/tags`` waits before it answers."""
         with self._lock:
             return self._tags_delay
+
+    def report(self, report: ChatReport) -> None:
+        """Report *report* with every answer, as a server reports the figures of a real one."""
+        with self._lock:
+            self._report = report
+
+    def chat_report(self) -> ChatReport:
+        """Return what the last chunk of an answer reports."""
+        with self._lock:
+            return self._report
 
     def answer_chats(self, answer: ChatAnswer) -> None:
         """Answer every ``/api/chat`` request with *answer* instead of :data:`CHAT_ANSWER`.
@@ -434,6 +460,11 @@ class FakeOllama:
         """Return the paths the app asked for, in order."""
         with self._lock:
             return [request.path for request in self.requests]
+
+    def chats(self) -> list[dict[str, Any]]:
+        """Return the bodies of the chat requests the app made, in order."""
+        with self._lock:
+            return [request.body for request in self.requests if request.path == "/api/chat"]
 
     # ── life cycle ────────────────────────────────────────────────────────────
 
@@ -567,6 +598,7 @@ def _handler_for(fake: FakeOllama) -> type[BaseHTTPRequestHandler]:
                 self._json({"error": f"the stand-in cannot answer: {exc}"}, status=500)
                 return
             fake.wait_for_turn(tag)
+            report = fake.chat_report()
             self.send_response(200)
             self.send_header("Content-Type", "application/x-ndjson")
             self.end_headers()
@@ -585,12 +617,12 @@ def _handler_for(fake: FakeOllama) -> type[BaseHTTPRequestHandler]:
                     "message": {"role": "assistant", "content": ""},
                     "done": True,
                     "done_reason": "stop",
-                    "prompt_eval_count": 10,
-                    "eval_count": 2,
-                    "total_duration": 2_000_000_000,
-                    "load_duration": 1_500_000_000,
-                    "prompt_eval_duration": 300_000_000,
-                    "eval_duration": 200_000_000,
+                    "prompt_eval_count": report.prompt_eval_count,
+                    "eval_count": report.eval_count,
+                    "total_duration": report.total_duration,
+                    "load_duration": report.load_duration,
+                    "prompt_eval_duration": report.prompt_eval_duration,
+                    "eval_duration": report.eval_duration,
                 }
             )
 

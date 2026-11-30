@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QWidget
 
 from ..application.composition import AppServices
 from ..application.run_checks import RunPreflight
+from ..domain.ollama_address import normalize_ollama_url
 from ..domain.ollama_discovery import (
     OLLAMA_DOWNLOAD_URL,
     DiscoveredServer,
@@ -217,13 +218,13 @@ class ReadinessController(QObject):
         if error is not None or not isinstance(result, list) or url != self._current_ollama_url():
             return
 
-        saved = self._services.ollama.normalize(url)
+        saved = normalize_ollama_url(url)
         self._found_server = next(
             (
                 server
                 for server in result
                 if isinstance(server, DiscoveredServer)
-                and self._services.ollama.normalize(server.url) != saved
+                and normalize_ollama_url(server.url) != saved
             ),
             None,
         )

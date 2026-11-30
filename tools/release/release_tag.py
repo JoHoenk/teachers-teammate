@@ -2,7 +2,7 @@
 """The release logic the workflows used to carry as shell: tags, version forms, release files.
 
 ``release.yml`` and ``release_dry_run.yml`` call this script, so a rule is written once and has
-unit tests (``tests/unit/test_release_tag.py``), and a maintainer can run the same check on a
+unit tests (``tests/release/test_release_tag.py``), and a maintainer can run the same check on a
 laptop before pushing a tag.
 
 Usage (from the repository root; ``gh`` and ``GH_TOKEN`` are needed for the commands that talk

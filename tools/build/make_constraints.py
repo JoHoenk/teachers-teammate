@@ -9,7 +9,7 @@ ones) and the build tools themselves.
 With ``--dev`` the pins of ``requirements_dev_lock.txt`` and ``requirements_addons_lock.txt`` (and
 ``tools/build/requirements_addons_platform.txt``) are added, for the developer venv that installs
 the dev and llm extras. Where the locks differ on a package, the add-on lock wins (see ``ALLOWED``
-in ``tests/unit/test_lock_agreement.py``).
+in ``tests/release/test_lock_agreement.py``).
 
 Usage (from the repo root):
 

@@ -94,10 +94,14 @@ class LongJobThread(QThread):
 
     def start(self) -> None:
         """Start the job, which is then held until it has ended."""
+        self._park()
+        super().start()
+
+    def _park(self) -> None:
+        """Hold the job until it has ended, dropping the ones that ended before it."""
         for job in [job for job in _LIVE if job.isFinished()]:
             _LIVE.discard(job)
         _LIVE.add(self)
-        super().start()
 
     def stop(self) -> None:
         """Ask the job to end at the next chunk; nothing half done is kept."""

@@ -11,8 +11,8 @@ Running tests
   * Run a single test file:
         bazel test //tests:test_config
 
-  * Run the full unit-test suite:
-        bazel test //tests:unit_tests
+  * Run the fast suite (the pure layers and the scanners):
+        bazel test //tests:fast_tests
 
   * Everything at once:
         bazel test //tests/...
@@ -42,10 +42,18 @@ filegroup(
     visibility = ["//docs:__pkg__"],
 )
 
+# The walkthrough, whose USE_CASES mapping names the steps that cover a use case, for the page of
+# test specifications: it is no test file, so no target runs it as one.
+exports_files(
+    ["e2e/walkthrough.py"],
+    visibility = ["//docs:__pkg__"],
+)
+
 # Full pip dep set for the lint aspects (ruff/ty) so test sources resolve
 # their third-party imports. tests_lib is consumed only by lint targets, never
 # the wheel, so depending on pip packages here is safe.
 _TESTS_TYPED_DEPS = [
+    "@ocr_test_dependencies//hypothesis:pkg",
     "@ocr_test_dependencies//langchain_core:pkg",
     "@ocr_test_dependencies//lxml:pkg",
     "@ocr_test_dependencies//markdown_it_py:pkg",
@@ -89,9 +97,14 @@ py_library(
     srcs = glob(
         [
             "*.py",
-            "unit/*.py",
-            "integration/*.py",
+            "domain/*.py",
+            "adapters/*.py",
+            "services/*.py",
+            "architecture/*.py",
+            "release/*.py",
+            "harness/*.py",
             "gui/*.py",
+            "integration/*.py",
             "tools/*.py",
             "fakes/*.py",
             "e2e/*.py",
@@ -224,18 +237,146 @@ _PIPELINE_DEPS = (
     ]
 )
 
+# ── Shared fakes and helpers ──────────────────────────────────────────────
+#
+# A test lists the helper it imports as a dep, so a change to that helper reruns only the tests
+# that import it. ``fakes/memory_settings.py`` stays in ``COMMON_SRCS``: ``conftest.py`` imports
+# it for every test.
+
+# The calls of app_test() below, for the tests that hold its targets to the files and the layers.
+py_library(
+    name = "properties",
+    srcs = ["_properties.py"],
+    deps = ["@ocr_test_dependencies//hypothesis:pkg"],
+)
+
+py_library(
+    name = "test_targets",
+    srcs = ["architecture/_test_targets.py"],
+)
+
+py_library(
+    name = "fake_client_factory",
+    srcs = ["fakes/fake_client_factory.py"],
+    deps = _INFRASTRUCTURE_LIB,
+)
+
+py_library(
+    name = "fake_corrector",
+    srcs = ["fakes/fake_corrector.py"],
+    deps = _INFRASTRUCTURE_LIB,
+)
+
+py_library(
+    name = "fake_hardware_probe",
+    srcs = ["fakes/fake_hardware_probe.py"],
+    deps = _APPLICATION_LIB,
+)
+
+py_library(
+    name = "fake_keyring",
+    srcs = ["fakes/fake_keyring.py"],
+)
+
+py_library(
+    name = "fake_ollama",
+    srcs = ["fakes/fake_ollama.py"],
+    deps = _INFRASTRUCTURE_LIB,
+)
+
+py_library(
+    name = "fake_ollama_server",
+    srcs = ["fakes/fake_ollama_server.py"],
+    deps = _APPLICATION_LIB,
+)
+
+py_library(
+    name = "fake_port",
+    srcs = ["fakes/fake_port.py"],
+    deps = _INFRASTRUCTURE_LIB,
+)
+
+py_library(
+    name = "fake_process",
+    srcs = ["fakes/fake_process.py"],
+)
+
+py_library(
+    name = "fake_reader",
+    srcs = ["fakes/fake_reader.py"],
+    deps = _DOMAIN_LIB,
+)
+
+py_library(
+    name = "fake_release_feed",
+    srcs = ["fakes/fake_release_feed.py"],
+    deps = _APPLICATION_LIB,
+)
+
+py_library(
+    name = "fake_secret_store",
+    srcs = ["fakes/fake_secret_store.py"],
+    deps = _DOMAIN_LIB,
+)
+
+py_library(
+    name = "addon_helpers",
+    srcs = ["adapters/_addon_helpers.py"],
+    deps = _INFRASTRUCTURE_LIB + ["@ocr_test_dependencies//pytest:pkg"],
+)
+
+py_library(
+    name = "eval_store",
+    srcs = ["tools/_eval_store.py"],
+    deps = _DOMAIN_LIB + [
+        "//tools/evaluation:core",
+        "//tools/evaluation:store",
+    ],
+)
+
+py_library(
+    name = "service_helpers",
+    srcs = ["services/_service_helpers.py"],
+    deps = _APPLICATION_LIB + _INFRASTRUCTURE_LIB + [
+        ":fake_hardware_probe",
+        ":fake_ollama_server",
+        "@ocr_test_dependencies//pytest:pkg",
+    ],
+)
+
+py_library(
+    name = "docx_text",
+    srcs = ["integration/_docx.py"],
+    deps = ["@ocr_test_dependencies//python_docx:pkg"],
+)
+
+py_library(
+    name = "gpu_agent",
+    srcs = ["tools/_gpu_agent.py"],
+    deps = ["//tools/evaluation:run"],
+)
+
+py_library(
+    name = "gui_harness",
+    srcs = ["gui/_gui_harness.py"],
+    deps = _GUI_DEPS + [
+        "//teachers_teammate:gui_layer_lib",
+        "@ocr_test_dependencies//pytest:pkg",
+    ],
+)
+
 app_test(
-    "unit/test_file_discovery.py",
+    "adapters/test_file_discovery.py",
     deps = _PIPELINE_DEPS + _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_config.py",
+    "adapters/test_config.py",
     deps = _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_settings_schema.py",
+    "architecture/test_settings_schema.py",
     size = "medium",
     deps = _GUI_DEPS +
            _PIPELINE_DEPS +
@@ -245,395 +386,447 @@ app_test(
 )
 
 app_test(
-    "unit/test_language.py",
+    "adapters/test_language.py",
     data = ["//:requirements_addons_lock.txt"],
     env = {"ADDON_LOCK": "$(rlocationpath //:requirements_addons_lock.txt)"},
     deps = _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_cli.py",
+    "services/test_cli.py",
+    deps = _PIPELINE_DEPS + _CLI_LIB + [":fake_secret_store"],
+)
+
+app_test(
+    "services/test_cli_composition.py",
     deps = _PIPELINE_DEPS + _CLI_LIB,
 )
 
 app_test(
-    "unit/test_cli_composition.py",
-    deps = _PIPELINE_DEPS + _CLI_LIB,
+    "adapters/test_step_runner.py",
+    deps = _INFRASTRUCTURE_LIB + [":fake_port"],
 )
 
 app_test(
-    "unit/test_step_runner.py",
-    deps = _INFRASTRUCTURE_LIB,
-)
-
-app_test(
-    "unit/test_page_layout.py",
+    "domain/test_page_layout.py",
     deps = _DOMAIN_LIB,
 )
 
 app_test(
-    "unit/test_word_diff.py",
+    "domain/test_word_diff.py",
     deps = _DOMAIN_LIB,
 )
 
+# The hunks of the word diff: applied to the raw text they give the corrected one, and their spans
+# of both texts are in bounds, in order and disjoint.
 app_test(
-    "unit/test_task_text.py",
+    "domain/test_word_diff_properties.py",
+    deps = _DOMAIN_LIB + ["//tests:properties"],
+)
+
+app_test(
+    "domain/test_task_text.py",
     size = "medium",
     deps = _DOMAIN_LIB,
 )
 
 app_test(
-    "unit/test_sentences.py",
+    "domain/test_sentences.py",
+    deps = _DOMAIN_LIB,
+)
+
+# The sentences of a page: every word in one span, every span inside the text.
+app_test(
+    "domain/test_sentences_properties.py",
+    deps = _DOMAIN_LIB + ["//tests:properties"],
+)
+
+app_test(
+    "domain/test_text_loss.py",
     deps = _DOMAIN_LIB,
 )
 
 app_test(
-    "unit/test_text_loss.py",
+    "domain/test_edits.py",
     deps = _DOMAIN_LIB,
 )
 
 app_test(
-    "unit/test_edits.py",
+    "domain/test_edit_agreement.py",
     deps = _DOMAIN_LIB,
 )
 
 app_test(
-    "unit/test_edit_agreement.py",
-    deps = _DOMAIN_LIB,
-)
-
-app_test(
-    "unit/test_model_comparison.py",
+    "domain/test_model_comparison.py",
     deps = _DOMAIN_LIB,
 )
 
 # The compared results on disk: what went in comes back, and a file of another shape is no
 # result.  The cache's count, the retention and *Delete stored results* cover its folder.
 app_test(
-    "unit/test_compare_store.py",
+    "adapters/test_compare_store.py",
     deps = _INFRASTRUCTURE_LIB,
 )
 
 # The teacher's verdicts on compared changes: one file per text in the data root, holding a span,
 # a hash and a verdict, never a word of the document.
 app_test(
-    "unit/test_option_mark_store.py",
+    "adapters/test_option_mark_store.py",
     deps = _INFRASTRUCTURE_LIB,
 )
 
 # The service behind the comparison window: the models to choose from, one model's answer (with
 # the server's memory watched through the fake), and the comparison of the stored ones.
 app_test(
-    "unit/test_comparison_service.py",
-    extra_srcs = ["fakes/fake_ollama.py"],
-    deps = _PIPELINE_DEPS + ["@ocr_test_dependencies//ollama:pkg"] + _APPLICATION_LIB,
+    "services/test_comparison_service.py",
+    deps = _PIPELINE_DEPS + ["@ocr_test_dependencies//ollama:pkg"] + _APPLICATION_LIB + [
+        ":fake_ollama",
+    ],
 )
 
 app_test(
-    "unit/test_proofread_unit.py",
-    extra_srcs = ["fakes/fake_client_factory.py"],
+    "adapters/test_proofread_unit.py",
+    deps = _PIPELINE_DEPS + _INFRASTRUCTURE_LIB + [":fake_client_factory"],
+)
+
+app_test(
+    "adapters/test_proofread_text.py",
     deps = _PIPELINE_DEPS + _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_proofread_text.py",
-    deps = _PIPELINE_DEPS + _INFRASTRUCTURE_LIB,
-)
-
-app_test(
-    "unit/test_added_marks.py",
+    "domain/test_added_marks.py",
     deps = _DOMAIN_LIB,
 )
 
 app_test(
-    "unit/test_review_v2.py",
+    "domain/test_review_v2.py",
     deps = _DOMAIN_LIB,
 )
 
+# A review built from the word diff of a text fits that text; one whose quote drifted does not.
 app_test(
-    "unit/test_carry_reading_fix.py",
+    "domain/test_review_fits_properties.py",
+    deps = _DOMAIN_LIB + ["//tests:properties"],
+)
+
+app_test(
+    "domain/test_carry_reading_fix.py",
     deps = _DOMAIN_LIB,
 )
 
 # The catalogue of messages: one factory per key in ``messages.py``, one renderer per key
 # in ``texts/messages.py``, and a golden list of the key values a stored result keeps.
 app_test(
-    "unit/test_messages.py",
+    "domain/test_messages.py",
     data = ["//teachers_teammate:all_sources"],
     deps = _DOMAIN_LIB + _TEXTS_LIB,
 )
 
 app_test(
-    "unit/test_markdown_shield.py",
+    "adapters/test_markdown_shield.py",
     deps = _FORMAT_DEPS + _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_offset_map.py",
+    "domain/test_offset_map.py",
     deps = _DOMAIN_LIB,
 )
 
+# The map of replaced runs: a position outside a run comes back to itself, one inside to its start.
 app_test(
-    "unit/test_check_items.py",
+    "domain/test_offset_map_properties.py",
+    deps = _DOMAIN_LIB + ["//tests:properties"],
+)
+
+app_test(
+    "services/test_check_items.py",
     deps = _APPLICATION_LIB,
 )
 
 app_test(
-    "unit/test_merged_view.py",
+    "services/test_merged_view.py",
     deps = _FORMAT_DEPS + _APPLICATION_LIB,
 )
 
 app_test(
-    "unit/test_check_document.py",
+    "services/test_check_document.py",
     deps = _FORMAT_DEPS + _APPLICATION_LIB,
 )
 
 app_test(
-    "unit/test_teacher_work.py",
+    "domain/test_teacher_work.py",
     deps = _DOMAIN_LIB,
 )
 
 app_test(
-    "unit/test_document_texts.py",
+    "domain/test_document_texts.py",
     deps = _DOMAIN_LIB,
 )
 
 app_test(
-    "unit/test_atomic_file.py",
+    "adapters/test_atomic_file.py",
     deps = _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_document_store.py",
+    "adapters/test_document_store.py",
     deps = _FORMAT_DEPS + _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_teacher_work_store.py",
+    "adapters/test_teacher_work_store.py",
     deps = _INFRASTRUCTURE_LIB,
 )
 
 # A service is built in one place, so every adapter shares its caches.
 app_test(
-    "unit/test_service_construction.py",
+    "architecture/test_service_construction.py",
     data = ["//teachers_teammate:all_sources"],
 )
 
 # Every reader shows the merged view, never a DocumentState text of its own.
 app_test(
-    "unit/test_teacher_work_readers.py",
+    "architecture/test_teacher_work_readers.py",
     data = ["//teachers_teammate:all_sources"],
 )
 
 app_test(
-    "unit/test_quotes.py",
+    "domain/test_quotes.py",
     deps = _DOMAIN_LIB,
 )
 
 app_test(
-    "unit/test_paragraph_gaps.py",
+    "domain/test_paragraph_gaps.py",
     deps = _DOMAIN_LIB,
 )
 
 app_test(
-    "unit/test_correction_prompts_steps.py",
+    "domain/test_correction_prompts_steps.py",
     deps = _DOMAIN_LIB,
 )
 
 app_test(
-    "unit/test_exchange_schemas.py",
+    "adapters/test_exchange_schemas.py",
+    deps = _INFRASTRUCTURE_LIB + [":fake_port"],
+)
+
+app_test(
+    "adapters/test_prompt_pin.py",
     deps = _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_prompt_pin.py",
-    deps = _INFRASTRUCTURE_LIB,
+    "adapters/test_exchange_corrector.py",
+    deps = _FORMAT_DEPS + _INFRASTRUCTURE_LIB + [":fake_port"],
 )
 
 app_test(
-    "unit/test_exchange_corrector.py",
-    deps = _FORMAT_DEPS + _INFRASTRUCTURE_LIB,
-)
-
-app_test(
-    "unit/test_exchange_text_first.py",
-    deps = _FORMAT_DEPS + _LANGCHAIN_DEPS + _INFRASTRUCTURE_LIB,
+    "adapters/test_exchange_text_first.py",
+    deps = _FORMAT_DEPS + _LANGCHAIN_DEPS + _INFRASTRUCTURE_LIB + [":fake_port"],
 )
 
 # Two essays with a long gap between, against a model that reads such a gap as two texts.
 app_test(
-    "unit/test_exchange_paragraph_gaps.py",
-    extra_srcs = ["fakes/fake_ollama.py"],
-    deps = _FORMAT_DEPS + _INFRASTRUCTURE_LIB + ["@ocr_test_dependencies//ollama:pkg"],
+    "adapters/test_exchange_paragraph_gaps.py",
+    deps = _FORMAT_DEPS + _INFRASTRUCTURE_LIB + ["@ocr_test_dependencies//ollama:pkg"] + [
+        ":fake_ollama",
+    ],
 )
 
 app_test(
-    "unit/test_request_profile.py",
+    "adapters/test_request_profile.py",
     deps = _FORMAT_DEPS + _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_evaluation.py",
-    deps = _FORMAT_DEPS + _LANGCHAIN_DEPS + _INFRASTRUCTURE_LIB,
+    "adapters/test_evaluation.py",
+    deps = _FORMAT_DEPS +
+           _LANGCHAIN_DEPS +
+           _INFRASTRUCTURE_LIB + [
+        "@ocr_test_dependencies//ollama:pkg",
+    ] + [
+        ":fake_ollama",
+        ":fake_port",
+    ],
 )
 
 app_test(
-    "unit/test_input_providers.py",
+    "adapters/test_input_providers.py",
     deps = _IMAGE_DEPS + _PDF_DEPS + _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_llm_factory.py",
+    "adapters/test_llm_factory.py",
     deps = _LANGCHAIN_DEPS + _INFRASTRUCTURE_LIB,
 )
 
 # The LangChain invocation helpers: which errors count as the provider rejecting a request.
 app_test(
-    "unit/test_llm_invoke.py",
+    "adapters/test_llm_invoke.py",
     deps = _LANGCHAIN_DEPS + _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_ocr_processor.py",
-    deps = _LANGCHAIN_DEPS + _IMAGE_DEPS + _REQUESTS_DEPS + _INFRASTRUCTURE_LIB,
+    "adapters/test_ocr_processor.py",
+    deps = _LANGCHAIN_DEPS +
+           _IMAGE_DEPS +
+           _REQUESTS_DEPS +
+           _INFRASTRUCTURE_LIB + [
+        "@ocr_test_dependencies//ollama:pkg",
+    ] + [":fake_ollama"],
 )
 
 app_test(
-    "unit/test_ocr_formats.py",
+    "services/test_ocr_formats.py",
     deps = _FORMAT_DEPS + _APPLICATION_LIB,
 )
 
 app_test(
-    "unit/test_ocr_text_cleaner.py",
+    "adapters/test_ocr_text_cleaner.py",
     deps = _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_preprocessor.py",
+    "adapters/test_preprocessor.py",
     deps = _IMAGE_DEPS + _CV_DEPS + _INFRASTRUCTURE_LIB,
 )
 
 # The fake Ollama server: what the service remembers is what the server answered, so the test
 # asks a server over loopback rather than a client of its own.
 app_test(
-    "unit/test_ollama_server.py",
-    extra_srcs = ["fakes/fake_ollama.py"],
-    deps = _REQUESTS_DEPS + ["@ocr_test_dependencies//ollama:pkg"] + _APPLICATION_LIB,
+    "services/test_ollama_server.py",
+    deps = _REQUESTS_DEPS + ["@ocr_test_dependencies//ollama:pkg"] + _APPLICATION_LIB + [
+        ":fake_ollama",
+    ],
 )
 
 app_test(
-    "unit/test_ollama_address.py",
+    "domain/test_ollama_address.py",
     deps = _DOMAIN_LIB,
 )
 
 app_test(
-    "unit/test_ollama_snapshot.py",
+    "domain/test_ollama_snapshot.py",
     deps = _DOMAIN_LIB,
 )
 
 app_test(
-    "unit/test_ollama_discovery.py",
-    extra_srcs = ["fakes/fake_ollama.py"],
-    deps = _REQUESTS_DEPS + _APPLICATION_LIB,
+    "services/test_ollama_discovery.py",
+    deps = _REQUESTS_DEPS + _APPLICATION_LIB + [":fake_ollama"],
 )
 
 app_test(
-    "unit/test_ollama_install.py",
+    "adapters/test_ollama_install.py",
     deps = _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_ollama_client.py",
+    "adapters/test_ollama_client.py",
     deps = _REQUESTS_DEPS + _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_ollama_host.py",
+    "adapters/test_ollama_host.py",
     deps = _REQUESTS_DEPS + _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_ollama_request.py",
+    "adapters/test_ollama_request.py",
     deps = _REQUESTS_DEPS + _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_ollama_stream.py",
+    "adapters/test_ollama_stream.py",
     deps = _REQUESTS_DEPS + _INFRASTRUCTURE_LIB,
 )
 
 # The fake Ollama server, checked against the ``ollama`` client the app is locked to: a bump
 # that changes a response model fails here, not as a hang in the walkthrough.
 app_test(
-    "unit/test_fake_ollama.py",
-    extra_srcs = ["fakes/fake_ollama.py"],
-    deps = _REQUESTS_DEPS + ["@ocr_test_dependencies//ollama:pkg"] + _INFRASTRUCTURE_LIB,
+    "harness/test_fake_memory_settings.py",
+    deps = _GUI_DEPS,
 )
 
 app_test(
-    "unit/test_providers.py",
-    deps = _LANGCHAIN_DEPS + _INFRASTRUCTURE_LIB,
+    "harness/test_fake_ollama.py",
+    deps = _REQUESTS_DEPS + ["@ocr_test_dependencies//ollama:pkg"] + _INFRASTRUCTURE_LIB + [
+        ":fake_ollama",
+    ],
+)
+
+app_test(
+    "adapters/test_providers.py",
+    deps = _LANGCHAIN_DEPS + _INFRASTRUCTURE_LIB + ["@ocr_test_dependencies//ollama:pkg"] + [
+        ":fake_ollama",
+    ],
 )
 
 # This project's releases: which one is newer than this build, and the page a banner may open.
 app_test(
-    "unit/test_releases_domain.py",
+    "domain/test_releases_domain.py",
     deps = _DOMAIN_LIB,
 )
 
 # The one HTTPS request the update check makes: GitHub's feed, and the failure it reports.
 app_test(
-    "unit/test_release_feed.py",
+    "adapters/test_release_feed.py",
     deps = _INFRASTRUCTURE_LIB,
 )
 
 # The update check as a service: the feed, the version rule and the one line a failure writes.
 app_test(
-    "unit/test_release_service.py",
+    "services/test_release_service.py",
     deps = _APPLICATION_LIB,
 )
 
 # The engines of text recognition, their models, and the reader's model files.
 app_test(
-    "unit/test_reader_service.py",
+    "services/test_reader_service.py",
     deps = _PIPELINE_DEPS + _APPLICATION_LIB,
 )
 
 # Personal-info removal: the anonymizer cache, the anonymized texts and the spaCy models.
 app_test(
-    "unit/test_anonymization_service.py",
+    "services/test_anonymization_service.py",
     deps = _APPLICATION_LIB,
 )
 
 # The keys of the online services: what the app holds, and what the environment has.
 app_test(
-    "unit/test_api_keys.py",
-    deps = _PIPELINE_DEPS + _APPLICATION_LIB,
+    "services/test_api_keys.py",
+    deps = _PIPELINE_DEPS + _APPLICATION_LIB + [":fake_secret_store"],
 )
 
 # This computer's hardware, the model catalog, the classifications and the ratings.
 app_test(
-    "unit/test_recommendation_service.py",
-    deps = _APPLICATION_LIB,
+    "services/test_recommendation_service.py",
+    deps = _APPLICATION_LIB + [
+        ":fake_hardware_probe",
+        ":fake_ollama_server",
+    ],
 )
 
 # What each provider is, needs and offers, cached per provider and address.
 app_test(
-    "unit/test_provider_service.py",
+    "services/test_provider_service.py",
     # It builds the whole set of services to check a provider, so the pipeline comes with it.
-    deps = _PIPELINE_DEPS + _APPLICATION_LIB,
+    deps = _PIPELINE_DEPS + _APPLICATION_LIB + ["@ocr_test_dependencies//ollama:pkg"] + [
+        ":fake_ollama",
+        ":fake_ollama_server",
+        ":fake_secret_store",
+    ],
 )
 
 app_test(
-    "unit/test_providers_mistral_curation.py",
+    "adapters/test_providers_mistral_curation.py",
     data = ["//tests/fixtures:mistral_models.json"],
     deps = _LANGCHAIN_DEPS + _INFRASTRUCTURE_LIB,
 )
 
 app_test(
     "integration/test_pipeline_txt.py",
-    extra_srcs = ["fakes/fake_corrector.py"],
-    deps = _PIPELINE_DEPS + _INFRASTRUCTURE_LIB,
+    deps = _PIPELINE_DEPS + _INFRASTRUCTURE_LIB + [":fake_corrector"],
 )
 
 app_test(
@@ -642,18 +835,18 @@ app_test(
 )
 
 app_test(
-    "unit/test_docx_builder.py",
+    "adapters/test_docx_builder.py",
     deps = _PIPELINE_DEPS + _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_docx_comments.py",
+    "adapters/test_docx_comments.py",
     deps = _PIPELINE_DEPS + _INFRASTRUCTURE_LIB,
 )
 
 # The library internals the app reaches into, against the versions it is locked to.
 app_test(
-    "unit/test_library_internals.py",
+    "adapters/test_library_internals.py",
     deps = [
         "@ocr_test_dependencies//ollama:pkg",
         "@ocr_test_dependencies//python_docx:pkg",
@@ -662,105 +855,113 @@ app_test(
 
 app_test(
     "integration/test_pipeline_run.py",
-    extra_srcs = [
-        "fakes/fake_corrector.py",
-        "fakes/fake_reader.py",
-        "fakes/fake_client_factory.py",
+    deps = _PIPELINE_DEPS + _INFRASTRUCTURE_LIB + ["@ocr_test_dependencies//ollama:pkg"] + [
+        ":fake_client_factory",
+        ":fake_corrector",
+        ":fake_ollama",
+        ":fake_reader",
     ],
-    deps = _PIPELINE_DEPS + _INFRASTRUCTURE_LIB,
 )
 
 # A run stores the places of a scan's lines, and the Check tab marks through them.
 app_test(
     "integration/test_pipeline_scan_marks.py",
-    extra_srcs = ["fakes/fake_reader.py"],
-    deps = _PIPELINE_DEPS + _APPLICATION_LIB,
+    deps = _PIPELINE_DEPS + _APPLICATION_LIB + ["@ocr_test_dependencies//ollama:pkg"] + [
+        ":fake_ollama",
+        ":fake_reader",
+    ],
 )
 
 app_test(
-    "unit/test_storage_policy.py",
+    "adapters/test_storage_policy.py",
     deps = _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_stored_results.py",
+    "services/test_stored_results.py",
     deps = _APPLICATION_LIB,
 )
 
 app_test(
-    "unit/test_data_location.py",
+    "services/test_data_location.py",
     deps = _PIPELINE_DEPS + _APPLICATION_LIB + _TEXTS_LIB,
 )
 
 app_test(
-    "unit/test_sent_text.py",
+    "services/test_sent_text.py",
     deps = _PIPELINE_DEPS + _APPLICATION_LIB,
 )
 
 app_test(
-    "unit/test_domain_policy.py",
+    "domain/test_domain_policy.py",
     deps = _DOMAIN_LIB,
 )
 
 app_test(
-    "unit/test_check_linux_bundle.py",
+    "release/test_check_linux_bundle.py",
     deps = ["//tools/build:build_tools_lib"] + _PKG_LIB,
 )
 
 app_test(
-    "unit/test_check_macos_bundle.py",
+    "release/test_check_macos_bundle.py",
     deps = ["//tools/build:build_tools_lib"] + _PKG_LIB,
 )
 
 app_test(
-    "unit/test_install_nsis.py",
+    "release/test_install_nsis.py",
     deps = ["//tools/build:build_tools_lib"],
 )
 
 app_test(
-    "unit/test_run_bundle.py",
+    "release/test_run_bundle.py",
     deps = ["//tools/build:build_tools_lib"],
 )
 
 app_test(
-    "unit/test_check_desktop_entry.py",
+    "release/test_check_desktop_entry.py",
     deps = ["//tools/packaging:packaging_tools_lib"],
 )
 
 # The groups CI runs on separate machines (tools/ci/target_groups.py): every test in exactly one.
 app_test(
-    "unit/test_target_groups.py",
+    "release/test_target_groups.py",
+    deps = ["//tools/ci:ci_tools_lib"],
+)
+
+# The table the weekly coverage job writes into its summary.
+app_test(
+    "release/test_coverage_summary.py",
     deps = ["//tools/ci:ci_tools_lib"],
 )
 
 app_test(
-    "unit/test_check_lint_coverage.py",
+    "architecture/test_check_lint_coverage.py",
     deps = ["//tools/ci:ci_tools_lib"],
 )
 
 app_test(
-    "unit/test_check_setuptools_wheel.py",
+    "release/test_check_setuptools_wheel.py",
     deps = ["//tools/ci:ci_tools_lib"],
 )
 
 app_test(
-    "unit/test_latest_release.py",
+    "release/test_latest_release.py",
     deps = ["//tools/packaging:packaging_tools_lib"],
 )
 
 app_test(
-    "unit/test_windows_installer_floor.py",
+    "release/test_windows_installer_floor.py",
     data = ["//tools/packaging:windows.nsi"],
     env = {"WINDOWS_NSI": "$(rlocationpath //tools/packaging:windows.nsi)"},
 )
 
 app_test(
-    "unit/test_frozen_entry.py",
+    "release/test_frozen_entry.py",
     deps = _INFRASTRUCTURE_LIB + ["//teachers_teammate:gui_layer_lib"],
 )
 
 app_test(
-    "unit/test_windows_installer_script.py",
+    "release/test_windows_installer_script.py",
     data = [
         "//docs:privacy.md",
         "//tools/packaging:windows.nsi",
@@ -772,7 +973,7 @@ app_test(
 )
 
 app_test(
-    "unit/test_packaging_walkthrough.py",
+    "release/test_packaging_walkthrough.py",
     data = [
         "//tools/packaging:test_deb_install.sh",
         "//tools/packaging:test_macos_install.sh",
@@ -786,25 +987,27 @@ app_test(
 )
 
 app_test(
-    "unit/test_walkthrough_folder.py",
+    "harness/test_walkthrough_folder.py",
     extra_srcs = [
         "e2e/__init__.py",
+        "e2e/_drivers.py",
         "e2e/walkthrough.py",
     ],
     deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
 )
 
 app_test(
-    "unit/test_walkthrough_upgrade.py",
+    "harness/test_walkthrough_upgrade.py",
     extra_srcs = [
         "e2e/__init__.py",
+        "e2e/_drivers.py",
         "e2e/walkthrough.py",
     ],
     deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
 )
 
 app_test(
-    "unit/test_update_banner_script.py",
+    "release/test_update_banner_script.py",
     extra_srcs = [
         "e2e/__init__.py",
         "e2e/update_banner.py",
@@ -813,118 +1016,137 @@ app_test(
 )
 
 app_test(
-    "unit/test_addon_constraints.py",
+    "release/test_addon_constraints.py",
     deps = ["//tools/build:build_tools_lib"] + _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_texts_types.py",
+    "domain/test_texts_types.py",
     deps = _TEXTS_LIB,
 )
 
 # The ratchet on class and function size over every layer: the sources come in as data because
 # the test parses them with ``ast``.
 app_test(
-    "unit/test_class_size.py",
+    "architecture/test_class_size.py",
     data = ["//teachers_teammate:all_sources"],
 )
 
 # No default stands in for a forgotten argument.
 app_test(
-    "unit/test_no_hidden_defaults.py",
+    "architecture/test_no_hidden_defaults.py",
     data = ["//teachers_teammate:all_sources"],
 )
 
 # The window keeps no log pane: the log file holds the record, the status bar the last line.
 app_test(
-    "unit/test_no_log_pane.py",
+    "architecture/test_no_log_pane.py",
     data = ["//teachers_teammate:all_sources"],
 )
 
 # A start-up failure is worded for a teacher: each entry point installs the wording first.
 app_test(
-    "unit/test_wording_is_installed.py",
+    "architecture/test_wording_is_installed.py",
     data = ["//teachers_teammate:all_sources"],
     deps = _PIPELINE_DEPS + _CLI_LIB,
 )
 
 app_test(
-    "unit/test_layer_imports.py",
+    "architecture/test_layer_imports.py",
     data = ["//teachers_teammate:all_sources"],
 )
 
 app_test(
-    "unit/test_subprocess_env.py",
+    "adapters/test_subprocess_env.py",
     data = ["//teachers_teammate:all_sources"],
     deps = _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_thread_kinds.py",
+    "architecture/test_thread_kinds.py",
     data = ["//teachers_teammate:all_sources"],
 )
 
 # The layer's lazy imports only go down: the count of `# noqa: PLC0415` is the ratchet.
 app_test(
-    "unit/test_lazy_import_budget.py",
+    "architecture/test_lazy_import_budget.py",
     data = ["//teachers_teammate:all_sources"],
 )
 
 # The suite's own doubles only go down: those that name no use case, the fixed waits, and the
 # files that patch OllamaClient or gpu_detector, or hand every service group one stub.
 app_test(
-    "unit/test_double_budgets.py",
+    "architecture/test_double_budgets.py",
     data = [":all_sources"],
+)
+
+# A helper written out in two test files: it has one home, and this test finds the next copy.
+app_test(
+    "architecture/test_duplicate_helpers.py",
+    data = [":all_sources"],
+)
+
+# How far a GUI test reaches inside the window, and how many sentences it writes itself: both
+# numbers may only go down.
+app_test(
+    "architecture/test_gui_reach.py",
+    data = [":all_sources"],
+)
+
+# The network guard the whole suite runs under, held to what it refuses and lets through.
+app_test(
+    "harness/test_network_guard.py",
+    deps = _INFRASTRUCTURE_LIB + ["@ocr_test_dependencies//ollama:pkg"] + [":fake_ollama"],
 )
 
 # The application layer reaches into infrastructure only where the pinned table says it does.
 app_test(
-    "unit/test_application_infrastructure_budget.py",
+    "architecture/test_application_infrastructure_budget.py",
     data = ["//teachers_teammate:all_sources"],
 )
 
 # The log file leaves the app: a line names a file and a stage, never a document's text.
 app_test(
-    "unit/test_log_lines_carry_no_text.py",
+    "architecture/test_log_lines_carry_no_text.py",
     data = ["//teachers_teammate:all_sources"],
 )
 
 # An `except` that only passes says nothing to whoever reads the log.
 app_test(
-    "unit/test_silent_handlers.py",
+    "architecture/test_silent_handlers.py",
     data = ["//teachers_teammate:all_sources"],
 )
 
 app_test(
-    "unit/test_logging_setup.py",
+    "adapters/test_logging_setup.py",
     deps = _FORMAT_DEPS + _ALIGN_DEPS + _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_qt_log.py",
+    "adapters/test_qt_log.py",
     deps = _INFRASTRUCTURE_LIB,
 )
 
 # A stage word, the Ollama address and an imported name live in one module each.
 app_test(
-    "unit/test_names_have_one_home.py",
+    "architecture/test_names_have_one_home.py",
     data = ["//teachers_teammate:all_sources"],
 )
 
 app_test(
-    "unit/test_user_text_centralised.py",
+    "architecture/test_user_text_centralised.py",
     data = ["//teachers_teammate:app_sources"],
     deps = ["//tools/user_text:user_text_lib"] + _PKG_LIB,
 )
 
 app_test(
-    "unit/test_styles_centralised.py",
+    "architecture/test_styles_centralised.py",
     data = ["//teachers_teammate:app_sources"],
     deps = ["//tools/style:style_lib"] + _PKG_LIB,
 )
 
 app_test(
-    "unit/test_inventory_tool.py",
+    "release/test_inventory_tool.py",
     deps = ["//tools/licenses:licenses_lib"] + _INFRASTRUCTURE_LIB,
 )
 
@@ -932,7 +1154,7 @@ app_test(
 # passes the deny rules, every bundle row has a text, and the compiled outputs are fresh.  A
 # Dependabot bump of either lock is red here until tools/licenses/inventory.py runs.
 app_test(
-    "unit/test_license_inventory.py",
+    "release/test_license_inventory.py",
     data = [
         "//:.python-version",
         "//:LICENSE",
@@ -965,8 +1187,9 @@ app_test(
 # Every @pytest.mark.use_case names a UseCase of docs/requirements: a renamed or invented name
 # would drop its tests off the page of test specifications silently.
 app_test(
-    "unit/test_use_case_names.py",
+    "architecture/test_use_case_names.py",
     data = [
+        ":all_sources",
         ":test_sources",
         "//docs/requirements:trlc_files",
     ],
@@ -976,25 +1199,42 @@ app_test(
 # Every collected test says what it needs in a Given, a When and a Then: its docstring is what
 # the page of test specifications shows.
 app_test(
-    "unit/test_test_docstrings.py",
+    "architecture/test_test_docstrings.py",
     data = [":test_sources"],
 )
 
 # The targets of this file: one per test file, each tagged by its folder, which is what the
 # suites below take.
 app_test(
-    "unit/test_test_targets.py",
+    "architecture/test_test_targets.py",
     data = [
         "BUILD",
         ":test_sources",
     ],
     env = {"TESTS_BUILD": "$(rlocationpath BUILD)"},
+    deps = [":test_targets"],
+)
+
+# Every use case and every product rule has a test above the adapter layer.
+app_test(
+    "architecture/test_requirement_levels.py",
+    data = [
+        "BUILD",
+        ":all_sources",
+        ":test_sources",
+        "//docs/requirements:trlc_files",
+    ],
+    env = {"TESTS_BUILD": "$(rlocationpath BUILD)"},
+    deps = [
+        ":test_targets",
+        "//tools:extract_test_specs",
+    ],
 )
 
 # The three locks against one another: a package two of them pin differently is a conflict no
 # single pip-compile run can see.
 app_test(
-    "unit/test_lock_agreement.py",
+    "release/test_lock_agreement.py",
     data = [
         "//:requirements_addons_lock.txt",
         "//:requirements_dev_lock.txt",
@@ -1005,32 +1245,32 @@ app_test(
 )
 
 app_test(
-    "unit/test_fetch_models.py",
+    "release/test_fetch_models.py",
     deps = _REQUESTS_DEPS + ["//tools/build:build_tools_lib"] + _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_addon_lock.py",
+    "release/test_addon_lock.py",
     deps = ["//tools/build:build_tools_lib"] + _PKG_LIB,
 )
 
 app_test(
-    "unit/test_check_pins.py",
+    "release/test_check_pins.py",
     deps = ["//tools/build:build_tools_lib"],
 )
 
 app_test(
-    "unit/test_make_constraints.py",
+    "release/test_make_constraints.py",
     deps = ["//tools/build:build_tools_lib"],
 )
 
 app_test(
-    "unit/test_make_venv.py",
+    "release/test_make_venv.py",
     deps = ["//tools/build:build_tools_lib"],
 )
 
 app_test(
-    "unit/test_make_version_resource.py",
+    "release/test_make_version_resource.py",
     data = ["//tools/packaging:windows.nsi"],
     env = {"WINDOWS_NSI": "$(rlocationpath //tools/packaging:windows.nsi)"},
     deps = ["//tools/build:build_tools_lib"] + _PKG_LIB,
@@ -1040,7 +1280,7 @@ app_test(
 # pyproject.toml says. Builds the wheel, so it is the slowest of the release tests; the wheel's
 # install is checked on the release dry run (build_wheel.yml).
 app_test(
-    "unit/test_wheel.py",
+    "release/test_wheel.py",
     data = [
         "//:LICENSE",
         "//:NOTICE",
@@ -1062,24 +1302,24 @@ app_test(
 )
 
 app_test(
-    "unit/test_check_smoke.py",
+    "release/test_check_smoke.py",
     deps = ["//tools/build:build_tools_lib"] + _PKG_LIB,
 )
 
 # What a finished download carries, held against the tree: the test drives the comparison with a
 # fixture folder, so the rule the build checks is the rule the test pins.
 app_test(
-    "unit/test_artifact_licenses.py",
+    "release/test_artifact_licenses.py",
     deps = ["//tools/licenses:artifact_checks_lib"],
 )
 
 app_test(
-    "unit/test_release_tag.py",
+    "release/test_release_tag.py",
     deps = ["//tools/release:release_tools_lib"] + _PKG_LIB,
 )
 
 app_test(
-    "unit/test_release_stamp_versions.py",
+    "release/test_release_stamp_versions.py",
     deps = ["//tools/release:release_tools_lib"] + _PKG_LIB,
 )
 
@@ -1087,110 +1327,119 @@ app_test(
 # the toolchain, setup-python in CI, build.sh/build.bat name the same minor).  This target holds
 # the interpreter the tests run on to it.
 app_test(
-    "unit/test_python_version.py",
+    "release/test_python_version.py",
     data = ["//:.python-version"],
     env = {"PYTHON_VERSION_FILE": "$(rlocationpath //:.python-version)"},
 )
 
 app_test(
-    "unit/test_interfaces.py",
+    "domain/test_interfaces.py",
     deps = _CORE_LIB,
 )
 
 app_test(
-    "unit/test_run_summary.py",
+    "domain/test_run_summary.py",
     deps = _DOMAIN_LIB,
 )
 
 app_test(
-    "unit/test_power.py",
-    deps = _PIPELINE_DEPS + _INFRASTRUCTURE_LIB,
+    "adapters/test_power.py",
+    deps = _PIPELINE_DEPS + _INFRASTRUCTURE_LIB + [":fake_process"],
 )
 
 app_test(
-    "unit/test_state_repository.py",
+    "services/test_state_repository.py",
     deps = _FORMAT_DEPS + _APPLICATION_LIB,
 )
 
 app_test(
-    "unit/test_task_marks.py",
+    "services/test_task_marks.py",
     deps = _FORMAT_DEPS + _APPLICATION_LIB,
 )
 
 app_test(
-    "unit/test_task_text_service.py",
+    "services/test_task_text_service.py",
     deps = _FORMAT_DEPS + _APPLICATION_LIB,
 )
 
 app_test(
-    "unit/test_task_text_pass.py",
+    "adapters/test_task_text_pass.py",
     deps = _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_export_service.py",
+    "services/test_export_service.py",
     deps = _PIPELINE_DEPS + _APPLICATION_LIB,
 )
 
 # The run: the files it runs, the keep-awake hold and the preview.
 app_test(
-    "unit/test_run_service.py",
-    deps = _PIPELINE_DEPS + _APPLICATION_LIB,
+    "services/test_run_service.py",
+    deps = _PIPELINE_DEPS + _APPLICATION_LIB + ["@ocr_test_dependencies//ollama:pkg"] + [
+        ":fake_ollama",
+        ":service_helpers",
+    ],
 )
 
 # The checks a run passes before it starts.
 app_test(
-    "unit/test_run_checks.py",
-    deps = _PIPELINE_DEPS + _APPLICATION_LIB + _TEXTS_LIB,
+    "services/test_run_checks.py",
+    deps = _PIPELINE_DEPS + _APPLICATION_LIB + _TEXTS_LIB + [
+        ":fake_hardware_probe",
+        ":service_helpers",
+    ],
 )
 
 app_test(
-    "unit/test_run_rules.py",
+    "domain/test_run_rules.py",
     deps = _CORE_LIB,
 )
 
 # What the store says about a document.
 app_test(
-    "unit/test_document_edits.py",
+    "domain/test_document_edits.py",
     deps = _DOMAIN_LIB,
 )
 
 app_test(
-    "unit/test_text.py",
+    "adapters/test_text.py",
     deps = _FORMAT_DEPS + _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_documents_service.py",
-    deps = _PIPELINE_DEPS + _APPLICATION_LIB,
+    "services/test_documents_service.py",
+    deps = _PIPELINE_DEPS + _APPLICATION_LIB + [
+        ":fake_hardware_probe",
+        ":service_helpers",
+    ],
 )
 
 # The writes: the teacher's texts and decisions.
 app_test(
-    "unit/test_commands_service.py",
-    deps = _PIPELINE_DEPS + _APPLICATION_LIB,
+    "services/test_commands_service.py",
+    deps = _PIPELINE_DEPS + _APPLICATION_LIB + [":service_helpers"],
 )
 
 # Where each step of a run takes place.
 app_test(
-    "unit/test_data_flow_service.py",
-    deps = _PIPELINE_DEPS + _APPLICATION_LIB,
+    "services/test_data_flow_service.py",
+    deps = _PIPELINE_DEPS + _APPLICATION_LIB + [":service_helpers"],
 )
 
 app_test(
-    "unit/test_setup_plan.py",
+    "services/test_setup_plan.py",
     # ``application.setup_plan`` also holds ``SetupService``, which asks the reader service and
     # so the pipeline (the docx builder included).
     deps = _PIPELINE_DEPS + _APPLICATION_LIB,
 )
 
 app_test(
-    "unit/test_addon_pins.py",
+    "release/test_addon_pins.py",
     deps = ["//tools/build:build_tools_lib"],
 )
 
 app_test(
-    "unit/test_addon_requirements.py",
+    "release/test_addon_requirements.py",
     data = [
         "//:pyproject.toml",
         "//:requirements_addons_lock.txt",
@@ -1203,46 +1452,51 @@ app_test(
 )
 
 app_test(
-    "unit/test_addon_folder.py",
-    deps = _INFRASTRUCTURE_LIB,
+    "adapters/test_addon_folder.py",
+    deps = _INFRASTRUCTURE_LIB + [":addon_helpers"],
 )
 
 app_test(
-    "unit/test_addon_imports.py",
-    deps = _INFRASTRUCTURE_LIB,
+    "adapters/test_addon_imports.py",
+    deps = _INFRASTRUCTURE_LIB + [":addon_helpers"],
 )
 
 app_test(
-    "unit/test_addon_pip.py",
-    deps = _INFRASTRUCTURE_LIB,
+    "adapters/test_addon_pip.py",
+    deps = _INFRASTRUCTURE_LIB + [
+        ":addon_helpers",
+        ":fake_process",
+    ],
 )
 
 app_test(
-    "unit/test_addon_staging.py",
-    deps = _INFRASTRUCTURE_LIB,
+    "adapters/test_addon_staging.py",
+    deps = _INFRASTRUCTURE_LIB + [":addon_helpers"],
 )
 
 # The proofreading options the GUI shows: the steps that run and the notation note.
 app_test(
-    "unit/test_correction_options.py",
+    "services/test_correction_options.py",
     deps = _PIPELINE_DEPS + _APPLICATION_LIB,
 )
 
 # The Setup Assistant's facts and plan: what it asks the computer, and which settings file a
 # first start reads.
 app_test(
-    "unit/test_setup_service.py",
+    "services/test_setup_service.py",
     deps = _PIPELINE_DEPS + _APPLICATION_LIB,
 )
 
 # The add-ons: what of them is installed, and the installs themselves.
 app_test(
-    "unit/test_addons_service.py",
-    deps = _PIPELINE_DEPS + _APPLICATION_LIB,
+    "services/test_addons_service.py",
+    deps = _PIPELINE_DEPS + _APPLICATION_LIB + ["@ocr_test_dependencies//ollama:pkg"] + [
+        ":fake_ollama",
+    ],
 )
 
 app_test(
-    "unit/test_spacy_models.py",
+    "adapters/test_spacy_models.py",
     deps = _INFRASTRUCTURE_LIB,
 )
 
@@ -1251,7 +1505,7 @@ app_test(
 # ``medium``: the smoke test now also builds the Setup Assistant and waits for its plan, which
 # has a 30 s timeout of its own, so the 60 s of ``small`` is too tight on a loaded runner.
 app_test(
-    "unit/test_frozen_modes.py",
+    "release/test_frozen_modes.py",
     size = "medium",
     data = ["//tools/build:teachers-teammate.spec"],
     env = {"BUILD_SPEC": "$(rlocationpath //tools/build:teachers-teammate.spec)"},
@@ -1260,73 +1514,81 @@ app_test(
         "//teachers_teammate:gui_layer_lib",
         "@ocr_test_dependencies//keyring:pkg",
         "@ocr_test_dependencies//ollama:pkg",
+    ] + [":fake_keyring"],
+)
+
+app_test(
+    "adapters/test_gpu_detector.py",
+    deps = _INFRASTRUCTURE_LIB,
+)
+
+app_test(
+    "adapters/test_diagnostics.py",
+    deps = _INFRASTRUCTURE_LIB,
+)
+
+app_test(
+    "services/test_speed_estimates.py",
+    deps = _FORMAT_DEPS + _APPLICATION_LIB + ["@ocr_test_dependencies//ollama:pkg"] + [
+        ":fake_ollama",
+        ":fake_ollama_server",
     ],
 )
 
 app_test(
-    "unit/test_gpu_detector.py",
+    "adapters/test_speed_store.py",
     deps = _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_diagnostics.py",
+    "adapters/test_run_stats.py",
     deps = _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_speed_estimates.py",
-    extra_srcs = ["fakes/fake_ollama.py"],
-    deps = _FORMAT_DEPS + _APPLICATION_LIB + ["@ocr_test_dependencies//ollama:pkg"],
-)
-
-app_test(
-    "unit/test_speed_store.py",
-    deps = _INFRASTRUCTURE_LIB,
-)
-
-app_test(
-    "unit/test_run_stats.py",
-    deps = _INFRASTRUCTURE_LIB,
-)
-
-app_test(
-    "unit/test_performance_probe.py",
+    "adapters/test_performance_probe.py",
     deps = _IMAGE_DEPS + _CV_DEPS + _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_performance_estimate.py",
+    "domain/test_performance_estimate.py",
     deps = _DOMAIN_LIB,
 )
 
 app_test(
-    "unit/test_model_catalog.py",
+    "domain/test_model_catalog.py",
     deps = _CORE_LIB,
 )
 
 app_test(
-    "unit/test_model_fit.py",
+    "domain/test_model_fit.py",
     deps = _DOMAIN_LIB,
 )
 
 app_test(
-    "unit/test_hardware_profile.py",
+    "domain/test_hardware_profile.py",
     deps = _DOMAIN_LIB,
 )
 
 app_test(
-    "unit/test_model_tags.py",
+    "domain/test_model_tags.py",
     deps = _DOMAIN_LIB,
 )
 
 app_test(
-    "unit/test_chunking_corrector.py",
+    "adapters/test_chunking_corrector.py",
     deps = _FORMAT_DEPS + _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_text_chunks.py",
+    "domain/test_text_chunks.py",
     deps = _DOMAIN_LIB,
+)
+
+# The split for a request's budget: the pieces join back, and one that is too long holds no break.
+app_test(
+    "domain/test_text_chunks_properties.py",
+    deps = _DOMAIN_LIB + ["//tests:properties"],
 )
 
 # The core layer of the new evaluation tooling: the formats round-trip, an unknown field survives a
@@ -1380,6 +1642,7 @@ app_test(
 app_test(
     "tools/test_evaluation_store.py",
     deps = [
+        ":eval_store",
         "//tools/evaluation:core",
         "//tools/evaluation:input",
         "//tools/evaluation:metrics",
@@ -1407,6 +1670,7 @@ app_test(
 app_test(
     "tools/test_evaluation_report.py",
     deps = [
+        ":eval_store",
         "//tools/evaluation:core",
         "//tools/evaluation:metrics",
         "//tools/evaluation:report",
@@ -1437,7 +1701,7 @@ app_test(
         "//tools/evaluation:metrics",
         "//tools/evaluation:report",
         "//tools/evaluation:store",
-    ],
+    ] + [":eval_store"],
 )
 
 # The fit and page time table: the verdict of every tier from the size records and the full-exchange
@@ -1461,7 +1725,7 @@ app_test(
         "//tools/evaluation:metrics",
         "//tools/evaluation:report",
         "//tools/evaluation:store",
-    ],
+    ] + [":eval_store"],
 )
 
 # The four command lines, one block per tool: the temperature a gate reads, the series a command
@@ -1501,6 +1765,7 @@ app_test(
 app_test(
     "tools/test_evaluation_gates.py",
     deps = [
+        ":eval_store",
         "//tools/evaluation:core",
         "//tools/evaluation:metrics",
         "//tools/evaluation:report",
@@ -1518,14 +1783,14 @@ app_test(
 # server the test starts itself.
 app_test(
     "tools/test_evaluation_agent_client.py",
-    deps = ["//tools/evaluation:run"],
+    deps = ["//tools/evaluation:run"] + [":gpu_agent"],
 )
 
 # The graphics-memory agent itself: the script it writes, the interpreter it picks and the samples
 # it reads back.  Nothing here starts a real agent.
 app_test(
     "tools/test_evaluation_gpu_agent.py",
-    deps = ["//tools/evaluation:run"],
+    deps = ["//tools/evaluation:run"] + [":gpu_agent"],
 )
 
 # The protocol table and the stamp a run is made with: the fingerprints, the versions and what a
@@ -1543,9 +1808,12 @@ app_test(
 app_test(
     "tools/test_evaluation_measure.py",
     deps = _FORMAT_DEPS + [
+        ":fake_ollama",
+        ":fake_process",
         "//tools/evaluation:core",
         "//tools/evaluation:run",
         "//tools/evaluation:store",
+        "@ocr_test_dependencies//ollama:pkg",
     ],
 )
 
@@ -1591,7 +1859,7 @@ app_test(
         "//tools/evaluation:report",
         "//tools/evaluation:run",
         "//tools/evaluation:store",
-    ],
+    ] + [":eval_store"],
 )
 
 # The new tools against the reports the old ones froze: the same numbers, or a listed difference.
@@ -1704,6 +1972,7 @@ app_test(
     "tools/test_evaluation_verify_model_catalog.py",
     data = ["//evaluations:records"],
     deps = _FORMAT_DEPS + [
+        ":fake_ollama",
         "//tools:verify_model_catalog",
         "//tools/evaluation:checks",
         "//tools/evaluation:core",
@@ -1825,8 +2094,7 @@ app_test(
 
 app_test(
     "tools/test_ocr_eval_engine.py",
-    extra_srcs = ["fakes/fake_ollama.py"],
-    deps = ["//tools/ocr_eval:lib"],
+    deps = ["//tools/ocr_eval:lib"] + [":fake_ollama"],
 )
 
 app_test(
@@ -1909,68 +2177,67 @@ app_test(
 )
 
 app_test(
-    "unit/test_context_budget.py",
+    "domain/test_context_budget.py",
     deps = _DOMAIN_LIB,
 )
 
 app_test(
-    "unit/test_model_listing.py",
+    "domain/test_model_listing.py",
     deps = _DOMAIN_LIB,
 )
 
 app_test(
-    "unit/test_cache_service.py",
+    "adapters/test_cache_service.py",
     deps = _REQUESTS_DEPS + _FORMAT_DEPS + _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_cache_keys.py",
+    "domain/test_cache_keys.py",
     deps = _CORE_LIB,
 )
 
 app_test(
-    "unit/test_cache_keys_golden.py",
+    "adapters/test_cache_keys_golden.py",
     deps = _REQUESTS_DEPS + _FORMAT_DEPS + _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_file_processor.py",
-    deps = _REQUESTS_DEPS + _FORMAT_DEPS + _ALIGN_DEPS + _INFRASTRUCTURE_LIB,
+    "adapters/test_file_processor.py",
+    deps = _REQUESTS_DEPS + _FORMAT_DEPS + _ALIGN_DEPS + _INFRASTRUCTURE_LIB + [":fake_port"],
 )
 
 app_test(
-    "unit/test_preview_image_store.py",
+    "adapters/test_preview_image_store.py",
     deps = _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_input_provider_factory.py",
+    "adapters/test_input_provider_factory.py",
     deps = _PDF_DEPS + _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_scan_places.py",
+    "adapters/test_scan_places.py",
     deps = _ALIGN_DEPS + _FORMAT_DEPS + _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_ocr_stage_service.py",
-    extra_srcs = ["fakes/fake_reader.py"],
-    deps = _ALIGN_DEPS + _INFRASTRUCTURE_LIB,
+    "adapters/test_ocr_stage_service.py",
+    deps = _ALIGN_DEPS + _INFRASTRUCTURE_LIB + [":fake_reader"],
 )
 
 app_test(
-    "unit/test_preprocess_service.py",
+    "adapters/test_preprocess_service.py",
     deps = _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_stage_builder.py",
+    "services/test_stage_builder.py",
     deps = _PIPELINE_DEPS + _APPLICATION_LIB,
 )
 
 app_test(
-    "unit/test_coordinator.py",
+    "adapters/test_coordinator.py",
     deps = _FORMAT_DEPS + _REQUESTS_DEPS + _ALIGN_DEPS + _INFRASTRUCTURE_LIB,
 )
 
@@ -1980,8 +2247,7 @@ app_test(
 app_test(
     "gui/test_gui_config_panel.py",
     size = "medium",
-    extra_srcs = ["gui/_gui_harness.py"],
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
 )
 
 app_test(
@@ -2011,22 +2277,75 @@ app_test(
 app_test(
     "gui/test_gui_check_controller.py",
     size = "medium",
-    extra_srcs = ["gui/_gui_harness.py"],
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
+)
+
+py_library(
+    name = "gui_main_window_helpers",
+    srcs = ["gui/_main_window_helpers.py"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + [
+        "//teachers_teammate:gui_layer_lib",
+        "@ocr_test_dependencies//pytest:pkg",
+    ],
+)
+
+# The main window's tests by topic: one file per part of the window, so each runs on its own.
+_MAIN_WINDOW_DEPS = _GUI_DEPS + _PIPELINE_DEPS + [
+    "//teachers_teammate:gui_layer_lib",
+    ":gui_harness",
+    ":gui_main_window_helpers",
+]
+
+app_test(
+    "gui/test_gui_main_window_run.py",
+    size = "medium",
+    deps = _MAIN_WINDOW_DEPS,
 )
 
 app_test(
-    "gui/test_gui_main_window.py",
+    "gui/test_gui_main_window_stop_and_close.py",
     size = "medium",
-    extra_srcs = ["gui/_gui_harness.py"],
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+    deps = _MAIN_WINDOW_DEPS,
+)
+
+app_test(
+    "gui/test_gui_main_window_check.py",
+    size = "medium",
+    extra_srcs = [
+        "e2e/__init__.py",
+        "e2e/_drivers.py",
+    ],
+    deps = _MAIN_WINDOW_DEPS,
+)
+
+app_test(
+    "gui/test_gui_main_window_settings.py",
+    size = "medium",
+    deps = _MAIN_WINDOW_DEPS,
+)
+
+app_test(
+    "gui/test_gui_main_window_export.py",
+    size = "medium",
+    deps = _MAIN_WINDOW_DEPS,
+)
+
+app_test(
+    "gui/test_gui_main_window_readiness.py",
+    size = "medium",
+    deps = _MAIN_WINDOW_DEPS,
+)
+
+app_test(
+    "gui/test_gui_main_window_update.py",
+    size = "medium",
+    deps = _MAIN_WINDOW_DEPS,
 )
 
 app_test(
     "gui/test_gui_compare_window.py",
     size = "medium",
-    extra_srcs = ["gui/_gui_harness.py"],
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
 )
 
 app_test(
@@ -2037,15 +2356,13 @@ app_test(
 app_test(
     "gui/test_gui_ollama_status_line.py",
     size = "medium",
-    extra_srcs = ["gui/_gui_harness.py"],
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
 )
 
 app_test(
     "gui/test_gui_worker.py",
     size = "medium",
-    extra_srcs = ["gui/_gui_harness.py"],
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
 )
 
 app_test(
@@ -2070,15 +2387,20 @@ app_test(
 # Where the API keys are kept: the system keychain, else the app's settings file.  No window:
 # the store reads QSettings without one.
 app_test(
-    "unit/test_credential_store.py",
-    deps = _PIPELINE_DEPS + _APPLICATION_LIB,
+    "services/test_credential_store.py",
+    deps = _PIPELINE_DEPS + _APPLICATION_LIB + [
+        ":fake_keyring",
+        ":fake_secret_store",
+    ],
 )
 
 app_test(
     "gui/test_gui_general_page.py",
     size = "medium",
-    extra_srcs = ["gui/_gui_harness.py"],
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + [
+        ":gui_harness",
+        "//teachers_teammate:gui_layer_lib",
+    ],
 )
 
 app_test(
@@ -2090,11 +2412,9 @@ app_test(
 app_test(
     "gui/test_gui_run_start.py",
     size = "medium",
-    extra_srcs = [
-        "gui/_gui_harness.py",
-        "fakes/fake_ollama.py",
-    ],
     deps = _GUI_DEPS + _PIPELINE_DEPS + _CLI_LIB + [
+        ":fake_ollama",
+        ":gui_harness",
         "//teachers_teammate:gui_layer_lib",
         "@ocr_test_dependencies//ollama:pkg",
     ],
@@ -2110,30 +2430,33 @@ app_test(
     "gui/test_gui_settings_pages.py",
     size = "medium",
     extra_srcs = [
-        "gui/_gui_harness.py",
         "gui/_settings_stubs.py",
     ],
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [
+        ":fake_keyring",
+        ":gui_harness",
+    ],
 )
 
 app_test(
     "gui/test_gui_settings_window.py",
     size = "medium",
     extra_srcs = [
-        "gui/_gui_harness.py",
         "gui/_settings_stubs.py",
     ],
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [
+        ":fake_keyring",
+        ":gui_harness",
+    ],
 )
 
 app_test(
     "gui/test_gui_setup_assistant.py",
     size = "medium",
     extra_srcs = [
-        "gui/_gui_harness.py",
         "gui/_settings_stubs.py",
     ],
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":fake_keyring"],
 )
 
 app_test(
@@ -2148,14 +2471,16 @@ app_test(
     "gui/test_gui_setup_walkthrough.py",
     size = "medium",
     extra_srcs = [
-        "fakes/fake_ollama.py",
-        "gui/_gui_harness.py",
         "gui/_settings_stubs.py",
     ],
     tags = ["walkthrough"],
     deps = _GUI_DEPS + _PIPELINE_DEPS + [
         "//teachers_teammate:gui_layer_lib",
         "@ocr_test_dependencies//ollama:pkg",
+    ] + [
+        ":fake_hardware_probe",
+        ":fake_ollama",
+        ":gui_harness",
     ],
 )
 
@@ -2163,7 +2488,6 @@ app_test(
     "gui/test_gui_setup_pages.py",
     size = "medium",
     extra_srcs = [
-        "gui/_gui_harness.py",
         "gui/_settings_stubs.py",
     ],
     deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
@@ -2173,6 +2497,17 @@ app_test(
     "gui/test_gui_plain_map.py",
     size = "medium",
     deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+)
+
+# The plain map's round trip: a position that holds real text comes back as its offset.
+app_test(
+    "gui/test_gui_plain_map_properties.py",
+    size = "medium",
+    deps = _GUI_DEPS +
+           _PIPELINE_DEPS + [
+        "//teachers_teammate:gui_layer_lib",
+        "//tests:properties",
+    ],
 )
 
 app_test(
@@ -2218,17 +2553,15 @@ app_test(
     "gui/test_gui_window_geometry.py",
     size = "medium",
     extra_srcs = [
-        "gui/_gui_harness.py",
         "gui/_settings_stubs.py",
     ],
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
 )
 
 app_test(
     "gui/test_gui_scan_view.py",
     size = "medium",
-    extra_srcs = ["gui/_gui_harness.py"],
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
 )
 
 app_test(
@@ -2247,12 +2580,11 @@ app_test(
     "gui/test_gui_widgets.py",
     size = "medium",
     data = ["//teachers_teammate:assets"],
-    extra_srcs = ["gui/_gui_harness.py"],
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
 )
 
 app_test(
-    "unit/test_anonymizer.py",
+    "adapters/test_anonymizer.py",
     deps = _INFRASTRUCTURE_LIB,
 )
 
@@ -2260,29 +2592,26 @@ app_test(
     "gui/test_gui_anonymizer_widget.py",
     size = "medium",
     extra_srcs = [
-        "gui/_gui_harness.py",
         "gui/_settings_stubs.py",
     ],
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
 )
 
 app_test(
     "gui/test_gui_privacy_settings.py",
     size = "medium",
-    extra_srcs = ["gui/_gui_harness.py"],
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
 )
 
 app_test(
-    "unit/test_anonymization_mask.py",
+    "domain/test_anonymization_mask.py",
     deps = _DOMAIN_LIB,
 )
 
 app_test(
     "gui/test_gui_privacy_view.py",
     size = "medium",
-    extra_srcs = ["gui/_gui_harness.py"],
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
 )
 
 app_test(
@@ -2299,8 +2628,7 @@ app_test(
 app_test(
     "gui/test_gui_addon_installer_dialog.py",
     size = "medium",
-    extra_srcs = ["gui/_gui_harness.py"],
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
 )
 
 app_test(
@@ -2311,15 +2639,13 @@ app_test(
 
 app_test(
     "gui/test_ocr_config_selector.py",
-    extra_srcs = ["gui/_gui_harness.py"],
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
 )
 
 app_test(
     "gui/test_gui_speed_panel.py",
     size = "medium",
-    extra_srcs = ["gui/_gui_harness.py"],
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
 )
 
 app_test(
@@ -2329,8 +2655,7 @@ app_test(
 
 app_test(
     "gui/test_background.py",
-    extra_srcs = ["gui/_gui_harness.py"],
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
 )
 
 app_test(
@@ -2346,42 +2671,46 @@ app_test(
 app_test(
     "gui/test_gui_install_round.py",
     size = "medium",
-    extra_srcs = ["gui/_gui_harness.py"],
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
 )
 
 app_test(
     "gui/test_gui_addons_tabs.py",
     size = "medium",
-    extra_srcs = ["gui/_gui_harness.py"],
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
 )
 
 app_test(
     "gui/test_gui_addons_page.py",
     size = "medium",
-    extra_srcs = [
-        "fakes/fake_ollama.py",
-        "gui/_gui_harness.py",
-    ],
     deps = _GUI_DEPS + _PIPELINE_DEPS + [
         "//teachers_teammate:gui_layer_lib",
         "@ocr_test_dependencies//ollama:pkg",
+    ] + [
+        ":fake_ollama",
+        ":gui_harness",
     ],
 )
 
 app_test(
     "gui/test_gui_lifecycle.py",
     size = "medium",
-    extra_srcs = ["gui/_gui_harness.py"],
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
 )
 
 app_test(
     "gui/test_gui_bootstrap.py",
     size = "medium",
-    extra_srcs = ["gui/_gui_harness.py"],
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
+)
+
+app_test(
+    "gui/test_gui_start_up.py",
+    size = "medium",
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [
+        ":fake_release_feed",
+        ":gui_harness",
+    ],
 )
 
 app_test(
@@ -2391,61 +2720,60 @@ app_test(
 
 app_test(
     "integration/test_pipeline_proofreading.py",
-    extra_srcs = ["fakes/fake_ollama.py"],
-    deps = _PIPELINE_DEPS + _INFRASTRUCTURE_LIB + ["@ocr_test_dependencies//ollama:pkg"],
+    deps = _PIPELINE_DEPS + _INFRASTRUCTURE_LIB + ["@ocr_test_dependencies//ollama:pkg"] + [
+        ":fake_ollama",
+    ] + [":docx_text"],
 )
 
 app_test(
     "integration/test_pipeline_scenarios.py",
     data = _READER_MODEL_DATA,
     env = _READER_MODEL_ENV,
-    extra_srcs = ["fakes/fake_corrector.py"],
-    deps = _PIPELINE_DEPS + _INFRASTRUCTURE_LIB,
+    deps = _PIPELINE_DEPS + _INFRASTRUCTURE_LIB + [":fake_corrector"],
 )
 
 app_test(
     "integration/test_pipeline_teacher_work.py",
     data = _READER_MODEL_DATA,
     env = _READER_MODEL_ENV,
-    extra_srcs = [
-        "fakes/fake_corrector.py",
-        "fakes/fake_reader.py",
-    ],
-    deps = _PIPELINE_DEPS + _INFRASTRUCTURE_LIB,
+    deps = _PIPELINE_DEPS + _INFRASTRUCTURE_LIB + [
+        ":fake_corrector",
+        ":fake_reader",
+    ] + [":docx_text"],
 )
 
 app_test(
-    "unit/test_install_item.py",
+    "domain/test_install_item.py",
     deps = _DOMAIN_LIB,
 )
 
 app_test(
-    "unit/test_local_models.py",
+    "domain/test_local_models.py",
     deps = _DOMAIN_LIB,
 )
 
 app_test(
-    "unit/test_model_store.py",
+    "adapters/test_model_store.py",
     deps = _REQUESTS_DEPS + _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_ppocr_detect.py",
+    "adapters/test_ppocr_detect.py",
     deps = _CV_DEPS + _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_ppocr_reading_order.py",
+    "adapters/test_ppocr_reading_order.py",
     deps = _CV_DEPS + _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_ppocr_recognise.py",
+    "adapters/test_ppocr_recognise.py",
     deps = _CV_DEPS + _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_ppocr_engine.py",
+    "adapters/test_ppocr_engine.py",
     deps = _CV_DEPS + _REQUESTS_DEPS + _INFRASTRUCTURE_LIB + _TEXTS_LIB,
 )
 
@@ -2470,14 +2798,14 @@ app_test(
 )
 
 app_test(
-    "unit/test_preprocessing_auto.py",
-    extra_srcs = ["unit/preprocessing_auto_golden_data.py"],
+    "adapters/test_preprocessing_auto.py",
+    extra_srcs = ["adapters/preprocessing_auto_golden_data.py"],
     deps = _PIPELINE_DEPS + _INFRASTRUCTURE_LIB,
 )
 
 app_test(
-    "unit/test_preprocessing_auto_golden.py",
-    extra_srcs = ["unit/preprocessing_auto_golden_data.py"],
+    "adapters/test_preprocessing_auto_golden.py",
+    extra_srcs = ["adapters/preprocessing_auto_golden_data.py"],
     deps = _PIPELINE_DEPS + _INFRASTRUCTURE_LIB,
 )
 
@@ -2486,7 +2814,7 @@ app_test(
     size = "medium",
     data = _PAGE_MODEL_DATA,
     env = _PAGE_MODEL_ENV,
-    extra_srcs = ["unit/preprocessing_auto_golden_data.py"],
+    extra_srcs = ["adapters/preprocessing_auto_golden_data.py"],
     deps = _PIPELINE_DEPS + _INFRASTRUCTURE_LIB,
 )
 
@@ -2500,12 +2828,13 @@ app_test(
     env = _MODEL_ENV,
     extra_srcs = [
         "e2e/__init__.py",
+        "e2e/_drivers.py",
         "e2e/walk_checked.py",
         "e2e/walkthrough.py",
-        "fakes/fake_ollama.py",
     ],
     tags = ["walkthrough"],
     deps = _GUI_DEPS + _PIPELINE_DEPS + [
+        ":fake_ollama",
         "//teachers_teammate:gui_layer_lib",
         # The proofreading walk talks to the real ``ollama`` client.
         "@ocr_test_dependencies//ollama:pkg",
@@ -2521,6 +2850,7 @@ app_test(
     env = _MODEL_ENV,
     extra_srcs = [
         "e2e/__init__.py",
+        "e2e/_drivers.py",
         "e2e/walkthrough.py",
     ],
     tags = ["walkthrough"],
@@ -2532,9 +2862,10 @@ app_test(
 
 # What those scripts may import: they also run inside the shipped bundle, which carries no tests.
 app_test(
-    "unit/test_walkthrough_imports.py",
+    "harness/test_walkthrough_imports.py",
     extra_srcs = [
         "e2e/__init__.py",
+        "e2e/_drivers.py",
         "e2e/update_banner.py",
         "e2e/walkthrough.py",
     ],
@@ -2551,10 +2882,35 @@ test_suite(
 
 # One suite per folder of ``tests/``, taken from the tag each ``py_test`` carries: a new test
 # lands in its folder's suite by itself, and no list has to be kept in step.
-# ``tests/unit/test_test_targets.py`` holds the tags to the folders.
+# ``tests/architecture/test_test_targets.py`` holds the tags to the folders.
 test_suite(
-    name = "unit_tests",
-    tags = ["unit"],
+    name = "domain_tests",
+    tags = ["domain"],
+)
+
+test_suite(
+    name = "adapters_tests",
+    tags = ["adapters"],
+)
+
+test_suite(
+    name = "services_tests",
+    tags = ["services"],
+)
+
+test_suite(
+    name = "architecture_tests",
+    tags = ["architecture"],
+)
+
+test_suite(
+    name = "release_tests",
+    tags = ["release"],
+)
+
+test_suite(
+    name = "harness_tests",
+    tags = ["harness"],
 )
 
 test_suite(
@@ -2572,12 +2928,26 @@ test_suite(
     tags = ["tools"],
 )
 
+# The fast suite: the pure layers and the tests that scan the tree, no adapter, no window.
+test_suite(
+    name = "fast_tests",
+    tests = [
+        ":architecture_tests",
+        ":domain_tests",
+    ],
+)
+
 test_suite(
     name = "coverage_tests",
     tests = [
+        ":adapters_tests",
+        ":architecture_tests",
+        ":domain_tests",
         ":gui_tests",
+        ":harness_tests",
+        ":release_tests",
+        ":services_tests",
         ":tools_tests",
-        ":unit_tests",
     ],
 )
 
@@ -2585,8 +2955,9 @@ test_suite(
 # and ``evaluate replay`` against the fake server.
 app_test(
     "tools/test_evaluation_replay.py",
-    extra_srcs = ["fakes/fake_ollama.py"],
     deps = _FORMAT_DEPS + _LANGCHAIN_DEPS + _REQUESTS_DEPS + [
+        ":fake_ollama",
+        ":fake_port",
         "//tools:evaluate",
         "//tools/evaluation:core",
         "//tools/evaluation:run",

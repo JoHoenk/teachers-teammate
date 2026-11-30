@@ -60,6 +60,7 @@ privacy = [
 # (see //BUILD). Installing the extra also pulls the base runtime deps, so a
 # `pip install -e ".[test]"` env can run the full suite.
 test = [
+    "hypothesis>=6.140",
     "pytest>=8.3",
     "pytest-mock>=3.14",
     "pytest-qt>=4.4",
@@ -241,4 +242,6 @@ markers = [
     "gui: exercises PySide6 widgets/event loop",
     "platform: covers code that differs per operating system; runs on all three",
     "use_case: links test to a named use case from use_cases.trlc",
+    "rule: links test to a product rule from rules.trlc",
+    "real_update_check: keeps the window's own update check; its release feed is a stand-in",
 ]

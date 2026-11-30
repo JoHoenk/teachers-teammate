@@ -49,7 +49,7 @@ from teachers_teammate.exceptions import AddonInstallError, AddonUpdateError, In
 from teachers_teammate.texts._types import Question
 
 from ..fakes.fake_ollama import FakeOllama
-from ._gui_harness import drain, settings_context
+from ._gui_harness import FakeJobThread, drain, settings_context
 from ._service_stubs import FinishedThreadStub, RecommendationServiceStub
 
 #: The items these tests hand to the page, and the German name-detection model.
@@ -1476,17 +1476,16 @@ def test_finished_pull_shows_model_as_downloaded_without_waiting_for_cache(
            5-minute cache used to hide it, so it was offered for download again)
     """
     import teachers_teammate.gui._addon_installer_dialog as installer  # noqa: PLC0415
-    from teachers_teammate.gui._long_job import LongJobThread  # noqa: PLC0415
 
-    class _FakePullThread(LongJobThread):
+    class _FakePullThread(FakeJobThread):
         """Pulls the model without a server: it is installed at once."""
 
         def __init__(self, _service: Any, _url: str, model: str) -> None:
-            super().__init__()
-            self._model = model
+            super().__init__(model)
+            self.model = model
 
         def work(self) -> str:
-            return self._model
+            return self.model
 
     monkeypatch.setattr(installer, "_OllamaPullThread", _FakePullThread)
     dlg = _make_dialog(qtbot, service=_real_service(), ollama_url=fake_ollama.url)
@@ -1514,18 +1513,17 @@ def test_pulled_custom_models_stay_in_other_with_their_abilities(
     Then   all three stay in "Other models" and each row says what the model can do
     """
     import teachers_teammate.gui._addon_installer_dialog as installer  # noqa: PLC0415
-    from teachers_teammate.gui._long_job import LongJobThread  # noqa: PLC0415
 
-    class _FakePullThread(LongJobThread):
+    class _FakePullThread(FakeJobThread):
         """Puts the model into the fake server and reports it pulled."""
 
         def __init__(self, _service: Any, _url: str, model: str) -> None:
-            super().__init__()
-            self._model = model
+            super().__init__(model)
+            self.model = model
 
         def work(self) -> str:
-            fake_ollama.install(self._model, capabilities[self._model], size=1_000_000)
-            return self._model
+            fake_ollama.install(self.model, capabilities[self.model], size=1_000_000)
+            return self.model
 
     monkeypatch.setattr(installer, "_OllamaPullThread", _FakePullThread)
     capabilities = {

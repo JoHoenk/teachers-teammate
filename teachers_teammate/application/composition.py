@@ -58,7 +58,7 @@ from .export import ExportService
 from .model_comparison import ComparisonParts, ModelComparisonService
 from .model_recommendations import ModelRecommendationService
 from .ollama_server import OllamaServerService
-from .ports import DocumentStore
+from .ports import DocumentStore, HardwareProbe, OllamaServer, ReleaseFeed
 from .providers import ProviderService
 from .reader import ReaderService
 from .releases import ReleaseService
@@ -146,14 +146,17 @@ class _Parts:
     work_store: TeacherWorkStore
     model_store: ModelStore
     sleep_blocker: SleepBlocker
-    ollama: OllamaServerService
-    hardware: SystemHardwareProbe
+    ollama_service: OllamaServerService
+    """The full service: the windows and the Setup Assistant also find, start and search for Ollama."""
+    ollama: OllamaServer
+    """What the other services ask: a test's fake, or the same service."""
+    hardware: HardwareProbe
     addon_state: AddonPackages
     names: SpacyModels
     samples: SampleStore
 
 
-def build_app_services(
+def build_app_services(  # noqa: PLR0913  # one keyword per part a caller replaces
     *,
     discovery: FileDiscovery | None = None,
     pipeline_factory: Callable[..., OCRPipeline] | None = None,
@@ -162,6 +165,9 @@ def build_app_services(
     sleep_blocker: SleepBlocker | None = None,
     model_store: ModelStore | None = None,
     work_store: TeacherWorkStore | None = None,
+    hardware: HardwareProbe | None = None,
+    ollama: OllamaServer | None = None,
+    releases: ReleaseFeed | None = None,
 ) -> AppServices:
     """Build the application's services, sharing the parts that must exist once."""
     parts = _parts(
@@ -172,6 +178,8 @@ def build_app_services(
         sleep_blocker=sleep_blocker,
         model_store=model_store,
         work_store=work_store,
+        hardware=hardware,
+        ollama=ollama,
     )
     providers, reader = _reading(parts)
     speeds = _speed_estimates(parts, providers)
@@ -192,7 +200,7 @@ def build_app_services(
     return AppServices(
         run=run,
         run_checks=run_checks,
-        ollama=parts.ollama,
+        ollama=parts.ollama_service,
         providers=providers,
         keys=parts.keys,
         reader=reader,
@@ -201,7 +209,7 @@ def build_app_services(
         anonymization=anonymization,
         addons=addons,
         releases=ReleaseService(
-            feed=GitHubReleaseFeed(), installed_version=teachers_teammate.__version__
+            feed=releases or GitHubReleaseFeed(), installed_version=teachers_teammate.__version__
         ),
         data_flow=data_flow,
         setup=setup,
@@ -223,7 +231,7 @@ def build_app_services(
     )
 
 
-def _parts(
+def _parts(  # noqa: PLR0913  # the parts build_app_services passes on
     *,
     discovery: FileDiscovery | None,
     pipeline_factory: Callable[..., OCRPipeline] | None,
@@ -232,9 +240,12 @@ def _parts(
     sleep_blocker: SleepBlocker | None,
     model_store: ModelStore | None,
     work_store: TeacherWorkStore | None,
+    hardware: HardwareProbe | None,
+    ollama: OllamaServer | None,
 ) -> _Parts:
     """Return what the services are built from, each part built here or handed in."""
     online = LlmFactoryProviders()
+    ollama_service = OllamaServerService()
     keys = ApiKeys(CredentialStore(), providers=online)
     return _Parts(
         keys=keys,
@@ -247,8 +258,9 @@ def _parts(
         work_store=work_store or TeacherWorkStore(),
         model_store=model_store or ModelStore(),
         sleep_blocker=sleep_blocker or power.default_sleep_blocker(),
-        ollama=OllamaServerService(),
-        hardware=SystemHardwareProbe(),
+        ollama_service=ollama_service,
+        ollama=ollama or ollama_service,
+        hardware=hardware or SystemHardwareProbe(),
         addon_state=AddonPackages(),
         names=SpacyModels(),
         samples=SampleStore(),
@@ -327,7 +339,7 @@ def _setup(
 ) -> SetupService:
     """Return the service the Setup Assistant asks its questions of."""
     return SetupService(
-        ollama=parts.ollama,
+        ollama=parts.ollama_service,
         providers=providers,
         recommendations=recommendations,
         anonymization=anonymization,

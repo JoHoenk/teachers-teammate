@@ -3,8 +3,10 @@
 The app runs this file with ``--_run_script <this.py> <result.json>``
 (:func:`~teachers_teammate.frozen_modes.run_script`), so it needs no test build and a changed
 script runs against a downloaded bundle.  ``tests/gui/test_gui_main_walkthrough.py`` imports the
-same file and runs the same entry on Bazel's real model files; one file, so a container mounts
-one path.
+same file and runs the same entry on Bazel's real model files.
+
+The window is driven from :mod:`tests.e2e._drivers`, which is mounted beside this file: a
+container needs both paths and nothing else.
 
 The walk builds the window the app builds, clicks what a teacher clicks, types what a teacher
 types, and then checks what a teacher would see: the rows of the queue, the Check tab, the stored
@@ -30,7 +32,7 @@ run it right after the update (``docs/testing.md`` → "In CI").
 The result is one JSON file, written when a step fails too, because a windowed build on Windows
 has no console.  The exit code is 0 only when every step passed.
 
-What this file may import is the list in ``tests/unit/test_walkthrough_imports.py``: it runs
+What this file may import is the list in ``tests/harness/test_walkthrough_imports.py``: it runs
 inside the bundle, which carries the app's own modules, Qt, Pillow and python-docx, and no test
 framework.
 """
@@ -125,6 +127,12 @@ from teachers_teammate.texts import compare as compare_text
 from teachers_teammate.texts import dialogs as dlg
 from teachers_teammate.texts import main_window as win
 from teachers_teammate.texts._types import Answer, StandardButton
+
+try:  # Bazel and a checkout hold the driver as a module of this package
+    from tests.e2e._drivers import DriverError, MainWindowDriver, wait_for
+except ModuleNotFoundError:  # a bundle mounts this script alone, with the driver beside it
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from _drivers import DriverError, MainWindowDriver, wait_for  # ty: ignore[unresolved-import]
 
 # ── what the walk waits for ──────────────────────────────────────────────────
 #: A step that opens a window or waits for a redraw.
@@ -261,6 +269,32 @@ UPGRADE_STEPS: tuple[tuple[str, str], ...] = (
     ("log", "_upgrade_log"),
 )
 
+#: The use cases each step exercises (``docs/requirements/use_cases.trlc``), read from this file
+#: by ``tools/extract_test_specs.py``.  A step that checks nothing of a use case names none.
+USE_CASES: dict[str, list[str]] = {
+    "choose-folder": ["Selective_Queue_Execution"],
+    "run": ["Batch_OCR_Processing", "TXT_Ingestion_Without_OCR"],
+    "open": ["Keep_Worked_On_Corrections"],
+    "correct": ["Manual_Text_Editing"],
+    "export": ["DOCX_Report_Export"],
+    "run-again": ["Config_Aware_Cache_Reuse"],
+    "stop-after-file": ["Stop_A_Run"],
+    "stop-now": ["Stop_A_Run"],
+    "finish": ["Selective_Queue_Execution"],
+    "restart": ["Keep_Worked_On_Corrections"],
+    "proofreading-items": ["AI_Proofreading_Correction"],
+    "proofreading-checked": ["Mark_Document_Checked"],
+    "compare-models": ["Compare_Proofreading_Models"],
+    "review-dropped": ["Keep_Worked_On_Corrections"],
+    "export-held-open": ["DOCX_Report_Export"],
+    "old-data": ["Open_The_Data_Of_An_Earlier_Version"],
+    "window": ["Open_The_Data_Of_An_Earlier_Version"],
+    "documents": ["Open_The_Data_Of_An_Earlier_Version"],
+    "results": ["Open_The_Data_Of_An_Earlier_Version"],
+    "add-ons": ["Runtime_Addon_Installation"],
+    "settings": ["Open_The_Data_Of_An_Earlier_Version"],
+}
+
 
 @dataclasses.dataclass(frozen=True)
 class ProofreadingSetup:
@@ -281,7 +315,7 @@ class ProofreadingSetup:
     compare_word: str = COMPARE_WORD
 
 
-class _Failed(Exception):
+class _Failed(DriverError):
     """One condition of a step did not hold; the message says which."""
 
 
@@ -976,6 +1010,8 @@ class Walk:
         self._current = "before the first step"
         self._app: QApplication | None = None
         self._window: MainWindow | None = None
+        #: The driver of ``_window``, made when a step first needs it.
+        self._driver: MainWindowDriver | None = None
         self._recorder = Recorder(on_stop=self._click_stop)
         self._answers = Answers(step=lambda: self._current)
         self._modals = Modals()
@@ -1084,7 +1120,7 @@ class Walk:
         try:
             step()
             self._check_guards()
-        except _Failed as exc:
+        except DriverError as exc:
             passed = False
             detail = str(exc)
         except Exception as exc:  # noqa: BLE001 - a bug in a step is a failed step, not a lost result
@@ -1208,88 +1244,55 @@ class Walk:
             raise _Failed("no QApplication was built")
         return app
 
-    @staticmethod
-    def _pump() -> None:
-        """Run the app's events for a moment, deferred deletes included.
-
-        ``deleteLater`` is how the app lets go of a dialog or a round of downloads, and
-        ``processEvents`` alone never delivers it: the app's own event loop does, so this does too.
-        """
-        QApplication.processEvents()
-        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-        time.sleep(0.01)
-
-    def _settle(self, condition: Callable[[], bool], what: str, deadline_s: float) -> None:
-        """Pump the event loop until *condition* holds; raise :class:`_Failed` when it does not."""
-        deadline = time.monotonic() + deadline_s
-        raised: RuntimeError | None = None
-        while True:
-            self._pump()
-            try:
-                if condition():
-                    return
-                raised = None
-            except RuntimeError as exc:
-                raised = exc  # a widget that went away: the condition does not hold yet
-            if time.monotonic() > deadline:
-                # What no step expected is why the wait never ends, and a slot that raised says
-                # it too: the message carries them, not only the wait.
-                notes = [
-                    *self._unexpected(),
-                    *(
-                        [f"the last check raised {type(raised).__name__}: {raised}"]
-                        if raised
-                        else []
-                    ),
-                ]
-                raise _Failed(
-                    f"{what} did not happen within {deadline_s:g} s"
-                    + (f" ({'; '.join(notes)})" if notes else "")
-                )
-
-    def _child(self, kind: type[QObject], name: str) -> Any:
-        """Return the widget named *name* under the window, or fail the step naming it."""
+    @property
+    def _ui(self) -> MainWindowDriver:
+        """Return the driver of the window this walk shows now."""
         window = self._window
         if window is None:
             raise _Failed("no window was built")
-        found = window.findChild(kind, name)
-        if found is None:
-            raise _Failed(f"the window has no {name}")
-        return found
+        if self._driver is None or self._driver.window is not window:
+            self._driver = MainWindowDriver(window, on_pick=self._pick)
+        return self._driver
+
+    def _pick(self, title: str, folder: Path) -> None:
+        """Say that the folder picker the next step opens is answered with *folder*."""
+        self._answers.expect("pick_folder", title=title, reply=folder)
+
+    def _settle(self, condition: Callable[[], bool], what: str, deadline_s: float) -> None:
+        """Pump the event loop until *condition* holds; raise :class:`_Failed` when it does not."""
+        wait_for(condition, what, deadline_s, notes=self._unexpected)
+
+    def _child(self, kind: type[QObject], name: str) -> Any:
+        """Return the widget named *name* under the window, or fail the step naming it."""
+        return self._ui.child(kind, name)
 
     def _button(self, name: str) -> QAbstractButton:
         """Return the button named *name*."""
-        return self._child(QAbstractButton, name)
+        return self._ui.button(name)
 
     def _action(self, name: str) -> QAction:
         """Return the menu entry named *name*."""
-        return self._child(QAction, name)
+        return self._ui.action(name)
 
     def _tabs(self) -> QTabWidget:
         """Return the window's tabs."""
-        return self._child(QTabWidget, _handles.MAIN_TABS)
+        return self._ui.tabs()
 
     def _check_tab(self) -> int:
         """Return the index of the Check tab, found by its page and not by its place."""
-        index = self._tabs().indexOf(self._child(QWidget, _handles.CHECK_PAGE))
-        if index < 0:
-            raise _Failed("the Check page is not one of the window's tabs")
-        return index
+        return self._ui.check_tab()
 
     def _table(self) -> ResultsTable:
         """Return the queue's table."""
-        return self._child(ResultsTable, _handles.RESULTS_TABLE)
+        return self._ui.table()
 
     def _field(self, name: str) -> QLineEdit:
         """Return the text field named *name*."""
-        return self._child(QLineEdit, name)
+        return self._ui.field(name)
 
     def _source(self, name: str) -> str:
         """Return the source id of the queued document called *name*."""
-        for source_id in self._table().queued_source_ids():
-            if Path(source_id).name == name:
-                return source_id
-        raise _Failed(f"no row for {name}")
+        return self._ui.source(name)
 
     def _names(self, paths: Sequence[str]) -> list[str]:
         """Return the file names of *paths*, in their order."""
@@ -1314,13 +1317,7 @@ class Walk:
 
     def _choose_folder(self, button: str, field: str, folder: Path, *, title: str = "") -> None:
         """Choose *folder* with the picker behind *button*, and wait for *field* to show it."""
-        self._answers.expect("pick_folder", title=title, reply=folder)
-        self._button(button).click()
-        self._settle(
-            lambda: Path(self._field(field).text()) == folder,
-            f"{folder} to be shown in {field}",
-            UI_S,
-        )
+        self._ui.choose_folder(button, field, folder, title=title)
 
     def _screenshot(self, name: str) -> None:
         """Save a picture of the window (or, inside a modal, of the modal)."""
@@ -1360,14 +1357,11 @@ class Walk:
 
     def _click_run(self) -> None:
         """Click Run, as a teacher does; a disabled button would do nothing and hang the walk."""
-        button = self._button(_handles.RUN_BUTTON)
-        if not button.isEnabled():
-            raise _Failed("Run is disabled")
-        button.click()
+        self._ui.click_run()
 
     def _click_stop(self) -> None:
         """Click Stop once."""
-        self._button(_handles.STOP_BUTTON).click()
+        self._ui.click_stop()
 
     def _in_modal(
         self, trigger: Callable[[], object], inside: Callable[[Any], None], *, popup: bool = False
@@ -1461,20 +1455,8 @@ class Walk:
         self._in_modal(lambda: QApplication.sendEvent(viewport, event), choose, popup=True)
 
     def _shown(self, name: str) -> QWidget | None:
-        """Return the *shown* window named *name*.
-
-        Not ``_top_level``: a window this walk closed before is still listed, and in a process
-        that walks the app more than once (a test session) an earlier walk's window would be
-        found first.
-        """
-        return next(
-            (
-                widget
-                for widget in QApplication.topLevelWidgets()
-                if widget.objectName() == name and widget.isVisible()
-            ),
-            None,
-        )
+        """Return the *shown* window named *name*; an earlier walk's window is not one."""
+        return self._ui.visible(name)
 
     def _assert_docx(self, path: Path, words: Sequence[str], *, read: bool = False) -> None:
         """Fail the step unless the Word file at *path* holds every one of *words*.
@@ -1559,7 +1541,7 @@ class Walk:
 
     def _items(self) -> QListWidget:
         """Return the list of the proofreading's items."""
-        return self._child(QListWidget, _handles.ITEM_LIST)
+        return self._ui.items()
 
     # ── the steps ─────────────────────────────────────────────────────────
 
@@ -1643,17 +1625,7 @@ class Walk:
     def _step_open(self) -> None:
         """Open the image in the Check tab and read what is shown against the store."""
         image = self._source(PNG_NAME)
-        buttons = self._window.findChildren(QAbstractButton, _handles.OPEN_DOCUMENT)
-        opener = next(
-            (button for button in buttons if button.property(_handles.SOURCE_ID_PROPERTY) == image),
-            None,
-        )
-        if opener is None:
-            raise _Failed(f"the row of {PNG_NAME} has no Open button")
-        opener.click()
-        self._settle(
-            lambda: self._tabs().currentIndex() == self._check_tab(), "the Check tab", UI_S
-        )
+        self._ui.open_document(image)
         document = self._service.documents.check_document(self._config(), Path(image))
         if document is None:
             raise _Failed("the store has no document for the image")
@@ -1776,14 +1748,7 @@ class Walk:
         )
         if self._stored(pdf).review is not None:
             raise _Failed("the app kept a review that no longer fits its text")
-        buttons = self._window.findChildren(QAbstractButton, _handles.OPEN_DOCUMENT)
-        opener = next(
-            (button for button in buttons if button.property(_handles.SOURCE_ID_PROPERTY) == pdf),
-            None,
-        )
-        if opener is None:
-            raise _Failed(f"the row of {PDF_NAME} has no Open button")
-        opener.click()
+        self._ui.open_document(pdf)
         self._settle(
             lambda: self._items().count() == len(self._stored(pdf).items),
             f"the items of {PDF_NAME} in the list",

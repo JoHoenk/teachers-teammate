@@ -5,7 +5,7 @@ name, the folder tag that its folder's suite selects on, and ``run_test.py`` as 
 What a test needs beyond that — its layers, its pip packages, its data files, its extra tags — is
 passed in.
 
-``tests/unit/test_test_targets.py`` holds these targets to the test files of the package.
+``tests/architecture/test_test_targets.py`` holds these targets to the test files of the package.
 """
 
 load("@rules_python//python:defs.bzl", "py_test")
@@ -18,21 +18,24 @@ COMMON_SRCS = [
     "__init__.py",
     "_qt_events.py",
     "_repo.py",
-    "unit/__init__.py",
-    "unit/_service_helpers.py",
+    "domain/__init__.py",
+    "adapters/__init__.py",
+    "services/__init__.py",
+    "architecture/__init__.py",
+    "release/__init__.py",
+    "harness/__init__.py",
     "integration/__init__.py",
     "gui/__init__.py",
     "gui/_service_stubs.py",
     "tools/__init__.py",
     "fakes/__init__.py",
-    "fakes/fake_keyring.py",
-    "fakes/fake_port.py",
-    "fakes/fake_secret_store.py",
+    "fakes/memory_settings.py",
 ]
 
-#: What every test needs: the proofreading steps' schemas are pydantic models, and the app reads
-#: its folders from platformdirs, so any import of the app brings both in.
+#: What every test needs: the proofreading steps' schemas are pydantic models, the app reads its
+#: folders from platformdirs, and `conftest.py` sets up the profile the property tests draw from.
 COMMON_DEPS = [
+    "@ocr_test_dependencies//hypothesis:pkg",
     "@ocr_test_dependencies//pydantic:pkg",
     "@ocr_test_dependencies//platformdirs:pkg",
     "@ocr_test_dependencies//pytest:pkg",

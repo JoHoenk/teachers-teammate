@@ -13,6 +13,7 @@ py_library(
         "__init__.py",
         "check_lint_coverage.py",
         "check_setuptools_wheel.py",
+        "coverage_summary.py",
         "target_groups.py",
     ],
     visibility = ["//visibility:public"],

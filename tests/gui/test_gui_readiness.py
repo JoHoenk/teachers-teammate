@@ -55,7 +55,6 @@ def _fix(stage: str, issue: RequirementIssue, **kw) -> Fix:
 # ── fix_for: one case per row of the table ───────────────────────────────────
 
 
-@pytest.mark.unit
 def test_fix_for_nothing_to_read_offers_to_turn_recognition_on() -> None:
     """
     Given  text recognition switched off and no queued file with text of its own
@@ -70,7 +69,6 @@ def test_fix_for_nothing_to_read_offers_to_turn_recognition_on() -> None:
     ]
 
 
-@pytest.mark.unit
 def test_fix_for_a_refused_recognition_offers_the_model_choice() -> None:
     """
     Given  a refused text recognition
@@ -83,7 +81,6 @@ def test_fix_for_a_refused_recognition_offers_the_model_choice() -> None:
     assert fix.actions == (FixAction("Choose a model…", SettingsPage.AI_MODELS, FOCUS_OCR),)
 
 
-@pytest.mark.unit
 def test_fix_for_a_missing_reader_offers_the_download() -> None:
     """
     Given  the built-in reader whose model files are not downloaded
@@ -98,7 +95,6 @@ def test_fix_for_a_missing_reader_offers_the_download() -> None:
     )
 
 
-@pytest.mark.unit
 def test_fix_for_an_unreachable_ollama_offers_retry_and_finding_the_server() -> None:
     """
     Given  an Ollama that cannot be reached
@@ -114,7 +110,6 @@ def test_fix_for_an_unreachable_ollama_offers_retry_and_finding_the_server() -> 
     )
 
 
-@pytest.mark.unit
 def test_fix_for_a_missing_ollama_offers_the_download_page_and_a_new_check() -> None:
     """
     Given  a local address that does not answer and no Ollama program on the computer
@@ -131,7 +126,6 @@ def test_fix_for_a_missing_ollama_offers_the_download_page_and_a_new_check() -> 
     )
 
 
-@pytest.mark.unit
 def test_fix_for_a_stopped_ollama_offers_to_start_it_where_the_app_can() -> None:
     """
     Given  an installed Ollama that isn't running, on a platform where the app may start it
@@ -147,7 +141,6 @@ def test_fix_for_a_stopped_ollama_offers_to_start_it_where_the_app_can() -> None
     )
 
 
-@pytest.mark.unit
 def test_fix_for_a_stopped_ollama_on_linux_names_the_service_command() -> None:
     """
     Given  an installed Ollama that isn't running, on a platform where the app may not start it
@@ -162,7 +155,6 @@ def test_fix_for_a_stopped_ollama_on_linux_names_the_service_command() -> None:
     assert "systemctl start ollama" in fix.actions[0].tooltip
 
 
-@pytest.mark.unit
 def test_found_server_fix_offers_to_use_it_and_never_switches_by_itself() -> None:
     """
     Given  a silent search that found Ollama on the Windows computer
@@ -179,7 +171,6 @@ def test_found_server_fix_offers_to_use_it_and_never_switches_by_itself() -> Non
     assert fix.actions[1].focus == FOCUS_FIND_SERVER
 
 
-@pytest.mark.unit
 def test_fix_for_missing_models_says_how_many_and_preselects_them() -> None:
     """
     Given  no model at all, one missing model, and two missing models
@@ -207,7 +198,6 @@ def test_fix_for_missing_models_says_how_many_and_preselects_them() -> None:
     assert none.actions[0].preselect == (InstallItem(InstallKind.OLLAMA, "qwen3:8b"),)
 
 
-@pytest.mark.unit
 def test_fix_for_a_missing_package_ticks_the_provider_in_add_ons() -> None:
     """
     Given  an online service whose package is not installed
@@ -227,7 +217,6 @@ def test_fix_for_a_missing_package_ticks_the_provider_in_add_ons() -> None:
     )
 
 
-@pytest.mark.unit
 @pytest.mark.parametrize(
     ("stage", "focus"),
     [("correction", FOCUS_PROOFREADING_KEY), ("evaluation", FOCUS_REVIEW_KEY)],
@@ -244,7 +233,6 @@ def test_fix_for_a_missing_key_picks_the_key_row_of_the_step(stage: str, focus: 
     assert fix.actions == (FixAction("Enter key…", SettingsPage.AI_MODELS, focus),)
 
 
-@pytest.mark.unit
 def test_fix_for_outdated_add_ons_opens_the_update_line_of_add_ons() -> None:
     """
     Given  add-ons that wait for an update after the app update
@@ -263,7 +251,6 @@ def test_fix_for_outdated_add_ons_opens_the_update_line_of_add_ons() -> None:
     assert action.tooltip
 
 
-@pytest.mark.unit
 def test_fix_for_a_package_that_waits_for_a_restart_offers_no_button() -> None:
     """
     Given  an install that could not replace a file the running app has loaded
@@ -278,7 +265,6 @@ def test_fix_for_a_package_that_waits_for_a_restart_offers_no_button() -> None:
     assert fix.actions == ()
 
 
-@pytest.mark.unit
 def test_fix_for_missing_name_detection_ticks_the_spacy_model() -> None:
     """
     Given  name detection whose model is not downloaded for German
@@ -301,7 +287,6 @@ def test_fix_for_missing_name_detection_ticks_the_spacy_model() -> None:
     assert _fix("anonymizer", issue).line == "The model isn't downloaded"
 
 
-@pytest.mark.unit
 def test_fix_for_a_missing_spacy_installs_it_with_the_model() -> None:
     """
     Given  spaCy itself not installed, so no name detection model can run
@@ -323,7 +308,6 @@ def test_fix_for_a_missing_spacy_installs_it_with_the_model() -> None:
     )
 
 
-@pytest.mark.unit
 def test_results_fix_offers_to_choose_a_folder() -> None:
     """
     Given  a Results step without a folder, and one whose text files go into the input folder
@@ -366,7 +350,6 @@ def _state(
     )
 
 
-@pytest.mark.unit
 def test_readiness_puts_a_blocker_before_everything_else() -> None:
     """
     Given  a blocker, a results problem and no documents at all
@@ -380,7 +363,6 @@ def test_readiness_puts_a_blocker_before_everything_else() -> None:
     assert state.actions == _FIX.actions
 
 
-@pytest.mark.unit
 def test_readiness_names_a_results_problem_before_the_documents() -> None:
     """
     Given  a problem with the Results step and no documents chosen
@@ -393,7 +375,6 @@ def test_readiness_names_a_results_problem_before_the_documents() -> None:
     assert state.actions == _RESULTS.actions
 
 
-@pytest.mark.unit
 @pytest.mark.parametrize(
     ("kwargs", "text"),
     [
@@ -414,7 +395,6 @@ def test_readiness_walks_the_teacher_towards_the_run(kwargs, text: str) -> None:
     assert (state.text, state.tone, state.actions) == (text, Tone.HINT, ())
 
 
-@pytest.mark.unit
 def test_readiness_counts_the_documents_when_ready() -> None:
     """
     Given  nothing in the way

@@ -10,6 +10,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from tools.evaluation.run import gpu_agent
+
+from ._gpu_agent import serving
 from tools.evaluation.run.agent_client import AgentClient, AgentError, WindowStats
 
 _MIB = 1024 * 1024
@@ -41,20 +43,6 @@ def _agent(readings, *, sha="abc", cards=(), ram_total=None):
         read_sample=_Source(readings),
         agent_sha256=sha,
     )
-
-
-@contextmanager
-def _serving(agent, token=None):
-    """Run *agent* on a free loopback port and yield its base URL."""
-    server = gpu_agent.AgentServer(("127.0.0.1", 0), agent, token)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{server.server_address[1]}"
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=5)
 
 
 @contextmanager
@@ -98,7 +86,7 @@ def test_the_client_reads_what_the_agent_is() -> None:
     agent = _agent([(715128832, 30100000000)], cards=cards, ram_total=33285996544)
     agent.take_sample()
 
-    with _serving(agent) as url:
+    with serving(agent) as url:
         info = AgentClient(url).info()
 
     assert info.agent == gpu_agent.AGENT_VERSION
@@ -123,7 +111,7 @@ def test_a_window_reports_the_peak_the_client_asked_for() -> None:
     agent = _agent([(100, 1000), (100, 1000), (300, 900), (200, 800), (150, 700)])
     agent.take_sample()
 
-    with _serving(agent) as url:
+    with serving(agent) as url:
         client = AgentClient(url)
         window = client.open_window()
         agent.take_sample()
@@ -149,7 +137,7 @@ def test_settle_waits_for_a_falling_baseline() -> None:
     )
     agent.take_sample()
 
-    with _serving(agent) as url:
+    with serving(agent) as url:
         client = AgentClient(url, sleep=lambda seconds: agent.take_sample())
         settled = client.settle(tolerance_bytes=64 * _MIB, every_s=0.0, max_s=10.0)
 
@@ -168,7 +156,7 @@ def test_settle_does_not_stop_on_a_pause_of_two_readings() -> None:
     )
     agent.take_sample()
 
-    with _serving(agent) as url:
+    with serving(agent) as url:
         client = AgentClient(url, sleep=lambda seconds: agent.take_sample())
         settled = client.settle(tolerance_bytes=64 * _MIB, every_s=0.0, max_s=10.0)
 
@@ -185,7 +173,7 @@ def test_settle_gives_up_after_the_longest_wait_and_returns_the_last_reading() -
     agent = _agent([(900 * _MIB, None), (100 * _MIB, None), (900 * _MIB, None), (100 * _MIB, None)])
     agent.take_sample()
 
-    with _serving(agent) as url:
+    with serving(agent) as url:
         client = AgentClient(url, sleep=lambda seconds: agent.take_sample())
         settled = client.settle(tolerance_bytes=1, every_s=1.0, max_s=2.0)
 
@@ -202,7 +190,7 @@ def test_a_wrong_token_is_reported_as_such() -> None:
     agent = _agent([(100, None)])
     agent.take_sample()
 
-    with _serving(agent, token="secret") as url:
+    with serving(agent, token="secret") as url:
         with pytest.raises(AgentError, match="wrong token"):
             AgentClient(url).info()
 
@@ -214,7 +202,7 @@ def test_an_agent_without_samples_is_reported_as_such() -> None:
     When   the client opens a window
     Then   the error says the agent gets no samples
     """
-    with _serving(_agent([(100, None)])) as url:
+    with serving(_agent([(100, None)])) as url:
         with pytest.raises(AgentError, match="gets no samples"):
             AgentClient(url).open_window()
 
@@ -228,7 +216,7 @@ def test_a_server_that_stops_answering_is_an_agent_error() -> None:
     """
     agent = _agent([(100, None)])
     agent.take_sample()
-    with _serving(agent) as url:
+    with serving(agent) as url:
         pass
 
     with pytest.raises(AgentError) as raised:
@@ -259,6 +247,6 @@ def test_a_window_that_is_not_open_is_reported() -> None:
     agent = _agent([(100, None)])
     agent.take_sample()
 
-    with _serving(agent) as url:
+    with serving(agent) as url:
         with pytest.raises(AgentError, match="no such window"):
             AgentClient(url).close_window(7)

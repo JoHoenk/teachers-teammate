@@ -36,8 +36,9 @@ from teachers_teammate.texts import check as check_text
 from teachers_teammate.texts._types import Notice
 from tests.conftest import make_config
 
+from tests.fakes.memory_settings import MemorySettings, SharedMemorySettings
+
 from ._gui_harness import (
-    MemorySettings,
     DummyWorker,
     main_window,
     no_network_in_gui_tests,
@@ -47,7 +48,6 @@ from ._gui_harness import (
     real_service,
     record_notices,
     store_document,
-    SharedMemorySettings,
     stored,
 )
 
@@ -1206,7 +1206,7 @@ def test_the_check_layout_survives_a_restart(qtbot, monkeypatch) -> None:
     When   the window is opened again
     Then   the panes and the card have the sizes they were left at
     """
-    SharedMemorySettings.store = {}
+    SharedMemorySettings.shared = {}
     monkeypatch.setattr(main_window_module, "app_settings", SharedMemorySettings)
     monkeypatch.setattr(MainWindow, "_load_toml_if_present", lambda self: None)
     monkeypatch.setattr(ReadinessController, "start_check", lambda self, **_kw: None)
@@ -1220,12 +1220,12 @@ def test_the_check_layout_survives_a_restart(qtbot, monkeypatch) -> None:
         CheckLayout(split=(300, 500, 400), card_split=(200, 300))
     )
 
-    assert "view/check_split" not in SharedMemorySettings.store  # nothing is written mid-drag
+    assert "view/check_split" not in SharedMemorySettings.shared  # nothing is written mid-drag
 
-    qtbot.waitUntil(lambda: "view/check_split" in SharedMemorySettings.store)
+    qtbot.waitUntil(lambda: "view/check_split" in SharedMemorySettings.shared)
 
-    assert SharedMemorySettings.store["view/check_split"] == "300,500,400"
-    assert SharedMemorySettings.store["view/check_card_split"] == "200,300"
+    assert SharedMemorySettings.shared["view/check_split"] == "300,500,400"
+    assert SharedMemorySettings.shared["view/check_card_split"] == "200,300"
 
     second = MainWindow(app_service=real_service(), worker_factory=DummyWorker)
     qtbot.addWidget(second)

@@ -39,6 +39,7 @@ from teachers_teammate.domain.proofreading.word_diff import text_offsets
 from teachers_teammate.domain.proofreading.edit_agreement import ordered_edits
 from tools.evaluation.report import gates, groups, load, score, spot_check
 from tools.evaluation.store import accept, layout, reader, validate, writer
+from ._eval_store import _spans
 
 TESTSET = "gec-2026-12"
 
@@ -52,17 +53,6 @@ EN_REFERENCE = "He goes to school. The weather is nice."
 
 FINGERPRINT = protocol_table.fingerprints_of(protocol_table.current_version())[0]
 """A fingerprint the table records, so a run of it is not refused for an unknown protocol."""
-
-
-def _spans(text: str) -> tuple[tuple[int, int], ...]:
-    """Return the character span of every sentence of *text*, the full stop included."""
-    spans: list[tuple[int, int]] = []
-    start = 0
-    for index, char in enumerate(text):
-        if char == ".":
-            spans.append((start, index + 1))
-            start = index + 2
-    return tuple(spans)
 
 
 def _label(source: str, reference: str) -> ReferenceLabel:

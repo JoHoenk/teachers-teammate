@@ -20,7 +20,7 @@ pass the stage key. See {doc}`development` → "One error contract".
 
 A new file `<name>.py` in `infrastructure/providers/` and its two default models in
 `teachers_teammate/_model_defaults.py` (`config.py` reads them without importing a provider module);
-`tests/unit/test_providers.py` checks both. `llm_factory.py` finds the file, and Bazel and the
+`tests/adapters/test_providers.py` checks both. `llm_factory.py` finds the file, and Bazel and the
 bundle spec take the folder as it is. The module exposes `create(model, **kwargs) -> BaseChatModel`
 and `PROVIDER = ProviderInfo(...)` (`domain/providers.py`) — the one place its facts live; the
 model pickers, Add-ons, the privacy wording and the installer read them from there.
@@ -149,14 +149,14 @@ Add a `Step` (`name`, `apply(image, ctx) -> StepResult`) to `auto_steps` in
 `infrastructure/preprocessing/auto.py` (bump `AUTO_VERSION` in `domain/local_models.py`). The
 settings get **no switch of its own** (teachers see "Automatic" or "Original page"). Thresholds
 are named constants in `auto.py`. Regenerate the digests of
-`tests/unit/test_preprocessing_auto_golden.py` only when the pixel change is on purpose. See
+`tests/adapters/test_preprocessing_auto_golden.py` only when the pixel change is on purpose. See
 {doc}`development` → "Image preparation"
 
 ## New input file type
 
 Add a line to `INPUT_KINDS` in `interfaces.py` (the suffix and what reads it) **and**, for a
 new kind, a builder to `_BUILDERS` in `infrastructure/input_provider_factory.py`.
-`tests/unit/test_input_provider_factory.py` builds a provider for every offered suffix.
+`tests/adapters/test_input_provider_factory.py` builds a provider for every offered suffix.
 
 PDF embedded text: thresholds/modes in `domain/pdf_text_layer.py`; measurement in
 `PdfInputProvider` (`infrastructure/input_providers.py`); the setting is
@@ -197,9 +197,9 @@ against a fake Ollama). See {doc}`gui` → "Setup Assistant"
    the module's functions by name keeps those functions patchable in a test, and no second
    construction is needed (see `SystemHardwareProbe`, `LlmFactoryProviders`, `AddonPackages`,
    `SpacyModels`).
-4. Lower `BUDGET` in `tests/unit/test_lazy_import_budget.py` if the change removed a
+4. Lower `BUDGET` in `tests/architecture/test_lazy_import_budget.py` if the change removed a
    `# noqa: PLC0415`, and the count of that module in `PINNED` of
-   `tests/unit/test_application_infrastructure_budget.py` if the module stops importing
+   `tests/architecture/test_application_infrastructure_budget.py` if the module stops importing
    `infrastructure`; both tests fail on a mismatch.
 
 What stays a lazy import: installs with progress and their own errors, the facts of the process
@@ -237,7 +237,7 @@ not work. See {doc}`error_handling`
 ## New user-facing text
 
 Dynamic parts are functions (`dlg.no_files_found(folder)`), one module per surface in `texts/`.
-`tests/unit/test_user_text_centralised.py` fails on a literal handed to a sink that shows text, on
+`tests/architecture/test_user_text_centralised.py` fails on a literal handed to a sink that shows text, on
 a module constant whose name says a teacher reads it and on a template of `texts` filled with
 `.format` at a call site; the sinks and the name suffixes are in `tools/user_text/inventory.py`. The
 allowlist in `tools/user_text/allowlist.py` is empty and stays empty. A constant whose name says
@@ -247,7 +247,7 @@ text but whose value no teacher reads is listed in `inventory.NON_TEXT_CONSTANTS
 A failure raised in `infrastructure` is a `Message`, not a `texts` call: add the `MessageKey`, its
 factory in `messages.py` (the name and parameters of the `texts` function), the line in
 `_RENDERERS` of `texts/messages.py` and the key to the golden list in
-`tests/unit/test_messages.py`. A released key's value never changes. A test of the raise site
+`tests/domain/test_messages.py`. A released key's value never changes. A test of the raise site
 checks `raised.value.args[0].key`, not the wording.
 
 ## New colour, font size or widget look
@@ -258,7 +258,7 @@ the words of a `style` attribute in rich text. `tools/style/inventory.py` finds 
 a Qt colour (`Qt.white`), a sized `QFont`, a theme value renamed or imported by name, a
 `setProperty("role"|"tone")`, or a `setStyleSheet` / `setPointSize` / `setPixelSize` call in
 `gui/` and `texts/`;
-`tests/unit/test_styles_centralised.py` fails on a finding that is not in
+`tests/architecture/test_styles_centralised.py` fails on a finding that is not in
 `tools/style/allowlist.py`, which is empty and may only shrink.
 
 A colour is a named value in `_theme.py` and a role that uses it, or a `Tone` where a line's

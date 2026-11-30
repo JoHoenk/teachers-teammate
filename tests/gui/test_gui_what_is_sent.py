@@ -120,6 +120,7 @@ def test_highlighted_html_prefers_the_longer_placeholder() -> None:
 # ── The dialog ──────────────────────────────────────────────────────────────
 
 
+@pytest.mark.use_case("Show_What_Is_Sent")
 @pytest.mark.gui
 def test_dialog_lists_one_section_per_outbound_step(qtbot) -> None:
     """
@@ -441,6 +442,8 @@ def test_the_tooltip_tells_hiding_that_found_nothing_from_hiding_that_was_off(qt
     assert second.toolTip() == "Mistral (EU), names as written"
 
 
+@pytest.mark.use_case("Show_What_Is_Sent")
+@pytest.mark.rule("What_Was_Sent_Is_Stored")
 @pytest.mark.gui
 def test_the_dialog_lists_how_each_stored_result_was_sent(qtbot) -> None:
     """

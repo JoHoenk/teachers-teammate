@@ -17,7 +17,7 @@ afterwards, and the teacher's setting decides otherwise.  The file starts with a
 this session, and a path under the home folder is written as ``~``, so a log can be sent on.
 
 A line holds file names, stage names and exception text — never a document's text, a prompt or
-an access key (``tests/unit/test_log_lines_carry_no_text.py`` guards that).  A sentence a
+an access key (``tests/architecture/test_log_lines_carry_no_text.py`` guards that).  A sentence a
 teacher reads is not logged either: that is the ``Reporter``'s, from ``texts/``.
 """
 

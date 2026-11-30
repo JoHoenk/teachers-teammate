@@ -1,0 +1,230 @@
+"""The main window as a script drives it: the folder, the rows, Run, Stop, the Check tab.
+
+The app walkthrough and the GUI tests drive the real window, and both drive it from here: every
+click and every read goes through the object names of :mod:`teachers_teammate.gui._handles`, so
+a test reaches the window the way a teacher does and knows no private attribute of it.
+
+Only what a bundle carries is imported.  The walkthrough is mounted into a shipped app, and this
+module is mounted beside it, so nothing of ``tests`` may be imported here
+(``tests/harness/test_walkthrough_imports.py``).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from pathlib import Path
+import time
+from typing import Any
+
+from PySide6.QtCore import QEvent, QObject
+from PySide6.QtGui import QAction
+from PySide6.QtWidgets import (
+    QAbstractButton,
+    QApplication,
+    QLineEdit,
+    QListWidget,
+    QTabWidget,
+    QWidget,
+)
+
+from teachers_teammate.gui import _handles
+from teachers_teammate.gui._main_window import MainWindow
+from teachers_teammate.gui._results_table import ResultsTable
+
+#: A step that opens a window or waits for a redraw.
+UI_S = 10.0
+
+
+class DriverError(Exception):
+    """What the window did not do: a widget it does not have, or a wait that ran out."""
+
+
+def pump() -> None:
+    """Run the app's events for a moment, deferred deletes included.
+
+    ``deleteLater`` is how the app lets go of a dialog or a round of downloads, and
+    ``processEvents`` alone never delivers it: the app's own event loop does, so this does too.
+    """
+    QApplication.processEvents()
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    time.sleep(0.01)
+
+
+def wait_for(
+    condition: Callable[[], bool],
+    what: str,
+    deadline_s: float = UI_S,
+    *,
+    notes: Callable[[], Sequence[str]] | None = None,
+) -> None:
+    """Pump the event loop until *condition* holds; raise :class:`DriverError` when it does not.
+
+    *notes* is asked for anything else the failure should name, such as what no step expected
+    while the wait ran.
+    """
+    deadline = time.monotonic() + deadline_s
+    raised: RuntimeError | None = None
+    while True:
+        pump()
+        try:
+            if condition():
+                return
+            raised = None
+        except RuntimeError as exc:
+            raised = exc  # a widget that went away: the condition does not hold yet
+        if time.monotonic() > deadline:
+            said = [
+                *(notes() if notes is not None else ()),
+                *([f"the last check raised {type(raised).__name__}: {raised}"] if raised else []),
+            ]
+            raise DriverError(
+                f"{what} did not happen within {deadline_s:g} s"
+                + (f" ({'; '.join(said)})" if said else "")
+            )
+
+
+class MainWindowDriver:
+    """One main window, through the widgets a teacher clicks and the lines one reads.
+
+    ``on_pick`` answers the folder picker a button opens: it is told the dialog's title and the
+    folder to hand back.  A test that replaces the picker itself leaves it out.
+    """
+
+    def __init__(
+        self,
+        window: MainWindow,
+        *,
+        on_pick: Callable[[str, Path], None] | None = None,
+    ) -> None:
+        self.window = window
+        self._on_pick = on_pick
+
+    # ── waiting ──────────────────────────────────────────────────────────
+
+    def settle(
+        self,
+        condition: Callable[[], bool],
+        what: str,
+        deadline_s: float = UI_S,
+        *,
+        notes: Callable[[], Sequence[str]] | None = None,
+    ) -> None:
+        """Pump the event loop until *condition* holds; see :func:`wait_for`."""
+        wait_for(condition, what, deadline_s, notes=notes)
+
+    # ── what the window holds ────────────────────────────────────────────
+
+    def child(self, kind: type[QObject], name: str) -> Any:
+        """Return the widget named *name* under the window, or fail naming it."""
+        found = self.window.findChild(kind, name)
+        if found is None:
+            raise DriverError(f"the window has no {name}")
+        return found
+
+    def button(self, name: str) -> QAbstractButton:
+        """Return the button named *name*."""
+        return self.child(QAbstractButton, name)
+
+    def action(self, name: str) -> QAction:
+        """Return the menu entry named *name*."""
+        return self.child(QAction, name)
+
+    def tabs(self) -> QTabWidget:
+        """Return the window's tabs."""
+        return self.child(QTabWidget, _handles.MAIN_TABS)
+
+    def check_tab(self) -> int:
+        """Return the index of the Check tab, found by its page and not by its place."""
+        index = self.tabs().indexOf(self.child(QWidget, _handles.CHECK_PAGE))
+        if index < 0:
+            raise DriverError("the Check page is not one of the window's tabs")
+        return index
+
+    def table(self) -> ResultsTable:
+        """Return the queue's table."""
+        return self.child(ResultsTable, _handles.RESULTS_TABLE)
+
+    def field(self, name: str) -> QLineEdit:
+        """Return the text field named *name*."""
+        return self.child(QLineEdit, name)
+
+    def items(self) -> QListWidget:
+        """Return the list of the proofreading's items."""
+        return self.child(QListWidget, _handles.ITEM_LIST)
+
+    def status(self) -> str:
+        """Return the line the status bar shows."""
+        return self.window.statusBar().currentMessage()
+
+    def visible(self, name: str) -> QWidget | None:
+        """Return the *shown* top-level window named *name*, or ``None``.
+
+        Not ``child``: a window this script closed before is still listed, and in a process that
+        walks the app more than once (a test session) an earlier window would be found first.
+        """
+        return next(
+            (
+                widget
+                for widget in QApplication.topLevelWidgets()
+                if widget.objectName() == name and widget.isVisible()
+            ),
+            None,
+        )
+
+    def sources(self) -> list[str]:
+        """Return the source ids of the queued rows, in row order."""
+        return self.table().queued_source_ids()
+
+    def source(self, name: str) -> str:
+        """Return the source id of the queued document called *name*."""
+        for source_id in self.sources():
+            if Path(source_id).name == name:
+                return source_id
+        raise DriverError(f"no row for {name}")
+
+    # ── acting ───────────────────────────────────────────────────────────
+
+    def choose_folder(self, button: str, field: str, folder: Path, *, title: str = "") -> None:
+        """Choose *folder* with the picker behind *button*, and wait for *field* to show it."""
+        if self._on_pick is not None:
+            self._on_pick(title, folder)
+        self.button(button).click()
+        self.settle(
+            lambda: Path(self.field(field).text()) == folder,
+            f"{folder} to be shown in {field}",
+            UI_S,
+        )
+
+    def click_run(self) -> None:
+        """Click Run, as a teacher does; a disabled button would do nothing and hang the wait."""
+        button = self.button(_handles.RUN_BUTTON)
+        if not button.isEnabled():
+            raise DriverError("Run is disabled")
+        button.click()
+
+    def click_stop(self) -> None:
+        """Click Stop once."""
+        self.button(_handles.STOP_BUTTON).click()
+
+    def open_document(self, source_id: str) -> None:
+        """Click the Open button of the row of *source_id* and wait for the Check tab."""
+        opener = next(
+            (
+                button
+                for button in self.window.findChildren(QAbstractButton, _handles.OPEN_DOCUMENT)
+                if button.property(_handles.SOURCE_ID_PROPERTY) == source_id
+            ),
+            None,
+        )
+        if opener is None:
+            raise DriverError(f"the row of {Path(source_id).name} has no Open button")
+        opener.click()
+        self.settle(lambda: self.tabs().currentIndex() == self.check_tab(), "the Check tab", UI_S)
+
+    def select(self, source_id: str) -> None:
+        """Select the row of *source_id* in the queue."""
+        table = self.table()
+        rows = [row for row in range(table.rowCount()) if table.source_id_for_row(row) == source_id]
+        if not rows:
+            raise DriverError(f"no row for {Path(source_id).name}")
+        table.selectRow(rows[0])

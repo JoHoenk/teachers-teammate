@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from teachers_teammate.application.ports import LegacyKeyStore
 from teachers_teammate.domain.credentials import KeyLocation
 
 
 class FakeSecretStore:
     """An in-memory key store that remembers every name it was asked about."""
 
-    def __init__(self, location: KeyLocation = KeyLocation.SETTINGS_FILE) -> None:
+    def __init__(self, location: KeyLocation = KeyLocation.KEY_FILE) -> None:
         #: The keys the store holds, by environment-variable name.
         self.keys: dict[str, str] = {}
         #: The names it was asked for, in order: a test reads how often the store was consulted.
@@ -33,5 +34,5 @@ class FakeSecretStore:
         """Forget the key for *env_key*."""
         self.keys.pop(env_key, None)
 
-    def migrate(self, env_key: str) -> None:
+    def migrate(self, env_key: str, legacy: LegacyKeyStore | None = None) -> None:
         """Do nothing: this store keeps no plain-text copy that could be moved."""

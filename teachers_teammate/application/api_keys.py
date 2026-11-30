@@ -1,10 +1,10 @@
 """The API keys the app uses, out of the store and the environment.
 
-A key the teacher saved in Settings is kept by the store (the system's keychain, or the app's
-settings file); a key typed into the open Settings window stays in this object.  ``os.environ``
-is only read: a key exported before the app started is found just the same, and the window says
-where it came from.  Nothing a child process inherits sees a key the teacher gave this app, and
-neither does a library that reads the environment on its own.
+A key the teacher saved in Settings is kept by the store (the system's keychain, or a file of
+the app's own that only the user can read); a key typed into the open Settings window stays in
+this object.  ``os.environ`` is only read: a key exported before the app started is found just
+the same, and the window says where it came from.  Nothing a child process inherits sees a key
+the teacher gave this app, and neither does a library that reads the environment on its own.
 
 The store is asked on first use of a key and the answer is remembered, ``"no key"`` included: a
 keychain read can ask the teacher to unlock it, so a run that asks nothing online never touches
@@ -20,7 +20,7 @@ from collections.abc import Iterable
 import os
 
 from ..domain.credentials import KeyLocation
-from .ports import ProviderDeclarations, SecretStore
+from .ports import LegacyKeyStore, ProviderDeclarations, SecretStore
 
 
 class ApiKeys:
@@ -69,14 +69,15 @@ class ApiKeys:
 
     # ── the store ─────────────────────────────────────────────────────────────
 
-    def load_stored(self, env_keys: Iterable[str]) -> None:
+    def load_stored(self, env_keys: Iterable[str], legacy: LegacyKeyStore | None = None) -> None:
         """Hand the stored keys to the app, where the app reads them (a key in the environment wins).
 
-        Moves keys still kept in the settings file into the secret store when there is one.
-        *env_keys* are the names the providers use; a secret store cannot be listed.
+        *env_keys* are the names the providers use; a secret store cannot be listed.  *legacy* is
+        the window store an earlier version kept a plain-text key in: a key still there moves
+        where a key belongs now, which is why only the windows hand one over.
         """
         for env_key in env_keys:
-            self._store.migrate(env_key)
+            self._store.migrate(env_key, legacy)
             if self.set_outside_app(env_key):
                 continue
             value = self._store.get(env_key).strip()
@@ -84,24 +85,59 @@ class ApiKeys:
             if value:
                 self.remember(env_key, value)
 
+    def move_old_keys(self, legacy: LegacyKeyStore) -> None:
+        """Move every provider's key *legacy* still holds where a key is kept now.
+
+        The command line runs this at start; the windows do it in :meth:`load_stored`.  The
+        store is asked only about names *legacy* or its own key file holds a copy of.
+        """
+        for env_key in self._provider_env_keys():
+            self._store.migrate(env_key, legacy)
+
     def save(self, env_key: str, value: str) -> KeyLocation:
-        """Keep *value* for *env_key* in the store, and return where it ended up."""
+        """Keep *value* for *env_key* in the store, and return where it ended up.
+
+        Raises:
+            OSError: the store could not keep it; the app still holds it for this session.
+        """
         value = value.strip()
         location = self._store.set(env_key, value)
         self._stored[env_key] = value
         return location
 
     def forget(self, env_key: str) -> None:
-        """Forget the key for *env_key* wherever it is kept."""
+        """Forget the key for *env_key* wherever it is kept.
+
+        Raises:
+            OSError: a plain copy of the key could not be deleted.
+        """
         self._store.remove(env_key)
         self._stored[env_key] = ""
 
     def forget_all(self) -> None:
-        """Forget every provider's key: what the uninstaller runs before the program files go."""
+        """Forget every provider's key: what the uninstaller runs before the program files go.
+
+        Raises:
+            OSError: a key could not be deleted; every other key is forgotten all the same.
+        """
+        failure: OSError | None = None
+        for env_key in self._provider_env_keys():
+            try:
+                self.forget(env_key)
+            except OSError as exc:
+                # The next provider's key still goes; the first failure is raised at the end.
+                failure = failure or exc
+        if failure is not None:
+            raise failure
+
+    def _provider_env_keys(self) -> list[str]:
+        """Return the names of the providers' keys, each once."""
+        names = []
         for provider in self._providers.names():
             info = self._providers.info(provider)
-            if info is not None and info.env_key:
-                self.forget(info.env_key)
+            if info is not None and info.env_key and info.env_key not in names:
+                names.append(info.env_key)
+        return names
 
     def location(self) -> KeyLocation:
         """Return where a key saved now would be kept."""

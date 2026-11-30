@@ -955,5 +955,5 @@ def test_s7_an_online_service_installs_its_package_and_keeps_the_key(
     assert saved["correction_provider"] == PROVIDER
     assert saved["correction_model"] == MODEL
     assert saved["anonymization_enabled"] is True
-    assert credential_file.get("credentials/MISTRAL_API_KEY") == KEY
+    assert credential_file.get("MISTRAL_API_KEY") == KEY
     assert set(driver.rows.values()) == {DONE_DONE}

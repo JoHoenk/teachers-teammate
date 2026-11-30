@@ -437,7 +437,7 @@ def test_the_api_keys_are_saved_only_when_the_window_applies(
     assert credential_file == {}
     page._credentials.drafts.apply()
 
-    assert credential_file == {"credentials/OPENAI_API_KEY": "sk-typed"}
+    assert credential_file == {"OPENAI_API_KEY": "sk-typed"}
 
 
 # ── AI models: no temperature to set ───────────────────────────────────────────
@@ -1361,9 +1361,9 @@ def _credentials(qtbot, monkeypatch, service=None) -> CredentialsGroup:
 
 
 def _apply(group: CredentialsGroup) -> list[str]:
-    """Do what the Settings window does on OK: the fields go to the drafts, which store them."""
+    """Do what the Settings window does on OK; return the keys kept in the file, not the keychain."""
     group.commit()
-    return group.drafts.apply()
+    return group.drafts.apply().in_file
 
 
 @pytest.mark.gui
@@ -1394,7 +1394,7 @@ def test_applying_saves_the_key_to_the_store_only(qtbot, monkeypatch, credential
 
     _apply(group)
 
-    assert credential_file == {"credentials/OPENAI_API_KEY": "sk-test-key"}
+    assert credential_file == {"OPENAI_API_KEY": "sk-test-key"}
     assert os.environ.get("OPENAI_API_KEY") == "sk-old"
 
 
@@ -1426,7 +1426,7 @@ def test_applying_keeps_a_stored_key_that_was_not_edited(
     Then   the row shows the stored key, and the stored key is neither rewritten nor removed
     """
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    credential_file["credentials/OPENAI_API_KEY"] = "sk-stored"
+    credential_file["OPENAI_API_KEY"] = "sk-stored"
     services = services_of(DummyAppService())
     services.keys.load_stored(["OPENAI_API_KEY"])
     group = CredentialsGroup(services)
@@ -1435,7 +1435,7 @@ def test_applying_keeps_a_stored_key_that_was_not_edited(
 
     _apply(group)
 
-    assert credential_file == {"credentials/OPENAI_API_KEY": "sk-stored"}
+    assert credential_file == {"OPENAI_API_KEY": "sk-stored"}
 
 
 @pytest.mark.gui
@@ -1446,7 +1446,7 @@ def test_applying_an_emptied_key_removes_it(qtbot, monkeypatch, credential_file)
     Then   the app no longer has a key of its own for it and the store forgets it
     """
     monkeypatch.setenv("OPENAI_API_KEY", "sk-old")
-    credential_file["credentials/OPENAI_API_KEY"] = "sk-old"
+    credential_file["OPENAI_API_KEY"] = "sk-old"
     group = CredentialsGroup(services_of(DummyAppService()))
     qtbot.addWidget(group)
     group.field("OPENAI_API_KEY").setText("")
@@ -2699,9 +2699,9 @@ def test_drafts_use_a_key_right_away_and_store_only_what_changed(
     assert credential_file == {}
     assert seen == ["OPENAI_API_KEY"]
 
-    assert drafts.apply() == []
+    assert drafts.apply().in_file == []
 
-    assert credential_file == {"credentials/OPENAI_API_KEY": "sk-typed"}
+    assert credential_file == {"OPENAI_API_KEY": "sk-typed"}
 
 
 @pytest.mark.gui
@@ -2737,7 +2737,7 @@ def test_committing_an_environment_key_with_spaces_stores_nothing(
     drafts.set("OPENAI_API_KEY", "sk-abc ")
 
     assert seen == []
-    assert drafts.apply() == []
+    assert drafts.apply().in_file == []
     assert credential_file == {}
 
 
@@ -2748,7 +2748,7 @@ def test_committing_a_loaded_key_stores_nothing_again(drafts, credential_file) -
     When   the key shown in the field is committed, and the drafts are applied
     Then   it is announced once, and not stored a second time
     """
-    credential_file["credentials/OPENAI_API_KEY"] = "sk-stored"
+    credential_file["OPENAI_API_KEY"] = "sk-stored"
     services = services_of(ProviderAppService())
     services.keys.load_stored(["OPENAI_API_KEY"])
     drafts = ApiKeyDrafts(services)
@@ -2761,8 +2761,8 @@ def test_committing_a_loaded_key_stores_nothing_again(drafts, credential_file) -
 
     assert drafts.value("OPENAI_API_KEY") == "sk-stored"
     assert seen == []  # the value it already shows: nothing to announce, nothing to store
-    assert drafts.apply() == []
-    assert credential_file == {"credentials/OPENAI_API_KEY": "sk-stored"}
+    assert drafts.apply().in_file == []
+    assert credential_file == {"OPENAI_API_KEY": "sk-stored"}
 
 
 @pytest.mark.gui
@@ -2813,7 +2813,7 @@ def test_removing_a_stored_key_forgets_it(drafts, credential_file) -> None:
     When   it is removed in the window and OK applies the drafts
     Then   the store forgets it
     """
-    credential_file["credentials/OPENAI_API_KEY"] = "sk-stored"
+    credential_file["OPENAI_API_KEY"] = "sk-stored"
     drafts._app_service.keys.load_stored(["OPENAI_API_KEY"])
     assert drafts.value("OPENAI_API_KEY") == "sk-stored"
 
@@ -2830,7 +2830,7 @@ def test_a_key_the_keychain_refuses_is_reported_as_kept_in_the_file(
     """
     Given  a system keychain that refuses writes
     When   a typed key is applied
-    Then   it lands in the settings file and apply() names it
+    Then   it lands in the key file and apply() names it
     """
     from teachers_teammate.infrastructure import credential_store  # noqa: PLC0415
 
@@ -2840,8 +2840,34 @@ def test_a_key_the_keychain_refuses_is_reported_as_kept_in_the_file(
 
     drafts.set("OPENAI_API_KEY", "sk-typed")
 
-    assert drafts.apply() == ["OPENAI_API_KEY"]
-    assert credential_file == {"credentials/OPENAI_API_KEY": "sk-typed"}
+    assert drafts.apply().in_file == ["OPENAI_API_KEY"]
+    assert credential_file == {"OPENAI_API_KEY": "sk-typed"}
+
+
+@pytest.mark.gui
+def test_a_key_that_cannot_be_saved_is_named_and_still_used(monkeypatch, credential_file) -> None:
+    """
+    Given  no keychain, and a key file that cannot be written
+    When   a typed key is applied
+    Then   apply() names it with the error, and the app still uses it for this session
+    """
+    from teachers_teammate.infrastructure import credential_store  # noqa: PLC0415
+
+    def refuse(*_args: object, **_options: object) -> None:
+        raise OSError("read-only folder")
+
+    monkeypatch.setattr(credential_store, "write_text_atomic", refuse)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    services = services_of(ProviderAppService())
+    drafts = ApiKeyDrafts(services)
+
+    drafts.set("OPENAI_API_KEY", "sk-typed")
+    stored = drafts.apply()
+
+    assert stored.not_saved == ["OPENAI_API_KEY"]
+    assert isinstance(stored.error, OSError)
+    assert services.keys.key("OPENAI_API_KEY") == "sk-typed"
+    assert credential_file == {}
 
 
 # ── AI service list: every service, grouped by where it runs ──────────────────
@@ -3086,10 +3112,11 @@ def test_the_key_row_says_where_the_key_is_kept(qtbot, monkeypatch, no_keys) -> 
            the vendor's page only when the provider declares one
     """
     from teachers_teammate.infrastructure import credential_store  # noqa: PLC0415
+    from teachers_teammate.texts import credentials as creds  # noqa: PLC0415
 
     plain = _proofreading(qtbot, _KeyUrlService(), {"correction_provider": "mistral_eu"})
     text = plain.key_row().line.text()
-    assert "settings file" in text and "not encrypted" in text
+    assert creds.KEY_LINE_FILE in text
     key_url = "https://console.example.org/keys"
     parsed = urlparse(key_url)
     assert "Get a key at" in text

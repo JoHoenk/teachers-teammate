@@ -66,7 +66,8 @@ from teachers_teammate.infrastructure.storage_root import resolve_artifact_dir
 from teachers_teammate.texts._types import Notice
 from tests._qt_events import deliver_queued_events
 from tests.conftest import make_config
-from tests.fakes.memory_settings import MemorySettings, SharedMemorySettings
+from tests.fakes.fake_sending_answers import FakeSendingAnswers
+from tests.fakes.memory_settings import SharedMemorySettings
 
 from ._service_stubs import (
     FinishedThreadStub,
@@ -397,12 +398,14 @@ def settings_context(service: Any = None, **overrides: Any) -> SettingsContext:
 
     A flat stub is handed on as the grouped services the pages ask for.
     """
-    store = MemorySettings()
+    answers = FakeSendingAnswers()
     values: dict[str, Any] = {
         "settings": {},
         "app_service": _as_services(service if service is not None else FakeGuiService()),
         "language": "English",
-        "acknowledgements": FlowAcknowledgements(lambda: store),
+        "acknowledgements": FlowAcknowledgements(
+            answers.remembered_fingerprints, answers.keep_fingerprints
+        ),
     }
     values.update(overrides)
     return SettingsContext(**values)

@@ -207,6 +207,7 @@ _INFRASTRUCTURE_SRCS = [
     "infrastructure/proofreading/runner.py",
     "infrastructure/proofreading/schemas.py",
     "infrastructure/run_stats.py",
+    "infrastructure/sending_answers_file.py",
     "infrastructure/spacy_models.py",
     "infrastructure/speed_store.py",
     "infrastructure/stage_builder.py",

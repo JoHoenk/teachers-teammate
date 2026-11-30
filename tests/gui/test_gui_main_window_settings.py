@@ -48,6 +48,7 @@ from teachers_teammate.domain.run_summary import (
     RunSummary,
 )
 from tests.conftest import make_config
+from tests.e2e._drivers import MainWindowDriver
 
 from tests.fakes.memory_settings import MemorySettings, SharedMemorySettings
 
@@ -274,6 +275,7 @@ def test_restore_all_resets_the_panel_and_saves(main_window, monkeypatch) -> Non
 
 
 @pytest.mark.gui
+@pytest.mark.use_case("Remember_Sending_Answers")
 def test_restore_all_also_forgets_the_remembered_answers_and_the_hide_choice(
     main_window, monkeypatch
 ) -> None:
@@ -283,16 +285,10 @@ def test_restore_all_also_forgets_the_remembered_answers_and_the_hide_choice(
     Then   the remembered answers are forgotten and the hide choice is back to its default,
            so "Reset everything" really resets what it says
     """
-    from teachers_teammate.gui._privacy_settings import (  # noqa: PLC0415
-        SETTINGS_KEY,
-        FlowAcknowledgements,
-    )
-
-    store = MemorySettings()
-    acknowledgements = FlowAcknowledgements(lambda: store)
-    store.setValue(SETTINGS_KEY, "abc123\tProofreading: online")
-    assert acknowledgements.fingerprints() == {"abc123"}
-    monkeypatch.setattr(main_window, "_acknowledgements", lambda: acknowledgements)
+    driver = MainWindowDriver(main_window)
+    flow = _flow()
+    driver.remember_flow(flow)
+    assert driver.remembered_flows() == {flow.fingerprint}
     shown: list[bool] = []
     monkeypatch.setattr(main_window._privacy_controller, "apply_display_anonymized", shown.append)
     monkeypatch.setattr(main_window, "_save_settings", lambda **_kw: None)
@@ -302,7 +298,7 @@ def test_restore_all_also_forgets_the_remembered_answers_and_the_hide_choice(
 
     main_window.open_settings(SettingsPage.PRIVACY)
 
-    assert acknowledgements.fingerprints() == set()
+    assert driver.remembered_flows() == set()
     assert shown == [main_window_module.DISPLAY_ANONYMIZED_DEFAULT]
 
 
@@ -1085,7 +1081,7 @@ def test_main_window_loads_credentials_on_startup(qtbot, monkeypatch, credential
     """
     import os  # noqa: PLC0415
 
-    credential_file["credentials/OPENAI_API_KEY"] = "test-value-from-settings"
+    credential_file["OPENAI_API_KEY"] = "test-value-from-settings"
     monkeypatch.setattr(MainWindow, "_load_toml_if_present", lambda self: None)
     monkeypatch.setattr(ReadinessController, "start_check", lambda self, **_kw: None)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
@@ -1102,11 +1098,11 @@ def test_main_window_env_var_takes_priority_over_stored_credential(
     qtbot, monkeypatch, credential_file
 ) -> None:
     """
-    Given  an env var is already set AND the settings file has a different value for that key
+    Given  an env var is already set AND the key file has a different value for that key
     When   MainWindow is created
     Then   the key of the environment is the one used, and the stored value is not held
     """
-    credential_file["credentials/OPENAI_API_KEY"] = "stored-value"
+    credential_file["OPENAI_API_KEY"] = "stored-value"
     monkeypatch.setattr(MainWindow, "_load_toml_if_present", lambda self: None)
     monkeypatch.setattr(ReadinessController, "start_check", lambda self, **_kw: None)
     monkeypatch.setenv("OPENAI_API_KEY", "env-value")
@@ -1116,6 +1112,81 @@ def test_main_window_env_var_takes_priority_over_stored_credential(
 
     assert win._app_service.keys.key("OPENAI_API_KEY") == "env-value"
     assert win._app_service.keys.held("OPENAI_API_KEY") is None
+
+
+def _flow(service: str = "Mistral"):
+    """Return a proofreading run that sends its text to *service*."""
+    from teachers_teammate.domain.data_location import (  # noqa: PLC0415
+        DataFlow,
+        DataFlowStage,
+        DataLocation,
+        StageLocation,
+    )
+
+    online = StageLocation(DataLocation.ONLINE, service)
+    return DataFlow((DataFlowStage("correction", online, "text"),))
+
+
+def _window_reading_config(qtbot, monkeypatch, config_path: Path) -> MainWindow:
+    """Build a main window that reads *config_path* as its settings file."""
+    no_update_check(monkeypatch)
+    monkeypatch.setattr(ReadinessController, "start_check", lambda self, **_kw: None)
+    monkeypatch.setattr(SetupService, "resolve_config_path", lambda self, explicit: config_path)
+
+    win = MainWindow(app_service=real_service(), worker_factory=DummyWorker)
+    qtbot.addWidget(win)
+    return win
+
+
+@pytest.mark.gui
+@pytest.mark.use_case("Remember_Sending_Answers")
+def test_a_remembered_answer_survives_a_restart_outside_the_settings_file(
+    qtbot, monkeypatch, tmp_path: Path
+) -> None:
+    """
+    Given  an ocr.toml of a setup the teacher made, and an answer given in this session
+    When   the app starts again
+    Then   the new session honours the answer, and ocr.toml holds none, so a copy of it passed
+           to someone else carries no consent
+    """
+    config_path = tmp_path / "ocr.toml"
+    config_path.write_text('language = "German"\n', encoding="utf-8")
+    win = _window_reading_config(qtbot, monkeypatch, config_path)
+    flow = _flow()
+
+    MainWindowDriver(win).remember_flow(flow)
+    win.close()
+
+    restarted = _window_reading_config(qtbot, monkeypatch, config_path)
+    assert MainWindowDriver(restarted).remembered_flows() == {flow.fingerprint}
+    assert flow.fingerprint not in config_path.read_text("utf-8")
+
+
+@pytest.mark.gui
+@pytest.mark.use_case("Remember_Sending_Answers")
+def test_an_answer_left_in_the_window_store_moves_to_its_file_once(
+    qtbot, monkeypatch, tmp_path: Path
+) -> None:
+    """
+    Given  an answer an earlier version left in the window store, and one in the answers file
+    When   the app starts, and then once more
+    Then   both answers are honoured, the window store no longer holds one, and the second
+           start still honours both
+    """
+    from teachers_teammate.gui._privacy_settings import LEGACY_SETTINGS_KEY  # noqa: PLC0415
+
+    config_path = tmp_path / "ocr.toml"
+    config_path.write_text('language = "German"\n', encoding="utf-8")
+    old, new = _flow("OpenAI"), _flow("Mistral")
+    store = MemorySettings({LEGACY_SETTINGS_KEY: f"{old.fingerprint}\tProofreading"})
+    monkeypatch.setattr(main_window_module, "app_settings", lambda: store)
+    first = _window_reading_config(qtbot, monkeypatch, config_path)
+    MainWindowDriver(first).remember_flow(new)
+
+    restarted = _window_reading_config(qtbot, monkeypatch, config_path)
+
+    assert LEGACY_SETTINGS_KEY not in store.store
+    assert MainWindowDriver(restarted).remembered_flows() == {old.fingerprint, new.fingerprint}
 
 
 def test_a_settings_file_from_the_installer_is_still_a_first_start(

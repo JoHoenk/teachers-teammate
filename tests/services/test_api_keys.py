@@ -136,7 +136,7 @@ def test_a_store_without_the_key_is_asked_once(monkeypatch) -> None:
 
 def test_saving_and_forgetting_a_key_reaches_the_store(monkeypatch) -> None:
     """
-    Given  an app with a store that keeps keys in the settings file
+    Given  an app with a store that keeps keys in the app's own key file
     When   a key is saved and later forgotten
     Then   the store holds it and is empty again, and the app uses what it saved
     """
@@ -144,7 +144,7 @@ def test_saving_and_forgetting_a_key_reaches_the_store(monkeypatch) -> None:
     store = FakeSecretStore()
     keys = make_api_keys(store)
 
-    assert keys.save("OPENAI_API_KEY", " sk-new ") is KeyLocation.SETTINGS_FILE
+    assert keys.save("OPENAI_API_KEY", " sk-new ") is KeyLocation.KEY_FILE
     assert store.keys == {"OPENAI_API_KEY": "sk-new"}
 
     keys.remember("OPENAI_API_KEY", None)

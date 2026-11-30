@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, get_type_hints
 
 from teachers_teammate._model_defaults import default_model_for_task
 from teachers_teammate.application.api_keys import ApiKeys
+from teachers_teammate.application.ports import LegacyKeyStore
 from teachers_teammate.domain.credentials import KeyLocation
 from teachers_teammate.infrastructure.credential_store import CredentialStore
 from teachers_teammate.application.composition import AppServices
@@ -216,6 +217,17 @@ class LocalDataFlowStub:
 
     Also answers for the built-in reader's model files, which every GUI stub shares.
     """
+
+    #: The remembered "don't ask again" answers, kept in memory instead of the file.
+    sending_answer_fingerprints: frozenset[str] = frozenset()
+
+    def remembered_fingerprints(self) -> frozenset[str]:
+        """Mirror the store: the remembered answers' fingerprints."""
+        return self.sending_answer_fingerprints
+
+    def keep_fingerprints(self, fingerprints: Iterable[str]) -> None:
+        """Mirror the store: keep exactly *fingerprints*."""
+        self.sending_answer_fingerprints = frozenset(fingerprints)
 
     #: Whether the built-in reader's model files "are downloaded" (a test sets it per stub).
     reader_present: bool = True
@@ -418,9 +430,9 @@ class LocalDataFlowStub:
         """Mirror the app: where a key saved now would be kept."""
         return self._api_keys().location()
 
-    def load_stored(self, env_keys: Iterable[str]) -> None:
+    def load_stored(self, env_keys: Iterable[str], legacy: LegacyKeyStore | None = None) -> None:
         """Mirror the app: hand the stored keys to what the app holds."""
-        self._api_keys().load_stored(env_keys)
+        self._api_keys().load_stored(env_keys, legacy)
 
     def _api_keys(self) -> ApiKeys:
         if self.api_keys is None:

@@ -1134,7 +1134,7 @@ def test_a_remembered_answer_is_kept_with_a_readable_summary(
         _online_proofreading_config(tmp_path), lambda: None
     )
 
-    [entry] = main_window._acknowledgements().remembered()
+    [entry] = main_window.acknowledgements().remembered()
     assert entry.summary.startswith("Proofreading: Online service (OpenAI")
     assert "names sent as written" in entry.summary
 

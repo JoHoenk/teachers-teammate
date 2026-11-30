@@ -30,6 +30,8 @@ COMMON_SRCS = [
     "gui/_service_stubs.py",
     "tools/__init__.py",
     "fakes/__init__.py",
+    "fakes/fake_sending_answers.py",
+    "fakes/key_file.py",
     "fakes/memory_settings.py",
 ]
 

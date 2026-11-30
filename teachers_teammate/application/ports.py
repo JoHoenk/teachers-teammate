@@ -12,7 +12,7 @@ names — stays a module, and a service keeps importing it.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from contextlib import AbstractContextManager
 import threading
 from typing import TYPE_CHECKING, Any, Protocol
@@ -184,8 +184,40 @@ class Credentials(Protocol):
         ...
 
 
+class LegacyKeyStore(Protocol):
+    """The window store an earlier version kept a plain-text API key in.
+
+    Read at each start for the providers' keys; a key found there is moved and the copy dropped.
+    Nothing else reads it, and nothing writes to it.
+    """
+
+    def value(self, key: str, /) -> object:
+        """Return what is stored under *key*, or ``None`` when nothing is."""
+        ...
+
+    def remove(self, key: str, /) -> None:
+        """Forget what is stored under *key*."""
+        ...
+
+
+class SendingAnswers(Protocol):
+    """The "don't ask again" answers before a run that sends content away: their fingerprints."""
+
+    def remembered_fingerprints(self) -> frozenset[str]:
+        """Return the remembered fingerprints (none when none can be read)."""
+        ...
+
+    def keep_fingerprints(self, fingerprints: Iterable[str]) -> None:
+        """Keep exactly *fingerprints*.
+
+        Raises:
+            OSError: they could not be kept.
+        """
+        ...
+
+
 class SecretStore(Protocol):
-    """Where the API keys are kept: the system's secret store, else the app's settings file."""
+    """Where the API keys are kept: the system's secret store, else the app's own key file."""
 
     def location(self) -> KeyLocation:
         """Return where a key saved now would be kept."""
@@ -196,15 +228,23 @@ class SecretStore(Protocol):
         ...
 
     def set(self, env_key: str, value: str) -> KeyLocation:
-        """Store *value* for *env_key* and return where it ended up."""
+        """Store *value* for *env_key* and return where it ended up.
+
+        Raises:
+            OSError: the key could not be kept anywhere.
+        """
         ...
 
     def remove(self, env_key: str) -> None:
-        """Forget the key for *env_key* wherever it is kept."""
+        """Forget the key for *env_key* wherever it is kept.
+
+        Raises:
+            OSError: a plain copy of the key could not be deleted.
+        """
         ...
 
-    def migrate(self, env_key: str) -> None:
-        """Move a key still kept in the settings file into the secret store, when there is one."""
+    def migrate(self, env_key: str, legacy: LegacyKeyStore | None = None) -> None:
+        """Move a key *legacy* still holds where a key is kept now, then drop it there."""
         ...
 
 

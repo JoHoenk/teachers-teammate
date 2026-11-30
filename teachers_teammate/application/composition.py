@@ -39,11 +39,17 @@ from ..infrastructure.option_mark_store import OptionMarkStore
 from ..infrastructure.performance_probe import PerformanceProbe
 from ..infrastructure.pipeline import OCRPipeline
 from ..infrastructure.release_feed import GitHubReleaseFeed
+from ..infrastructure.sending_answers_file import SENDING_ANSWERS_FILE_NAME, SendingAnswersFile
 from ..infrastructure.spacy_models import SpacyModels
 from ..infrastructure.speed_store import SampleStore, now_stamp
 from ..infrastructure.stage_builder import LlmBuilderWithKeys, PipelineComponentFactory
 from ..infrastructure.state_repository import StateRepository
-from ..infrastructure.storage_root import compare_root, resolve_data_folder, resolve_data_root
+from ..infrastructure.storage_root import (
+    compare_root,
+    resolve_config_root,
+    resolve_data_folder,
+    resolve_data_root,
+)
 from ..infrastructure.teacher_work_store import TeacherWorkStore
 from ..infrastructure.workflow.proofread_unit import proofread_unit_for
 from ..interfaces import SleepBlocker
@@ -59,7 +65,7 @@ from .export import ExportService
 from .model_comparison import ComparisonParts, ModelComparisonService
 from .model_recommendations import ModelRecommendationService
 from .ollama_server import OllamaServerService
-from .ports import DocumentStore, HardwareProbe, OllamaServer, ReleaseFeed
+from .ports import DocumentStore, HardwareProbe, OllamaServer, ReleaseFeed, SendingAnswers
 from .providers import ProviderService
 from .reader import ReaderService
 from .releases import ReleaseService
@@ -128,6 +134,8 @@ class AppServices:
     """The results kept for earlier runs: how much they take, and deleting them."""
     keys: ApiKeys
     """The API keys of the online AI services: what the app holds for each of them."""
+    sending_answers: SendingAnswers
+    """The "don't ask again" answers before a run that sends content away, on this computer."""
     work_store: TeacherWorkStore
     model_store: ModelStore
     sleep_blocker: SleepBlocker
@@ -233,6 +241,7 @@ def build_app_services(  # noqa: PLR0913  # one keyword per part a caller replac
             compare=compare_root,
             own_work=_own_work_beside_the_store,
         ),
+        sending_answers=SendingAnswersFile(resolve_config_root() / SENDING_ANSWERS_FILE_NAME),
         work_store=parts.work_store,
         model_store=parts.model_store,
         sleep_blocker=parts.sleep_blocker,

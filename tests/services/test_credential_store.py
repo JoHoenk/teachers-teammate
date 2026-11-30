@@ -1,9 +1,11 @@
-"""Tests for where the API keys are kept: the system keychain, or the settings file."""
+"""Tests for where the API keys are kept: the system keychain, or the app's own key file."""
 
 from __future__ import annotations
 
+import json
 import os
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -11,17 +13,20 @@ import pytest
 from teachers_teammate.domain.credentials import KeyLocation
 from teachers_teammate.infrastructure import credential_store
 from teachers_teammate.infrastructure.credential_store import (
+    DAMAGED_KEY_FILE_NAME,
+    KEY_FILE_NAME,
     KEYRING_SERVICE,
     CredentialStore,
 )
 from teachers_teammate.infrastructure.credential_store import _keyring as real_keyring
+from teachers_teammate.infrastructure.credential_store import key_file as real_key_file
 
 from tests.conftest import make_api_keys
 
 from ..fakes.fake_keyring import FakeKeyring
 from ..fakes.fake_secret_store import FakeSecretStore
 
-_FILE_KEY = "credentials/OPENAI_API_KEY"
+_LEGACY_KEY = "credentials/OPENAI_API_KEY"
 
 
 @pytest.fixture(name="keychain")
@@ -32,17 +37,17 @@ def _keychain(monkeypatch) -> FakeKeyring:
     return fake
 
 
-def test_without_a_keychain_keys_live_in_the_settings_file(credential_file) -> None:
+def test_without_a_keychain_keys_live_in_a_file_of_their_own(credential_file) -> None:
     """
     Given  a computer without a system keychain
     When   a key is saved, read back and removed
-    Then   it is kept in the settings file, reported as such, and gone after removing
+    Then   it is kept in a file of its own, reported as such, and gone after removing
     """
     store = CredentialStore()
-    assert store.location() is KeyLocation.SETTINGS_FILE
+    assert store.location() is KeyLocation.KEY_FILE
 
-    assert store.set("OPENAI_API_KEY", "sk-1") is KeyLocation.SETTINGS_FILE
-    assert credential_file == {_FILE_KEY: "sk-1"}
+    assert store.set("OPENAI_API_KEY", "sk-1") is KeyLocation.KEY_FILE
+    assert credential_file == {"OPENAI_API_KEY": "sk-1"}
     assert store.get("OPENAI_API_KEY") == "sk-1"
 
     store.remove("OPENAI_API_KEY")
@@ -50,13 +55,40 @@ def test_without_a_keychain_keys_live_in_the_settings_file(credential_file) -> N
     assert store.get("OPENAI_API_KEY") == ""
 
 
+def test_a_key_saved_by_an_earlier_session_is_read_from_the_file(credential_file) -> None:
+    """
+    Given  a key file an earlier session left behind
+    When   a new store -- the next start -- asks for the key
+    Then   the answer is the file's
+    """
+    credential_file["MISTRAL_API_KEY"] = "m-stored"
+
+    assert CredentialStore().get("MISTRAL_API_KEY") == "m-stored"
+    assert CredentialStore().get("OPENAI_API_KEY") == ""
+
+
+@pytest.mark.skipif(os.name != "posix", reason="a file mode is a POSIX notion")
+def test_the_key_file_is_readable_by_its_user_only(credential_file, monkeypatch) -> None:
+    """
+    Given  a key saved on a computer without a keychain
+    When   the file the app wrote is looked at
+    Then   only its owner may read and write it, and it sits in the config root
+    """
+    assert CredentialStore().set("OPENAI_API_KEY", "sk-1") is KeyLocation.KEY_FILE
+
+    path = credential_store.key_file()
+    assert path.name == KEY_FILE_NAME
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert json.loads(path.read_text(encoding="utf-8")) == {"OPENAI_API_KEY": "sk-1"}
+
+
 def test_with_a_keychain_keys_go_there_and_not_into_the_file(keychain, credential_file) -> None:
     """
-    Given  a working system keychain, and an old plain-text copy of the key
+    Given  a working system keychain, and an old plain-text copy of the key in the key file
     When   a new key is saved
     Then   the keychain holds it, the plain copy is deleted, and reading returns the new key
     """
-    credential_file[_FILE_KEY] = "sk-old"
+    credential_file["OPENAI_API_KEY"] = "sk-old"
     store = CredentialStore()
     assert store.location() is KeyLocation.KEYCHAIN
 
@@ -73,25 +105,25 @@ def test_a_keychain_that_refuses_the_write_does_not_lose_the_key(
     """
     Given  a keychain that is locked and refuses to store
     When   a key is saved
-    Then   it is kept in the settings file instead, and the caller is told so
+    Then   it is kept in the key file instead, and the caller is told so
     """
     locked = FakeKeyring(refuses_writes=True)
     monkeypatch.setattr(credential_store, "_keyring", lambda: locked)
 
-    assert CredentialStore().set("OPENAI_API_KEY", "sk-1") is KeyLocation.SETTINGS_FILE
+    assert CredentialStore().set("OPENAI_API_KEY", "sk-1") is KeyLocation.KEY_FILE
 
-    assert credential_file == {_FILE_KEY: "sk-1"}
+    assert credential_file == {"OPENAI_API_KEY": "sk-1"}
     assert CredentialStore().get("OPENAI_API_KEY") == "sk-1"
 
 
 def test_removing_forgets_the_key_in_both_places(keychain, credential_file) -> None:
     """
-    Given  a key in the keychain and a leftover plain copy
+    Given  a key in the keychain and a plain copy in the key file
     When   the key is removed, and a key that was never stored is removed
     Then   both copies are gone and nothing raises
     """
     keychain.passwords[(KEYRING_SERVICE, "OPENAI_API_KEY")] = "sk-1"
-    credential_file[_FILE_KEY] = "sk-1"
+    credential_file["OPENAI_API_KEY"] = "sk-1"
 
     CredentialStore().remove("OPENAI_API_KEY")
     CredentialStore().remove("MISTRAL_API_KEY")
@@ -100,27 +132,45 @@ def test_removing_forgets_the_key_in_both_places(keychain, credential_file) -> N
     assert credential_file == {}
 
 
-def test_start_up_moves_plain_keys_into_the_keychain(
-    keychain, credential_file, monkeypatch
+def test_start_up_moves_a_plain_key_out_of_the_window_store(
+    keychain, legacy_keys, monkeypatch
 ) -> None:
     """
-    Given  a key an earlier version left in the settings file, a keychain, and no such key in
-           the environment
+    Given  a key an earlier version left in the window store, a keychain, and no such key in the
+           environment
     When   the keys are loaded at start-up
-    Then   the app holds the key, the keychain holds it, it is no longer in the file, and the
-           environment was left alone
+    Then   the app holds the key, the keychain holds it, and the window store no longer does
     """
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    credential_file[_FILE_KEY] = "sk-old"
+    legacy_keys.store[_LEGACY_KEY] = "sk-old"
     keys = make_api_keys(CredentialStore())
 
-    keys.load_stored(["OPENAI_API_KEY", "MISTRAL_API_KEY"])
+    keys.load_stored(["OPENAI_API_KEY", "MISTRAL_API_KEY"], legacy_keys)
 
     assert keys.key("OPENAI_API_KEY") == "sk-old"
     assert keychain.passwords == {(KEYRING_SERVICE, "OPENAI_API_KEY"): "sk-old"}
-    assert credential_file == {}
+    assert legacy_keys.store == {}
     assert "OPENAI_API_KEY" not in os.environ
     assert "MISTRAL_API_KEY" not in os.environ
+
+
+def test_without_a_keychain_the_move_lands_in_the_key_file(
+    credential_file, legacy_keys, monkeypatch
+) -> None:
+    """
+    Given  a key an earlier version left in the window store, and no keychain
+    When   the keys are loaded at start-up, and once more (as the app asks again later)
+    Then   the key file holds the key and the window store holds nothing
+    """
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    legacy_keys.store[_LEGACY_KEY] = "sk-old"
+    store = CredentialStore()
+
+    make_api_keys(store).load_stored(["OPENAI_API_KEY"], legacy_keys)
+    make_api_keys(store).load_stored(["OPENAI_API_KEY"], legacy_keys)
+
+    assert credential_file == {"OPENAI_API_KEY": "sk-old"}
+    assert legacy_keys.store == {}
 
 
 def test_a_provider_without_a_stored_key_is_not_asked_again(monkeypatch) -> None:
@@ -159,24 +209,47 @@ def test_a_key_in_the_environment_wins_over_the_stored_one(keychain, monkeypatch
     assert os.environ["OPENAI_API_KEY"] == "sk-env"
 
 
-def test_a_failed_move_leaves_the_plain_copy_for_the_next_start(
-    monkeypatch, credential_file
+def test_a_keychain_that_refuses_the_move_leaves_the_key_in_the_file(
+    credential_file, legacy_keys, monkeypatch
 ) -> None:
     """
-    Given  a keychain that refuses writes and a key in the settings file
+    Given  a keychain that is locked, and a key in the window store
     When   the keys are loaded at start-up
-    Then   the key is still usable and still in the file (nothing was lost)
+    Then   the key file holds it and is where the app reads it from, so it is usable and the
+           window store holds nothing
     """
     locked = FakeKeyring(refuses_writes=True)
     monkeypatch.setattr(credential_store, "_keyring", lambda: locked)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    credential_file[_FILE_KEY] = "sk-old"
+    legacy_keys.store[_LEGACY_KEY] = "sk-old"
     keys = make_api_keys(CredentialStore())
 
-    keys.load_stored(["OPENAI_API_KEY"])
+    keys.load_stored(["OPENAI_API_KEY"], legacy_keys)
 
     assert keys.key("OPENAI_API_KEY") == "sk-old"
-    assert credential_file == {_FILE_KEY: "sk-old"}
+    assert credential_file == {"OPENAI_API_KEY": "sk-old"}
+    assert legacy_keys.store == {}
+
+
+def test_a_move_that_cannot_be_written_anywhere_keeps_the_old_copy(
+    legacy_keys, monkeypatch
+) -> None:
+    """
+    Given  no keychain, and a key file that cannot be written
+    When   the keys are loaded at start-up
+    Then   the window store still holds the key, so nothing is lost, and the next start retries
+    """
+
+    def refuse(path: Path, text: str, **_options: object) -> None:
+        raise OSError("the disk is full")
+
+    legacy_keys.store[_LEGACY_KEY] = "sk-old"
+    monkeypatch.setattr(credential_store, "write_text_atomic", refuse)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
+    make_api_keys(CredentialStore()).load_stored(["OPENAI_API_KEY"], legacy_keys)
+
+    assert legacy_keys.store == {_LEGACY_KEY: "sk-old"}
 
 
 @pytest.mark.parametrize(
@@ -195,7 +268,7 @@ def test_the_keychain_counts_only_when_keyring_has_a_working_backend(
     Given  keyring missing, installed without any backend (a Linux session with no secret
            service), or installed with a working backend
     When   the app asks for the keychain
-    Then   only the working backend counts; the others mean "use the settings file"
+    Then   only the working backend counts; the others mean "use the key file"
     """
     monkeypatch.delenv("TEACHERS_TEAMMATE_TMPDIR", raising=False)
     monkeypatch.setitem(sys.modules, "keyring", module)
@@ -207,8 +280,8 @@ def test_under_an_override_folder_the_keychain_is_never_used(monkeypatch, tmp_pa
     """
     Given  a run under ``TEACHERS_TEAMMATE_TMPDIR`` on a machine with a working keychain
     When   the app asks for the keychain and for where a new key would be kept
-    Then   there is none and the settings file is named, so the teacher's own keys are neither
-           read nor written
+    Then   there is none and the key file is named, so the teacher's own keys are neither read
+           nor written
     """
     asked: list[str] = []
 
@@ -220,7 +293,7 @@ def test_under_an_override_folder_the_keychain_is_never_used(monkeypatch, tmp_pa
     monkeypatch.setitem(sys.modules, "keyring", SimpleNamespace(get_keyring=get_keyring))
 
     assert real_keyring() is None
-    assert CredentialStore.location() is KeyLocation.SETTINGS_FILE
+    assert CredentialStore.location() is KeyLocation.KEY_FILE
     assert asked == []
 
 
@@ -254,7 +327,7 @@ def test_a_refused_replacement_is_not_shadowed_by_the_old_keychain_key(
     monkeypatch.setattr(credential_store, "_keyring", lambda: locked)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
 
-    assert CredentialStore().set("OPENAI_API_KEY", "sk-new") is KeyLocation.SETTINGS_FILE
+    assert CredentialStore().set("OPENAI_API_KEY", "sk-new") is KeyLocation.KEY_FILE
 
     assert locked.passwords == {}
     assert CredentialStore().get("OPENAI_API_KEY") == "sk-new"
@@ -263,18 +336,38 @@ def test_a_refused_replacement_is_not_shadowed_by_the_old_keychain_key(
     assert keys.key("OPENAI_API_KEY") == "sk-new"
 
 
+def test_a_plain_copy_moves_into_the_keychain_once_it_is_there(
+    keychain, credential_file, monkeypatch
+) -> None:
+    """
+    Given  a plain copy in the key file (left by a failed keychain write) and a keychain that
+           works again
+    When   the keys are loaded at start-up
+    Then   the keychain holds the key and the plain copy is gone
+    """
+    credential_file["OPENAI_API_KEY"] = "sk-new"
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
+    keys = make_api_keys(CredentialStore())
+    keys.load_stored(["OPENAI_API_KEY"])
+
+    assert keys.key("OPENAI_API_KEY") == "sk-new"
+    assert keychain.passwords == {(KEYRING_SERVICE, "OPENAI_API_KEY"): "sk-new"}
+    assert credential_file == {}
+
+
 def test_the_newer_plain_key_replaces_a_stale_keychain_key_when_it_is_moved(
     keychain, credential_file, monkeypatch
 ) -> None:
     """
-    Given  a plain copy in the settings file (left by a failed keychain write) and an older
-           key under the same name in the keychain, which cannot be deleted
+    Given  a plain copy in the key file (left by a failed keychain write) and an older key under
+           the same name in the keychain
     When   the keys are loaded at start-up
     Then   the plain key is used and overwrites the keychain entry, so the file copy is dropped
            without losing the newer key
     """
     keychain.passwords[(KEYRING_SERVICE, "OPENAI_API_KEY")] = "sk-old"
-    credential_file[_FILE_KEY] = "sk-new"
+    credential_file["OPENAI_API_KEY"] = "sk-new"
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     keys = make_api_keys(CredentialStore())
 
@@ -294,7 +387,7 @@ def test_a_key_set_outside_the_app_is_known_as_such(monkeypatch, credential_file
     """
     monkeypatch.setenv("OPENAI_API_KEY", "sk-outside")
     monkeypatch.delenv("MISTRAL_API_KEY", raising=False)
-    credential_file["credentials/MISTRAL_API_KEY"] = "m-stored"
+    credential_file["MISTRAL_API_KEY"] = "m-stored"
     keys = make_api_keys(CredentialStore())
 
     keys.load_stored(["OPENAI_API_KEY", "MISTRAL_API_KEY"])
@@ -304,3 +397,170 @@ def test_a_key_set_outside_the_app_is_known_as_such(monkeypatch, credential_file
     assert not keys.set_outside_app("MISTRAL_API_KEY")
     assert keys.key("MISTRAL_API_KEY") == "m-stored"
     assert "MISTRAL_API_KEY" not in os.environ
+
+
+def test_the_store_built_by_the_composition_moves_the_window_store_key(
+    keychain, monkeypatch
+) -> None:
+    """
+    Given  the app's services as the composition builds them, and a key in the window store
+    When   the window hands that store to the start-up read of the keys
+    Then   the key reaches the app, the keychain holds it, and the window store no longer does
+    """
+    from teachers_teammate.application.composition import build_app_services  # noqa: PLC0415
+    from ..fakes.memory_settings import MemorySettings  # noqa: PLC0415
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    window_store = MemorySettings({"credentials/OPENAI_API_KEY": "sk-old"})
+
+    services = build_app_services()
+    services.keys.load_stored(["OPENAI_API_KEY"], window_store)
+
+    assert services.keys.key("OPENAI_API_KEY") == "sk-old"
+    assert keychain.passwords == {(KEYRING_SERVICE, "OPENAI_API_KEY"): "sk-old"}
+    assert window_store.store == {}
+
+
+def test_the_key_file_is_a_file_of_its_own_in_the_config_root(monkeypatch, tmp_path: Path) -> None:
+    """
+    Given  a folder of this run's own (an override, as a test or the walkthrough uses one)
+    When   the app asks where its key file is
+    Then   it names a file beside the settings file, not the settings file itself
+    """
+    monkeypatch.setenv("TEACHERS_TEAMMATE_TMPDIR", str(tmp_path))
+
+    assert real_key_file() == tmp_path / KEY_FILE_NAME
+
+
+def _refuse_writes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make every write of the key file fail, as a full disk or a read-only folder does."""
+
+    def refuse(path: Path, text: str, **_options: object) -> None:
+        raise OSError("the disk is full")
+
+    monkeypatch.setattr(credential_store, "write_text_atomic", refuse)
+
+
+def test_a_key_in_the_file_wins_over_one_left_in_the_window_store(
+    credential_file, legacy_keys, monkeypatch
+) -> None:
+    """
+    Given  no keychain, a key in the key file, and an older one left in the window store
+    When   the keys are loaded at start-up
+    Then   the key file's key stays and is used, and the window store holds nothing
+    """
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    credential_file["OPENAI_API_KEY"] = "sk-file"
+    legacy_keys.store[_LEGACY_KEY] = "sk-old"
+    keys = make_api_keys(CredentialStore())
+
+    keys.load_stored(["OPENAI_API_KEY"], legacy_keys)
+
+    assert credential_file == {"OPENAI_API_KEY": "sk-file"}
+    assert keys.key("OPENAI_API_KEY") == "sk-file"
+    assert legacy_keys.store == {}
+
+
+def test_a_damaged_key_file_is_set_aside_and_not_written_over(credential_file) -> None:
+    """
+    Given  a key file that is no JSON (edited by hand, say)
+    When   a key is saved
+    Then   the damaged file is kept beside the new one, which holds the key
+    """
+    path = credential_store.key_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('{"MISTRAL_API_KEY": "m-1",', encoding="utf-8")
+
+    assert CredentialStore().set("OPENAI_API_KEY", "sk-1") is KeyLocation.KEY_FILE
+
+    damaged = path.with_name(DAMAGED_KEY_FILE_NAME)
+    assert damaged.read_text(encoding="utf-8") == '{"MISTRAL_API_KEY": "m-1",'
+    assert credential_file == {"OPENAI_API_KEY": "sk-1"}
+
+
+@pytest.mark.skipif(
+    os.name != "posix" or os.geteuid() == 0, reason="a file mode stops only a POSIX non-root user"
+)
+def test_a_key_file_that_cannot_be_read_is_not_written_over(credential_file) -> None:
+    """
+    Given  a key file holding a key that this user cannot read
+    When   another key is saved
+    Then   saving fails and the file is untouched, so its key is not lost
+    """
+    credential_file["MISTRAL_API_KEY"] = "m-1"
+    path = credential_store.key_file()
+    before = path.read_bytes()
+    path.chmod(0)
+    try:
+        with pytest.raises(PermissionError):
+            CredentialStore().set("OPENAI_API_KEY", "sk-1")
+    finally:
+        path.chmod(0o600)
+
+    assert path.read_bytes() == before
+
+
+@pytest.mark.skipif(os.name != "posix", reason="a file mode is a POSIX notion")
+def test_a_key_file_others_could_read_is_made_private_by_the_next_save(credential_file) -> None:
+    """
+    Given  a key file others may read (copied in by hand, say)
+    When   a key is saved
+    Then   only its owner may read it afterwards
+    """
+    credential_file["MISTRAL_API_KEY"] = "m-1"
+    path = credential_store.key_file()
+    path.chmod(0o644)
+
+    CredentialStore().set("OPENAI_API_KEY", "sk-1")
+
+    assert path.stat().st_mode & 0o777 == 0o600
+
+
+def test_a_key_that_cannot_be_written_is_reported_not_dropped(credential_file, monkeypatch) -> None:
+    """
+    Given  no keychain, and a key file that cannot be written
+    When   a key is saved, and an older one removed
+    Then   both raise, so the window can say the key was not kept
+    """
+    credential_file["MISTRAL_API_KEY"] = "m-1"
+    _refuse_writes(monkeypatch)
+    store = CredentialStore()
+
+    with pytest.raises(OSError, match="the disk is full"):
+        store.set("OPENAI_API_KEY", "sk-1")
+    with pytest.raises(OSError, match="the disk is full"):
+        store.remove("MISTRAL_API_KEY")
+
+
+def test_a_keychain_save_reports_an_older_plain_copy_it_cannot_delete(
+    keychain, credential_file, monkeypatch
+) -> None:
+    """
+    Given  an older plain copy of a key in the key file, which cannot be written
+    When   a new key is saved and the keychain accepts it
+    Then   saving raises: the older copy would be read first and shadow the new key
+    """
+    credential_file["OPENAI_API_KEY"] = "sk-older"
+    _refuse_writes(monkeypatch)
+
+    with pytest.raises(OSError, match="the disk is full"):
+        CredentialStore().set("OPENAI_API_KEY", "sk-new")
+
+
+def test_forgetting_every_key_goes_on_past_one_that_fails(
+    keychain, credential_file, monkeypatch
+) -> None:
+    """
+    Given  two providers' keys in the keychain and in a key file that cannot be written
+    When   every key is forgotten (the uninstaller)
+    Then   the keychain holds neither, and the failure is raised once all were tried
+    """
+    for name in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
+        credential_file[name] = "plain"
+        keychain.passwords[(KEYRING_SERVICE, name)] = "kept"
+    _refuse_writes(monkeypatch)
+
+    with pytest.raises(OSError, match="the disk is full"):
+        make_api_keys(CredentialStore()).forget_all()
+
+    assert keychain.passwords == {}

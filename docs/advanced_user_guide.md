@@ -228,8 +228,8 @@ essays â€” tick **Use a different model for content review** under **Settings â†
 
 **Online proofreading.** With an online service (such as Mistral (EU)), keep **Remove personal
 info** on. Access keys are kept in your system's keychain (macOS Keychain, Windows Credential
-Manager, the Linux keyring). Without one, the key is stored unencrypted in the app's settings, and
-the page says so.
+Manager, the Linux keyring). Without one, the key is kept unencrypted in a file of the app's own
+that only your user account can read, and the page says so.
 
 ---
 

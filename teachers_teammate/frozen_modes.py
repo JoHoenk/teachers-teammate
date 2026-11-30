@@ -619,17 +619,21 @@ def _versions() -> dict[str, str]:
 
 
 def forget_keys() -> int:
-    """Delete every provider's API key from the keychain and from the settings file.
+    """Delete every provider's API key from the keychain and from the key file.
 
     The uninstaller runs this before it removes the program files: the keys live in the
-    Windows Credential Manager, which no uninstaller can enumerate.  No Qt application is
-    needed — ``QSettings`` works without one.
+    Windows Credential Manager, which no uninstaller can enumerate.  It deletes the key file
+    and the window store, where an earlier version kept keys, itself.
     """
     from teachers_teammate.application.api_keys import ApiKeys  # noqa: PLC0415
     from teachers_teammate.infrastructure.credential_store import CredentialStore  # noqa: PLC0415
     from teachers_teammate.infrastructure.llm_factory import LlmFactoryProviders  # noqa: PLC0415
 
-    ApiKeys(CredentialStore(), providers=LlmFactoryProviders()).forget_all()
+    try:
+        ApiKeys(CredentialStore(), providers=LlmFactoryProviders()).forget_all()
+    except OSError:
+        # The exit code carries this to the uninstaller, which deletes the key file anyway.
+        return 1
     return 0
 
 

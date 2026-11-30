@@ -22,11 +22,13 @@ _REPLACE_ATTEMPTS = 5
 _REPLACE_WAIT_S = 0.05
 
 
-def write_text_atomic(path: Path, text: str) -> None:
+def write_text_atomic(path: Path, text: str, *, mode: int | None = None) -> None:
     """Write *text* to *path*, replacing it in one step.
 
     A symlink stays a link: the text goes where it points.  A file that exists keeps its
-    permissions; a new one is private to the user.  The data is on disk before it is swapped in.
+    permissions; a new one is private to the user.  *mode*, when given, is the file's mode
+    either way, and it is set before the text is readable there.  The data is on disk before it
+    is swapped in.
 
     Raises:
         OSError: the file cannot be written at all.
@@ -41,14 +43,29 @@ def write_text_atomic(path: Path, text: str) -> None:
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
-        _keep_mode(path, temp)
+        if mode is None:
+            _keep_mode(path, temp)
+        else:
+            temp.chmod(mode)
         _replace_file(temp, path)
     except PermissionError:
         temp.unlink(missing_ok=True)
-        path.write_text(text, encoding="utf-8")
+        _write_in_place(path, text, mode)
     except OSError:
         temp.unlink(missing_ok=True)
         raise
+
+
+def _write_in_place(path: Path, text: str, mode: int | None) -> None:
+    """Write *text* over *path* itself; with *mode*, the file has it before the text is in."""
+    if mode is None:
+        path.write_text(text, encoding="utf-8")
+        return
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        if hasattr(os, "fchmod"):  # POSIX: a file that existed kept its own mode through open
+            os.fchmod(handle.fileno(), mode)
+        handle.write(text)
 
 
 def _keep_mode(target: Path, temp: Path) -> None:

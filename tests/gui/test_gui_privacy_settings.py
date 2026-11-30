@@ -18,9 +18,10 @@ from teachers_teammate.application.stored_results import RunInProgressError, Sto
 from teachers_teammate.gui import _dialogs
 from teachers_teammate.gui._privacy_settings import (
     DISPLAY_ANONYMIZED_KEY,
-    SETTINGS_KEY,
+    LEGACY_SETTINGS_KEY,
     FlowAcknowledgements,
     display_anonymized,
+    move_old_answers,
     set_display_anonymized,
 )
 from teachers_teammate.gui.settings._page import (
@@ -33,6 +34,7 @@ from teachers_teammate.texts.privacy import NOTHING_REMEMBERED
 from teachers_teammate.texts.privacy import STORED_GROUP, stored_size
 from teachers_teammate.texts._types import Answer
 
+from ..fakes.fake_sending_answers import FakeSendingAnswers
 from ..fakes.memory_settings import MemorySettings
 from ._gui_harness import settings_context
 from teachers_teammate.texts.settings import WHERE_ADDONS
@@ -45,23 +47,24 @@ def _flow(service: str = "Mistral", *, hidden: bool = False, stage: str = "corre
 
 
 @pytest.fixture
-def settings() -> MemorySettings:
-    return MemorySettings()
+def answers() -> FakeSendingAnswers:
+    """The file of the remembered answers, empty."""
+    return FakeSendingAnswers()
 
 
 @pytest.fixture
-def acks(settings: MemorySettings) -> FlowAcknowledgements:
-    return FlowAcknowledgements(lambda: settings)
+def acks(answers: FakeSendingAnswers) -> FlowAcknowledgements:
+    return FlowAcknowledgements(answers.remembered_fingerprints, answers.keep_fingerprints)
 
 
 # ── storage ─────────────────────────────────────────────────────────────────
 
 
-def test_a_remembered_answer_is_stored_as_its_fingerprint(acks, settings) -> None:
+def test_a_remembered_answer_is_stored_as_its_fingerprint(acks, answers) -> None:
     """
     Given  an online proofreading flow
     When   "don't ask again" is remembered for it
-    Then   the list shows what was agreed to, the settings hold the fingerprint only, and the
+    Then   the list shows what was agreed to, the store holds the fingerprint only, and the
            question is skipped for that flow only
     """
     flow = _flow("Mistral")
@@ -75,19 +78,28 @@ def test_a_remembered_answer_is_stored_as_its_fingerprint(acks, settings) -> Non
     )
     assert flow.fingerprint in acks.fingerprints()
     assert _flow("OpenAI").fingerprint not in acks.fingerprints()
-    assert str(settings.store[SETTINGS_KEY]) == flow.fingerprint
+    assert answers.fingerprints == {flow.fingerprint}
 
 
-def test_answers_stored_by_an_earlier_version_are_still_listed_and_honoured(acks, settings) -> None:
+def test_answers_an_earlier_version_left_in_the_window_store_move_to_their_file(
+    acks, answers
+) -> None:
     """
-    Given  a settings value written by an earlier version (fingerprints only, one per line)
-    When   the answers are read
-    Then   both are remembered and each is listed in words
+    Given  two answers an earlier version kept in the window store (one with a summary after a
+           tab), and one answer in the file already
+    When   the old answers are moved
+    Then   all three are remembered and listed in words, and the window store holds none
     """
-    first, second = _flow("Mistral"), _flow("OpenAI")
-    settings.store[SETTINGS_KEY] = f"{first.fingerprint}\n{second.fingerprint}"
+    first, second, third = _flow("Mistral"), _flow("OpenAI"), _flow("Anthropic")
+    answers.fingerprints = {third.fingerprint}
+    window_store = MemorySettings(
+        {LEGACY_SETTINGS_KEY: f"{first.fingerprint}\tProofreading\n{second.fingerprint}"}
+    )
 
-    assert acks.fingerprints() == {first.fingerprint, second.fingerprint}
+    move_old_answers(window_store, acks)
+
+    assert acks.fingerprints() == {first.fingerprint, second.fingerprint, third.fingerprint}
+    assert window_store.store == {}
     summaries = [entry.summary for entry in acks.remembered()]
     assert (
         "Proofreading: Online service (Mistral) · outside the EU — names sent as written"
@@ -99,13 +111,11 @@ def test_answers_stored_by_an_earlier_version_are_still_listed_and_honoured(acks
     )
 
 
-def test_keeping_only_some_answers_forgets_the_rest_and_the_last_removes_the_key(
-    acks, settings
-) -> None:
+def test_keeping_only_some_answers_forgets_the_rest(acks, answers) -> None:
     """
     Given  two remembered answers
     When   only one is kept, then none
-    Then   the other is asked about again, and with none left the setting disappears
+    Then   the other is asked about again, and with none left the store holds nothing
     """
     mistral, openai = _flow("Mistral"), _flow("OpenAI")
     acks.remember(mistral)
@@ -116,21 +126,46 @@ def test_keeping_only_some_answers_forgets_the_rest_and_the_last_removes_the_key
 
     acks.keep_only([])
     assert acks.fingerprints() == set()
-    assert SETTINGS_KEY not in settings.store
+    assert answers.fingerprints == set()
 
 
-def test_forgetting_all_asks_again_for_everything(acks, settings) -> None:
+def test_forgetting_all_asks_again_for_everything(acks, answers) -> None:
     """
     Given  remembered answers
     When   all are forgotten
-    Then   nothing is remembered and the setting is removed
+    Then   nothing is remembered and the store holds nothing
     """
     acks.remember(_flow("Mistral"))
 
     acks.forget_all()
 
     assert acks.remembered() == []
-    assert SETTINGS_KEY not in settings.store
+    assert answers.fingerprints == set()
+
+
+class _RefusingAnswers(FakeSendingAnswers):
+    """A store whose file cannot be written."""
+
+    def keep_fingerprints(self, fingerprints) -> None:
+        raise OSError("read-only folder")
+
+
+def test_an_answer_that_cannot_be_kept_only_means_asking_again() -> None:
+    """
+    Given  a store that cannot be written, and an old answer in the window store
+    When   an answer is remembered, and the old one is moved
+    Then   nothing raises, the app will ask again, and the old answer stays for the next start
+    """
+    refusing = _RefusingAnswers()
+    acks = FlowAcknowledgements(refusing.remembered_fingerprints, refusing.keep_fingerprints)
+    flow = _flow("Mistral")
+    window_store = MemorySettings({LEGACY_SETTINGS_KEY: flow.fingerprint})
+
+    acks.remember(flow)
+    move_old_answers(window_store, acks)
+
+    assert acks.fingerprints() == set()
+    assert window_store.store == {LEGACY_SETTINGS_KEY: flow.fingerprint}
 
 
 # ── the page ───────────────────────────────────────────────────────────────
@@ -373,12 +408,13 @@ def test_ask_again_for_all_clears_the_list_and_is_applied_with_ok(qtbot, acks) -
 
 
 @pytest.mark.gui
-def test_restore_defaults_resets_the_rules_but_not_the_remembered_answers(qtbot, acks) -> None:
+@pytest.mark.use_case("Remember_Sending_Answers")
+def test_restore_defaults_resets_the_rules_and_the_remembered_answers(qtbot, acks) -> None:
     """
     Given  a page with a remembered answer, a custom pattern and the hiding switched off
-    When   "Restore defaults → This page" resets it
-    Then   the patterns and the hiding choice are back to their defaults while the remembered
-           answer stays (it has its own "Ask again" buttons)
+    When   "Restore defaults → This page" resets it, and OK applies the page
+    Then   the patterns and the hiding choice are back to their defaults, and the answer is gone
+           from the list and the store, so the next such run asks again
     """
     acks.remember(_flow("Mistral"))
     page = _make_page(
@@ -393,7 +429,9 @@ def test_restore_defaults_resets_the_rules_but_not_the_remembered_answers(qtbot,
 
     assert page.anonymizer_config().patterns == tuple(DEFAULT_PATTERNS)
     assert page.display_anonymized()
-    assert len(_listed(page)) == 1
+    assert _listed(page) == []
+    page.apply()
+    assert acks.fingerprints() == set()
 
 
 @pytest.mark.gui

@@ -13,4 +13,4 @@ actionlint-py==1.7.12.25
 
 # Security: template injection, unpinned actions, excess permissions. Its exceptions, with their
 # reasons, are in .github/zizmor.yml.
-zizmor==1.32.0
+zizmor==1.33.1

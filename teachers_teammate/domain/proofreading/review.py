@@ -6,7 +6,7 @@ The model explains edits; it never places them.  That is what keeps a stored rev
 teacher edits the text afterwards: the diff is taken again and every current hunk is matched to the
 stored edit it came from.
 
-Coordinates are character offsets into the *plain* text (``TextFormatter.plain_text``, crossed-out
+Coordinates are character offsets into the *plain* text (``Text.plain``, crossed-out
 words included), so a review is anchored on exactly the strings :func:`align` sees.
 
 Pure: no I/O, no Qt, no provider imports.

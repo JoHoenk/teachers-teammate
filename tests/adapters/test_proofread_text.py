@@ -11,8 +11,8 @@ from teachers_teammate.domain.performance_estimate import SpeedStep
 from teachers_teammate.domain.proofreading.edits import EditPart, edits
 from teachers_teammate.domain.proofreading.result import CorrectionOutcome
 from teachers_teammate.domain.proofreading.review import CorrectionReview, edit_note
+from teachers_teammate.domain.text import Text
 from teachers_teammate.exceptions import AnonymizerError, RunStoppedError
-from teachers_teammate.infrastructure.ocr_formats import plain_text_of
 from teachers_teammate.infrastructure.workflow.proofread_text import (
     ProofreadText,
     hide_personal_info,
@@ -472,7 +472,9 @@ class _Fixing(Corrector):
     ) -> CorrectionOutcome:
         self.sent.append(reading)
         corrected = reading.replace("geht", "ging")
-        found = edits(plain_text_of(reading, text_format), plain_text_of(corrected, text_format))
+        found = edits(
+            Text.parse(reading, text_format).plain, Text.parse(corrected, text_format).plain
+        )
         review = CorrectionReview(
             edits=tuple(edit_note(edit, explanation="Zeitform") for edit in found)
         )

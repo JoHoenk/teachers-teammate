@@ -15,10 +15,11 @@ text the model never wrote — the teacher's own corrected text — which is pla
 because a reading offset says nothing about it.  :class:`CarriedFix` carries the word changes, so
 that second text can take them.
 
-Offsets are moved by :class:`~teachers_teammate.domain.proofreading.word_diff.OffsetMap`, which
-knows the layout whitespace the word diff counts as equal.  The result is then checked against the
-model's own changes: the corrected text and the new transcription must differ by exactly the
-words they differed by before, or nothing is carried.
+Offsets are moved by :class:`~teachers_teammate.domain.offset_map.OffsetMap`
+(:meth:`~teachers_teammate.domain.offset_map.OffsetMap.between`), which knows the layout
+whitespace the word diff counts as equal.  The result is then checked against the model's own
+changes: the corrected text and the new transcription must differ by exactly the words they
+differed by before, or nothing is carried.
 
 Pure: no I/O, no Qt, no provider imports.
 """
@@ -30,10 +31,11 @@ from dataclasses import dataclass, replace
 from enum import Enum
 import re
 
+from ..offset_map import OffsetMap
 from .edits import EditPart
 from .review import CorrectionReview, EditNote, UnclearNote, fits
 from .text_edits import TextEdit, apply_edits, fit_gap
-from .word_diff import Hunk, OffsetMap, word_diff
+from .word_diff import Hunk, word_diff
 
 
 class ReadingFix(Enum):
@@ -107,11 +109,11 @@ def carry_reading_fix(
     fixes = tuple(
         WordFix(hunk.raw_start, hunk.raw_end, hunk.original, hunk.corrected) for hunk in hunks
     )
-    through = OffsetMap(old, corrected)
+    through = OffsetMap.between(old, corrected)
     edits: list[TextEdit] = []
     for fix in fixes:
-        start = through.forward(fix.start)
-        end = start if fix.start == fix.end else through.forward(fix.end, end=True)
+        start = through.start(fix.start)
+        end = start if fix.start == fix.end else through.end(fix.end)
         edits.append(fit_gap(corrected, start, end, fix.words))
     result = apply_edits(corrected, tuple(edits))
     landed = word_diff(new, result)
@@ -190,7 +192,7 @@ def _moved(
         (change.raw_start, change.raw_end, change.corrected): index
         for index, change in enumerate(model)
     }
-    through = OffsetMap(old, new)
+    through = OffsetMap.between(old, new)
     notes: list[EditNote] = []
     for note in review.edits:
         parts: list[EditPart] = []
@@ -199,18 +201,14 @@ def _moved(
             if index is not None:
                 start, end = landed[index].raw_start, landed[index].raw_end
             else:
-                start = through.forward(part.raw_start)
-                end = through.forward(part.raw_end, end=True)
+                start = through.start(part.raw_start)
+                end = through.end(part.raw_end)
             parts.append(replace(part, raw_start=start, raw_end=end))
         notes.append(replace(note, parts=tuple(parts), sentences=()))
     unclear: list[UnclearNote] = []
     for question in review.unclear:
-        start = through.forward(question.raw_start)
-        end = (
-            start
-            if question.raw_start == question.raw_end
-            else through.forward(question.raw_end, end=True)
-        )
+        start = through.start(question.raw_start)
+        end = start if question.raw_start == question.raw_end else through.end(question.raw_end)
         if old[question.raw_start : question.raw_end] != new[start:end]:
             return None
         unclear.append(replace(question, raw_start=start, raw_end=end))

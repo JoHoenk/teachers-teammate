@@ -7,6 +7,7 @@ from typing import cast
 
 import pytest
 
+from .._places import locate
 from teachers_teammate.application.composition import build_app_services
 from teachers_teammate.application.ports import OllamaServer, OnlineProviders
 from teachers_teammate.application.providers import ProviderService
@@ -62,6 +63,7 @@ def _service(online: OnlineProviders | None = None, **kwargs) -> ProviderService
         ollama=cast(OllamaServer, _NoServer()),
         credentials=make_api_keys(FakeSecretStore()),
         online=online or _FakeOnline(),
+        locate=locate,
         **kwargs,
     )
 
@@ -72,6 +74,7 @@ def _service_with(server: FakeOllamaServer) -> ProviderService:
         ollama=as_ollama_server(server),
         credentials=make_api_keys(FakeSecretStore()),
         online=_FakeOnline(),
+        locate=locate,
     )
 
 
@@ -266,6 +269,7 @@ def test_provider_key_missing_follows_the_provider_and_environment(
         ollama=cast(OllamaServer, _NoServer()),
         credentials=keys,
         online=_FakeOnline(),
+        locate=locate,
     )
 
     assert service.provider_key_missing(provider) is missing

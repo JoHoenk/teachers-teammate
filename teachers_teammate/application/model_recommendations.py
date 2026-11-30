@@ -48,7 +48,7 @@ from ..domain.model_fit import (
     uses_from_capabilities,
 )
 from ..domain.model_tags import normalize_tag
-from ..domain.ollama_address import normalize_ollama_url
+from ..domain.ollama_address import ServerLocator, ServerPlace, normalize_ollama_url
 from ..domain.stages import Stage
 from ..domain.system_facts import GpuInfo, GpuUsage, SystemUsage
 from ..exceptions import OllamaUnreachableError
@@ -93,6 +93,7 @@ class ModelRecommendationService:
         machine_factor: Callable[[str, ModelCategory], float | None] | None = None,
         hardware: HardwareProbe,
         ollama: OllamaServer,
+        locate: ServerLocator,
     ) -> None:
         """Create the service.
 
@@ -105,11 +106,14 @@ class ModelRecommendationService:
                 of :meth:`rate_ollama_models` may carry.
             hardware: What this computer is: its graphics cards and its memory.  The
                 probe runs once per process, however often the URL changes.
-            ollama: The server the models live on: whether it is this computer, and what a
-                model the catalogue does not know can do.
+            ollama: The server the models live on: what a model the catalogue does not know
+                can do.
+            locate: Whose computer an Ollama address is, so a server elsewhere is not sized
+                against the memory of this one.
         """
         self._effective_model = effective_model
         self._ollama = ollama
+        self._locate = locate
         self._machine_factor_of = machine_factor or (lambda _url, _category: None)
         self._hardware = hardware
         self._probe: _LocalProbe | None = None
@@ -163,7 +167,7 @@ class ModelRecommendationService:
         costs nothing; ``refresh=True`` probes again ("Detect again").
         """
         url = normalize_ollama_url(ollama_url)
-        if not self._ollama.is_local(url):
+        if self._locate(url).place is not ServerPlace.THIS_COMPUTER:
             return choose_profile(
                 gpus=(),
                 apple_unified_memory_gb=None,
@@ -211,7 +215,7 @@ class ModelRecommendationService:
         if concrete_profile(setting) is not None:
             return self.resolve_hardware_profile(setting, ollama_url)
         url = normalize_ollama_url(ollama_url)
-        if not self._ollama.is_local(url):
+        if self._locate(url).place is not ServerPlace.THIS_COMPUTER:
             return self.detect_hardware(url)
         if self._probe is None:
             return None
@@ -224,7 +228,7 @@ class ModelRecommendationService:
         card is still rated by the memory the computer has, so that is read separately and
         once: it is a quick query, unlike the graphics probe.
         """
-        if not self._ollama.is_local(ollama_url):
+        if self._locate(ollama_url).place is not ServerPlace.THIS_COMPUTER:
             return None
         if self._hardware.apple_unified_memory_gb() is not None:
             return None  # the graphics share is carved out of this memory: no second helping

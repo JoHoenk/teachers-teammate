@@ -11,8 +11,8 @@ from __future__ import annotations
 from functools import lru_cache
 
 from ...application.check_document import CheckDocument, mark_for_cursor
+from ...domain.offset_map import OffsetMap
 from ...domain.page_layout import Mark
-from ...domain.proofreading.word_diff import OffsetMap
 from ._masking import Masking
 
 #: How many pairs of texts are remembered: the open document, and what a hiding made of it.
@@ -28,7 +28,7 @@ def mark_in_transcription(doc: CheckDocument, offset: int, text: str) -> Mark | 
     """
     if text == doc.raw_plain:
         return mark_for_cursor(doc, offset)
-    return mark_for_cursor(doc, _to_transcription(text, doc.raw_plain).forward(offset))
+    return mark_for_cursor(doc, _to_transcription(text, doc.raw_plain).start(offset))
 
 
 def mark_in_corrected(doc: CheckDocument, offset: int, masking: Masking) -> Mark | None:
@@ -39,4 +39,4 @@ def mark_in_corrected(doc: CheckDocument, offset: int, masking: Masking) -> Mark
 @lru_cache(maxsize=_CACHE_SIZE)
 def _to_transcription(text: str, raw_plain: str) -> OffsetMap:
     """Map a view's copy of the transcription onto the transcription, once per pair."""
-    return OffsetMap(text, raw_plain)
+    return OffsetMap.between(text, raw_plain)

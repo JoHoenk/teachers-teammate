@@ -18,8 +18,9 @@ import threading
 
 from ..domain.ollama_address import normalize_ollama_url
 from ..domain.performance_estimate import SpeedStep
+from ..domain.speed_records import RunSample, SampleKey
 from .ollama_request import ChatStats
-from .speed_store import RunSample, SampleKey, now_stamp
+from .speed_store import now_stamp
 
 _logger = logging.getLogger(__name__)
 

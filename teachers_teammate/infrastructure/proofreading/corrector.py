@@ -39,7 +39,8 @@ from ...texts.review import (
     UNCLEAR_FAILED,
 )
 from .exchanges import Exchange, ExchangeCost, ProofreadContext, build_exchange
-from .port import ModelPort, OllamaPort
+from .ollama_port import OllamaPort
+from .port import ModelPort
 
 if TYPE_CHECKING:
     from ...domain.formatted_text import TextFormat
@@ -208,8 +209,8 @@ def build_exchange_corrector(
 ) -> ExchangeCorrector:
     """Return the corrector of the exchange *profile* names, on *port*.
 
-    The port is the connection: an :class:`~.port.OllamaPort` for a local server, a
-    :class:`~.port.LangChainPort` for an online provider, or a recording one in a test.
+    The port is the connection: an :class:`~.ollama_port.OllamaPort` for a local server, a
+    :class:`~.langchain_port.LangChainPort` for an online provider, or a recording one in a test.
     """
     exchange = build_exchange(
         profile.exchange, port, cut_off_tries=cut_off_tries, clause_check=clause_check
@@ -234,7 +235,7 @@ def ollama_exchange_corrector(  # noqa: PLR0913  # a request is many independent
 ) -> ExchangeCorrector:
     """Return the corrector of the exchange *profile* names, on an Ollama server.
 
-    The port is the app's own :class:`~.port.OllamaPort` on *client*, so a client that records
+    The port is the app's own :class:`~.ollama_port.OllamaPort` on *client*, so a client that records
     its requests (the evaluation tools') records the exchange's too.  A test passes *port*.
     """
     the_port = port or OllamaPort(client, model, timeout=timeout, num_ctx=num_ctx)

@@ -12,9 +12,11 @@ import pytest
 from teachers_teammate.exceptions import StageError, StageErrorKind
 from teachers_teammate.infrastructure.proofreading.chunking import ChunkingCorrector
 from teachers_teammate.infrastructure.ollama_client import OllamaClient
+from teachers_teammate.infrastructure.ollama_request import ChatStats
 from teachers_teammate.infrastructure.onnx.store import ModelStore
 from teachers_teammate.infrastructure.stage_builder import PipelineComponentFactory, StageBuilder
 from teachers_teammate.interfaces import Corrector
+from tests._places import locate
 from tests.conftest import make_config
 from tools.evaluation.core.modes import ALL_STEPS, Exchange, Step
 from tools.evaluation.run.app_corrector import (
@@ -87,7 +89,10 @@ def test_the_exchange_factory_builds_the_same_chain_as_the_stage_builder(tmp_pat
     client = OllamaClient("http://capture.invalid")
 
     built, _ = StageBuilder(
-        config=config, factory=PipelineComponentFactory(), model_store=ModelStore(tmp_path / "m")
+        config=config,
+        factory=PipelineComponentFactory(),
+        model_store=ModelStore(tmp_path / "m"),
+        locate=locate,
     ).build_correction_and_anonymizer(ollama_client=client)
     ours = app_corrector_factory(
         client, timeout=5.0, exchange=Exchange.TEXT_FIRST, steps=ALL_STEPS
@@ -231,25 +236,24 @@ def test_the_exchange_factory_builds_the_exchange_corrector_in_the_chunking_wrap
 
 
 def _as_client(stand_in: _OneStepClient) -> OllamaClient:
-    """Return the stand-in as the client the factory is typed against: it only calls ``chat``."""
+    """Return the stand-in as the client the factory is typed against: it only chats."""
     return cast(OllamaClient, stand_in)
 
 
 class _OneStepClient:
     """A client that answers step one and fails the test when any other step asks."""
 
-    last_stats = None
-
     def __init__(self, corrected: str = "Ich habe einen Hund.", *, fail: bool = False) -> None:
         self.corrected = corrected
         self.fail = fail
         self.systems: list[str] = []
 
-    def chat(self, model, prompt, *, system="", **_):
+    def chat_with_stats(self, model, prompt, *, system="", **_):
+        """Record the system prompt of the request, and answer it."""
         self.systems.append(system)
         if self.fail:
             raise ConnectionError("no server")
-        return self.corrected
+        return self.corrected, ChatStats()
 
 
 @pytest.mark.use_case("Model_Eval_Comparison")

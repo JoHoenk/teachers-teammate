@@ -164,7 +164,6 @@ class OllamaClient:
         #: reported about it.  A run shares one client between all its stages, so one sink sees
         #: every request of the run and can turn them into a measurement of the machine.
         self._stats_sink = stats_sink
-        self._last_stats: ChatStats | None = None
         #: Called with a :class:`WaitDetail` while a request waits for its first token, so the
         #: run can say what the server is doing.  ``None`` outside a run.
         self.detail_sink: Callable[[WaitDetail], None] | None = None
@@ -174,16 +173,6 @@ class OllamaClient:
         #: ``{model: expires_at}`` of the previous look at ``/api/ps``, which is what tells a
         #: generating model from an idle one.
         self._last_expiry: dict[str, str] = {}
-
-    @property
-    def last_stats(self) -> ChatStats | None:
-        """Return what the server reported about the most recent chat request.
-
-        ``None`` before the first request and after one that never reached the server, so a
-        caller that reads it right after its own request cannot pick up an older answer's
-        numbers.
-        """
-        return self._last_stats
 
     def _client(self) -> ollama.Client:
         """Return an ``ollama.Client`` for :attr:`base_url`."""
@@ -521,7 +510,6 @@ class OllamaClient:
         """
         if stop_requested(self._cancel_event):
             raise RunStoppedError
-        self._last_stats = None
         request = chat_request(
             model,
             prompt,
@@ -629,7 +617,6 @@ class OllamaClient:
         stats = chunk_stats(chunks[-1]) if chunks else ChatStats()
         if waited:
             stats = replace(stats, waited=True)
-        self._last_stats = stats
         # Before the checks below: a request that is refused here still cost the time the
         # server reported, and the sink decides for itself whether the numbers are usable.
         if self._stats_sink is not None:

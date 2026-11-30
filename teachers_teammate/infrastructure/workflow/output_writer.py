@@ -20,6 +20,7 @@ from ...domain.output_files import (
 )
 from ...domain.proofreading.review import CorrectionReview
 from ...domain.task_text import Segment
+from ...domain.text import Text
 from ...exceptions import StageError, StageErrorKind
 from ...interfaces import Anonymizer, DocumentCreator
 from ...messages import (
@@ -28,7 +29,7 @@ from ...messages import (
     output_replaces_another,
 )
 from ...texts.run import RESULTS_CACHED, docx_failed, output_not_saved, text_files_failed
-from ..ocr_formats import plain_text_of, text_of
+from ..ocr_formats import text_of
 from .processing_result import ProcessingResult
 
 
@@ -195,7 +196,7 @@ class OutputWriter:
             jobs.append((targets[ANONYMIZED_TEXT_SUFFIX], anonymized_transcription))
         if jobs and text_format == "markdown":
             # Only Markdown needs the parser (and its dependencies); plain text is written as is.
-            jobs = [(target, plain_text_of(text, text_format)) for target, text in jobs]
+            jobs = [(target, Text.parse(text, text_format).plain) for target, text in jobs]
         for target, text in jobs:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(text, encoding="utf-8")

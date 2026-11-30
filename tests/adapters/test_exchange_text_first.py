@@ -170,7 +170,9 @@ def test_an_online_answer_cut_off_at_its_limit_fails_the_file() -> None:
     from langchain_core.messages import AIMessage  # noqa: PLC0415
 
     from teachers_teammate.exceptions import TRUNCATED_MESSAGE  # noqa: PLC0415
-    from teachers_teammate.infrastructure.proofreading.port import LangChainPort  # noqa: PLC0415
+    from teachers_teammate.infrastructure.proofreading.langchain_port import (  # noqa: PLC0415
+        LangChainPort,
+    )
 
     cut_off_answer = AIMessage(
         content=CORRECTED[:10], response_metadata={"finish_reason": "length"}

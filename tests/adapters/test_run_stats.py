@@ -7,7 +7,7 @@ from dataclasses import replace
 from teachers_teammate.domain.performance_estimate import SpeedStep
 from teachers_teammate.infrastructure.ollama_request import ChatStats
 from teachers_teammate.infrastructure.run_stats import LOAD_THRESHOLD_S, RunStatsCollector
-from teachers_teammate.infrastructure.speed_store import RunSample, SampleKey
+from teachers_teammate.domain.speed_records import RunSample, SampleKey
 
 _SERVER = "http://127.0.0.1:11434"
 _NANOS = 1_000_000_000

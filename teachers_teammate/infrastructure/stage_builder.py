@@ -41,6 +41,7 @@ from ..domain.data_location import (
 from ..domain.formatted_text import MARKDOWN, PLAIN
 from ..domain.hardware_profile import HardwareDetection
 from ..domain.local_models import READER_MODELS
+from ..domain.ollama_address import ServerLocator
 from ..domain.request_profile import RequestProfile
 from ..exceptions import OnlineOcrNotAllowedError, ProviderNotAvailableError
 from ..interfaces import (
@@ -63,14 +64,15 @@ from .evaluation import PortEvaluator
 from .llm_factory import build_llm, get_provider_info
 from .ocr_processor import OllamaOCRProcessor
 from .ollama_client import OllamaClient
-from .ollama_host import ollama_server
 from .onnx.store import ModelStore
 from .ppocr.engine import PpOcrProcessor
 from .preprocessing.recipes import steps_for
 from .preprocessing.steps import StepPipeline
 from .proofreading.chunking import ChunkingCorrector
 from .proofreading.corrector import ProofreadingSettings, build_exchange_corrector
-from .proofreading.port import LangChainPort, ModelPort, OllamaPort
+from .proofreading.langchain_port import LangChainPort
+from .proofreading.ollama_port import OllamaPort
+from .proofreading.port import ModelPort
 from .reporting import StdoutReporter
 from .spacy_models import installed_spacy_models
 from .system_locale import system_language
@@ -348,6 +350,9 @@ class StageBuilder:
     #: needed to size the context window of the local models; ``None`` means "not known" and
     #: keeps the base window.
     hardware: HardwareDetection | None = None
+    #: Says whose computer the Ollama address is.  A run hands over the one the rest of the app
+    #: classifies with, so the number of tries and the privacy badge cannot disagree.
+    locate: ServerLocator = field(kw_only=True)
 
     def _model_port(
         self,
@@ -431,14 +436,7 @@ class StageBuilder:
         cfg = self.config
         ocr = cfg.ocr
         factory = self.factory
-        server = ollama_server(cfg.ollama_url)
-        reason = online_ocr_reason(
-            ocr.engine,
-            ocr.model,
-            server.host,
-            url_is_local=server.is_this_computer,
-            host_is_private=server.is_private,
-        )
+        reason = online_ocr_reason(ocr.engine, ocr.model, self.locate(cfg.ollama_url))
         # With recognition off no page is read, so a model that would read pages online is moot.
         if reason and cfg.recognition_enabled:
             raise OnlineOcrNotAllowedError(reason)
@@ -548,13 +546,10 @@ class StageBuilder:
         the internet is online: it is not one of the teacher's own computers.
         """
         cfg = self.config
-        server = ollama_server(cfg.ollama_url)
         where = llm_stage_location(
             self_hosted=_is_self_hosted(cfg.correction_provider),
             model=cfg.effective_correction_model,
-            url_is_local=server.is_this_computer,
-            host=server.host,
-            host_is_private=server.is_private,
+            server=self.locate(cfg.ollama_url),
         )
         return where is DataLocation.ONLINE
 

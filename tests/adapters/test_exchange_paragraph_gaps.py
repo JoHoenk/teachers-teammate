@@ -10,7 +10,7 @@ from teachers_teammate.domain.proofreading.paragraph_gaps import BREAK
 from teachers_teammate.infrastructure.ollama_client import OllamaClient
 from teachers_teammate.infrastructure.proofreading.exchanges import TextFirstExchange
 from teachers_teammate.infrastructure.proofreading.exchanges.base import ProofreadContext
-from teachers_teammate.infrastructure.proofreading.port import OllamaPort
+from teachers_teammate.infrastructure.proofreading.ollama_port import OllamaPort
 from tests.fakes.fake_ollama import FakeOllama, ProofreadingAnswers
 
 GAP = "\n\n\n\n\n"

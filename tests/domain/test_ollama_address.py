@@ -8,7 +8,8 @@ from __future__ import annotations
 import pytest
 
 from teachers_teammate.domain.ollama_address import (
-    is_local_ollama_url,
+    ServerPlace,
+    locate_server,
     models_include,
     normalize_ollama_url,
     ollama_host,
@@ -76,98 +77,121 @@ def test_ollama_host_names_the_server_a_url_points_at(url: str, host: str) -> No
     assert ollama_host(url) == host
 
 
-# ── is_local_ollama_url ────────────────────────────────────────────────────
+# ── locate_server ──────────────────────────────────────────────────────────
 
 
 @pytest.mark.use_case("Hardware_Profile_Override")
 @pytest.mark.parametrize(
-    ("url", "expected"),
+    ("url", "place"),
     [
-        ("http://localhost:11434", True),
-        ("127.0.0.1:11434", True),
-        ("http://127.0.0.1:11434", True),
-        ("http://127.8.8.8:11434", True),  # whole 127.0.0.0/8 loopback range
-        ("http://[::1]:11434", True),
-        ("http://0.0.0.0:11434", True),
-        ("", True),  # default URL is local
-        ("http://192.168.1.50:11434", False),
-        ("myserver.lan:11434", False),
-        ("http://ollama.example.com", False),
-        ("http://127.example.com:11434", False),  # a host NAME that merely starts with "127."
+        ("http://localhost:11434", ServerPlace.THIS_COMPUTER),
+        ("127.0.0.1:11434", ServerPlace.THIS_COMPUTER),
+        ("http://127.0.0.1:11434", ServerPlace.THIS_COMPUTER),
+        ("http://127.8.8.8:11434", ServerPlace.THIS_COMPUTER),  # whole 127.0.0.0/8 range
+        ("http://[::1]:11434", ServerPlace.THIS_COMPUTER),
+        ("http://0.0.0.0:11434", ServerPlace.THIS_COMPUTER),
+        ("", ServerPlace.THIS_COMPUTER),  # the default URL is this computer
+        ("http://192.168.1.50:11434", ServerPlace.PRIVATE_NETWORK),
+        ("myserver.lan:11434", ServerPlace.PRIVATE_NETWORK),
+        ("http://203.0.113.7:11434", ServerPlace.PUBLIC),
+        ("http://ollama.example.com", ServerPlace.PUBLIC),
+        ("http://127.example.com:11434", ServerPlace.PUBLIC),  # a NAME that starts with "127."
     ],
 )
-def test_is_local_ollama_url(url: str, expected: bool) -> None:
+def test_locate_server_says_whose_computer_the_address_is(url: str, place: ServerPlace) -> None:
     """
     Given  an Ollama server URL (and no own addresses handed in)
-    When   is_local_ollama_url is called
-    Then   loopback addresses (and the default URL) count as local, hosts do not
+    When   locate_server() reads it
+    Then   loopback (and the default URL) is this computer, a private address or LAN name is the
+           teacher's own network, and anything else is on the internet
     """
-    assert is_local_ollama_url(url, own_addresses=tuple, windows_hosts=tuple) is expected
+    assert locate_server(url, own_addresses=tuple, windows_hosts=tuple).place is place
 
 
 @pytest.mark.parametrize(
     "url", ["", "localhost:11434", "http://127.0.0.1:11434", "http://[::1]:11434"]
 )
-def test_is_local_ollama_url_answers_loopback_without_looking_up_own_names(url: str) -> None:
+def test_locate_server_answers_loopback_without_looking_up_own_names(url: str) -> None:
     """
     Given  a lookup of the computer's own names that must never run
-    When   is_local_ollama_url is called with the default or a loopback URL
-    Then   it answers True without that (possibly slow) lookup
+    When   locate_server() is called with the default or a loopback URL
+    Then   it answers "this computer" without that (possibly slow) lookup
     """
 
     def forbidden() -> frozenset[str]:
         raise AssertionError("own names looked up for a loopback URL")
 
-    assert is_local_ollama_url(url, own_addresses=forbidden, windows_hosts=forbidden) is True
+    assert locate_server(url, own_addresses=forbidden, windows_hosts=forbidden).place is (
+        ServerPlace.THIS_COMPUTER
+    )
 
 
 @pytest.mark.use_case("Hardware_Profile_Override")
 @pytest.mark.parametrize(
-    ("url", "expected"),
+    ("url", "place"),
     [
-        ("http://studio-pc:11434", True),  # this computer's host name
-        ("http://STUDIO-PC.local:11434", True),  # case does not matter
-        ("http://10.0.0.7:11434", True),  # this computer's own LAN address
-        ("http://10.0.0.8:11434", False),  # another computer on the same network
+        ("http://studio-pc:11434", ServerPlace.THIS_COMPUTER),  # this computer's host name
+        ("http://STUDIO-PC.local:11434", ServerPlace.THIS_COMPUTER),  # case does not matter
+        ("http://10.0.0.7:11434", ServerPlace.THIS_COMPUTER),  # this computer's own LAN address
+        ("http://10.0.0.8:11434", ServerPlace.PRIVATE_NETWORK),  # another PC on the same network
     ],
 )
-def test_is_local_ollama_url_recognises_the_computers_own_names(url: str, expected: bool) -> None:
+def test_locate_server_recognises_the_computers_own_names(url: str, place: ServerPlace) -> None:
     """
     Given  a computer that knows itself as "studio-pc", "studio-pc.local" and 10.0.0.7
     When   the Ollama URL names one of these
-    Then   it counts as local (the GPU of this computer is the one that runs the models)
+    Then   the server runs on this computer, so nothing sent to it leaves it
     """
 
     def names() -> frozenset[str]:
         return frozenset({"studio-pc", "studio-pc.local", "10.0.0.7"})
 
-    assert is_local_ollama_url(url, own_addresses=names, windows_hosts=tuple) is expected
+    assert locate_server(url, own_addresses=names, windows_hosts=tuple).place is place
+
+
+def test_a_computer_reachable_only_by_a_public_name_is_not_on_a_private_network() -> None:
+    """
+    Given  a server that is this computer, named by a name on the internet
+    When   locate_server() reads it
+    Then   it is this computer, but not an address on a network the teacher controls — the
+           refusal of online text recognition still refuses that page
+    """
+
+    def names() -> frozenset[str]:
+        return frozenset({"studio.example.com"})
+
+    address = locate_server(
+        "http://studio.example.com:11434", own_addresses=names, windows_hosts=tuple
+    )
+    assert address.place is ServerPlace.THIS_COMPUTER
+    assert address.is_this_computer is True
+    assert address.is_private is False
 
 
 @pytest.mark.use_case("Hardware_Profile_Override")
 @pytest.mark.parametrize(
-    ("url", "wsl", "expected"),
+    ("windows_hosts", "place", "is_this_computer"),
     [
-        ("http://172.28.0.1:11434", True, True),  # the Windows computer behind WSL
-        ("http://172.28.0.1:11434", False, False),  # a figure of the Linux side is not its own
+        (frozenset({"172.28.0.1"}), ServerPlace.WINDOWS_HOST, True),  # the Windows PC behind WSL
+        (frozenset(), ServerPlace.PRIVATE_NETWORK, False),  # only a name it was not told
     ],
 )
-def test_the_windows_host_of_wsl_counts_only_when_it_is_asked_for(
-    url: str, wsl: bool, expected: bool
+def test_the_windows_host_of_wsl_is_this_computer(
+    windows_hosts: frozenset[str], place: ServerPlace, is_this_computer: bool
 ) -> None:
     """
     Given  the address of the Windows computer behind this WSL session
-    When   is_local_ollama_url is asked with and without that host
-    Then   it counts as this computer only for a caller that hands it in
+    When   locate_server() is asked with and without that host
+    Then   it is the same physical computer when it was told the host, and only a server on the
+           network when it was not
     """
-
-    def windows_hosts() -> frozenset[str]:
-        return frozenset({"172.28.0.1"})
-
-    assert (
-        is_local_ollama_url(url, own_addresses=tuple, windows_hosts=windows_hosts if wsl else tuple)
-        is expected
+    address = locate_server(
+        "http://172.28.0.1:11434",
+        own_addresses=tuple,
+        windows_hosts=lambda: windows_hosts,
     )
+    assert address.place is place
+    assert address.is_this_computer is is_this_computer
 
 
 # ── models_include ─────────────────────────────────────────────────────────

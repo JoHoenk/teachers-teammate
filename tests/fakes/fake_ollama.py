@@ -200,10 +200,12 @@ class Request:
 
 @dataclass(frozen=True)
 class ChatReport:
-    """What the last chunk of an answer reports: its token counts and its durations in ns."""
+    """What the last chunk of an answer reports: why it ended, its counts and its durations in ns."""
 
     prompt_eval_count: int = 10
     eval_count: int = 2
+    done_reason: str = "stop"
+    """``stop`` for an answer that came back whole, ``length`` for one a limit cut off."""
     total_duration: int = 2_000_000_000
     load_duration: int = 1_500_000_000
     prompt_eval_duration: int = 300_000_000
@@ -616,7 +618,7 @@ def _handler_for(fake: FakeOllama) -> type[BaseHTTPRequestHandler]:
                     "created_at": MODIFIED_AT,
                     "message": {"role": "assistant", "content": ""},
                     "done": True,
-                    "done_reason": "stop",
+                    "done_reason": report.done_reason,
                     "prompt_eval_count": report.prompt_eval_count,
                     "eval_count": report.eval_count,
                     "total_duration": report.total_duration,

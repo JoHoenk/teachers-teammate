@@ -15,9 +15,9 @@ from PySide6.QtTest import QTest
 
 from teachers_teammate.application.check_document import CheckDocument, check_document_of
 from teachers_teammate.application.check_items import ItemKind
-from teachers_teammate.application.formatting import TextFormatter
 from teachers_teammate.domain.document_edits import apply_edits
 from teachers_teammate.domain.formatted_text import TextFormat
+from teachers_teammate.domain.markdown_render import render, render_markdown
 from teachers_teammate.domain.proofreading.edits import edits
 from teachers_teammate.domain.proofreading.review import (
     CorrectionReview,
@@ -25,6 +25,7 @@ from teachers_teammate.domain.proofreading.review import (
     edit_note,
 )
 from teachers_teammate.domain.proofreading.text_edits import TextEdit
+from teachers_teammate.domain.text import Text
 from teachers_teammate.gui import _theme
 from teachers_teammate.gui._formatted_text import document_from_qt
 from teachers_teammate.gui.check import _style
@@ -61,8 +62,8 @@ def _document(
     task_marks: tuple[str, ...] = (),
 ) -> CheckDocument:
     """Return the Check tab's data for a stored document with a proofreading."""
-    raw_plain = TextFormatter.plain_text(raw, text_format)
-    corrected_plain = TextFormatter.plain_text(corrected, text_format)
+    raw_plain = Text.parse(raw, text_format).plain
+    corrected_plain = Text.parse(corrected, text_format).plain
     notes = (
         CorrectionReview(
             edits=tuple(
@@ -134,7 +135,7 @@ def _select(view: CheckTextView, words: str) -> None:
 def _stored(view: CheckTextView) -> str:
     """The text *view* would store, in the notation of its document."""
     doc = document_from_qt(view.document())
-    return TextFormatter.markdown(doc) if view._format == "markdown" else TextFormatter.plain(doc)
+    return render(doc, view._format)
 
 
 def _colour_at(view: CheckTextView, word: str) -> str:
@@ -202,8 +203,7 @@ def test_the_ranges_of_another_text_are_dropped(qtbot) -> None:
 
 def _canonical(text: str, text_format: TextFormat) -> str:
     """Return *text* in the notation a view stores, without the layout it does not show."""
-    doc = TextFormatter.document(text, text_format)
-    return TextFormatter.markdown(doc) if text_format == "markdown" else TextFormatter.plain(doc)
+    return render(Text.parse(text, text_format).document, text_format)
 
 
 # ── The marks ─────────────────────────────────────────────────────────────
@@ -751,8 +751,8 @@ def test_the_window_and_the_domain_write_the_same_markdown(
 
     view.apply_plain_edits([edit])
 
-    assert _stored(view) == TextFormatter.markdown(
-        apply_edits(TextFormatter.document(markdown, "markdown"), [edit])
+    assert _stored(view) == render_markdown(
+        apply_edits(Text.parse(markdown, "markdown").document, [edit])
     )
 
 

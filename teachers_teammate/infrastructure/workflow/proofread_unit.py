@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 
     from ...config import Config
     from ...domain.hardware_profile import HardwareDetection
+    from ...domain.ollama_address import ServerLocator
     from ...infrastructure.onnx.store import ModelStore
     from ...infrastructure.speed_store import SampleStore
     from ...interfaces import Reporter
@@ -31,7 +32,7 @@ if TYPE_CHECKING:
 __all__ = ["proofread_unit_for"]
 
 
-def proofread_unit_for(
+def proofread_unit_for(  # noqa: PLR0913  # one keyword per thing the unit is built with
     config: Config,
     *,
     factory: PipelineComponentFactory,
@@ -39,6 +40,7 @@ def proofread_unit_for(
     reporter: Reporter,
     samples: SampleStore,
     client_factory: ClientFactory,
+    locate: ServerLocator,
     hardware: HardwareDetection | None = None,
     stop_event: threading.Event | None = None,
 ) -> ProofreadText:
@@ -51,6 +53,7 @@ def proofread_unit_for(
         reporter: The sink of the unit's status lines and warnings.
         samples: Where the sample of the answer's speed goes, as a run's does.
         client_factory: Builds the unit's Ollama client — the app's only one, as a run's is.
+        locate: Says whose computer the model's server is, as the badge and a run are told.
         hardware: The computer that runs the models, for the context window; ``None`` keeps the
             base window.
         stop_event: Set to abandon the request that is waiting, as a run's *Stop now* does.
@@ -60,6 +63,7 @@ def proofread_unit_for(
         factory=factory,
         model_store=model_store,
         reporter=reporter,
+        locate=locate,
         hardware=hardware,
     )
     collector = RunStatsCollector(config.ollama_url, samples.add)

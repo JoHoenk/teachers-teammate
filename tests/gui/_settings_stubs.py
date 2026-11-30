@@ -35,9 +35,12 @@ from teachers_teammate.domain.name_models import (
     SPACY_MODELS,
     spacy_model_for,
 )
+from teachers_teammate.domain.ollama_address import ServerPlace
 from teachers_teammate.domain.ollama_discovery import DiscoveryScope, OllamaState
 from teachers_teammate.domain.performance_estimate import TimeRange
 from teachers_teammate.domain.providers import AddonPackage, ProviderInfo
+
+from tests._places import locate
 
 from ._service_stubs import RecommendationServiceStub, context_choice_from
 
@@ -135,7 +138,13 @@ class DummyAppService(RecommendationServiceStub):
 
     def describe_llm_location(self, provider: str, model: str, ollama_url: str) -> StageLocation:
         """Answer with the real rule, so the pages' labels and hints follow the provider info."""
-        return llm_location(provider, model, ollama_url, self.get_provider_info)
+        return llm_location(
+            provider,
+            model,
+            ollama_url,
+            self.get_provider_info,
+            locate,
+        )
 
     def get_provider_data_region(self, provider: str) -> str:
         """Answer with the region the provider info names, as the real service does."""
@@ -159,8 +168,12 @@ class DummyAppService(RecommendationServiceStub):
 
     def ollama_status(self, url: str) -> OllamaStatus:
         """Answer as a running server would: the pages' status line then has nothing to fix."""
-        _ = url
-        return OllamaStatus(state=OllamaState.RUNNING, version="0.12.3", model_count=2)
+        return OllamaStatus(
+            state=OllamaState.RUNNING,
+            place=self.place(url),
+            version="0.12.3",
+            model_count=2,
+        )
 
     def discover_ollama_servers(self, scope: DiscoveryScope) -> list:
         _ = scope
@@ -169,13 +182,9 @@ class DummyAppService(RecommendationServiceStub):
     def start_ollama(self) -> None:
         pass
 
-    def is_local(self, url: str, *, include_wsl_host: bool = False) -> bool:
+    def place(self, url: str) -> ServerPlace:
         """Answer as the real check does for the addresses the pages use."""
-        _ = include_wsl_host
-        return url.startswith("http://127.0.0.1") or url.startswith("http://localhost")
-
-    def normalize(self, url: str) -> str:
-        return url.rstrip("/")
+        return locate(url).place
 
     def addon_license(self, package: str) -> str | None:
         _ = package
@@ -424,7 +433,7 @@ class SetupAppService(DummyAppService):
             system_memory_gb=32.0,
             card_gb=16.0,
             ollama_running=self.ollama_running,
-            ollama_here=self.is_local(answers.ollama_url, include_wsl_host=True),
+            ollama_here=self.place(answers.ollama_url).is_this_computer,
             installed_tags=frozenset(self.installed),
             free_disk_gb=self.free_disk_gb,
             removal_on=bool(current.get("anonymization_enabled")),
@@ -438,8 +447,9 @@ class SetupAppService(DummyAppService):
 
     def privacy_case(self, answers: SetupAnswers) -> PrivacyCase:
         """Answer as the real service does: the address is asked only for a local proofreading."""
-        here = answers.proofreading is not ProofreadingPlace.LOCAL or self.is_local(
-            answers.ollama_url, include_wsl_host=True
+        here = (
+            answers.proofreading is not ProofreadingPlace.LOCAL
+            or self.place(answers.ollama_url).is_this_computer
         )
         return answers.privacy_case(ollama_here=here)
 

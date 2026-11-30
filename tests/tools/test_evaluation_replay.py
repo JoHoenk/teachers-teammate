@@ -113,6 +113,16 @@ def test_the_corrected_text_is_cut_where_the_app_cuts_its_source() -> None:
     assert pieces == ("Ein Hund läuft.", "Er bellt sehr laut.")
 
 
+def test_a_word_put_in_front_of_a_piece_belongs_to_that_piece() -> None:
+    """Given  a corrected text that only put a word in front of the second piece
+    When   it is cut where the pieces cut the source
+    Then   the word starts the second piece, and the first piece ends where it did
+    """
+    pieces = replay.corrected_pieces(SOURCE, "Ein Hund lauft.\n\nUnd Er bellt laut.", CHUNKS)
+
+    assert pieces == ("Ein Hund lauft.", "Und Er bellt laut.")
+
+
 def test_a_word_between_two_pieces_is_refused() -> None:
     """Given  a corrected text that joined the two pieces into one sentence
     When   it is cut where the pieces cut the source

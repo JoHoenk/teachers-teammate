@@ -101,7 +101,7 @@ class TextLoss:
 def measure(source: str, corrected: str, hunks: Sequence[Hunk] | None = None) -> TextLoss:
     """Return what *corrected* kept of *source*.
 
-    Both texts must be plain (see ``TextFormatter.plain_text``): the diff is the app's own word
+    Both texts must be plain (see ``Text.plain``): the diff is the app's own word
     diff, so the run is the one a teacher would see as a deleted stretch of text.  A caller that
     has the diff already passes it as *hunks*.
     """

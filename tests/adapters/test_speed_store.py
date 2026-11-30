@@ -6,16 +6,18 @@ import json
 from pathlib import Path
 
 from teachers_teammate.domain.performance_estimate import ModelSpeed, SpeedStep, StepOutcome
+from teachers_teammate.domain.speed_records import (
+    RunSample,
+    SampleKey,
+    SpeedKey,
+    SpeedRecord,
+    StepRecord,
+)
 from teachers_teammate.infrastructure.speed_store import (
     KEEP_SAMPLES,
     SCHEMA,
-    RunSample,
-    SampleKey,
     SampleStore,
-    SpeedKey,
-    SpeedRecord,
     SpeedStore,
-    StepRecord,
     now_stamp,
 )
 
@@ -84,6 +86,59 @@ def test_a_saved_measurement_comes_back_unchanged(tmp_path: Path) -> None:
     speed = stored.record.measured(SpeedStep.PROOFREADING)
     assert speed == _speed()
     assert stored.record.step(SpeedStep.READING).outcome is StepOutcome.SKIPPED
+
+
+def test_a_saved_measurement_is_written_in_the_bytes_of_before(tmp_path: Path) -> None:
+    """
+    Given  a store with one measurement of the proofreading step
+    When   it is saved
+    Then   the file holds exactly the bytes this app has always written: two indented levels, the
+           schema first, and every field of the measurement in its order
+    """
+    store = SpeedStore(tmp_path / "measurements.json")
+
+    store.save(_record())
+
+    assert (
+        store.path.read_text(encoding="utf-8")
+        == """{
+  "schema": 1,
+  "measurements": [
+    {
+      "server": "http://127.0.0.1:11434",
+      "tag": "gemma4:e4b",
+      "digest": "sha256:aaa",
+      "ollama_version": "0.40.15",
+      "gpu": "AMD Radeon RX 9070 XT",
+      "measured_at": "2026-11-13T10:00:00+00:00",
+      "on_battery": false,
+      "shared": true,
+      "swaps": false,
+      "steps": [
+        {
+          "step": "proofreading",
+          "outcome": "measured",
+          "message": "",
+          "speed": {
+            "read_tps": 1000.0,
+            "write_tps": 100.0,
+            "load_s": 3.0,
+            "on_card": 0.8,
+            "image_tokens": 1500,
+            "chars_per_token": 4.2
+          }
+        },
+        {
+          "step": "reading",
+          "outcome": "skipped",
+          "message": "",
+          "speed": null
+        }
+      ]
+    }
+  ]
+}"""
+    )
 
 
 def test_a_missing_file_has_no_measurements(tmp_path: Path) -> None:
@@ -243,12 +298,13 @@ def test_a_broken_file_is_ignored(tmp_path: Path) -> None:
     """
     Given  a file that is not JSON
     When   the store reads it
-    Then   it reports no measurements rather than failing
+    Then   it reports no measurements rather than failing, and the file is left where it is
     """
     path = tmp_path / "measurements.json"
     path.write_text("{not json", encoding="utf-8")
 
     assert SpeedStore(path).records() == ()
+    assert path.read_text(encoding="utf-8") == "{not json"
 
 
 def test_an_unreadable_measurement_is_skipped(tmp_path: Path) -> None:
@@ -405,6 +461,57 @@ def _sample_key(**kwargs) -> SampleKey:
     }
     values.update(kwargs)
     return SampleKey(**values)
+
+
+def test_a_saved_sample_is_written_in_the_bytes_of_before(tmp_path: Path) -> None:
+    """
+    Given  a store with one sample of a proofread document
+    When   it is saved
+    Then   the file holds exactly the bytes this app has always written: two indented levels, the
+           schema first, and every number of the sample in its order
+    """
+    store = SampleStore(tmp_path / "samples.json")
+
+    store.add(
+        _sample_key(),
+        RunSample(
+            read_tps=10.0,
+            write_tps=20.0,
+            load_s=1.0,
+            image_tokens=100,
+            answer_tokens=200,
+            words=300,
+            pieces=2,
+            at="2026-11-13T10:00:00+00:00",
+        ),
+    )
+
+    assert (
+        store.path.read_text(encoding="utf-8")
+        == """{
+  "schema": 1,
+  "samples": [
+    {
+      "server": "http://127.0.0.1:11434",
+      "tag": "gemma4:e4b",
+      "step": "proofreading",
+      "mode": "review",
+      "samples": [
+        {
+          "read_tps": 10.0,
+          "write_tps": 20.0,
+          "load_s": 1.0,
+          "image_tokens": 100,
+          "answer_tokens": 200,
+          "words": 300,
+          "pieces": 2,
+          "at": "2026-11-13T10:00:00+00:00"
+        }
+      ]
+    }
+  ]
+}"""
+    )
 
 
 def test_a_saved_sample_comes_back_unchanged(tmp_path: Path) -> None:

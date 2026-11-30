@@ -34,10 +34,11 @@ from teachers_teammate.infrastructure.storage_root import resolve_artifact_dir
 from teachers_teammate.infrastructure.teacher_work_store import TeacherWorkStore
 from teachers_teammate.texts import check as check_text
 from teachers_teammate.texts._types import Notice
-from tests.conftest import make_config
+from tests.conftest import make_config, teacher_work_store
 
 from tests.fakes.memory_settings import MemorySettings, SharedMemorySettings
 
+from ._service_stubs import stored_location
 from ._gui_harness import (
     DummyWorker,
     main_window,
@@ -165,7 +166,7 @@ def test_check_controller_ocr_edit_is_stored_as_the_teachers_work(main_window, s
     assert state.reading == "raw old"
     assert state.correction_done is False
     assert state.answer_text == ""
-    work = TeacherWorkStore().load(compute_file_hash(source))
+    work = teacher_work_store().load(compute_file_hash(source))
     assert work is not None
     assert work.transcription is not None
     assert work.transcription.text == "row old"
@@ -271,7 +272,7 @@ def test_check_controller_correction_edit_is_stored_as_the_teachers_work(
     assert state is not None
     assert state.correction_done is True
     assert state.answer_text == "corr old"
-    work = TeacherWorkStore().load(compute_file_hash(source))
+    work = teacher_work_store().load(compute_file_hash(source))
     assert work is not None
     assert work.corrections is not None
     assert work.corrections.text == "corr edited"
@@ -883,8 +884,8 @@ def test_an_edit_goes_to_the_open_document_not_to_the_selected_row(
 
     main_window._check_controller.on_transcription_edited("raw edited")
 
-    work_a = TeacherWorkStore().load(compute_file_hash(source_a))
-    work_b = TeacherWorkStore().load(compute_file_hash(source_b))
+    work_a = teacher_work_store().load(compute_file_hash(source_a))
+    work_b = teacher_work_store().load(compute_file_hash(source_b))
     assert work_a is not None
     assert work_a.transcription is not None
     assert work_a.transcription.text == "raw edited"
@@ -1029,7 +1030,7 @@ def test_checked_marks_the_corrections_and_shows_in_the_queue(main_window, store
 
     main_window._check_controller.page._checked_btn.click()
 
-    work = TeacherWorkStore().load(compute_file_hash(source))
+    work = teacher_work_store().load(compute_file_hash(source))
     assert work is not None
     assert work.corrections is not None
     assert work.corrections.checked is True
@@ -1054,7 +1055,7 @@ def test_checked_without_a_proofreading_marks_the_text_and_keeps_a_copy(
 
     main_window._check_controller.page._checked_btn.click()
 
-    work = TeacherWorkStore().load(compute_file_hash(source))
+    work = teacher_work_store().load(compute_file_hash(source))
     assert work is not None
     assert work.transcription is not None
     assert work.transcription.checked is True
@@ -1086,7 +1087,7 @@ def test_showing_a_card_records_that_the_teacher_looked_at_it(main_window, store
 
     main_window._check_controller.open_document(source_id)
 
-    work = TeacherWorkStore().load(compute_file_hash(Path(source_id)))
+    work = teacher_work_store().load(compute_file_hash(Path(source_id)))
     assert work is not None
     assert work.corrections is not None
     assert work.corrections.looked_at == frozenset({"edit:1"})
@@ -1108,7 +1109,7 @@ def test_checked_is_its_own_undo(main_window, stored) -> None:
 
     main_window._check_controller.page._checked_btn.click()
 
-    work = TeacherWorkStore().load(compute_file_hash(Path(source_id)))
+    work = teacher_work_store().load(compute_file_hash(Path(source_id)))
     assert work is None or work.corrections is None or work.corrections.checked is False
     assert main_window._results_table.item(0, ResultsTable._COL_CHECKED).text() == ""
 
@@ -1143,7 +1144,7 @@ def test_an_edit_that_cannot_be_stored_says_so(main_window, monkeypatch, stored,
     assert len(shown) == 1
     assert shown[0].title == "Not saved"
     assert "newer version" in shown[0].body
-    stored_work = TeacherWorkStore().load(compute_file_hash(Path(source_id)))
+    stored_work = teacher_work_store().load(compute_file_hash(Path(source_id)))
     # Looking at the first card was stored before the store started to refuse; the edit was not.
     assert stored_work is None or (
         stored_work.transcription is None
@@ -1193,7 +1194,7 @@ def test_checked_stores_a_typed_edit_first(main_window, stored) -> None:
 
     main_window._check_controller.page._checked_btn.click()
 
-    work = TeacherWorkStore().load(compute_file_hash(Path(source_id)))
+    work = teacher_work_store().load(compute_file_hash(Path(source_id)))
     assert work is not None and work.corrections is not None
     assert work.corrections.text == "typed text"
     assert work.corrections.checked is True
@@ -1264,7 +1265,7 @@ def alone(qtbot, monkeypatch, tmp_path: Path) -> _Alone:
     cfg = make_config(tmp_path)
     cfg.input_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(panel, "to_config", lambda: cfg)
-    table = ResultsTable()
+    table = ResultsTable(sent_location=stored_location)
     qtbot.addWidget(table)
     sources: list[str] = []
     for name in ("a.txt", "b.txt"):

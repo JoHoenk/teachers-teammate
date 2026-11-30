@@ -30,9 +30,13 @@ from teachers_teammate.infrastructure.state_repository import (
     StateRepository,
     compute_file_hash,
 )
-from teachers_teammate.infrastructure.teacher_work_store import TeacherWorkStore
 from teachers_teammate.infrastructure.workflow.cache_service import CacheReconciliationService
-from tests.conftest import fake_reader_store, make_config, make_key_facts
+from tests.conftest import (
+    fake_reader_store,
+    make_config,
+    make_key_facts,
+    teacher_work_store,
+)
 from tests.fakes.fake_hardware_probe import FakeHardwareProbe
 from tests.fakes.fake_ollama_server import FakeOllamaServer
 
@@ -156,7 +160,7 @@ def _repo_with_document(
 
 def _commands_for(repo: StateRepository, **kwargs) -> DocumentCommands:
     """The window's write commands over *repo*, with the teacher's work in a temporary folder."""
-    work_store = kwargs.pop("work_store", TeacherWorkStore())
+    work_store = kwargs.pop("work_store", teacher_work_store())
     kwargs.setdefault(
         "documents_for",
         lambda _config: FileDocumentStore(repo, work_store),
@@ -263,7 +267,7 @@ def _proofread(
 
 def _change_work(source: Path, change) -> None:
     """Apply *change* to the work of *source*, as the window's commands do."""
-    TeacherWorkStore().update(compute_file_hash(source), source.name, change)
+    teacher_work_store().update(compute_file_hash(source), source.name, change)
 
 
 def _texts_of(repo: StateRepository, source: Path, work: TeacherWork | None) -> DocumentTexts:

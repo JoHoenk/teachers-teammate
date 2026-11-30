@@ -32,9 +32,11 @@ from teachers_teammate.domain.data_location import (
     is_ollama_cloud_model,
     online_ocr_reason,
 )
+from teachers_teammate.domain.ollama_address import ServerAddress, ServerPlace, locate_server
 from teachers_teammate.domain.providers import ProviderInfo
 from teachers_teammate.domain.stages import Stage
 from teachers_teammate.texts import privacy
+from tests._places import locate
 from tests.conftest import make_config
 
 _PROVIDERS = {
@@ -101,6 +103,11 @@ def test_ollama_cloud_host(host: str, expected: bool) -> None:
 
 # ── classify_ollama ────────────────────────────────────────────────────────
 
+#: The server of this computer, of another computer in the school, and one on the internet.
+_LOCAL_SERVER = ServerAddress(host="localhost", place=ServerPlace.THIS_COMPUTER)
+_SCHOOL_SERVER = ServerAddress(host="school-server", place=ServerPlace.PRIVATE_NETWORK)
+_INTERNET_SERVER = ServerAddress(host="ollama.com", place=ServerPlace.PUBLIC)
+
 
 def test_classify_ollama_on_this_computer() -> None:
     """
@@ -108,7 +115,7 @@ def test_classify_ollama_on_this_computer() -> None:
     When   classify_ollama() runs
     Then   the step is on this computer
     """
-    loc = classify_ollama("qwen3.5:9b", url_is_local=True, host="localhost", host_is_private=True)
+    loc = classify_ollama("qwen3.5:9b", server=_LOCAL_SERVER)
     assert loc.location is DataLocation.THIS_COMPUTER
     assert loc.label == "On this computer"
 
@@ -119,31 +126,27 @@ def test_classify_ollama_on_another_computer_names_the_host() -> None:
     When   classify_ollama() runs
     Then   the step is on another computer and the label names it
     """
-    loc = classify_ollama(
-        "qwen3.5:9b", url_is_local=False, host="school-server", host_is_private=True
-    )
+    loc = classify_ollama("qwen3.5:9b", server=_SCHOOL_SERVER)
     assert loc.location is DataLocation.OTHER_COMPUTER
     assert loc.label == "On another computer (school-server)"
 
 
 @pytest.mark.parametrize(
-    ("model", "url_is_local", "host", "host_is_private"),
+    ("model", "server"),
     [
-        ("gpt-oss:120b-cloud", True, "localhost", True),
-        ("qwen3.5:9b", False, "ollama.com", False),
+        ("gpt-oss:120b-cloud", _LOCAL_SERVER),
+        ("qwen3.5:9b", _INTERNET_SERVER),
     ],
 )
 def test_classify_ollama_cloud_is_online_even_via_local_server(
-    model: str, url_is_local: bool, host: str, host_is_private: bool
+    model: str, server: ServerAddress
 ) -> None:
     """
     Given  an Ollama cloud model (through the local server) or Ollama's hosted API
     When   classify_ollama() runs
     Then   the step is an online service
     """
-    loc = classify_ollama(
-        model, url_is_local=url_is_local, host=host, host_is_private=host_is_private
-    )
+    loc = classify_ollama(model, server=server)
     assert loc.location is DataLocation.ONLINE
     assert loc.label == "Online service (Ollama cloud) · outside the EU"
 
@@ -157,7 +160,9 @@ def test_classify_ollama_on_a_private_address_is_another_computer(host: str) -> 
     When   classify_ollama() runs
     Then   the step is on another computer the teacher controls, never online
     """
-    loc = classify_ollama("qwen3.5:9b", url_is_local=False, host=host, host_is_private=True)
+    loc = classify_ollama(
+        "qwen3.5:9b", server=ServerAddress(host=host, place=ServerPlace.PRIVATE_NETWORK)
+    )
     assert loc.location is DataLocation.OTHER_COMPUTER
     assert loc.host == host
 
@@ -169,7 +174,7 @@ def test_classify_ollama_on_a_public_address_is_online(host: str) -> None:
     When   classify_ollama() runs
     Then   the step is an online service, because the data crosses the internet to reach it
     """
-    loc = classify_ollama("qwen3.5:9b", url_is_local=False, host=host, host_is_private=False)
+    loc = classify_ollama("qwen3.5:9b", server=ServerAddress(host=host, place=ServerPlace.PUBLIC))
     assert loc.location is DataLocation.ONLINE
     assert loc.label == "Online service (Ollama) · outside the EU"
     assert loc.host == host
@@ -185,9 +190,7 @@ def test_online_ocr_engines_are_refused(engine: str) -> None:
     When   online_ocr_reason() is asked
     Then   a reason mentioning the whole page is returned
     """
-    assert "whole page" in online_ocr_reason(
-        engine, "gpt-4o", "localhost", url_is_local=True, host_is_private=True
-    )
+    assert "whole page" in online_ocr_reason(engine, "gpt-4o", _LOCAL_SERVER)
 
 
 @pytest.mark.parametrize(
@@ -205,7 +208,11 @@ def test_local_ocr_is_allowed(engine: str, model: str, host: str) -> None:
     When   online_ocr_reason() is asked
     Then   there is no reason to refuse
     """
-    assert online_ocr_reason(engine, model, host, url_is_local=False, host_is_private=True) == ""
+    server = ServerAddress(
+        host=host,
+        place=ServerPlace.THIS_COMPUTER if host == "localhost" else ServerPlace.PRIVATE_NETWORK,
+    )
+    assert online_ocr_reason(engine, model, server) == ""
 
 
 @pytest.mark.parametrize(
@@ -218,7 +225,7 @@ def test_ollama_cloud_ocr_is_refused(model: str, host: str) -> None:
     Then   the reason says it runs on Ollama's servers
     """
     assert "Ollama's servers" in online_ocr_reason(
-        "ollama", model, host, url_is_local=False, host_is_private=False
+        "ollama", model, ServerAddress(host=host, place=ServerPlace.PUBLIC)
     )
 
 
@@ -230,9 +237,34 @@ def test_ocr_on_a_public_address_is_refused(host: str) -> None:
     Then   the reason says the page images would be sent over the internet
     """
     reason = online_ocr_reason(
-        "ollama", "deepseek-ocr:latest", host, url_is_local=False, host_is_private=False
+        "ollama", "deepseek-ocr:latest", ServerAddress(host=host, place=ServerPlace.PUBLIC)
     )
     assert "over the internet" in reason
+
+
+@pytest.mark.parametrize(
+    ("url", "own"),
+    [
+        ("http://0.0.0.0:11434", ()),
+        ("http://teacher-pc.example.org:11434", ("teacher-pc.example.org",)),
+        ("http://203.0.113.7:11434", ("203.0.113.7",)),
+    ],
+)
+def test_ocr_on_this_computer_is_allowed_under_a_name_that_is_not_private(
+    url: str, own: tuple[str, ...]
+) -> None:
+    """
+    Given  Ollama text recognition at an address of this computer that is no private address:
+           0.0.0.0, the computer's own full name or its own public address
+    When   online_ocr_reason() is asked about the address the locator reads
+    Then   there is no reason to refuse, as the badge shows this computer for the same address
+    """
+    server = locate_server(url, own_addresses=lambda: own, windows_hosts=tuple)
+
+    assert classify_ollama("deepseek-ocr:latest", server=server).location is (
+        DataLocation.THIS_COMPUTER
+    )
+    assert online_ocr_reason("ollama", "deepseek-ocr:latest", server) == ""
 
 
 # ── DataFlow ───────────────────────────────────────────────────────────────
@@ -332,10 +364,13 @@ def test_ocr_location_for_each_engine() -> None:
     When   ocr_location() classifies them
     Then   the built-in reader is on this computer and the unsupported one is online
     """
-    reader = ocr_location("ppocr", "", "http://127.0.0.1:11434")
+    reader = ocr_location("ppocr", "", "http://127.0.0.1:11434", locate)
     assert reader.location is DataLocation.THIS_COMPUTER
     assert reader.service == "Built-in reader"
-    assert ocr_location("langchain", "", "http://127.0.0.1:11434").location is DataLocation.ONLINE
+    assert (
+        ocr_location("langchain", "", "http://127.0.0.1:11434", locate).location
+        is DataLocation.ONLINE
+    )
 
 
 def test_llm_location_unknown_provider_is_online() -> None:
@@ -344,7 +379,7 @@ def test_llm_location_unknown_provider_is_online() -> None:
     When   llm_location() classifies it
     Then   it is an online service named by the provider's id (the safe default)
     """
-    loc = llm_location("newvendor", "m", "http://127.0.0.1:11434", lambda _p: None)
+    loc = llm_location("newvendor", "m", "http://127.0.0.1:11434", lambda _p: None, locate)
     assert loc == StageLocation(DataLocation.ONLINE, "newvendor", region=DataRegion.UNKNOWN)
 
 
@@ -354,8 +389,8 @@ def test_llm_location_self_hosted_provider_follows_the_server() -> None:
     When   llm_location() classifies both
     Then   the local one is on this computer and the remote one names its host
     """
-    here = llm_location("ollama", "qwen3.5:9b", "http://127.0.0.1:11434", _info)
-    there = llm_location("ollama", "qwen3.5:9b", "http://school-server:11434", _info)
+    here = llm_location("ollama", "qwen3.5:9b", "http://127.0.0.1:11434", _info, locate)
+    there = llm_location("ollama", "qwen3.5:9b", "http://school-server:11434", _info, locate)
     assert here.location is DataLocation.THIS_COMPUTER
     assert there.location is DataLocation.OTHER_COMPUTER
     assert there.host == "school-server"
@@ -376,8 +411,8 @@ def test_llm_location_online_provider_keeps_its_own_name_whatever_the_ollama_set
             vendor_country="USA",
         )
 
-    by_host = llm_location("openai", "gpt-5", "https://ollama.com", info)
-    by_tag = llm_location("openai", "gpt-oss:120b-cloud", "http://127.0.0.1:11434", info)
+    by_host = llm_location("openai", "gpt-5", "https://ollama.com", info, locate)
+    by_tag = llm_location("openai", "gpt-oss:120b-cloud", "http://127.0.0.1:11434", info, locate)
 
     for loc in (by_host, by_tag):
         assert loc.location is DataLocation.ONLINE
@@ -400,7 +435,7 @@ def test_describe_data_flow_default_settings_stay_local(tmp_path: Path) -> None:
         correction_provider="ollama",
         correction_model="qwen3.5:9b",
     )
-    flow = describe_data_flow(cfg, _info)
+    flow = describe_data_flow(cfg, _info, locate)
     assert [s.stage for s in flow.stages] == [
         Stage.OCR,
         STAGE_ANONYMIZATION,
@@ -422,8 +457,10 @@ def test_describe_data_flow_online_proofreading_and_review(tmp_path: Path) -> No
         "evaluation_enabled": True,
         "evaluate_provider": "openai",
     }
-    exposed = describe_data_flow(make_config(tmp_path, **base), _info)
-    hidden = describe_data_flow(make_config(tmp_path, anonymization_enabled=True, **base), _info)
+    exposed = describe_data_flow(make_config(tmp_path, **base), _info, locate)
+    hidden = describe_data_flow(
+        make_config(tmp_path, anonymization_enabled=True, **base), _info, locate
+    )
 
     assert [s.stage for s in exposed.outbound] == [Stage.CORRECTION, Stage.EVALUATION]
     assert not any(s.personal_info_hidden for s in exposed.outbound)
@@ -440,7 +477,7 @@ def test_describe_data_flow_review_needs_proofreading(tmp_path: Path) -> None:
     cfg = make_config(
         tmp_path, correction_enabled=False, evaluation_enabled=True, evaluate_provider="openai"
     )
-    assert describe_data_flow(cfg, _info).stage(Stage.EVALUATION) is None
+    assert describe_data_flow(cfg, _info, locate).stage(Stage.EVALUATION) is None
 
 
 def test_describe_data_flow_remote_ollama_for_ocr(tmp_path: Path) -> None:
@@ -455,7 +492,7 @@ def test_describe_data_flow_remote_ollama_for_ocr(tmp_path: Path) -> None:
         ocr_model="deepseek-ocr:latest",
         ollama_url="http://school-server:11434",
     )
-    flow = describe_data_flow(cfg, _info)
+    flow = describe_data_flow(cfg, _info, locate)
     ocr = flow.stage(Stage.OCR)
     assert ocr.location.location is DataLocation.OTHER_COMPUTER
     assert ocr.receives == "page images"
@@ -471,7 +508,7 @@ def _correction_stage(tmp_path: Path, url: str) -> tuple[DataFlow, DataFlowStage
         correction_model="qwen3.5:9b",
         ollama_url=url,
     )
-    flow = describe_data_flow(cfg, _info)
+    flow = describe_data_flow(cfg, _info, locate)
     correction = flow.stage(Stage.CORRECTION)
     assert correction is not None
     return flow, correction
@@ -541,9 +578,11 @@ def test_describe_data_flow_public_ollama_ocr_is_refused_and_shown_online(tmp_pa
            refused setting shows the worst case
     """
     url = "http://203.0.113.7:11434"
-    assert "over the internet" in ocr_refusal("ollama", "deepseek-ocr:latest", url)
-    assert ocr_location("ollama", "deepseek-ocr:latest", url).location is DataLocation.ONLINE
-    assert ocr_refusal("ollama", "deepseek-ocr:latest", "http://nas.fritz.box:11434") == ""
+    assert "over the internet" in ocr_refusal("ollama", "deepseek-ocr:latest", url, locate)
+    assert (
+        ocr_location("ollama", "deepseek-ocr:latest", url, locate).location is DataLocation.ONLINE
+    )
+    assert ocr_refusal("ollama", "deepseek-ocr:latest", "http://nas.fritz.box:11434", locate) == ""
 
 
 # ── Data region ────────────────────────────────────────────────────────────
@@ -596,12 +635,12 @@ def test_llm_location_reads_the_region_from_the_provider() -> None:
     When   llm_location() classifies it
     Then   the region and the vendor country end up in the location
     """
-    european = llm_location("mistral_eu", "m", "", _info)
+    european = llm_location("mistral_eu", "m", "", _info, locate)
     assert european.region is DataRegion.EU
     assert european.data_region is DataRegion.EU
     assert european.vendor_country == "France"
 
-    outside = llm_location("openai", "m", "", _info)
+    outside = llm_location("openai", "m", "", _info, locate)
     assert outside.region is DataRegion.NON_EU
 
 
@@ -612,7 +651,7 @@ def test_llm_location_prefers_a_region_that_depends_on_settings() -> None:
     Then   the callable's answer wins over what the provider declares
     """
     location = llm_location(
-        "openai", "m", "", _info, provider_region=lambda _p: DataRegion.EU.value
+        "openai", "m", "", _info, locate, provider_region=lambda _p: DataRegion.EU.value
     )
     assert location.region is DataRegion.EU
 
@@ -623,7 +662,7 @@ def test_llm_location_treats_an_unparsable_region_as_unknown() -> None:
     When   llm_location() classifies it
     Then   the region is unknown rather than a crash or a claim of privacy
     """
-    location = llm_location("openai", "m", "", _info, provider_region=lambda _p: "mars")
+    location = llm_location("openai", "m", "", _info, locate, provider_region=lambda _p: "mars")
     assert location.region is DataRegion.UNKNOWN
 
 
@@ -642,7 +681,9 @@ def test_ollama_cloud_keeps_its_name_and_gets_the_declared_region() -> None:
             vendor_country="USA",
         )
     }
-    location = llm_location("ollama", "gpt-oss:120b-cloud", "http://localhost:11434", providers.get)
+    location = llm_location(
+        "ollama", "gpt-oss:120b-cloud", "http://localhost:11434", providers.get, locate
+    )
     assert location.location is DataLocation.ONLINE
     assert location.service == "Ollama cloud"
     assert location.region is DataRegion.NON_EU
@@ -801,7 +842,7 @@ def test_describe_data_flow_lists_anonymization_as_a_local_row(tmp_path: Path) -
     When   describe_data_flow() runs
     Then   the row is always listed, stays on this computer, and says whether it is on
     """
-    off = describe_data_flow(make_config(tmp_path), _info)
+    off = describe_data_flow(make_config(tmp_path), _info, locate)
     row = off.stage(STAGE_ANONYMIZATION)
     assert row is not None
     assert row.location.location is DataLocation.THIS_COMPUTER
@@ -811,6 +852,7 @@ def test_describe_data_flow_lists_anonymization_as_a_local_row(tmp_path: Path) -
     on = describe_data_flow(
         make_config(tmp_path, anonymization_enabled=True),
         _info,
+        locate,
         anonymizer_models=["en_core_web_sm", "de_core_news_sm"],
     )
     stage = on.stage(STAGE_ANONYMIZATION)
@@ -825,7 +867,7 @@ def test_describe_data_flow_hides_names_without_proofreading(tmp_path: Path) -> 
     Then   names count as hidden (removal no longer depends on proofreading)
     """
     cfg = make_config(tmp_path, anonymization_enabled=True, correction_enabled=False)
-    flow = describe_data_flow(cfg, _info)
+    flow = describe_data_flow(cfg, _info, locate)
     assert flow.stage(STAGE_ANONYMIZATION).personal_info_hidden is True
     assert flow.leaves_computer is False
 
@@ -839,7 +881,7 @@ def test_describe_data_flow_uses_the_region_callback(tmp_path: Path) -> None:
     cfg = make_config(
         tmp_path, correction_enabled=True, correction_provider="openai", correction_model="m"
     )
-    flow = describe_data_flow(cfg, _info, provider_region=lambda _p: DataRegion.EU.value)
+    flow = describe_data_flow(cfg, _info, locate, provider_region=lambda _p: DataRegion.EU.value)
     assert flow.stage(Stage.CORRECTION).location.region is DataRegion.EU
 
 
@@ -881,8 +923,8 @@ def test_llm_steps_lists_the_review_only_after_proofreading() -> None:
     assert llm_steps(True, True) == (Stage.CORRECTION, Stage.EVALUATION)
 
 
-def _locate(provider: str, model: str, url: str) -> StageLocation:
-    return llm_location(provider, model, url, _info)
+def _llm_step_location(provider: str, model: str, url: str) -> StageLocation:
+    return llm_location(provider, model, url, _info, locate)
 
 
 def _default_model(provider: str, model: str, task: str) -> str:
@@ -931,7 +973,7 @@ def test_text_goes_online_follows_the_steps_that_run(settings: dict, online: boo
     When   text_goes_online() is asked
     Then   only a step that runs, with the model it uses, can send text online
     """
-    assert text_goes_online(settings, _locate, _default_model) is online
+    assert text_goes_online(settings, _llm_step_location, _default_model) is online
 
 
 def test_text_goes_online_uses_the_same_steps_as_the_data_flow(tmp_path: Path) -> None:
@@ -945,10 +987,10 @@ def test_text_goes_online_uses_the_same_steps_as_the_data_flow(tmp_path: Path) -
         "evaluation_enabled": True,
         "evaluate_provider": "openai",
     }
-    flow = describe_data_flow(make_config(tmp_path, **values), _info)
+    flow = describe_data_flow(make_config(tmp_path, **values), _info, locate)
 
     assert not flow.leaves_computer
-    assert not text_goes_online(values, _locate, _default_model)
+    assert not text_goes_online(values, _llm_step_location, _default_model)
 
 
 # ── How a stored result was sent ───────────────────────────────────────────
@@ -1035,12 +1077,17 @@ def test_sent_location_reads_the_place_from_the_record() -> None:
     When   sent_location() classifies them
     Then   each is placed where the step really ran
     """
-    here = sent_location(SentRecord(provider="ollama", endpoint="http://127.0.0.1:11434"))
-    there = sent_location(SentRecord(provider="ollama", endpoint="http://school-server:11434"))
-    cloud = sent_location(
-        SentRecord(provider="ollama", model="gpt-oss:120b-cloud", endpoint="http://127.0.0.1:11434")
+    here = sent_location(SentRecord(provider="ollama", endpoint="http://127.0.0.1:11434"), locate)
+    there = sent_location(
+        SentRecord(provider="ollama", endpoint="http://school-server:11434"), locate
     )
-    vendor = sent_location(SentRecord(provider="mistral_eu", model="mistral-large-latest"))
+    cloud = sent_location(
+        SentRecord(
+            provider="ollama", model="gpt-oss:120b-cloud", endpoint="http://127.0.0.1:11434"
+        ),
+        locate,
+    )
+    vendor = sent_location(SentRecord(provider="mistral_eu", model="mistral-large-latest"), locate)
 
     assert here.location is DataLocation.THIS_COMPUTER
     assert there.location is DataLocation.OTHER_COMPUTER
@@ -1059,7 +1106,7 @@ def test_sent_location_places_an_ipv6_loopback_host_on_this_computer(host: str) 
     When   sent_location() classifies it
     Then   it is this computer, not "another computer (::1)"
     """
-    location = sent_location(SentRecord(provider="ollama", model="m", endpoint=host))
+    location = sent_location(SentRecord(provider="ollama", model="m", endpoint=host), locate)
 
     assert location.location is DataLocation.THIS_COMPUTER
 

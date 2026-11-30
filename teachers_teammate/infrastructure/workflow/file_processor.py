@@ -16,6 +16,7 @@ import threading
 
 from ...domain.formatted_text import TextFormat
 from ...domain.task_text import Segment, locate
+from ...domain.text import Text
 from ...exceptions import (
     FILE_GONE_MESSAGE,
     FileSkipped,
@@ -34,7 +35,7 @@ from ...interfaces import (
 )
 from ...messages import input_read_failed
 from ...texts import report as report_text
-from ..ocr_formats import OcrOutputPostprocessor, plain_text_of
+from ..ocr_formats import OcrOutputPostprocessor
 from ..reporting import StdoutReporter
 from ..run_stats import RunStatsCollector, StepSampler
 from .cache_service import CacheContext, CacheReconciliationService
@@ -228,7 +229,7 @@ class FileProcessor:
         """
         if not corrected or not (ctx.task_marks or ctx.not_task):
             return ()
-        return locate(plain_text_of(corrected, text_format), ctx.task_marks, ctx.not_task)
+        return locate(Text.parse(corrected, text_format).plain, ctx.task_marks, ctx.not_task)
 
     def _prepare_cache(self, file: Path) -> CacheContext:
         try:

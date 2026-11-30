@@ -20,6 +20,7 @@ from ..domain.data_location import (
     is_ollama_cloud_model,
 )
 from ..domain.local_models import PAGE_MODELS, READER_MODELS
+from ..domain.ollama_address import ServerLocator
 from ..infrastructure.onnx.store import ModelStore
 from ..infrastructure.pipeline import preprocess_preview
 from ..infrastructure.stage_builder import PipelineComponentFactory
@@ -36,10 +37,12 @@ class ReaderService:
         self,
         *,
         model_store: ModelStore,
+        locate: ServerLocator,
         component_factory: PipelineComponentFactory | None = None,
         providers: ProviderService,
     ) -> None:
         self._model_store = model_store
+        self._locate = locate
         # Used only to keep preprocess_preview() in sync with a non-default factory a test
         # swaps a stage builder into.
         self._component_factory = component_factory or PipelineComponentFactory()
@@ -61,11 +64,11 @@ class ReaderService:
 
     def describe_ocr_location(self, engine: str, model: str, ollama_url: str) -> StageLocation:
         """Return where text recognition with these settings runs."""
-        return ocr_location(engine, model, ollama_url)
+        return ocr_location(engine, model, ollama_url, self._locate)
 
     def describe_ocr_refusal(self, engine: str, model: str, ollama_url: str) -> str:
         """Return why text recognition with these settings is refused, or ``""`` when allowed."""
-        return ocr_refusal(engine, model, ollama_url)
+        return ocr_refusal(engine, model, ollama_url, self._locate)
 
     # ── The preview of the automatic image preparation ────────────────────
 

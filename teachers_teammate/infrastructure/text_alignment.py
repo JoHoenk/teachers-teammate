@@ -21,9 +21,9 @@ from collections.abc import Sequence
 from dataclasses import replace
 import logging
 
-from ..domain.formatted_text import join_labelled_pages
+from ..domain.formatted_text import join_labelled_pages, normalize_text_format
 from ..domain.page_layout import LineAt, Opcode, PageReading, ScanBox, place
-from .ocr_formats import plain_text_of
+from ..domain.text import Text
 from .ocr_text_cleaner import clean_ocr_text
 
 _logger = logging.getLogger(__name__)
@@ -59,7 +59,7 @@ def places(readings: Sequence[PageReading], reading: str, text_format: str) -> t
     if not readings or not reading.strip():
         return ()
     joined, pages = _joined(readings)
-    plain = plain_text_of(reading, text_format)
+    plain = Text.parse(reading, normalize_text_format(text_format)).plain
     lines = [
         line
         for index, (base, text, page) in enumerate(pages)

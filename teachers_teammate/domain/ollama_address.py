@@ -2,20 +2,22 @@
 
 Pure: what an address is made of, given as strings and as lookups handed in by the caller.  Which
 names this computer answers to — its host name, its addresses, the Windows host behind a WSL
-session — is read by :mod:`~teachers_teammate.infrastructure.ollama_host`; whoever asks (that
-module, and ``OllamaServerService.is_local``) passes the lookups.  The cheap cases are answered
-without ever calling them.
+session — is read by :mod:`~teachers_teammate.infrastructure.ollama_host`; that module passes the
+lookups to :func:`locate_server` and hands the answer on as a :data:`ServerLocator`.  The cheap
+cases are answered without ever calling them.
 
 Every classification of a step on Ollama (the badge, the refusal of online text recognition, the
-number of tries) starts in :func:`is_local_ollama_url`, so they cannot disagree about an address.
+number of tries) starts from one :class:`ServerAddress`, so they cannot disagree about an address.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Collection
+from dataclasses import dataclass
+from enum import StrEnum
 from urllib.parse import urlparse
 
-from .ollama_discovery import DEFAULT_SERVER_URL, ServerKind, classify_host
+from .ollama_discovery import DEFAULT_SERVER_URL, ServerKind, classify_host, is_private_host
 
 
 def normalize_ollama_url(url: str) -> str:
@@ -38,31 +40,91 @@ def ollama_host(url: str) -> str:
     return urlparse(normalized).hostname or normalized
 
 
-def is_local_ollama_url(
+class ServerPlace(StrEnum):
+    """Where the computer that runs an Ollama server is, from nearest to furthest."""
+
+    THIS_COMPUTER = "this_computer"
+    #: The Windows computer that hosts a WSL session the app runs inside.  Physically it is the
+    #: same computer, only the Linux side cannot reach its Ollama as ``127.0.0.1``.
+    WINDOWS_HOST = "windows_host"
+    #: Another computer on the teacher's own network: a school server, a colleague's machine.
+    PRIVATE_NETWORK = "private_network"
+    #: A server on the internet, so the data crosses it to get there.
+    PUBLIC = "public"
+
+    @property
+    def is_this_computer(self) -> bool:
+        """The computer the app runs on — the Windows computer that hosts a WSL session too."""
+        return self in (ServerPlace.THIS_COMPUTER, ServerPlace.WINDOWS_HOST)
+
+
+@dataclass(frozen=True)
+class ServerAddress:
+    """The server at an Ollama URL: its host, and whose computer that host is."""
+
+    host: str
+    place: ServerPlace
+
+    @property
+    def is_this_computer(self) -> bool:
+        """The server runs on this computer — or on the Windows computer behind a WSL session."""
+        return self.place.is_this_computer
+
+    @property
+    def is_private(self) -> bool:
+        """The host is on a network the teacher controls: loopback, a private address, a LAN name.
+
+        The host's own rule (:func:`~teachers_teammate.domain.ollama_discovery.is_private_host`),
+        not the place: a computer that is only reachable under a name or address on the internet
+        is not on a private network, and the refusal of text recognition says so.
+        """
+        return is_private_host(self.host)
+
+
+#: Reads an Ollama URL and answers where that server is.  The composition passes the real one;
+#: a test passes an address it scripts for the place it is about.
+ServerLocator = Callable[[str], "ServerAddress"]
+
+
+def locate_server(
     url: str,
     *,
     own_addresses: Callable[[], Collection[str]],
     windows_hosts: Callable[[], Collection[str]],
-) -> bool:
-    """Return whether *url* points at this computer.
+) -> ServerAddress:
+    """Return where the Ollama server at *url* is.
 
-    True for ``localhost``, the whole loopback range (``127.0.0.0/8``, ``::1``), ``0.0.0.0`` and —
-    when *own_addresses* names them — this computer's own host name or address, so the machine's
-    LAN IP counts as local too.  With *windows_hosts*, the Windows computer behind a WSL session
-    counts as well: it is the same physical computer, so nothing sent to it leaves the teacher's
-    computer.  A caller that reads this computer's graphics card or memory passes ``tuple`` for
-    *windows_hosts*: from inside WSL those figures are the Linux side's, not the Windows
-    computer's that actually runs Ollama.
+    :attr:`ServerPlace.THIS_COMPUTER` for ``localhost``, the whole loopback range
+    (``127.0.0.0/8``, ``::1``), ``0.0.0.0`` and — when *own_addresses* names them — this
+    computer's own host name or address, so the machine's LAN IP counts as this computer too.
+    :attr:`ServerPlace.WINDOWS_HOST` for the Windows computer behind a WSL session, which
+    *windows_hosts* names: it is the same physical computer, so nothing sent to it leaves the
+    teacher's computer.  Anything else is :attr:`ServerPlace.PRIVATE_NETWORK` when the teacher's
+    own network reaches it (``192.168.1.5``, ``nas.local``) and :attr:`ServerPlace.PUBLIC`
+    otherwise.
 
     Both lookups are called only when the cheap checks did not answer, so the usual address costs
-    nothing.  False for a server on the network or on the internet, and for a name no list holds:
-    the address itself is never looked up (that would tell a name server where it is).
+    nothing.  A name no list holds is never looked up: the address itself is not resolved (that
+    would tell a name server where it is).
     """
     host = ollama_host(url)
+    return ServerAddress(host=host, place=_place(host, own_addresses, windows_hosts))
+
+
+def _place(
+    host: str,
+    own_addresses: Callable[[], Collection[str]],
+    windows_hosts: Callable[[], Collection[str]],
+) -> ServerPlace:
+    """Return whose computer *host* is, asking the lookups only when the cheap check cannot say."""
     if classify_host(host) is ServerKind.THIS_COMPUTER:
-        return True
+        return ServerPlace.THIS_COMPUTER
     kind = classify_host(host, own_addresses=own_addresses(), windows_hosts=windows_hosts())
-    return kind is not ServerKind.NETWORK
+    if kind is ServerKind.THIS_COMPUTER:
+        return ServerPlace.THIS_COMPUTER
+    if kind is ServerKind.WINDOWS_HOST:
+        return ServerPlace.WINDOWS_HOST
+    return ServerPlace.PRIVATE_NETWORK if is_private_host(host) else ServerPlace.PUBLIC
 
 
 def models_include(model_name: str, available: Collection[str]) -> bool:

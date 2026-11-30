@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from teachers_teammate.domain.proofreading.text_edits import TextEdit
 from teachers_teammate.domain.text import Text
-from teachers_teammate.infrastructure.ocr_formats import plain_text_of, text_of
+from teachers_teammate.infrastructure.ocr_formats import text_of
 
 
 def test_a_plain_text_is_its_own_plain_form() -> None:
@@ -87,7 +87,7 @@ def test_the_plain_form_of_an_edited_markdown_text_is_its_plain_text() -> None:
 
     edited = text.apply([TextEdit(0, 1, "A")])
 
-    assert edited.plain == plain_text_of(edited.source, "markdown")
+    assert edited.plain == Text.parse(edited.source, "markdown").plain
     assert "A" in edited.source
     assert edited.format == "markdown"
 

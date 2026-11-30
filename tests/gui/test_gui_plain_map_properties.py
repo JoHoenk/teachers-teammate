@@ -10,7 +10,7 @@ from __future__ import annotations
 from hypothesis import given, settings, strategies as st
 from PySide6.QtGui import QTextDocument
 
-from teachers_teammate.application.formatting import TextFormatter
+from teachers_teammate.domain.text import Text
 from teachers_teammate.gui._formatted_text import render_html
 from teachers_teammate.gui.check._plain_map import PlainMap
 
@@ -25,8 +25,9 @@ MARKDOWN = st.lists(WORDS, max_size=3).map(
 def _mapped(markdown: str) -> tuple[PlainMap, str]:
     """Return the map of *markdown* rendered into a Qt document, and its plain text."""
     document = QTextDocument()
-    document.setHtml(render_html(TextFormatter.document(markdown, "markdown")))
-    plain = TextFormatter.plain_text(markdown, "markdown")
+    text = Text.parse(markdown, "markdown")
+    document.setHtml(render_html(text.document))
+    plain = text.plain
     return PlainMap(document, plain), plain
 
 

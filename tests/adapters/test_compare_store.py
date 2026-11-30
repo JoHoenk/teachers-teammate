@@ -73,16 +73,63 @@ def test_a_file_of_another_shape_is_no_result(tmp_path: Path) -> None:
     """
     Given  a file of another format in the folder of a text, and one that is no JSON at all
     When   the stored results of that text are read
-    Then   neither is a result, and nothing raises
+    Then   neither is a result, nothing raises, and both files are left where they are
     """
     store = CompareStore(tmp_path)
     folder = tmp_path / TEXT_SHA
     folder.mkdir(parents=True)
-    (folder / "other.json").write_text(json.dumps({"format": "compare-result/2"}), encoding="utf-8")
+    other = json.dumps({"format": "compare-result/2"})
+    (folder / "other.json").write_text(other, encoding="utf-8")
     (folder / "broken.json").write_text("{not json", encoding="utf-8")
 
     assert store.results(TEXT_SHA) == {}
     assert store.load(TEXT_SHA, "other") is None
+
+    assert (folder / "other.json").read_text(encoding="utf-8") == other
+    assert (folder / "broken.json").read_text(encoding="utf-8") == "{not json"
+
+
+def test_a_saved_result_is_written_in_the_bytes_of_before(tmp_path: Path) -> None:
+    """
+    Given  a compared result with the record of how it was sent
+    When   it is saved
+    Then   the file holds exactly the bytes this app has always written: one indented level,
+           sorted keys, and the German text kept as it is
+    """
+    CompareStore(tmp_path).save(_result())
+
+    written = (tmp_path / TEXT_SHA / "key-1.json").read_text(encoding="utf-8")
+
+    assert (
+        written
+        == """{
+ "app_version": "0.0.0.dev0",
+ "created": 1800000000.0,
+ "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+ "exchange": "exchange-1",
+ "fell_back": false,
+ "format": "compare-result/1",
+ "key": "key-1",
+ "language": "de",
+ "left_out": 1,
+ "model": "gemma3:12b",
+ "provider": "ollama",
+ "repeat": 0,
+ "review": null,
+ "seconds": 41.5,
+ "sent": {
+  "endpoint": "http://127.0.0.1:11434",
+  "hiding_on": true,
+  "model": "gemma3:12b",
+  "names_hidden": 2,
+  "privacy": "privacy-1",
+  "provider": "ollama"
+ },
+ "text": "Der Hund ist laut.",
+ "text_sha": "a1b2c3",
+ "warning": "Zwei Stellen fehlten."
+}"""
+    )
 
 
 def test_a_text_without_a_folder_has_no_results(tmp_path: Path) -> None:

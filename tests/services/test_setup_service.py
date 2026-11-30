@@ -21,6 +21,7 @@ from teachers_teammate.domain.hardware_profile import (
     HardwareProfile,
 )
 from teachers_teammate.domain.model_fit import ModelRating, Suitability
+from teachers_teammate.domain.ollama_address import ServerPlace
 from teachers_teammate.domain.ollama_discovery import OllamaState
 
 _INSTALL = "teachers_teammate.infrastructure.ollama_install"
@@ -120,7 +121,9 @@ def test_the_setup_plan_comes_from_the_facts_and_the_ratings() -> None:
 
     with (
         patch.object(
-            setup._ollama, "ollama_status", return_value=OllamaStatus(OllamaState.RUNNING)
+            setup._ollama,
+            "ollama_status",
+            return_value=OllamaStatus(OllamaState.RUNNING, ServerPlace.THIS_COMPUTER),
         ),
         patch.object(setup._providers, "list_provider_models", return_value=[]),
         patch.object(setup._recommendations, "resolve_hardware_profile", return_value=hardware),
@@ -188,7 +191,9 @@ def test_the_plan_and_the_model_choices_are_made_from_one_set_of_facts() -> None
 
     with (
         patch.object(
-            setup._ollama, "ollama_status", return_value=OllamaStatus(OllamaState.RUNNING)
+            setup._ollama,
+            "ollama_status",
+            return_value=OllamaStatus(OllamaState.RUNNING, ServerPlace.THIS_COMPUTER),
         ),
         patch.object(
             setup._providers, "list_provider_models", return_value=["mymodel:7b"]

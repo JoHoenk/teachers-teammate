@@ -16,30 +16,28 @@ which is cheaper than a wrong answer shown as one of the model's.
 
 from __future__ import annotations
 
-import json
 import logging
 from pathlib import Path
 import threading
 
-from ..atomic_file import write_text_atomic
 from ..domain.proofreading.compared_result import ComparedResult, stem_of
-from .storage_root import compare_root
+from .json_record_file import JsonRecordFile, RecordPolicy
 
-__all__ = ["CompareStore", "default_compare_root"]
+__all__ = ["CompareStore"]
 
 _logger = logging.getLogger(__name__)
 
-
-def default_compare_root() -> Path:
-    """Return the folder the compared results are kept in (tests patch this)."""
-    return compare_root()
+#: The bytes of a stored result: one indented level, keys sorted, a text kept as it is.  There is
+#: no version key — a result of another shape is no result, which ``ComparedResult.from_dict``
+#: decides.  A file that cannot be read is left where it is: the answer is made again.
+_POLICY = RecordPolicy(indent=1, keys_sorted=True, ensure_ascii=False)
 
 
 class CompareStore:
     """Reads and writes the compared proofreading results, one file per text and model."""
 
-    def __init__(self, root: Path | None = None) -> None:
-        self._fixed_root = root
+    def __init__(self, root: Path) -> None:
+        self._root_folder = root
         #: One writer at a time: the comparison runs models one after another on a worker thread
         #: while the window asks what is stored.
         self._lock = threading.RLock()
@@ -47,7 +45,7 @@ class CompareStore:
     @property
     def root(self) -> Path:
         """The folder this store keeps its folders in."""
-        return self._root()
+        return self._root_folder
 
     def results(self, text_sha: str) -> dict[str, ComparedResult]:
         """Return every stored answer about the text *text_sha*, by the name of its file.
@@ -79,17 +77,12 @@ class CompareStore:
             OSError: the file cannot be written; the caller shows the model as failed.
         """
         path = self._folder(result.text_sha) / f"{result.stem}.json"
-        text = json.dumps(result.to_dict(), ensure_ascii=False, indent=1, sort_keys=True)
         with self._lock:
-            write_text_atomic(path, text)
-
-    def _root(self) -> Path:
-        """Return the folder of the compared results, looked up when it is needed."""
-        return self._fixed_root if self._fixed_root is not None else default_compare_root()
+            JsonRecordFile(path, _POLICY).write(result.to_dict())
 
     def _folder(self, text_sha: str) -> Path:
         """Return the folder of the text *text_sha*."""
-        return self._root() / text_sha
+        return self._root_folder / text_sha
 
     def _file(self, text_sha: str, key: str, repeat: int) -> Path:
         """Return the file of one answer of the settings *key* about the text *text_sha*."""
@@ -98,12 +91,8 @@ class CompareStore:
     @staticmethod
     def _read(path: Path) -> ComparedResult | None:
         """Return the result stored at *path*, or ``None`` when there is none to read."""
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except FileNotFoundError:  # nothing stored for this model yet
-            return None
-        except (OSError, ValueError) as exc:
-            _logger.warning("Cannot read the compared result %s: %s", path, exc)
+        data = JsonRecordFile(path, _POLICY).read().data
+        if data is None:  # nothing stored for this model yet, or nothing this version reads
             return None
         result = ComparedResult.from_dict(data)
         if result is None:

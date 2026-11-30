@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from teachers_teammate.domain.formatted_text import Block, FormattedDocument, Span, Style
+from teachers_teammate.domain.markdown_render import render_markdown
 from teachers_teammate.domain.proofreading.markdown_shield import restore, shield
-from teachers_teammate.infrastructure.ocr_formats import MarkdownRenderer
 
 
 def _render(document: FormattedDocument) -> str:
     """Return *document* as the canonical Markdown the app stores."""
-    return MarkdownRenderer().render(document)
+    return render_markdown(document)
 
 
 def _paragraph(*spans: Span) -> Block:

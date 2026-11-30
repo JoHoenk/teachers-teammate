@@ -26,7 +26,7 @@ from teachers_teammate.domain.proofreading.review import (
     UnclearNote,
 )
 from teachers_teammate.domain.proofreading.sentences import sentence_spans
-from teachers_teammate.infrastructure.ocr_formats import plain_text_of
+from teachers_teammate.domain.text import Text
 
 from .sentence_review import ChangeNote
 from .sentence_review import CorrectionReview as SentenceReview
@@ -51,8 +51,8 @@ def edit_review(
         The review with one note per edit, numbered in text order, and the unclear expressions
         anchored where they were found.
     """
-    raw_plain = plain_text_of(source, text_format)
-    corrected_plain = plain_text_of(corrected, text_format)
+    raw_plain = Text.parse(source, text_format).plain
+    corrected_plain = Text.parse(corrected, text_format).plain
     aligned = align_sentences(raw_plain, corrected_plain, review)
     notes = {
         (change.hunk.raw_start, change.hunk.raw_end): change.note for change in aligned.changes

@@ -13,12 +13,9 @@ from teachers_teammate.domain.evaluation import EvaluationOutcome
 from teachers_teammate.domain.review_prompts import review_system
 from teachers_teammate.infrastructure.evaluation import PortEvaluator
 from teachers_teammate.infrastructure.ollama_client import OllamaClient
-from teachers_teammate.infrastructure.proofreading.port import (
-    LangChainPort,
-    ModelPort,
-    OllamaPort,
-    StepRequest,
-)
+from teachers_teammate.infrastructure.proofreading.langchain_port import LangChainPort
+from teachers_teammate.infrastructure.proofreading.ollama_port import OllamaPort
+from teachers_teammate.infrastructure.proofreading.port import ModelPort, StepRequest
 from teachers_teammate.texts.review import TOO_LONG_FOR_REVIEW_WARNING
 from tests.fakes.fake_ollama import FakeOllama
 from tests.fakes.fake_port import FakePort, answer
@@ -155,7 +152,7 @@ def test_a_text_beyond_the_window_is_not_reviewed() -> None:
     Then   the answer carries the too-long warning, because a content review cannot be split
            into pieces the way proofreading can
     """
-    # The real chat() runs its size check and refuses the request before it is sent.
+    # The client runs its size check and refuses the request before it is sent.
     with FakeOllama() as server:
         port = OllamaPort(OllamaClient(server.url), "m", num_ctx=8192)
         outcome = _evaluator(port).evaluate("a" * 100_000, LANGUAGE, text_format="plain")

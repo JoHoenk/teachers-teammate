@@ -155,14 +155,12 @@ _CV_DEPS = [
     "@ocr_test_dependencies//pyyaml:pkg",
 ]
 
-# infrastructure/ocr_formats parses OCR output with markdown-it-py (Markdown) and lxml (HTML).
-# lxml also arrives with python-docx, but is listed so format tests do not rely on that.
-_FORMAT_DEPS = [
-    "@ocr_test_dependencies//lxml:pkg",
-    "@ocr_test_dependencies//markdown_it_py:pkg",
-]
+# infrastructure/ocr_formats reads the HTML of an OCR answer with lxml, next to the Markdown read
+# that the domain does (markdown-it-py, in every test through COMMON_DEPS).  lxml also arrives with
+# python-docx, but is listed so format tests do not rely on that.
+_FORMAT_DEPS = ["@ocr_test_dependencies//lxml:pkg"]
 
-# The developer tools' shared deps.  lxml and markdown_it: text mode tidies the answer through
+# The developer tools' shared deps.  lxml: text mode tidies the answer through
 # ocr_formats, and the protocol fingerprint asks the app's corrector in both modes.
 _TOOL_DEPS = _FORMAT_DEPS + _INFRASTRUCTURE_LIB
 
@@ -475,6 +473,13 @@ app_test(
     deps = _INFRASTRUCTURE_LIB,
 )
 
+# The one JSON record file of every store: what a missing, damaged, newer and locked file each get,
+# and the bytes the policy of the store that owns it writes.
+app_test(
+    "adapters/test_json_record_file.py",
+    deps = _INFRASTRUCTURE_LIB,
+)
+
 # The service behind the comparison window: the models to choose from, one model's answer (with
 # the server's memory watched through the fake), and the comparison of the stored ones.
 app_test(
@@ -562,6 +567,13 @@ app_test(
 app_test(
     "domain/test_document_texts.py",
     deps = _DOMAIN_LIB,
+)
+
+# The canonical notation: a document rendered and read back is the same document, and what the
+# notation cannot hold (a raw HTML block, a fence) is one plain paragraph.
+app_test(
+    "domain/test_markdown_parse.py",
+    deps = _DOMAIN_LIB + ["//tests:properties"],
 )
 
 app_test(
@@ -661,10 +673,18 @@ app_test(
     deps = _LANGCHAIN_DEPS + _INFRASTRUCTURE_LIB,
 )
 
-# The LangChain invocation helpers: which errors count as the provider rejecting a request.
+# The LangChain port: which errors count as the provider rejecting a request.
 app_test(
-    "adapters/test_llm_invoke.py",
+    "adapters/test_langchain_port.py",
     deps = _LANGCHAIN_DEPS + _INFRASTRUCTURE_LIB,
+)
+
+# The Ollama port: what a request cost, and how it ended.
+app_test(
+    "adapters/test_ollama_port.py",
+    deps = _INFRASTRUCTURE_LIB + [
+        "@ocr_test_dependencies//ollama:pkg",
+    ] + [":fake_ollama"],
 )
 
 app_test(
@@ -679,7 +699,7 @@ app_test(
 
 app_test(
     "services/test_ocr_formats.py",
-    deps = _FORMAT_DEPS + _APPLICATION_LIB,
+    deps = _FORMAT_DEPS + _APPLICATION_LIB + ["//tests:properties"],
 )
 
 app_test(

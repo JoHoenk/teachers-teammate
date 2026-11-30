@@ -34,12 +34,12 @@ from ...domain.proofreading.result import CorrectionOutcome
 from ...domain.proofreading.review import CorrectionReview, fits
 from ...domain.stages import Stage
 from ...domain.task_text import Kind, Segment, locate, normalise
+from ...domain.text import Text
 from ...exceptions import AnonymizerError, RunStoppedError
 from ...interfaces import AnonymizationMap, Anonymizer, Corrector, Reporter
 from ...messages import message_of, personal_info_removal_failed, personal_info_restore_failed
 from ...texts import report as report_text
 from ...texts.review import EXPLANATIONS_MISSING, REVIEW_UNMATCHED, personal_info_still_hidden
-from ..ocr_formats import plain_text_of
 from ..proofreading.chunking import join_warnings, merged_review
 
 _logger = logging.getLogger(__name__)
@@ -136,13 +136,13 @@ def restore_review(
     if review is None or not anon_map or anonymizer is None:
         return review, False
     try:
-        sent_plain = plain_text_of(sent_text, text_format)
+        sent_plain = Text.parse(sent_text, text_format).plain
         restored_plain, offsets = restore_with_offsets(sent_plain, anon_map)
         restored = review.map_text(lambda value: anonymizer.restore(value, anon_map))
     except (ValueError, KeyError) as exc:
         _logger.warning("Could not restore PII in the review of %s: %s", name, exc)
         return None, True
-    raw_plain = plain_text_of(transcription, text_format)
+    raw_plain = Text.parse(transcription, text_format).plain
     remapped = restored.remapped(offsets)
     if restored_plain != raw_plain or not fits(remapped, raw_plain):
         _logger.warning("Could not match the review of %s to the names in the text", name)
@@ -342,7 +342,7 @@ class ProofreadText:
         """
         if not passages and not not_task:
             return None
-        plain = plain_text_of(text, text_format)
+        plain = Text.parse(text, text_format).plain
         segments = locate(plain, passages, not_task)
         if all(segment.kind == "student" for segment in segments):
             return None
@@ -545,7 +545,7 @@ def _line_pairs(text: str, text_format: TextFormat, plain: str) -> tuple[_LinePa
     if len(source) != len(printed):
         return None
     for (start, end), (plain_start, plain_end) in zip(source, printed, strict=True):
-        if normalise(plain_text_of(text[start:end], text_format)) != normalise(
+        if normalise(Text.parse(text[start:end], text_format).plain) != normalise(
             plain[plain_start:plain_end]
         ):
             return None

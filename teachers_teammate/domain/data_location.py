@@ -11,6 +11,7 @@ from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from enum import StrEnum
 
+from .ollama_address import ServerAddress
 from .stages import Stage
 
 
@@ -211,28 +212,24 @@ def anonymization_badge(models: Iterable[str]) -> str:
     return f"On (spaCy {' + '.join(codes)})" if codes else "On"
 
 
-def classify_ollama(
-    model: str, *, url_is_local: bool, host: str, host_is_private: bool, service: str = "Ollama"
-) -> StageLocation:
-    """Classify a step served by an Ollama server at *host* running *model*.
+def classify_ollama(model: str, *, server: ServerAddress, service: str = "Ollama") -> StageLocation:
+    """Classify a step served by *server* running *model*.
 
     A server that is neither this computer nor on a local network is an online service: the
     data crosses the internet to reach it, so it is shown and confirmed like a vendor.  A
     private address (``192.168.1.5``, ``nas.local``) stays another computer the teacher
     controls.
     """
-    if is_ollama_cloud_model(model) or is_ollama_cloud_host(host):
+    if is_ollama_cloud_model(model) or is_ollama_cloud_host(server.host):
         return StageLocation(DataLocation.ONLINE, "Ollama cloud")
-    if url_is_local:
+    if server.is_this_computer:
         return StageLocation(DataLocation.THIS_COMPUTER, service)
-    if not host_is_private:
-        return StageLocation(DataLocation.ONLINE, service, host)
-    return StageLocation(DataLocation.OTHER_COMPUTER, service, host)
+    if server.is_private:
+        return StageLocation(DataLocation.OTHER_COMPUTER, service, server.host)
+    return StageLocation(DataLocation.ONLINE, service, server.host)
 
 
-def llm_stage_location(
-    *, self_hosted: bool, model: str, url_is_local: bool, host: str, host_is_private: bool
-) -> DataLocation:
+def llm_stage_location(*, self_hosted: bool, model: str, server: ServerAddress) -> DataLocation:
     """Return where a step that runs on an LLM provider processes its data.
 
     The one rule for "this step runs online", so the badge a teacher sees and the number of
@@ -242,15 +239,11 @@ def llm_stage_location(
     a new provider.
     """
     if self_hosted:
-        return classify_ollama(
-            model, url_is_local=url_is_local, host=host, host_is_private=host_is_private
-        ).location
+        return classify_ollama(model, server=server).location
     return DataLocation.ONLINE
 
 
-def online_ocr_reason(
-    engine: str, model: str, host: str, *, url_is_local: bool, host_is_private: bool
-) -> str:
+def online_ocr_reason(engine: str, model: str, server: ServerAddress) -> str:
     """Return why OCR with these settings is not allowed, or ``""`` when it is.
 
     OCR must stay on a computer the user controls: a page cannot be anonymised before
@@ -266,14 +259,14 @@ def online_ocr_reason(
         )
     if engine != ENGINE_OLLAMA:
         return ""
-    if is_ollama_cloud_model(model) or is_ollama_cloud_host(host):
+    if is_ollama_cloud_model(model) or is_ollama_cloud_host(server.host):
         return (
             f"The Ollama model '{model}' runs on Ollama's servers, not on your computer. "
             "Choose a model that is downloaded to your own Ollama."
         )
-    if not url_is_local and not host_is_private:
+    if not server.is_this_computer and not server.is_private:
         return (
-            f"The Ollama server at '{host}' is not on your computer or your local network, "
+            f"The Ollama server at '{server.host}' is not on your computer or your local network, "
             "so the page images would be sent over the internet. Choose a server on this "
             "computer or on your own network."
         )

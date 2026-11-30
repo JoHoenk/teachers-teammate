@@ -46,6 +46,7 @@ from ..config import Config, OcrConfig
 from ..domain.data_location import ENGINE_OLLAMA
 from ..domain.hardware_profile import HardwareDetection
 from ..domain.key_facts import KeyFacts
+from ..domain.ollama_address import ServerLocator
 from ..domain.ollama_discovery import WaitDetail
 from ..domain.output_files import output_folder_problem
 from ..domain.run_summary import KeepAwakeState, RunSummary
@@ -122,6 +123,9 @@ class PipelineDependencies:
     # Finds the printed text the queue shares, between the reading pass and the rest.  The
     # application layer passes its service (``None``: every file is proofread as it was read).
     task_text: TaskTextMarker | None = None
+    # Says whose computer the Ollama address is.  The application layer passes the callable the
+    # window classifies with, so a run's stages decide locality the same way the badge does.
+    locate: ServerLocator = field(kw_only=True)
 
 
 # ── Public helpers ─────────────────────────────────────────────────────────
@@ -244,6 +248,7 @@ class OCRPipeline:
         self._reporter: Reporter = deps.reporter or StdoutReporter()
         self._component_factory = deps.component_factory or PipelineComponentFactory()
         self._hardware: HardwareDetection | None = deps.hardware
+        self._locate: ServerLocator = deps.locate
         self._model_store: ModelStore = deps.model_store
         self._key_facts = deps.key_facts
         self._work_store: TeacherWorkStore = deps.work_store
@@ -378,7 +383,12 @@ class OCRPipeline:
         run_report.preview_banner(cfg, reporter, tmp_dir)
 
         builder = StageBuilder(
-            cfg, self._component_factory, self._model_store, self._reporter, self._hardware
+            cfg,
+            self._component_factory,
+            self._model_store,
+            self._reporter,
+            self._hardware,
+            locate=self._locate,
         )
         preprocess_service = builder.build_preprocessor_service(tmp_dir)
         return preprocess_service, self._files, tmp_dir
@@ -544,7 +554,12 @@ class OCRPipeline:
         cfg = self._config
         reporter = self._reporter
         builder = StageBuilder(
-            cfg, self._component_factory, self._model_store, self._reporter, self._hardware
+            cfg,
+            self._component_factory,
+            self._model_store,
+            self._reporter,
+            self._hardware,
+            locate=self._locate,
         )
 
         ocr = builder.build_ocr(ollama_client=ollama_client, stop_event=self._stop_event)

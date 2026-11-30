@@ -20,12 +20,14 @@ from unittest.mock import MagicMock
 import pytest
 from hypothesis import settings
 
+from tests._places import locate
 from tests._qt_events import deliver_queued_events
 from tests.fakes.memory_settings import MemorySettings
 
 if TYPE_CHECKING:
     from teachers_teammate.application.api_keys import ApiKeys
     from teachers_teammate.application.ports import SecretStore
+    from teachers_teammate.infrastructure.teacher_work_store import TeacherWorkStore
 
 # Use headless Qt in CI/local Bazel test runs unless explicitly overridden.
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -330,9 +332,10 @@ def pipeline_dependencies(tmp_path: Path, **fields: object):
 
     values: dict[str, object] = {
         "samples": SampleStore(tmp_path / "samples.json"),
-        "work_store": TeacherWorkStore(),
+        "work_store": teacher_work_store(),
         "model_store": ModelStore(),
         "client_factory": OllamaClient,
+        "locate": locate,
     }
     values.update(fields)
     values.setdefault("key_facts", MachineKeyFacts(values["model_store"]))
@@ -484,21 +487,39 @@ def _models_dir_in_tmp(
     monkeypatch.setenv("TEACHERS_TEAMMATE_MODELS_DIR", str(tmp_path_factory.mktemp("models")))
 
 
+#: The data folder the app's own stores are given in the running test: what the teacher's work and
+#: their verdicts are stored under.  :func:`teacher_work_store` reads it back, so a test's store and
+#: the services the test drives see one folder.
+_DATA_FOLDER: Path | None = None
+
+
 @pytest.fixture(autouse=True)
-def _teacher_work_in_tmp(
+def _the_teachers_own_folders_in_tmp(
     tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Point the teacher's work at a fresh temporary folder: no test sees or fills the real one.
+    """Point the teacher's own folders at a fresh temporary one: no test fills the real one.
 
-    The work is keyed by the document's content, so two tests that use the same ``sample_png``
-    inside one process would otherwise share one work.
+    The composition root builds those folders from the data root, so it is the one seam patched
+    here.  The work is keyed by the document's content, so two tests that use the same
+    ``sample_png`` inside one process would otherwise share one work.
     """
+    global _DATA_FOLDER  # noqa: PLW0603  # the tests read the folder back through the helper below
+    _DATA_FOLDER = tmp_path_factory.mktemp("data")
     try:
-        from teachers_teammate.infrastructure import teacher_work_store  # noqa: PLC0415
-    except ImportError:  # pure-unit targets without the package
+        from teachers_teammate.application import composition  # noqa: PLC0415
+    except ImportError:  # targets that build their stores themselves, without the composition root
         return
-    folder = tmp_path_factory.mktemp("work")
-    monkeypatch.setattr(teacher_work_store, "default_work_root", lambda: folder)
+    monkeypatch.setattr(composition, "resolve_data_folder", lambda name: _DATA_FOLDER / name)
+
+
+def teacher_work_store() -> TeacherWorkStore:
+    """Return the teacher's work as the app stores it in this test."""
+    from teachers_teammate.infrastructure.teacher_work_store import (  # noqa: PLC0415
+        TeacherWorkStore,
+    )
+
+    assert _DATA_FOLDER is not None  # the autouse fixture above always sets it
+    return TeacherWorkStore(_DATA_FOLDER / "work")
 
 
 @pytest.fixture(autouse=True)

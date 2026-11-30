@@ -21,8 +21,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from teachers_teammate.domain.formatted_text import PLAIN
+from teachers_teammate.domain.offset_map import OffsetMap
 from teachers_teammate.domain.proofreading.result import ExchangeKind
-from teachers_teammate.domain.proofreading.word_diff import OffsetMap
 from teachers_teammate.infrastructure.proofreading.chunking import ChunkingCorrector
 from teachers_teammate.infrastructure.proofreading.corrector import ExchangeCorrector
 from teachers_teammate.infrastructure.proofreading.exchanges.base import (
@@ -32,7 +32,7 @@ from teachers_teammate.infrastructure.proofreading.exchanges.base import (
 from teachers_teammate.infrastructure.proofreading.exchanges.text_first import (
     TextFirstExchange,
 )
-from teachers_teammate.infrastructure.proofreading.port import OllamaPort
+from teachers_teammate.infrastructure.proofreading.ollama_port import OllamaPort
 
 from ..core import axes
 from ..core.axis_table import axis_label, axis_values, plain
@@ -162,12 +162,12 @@ def corrected_pieces(source: str, corrected: str, chunks: Sequence[Chunk]) -> tu
     """
     if "".join(chunk.text + chunk.separator for chunk in chunks) != source:
         raise ValueError("the pieces do not make up the text")
-    offsets = OffsetMap(source, corrected)
+    offsets = OffsetMap.between(source, corrected)
     spans: list[tuple[int, int]] = []
     start = 0
     for chunk in chunks:
         end = start + len(chunk.text)
-        spans.append((offsets.forward(start), offsets.forward(end, end=True)))
+        spans.append((offsets.start(start), offsets.end(end)))
         start = end + len(chunk.separator)
     bounds = [0, *(edge for span in spans for edge in span), len(corrected)]
     gaps = [corrected[bounds[i] : bounds[i + 1]] for i in range(0, len(bounds), 2)]

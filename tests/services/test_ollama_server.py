@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import pytest
 
+from .._places import locate
 from teachers_teammate.application.ollama_server import (
     OllamaServerService,
     OllamaStatus,
@@ -79,7 +80,7 @@ def _clock() -> _Clock:
 @pytest.fixture(name="svc")
 def _svc(clock: _Clock) -> OllamaServerService:
     """A service that talks to the fake through the real client, on the clock of the test."""
-    return OllamaServerService(clock=clock)
+    return OllamaServerService(clock=clock, locate=locate)
 
 
 def test_ollama_status_reports_the_version_and_the_models_it_has() -> None:
@@ -90,7 +91,7 @@ def test_ollama_status_reports_the_version_and_the_models_it_has() -> None:
     """
     from teachers_teammate.infrastructure.ollama_discovery import ServerInfo  # noqa: PLC0415
 
-    svc = OllamaServerService()
+    svc = OllamaServerService(locate=locate)
     info = ServerInfo(version="0.12.3", model_count=2)
 
     with patch("teachers_teammate.infrastructure.ollama_discovery.probe_server", return_value=info):
@@ -106,7 +107,7 @@ def test_ollama_status_looks_for_the_program_only_when_nothing_answered() -> Non
     When   ollama_status is asked
     Then   it says not running and offers to start it, and the version stays empty
     """
-    svc = OllamaServerService()
+    svc = OllamaServerService(locate=locate)
 
     with (
         patch("teachers_teammate.infrastructure.ollama_discovery.probe_server", return_value=None),
@@ -125,7 +126,7 @@ def test_start_ollama_does_nothing_without_a_program() -> None:
     When   start_ollama is called
     Then   nothing is started, so no error is raised for a teacher who has none
     """
-    svc = OllamaServerService()
+    svc = OllamaServerService(locate=locate)
 
     with (
         patch(f"{_INSTALL}.find_ollama_program", return_value=None),
@@ -142,7 +143,7 @@ def test_start_ollama_starts_the_program_where_the_platform_allows_it() -> None:
     When   start_ollama is called
     Then   the program is started
     """
-    svc = OllamaServerService()
+    svc = OllamaServerService(locate=locate)
     program = Path("/Applications/Ollama.app")
 
     with (
@@ -343,7 +344,7 @@ def test_an_unreachable_server_costs_one_request_for_its_capabilities(fake: Fake
            with that timeout
     """
     factory = _CountingFactory()
-    svc = OllamaServerService(client_factory=factory)
+    svc = OllamaServerService(client_factory=factory, locate=locate)
     fake.close()
 
     with pytest.raises(OllamaUnreachableError):

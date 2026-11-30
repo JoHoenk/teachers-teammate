@@ -30,7 +30,7 @@ from teachers_teammate.infrastructure.proofreading.corrector import (
 from teachers_teammate.infrastructure.proofreading.exchanges import TextFirstExchange
 from teachers_teammate.infrastructure.ollama_request import ChatStats
 from teachers_teammate.infrastructure.run_stats import RunStatsCollector
-from teachers_teammate.infrastructure.speed_store import RunSample, SampleKey
+from teachers_teammate.domain.speed_records import RunSample, SampleKey
 from teachers_teammate.domain.document_state import DocumentState, document_texts_of
 from teachers_teammate.infrastructure.ocr_formats import text_of
 from teachers_teammate.infrastructure.workflow.cache_service import CacheContext

@@ -38,6 +38,8 @@ from teachers_teammate.gui import _html, _theme
 from teachers_teammate.gui._results_table import ResultsTable
 from teachers_teammate.gui._what_is_sent_dialog import WhatIsSentDialog, highlighted_html
 
+from ._service_stubs import stored_location
+
 _EU = StageLocation(DataLocation.ONLINE, "Mistral (EU)", region=DataRegion.EU)
 
 
@@ -133,7 +135,7 @@ def test_dialog_lists_one_section_per_outbound_step(qtbot) -> None:
         DataFlowStage(Stage.EVALUATION, _NON_EU, "text"),
         corrected="Anna wrote this.",
     )
-    dialog = WhatIsSentDialog(report, file_name="essay.pdf")
+    dialog = WhatIsSentDialog(report, sent_location=stored_location, file_name="essay.pdf")
     qtbot.addWidget(dialog)
 
     assert [app_text.stage_title(section.stage.stage) for section in dialog.sections()] == [
@@ -156,7 +158,7 @@ def test_dialog_shows_hidden_names_and_the_prompt_on_request(qtbot) -> None:
         anonymized="[PERSON_1] wrote this.",
         placeholders=("[PERSON_1]",),
     )
-    dialog = WhatIsSentDialog(report)
+    dialog = WhatIsSentDialog(report, sent_location=stored_location)
     qtbot.addWidget(dialog)
 
     assert dialog.shown_texts() == ["[PERSON_1] wrote this."]
@@ -182,7 +184,7 @@ def test_dialog_offers_the_personal_information_comparison(qtbot) -> None:
         anonymized="[PERSON_1] wrote this.",
         placeholders=("[PERSON_1]",),
     )
-    dialog = WhatIsSentDialog(report)
+    dialog = WhatIsSentDialog(report, sent_location=stored_location)
     qtbot.addWidget(dialog)
 
     assert dialog.tabs() == [TAB_SENT, TAB_PERSONAL]
@@ -197,7 +199,7 @@ def test_dialog_without_anonymization_has_only_the_sent_tab(qtbot) -> None:
     Then   there is no comparison tab
     """
     report = _report(DataFlowStage(Stage.CORRECTION, _EU, "text"))
-    dialog = WhatIsSentDialog(report)
+    dialog = WhatIsSentDialog(report, sent_location=stored_location)
     qtbot.addWidget(dialog)
 
     assert dialog.tabs() == [TAB_SENT]
@@ -213,7 +215,7 @@ def test_dialog_says_everything_stays_here_for_a_local_run(qtbot) -> None:
     report = _report(
         DataFlowStage(Stage.OCR, StageLocation(DataLocation.THIS_COMPUTER, "Ollama"), "pages")
     )
-    dialog = WhatIsSentDialog(report)
+    dialog = WhatIsSentDialog(report, sent_location=stored_location)
     qtbot.addWidget(dialog)
 
     assert dialog.sections() == ()
@@ -229,7 +231,7 @@ def test_dialog_headline_states_the_privacy_level(qtbot) -> None:
     Then   its headline names that consequence
     """
     report = _report(DataFlowStage(Stage.CORRECTION, _NON_EU, "text"))
-    dialog = WhatIsSentDialog(report)
+    dialog = WhatIsSentDialog(report, sent_location=stored_location)
     qtbot.addWidget(dialog)
 
     assert dialog.headline() == "Text with names is sent to a service outside the EU."
@@ -306,7 +308,7 @@ def test_results_table_puts_the_stage_tooltip_on_the_stage_cells(qtbot) -> None:
     When   set_stage_tooltips() is called
     Then   the proofreading and content-review cells say where their text goes
     """
-    table = ResultsTable()
+    table = ResultsTable(sent_location=stored_location)
     qtbot.addWidget(table)
     table.set_queue([_row()])
 
@@ -328,7 +330,7 @@ def test_results_table_keeps_its_own_message_below_the_stage_line(qtbot) -> None
     When   the stage tooltip is set afterwards
     Then   the cell shows the stage line and the unclear count, neither replacing the other
     """
-    table = ResultsTable()
+    table = ResultsTable(sent_location=stored_location)
     qtbot.addWidget(table)
     table.set_queue(
         [
@@ -369,7 +371,7 @@ def test_the_tooltip_says_how_the_stored_result_was_sent(qtbot) -> None:
     When   the row is shown and the stage tooltip is set
     Then   the cell shows how the result was sent and what to do about it, not the setting too
     """
-    table = ResultsTable()
+    table = ResultsTable(sent_location=stored_location)
     qtbot.addWidget(table)
     table.set_queue([_row(sent={Stage.CORRECTION: _sent_status(other=True)})])
     table.set_stage_tooltips({"correction": "Sent to Mistral (EU), names hidden"})
@@ -389,7 +391,7 @@ def test_the_tooltip_of_a_result_made_here_says_so(qtbot) -> None:
     When   the row is shown
     Then   the cell has no tooltip
     """
-    table = ResultsTable()
+    table = ResultsTable(sent_location=stored_location)
     qtbot.addWidget(table)
     table.set_queue([_row(sent={Stage.CORRECTION: _sent_status(provider="ollama")})])
 
@@ -405,7 +407,7 @@ def test_a_stage_without_a_record_loses_its_sent_line(qtbot) -> None:
     When   the store reports no record for that stage any more (a re-run or an edit)
     Then   the line is gone and the stage line takes its place
     """
-    table = ResultsTable()
+    table = ResultsTable(sent_location=stored_location)
     qtbot.addWidget(table)
     table.set_queue([_row(sent={Stage.CORRECTION: _sent_status()})])
     table.set_stage_tooltips({"correction": "Sent to Mistral (EU), names hidden"})
@@ -425,7 +427,7 @@ def test_the_tooltip_tells_hiding_that_found_nothing_from_hiding_that_was_off(qt
     Then   the first says no names were found, the second that names went as written
     """
     searched = SentStatus(SentRecord(provider="mistral_eu", model="m", hiding_on=True, privacy="p"))
-    table = ResultsTable()
+    table = ResultsTable(sent_location=stored_location)
     qtbot.addWidget(table)
     table.set_queue(
         [
@@ -458,7 +460,7 @@ def test_the_dialog_lists_how_each_stored_result_was_sent(qtbot) -> None:
             Stage.EVALUATION: _sent_status(names_hidden=0),
         },
     )
-    dialog = WhatIsSentDialog(report)
+    dialog = WhatIsSentDialog(report, sent_location=stored_location)
     qtbot.addWidget(dialog)
 
     assert dialog.stored_lines() == [
@@ -478,7 +480,7 @@ def test_the_dialog_says_nothing_about_stored_results_when_none_is_recorded(qtbo
     Then   there is no stored-results block, so the tab only says what the next run sends
     """
     report = _report(DataFlowStage(Stage.CORRECTION, _EU, "text"))
-    dialog = WhatIsSentDialog(report)
+    dialog = WhatIsSentDialog(report, sent_location=stored_location)
     qtbot.addWidget(dialog)
 
     assert dialog.stored_lines() == []
@@ -495,7 +497,7 @@ def test_the_context_menu_asks_what_is_sent(qtbot, monkeypatch) -> None:
     When   the context menu is opened on it
     Then   the entry says "What is sent for this file…" and the preview entry is gone
     """
-    table = ResultsTable()
+    table = ResultsTable(sent_location=stored_location)
     qtbot.addWidget(table)
     table.set_queue([_row("/tmp/src-a", "a.pdf")])
     entries: list[str] = []
@@ -553,7 +555,7 @@ def test_dialog_names_a_step_that_sends_page_images(qtbot) -> None:
     Then   it does not claim that everything stays here, and says the pages are sent
     """
     report = _report(DataFlowStage(Stage.OCR, _OWN, "page images"))
-    dialog = WhatIsSentDialog(report)
+    dialog = WhatIsSentDialog(report, sent_location=stored_location)
     qtbot.addWidget(dialog)
 
     text = dialog.tab_text()

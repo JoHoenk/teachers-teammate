@@ -35,8 +35,8 @@ import re
 from typing import Any
 
 from .formatted_text import PAGE_LABEL
+from .offset_map import OffsetMap
 from .proofreading.sentences import sentence_index, sentence_spans
-from .proofreading.word_diff import OffsetMap
 
 Corner = tuple[float, float]
 """One corner of a box, as fractions of the page's width and height."""
@@ -287,8 +287,8 @@ def carried(boxes: Sequence[ScanBox], offset_map: OffsetMap) -> tuple[ScanBox, .
     """
     moved: list[ScanBox] = []
     for box in boxes:
-        start = offset_map.forward(box.start)
-        end = offset_map.forward(box.end, end=True)
+        start = offset_map.start(box.start)
+        end = offset_map.end(box.end)
         if end <= start:
             continue
         moved.append(

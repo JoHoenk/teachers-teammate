@@ -8,12 +8,12 @@ import shutil
 from unittest.mock import MagicMock, patch
 import pytest
 from teachers_teammate.application.commands import DocumentCommands, WorkNotSavedError
-from teachers_teammate.application.formatting import TextFormatter
 from teachers_teammate.application.run import windows_for
 from teachers_teammate.domain.document_state import document_texts_of, task_text_of
 from teachers_teammate.domain.freshness import stage_hashes
 from teachers_teammate.domain.proofreading.carry import ReadingFix
 from teachers_teammate.domain.proofreading.edits import edits as word_edits
+from teachers_teammate.domain.text import Text
 from teachers_teammate.domain.proofreading.review import (
     CorrectionReview,
     edit_note,
@@ -31,13 +31,14 @@ from teachers_teammate.infrastructure.state_repository import (
     StateRepository,
     compute_file_hash,
 )
-from teachers_teammate.infrastructure.teacher_work_store import TeacherWorkStore, WorkTooNewError
+from teachers_teammate.domain.teacher_work import WorkTooNewError
+from teachers_teammate.infrastructure.teacher_work_store import TeacherWorkStore
 from teachers_teammate.cache_keys import correction_key, with_task_text
 from teachers_teammate.messages import detail
 from teachers_teammate.infrastructure.workflow.cache_service import (
     CacheReconciliationService,
 )
-from tests.conftest import make_config, make_key_facts
+from tests.conftest import make_config, make_key_facts, teacher_work_store
 from ._service_helpers import (
     _change_work,
     _commands_for,
@@ -78,22 +79,22 @@ def test_proofreading_the_task_text_again_keeps_the_mark_and_writes_one_entry_pe
     )
     marked = repo.load_valid(source)
     assert marked is not None
-    assert task_text_of(marked, None, TextFormatter.text)
+    assert task_text_of(marked, None, Text.parse)
 
     changed = _commands_for(repo).proofread_task_text_again(make_config(tmp_path), source=source)
 
     stored = repo.load_valid(source)
-    work = TeacherWorkStore().load(marked.source_hash)
+    work = teacher_work_store().load(marked.source_hash)
     assert changed is True
     assert stored is not None
     assert stored.task_passages == marked.task_passages
     assert work is not None
     assert work.not_task == ("Gymnasium Musterstadt",)
-    assert task_text_of(stored, work, TextFormatter.text) == ()
+    assert task_text_of(stored, work, Text.parse) == ()
 
     left_alone = _commands_for(repo).leave_task_text_alone(make_config(tmp_path), source=source)
 
-    again = TeacherWorkStore().load(marked.source_hash)
+    again = teacher_work_store().load(marked.source_hash)
     assert left_alone is True
     assert again is None  # nothing else was in the work, so its file is gone
 
@@ -455,7 +456,7 @@ def test_a_fix_back_to_the_reading_keeps_the_teachers_corrections(tmp_path: Path
 
     assert view is not None
     assert view.corrected == "hello there."
-    work = TeacherWorkStore().load(compute_file_hash(source))
+    work = teacher_work_store().load(compute_file_hash(source))
     assert work is not None and work.transcription is None
     assert work.corrections is not None
     assert work.corrections.text == "hello there."
@@ -475,10 +476,10 @@ def test_a_carried_proofreading_was_made_from_the_text_the_document_has(tmp_path
 
     state = repo.load_valid(source)
     assert state is not None
-    work = TeacherWorkStore().load(compute_file_hash(source))
+    work = teacher_work_store().load(compute_file_hash(source))
     hashes = stage_hashes(
         state,
-        document_texts_of(state, work, TextFormatter.text),
+        document_texts_of(state, work, Text.parse),
         commands._expected(config, source, ()),
     )
     assert hashes.correction_source == hashes.expected_correction_source != ""
@@ -523,7 +524,7 @@ def test_a_carried_fix_rebinds_the_teachers_corrections_and_unchecks_them(tmp_pa
     assert view is not None
     assert view.corrected == "hallo there."
     assert view.work.corrections_checked is False
-    work = TeacherWorkStore().load(compute_file_hash(source))
+    work = teacher_work_store().load(compute_file_hash(source))
     assert work is not None and work.corrections is not None
     assert work.corrections.text == "hallo there."
     assert work.corrections.checked is False
@@ -678,7 +679,7 @@ def test_corrections_of_another_answer_are_not_rebound_to_the_carried_one(tmp_pa
 
     view = commands.edit_transcription(make_config(tmp_path), source=source, text="hallo world")
 
-    work = TeacherWorkStore().load(compute_file_hash(source))
+    work = teacher_work_store().load(compute_file_hash(source))
     assert work is not None and work.corrections is None
     assert view is not None and view.work.looked_at == frozenset()
 
@@ -773,7 +774,7 @@ def test_corrections_of_no_stored_answer_are_dropped_and_not_asked_about_again(
     svc.commands.drop_unbound_corrections(made, files=[worked])
 
     assert svc.documents.worked_on_documents(made, [worked], run_proofreads=True).unbound == ()
-    assert TeacherWorkStore().load(compute_file_hash(worked)) is None
+    assert teacher_work_store().load(compute_file_hash(worked)) is None
 
 
 @pytest.mark.use_case("Keep_Worked_On_Corrections")
@@ -794,7 +795,7 @@ def test_corrections_that_apply_are_not_dropped_as_unbound(tmp_path: Path) -> No
 
     svc.commands.drop_unbound_corrections(made, files=[worked])
 
-    work = TeacherWorkStore().load(compute_file_hash(worked))
+    work = teacher_work_store().load(compute_file_hash(worked))
     assert work is not None and work.corrections is not None
     assert work.corrections.text == "corrected by the teacher"
 
@@ -818,7 +819,7 @@ def test_keeping_the_changes_stamps_the_settings_on_corrections_that_apply(tmp_p
 
     svc.commands.keep_teacher_work(other, files=[worked])
 
-    stamped = TeacherWorkStore().load(compute_file_hash(worked))
+    stamped = teacher_work_store().load(compute_file_hash(worked))
     assert stamped is not None and stamped.corrections is not None
     assert stamped.corrections.kept_under == correction_key(
         other,
@@ -851,7 +852,7 @@ def test_keeping_the_changes_stamps_the_key_of_a_document_with_task_text(tmp_pat
 
     svc.commands.keep_teacher_work(other, files=[worked])
 
-    stamped = TeacherWorkStore().load(compute_file_hash(worked))
+    stamped = teacher_work_store().load(compute_file_hash(worked))
     assert stamped is not None and stamped.corrections is not None
     settings_key = correction_key(
         other, windows_for(other, recommendations=svc.recommendations), make_key_facts()
@@ -859,7 +860,7 @@ def test_keeping_the_changes_stamps_the_key_of_a_document_with_task_text(tmp_pat
     marked = repo.load_valid(worked)
     assert marked is not None
     assert stamped.corrections.kept_under == with_task_text(
-        other, settings_key, task_text_of(marked, stamped, TextFormatter.text)
+        other, settings_key, task_text_of(marked, stamped, Text.parse)
     )
     assert stamped.corrections.kept_under != settings_key
 
@@ -883,7 +884,7 @@ def test_keeping_the_changes_does_not_stamp_corrections_of_another_answer(tmp_pa
 
     svc.commands.keep_teacher_work(other, files=[worked])
 
-    stamped = TeacherWorkStore().load(compute_file_hash(worked))
+    stamped = teacher_work_store().load(compute_file_hash(worked))
     assert stamped is not None and stamped.corrections is not None
     assert stamped.corrections.kept_under == ""
 

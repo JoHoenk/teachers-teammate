@@ -10,7 +10,6 @@ Interfaces:
 * :class:`ImagePreprocessor` — transforms raw images before OCR
 * :class:`OCRProcessor`      — extracts text from a preprocessed image
 * :class:`OcrOutputParser`   — turns one engine's notation into a :class:`FormattedDocument`
-* :class:`TextRenderer`      — renders a :class:`FormattedDocument` as text
 * :class:`DocumentFilter`    — drops or rewrites blocks of a parsed document
 * :class:`Corrector`         — proofreads extracted text
 * :class:`Evaluator`         — assesses quality of corrected text
@@ -212,14 +211,6 @@ class OcrOutputParser(ABC):
     @abstractmethod
     def parse(self, text: str) -> FormattedDocument:
         """Return the :class:`FormattedDocument` described by *text*."""
-
-
-class TextRenderer(ABC):
-    """Renders a :class:`FormattedDocument` to a string notation."""
-
-    @abstractmethod
-    def render(self, doc: FormattedDocument) -> str:
-        """Return *doc* as text."""
 
 
 class DocumentFilter(ABC):

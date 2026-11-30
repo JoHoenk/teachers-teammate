@@ -15,6 +15,12 @@ from teachers_teammate.domain.hardware_profile import (
     HardwareDetection,
     HardwareProfile,
 )
+from teachers_teammate.domain.ollama_address import (
+    ServerAddress,
+    ServerLocator,
+    ServerPlace,
+    ollama_host,
+)
 from teachers_teammate.domain.providers import ProviderInfo
 from teachers_teammate.infrastructure.onnx.store import ModelStore
 from teachers_teammate.exceptions import OnlineOcrNotAllowedError
@@ -23,12 +29,18 @@ from teachers_teammate.infrastructure.stage_builder import (
     PipelineComponentFactory,
     StageBuilder,
 )
+from tests._places import locate
 from tests.conftest import fake_reader_store, make_config
 
 
 def _stage_builder(tmp_path: Path, *args: Any, **kwargs: Any) -> StageBuilder:
-    """A stage builder whose model folder stays inside the test, unless the test names one."""
+    """A stage builder whose model folder stays inside the test, unless the test names one.
+
+    It reads an address with the same locator every other service of the app is given, so a
+    place the badge shows is the place the run's stages decide on.
+    """
     kwargs.setdefault("model_store", ModelStore(tmp_path / "models"))
+    kwargs.setdefault("locate", locate)
     return StageBuilder(*args, **kwargs)
 
 
@@ -643,7 +655,9 @@ def test_the_resolved_window_reaches_the_correction_request(tmp_path: Path) -> N
     from teachers_teammate.infrastructure.proofreading.chunking import (  # noqa: PLC0415
         ChunkingCorrector,
     )
-    from teachers_teammate.infrastructure.proofreading.port import OllamaPort  # noqa: PLC0415
+    from teachers_teammate.infrastructure.proofreading.ollama_port import (  # noqa: PLC0415
+        OllamaPort,
+    )
 
     config = make_config(
         tmp_path,
@@ -673,7 +687,9 @@ def test_the_resolved_window_reaches_the_evaluator(tmp_path: Path) -> None:
     When   the evaluation stage is built
     Then   the port the review asks carries the resolved evaluation window
     """
-    from teachers_teammate.infrastructure.proofreading.port import OllamaPort  # noqa: PLC0415
+    from teachers_teammate.infrastructure.proofreading.ollama_port import (  # noqa: PLC0415
+        OllamaPort,
+    )
 
     config = make_config(
         tmp_path,
@@ -825,7 +841,9 @@ def test_a_local_corrector_runs_the_exchange_on_the_local_server(tmp_path: Path)
     from teachers_teammate.infrastructure.proofreading.corrector import (  # noqa: PLC0415
         ExchangeCorrector,
     )
-    from teachers_teammate.infrastructure.proofreading.port import OllamaPort  # noqa: PLC0415
+    from teachers_teammate.infrastructure.proofreading.ollama_port import (  # noqa: PLC0415
+        OllamaPort,
+    )
 
     config = make_config(
         tmp_path, correction_enabled=True, correction_provider="ollama", ocr_timeout=90
@@ -854,7 +872,9 @@ def test_an_online_corrector_runs_the_exchange_on_the_provider(tmp_path: Path) -
     from teachers_teammate.infrastructure.proofreading.corrector import (  # noqa: PLC0415
         ExchangeCorrector,
     )
-    from teachers_teammate.infrastructure.proofreading.port import LangChainPort  # noqa: PLC0415
+    from teachers_teammate.infrastructure.proofreading.langchain_port import (  # noqa: PLC0415
+        LangChainPort,
+    )
 
     config = make_config(
         tmp_path,
@@ -880,7 +900,9 @@ def test_a_provider_without_a_strict_schema_is_asked_without_one(tmp_path: Path)
     When   the correction stage is built
     Then   the LangChain port is not strict, so the provider's own mechanism is used
     """
-    from teachers_teammate.infrastructure.proofreading.port import LangChainPort  # noqa: PLC0415
+    from teachers_teammate.infrastructure.proofreading.langchain_port import (  # noqa: PLC0415
+        LangChainPort,
+    )
 
     config = make_config(
         tmp_path,
@@ -1030,6 +1052,81 @@ def _fake_provider(monkeypatch: pytest.MonkeyPatch, name: str, info: ProviderInf
     monkeypatch.setitem(sys.modules, module_name, module)
 
 
+#: One address of each place, as the settings would hold it.
+_PLACE_URLS = {
+    ServerPlace.THIS_COMPUTER: "http://127.0.0.1:11434",
+    ServerPlace.WINDOWS_HOST: "http://172.28.0.1:11434",
+    ServerPlace.PRIVATE_NETWORK: "http://school-server:11434",
+    ServerPlace.PUBLIC: "http://203.0.113.7:11434",
+}
+
+
+def _server_at(place: ServerPlace) -> ServerLocator:
+    """Return a locator that says every address is the server of a computer at *place*."""
+    return lambda url: ServerAddress(host=ollama_host(url), place=place)
+
+
+@pytest.mark.parametrize(
+    ("place", "model", "self_hosted", "online"),
+    [
+        # This computer, the Windows PC behind WSL and the school's own server: a downloaded
+        # model stays there, a cloud model and a provider of its own do not.
+        (ServerPlace.THIS_COMPUTER, "qwen3.5:9b", True, False),
+        (ServerPlace.THIS_COMPUTER, "gpt-oss:120b-cloud", True, True),
+        (ServerPlace.THIS_COMPUTER, "qwen3.5:9b", False, True),
+        (ServerPlace.WINDOWS_HOST, "qwen3.5:9b", True, False),
+        (ServerPlace.WINDOWS_HOST, "gpt-oss:120b-cloud", True, True),
+        (ServerPlace.PRIVATE_NETWORK, "qwen3.5:9b", True, False),
+        (ServerPlace.PRIVATE_NETWORK, "gpt-oss:120b-cloud", True, True),
+        # A server on the internet takes the text away, whatever the model.
+        (ServerPlace.PUBLIC, "qwen3.5:9b", True, True),
+        (ServerPlace.PUBLIC, "gpt-oss:120b-cloud", True, True),
+        (ServerPlace.PUBLIC, "qwen3.5:9b", False, True),
+    ],
+)
+def test_the_badge_and_the_run_tries_agree_on_every_place(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    place: ServerPlace,
+    model: str,
+    self_hosted: bool,
+    online: bool,
+) -> None:
+    """
+    Given  a server at each place (this computer, the Windows PC behind WSL, the school's own
+           network, the internet), a downloaded model or a cloud tag, and a provider that does
+           or does not declare itself self-hosted
+    When   the privacy badge and the run's own decision are worked out from the same address
+    Then   both say the same thing, so a teacher is never shown "stays here" for a step that is
+           sent out, nor asked to wait for tries that will never come
+    """
+    from teachers_teammate.application.data_flow import DataFlowService  # noqa: PLC0415
+    from teachers_teammate.domain.data_location import DataLocation  # noqa: PLC0415
+    from teachers_teammate.domain.stages import Stage  # noqa: PLC0415
+    from teachers_teammate.infrastructure.llm_factory import get_provider_info  # noqa: PLC0415
+
+    info = ProviderInfo(name="ownserver", display_name="Own server", self_hosted=self_hosted)
+    _fake_provider(monkeypatch, "ownserver", info)
+    config = make_config(
+        tmp_path,
+        correction_enabled=True,
+        correction_provider="ownserver",
+        correction_model=model,
+        ollama_url=_PLACE_URLS[place],
+    )
+    locate_at = _server_at(place)
+
+    badge = DataFlowService(provider_info=get_provider_info, locate=locate_at)
+    correction = badge.describe_data_flow(config).stage(Stage.CORRECTION)
+    assert correction is not None
+    assert (correction.location.location is DataLocation.ONLINE) is online
+
+    builder = _stage_builder(
+        tmp_path, config=config, factory=PipelineComponentFactory(), locate=locate_at
+    )
+    assert builder._correction_is_online() is online
+
+
 @pytest.mark.parametrize(
     ("info", "expected_online"),
     [
@@ -1057,7 +1154,7 @@ def test_the_privacy_badge_and_the_number_of_tries_agree(
         tmp_path, correction_provider="ownserver", correction_model="m", ollama_url=url
     )
 
-    where = llm_location("ownserver", "m", url, get_provider_info)
+    where = llm_location("ownserver", "m", url, get_provider_info, locate)
     online = _stage_builder(
         tmp_path, config=config, factory=PipelineComponentFactory()
     )._correction_is_online()

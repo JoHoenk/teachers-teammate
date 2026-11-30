@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from teachers_teammate.application.ollama_server import OllamaStatus
+from teachers_teammate.domain.ollama_address import ServerPlace
 from teachers_teammate.domain.ollama_discovery import (
     DiscoveredServer,
     DiscoveryScope,
@@ -41,10 +42,13 @@ class _StatusService:
     def start_ollama(self) -> None:
         self.started += 1
 
-    def is_local(self, url: str, *, include_wsl_host: bool = False) -> bool:
-        return url.startswith("http://127.0.0.1") or (
-            include_wsl_host and url.startswith("http://172.")
-        )
+    def place(self, url: str) -> ServerPlace:
+        """Answer as the real check does: loopback here, ``172.`` the Windows PC, else a network."""
+        if url.startswith("http://127.0.0.1"):
+            return ServerPlace.THIS_COMPUTER
+        if url.startswith("http://172."):
+            return ServerPlace.WINDOWS_HOST
+        return ServerPlace.PRIVATE_NETWORK
 
 
 def _line(qtbot, service: _StatusService, url: str = LOCAL) -> OllamaStatusLine:
@@ -62,39 +66,43 @@ def _buttons(widget: OllamaStatusLine) -> list[str]:
     ("status", "url", "expected_line", "expected_buttons"),
     [
         (
-            OllamaStatus(OllamaState.RUNNING, version="0.12.3", model_count=2),
+            OllamaStatus(
+                OllamaState.RUNNING, ServerPlace.THIS_COMPUTER, version="0.12.3", model_count=2
+            ),
             LOCAL,
             "Ollama 0.12.3 · 2 models — on this PC · http://127.0.0.1:11434",
             [],
         ),
         (
-            OllamaStatus(OllamaState.RUNNING, version="0.12.3", model_count=1),
+            OllamaStatus(
+                OllamaState.RUNNING, ServerPlace.THIS_COMPUTER, version="0.12.3", model_count=1
+            ),
             LOCAL,
             "Ollama 0.12.3 · 1 model — on this PC · http://127.0.0.1:11434",
             [],
         ),
         (
-            OllamaStatus(OllamaState.NOT_RUNNING, can_start=True),
+            OllamaStatus(OllamaState.NOT_RUNNING, ServerPlace.THIS_COMPUTER, can_start=True),
             LOCAL,
             "● Ollama is installed but isn't running.",
             ["Start Ollama"],
         ),
         (
-            OllamaStatus(OllamaState.NOT_RUNNING),
+            OllamaStatus(OllamaState.NOT_RUNNING, ServerPlace.THIS_COMPUTER),
             LOCAL,
             "● Ollama is installed but isn't running. Start the Ollama service, for example "
             "with `sudo systemctl start ollama`.",
             [],
         ),
         (
-            OllamaStatus(OllamaState.NOT_FOUND),
+            OllamaStatus(OllamaState.NOT_FOUND, ServerPlace.THIS_COMPUTER),
             LOCAL,
             "● Ollama wasn't found on this computer. Install it like any other program; "
             "this line turns green by itself.",
             ["Get Ollama…"],
         ),
         (
-            OllamaStatus(OllamaState.NO_ANSWER),
+            OllamaStatus(OllamaState.NO_ANSWER, ServerPlace.PRIVATE_NETWORK),
             REMOTE,
             "● No answer from 192.168.1.20. Is the server switched on?",
             ["Check again"],
@@ -132,7 +140,9 @@ def test_a_server_found_elsewhere_is_offered_and_never_taken_over(qtbot) -> None
            unchanged until the teacher presses it
     """
     found = DiscoveredServer(url="http://127.0.0.1:11435", kind=ServerKind.THIS_COMPUTER)
-    service = _StatusService(OllamaStatus(OllamaState.NOT_RUNNING, can_start=True), [found])
+    service = _StatusService(
+        OllamaStatus(OllamaState.NOT_RUNNING, ServerPlace.THIS_COMPUTER, can_start=True), [found]
+    )
     widget = _line(qtbot, service)
     chosen: list[str] = []
     widget.use_server_requested.connect(chosen.append)
@@ -158,7 +168,11 @@ def test_the_line_asks_only_while_it_is_on_screen(qtbot) -> None:
     When   it is shown and later hidden again
     Then   it asks nothing while hidden, asks at once when shown, and stops asking when hidden
     """
-    service = _StatusService(OllamaStatus(OllamaState.RUNNING, version="0.12.3", model_count=0))
+    service = _StatusService(
+        OllamaStatus(
+            OllamaState.RUNNING, ServerPlace.THIS_COMPUTER, version="0.12.3", model_count=0
+        )
+    )
     widget = _line(qtbot, service)
 
     assert service.asked == []
@@ -180,8 +194,14 @@ def test_the_interval_follows_the_address(qtbot) -> None:
     When   the line starts asking
     Then   it asks every 3 s on this computer and every 10 s elsewhere
     """
-    local = _line(qtbot, _StatusService(OllamaStatus(OllamaState.RUNNING)), LOCAL)
-    remote = _line(qtbot, _StatusService(OllamaStatus(OllamaState.RUNNING)), REMOTE)
+    local = _line(
+        qtbot, _StatusService(OllamaStatus(OllamaState.RUNNING, ServerPlace.THIS_COMPUTER)), LOCAL
+    )
+    remote = _line(
+        qtbot,
+        _StatusService(OllamaStatus(OllamaState.RUNNING, ServerPlace.PRIVATE_NETWORK)),
+        REMOTE,
+    )
 
     local.show()
     remote.show()
@@ -198,7 +218,11 @@ def test_set_url_asks_at_once_about_the_new_address(qtbot) -> None:
     When   the page hands it another address
     Then   it asks about the new one at once, and forgets the server it had found
     """
-    service = _StatusService(OllamaStatus(OllamaState.RUNNING, version="0.12.3", model_count=0))
+    service = _StatusService(
+        OllamaStatus(
+            OllamaState.RUNNING, ServerPlace.THIS_COMPUTER, version="0.12.3", model_count=0
+        )
+    )
     widget = _line(qtbot, service)
     widget.show()
     qtbot.waitUntil(lambda: service.asked == [LOCAL], timeout=3000)
@@ -216,7 +240,9 @@ def test_start_ollama_starts_the_program_and_looks_again(qtbot, monkeypatch) -> 
     When   "Start Ollama" is pressed
     Then   the program is started off the GUI thread, and the line looks again a moment later
     """
-    service = _StatusService(OllamaStatus(OllamaState.NOT_RUNNING, can_start=True))
+    service = _StatusService(
+        OllamaStatus(OllamaState.NOT_RUNNING, ServerPlace.THIS_COMPUTER, can_start=True)
+    )
     widget = _line(qtbot, service)
     widget.show()
     qtbot.waitUntil(lambda: _buttons(widget) == ["Start Ollama"], timeout=3000)
@@ -239,7 +265,9 @@ def test_a_failed_start_says_why(qtbot, monkeypatch) -> None:
     When   "Start Ollama" is pressed and the program cannot be started
     Then   the line says why, instead of silently going on saying it isn't running
     """
-    service = _StatusService(OllamaStatus(OllamaState.NOT_RUNNING, can_start=True))
+    service = _StatusService(
+        OllamaStatus(OllamaState.NOT_RUNNING, ServerPlace.THIS_COMPUTER, can_start=True)
+    )
     widget = _line(qtbot, service)
     widget.show()
     qtbot.waitUntil(lambda: _buttons(widget) == ["Start Ollama"], timeout=3000)
@@ -265,7 +293,7 @@ def test_get_ollama_opens_the_download_page(qtbot, monkeypatch) -> None:
     monkeypatch.setattr(
         line_module.QDesktopServices, "openUrl", lambda url: opened.append(url.toString())
     )
-    service = _StatusService(OllamaStatus(OllamaState.NOT_FOUND))
+    service = _StatusService(OllamaStatus(OllamaState.NOT_FOUND, ServerPlace.THIS_COMPUTER))
     widget = _line(qtbot, service)
     widget.show()
     qtbot.waitUntil(lambda: _buttons(widget) == ["Get Ollama…"], timeout=3000)

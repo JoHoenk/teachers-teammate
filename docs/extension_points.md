@@ -165,7 +165,8 @@ PDF embedded text: thresholds/modes in `domain/pdf_text_layer.py`; measurement i
 ## New OCR output notation (HTML/Markdown/…)
 
 Add an `OcrOutputParser` to `infrastructure/ocr_formats/` and list it in `default_parsers()`;
-model in `domain/formatted_text.py`, adapters use `application/formatting.py:TextFormatter`. See
+model in `domain/formatted_text.py`; a reader is given `domain/text.py:Text.parse` and the postprocessor
+renders with `domain/markdown_render.py:render_markdown`. See
 {doc}`development` → "OCR output formats"
 
 ## New run requirement
@@ -323,16 +324,17 @@ model"
 
 `domain/proofreading/review.py` is the one review: `EditNote`s with `EditPart`s, and
 `UnclearNote`s. Its offsets are in the **plain text of the stored `transcription`**
-(`plain_text_of(transcription, text_format)`), so a producer that changes that text fixes them
+(`Text.parse(transcription, text_format).plain`), so a producer that changes that text fixes them
 first: `ChunkingCorrector` merges the pieces (`merge_reviews`), `FileProcessor` restores the
 names (`restore_with_offsets`); both check `fits()`. A teacher's fix of the reading goes through
 `domain/proofreading/carry.py`, which carries the review and the corrected text over the fix or
 gives `None` (`DocumentCommands.edit_transcription` then resets the stage). It moves offsets with
-`OffsetMap` (`word_diff.py`), which counts layout whitespace, and checks that the carried text
-differs from the new reading by the model's own changes, each where the review says. Every reader goes
-through `align()` (CLI, queue, export, both Word layouts, evaluation tools). The sentence-based
-review lives only in `tools/evaluation/run/one_request/sentence_review.py`; no module of
-`teachers_teammate/` may import it (`tests/tools/test_no_sentence_review_in_the_app.py`). See
+`OffsetMap` (`domain/offset_map.py`, `OffsetMap.between()`), which counts layout whitespace, and
+checks that the carried text differs from the new reading by the model's own changes, each where the
+review says. Every reader goes through `align()` (CLI, queue, export, both Word layouts, evaluation
+tools). The sentence-based review lives only in
+`tools/evaluation/run/one_request/sentence_review.py`; no module of `teachers_teammate/` may import
+it (`tests/tools/test_no_sentence_review_in_the_app.py`). See
 {doc}`development` → "Correction review"
 
 ## Comparing models

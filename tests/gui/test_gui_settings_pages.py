@@ -754,10 +754,13 @@ class _FoundServerService(DummyAppService):
 
     def ollama_status(self, url: str):
         from teachers_teammate.application.ollama_server import OllamaStatus  # noqa: PLC0415
+        from teachers_teammate.domain.ollama_address import ServerPlace  # noqa: PLC0415
         from teachers_teammate.domain.ollama_discovery import OllamaState  # noqa: PLC0415
 
         self.asked.append(url)
-        return OllamaStatus(state=OllamaState.NOT_RUNNING, can_start=True)
+        return OllamaStatus(
+            state=OllamaState.NOT_RUNNING, place=ServerPlace.THIS_COMPUTER, can_start=True
+        )
 
     def discover_ollama_servers(self, scope):
         from teachers_teammate.domain.ollama_discovery import (  # noqa: PLC0415

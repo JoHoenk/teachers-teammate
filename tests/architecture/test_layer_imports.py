@@ -274,7 +274,6 @@ CROSSINGS: dict[tuple[str, str], frozenset[str]] = {
     # Warnings and the run's lines worded by adapters: Message keys and run events.
     ("infrastructure", "presentation"): frozenset(
         {
-            "infrastructure/_llm_invoke.py",
             "infrastructure/anonymizer.py",
             "infrastructure/evaluation.py",
             "infrastructure/input_providers.py",
@@ -287,6 +286,7 @@ CROSSINGS: dict[tuple[str, str], frozenset[str]] = {
             "infrastructure/proofreading/chunking.py",
             "infrastructure/proofreading/corrector.py",
             "infrastructure/proofreading/exchanges/text_first.py",
+            "infrastructure/proofreading/langchain_port.py",
             "infrastructure/proofreading/port.py",
             "infrastructure/providers/_mistral_common.py",
             "infrastructure/reporting.py",

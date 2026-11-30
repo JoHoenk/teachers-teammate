@@ -20,6 +20,8 @@ from teachers_teammate.gui._export_menu import ExportKind
 from teachers_teammate.gui._results_table import ResultsTable
 from teachers_teammate.gui._types import FileDoneEvent, StageStatus
 
+from ._service_stubs import stored_location
+
 
 def _row(source_id: str = "/tmp/a.png", name: str = "a.png", **extra: Any) -> QueueRow:
     """Return a queue row as the store would report it."""
@@ -29,7 +31,7 @@ def _row(source_id: str = "/tmp/a.png", name: str = "a.png", **extra: Any) -> Qu
 
 def _table(qtbot, *rows: QueueRow) -> ResultsTable:
     """Return a table showing *rows*."""
-    table = ResultsTable()
+    table = ResultsTable(sent_location=stored_location)
     qtbot.addWidget(table)
     table.set_queue(list(rows))
     return table
@@ -765,7 +767,7 @@ def test_the_queue_has_a_checked_column_after_the_content_review(qtbot) -> None:
     When   its columns are read
     Then   *Checked* sits between the content review and the duration
     """
-    table = ResultsTable()
+    table = ResultsTable(sent_location=stored_location)
     qtbot.addWidget(table)
 
     headers = [table.horizontalHeaderItem(col).text() for col in range(table.columnCount())]

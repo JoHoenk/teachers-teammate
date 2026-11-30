@@ -16,6 +16,7 @@ import time
 from .._model_defaults import default_model_for_task
 from ..domain.data_location import StageLocation, is_ollama
 from ..domain.model_listing import ModelListing
+from ..domain.ollama_address import ServerLocator
 from ..domain.ollama_snapshot import SNAPSHOT_TTL_S
 from ..domain.providers import ProviderInfo, display_name_of
 from ..interfaces import ConnectionCheck
@@ -45,9 +46,11 @@ class ProviderService:
         ollama: OllamaServer,
         credentials: Credentials,
         online: OnlineProviders,
+        locate: ServerLocator,
         importable_module: Callable[[str], bool] | None = None,
     ) -> None:
         self._ollama = ollama
+        self._locate = locate
         self._credentials = credentials
         self._online = online
         self._importable = importable_module or importable
@@ -126,7 +129,7 @@ class ProviderService:
 
     def describe_llm_location(self, provider: str, model: str, ollama_url: str) -> StageLocation:
         """Return where proofreading / content review with *provider* and *model* runs."""
-        return llm_location(provider, model, ollama_url, self.get_provider_info)
+        return llm_location(provider, model, ollama_url, self.get_provider_info, self._locate)
 
     def sends_text_online(self, settings: Mapping[str, object]) -> bool:
         """Return whether a run with *settings* sends text to an online service.

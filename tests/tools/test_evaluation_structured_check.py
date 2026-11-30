@@ -336,7 +336,7 @@ def test_the_budget_fixture_is_within_its_limits() -> None:
 
 
 def _as_client(stand_in: _RecordingClient) -> OllamaClient:
-    """Return the stand-in as the client the factory is typed against: it only calls ``chat``."""
+    """Return the stand-in as the client the factory is typed against: it only chats."""
     return cast(OllamaClient, stand_in)
 
 
@@ -346,9 +346,8 @@ class _RecordingClient:
     def __init__(self, answer: str = '{"sentences": [], "unclear": []}') -> None:
         self.answer = answer
         self.requests: list[dict] = []
-        self.last_stats = None
 
-    def chat(
+    def chat_with_stats(
         self,
         model: str,
         prompt: str,
@@ -358,14 +357,13 @@ class _RecordingClient:
         timeout: float = 120.0,
         format: dict | str | None = None,
         system: str = "",
-        answer_tokens: int | None = None,
-    ) -> str:
-        """Record the request and return the scripted answer."""
-        del think, answer_tokens
+        total_timeout: float | None = None,
+    ) -> tuple[str, ChatStats]:
+        """Record the request and return the scripted answer with figures of its own."""
         self.requests.append(
             {"model": model, "prompt": prompt, "system": system, "options": options}
         )
-        return self.answer
+        return self.answer, ChatStats()
 
 
 @pytest.mark.parametrize("num_ctx", [8192, 16384])

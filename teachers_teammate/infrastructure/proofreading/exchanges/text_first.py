@@ -46,6 +46,7 @@ from ....domain.correction_prompts import (
     unclear_user,
 )
 from ....domain.formatted_text import TextFormat
+from ....domain.markdown_render import render_markdown
 from ....domain.proofreading.edits import (
     Batch,
     Edit,
@@ -72,6 +73,7 @@ from ....domain.proofreading.sentences import sentence_spans
 from ....domain.proofreading.text_loss import LeftOut, Repaired, measure, repair
 from ....domain.proofreading.word_diff import Hunk, word_diff
 from ....domain.request_profile import RequestProfile
+from ....domain.text import Text
 from ....texts.review import (
     ADDED_TEXT_WARNING,
     CORRECT_FAILED,
@@ -84,11 +86,9 @@ from ....texts.review import (
     left_out_warning_one,
 )
 from ...ocr_formats import (
-    MarkdownRenderer,
     clean_llm_answer,
     normalize_llm_answer,
     parse_stored_text,
-    plain_text_of,
 )
 from ..port import ModelPort, StepRequest
 from ..runner import StepRunner
@@ -188,8 +188,8 @@ class TextFirstExchange:
         left_out: Sequence[LeftOut],
     ) -> ExchangeResult:
         """Return *corrected* with the review steps ② and ③ make of it."""
-        raw_plain = plain_text_of(source, ctx.text_format)
-        corrected_plain = plain_text_of(corrected, ctx.text_format)
+        raw_plain = Text.parse(source, ctx.text_format).plain
+        corrected_plain = Text.parse(corrected, ctx.text_format).plain
         hunks = word_diff(raw_plain, corrected_plain)
         spans = sentence_spans(raw_plain)
         found = edits_from_hunks(hunks, raw_plain, spans)
@@ -620,7 +620,7 @@ def _restored(
     if shield_map is None or document is None:
         return normalize_llm_answer(answer, text_format, source=source), 0
     restored = restore(document, shield_map, clean_llm_answer(answer))  # ty: ignore[invalid-argument-type]
-    return MarkdownRenderer().render(restored.document), restored.unstyled
+    return render_markdown(restored.document), restored.unstyled
 
 
 def _dedupe(notes: Sequence[UnclearNote]) -> tuple[UnclearNote, ...]:

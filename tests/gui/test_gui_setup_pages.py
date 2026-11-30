@@ -78,6 +78,8 @@ from teachers_teammate.texts.setup import (
 )
 from teachers_teammate.gui.setup._summary import SummaryRow, SummaryRows, summary_rows
 
+from tests._places import locate
+
 from ._service_stubs import services_of
 from ._settings_stubs import SetupAppService
 
@@ -1097,6 +1099,7 @@ def test_the_summary_says_where_a_remote_ollama_runs(qtbot, url: str, expected: 
                 model,
                 ollama_url,
                 lambda _p: ProviderInfo(name=_p, display_name="Ollama", self_hosted=True),
+                locate,
             )
 
     assistant = _assistant(qtbot, _context(_RealRule(), ollama_url=url))

@@ -14,7 +14,11 @@ import threading
 import time
 from typing import TYPE_CHECKING
 
-from ..domain.ollama_address import is_local_ollama_url, normalize_ollama_url
+from ..domain.ollama_address import (
+    ServerLocator,
+    ServerPlace,
+    normalize_ollama_url,
+)
 from ..domain.ollama_discovery import (
     DiscoveredServer,
     DiscoveryScope,
@@ -27,8 +31,7 @@ from ..domain.ollama_snapshot import SNAPSHOT_TTL_S, ServerSnapshot
 from ..domain.system_facts import ServerActivity
 from ..exceptions import OllamaUnreachableError
 from ..infrastructure.ollama_client import OllamaClient
-from ..infrastructure.ollama_host import own_host_names, warm_up_own_host_names
-from ..infrastructure.wsl import windows_host_addresses
+from ..infrastructure.ollama_host import warm_up_own_host_names
 from ..interfaces import ConnectionCheck
 from ..messages import cannot_reach, detail
 
@@ -41,6 +44,8 @@ class OllamaStatus:
     """What the app knows about Ollama at an address, and what it can do about it."""
 
     state: OllamaState
+    #: Whose computer the address is on: the line words it and sets how often it asks.
+    place: ServerPlace
     #: The server's version (``""`` when it did not answer).
     version: str = ""
     #: How many models it has downloaded (``None`` when it did not answer).
@@ -63,6 +68,7 @@ class OllamaServerService:
         *,
         client_factory: OllamaClientFactory[OllamaClient] = OllamaClient,
         clock: Callable[[], float] = time.monotonic,
+        locate: ServerLocator,
     ) -> None:
         """Create the service.
 
@@ -71,9 +77,12 @@ class OllamaServerService:
                 run, the comparison and the speed test, so a test replaces it once and nothing
                 else builds a client of its own.
             clock: What the age of a snapshot is measured with; a test replaces it.
+            locate: Says whose computer an address is; the composition hands over the one that
+                reads this computer's names.
         """
         self._client = client_factory
         self._clock = clock
+        self._locate = locate
         # One lock around the dicts, never held during a request: the GUI thread reads what is
         # held while a background thread asks the server.
         self._lock = threading.Lock()
@@ -239,15 +248,17 @@ class OllamaServerService:
         )
 
         normalized = normalize_ollama_url(url)
+        server = self._locate(normalized)
         info = ollama_discovery.probe_server(normalized)
         program = None if info is not None else find_ollama_program()
         state = ollama_state(
             answered=info is not None,
-            local_address=self.is_local(normalized, include_wsl_host=True),
+            local_address=server.is_this_computer,
             program_found=program is not None,
         )
         return OllamaStatus(
             state=state,
+            place=server.place,
             version=info.version if info is not None else "",
             model_count=info.model_count if info is not None else None,
             can_start=state is OllamaState.NOT_RUNNING and can_start_ollama(),
@@ -343,16 +354,6 @@ class OllamaServerService:
         """
         warm_up_own_host_names()
 
-    @staticmethod
-    def is_local(url: str, *, include_wsl_host: bool = False) -> bool:
-        """Return whether *url* points at this computer (or the Windows host behind WSL)."""
-        return is_local_ollama_url(
-            url,
-            own_addresses=own_host_names,
-            windows_hosts=windows_host_addresses if include_wsl_host else tuple,
-        )
-
-    @staticmethod
-    def normalize(url: str) -> str:
-        """Return *url* in the form the app compares and stores."""
-        return normalize_ollama_url(url)
+    def place(self, url: str) -> ServerPlace:
+        """Return where the server at *url* is: this computer, the Windows host, or elsewhere."""
+        return self._locate(url).place

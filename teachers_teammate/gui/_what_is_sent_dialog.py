@@ -12,6 +12,7 @@ so this module only presents it.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from html import escape
 
 from PySide6.QtWidgets import (
@@ -27,8 +28,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..application.data_flow import sent_location
 from ..application.sent_text import SentText, SentTexts
+from ..domain.data_location import SentRecord, StageLocation
 from ..texts import app, privacy
 from ..texts import review as txt
 from ..texts.privacy import level_text
@@ -119,11 +120,22 @@ class WhatIsSentDialog(QDialog):
         self,
         report: SentTexts,
         *,
+        sent_location: Callable[[SentRecord], StageLocation],
         file_name: str = "",
         parent: QWidget | None = None,
     ) -> None:
+        """Create the dialog.
+
+        Args:
+            report: What the file sends, step by step, and the results already stored.
+            sent_location: Says where a stored result was made.  The window passes the data-flow
+                service's answer, so the dialog and the privacy badge cannot disagree.
+            file_name: The file the report is about, for the title.
+            parent: The widget the dialog belongs to.
+        """
         super().__init__(parent)
         self._report = report
+        self._sent_location = sent_location
         self.setWindowTitle(
             privacy.what_is_sent_title(file_name) if file_name else privacy.WHAT_IS_SENT_TITLE
         )
@@ -220,7 +232,7 @@ class WhatIsSentDialog(QDialog):
     def stored_lines(self) -> list[str]:
         """Return one line per stored result, saying how it was sent (empty when none is)."""
         return [
-            txt.stored_result_line(stage, status, sent_location(status.record))
+            txt.stored_result_line(stage, status, self._sent_location(status.record))
             for stage, status in self._report.stored.items()
         ]
 

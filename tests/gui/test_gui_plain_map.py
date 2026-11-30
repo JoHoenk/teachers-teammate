@@ -11,8 +11,15 @@ from __future__ import annotations
 import pytest
 from PySide6.QtGui import QTextCursor, QTextDocument
 
-from teachers_teammate.application.formatting import TextFormatter
-from teachers_teammate.domain.formatted_text import Block, FormattedDocument, Span, Style
+from teachers_teammate.domain.formatted_text import (
+    Block,
+    FormattedDocument,
+    Span,
+    Style,
+    normalize_text_format,
+)
+from teachers_teammate.domain.markdown_render import render_markdown
+from teachers_teammate.domain.text import Text
 from teachers_teammate.gui._formatted_text import render_html
 from teachers_teammate.gui.check._plain_map import PlainMap
 
@@ -44,8 +51,8 @@ MARKDOWN_CASES: dict[str, str] = {
 def _map_of(markdown: str) -> tuple[PlainMap, str]:
     """Return the map of *markdown* rendered into a Qt document, and its plain text."""
     document = QTextDocument()
-    document.setHtml(render_html(TextFormatter.document(markdown, "markdown")))
-    return PlainMap(document), TextFormatter.plain_text(markdown, "markdown")
+    document.setHtml(render_html(Text.parse(markdown, "markdown").document))
+    return PlainMap(document), Text.parse(markdown, "markdown").plain
 
 
 # ── The invariant ─────────────────────────────────────────────────────────
@@ -95,7 +102,7 @@ def test_map_reproduces_the_plain_text_of_a_document_built_from_the_model(qtbot)
             ),
         )
     )
-    markdown = TextFormatter.markdown(doc)
+    markdown = render_markdown(doc)
 
     plain_map, plain = _map_of(markdown)
 
@@ -115,7 +122,7 @@ def test_every_position_of_the_document_maps_to_a_stable_offset(qtbot, markdown:
     """
     plain_map, plain = _map_of(markdown)
     document = QTextDocument()
-    document.setHtml(render_html(TextFormatter.document(markdown, "markdown")))
+    document.setHtml(render_html(Text.parse(markdown, "markdown").document))
 
     previous_offset = 0
     previous_position = 0
@@ -242,7 +249,7 @@ def test_a_cursor_covers_the_words_at_a_plain_span(qtbot) -> None:
     plain_map, plain = _map_of("Dear diary, my backpack.\n")
     start = plain.index("backpack")
     document = QTextDocument()
-    document.setHtml(render_html(TextFormatter.document("Dear diary, my backpack.\n", "markdown")))
+    document.setHtml(render_html(Text.parse("Dear diary, my backpack.\n", "markdown").document))
 
     cursor = plain_map.cursor(document, start, start + len("backpack"))
 
@@ -261,7 +268,7 @@ def test_a_cursor_over_a_span_in_a_table_cell_selects_the_cell_words(qtbot) -> N
     plain_map, plain = _map_of(markdown)
     start = plain.index("2")
     document = QTextDocument()
-    document.setHtml(render_html(TextFormatter.document(markdown, "markdown")))
+    document.setHtml(render_html(Text.parse(markdown, "markdown").document))
 
     cursor = plain_map.cursor(document, start, start + 1)
 
@@ -311,7 +318,7 @@ def test_a_cursor_at_the_end_of_the_text_keeps_the_last_position(qtbot) -> None:
     """
     plain_map, plain = _map_of("One.\n")
     document = QTextDocument()
-    document.setHtml(render_html(TextFormatter.document("One.\n", "markdown")))
+    document.setHtml(render_html(Text.parse("One.\n", "markdown").document))
 
     position = plain_map.position(len(plain) + 5)
 
@@ -335,8 +342,9 @@ PLAIN_CASES: dict[str, str] = {
 def _located_map_of(text: str, text_format: str) -> tuple[PlainMap, str]:
     """Return the map of *text*, built against the plain text it is expected to stand for."""
     document = QTextDocument()
-    document.setHtml(render_html(TextFormatter.document(text, text_format)))
-    plain = TextFormatter.plain_text(text, text_format)
+    notation = normalize_text_format(text_format)
+    document.setHtml(render_html(Text.parse(text, notation).document))
+    plain = Text.parse(text, notation).plain
     return PlainMap(document, plain), plain
 
 
@@ -364,7 +372,7 @@ def test_the_located_map_places_the_same_runs_as_the_exact_one(qtbot, markdown: 
     exact, plain = _map_of(markdown)
     located, _ = _located_map_of(markdown, "markdown")
     document = QTextDocument()
-    document.setHtml(render_html(TextFormatter.document(markdown, "markdown")))
+    document.setHtml(render_html(Text.parse(markdown, "markdown").document))
 
     assert located.matches(plain)
     for offset in range(len(plain) + 1):
@@ -381,7 +389,7 @@ def test_a_document_that_is_not_the_text_is_not_matched(qtbot) -> None:
     Then   it does not match, so the view shows no marks instead of wrong ones
     """
     document = QTextDocument()
-    document.setHtml(render_html(TextFormatter.document("Der Hund bellt.", "plain")))
+    document.setHtml(render_html(Text.parse("Der Hund bellt.", "plain").document))
 
     plain_map = PlainMap(document, "Die Katze schläft.")
 
@@ -397,6 +405,6 @@ def test_the_end_of_a_plain_text_maps_to_the_end_of_the_document(qtbot) -> None:
     """
     plain_map, plain = _located_map_of("Der Hund bellt.\n", "plain")
     document = QTextDocument()
-    document.setHtml(render_html(TextFormatter.document("Der Hund bellt.\n", "plain")))
+    document.setHtml(render_html(Text.parse("Der Hund bellt.\n", "plain").document))
 
     assert plain_map.position(len(plain)) == len(document.toPlainText())

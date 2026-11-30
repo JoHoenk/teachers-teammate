@@ -219,7 +219,11 @@ INVARIANT_MESSAGES: frozenset[tuple[str, str]] = frozenset(
             "f'unknown exchange {kind!r} (known: {known})'",
         ),
         (
-            "teachers_teammate/infrastructure/proofreading/port.py",
+            "teachers_teammate/infrastructure/proofreading/langchain_port.py",
+            "a structured request needs a schema",
+        ),
+        (
+            "teachers_teammate/infrastructure/proofreading/ollama_port.py",
             "a structured request needs a schema",
         ),
         (

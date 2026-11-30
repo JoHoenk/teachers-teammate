@@ -13,12 +13,12 @@ from teachers_teammate.domain.proofreading.review import (
     UnclearNote,
     fits,
 )
+from teachers_teammate.domain.text import Text
 from teachers_teammate.domain.text_chunks import split_for_budget
 from teachers_teammate.exceptions import StageError, StageErrorKind
 from teachers_teammate.infrastructure.proofreading.chunking import (
     ChunkingCorrector,
 )
-from teachers_teammate.infrastructure.ocr_formats import plain_text_of
 from teachers_teammate.interfaces import Corrector
 from teachers_teammate.texts.review import CHUNK_FAILURE, EXPLANATIONS_MISSING
 
@@ -38,7 +38,7 @@ def _german_text(paragraphs: int = 25) -> str:
 def _review_of(text: str, text_format: TextFormat = "plain") -> CorrectionReview:
     """Return a review of the plain text of *text*: one explained edit and one unclear
     expression, both on its first word."""
-    plain = plain_text_of(text, text_format)
+    plain = Text.parse(text, text_format).plain
     word = plain.split(maxsplit=1)[0] if plain.split() else ""
     end = len(word)
     return CorrectionReview(
@@ -224,7 +224,7 @@ def test_a_markdown_text_keeps_its_offsets_in_the_plain_whole_text() -> None:
 
     assert outcome.review is not None
     assert len(outcome.review.edits) > 1
-    assert fits(outcome.review, plain_text_of(text, "markdown"))
+    assert fits(outcome.review, Text.parse(text, "markdown").plain)
 
 
 @pytest.mark.use_case("AI_Proofreading_Correction")

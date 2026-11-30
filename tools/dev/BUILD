@@ -3,13 +3,18 @@
 load("@rules_python//python:defs.bzl", "py_binary", "py_library")
 
 # What the type checker needs to resolve the app's proofreading imports (pydantic, the ocr_formats
-# parsers, the ollama client). Only `lint_lib` takes it: neither probe imports those at start-up.
+# parsers, the ollama client). Only `lint_lib` takes it: each probe names the packages its own run
+# imports.
 _APP_RUNTIME = [
     "@ocr_test_dependencies//lxml:pkg",
     "@ocr_test_dependencies//markdown_it_py:pkg",
     "@ocr_test_dependencies//ollama:pkg",
     "@ocr_test_dependencies//pydantic:pkg",
 ]
+
+# What every probe's runfiles need beyond its layers: a probe that imports any part of the app
+# imports the domain, and `domain/text.py` reads the canonical Markdown with markdown-it-py.
+_APP_RUNFILES = ["@ocr_test_dependencies//markdown_it_py:pkg"]
 
 # Developer probe (needs network and a Mistral key; not run in CI) that asks the global and the EU
 # Mistral endpoint which models they serve.  The model list code it shares with the app imports
@@ -19,7 +24,7 @@ py_binary(
     srcs = ["compare_mistral_regions.py"],
     main = "compare_mistral_regions.py",
     visibility = ["//visibility:public"],
-    deps = ["//teachers_teammate:application_lib"],
+    deps = ["//teachers_teammate:application_lib"] + _APP_RUNFILES,
 )
 
 # The same module as a library, so a py_test can import it.
@@ -46,7 +51,7 @@ py_binary(
         "@ocr_test_dependencies//opencv_python_headless:pkg",
         "@ocr_test_dependencies//pillow:pkg",
         "@ocr_test_dependencies//platformdirs:pkg",
-    ],
+    ] + _APP_RUNFILES,
 )
 
 # Developer probe (needs the built-in reader's models and the developer's own pages; not run in
@@ -66,7 +71,7 @@ py_binary(
         "@ocr_test_dependencies//platformdirs:pkg",
         "@ocr_test_dependencies//pypdfium2:pkg",
         "@ocr_test_dependencies//pyyaml:pkg",
-    ],
+    ] + _APP_RUNFILES,
 )
 
 # Developer probe (not run in CI) that writes the reference transcriptions the probe above
@@ -86,7 +91,7 @@ py_binary(
         "@ocr_test_dependencies//platformdirs:pkg",
         "@ocr_test_dependencies//pypdfium2:pkg",
         "@ocr_test_dependencies//pyyaml:pkg",
-    ],
+    ] + _APP_RUNFILES,
 )
 
 # Every probe's source, for the tests that scan the tools' sources (//tools:all_sources does not

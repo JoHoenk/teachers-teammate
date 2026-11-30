@@ -6,9 +6,9 @@ from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 
-from teachers_teammate.application.formatting import TextFormatter
 from teachers_teammate.domain.document_state import DocumentState, document_texts_of, task_text_of
 from teachers_teammate.domain.task_text import Segment
+from teachers_teammate.domain.text import Text
 from teachers_teammate.domain.teacher_work import TeacherWork, TranscriptionWork
 from teachers_teammate.infrastructure.state_repository import (
     StateRepository,
@@ -54,14 +54,14 @@ def _work(*, not_task: Sequence[str] = (), transcription: str | None = None) -> 
 
 def _task_text(state: DocumentState, work: TeacherWork | None = None) -> tuple[str, ...]:
     """Return the task text of *state* as the queue keys it."""
-    return task_text_of(state, work, TextFormatter.text)
+    return task_text_of(state, work, Text.parse)
 
 
 def _segments(state: DocumentState, text: str, work: TeacherWork | None = None) -> tuple:
     """Return the segments a run writes into the Word file of *state* for the corrected *text*."""
     ctx = CacheContext(
         state=state,
-        texts=document_texts_of(state, work, TextFormatter.text),
+        texts=document_texts_of(state, work, Text.parse),
         source_hash="h",
         ocr_prompt="",
         ocr_config_hash="",

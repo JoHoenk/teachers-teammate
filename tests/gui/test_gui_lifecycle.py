@@ -31,7 +31,7 @@ from teachers_teammate.gui._system_monitor import SystemMonitorWindow
 from teachers_teammate.gui.composition import build_main_window
 from teachers_teammate.gui.settings import SettingsPage, SettingsWindow
 
-from ._service_stubs import make_config_panel, services_of
+from ._service_stubs import make_config_panel, services_of, stored_location
 from ._gui_harness import (
     FakeGuiService,
     exercise_lifecycle,
@@ -63,7 +63,7 @@ WIDGET_BUILDERS: list[tuple[str, Callable[[], QWidget]]] = [
     ("licenses", lambda: LicensesDialog()),
     ("dependency_guard", lambda: DependencyGuardDialog("correction", [])),
     ("config_panel", lambda: make_config_panel()),
-    ("results_table", lambda: ResultsTable()),
+    ("results_table", lambda: ResultsTable(sent_location=stored_location)),
     ("zoomable_image", lambda: ZoomableImageView()),
     ("diff_widget", lambda: DiffWidget()),
     ("chart_widget", lambda: ChartWidget()),

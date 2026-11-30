@@ -6,25 +6,29 @@ the plain form itself or shows Markdown as plain text: :attr:`Text.source` is wh
 markup — the space every offset of the app is in — and :attr:`Text.document` is the parsed form
 that an edit is made on.
 
-Parsing a Markdown text needs the parser, which lives outside the domain: a reader builds a
-:class:`Text` through ``infrastructure.ocr_formats.text_of`` (``TextFormatter.text`` in the
-application layer), and the domain works on what it is given, as it does with the documents of
-:mod:`~.proofreading.markdown_shield`.  A plain text needs no parser, so :meth:`Text.plain_text`
-builds one here.
+:meth:`Text.parse` is the one place a stored text is read: the plain notation verbatim, the
+canonical Markdown one through :mod:`~.markdown_parse`.  It memoises, because the same stored text
+is asked for again and again (to show, to diff, to count words).  A *model's* answer may be in any
+notation and becomes stored text through the lenient readers of ``infrastructure.ocr_formats``.
 
-Pure: no I/O, no parser.
+Pure: no I/O.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 
 from .document_edits import apply_edits as apply_to_document
-from .formatted_text import PLAIN, FormattedDocument, TextFormat, parse_plain
+from .formatted_text import MARKDOWN, PLAIN, FormattedDocument, TextFormat, parse_plain
+from .markdown_parse import parse_markdown
 from .markdown_render import render, render_plain
 from .proofreading import text_edits
 from .proofreading.text_edits import TextEdit
+
+#: How many parsed texts the cache keeps: a document's texts, and the ones worked on beside them.
+_TEXT_CACHE_SIZE = 128
 
 
 @dataclass(frozen=True)
@@ -39,6 +43,19 @@ class Text:
     """The same text without markup, crossed-out words kept: the space of every offset."""
     document: FormattedDocument
     """The parsed form; the notation-aware edits are made on it."""
+
+    @classmethod
+    @lru_cache(maxsize=_TEXT_CACHE_SIZE)
+    def parse(cls, source: str, text_format: TextFormat) -> Text:
+        """Return stored *source* as the :class:`Text` it is, parsed once and memoised.
+
+        The one place a stored text is parsed and its plain form derived from that one parse, so
+        no reader holds the two apart and no offset is counted in a space the text does not have.
+        """
+        if text_format == PLAIN:
+            return cls(source, PLAIN, source, parse_plain(source))
+        document = parse_markdown(source)
+        return cls(source, MARKDOWN, render_plain(document), document)
 
     @classmethod
     def plain_text(cls, source: str) -> Text:

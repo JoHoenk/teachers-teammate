@@ -176,7 +176,9 @@ def _exchange_factory(
     from teachers_teammate.infrastructure.proofreading.corrector import (  # noqa: PLC0415
         ollama_exchange_corrector,
     )
-    from teachers_teammate.infrastructure.proofreading.port import OllamaPort  # noqa: PLC0415
+    from teachers_teammate.infrastructure.proofreading.ollama_port import (  # noqa: PLC0415
+        OllamaPort,
+    )
 
     chosen = DEFAULT_REQUEST_PROFILE if profile is None else profile
     asked = frozenset(step.value for step in steps)

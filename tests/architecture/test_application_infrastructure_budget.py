@@ -28,15 +28,14 @@ PINNED = {
     "addons.py": 6,
     "anonymization.py": 6,
     "correction_options.py": 1,
-    "data_flow.py": 2,
+    "data_flow.py": 1,
     "export.py": 1,
-    "formatting.py": 3,
-    "ollama_server.py": 13,
+    "ollama_server.py": 11,
     "reader.py": 4,
     "run.py": 13,
     "run_checks.py": 1,
     "setup_plan.py": 5,
-    "speed_estimates.py": 15,
+    "speed_estimates.py": 6,
     "stored_results.py": 2,
 }
 """The ratchet: a module's imported names from ``infrastructure``.  Only ever lowered."""

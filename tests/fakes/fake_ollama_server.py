@@ -10,7 +10,6 @@ from collections.abc import Callable, Mapping
 import threading
 
 from teachers_teammate.application.ports import OllamaServer
-from teachers_teammate.domain.ollama_address import is_local_ollama_url
 from teachers_teammate.domain.ollama_discovery import WaitDetail
 from teachers_teammate.domain.ollama_snapshot import (
     SNAPSHOT_TTL_S,
@@ -53,8 +52,6 @@ class FakeOllamaServer:
         self.activity_answer = activity if activity is not None else ServerActivity()
         self.wait_answer = wait if wait is not None else WaitDetail()
         self.connection = connection if connection is not None else ConnectionCheck(True, True, "")
-        #: ``None`` answers as the address rule does; ``True`` or ``False`` overrides it.
-        self.is_local_answer: bool | None = None
         self.program_installed = True
         self.startable = False
 
@@ -153,13 +150,6 @@ class FakeOllamaServer:
         """Return the scripted connection check."""
         _ = url, model
         return self.connection
-
-    def is_local(self, url: str, *, include_wsl_host: bool = False) -> bool:
-        """Answer as the address rule does, unless the test scripted an answer."""
-        if self.is_local_answer is not None:
-            return self.is_local_answer
-        _ = include_wsl_host
-        return is_local_ollama_url(url, own_addresses=tuple, windows_hosts=tuple)
 
     def program_found(self) -> bool:
         """Return whether the scripted computer has the Ollama program."""

@@ -19,7 +19,12 @@ load("@rules_python//python:defs.bzl", "py_binary", "py_library")
 # The app below the GUI: the domain types (the review, the word diff, the model catalog's names),
 # the infrastructure the runs talk to (the Ollama client, the corrector), and the application's
 # formatting.  `application_lib` brings the layers below it; the GUI and the command line stay out.
-_APP = ["//teachers_teammate:application_lib"]
+# markdown-it-py rides along because `core/languages.py` imports the app: importing any layer
+# imports `domain/text.py`, which reads the canonical Markdown with it.
+_APP = [
+    "//teachers_teammate:application_lib",
+    "@ocr_test_dependencies//markdown_it_py:pkg",
+]
 
 # The package's own __init__.py is here, in the layer every other one imports.
 py_library(

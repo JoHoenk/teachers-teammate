@@ -98,7 +98,8 @@ class RunStoppedError(Exception):
 
     Deliberately *not* an :exc:`OCRError`: a stop is never a model failure, so no handler of
     failed requests may treat it as one.  The stop event is the truth; this exception is only a
-    fast exit.  The Ollama wrappers in ``_llm_invoke`` re-raise it instead of degrading to a
+    fast exit.  The model ports (``infrastructure/proofreading/ollama_port.py``,
+    ``infrastructure/proofreading/langchain_port.py``) re-raise it instead of degrading to a
     warning, so :class:`~teachers_teammate.infrastructure.workflow.file_processor.FileProcessor`
     needs only its ``except RunStoppedError`` handlers.  A new wrapper that catches every
     exception must do the same.

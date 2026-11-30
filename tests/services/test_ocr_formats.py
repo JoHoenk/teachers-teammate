@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import re
 
+from hypothesis import given
 import pytest
 
-from teachers_teammate.application.formatting import TextFormatter
 from teachers_teammate.domain.formatted_text import (
     Block,
     FormattedDocument,
@@ -17,21 +17,23 @@ from teachers_teammate.domain.formatted_text import (
     normalize_text_format,
     strip_spans,
 )
+from teachers_teammate.domain.markdown_parse import parse_markdown
+from teachers_teammate.domain.markdown_render import render_markdown, render_plain
+from teachers_teammate.domain.text import Text
 from teachers_teammate.infrastructure.ocr_formats import (
     ChandraHtmlParser,
     DropPageFurniture,
     MarkdownParser,
-    MarkdownRenderer,
     OcrOutputPostprocessor,
     PlainTextParser,
-    PlainTextRenderer,
     clean_llm_answer,
     looks_like_markup,
     normalize_llm_answer,
     parse_stored_text,
-    plain_text_of,
     upgrade_legacy_text,
 )
+
+from tests._properties import markdown_documents
 
 CHANDRA_SAMPLE = (
     '<div data-bbox="133 102 403 118" data-label="Text"><p>- Include the following ideas:</p></div>'
@@ -244,7 +246,7 @@ def test_markdown_parser_reads_blocks() -> None:
 # ── Renderers ─────────────────────────────────────────────────────────────
 
 
-def test_markdown_renderer_wraps_styles_and_keeps_edge_whitespace_outside() -> None:
+def test_render_markdown_wraps_styles_and_keeps_edge_whitespace_outside() -> None:
     """
     Given  styled spans where a bold run ends with a blank
     When   rendered as Markdown
@@ -261,10 +263,10 @@ def test_markdown_renderer_wraps_styles_and_keeps_edge_whitespace_outside() -> N
         )
     )
 
-    assert MarkdownRenderer().render(doc) == "a **bold** ~~gone~~<sup>up</sup>"
+    assert render_markdown(doc) == "a **bold** ~~gone~~<sup>up</sup>"
 
 
-def test_markdown_renderer_leaves_blank_underscores_unescaped() -> None:
+def test_render_markdown_leaves_blank_underscores_unescaped() -> None:
     """
     Given  a fill-in-the-blank line like "In total: _____ / 62 BE"
     When   rendered as Markdown
@@ -272,7 +274,7 @@ def test_markdown_renderer_leaves_blank_underscores_unescaped() -> None:
     """
     doc = FormattedDocument((_paragraph(Span("In total: _____ / 62 BE")),))
 
-    assert MarkdownRenderer().render(doc) == "In total: _____ / 62 BE"
+    assert render_markdown(doc) == "In total: _____ / 62 BE"
 
 
 @pytest.mark.parametrize(
@@ -294,7 +296,7 @@ def test_markdown_renderer_leaves_blank_underscores_unescaped() -> None:
         ("C:\\temp", "C:\\\\temp"),
     ],
 )
-def test_markdown_renderer_escapes_constructs_that_would_change_meaning(
+def test_render_markdown_escapes_constructs_that_would_change_meaning(
     text: str, expected: str
 ) -> None:
     """
@@ -302,7 +304,7 @@ def test_markdown_renderer_escapes_constructs_that_would_change_meaning(
     When   rendered as Markdown
     Then   exactly those characters are backslash-escaped
     """
-    assert MarkdownRenderer().render(FormattedDocument((_paragraph(Span(text)),))) == expected
+    assert render_markdown(FormattedDocument((_paragraph(Span(text)),))) == expected
 
 
 @pytest.mark.parametrize(
@@ -323,7 +325,7 @@ def test_markdown_round_trip_preserves_literal_text(text: str) -> None:
     When   the Markdown is parsed again
     Then   the original text comes back unchanged
     """
-    markdown = MarkdownRenderer().render(FormattedDocument((_paragraph(Span(text)),)))
+    markdown = render_markdown(FormattedDocument((_paragraph(Span(text)),)))
 
     reparsed = MarkdownParser().parse(markdown)
 
@@ -366,12 +368,12 @@ def test_markdown_round_trip_preserves_styles_and_structure() -> None:
         )
     )
 
-    markdown = MarkdownRenderer().render(doc)
+    markdown = render_markdown(doc)
 
     assert MarkdownParser().parse(markdown) == doc
 
 
-def test_markdown_renderer_numbers_ordered_lists_and_restarts_after_other_blocks() -> None:
+def test_render_markdown_numbers_ordered_lists_and_restarts_after_other_blocks() -> None:
     """
     Given  two ordered runs separated by a paragraph
     When   rendered
@@ -380,10 +382,10 @@ def test_markdown_renderer_numbers_ordered_lists_and_restarts_after_other_blocks
     item = lambda text: Block("list_item", (Span(text),), ordered=True)  # noqa: E731
     doc = FormattedDocument((item("a"), item("b"), _paragraph(Span("x")), item("c")))
 
-    assert MarkdownRenderer().render(doc) == "1. a\n2. b\n\nx\n\n1. c"
+    assert render_markdown(doc) == "1. a\n2. b\n\nx\n\n1. c"
 
 
-def test_plain_renderer_strips_markup_but_keeps_struck_text() -> None:
+def test_render_plain_strips_markup_but_keeps_struck_text() -> None:
     """
     Given  a document with a struck word, an insertion, a list and a table
     When   rendered as plain text
@@ -403,19 +405,17 @@ def test_plain_renderer_strips_markup_but_keeps_struck_text() -> None:
         )
     )
 
-    assert PlainTextRenderer().render(doc) == (
-        "my backpack bagthe passport\n\n- one\n\nA | B\n\n[flower icon]"
-    )
+    assert render_plain(doc) == ("my backpack bagthe passport\n\n- one\n\nA | B\n\n[flower icon]")
 
 
-def test_plain_text_of_returns_plain_text_untouched() -> None:
+def test_text_parse_returns_a_plain_text_untouched() -> None:
     """
     Given  stored text flagged plain that contains Markdown-looking characters
-    When   plain_text_of is called
+    When   Text.parse() reads it
     Then   it is returned verbatim; only markdown-flagged text is re-rendered
     """
-    assert plain_text_of("**not bold**", "plain") == "**not bold**"
-    assert plain_text_of("**bold** ~~gone~~", "markdown") == "bold gone"
+    assert Text.parse("**not bold**", "plain").plain == "**not bold**"
+    assert Text.parse("**bold** ~~gone~~", "markdown").plain == "bold gone"
 
 
 def test_parse_stored_text_honours_the_format_flag() -> None:
@@ -599,7 +599,7 @@ def test_markdown_parser_keeps_ordered_list_numbers() -> None:
     ):
         doc = MarkdownParser().parse(markdown)
 
-        assert MarkdownRenderer().render(doc) == markdown
+        assert render_markdown(doc) == markdown
 
 
 def test_markdown_parser_keeps_numbers_after_a_continuation_paragraph() -> None:
@@ -637,7 +637,7 @@ def test_markdown_round_trip_keeps_styles_next_to_punctuation(spans: tuple[Span,
     """
     doc = FormattedDocument((_paragraph(*spans),))
 
-    reparsed = MarkdownParser().parse(MarkdownRenderer().render(doc))
+    reparsed = MarkdownParser().parse(render_markdown(doc))
 
     assert reparsed == doc
 
@@ -691,9 +691,7 @@ def test_markdown_round_trip_of_random_styled_text() -> None:
         expected = normalised(spans)
         if not expected:
             continue
-        reparsed = MarkdownParser().parse(
-            MarkdownRenderer().render(FormattedDocument((_paragraph(*spans),)))
-        )
+        reparsed = MarkdownParser().parse(render_markdown(FormattedDocument((_paragraph(*spans),))))
         got = normalised(reparsed.blocks[0].spans) if len(reparsed.blocks) == 1 else None
         if got != expected:
             failures.append(f"seed {seed}: {spans!r} -> {got!r}")
@@ -710,7 +708,7 @@ def test_markdown_parser_turns_embedded_html_table_into_a_table_block() -> None:
     markdown = "# Aufgabe 1\n\n<table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td><b>2</b></td></tr></table>"
 
     doc = MarkdownParser().parse(markdown)
-    rendered = MarkdownRenderer().render(doc)
+    rendered = render_markdown(doc)
 
     assert [block.kind for block in doc.blocks] == ["heading", "table"]
     assert doc.blocks[1].rows[1][1] == (Span("2", Style.BOLD),)
@@ -745,7 +743,7 @@ def test_chandra_parser_keeps_ordered_list_start() -> None:
         '<div data-label="List-Group"><ol start="3"><li>a</li><li>b</li></ol></div>'
     )
 
-    assert MarkdownRenderer().render(doc) == "3. a\n4. b"
+    assert render_markdown(doc) == "3. a\n4. b"
 
 
 def test_stored_markdown_leaves_email_addresses_matchable_by_the_anonymizer() -> None:
@@ -887,9 +885,9 @@ def test_markdown_parser_keeps_a_second_paragraph_inside_its_list_item() -> None
         ("list_item", "Antwort\nBegründung dazu"),
         ("list_item", "Zweite"),
     ]
-    rendered = MarkdownRenderer().render(doc)
+    rendered = render_markdown(doc)
     assert rendered == "1. Antwort\n   Begründung dazu\n2. Zweite"
-    assert MarkdownRenderer().render(MarkdownParser().parse(rendered)) == rendered
+    assert render_markdown(MarkdownParser().parse(rendered)) == rendered
 
 
 def test_markdown_parser_does_not_reorder_a_paragraph_after_a_nested_list() -> None:
@@ -927,21 +925,20 @@ def test_upgrade_legacy_text_converts_stored_markup_to_markdown() -> None:
     assert (result.text, result.text_format) == ("Hallo ~~Welt~~", "markdown")
 
 
-def test_text_formatter_parses_the_same_stored_text_once() -> None:
+def test_text_parse_reads_the_same_stored_text_once() -> None:
     """
     Given  a stored Markdown text asked for repeatedly (to show it, to diff it, to count words)
-    When   TextFormatter.document() and plain_text() are called several times
+    When   Text.parse() is called several times
     Then   the results are equal and the very same objects are reused (parsed once)
     """
     text = "Ein **fetter** Satz mit ~~Fehler~~ - einmalig " + "x" * 17
 
-    first_doc = TextFormatter.document(text, "markdown")
-    first_plain = TextFormatter.plain_text(text, "markdown")
+    first = Text.parse(text, "markdown")
 
-    assert TextFormatter.document(text, "markdown") is first_doc
-    assert TextFormatter.plain_text(text, "markdown") is first_plain
-    assert first_plain == "Ein fetter Satz mit Fehler - einmalig " + "x" * 17
-    assert TextFormatter.plain_text(text, "plain") is text
+    assert Text.parse(text, "markdown") is first
+    assert first.document is Text.parse(text, "markdown").document
+    assert first.plain == "Ein fetter Satz mit Fehler - einmalig " + "x" * 17
+    assert Text.parse(text, "plain").plain is text
 
 
 def test_join_labelled_pages_matches_postprocessor_output() -> None:
@@ -1092,3 +1089,60 @@ def test_normalize_llm_answer_returns_empty_answers_unchanged() -> None:
     """
     assert normalize_llm_answer("<think>x</think>", "markdown") == ""
     assert normalize_llm_answer("", "plain", source="a") == ""
+
+
+# ── The canonical parser beside the lenient reader ────────────────────────
+
+#: A page as a model answers it, in each notation the postprocessor accepts: plain text, canonical
+#: Markdown, layout HTML, an HTML table, a fence around the whole answer.
+_ANSWERED_PAGES = [
+    "Hallo Welt\nZweite Zeile",
+    "# Titel\n\nDas ist **fett** und ~~weg~~.",
+    "<p>Hallo<br>Welt</p>",
+    "<table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td><b>2</b></td></tr></table>",
+    CHANDRA_SAMPLE,
+    "```markdown\n| A | B |\n| --- | --- |\n| 1 | 2 |\n```",
+    "In total: _____ / 62 BE",
+    "Ein <strike>altes</strike> Wort",
+]
+
+
+@pytest.mark.parametrize("page", _ANSWERED_PAGES)
+def test_a_stored_text_is_in_the_canonical_notation(page: str) -> None:
+    """
+    Given  a page as a model answers it, in each notation a reader meets
+    When   the postprocessor stores it
+    Then   the canonical parser reads it back to the very text that is stored: no HTML block and
+           no fence reaches the store, so reading a stored text needs no lenient reader
+    """
+    stored = OcrOutputPostprocessor().process_pages([page])
+
+    if stored.text_format == "markdown":
+        assert render_markdown(parse_markdown(stored.text)) == stored.text
+
+
+@pytest.mark.parametrize("page", _ANSWERED_PAGES)
+def test_the_domain_reads_a_stored_text_as_the_lenient_reader_does(page: str) -> None:
+    """
+    Given  a page as a model answers it, post-processed into the text the app stores
+    When   the stored text is read by the domain's parser and by the lenient reader
+    Then   both give the same document, so the offsets of a stored text do not depend on which
+           reader saw it
+    """
+    stored = OcrOutputPostprocessor().process_pages([page])
+
+    assert parse_markdown(stored.text) == MarkdownParser().parse(stored.text)
+
+
+@given(document=markdown_documents())
+def test_the_domain_reads_a_canonical_text_as_the_lenient_reader_does(
+    document: FormattedDocument,
+) -> None:
+    """
+    Given  a document the canonical notation holds, rendered to the text that is stored
+    When   the text is read by the domain's parser and by the lenient reader
+    Then   both give the same document
+    """
+    stored = render_markdown(document)
+
+    assert parse_markdown(stored) == MarkdownParser().parse(stored)

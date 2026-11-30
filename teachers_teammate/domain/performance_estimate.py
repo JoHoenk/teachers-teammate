@@ -23,7 +23,7 @@ Nothing here does I/O and nothing here formats a duration: the GUI turns seconds
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 import math
@@ -103,6 +103,11 @@ class SpeedStep(StrEnum):
     READING = "reading"
     PROOFREADING = "proofreading"
     REVIEW = "review"
+
+
+#: ``(step, model, number of the step, number of steps)``: what the speed test reports as it
+#: starts a step.
+ProgressFn = Callable[[SpeedStep, str, int, int], None]
 
 
 class StepOutcome(StrEnum):

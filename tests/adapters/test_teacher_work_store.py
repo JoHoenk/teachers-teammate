@@ -185,6 +185,25 @@ def test_a_broken_file_is_moved_aside_and_treated_as_absent(tmp_path: Path) -> N
     assert aside[0].read_text(encoding="utf-8") == "{not json"
 
 
+def test_a_file_that_is_no_text_is_moved_aside_and_treated_as_absent(tmp_path: Path) -> None:
+    """
+    Given  a work file whose bytes are not UTF-8
+    When   it is loaded and then written
+    Then   it is moved aside, loading gives none, and the write stores the new work
+    """
+    store = _store(tmp_path)
+    path = store.path_for(HASH)
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b'{"name": "\xff\xfe"}')
+
+    assert store.load(HASH) is None
+    assert [item.read_bytes() for item in store.root.iterdir() if ".broken-" in item.name] == [
+        b'{"name": "\xff\xfe"}'
+    ]
+    store.update(HASH, "essay.pdf", lambda work: _with_transcription(HASH, "essay.pdf"))
+    assert store.load(HASH) == _with_transcription(HASH, "essay.pdf")
+
+
 def test_a_file_of_another_essay_is_moved_aside(tmp_path: Path) -> None:
     """
     Given  a work file whose content hash is not the one it is named after
@@ -231,6 +250,59 @@ def test_the_stored_file_holds_the_version_first(tmp_path: Path) -> None:
     raw = json.loads(store.path_for(HASH).read_text(encoding="utf-8"))
     assert next(iter(raw)) == "version"
     assert raw["version"] == 1  # nothing in it that an older app would lose
+
+
+def test_a_stored_work_is_written_in_the_bytes_of_before(tmp_path: Path) -> None:
+    """
+    Given  a work with a transcription, corrections on one answer and a line proofread after all
+    When   it is stored
+    Then   the file holds exactly the bytes this app has always written: two indented levels, the
+           record's own key order, the version first and the German text kept as it is
+    """
+    store = _store(tmp_path)
+    work = TeacherWork(
+        HASH,
+        "essay.pdf",
+        transcription=TranscriptionWork(
+            text="Der bunte Hund grüßt", text_format="plain", checked=True
+        ),
+        corrections=CorrectionsWork(
+            bound_to="answer-1",
+            text="Der bunte Hund grüßt.",
+            checked=True,
+            kept=frozenset({"edit:1"}),
+        ),
+        not_task=("Übung 3",),
+    )
+
+    store.update(HASH, "essay.pdf", lambda _work: work)
+
+    assert (
+        store.path_for(HASH).read_text(encoding="utf-8")
+        == """{
+  "version": 2,
+  "source_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "name": "essay.pdf",
+  "transcription": {
+    "text": "Der bunte Hund grüßt",
+    "text_format": "plain",
+    "checked": true
+  },
+  "corrections": {
+    "bound_to": "answer-1",
+    "text": "Der bunte Hund grüßt.",
+    "checked": true,
+    "looked_at": [],
+    "kept": [
+      "edit:1"
+    ],
+    "kept_under": ""
+  },
+  "not_task": [
+    "Übung 3"
+  ]
+}"""
+    )
 
 
 def test_a_newer_file_is_not_overwritten_by_the_first_write(tmp_path: Path) -> None:

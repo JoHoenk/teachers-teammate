@@ -11,7 +11,7 @@ size and weight, and how it takes its tone; :func:`stylesheet` is generated from
 so a role without a rule cannot be added and a role on the wrong widget fails where it is set.
 
 Nothing else in ``gui/`` or ``texts/`` holds a hex value, a ``font-size`` or a
-``setStyleSheet`` call: ``tests/unit/test_styles_centralised.py`` keeps it so.  The sizes are in
+``setStyleSheet`` call: ``tests/architecture/test_styles_centralised.py`` keeps it so.  The sizes are in
 points, relative to the platform's own font, so the proportions hold on Windows (9 pt), macOS
 (13 pt) and Linux (10 to 11 pt).
 

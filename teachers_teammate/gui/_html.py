@@ -4,7 +4,7 @@ Colour, bold and a path in a monospaced font are layout: the sentence itself com
 ``teachers_teammate/texts``.  A widget that shows a marked-up line calls one of these instead of
 building the markup at its own call site, so the colour lives in one place: this module and
 ``_theme`` are the only two that word a ``style`` attribute, which
-``tests/unit/test_styles_centralised.py`` keeps true.
+``tests/architecture/test_styles_centralised.py`` keeps true.
 
 A *label* argument is plain text and is escaped here; a *body* argument may hold markup of its
 own and is not.  ``headline``, ``with_path`` and ``error_line`` take a body next to their label or

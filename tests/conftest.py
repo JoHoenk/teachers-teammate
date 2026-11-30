@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 import faulthandler
 import importlib.util
+import ipaddress
 import logging
 import os
 from collections.abc import Iterator
 from pathlib import Path
 import shutil
+import socket
 import sys
 import threading
 from types import ModuleType
@@ -17,8 +18,10 @@ from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 
 import pytest
+from hypothesis import settings
 
 from tests._qt_events import deliver_queued_events
+from tests.fakes.memory_settings import MemorySettings
 
 if TYPE_CHECKING:
     from teachers_teammate.application.api_keys import ApiKeys
@@ -339,13 +342,78 @@ def pipeline_dependencies(tmp_path: Path, **fields: object):
 # ── Network isolation ──────────────────────────────────────────────────────
 
 
+def _is_loopback(host: object) -> bool:
+    """Return whether *host* is the loopback interface, by name or by address."""
+    if isinstance(host, bytes):
+        host = host.decode("ascii", "replace")
+    if str(host) == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(str(host)).is_loopback
+    except ValueError:
+        return False
+
+
+def _connects_to_loopback(address: object) -> bool:
+    """Return whether a socket's *address* stays on the loopback interface.
+
+    A unix socket's address is a path, not a host, so it is not an address that leaves the
+    computer.
+    """
+    if not isinstance(address, tuple) or not address:
+        return True
+    return _is_loopback(address[0])
+
+
 @pytest.fixture(autouse=True)
-def _no_background_network_tasks(monkeypatch: pytest.MonkeyPatch) -> None:
+def _no_network_but_loopback(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Refuse every connection that is not loopback, naming the host it was asked for.
+
+    The suite's one server is :class:`tests.fakes.fake_ollama.FakeOllama`, which listens on
+    ``127.0.0.1``.  Anything else — a release feed, an update check, a model download, a
+    provider a test forgot to replace — is refused here, in every runner (Bazel, plain pytest,
+    the platform job), instead of depending on a CI machine without a network.
+    """
+    connect = socket.socket.connect
+    connect_ex = socket.socket.connect_ex
+    create_connection = socket.create_connection
+
+    def refuse(address: object) -> None:
+        host = address[0] if isinstance(address, tuple) and address else address
+        raise OSError(f"the test suite asked for {host!r}, which is not the loopback interface")
+
+    def guarded_connect(self: socket.socket, address: object) -> None:
+        if not _connects_to_loopback(address):
+            refuse(address)
+        connect(self, address)  # ty: ignore[invalid-argument-type]
+
+    def guarded_connect_ex(self: socket.socket, address: object) -> int:
+        if not _connects_to_loopback(address):
+            refuse(address)
+        return connect_ex(self, address)  # ty: ignore[invalid-argument-type]
+
+    def guarded_create_connection(address: tuple, *args: object, **kwargs: object) -> socket.socket:
+        if not _connects_to_loopback(address):
+            refuse(address)
+        return create_connection(address, *args, **kwargs)  # ty: ignore[invalid-argument-type]
+
+    monkeypatch.setattr(socket.socket, "connect", guarded_connect)
+    monkeypatch.setattr(socket.socket, "connect_ex", guarded_connect_ex)
+    monkeypatch.setattr(socket, "create_connection", guarded_create_connection)
+
+
+@pytest.fixture(autouse=True)
+def _no_background_network_tasks(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Never let MainWindow reach the network for the update check during tests.
 
     MainWindow asks the release service at construction; no test may wait on a socket.  The
-    module's own name is patched, so a test of the service itself keeps the real one.
+    module's own name is patched, so a test of the service itself keeps the real one.  A test
+    marked ``real_update_check`` keeps the window's own check and gives it a stand-in feed.
     """
+    if request.node.get_closest_marker("real_update_check") is not None:
+        return
     try:
         from teachers_teammate.gui import _main_window  # noqa: PLC0415
     except ImportError:  # a target without PySide6
@@ -491,20 +559,8 @@ def credential_file(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
     except ImportError:  # pure-unit targets without PySide6
         return stored
 
-    class MemorySettings:
-        def __init__(self, *_args: object) -> None:
-            pass
-
-        def value(self, key: str, default: object = None) -> object:
-            return stored.get(key, default)
-
-        def setValue(self, key: str, value: object) -> None:
-            stored[key] = value
-
-        def remove(self, key: str) -> None:
-            stored.pop(key, None)
-
-    monkeypatch.setattr(credential_store, "app_settings", lambda: MemorySettings())
+    settings = MemorySettings(stored)
+    monkeypatch.setattr(credential_store, "app_settings", lambda: settings)
     monkeypatch.setattr(credential_store, "_keyring", lambda: None)
     return stored
 
@@ -523,11 +579,27 @@ def dark_theme(qapp) -> Iterator[None]:
     qapp.setStyleSheet(before)
 
 
+# ── Property tests ─────────────────────────────────────────────────────────
+
+
+def register_property_profile() -> None:
+    """Make every property test draw the same examples in every run.
+
+    A failing property names the example that failed it, and the same example comes back: the
+    runs are not randomized, and under Bazel no example database is written beside the sources.
+    """
+    settings.register_profile(
+        "teachers_teammate",
+        derandomize=True,
+        database=None if os.environ.get("TEST_SRCDIR") else ".hypothesis",
+    )
+    settings.load_profile("teachers_teammate")
+
+
 # ── Pytest markers ─────────────────────────────────────────────────────────
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    config.addinivalue_line("markers", "unit: pure unit test with no external dependencies")
     config.addinivalue_line("markers", "needs_ollama: requires a running Ollama instance")
     config.addinivalue_line(
         "markers",
@@ -544,6 +616,14 @@ def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line(
         "markers", "use_case: links the test to a UseCase of docs/requirements/*.trlc"
     )
+    config.addinivalue_line(
+        "markers", "rule: links the test to a Rule of docs/requirements/rules.trlc"
+    )
+    config.addinivalue_line(
+        "markers",
+        "real_update_check: keeps the window's own update check; its release feed is a stand-in",
+    )
+    register_property_profile()
 
 
 PLATFORM_TEST_FILES = frozenset(

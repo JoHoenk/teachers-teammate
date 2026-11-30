@@ -226,7 +226,7 @@ _PREVIEW_FIELDS: Mapping[str, object] = {
 }
 
 #: What a reset of each stage clears.  One entry per stage, so a field added to
-#: ``DocumentState`` for a stage belongs here — ``tests/unit/test_state_repository.py`` fails
+#: ``DocumentState`` for a stage belongs here — ``tests/services/test_state_repository.py`` fails
 #: on a stage field the table does not name.  ``()`` stands for an empty list;
 #: :func:`fresh` makes it a new one.
 _CLEARED: Mapping[Stage, Mapping[str, object]] = {

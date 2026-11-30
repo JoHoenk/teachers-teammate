@@ -1,0 +1,49 @@
+package OCRQualification
+
+// What the app promises, whether or not a use case is read: a test of one of these carries
+// @pytest.mark.rule. The code conventions of AGENTS.md are not rules of the product and are held
+// by their scanners instead.
+
+section "Product Rules" {
+
+    Rule Text_Recognition_Is_Local {
+        description = "Reading a scan never uses an online service: the text of a document leaves the computer only for the steps the teacher set to an online provider, never to read a page."
+    }
+
+    Rule Online_Unless_Self_Hosted {
+        description = "A model counts as online unless it runs on a server the teacher hosts, so the privacy prompts and the stand-ins apply to every provider that is not self-hosted."
+    }
+
+    Rule Privacy_Settings_Are_Not_In_The_Key {
+        description = "Privacy settings are not part of the proofreading and review fingerprints: turning hiding of names on or off reuses the stored result instead of paying for it again."
+    }
+
+    Rule What_Was_Sent_Is_Stored {
+        description = "What a run sent is stored with its result, so the teacher can read afterwards which service got which text and whether names were hidden."
+    }
+
+    Rule No_Log_Line_Holds_A_Text {
+        description = "A log line holds file names, step names and error messages, never a document's text, a prompt or an access key."
+    }
+
+    Rule Downloads_Only_On_Request {
+        description = "A download starts only when the teacher asks for it — a button, the Setup Assistant, a command-line switch — never at start-up."
+    }
+
+    Rule Ollama_Search_On_Request {
+        description = "The app searches the network for an Ollama server only on a user action, and the address it uses changes only by the teacher's choice."
+    }
+
+    Rule A_Stopped_File_Is_Not_A_Failure {
+        description = "A stopped run is not an error: the file keeps what finished, is marked stopped, and the next run picks it up where it left off."
+    }
+
+    Rule A_Skipped_File_Is_Not_An_Error {
+        description = "With text recognition switched off, a scan the app cannot read is skipped and not counted as a failure."
+    }
+
+    Rule A_Review_That_Does_Not_Fit_Is_Dropped {
+        description = "A stored review that no longer fits the text it was made for is dropped with a warning, so no correction points into words that are no longer there."
+    }
+
+}

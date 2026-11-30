@@ -5,6 +5,7 @@ load("@trlc//:trlc.bzl", "trlc_requirements", "trlc_requirements_test", "trlc_rs
 exports_files([
     "evaluation_tools.trlc",
     "qualification_model.rsl",
+    "rules.trlc",
     "use_cases.trlc",
 ])
 
@@ -29,6 +30,13 @@ trlc_requirements(
     spec = [":qualification_spec"],
 )
 
+# The product's rules: what the app promises whether or not a use case is read.
+trlc_requirements(
+    name = "rules",
+    srcs = ["rules.trlc"],
+    spec = [":qualification_spec"],
+)
+
 # The use cases of the evaluation tools in tools/: they pick the models the app offers.
 trlc_requirements(
     name = "evaluation_use_cases",
@@ -44,9 +52,22 @@ trlc_requirements_test(
 )
 
 trlc_requirements_test(
+    name = "rules_validate",
+    python_version = "3.12",
+    reqs = [":rules"],
+)
+
+trlc_requirements_test(
     name = "evaluation_use_cases_validate",
     python_version = "3.12",
     reqs = [":evaluation_use_cases"],
+)
+
+trlc_rst(
+    name = "rules_rst",
+    reqs = [":rules"],
+    title = "Product Rules",
+    visibility = ["//docs:__pkg__"],
 )
 
 trlc_rst(

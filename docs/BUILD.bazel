@@ -62,11 +62,13 @@ genrule(
     name = "test_specs_rst",
     srcs = [
         "//tests:test_sources",
+        "//tests:e2e/walkthrough.py",
         "//docs/requirements:evaluation_tools.trlc",
+        "//docs/requirements:rules.trlc",
         "//docs/requirements:use_cases.trlc",
     ],
     outs = ["test_specs.rst"],
-    cmd = "$(location //tools:extract_test_specs) $(locations //tests:test_sources) --output $@ --use-cases $(location //docs/requirements:use_cases.trlc) --use-cases $(location //docs/requirements:evaluation_tools.trlc)",
+    cmd = "$(location //tools:extract_test_specs) $(locations //tests:test_sources) --output $@ --use-cases $(location //docs/requirements:use_cases.trlc) --use-cases $(location //docs/requirements:evaluation_tools.trlc) --rules $(location //docs/requirements:rules.trlc) --walkthrough $(location //tests:e2e/walkthrough.py)",
     tags = ["manual"],
     tools = ["//tools:extract_test_specs"],
 )
@@ -83,6 +85,8 @@ sphinx_docs(
     ]) + [
         ":test_specs_rst",
         "//docs/requirements:qualification_model.rsl",
+        "//docs/requirements:rules.trlc",
+        "//docs/requirements:rules_rst",
         "//docs/requirements:use_cases.trlc",
         "//docs/requirements:use_cases_rst",
     ],

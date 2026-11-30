@@ -71,11 +71,12 @@ from teachers_teammate.gui.setup._pages import (
     ProofreadingPage,
     SummaryPage,
 )
-from teachers_teammate.infrastructure import gpu_detector, ollama_install
+from teachers_teammate.infrastructure import ollama_install
 from teachers_teammate.infrastructure.onnx.store import ModelStore
 from teachers_teammate.texts import dialogs as dlg
 from teachers_teammate.texts._types import Notice
 
+from ..fakes.fake_hardware_probe import FakeHardwareProbe, as_hardware_probe
 from ..fakes.fake_ollama import FakeOllama
 from ._gui_harness import drain
 from ._settings_stubs import commit_key, select_provider
@@ -388,12 +389,10 @@ class Walkthrough:
         monkeypatch.setenv("TEACHERS_TEAMMATE_TMPDIR", str(tmp_path))
         # The computer: a fixed disk and a fixed memory, so the setup plan is the same everywhere.
         monkeypatch.setattr(ollama_install, "free_disk_gb", lambda _path: FREE_DISK_GB)
-        monkeypatch.setattr(gpu_detector, "detect_system_memory_gb", lambda: SYSTEM_MEMORY_GB)
-        monkeypatch.setattr(gpu_detector, "detect_apple_unified_memory_gb", lambda: None)
-        monkeypatch.setattr(gpu_detector, "detect_gpus", lambda: ())
 
         self.services = build_app_services(
-            model_store=ModelStore(tmp_path / "models", bundled_root=tmp_path / "no-bundle")
+            hardware=as_hardware_probe(FakeHardwareProbe(system_gb=SYSTEM_MEMORY_GB)),
+            model_store=ModelStore(tmp_path / "models", bundled_root=tmp_path / "no-bundle"),
         )
         self.service = self.services.run
         monkeypatch.setattr(

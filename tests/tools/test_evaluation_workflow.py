@@ -28,6 +28,7 @@ from teachers_teammate.domain.proofreading.edit_agreement import ordered_edits
 from tools.evaluation.report import compare, gates, groups, load
 from tools.evaluation.run import protocol, runner
 from tools.evaluation.store import validate, writer
+from ._eval_store import _spans
 
 MODEL = "gemma4:12b"
 MACHINE = "rx9070xt-server"
@@ -42,17 +43,6 @@ EN_REFERENCE = "He goes to school every day. The weather is nice."
 
 
 # ── the test set ──────────────────────────────────────────────────────────────
-
-
-def _spans(text: str) -> tuple[tuple[int, int], ...]:
-    """Return the character span of every sentence of *text*, the full stop included."""
-    spans: list[tuple[int, int]] = []
-    start = 0
-    for index, char in enumerate(text):
-        if char == ".":
-            spans.append((start, index + 1))
-            start = index + 2
-    return tuple(spans)
 
 
 def _label(source: str, reference: str, code: str) -> ReferenceLabel:

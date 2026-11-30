@@ -8,8 +8,8 @@ state, generated DOCX files, callback invocation, engine selection, the Ollama
 reachability gate, and run_preview_only.
 
 Per-file stage branching is unit-tested directly against ``FileProcessor`` in
-``tests/unit/test_file_processor.py``; the OCR-page loop in
-``tests/unit/test_ocr_stage_service.py``; and the cache/correction/evaluation
+``tests/adapters/test_file_processor.py``; the OCR-page loop in
+``tests/adapters/test_ocr_stage_service.py``; and the cache/correction/evaluation
 scenarios in ``tests/integration/test_pipeline_scenarios.py``.
 """
 
@@ -43,6 +43,7 @@ from teachers_teammate.infrastructure.storage_root import document_stem, resolve
 from teachers_teammate.infrastructure.workflow.preprocess_service import PreparedInput
 from tests.conftest import make_config, pipeline_dependencies
 from tests.fakes.fake_corrector import FakeCorrector, proofreading_factory
+from tests.fakes.fake_ollama import UNREACHABLE_URL, FakeOllama
 from tests.fakes.fake_reader import mock_reader
 
 # ── Helpers ────────────────────────────────────────────────────────────────
@@ -1077,32 +1078,25 @@ def test_pipeline_run_returns_1_when_ollama_unreachable(tmp_path: Path) -> None:
     When   OCRPipeline.run() is called
     Then   returns 1 (Ollama connection check fails before processing begins)
     """
-    from teachers_teammate.infrastructure.ollama_client import OllamaClient  # noqa: PLC0415
-    from teachers_teammate.exceptions import OllamaUnreachableError  # noqa: PLC0415
-
     cfg = make_config(
         tmp_path,
         ocr_engine="ollama",
         ocr_model="llama3:latest",
+        ollama_url=UNREACHABLE_URL,
         correction_enabled=False,
         docx_enabled=False,
     )
     _place_image(cfg.input_dir)
 
-    with patch.object(
-        OllamaClient,
-        "check_model",
-        side_effect=OllamaUnreachableError("Cannot connect to Ollama at http://127.0.0.1:11434"),
-    ):
-        rc = (
-            OCRPipeline(
-                cfg,
-                FileDiscovery().collect_input_files(cfg),
-                dependencies=pipeline_dependencies(tmp_path),
-            )
-            .run()
-            .exit_code
+    rc = (
+        OCRPipeline(
+            cfg,
+            FileDiscovery().collect_input_files(cfg),
+            dependencies=pipeline_dependencies(tmp_path),
         )
+        .run()
+        .exit_code
+    )
 
     assert rc == 1
 
@@ -1114,23 +1108,18 @@ def test_pipeline_run_returns_1_when_ocr_model_not_in_ollama(tmp_path: Path) -> 
     When   OCRPipeline.run() is called
     Then   returns 1 (model not found)
     """
-    cfg = make_config(
-        tmp_path,
-        ocr_engine="ollama",
-        ocr_model="my-model",
-        correction_enabled=False,
-        docx_enabled=False,
-    )
-    _place_image(cfg.input_dir)
+    with FakeOllama() as server:
+        server.install("other-model")
+        cfg = make_config(
+            tmp_path,
+            ocr_engine="ollama",
+            ocr_model="my-model",
+            ollama_url=server.url,
+            correction_enabled=False,
+            docx_enabled=False,
+        )
+        _place_image(cfg.input_dir)
 
-    from teachers_teammate.infrastructure.ollama_client import OllamaClient  # noqa: PLC0415
-    from teachers_teammate.exceptions import OllamaUnreachableError  # noqa: PLC0415
-
-    with patch.object(
-        OllamaClient,
-        "check_model",
-        side_effect=OllamaUnreachableError("Model 'my-model' not found in Ollama"),
-    ):
         rc = (
             OCRPipeline(
                 cfg,
@@ -1151,37 +1140,34 @@ def test_pipeline_run_proceeds_when_ollama_model_found(tmp_path: Path) -> None:
     When   OCRPipeline.run() is called
     Then   returns 0 (connection check passes and file is processed)
     """
-    cfg = make_config(
-        tmp_path,
-        ocr_engine="ollama",
-        ocr_model="my-model",
-        correction_enabled=False,
-        docx_enabled=False,
-        preprocess_method="none",
-    )
-    _place_image(cfg.input_dir)
-
-    from teachers_teammate.infrastructure.ollama_client import OllamaClient  # noqa: PLC0415
-
     mock_ocr = mock_reader()
     mock_ocr.process_image.return_value = "text"
 
-    with (
-        patch.object(OllamaClient, "check_model"),  # no-op: model found
-        patch(
+    with FakeOllama() as server:
+        server.install("my-model")
+        cfg = make_config(
+            tmp_path,
+            ocr_engine="ollama",
+            ocr_model="my-model",
+            ollama_url=server.url,
+            correction_enabled=False,
+            docx_enabled=False,
+            preprocess_method="none",
+        )
+        _place_image(cfg.input_dir)
+        with patch(
             "teachers_teammate.infrastructure.stage_builder.OllamaOCRProcessor",
             return_value=mock_ocr,
-        ),
-    ):
-        rc = (
-            OCRPipeline(
-                cfg,
-                FileDiscovery().collect_input_files(cfg),
-                dependencies=pipeline_dependencies(tmp_path),
+        ):
+            rc = (
+                OCRPipeline(
+                    cfg,
+                    FileDiscovery().collect_input_files(cfg),
+                    dependencies=pipeline_dependencies(tmp_path),
+                )
+                .run()
+                .exit_code
             )
-            .run()
-            .exit_code
-        )
 
     assert rc == 0
 

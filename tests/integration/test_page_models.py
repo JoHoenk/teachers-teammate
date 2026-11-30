@@ -17,7 +17,7 @@ from teachers_teammate.infrastructure.preprocessing import auto
 from teachers_teammate.infrastructure.preprocessing.page_models import ORIENTATIONS, PageModels
 from teachers_teammate.infrastructure.preprocessing.steps import StepContext
 from tests.conftest import page_models_store, skip_no_page_models
-from tests.unit import preprocessing_auto_golden_data as pictures
+from tests.adapters import preprocessing_auto_golden_data as pictures
 
 pytestmark = [pytest.mark.needs_page_models, skip_no_page_models]
 

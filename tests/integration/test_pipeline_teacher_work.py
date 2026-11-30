@@ -14,7 +14,7 @@ from pathlib import Path
 import shutil
 from unittest.mock import MagicMock, patch
 
-from docx import Document
+from ._docx import docx_text
 import pytest
 
 from teachers_teammate.domain.document_state import DocumentState, document_texts_of
@@ -104,17 +104,6 @@ def _run(cfg, *, corrector: Corrector | None = None, evaluator: MagicMock | None
             .run()
             .exit_code
         )
-
-
-def _docx_text(path: Path) -> str:
-    """Return every text of a Word file, in the body and in the tables."""
-    document = Document(str(path))
-    parts = [paragraph.text for paragraph in document.paragraphs]
-    for table in document.tables:
-        for row in table.rows:
-            for cell in row.cells:
-                parts.extend(paragraph.text for paragraph in cell.paragraphs)
-    return "\n".join(parts)
 
 
 def _proofreading_config(tmp_path: Path, **overrides: object):
@@ -316,7 +305,7 @@ def test_the_outputs_carry_the_teachers_texts(tmp_path: Path) -> None:
     assert corrector.requests == []
     assert evaluator.evaluate.call_args.args[0] == "the essay, corrected by the teacher"
     assert (written.output_dir / "essay.txt").read_text(encoding="utf-8") == "the essay, as read"
-    word = _docx_text(written.output_dir / "essay.docx")
+    word = docx_text(written.output_dir / "essay.docx")
     assert "the essay, as read" in word
     assert "the essay, corrected by the teacher" in word
 

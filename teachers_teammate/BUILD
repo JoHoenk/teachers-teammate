@@ -640,7 +640,7 @@ filegroup(
 )
 
 # The whole package, GUI included: the wheel installs `teachers-teammate-gui` as well as the
-# command line. tests/unit/test_wheel.py holds it to pyproject.toml and to the sources.
+# command line. tests/release/test_wheel.py holds it to pyproject.toml and to the sources.
 py_package(
     name = "ocr_pkg",
     packages = ["teachers_teammate"],
@@ -672,7 +672,7 @@ genrule(
 )
 
 # The version in ``teachers_teammate/__init__.py``: an unstamped build is installable, and
-# ``tests/unit/test_wheel.py`` compares the two.
+# ``tests/release/test_wheel.py`` compares the two.
 app_wheel(
     name = "teachers_teammate_wheel",
     version = "0.0.0.dev0",
@@ -689,7 +689,7 @@ app_wheel(
 
 # Every module of the app, for the ratchet tests that keep teacher-facing text in
 # ``teachers_teammate/texts`` and the look in ``gui/_theme.py``
-# (tests/unit/test_user_text_centralised.py, tests/unit/test_styles_centralised.py).  A test
+# (tests/architecture/test_user_text_centralised.py, tests/architecture/test_styles_centralised.py).  A test
 # parses the sources with ``ast``, so it needs them as data rather than as imports.
 filegroup(
     name = "app_sources",

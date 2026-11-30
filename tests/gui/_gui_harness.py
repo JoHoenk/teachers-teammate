@@ -66,8 +66,14 @@ from teachers_teammate.infrastructure.storage_root import resolve_artifact_dir
 from teachers_teammate.texts._types import Notice
 from tests._qt_events import deliver_queued_events
 from tests.conftest import make_config
+from tests.fakes.memory_settings import MemorySettings, SharedMemorySettings
 
-from ._service_stubs import LocalDataFlowStub, context_choice_from, services_of
+from ._service_stubs import (
+    FinishedThreadStub,
+    LocalDataFlowStub,
+    context_choice_from,
+    services_of,
+)
 
 
 class FakeGuiService(LocalDataFlowStub):
@@ -247,7 +253,34 @@ class FakeGuiService(LocalDataFlowStub):
     run_going: ClassVar[bool] = False
 
 
-class FakePullThread(LongJobThread):
+class FakeJobThread(FinishedThreadStub, LongJobThread):
+    """A long job that reports the moment it is started, never on a thread of its own.
+
+    A window that starts an install or a download carries on at once instead of waiting for a
+    thread, so a test reads what the window does next without a wait.  A subclass says what the
+    job reports: :meth:`work` for a job that does something and ends well, :meth:`report` for one
+    that also fails or only logs.  ``args`` keeps what the window started the job with.
+    """
+
+    def __init__(self, *args: Any) -> None:
+        super().__init__()
+        #: What the window started this job with.
+        self.args = args
+
+    def start(self) -> None:
+        """Report at once, in place of starting a thread, and be held as a started job is."""
+        self._park()
+        self.report()
+
+    def run(self) -> None:
+        """Report nothing: :meth:`start` has reported already."""
+
+    def report(self) -> None:
+        """Report the job as ended well with what :meth:`work` returns."""
+        self.finished_ok.emit(self.work())
+
+
+class FakePullThread(FakeJobThread):
     """An Ollama pull whose signals the test emits itself.
 
     It looks like it is running (a pull outlives the window that asked for it) and reports
@@ -257,15 +290,12 @@ class FakePullThread(LongJobThread):
     instances: ClassVar[list[FakePullThread]] = []
 
     def __init__(self, _service: Any, url: str, model: str) -> None:
-        super().__init__()
+        super().__init__(url, model)
         self.url = url
         self.model = model
         FakePullThread.instances.append(self)
 
-    def work(self) -> None:
-        """Never called: :meth:`run` is replaced, so the test alone reports this pull."""
-
-    def run(self) -> None:
+    def report(self) -> None:
         """Report nothing: the test emits this pull's signals."""
 
     def isRunning(self) -> bool:  # Qt's spelling
@@ -323,6 +353,17 @@ def drain(qtbot: Any, timeout: int = 5000, until: Callable[[], bool] | None = No
     )
 
 
+def wait_until(predicate: Callable[[], bool], timeout_ms: int = 5000) -> None:
+    """Spin the Qt event loop until *predicate* holds (background results arrive queued)."""
+    from PySide6.QtTest import QTest  # noqa: PLC0415
+
+    waited = 0
+    while not predicate() and waited < timeout_ms:
+        QTest.qWait(10)
+        waited += 10
+    assert predicate(), "condition not reached in time"
+
+
 def _no_task_left() -> bool:
     """Return whether no background task is pending, handling the answers that are queued.
 
@@ -349,22 +390,6 @@ def exercise_lifecycle(qtbot: Any, widget: QWidget) -> None:
     widget.close()
     qtbot.wait(20)
     assert_no_running_threads(widget)
-
-
-class MemorySettings:
-    """In-memory ``QSettings`` stand-in (``value`` / ``setValue`` / ``remove``)."""
-
-    def __init__(self) -> None:
-        self.data: dict[str, object] = {}
-
-    def value(self, key: str, default: object = None) -> object:
-        return self.data.get(key, default)
-
-    def setValue(self, key: str, value: object) -> None:
-        self.data[key] = value
-
-    def remove(self, key: str) -> None:
-        self.data.pop(key, None)
 
 
 def settings_context(service: Any = None, **overrides: Any) -> SettingsContext:
@@ -683,21 +708,3 @@ def stored(main_window, monkeypatch, tmp_path: Path):
         return source_ids
 
     return _make
-
-
-class SharedMemorySettings:
-    """In-memory QSettings stand-in so tests never touch the user's real settings."""
-
-    store: ClassVar[dict] = {}
-
-    def __init__(self, *_args) -> None:
-        pass
-
-    def value(self, key, default=None):
-        return self.store.get(key, default)
-
-    def setValue(self, key, value) -> None:
-        self.store[key] = value
-
-    def remove(self, key) -> None:
-        self.store.pop(key, None)

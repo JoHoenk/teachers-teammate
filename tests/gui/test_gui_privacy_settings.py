@@ -33,24 +33,9 @@ from teachers_teammate.texts.privacy import NOTHING_REMEMBERED
 from teachers_teammate.texts.privacy import STORED_GROUP, stored_size
 from teachers_teammate.texts._types import Answer
 
+from ..fakes.memory_settings import MemorySettings
 from ._gui_harness import settings_context
 from teachers_teammate.texts.settings import WHERE_ADDONS
-
-
-class _MemorySettings:
-    """Dict-backed stand-in for QSettings (value / setValue / remove)."""
-
-    def __init__(self) -> None:
-        self.store: dict[str, object] = {}
-
-    def value(self, key: str, default: object = None) -> object:
-        return self.store.get(key, default)
-
-    def setValue(self, key: str, value: object) -> None:
-        self.store[key] = value
-
-    def remove(self, key: str) -> None:
-        self.store.pop(key, None)
 
 
 def _flow(service: str = "Mistral", *, hidden: bool = False, stage: str = "correction") -> DataFlow:
@@ -60,12 +45,12 @@ def _flow(service: str = "Mistral", *, hidden: bool = False, stage: str = "corre
 
 
 @pytest.fixture
-def settings() -> _MemorySettings:
-    return _MemorySettings()
+def settings() -> MemorySettings:
+    return MemorySettings()
 
 
 @pytest.fixture
-def acks(settings: _MemorySettings) -> FlowAcknowledgements:
+def acks(settings: MemorySettings) -> FlowAcknowledgements:
     return FlowAcknowledgements(lambda: settings)
 
 
@@ -444,7 +429,7 @@ def test_display_anonymized_defaults_to_hidden(stored, expected) -> None:
     When   the view setting is read
     Then   names are hidden unless the user stored an answer that shows them
     """
-    settings = _MemorySettings()
+    settings = MemorySettings()
     if stored is not None:
         settings.setValue(DISPLAY_ANONYMIZED_KEY, stored)
 
@@ -457,7 +442,7 @@ def test_display_anonymized_remembers_showing_the_names() -> None:
     When   the user turns hiding off and the setting is read again
     Then   the stored "no" wins over the default
     """
-    settings = _MemorySettings()
+    settings = MemorySettings()
 
     set_display_anonymized(lambda: settings, False)
 
@@ -482,6 +467,7 @@ def test_the_page_says_how_much_is_stored(qtbot, acks) -> None:
     assert box.delete_button().isEnabled()
 
 
+@pytest.mark.use_case("Delete_Stored_Results")
 @pytest.mark.gui
 def test_deleting_asks_first_and_says_what_stays(qtbot, acks) -> None:
     """
@@ -522,6 +508,7 @@ def test_the_work_choice_is_what_the_question_warns_about(qtbot, acks) -> None:
     qtbot.waitUntil(lambda: kept.deleted == [True])
 
 
+@pytest.mark.use_case("Delete_Stored_Results")
 @pytest.mark.gui
 def test_a_refused_question_deletes_nothing(qtbot, acks) -> None:
     """

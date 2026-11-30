@@ -38,6 +38,7 @@ docker run --rm \
     -v "${ROOT}/LICENSE:/LICENSE:ro" \
     -v "${ROOT}/tools/packaging/check_desktop_entry.py:/check_desktop_entry.py:ro" \
     -v "${ROOT}/tests/e2e/walkthrough.py:/walkthrough.py:ro" \
+    -v "${ROOT}/tests/e2e/_drivers.py:/_drivers.py:ro" \
     "${IMAGE}" bash -c '
     set -euo pipefail
     # The Ubuntu images drop /usr/share/doc (all but copyright) at install time, which would

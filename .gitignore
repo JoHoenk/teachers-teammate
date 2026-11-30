@@ -35,6 +35,9 @@ teachers_teammate/_models/
 .mypy_cache/
 .ruff_cache
 
+# Examples Hypothesis keeps between plain pytest runs (Bazel writes none)
+.hypothesis/
+
 # Bazel
 bazel-*
 

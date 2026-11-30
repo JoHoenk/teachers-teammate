@@ -37,6 +37,7 @@ from teachers_teammate.gui.settings._page import (
 from teachers_teammate.texts._types import Answer, Choice, Notice, Question
 
 from ..fakes.fake_keyring import FakeKeyring
+from ..fakes.memory_settings import MemorySettings, SharedMemorySettings
 from ._gui_harness import drain, settings_context
 from ._settings_stubs import (
     AddonsCapableService,
@@ -47,19 +48,8 @@ from ._settings_stubs import (
 _PRIVACY_TAB_INDEX = {FOCUS_SENDING: 0, FOCUS_DETECTION: 1, FOCUS_PATTERNS: 2}
 
 
-class _MemoryQSettings:
-    """QSettings stand-in whose store is shared by all instances of one test."""
-
-    store: ClassVar[dict[str, object]] = {}
-
-    def __init__(self, *_args: object) -> None:
-        pass
-
-    def value(self, key: str, default: object = None) -> object:
-        return type(self).store.get(key, default)
-
-    def setValue(self, key: str, value: object) -> None:
-        type(self).store[key] = value
+class _MemoryQSettings(SharedMemorySettings):
+    """The shared store, with the group calls the settings file's reader makes."""
 
     def beginGroup(self, _name: str) -> None:
         pass
@@ -69,9 +59,6 @@ class _MemoryQSettings:
 
     def childKeys(self) -> list[str]:
         return []
-
-    def remove(self, key: str) -> None:
-        type(self).store.pop(key, None)
 
 
 class _ScriptedAnswers:
@@ -114,7 +101,7 @@ def scripted_box(monkeypatch) -> type[_ScriptedAnswers]:
 @pytest.fixture(autouse=True)
 def _hermetic_window(monkeypatch) -> None:
     """Keep the window offline: in-memory QSettings, no spaCy model discovery."""
-    _MemoryQSettings.store = {}
+    _MemoryQSettings.shared = {}
     monkeypatch.setattr(window_module, "app_settings", _MemoryQSettings)
     monkeypatch.setattr(_anonymizer_config_widget, "LatestTask", InertLatestTask)
 
@@ -517,8 +504,6 @@ def test_remembered_answers_are_written_back_on_ok_only(qtbot) -> None:
         StageLocation,
     )
     from teachers_teammate.gui._privacy_settings import FlowAcknowledgements  # noqa: PLC0415
-
-    from ._gui_harness import MemorySettings  # noqa: PLC0415
 
     store = MemorySettings()
     acks = FlowAcknowledgements(lambda: store)
@@ -1286,7 +1271,7 @@ def test_the_window_remembers_the_last_page_and_its_size(qtbot) -> None:
     window.reject()
 
     assert last_page() is SettingsPage.AI_SETUP
-    assert _MemoryQSettings.store[window_module.GEOMETRY_KEY] is not None
+    assert _MemoryQSettings.shared[window_module.GEOMETRY_KEY] is not None
 
 
 @pytest.mark.gui
@@ -1296,7 +1281,7 @@ def test_an_unknown_stored_page_falls_back_to_ai_models(qtbot) -> None:
     When   last_page() is asked
     Then   AI models is returned
     """
-    _MemoryQSettings.store[window_module.LAST_PAGE_KEY] = "no_such_page"
+    _MemoryQSettings.shared[window_module.LAST_PAGE_KEY] = "no_such_page"
 
     assert last_page() is SettingsPage.AI_MODELS
 
@@ -1315,7 +1300,7 @@ def test_a_maximized_window_never_shows_a_small_frame(qtbot) -> None:
     qtbot.addWidget(donor)
     donor.setGeometry(QRect(100, 100, 760, 680))
     donor.setWindowState(Qt.WindowState.WindowMaximized)
-    _MemoryQSettings.store[window_module.GEOMETRY_KEY] = donor.saveGeometry()
+    _MemoryQSettings.shared[window_module.GEOMETRY_KEY] = donor.saveGeometry()
 
     window = _window(qtbot)
     sizes: list[tuple[int, int]] = []

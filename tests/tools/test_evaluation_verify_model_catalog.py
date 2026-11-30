@@ -10,7 +10,7 @@ of ``recheck`` come from a file the live run wrote.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 import json
 from pathlib import Path
 import re
@@ -36,6 +36,7 @@ from tools.evaluation.run import defaults, measure, protocol
 from tools.evaluation.run.agent_client import AgentCard, AgentError, AgentInfo, WindowStats
 from tools.evaluation.run.measure import ServerProbe
 from tools.evaluation.run.one_request.answer_format import ANSWER_FORMAT_VERSION
+from tests.fakes.fake_ollama import ChatReport, FakeOllama
 
 CATALOG_TAG = "gemma4:e4b"
 """A writing model of the catalog, so a ``--tag`` list can mix it with a candidate."""
@@ -485,12 +486,11 @@ CARD_TOTAL = 17095983104
 class _FitProbe(_Probe):
     """A server that reports the model as loaded at the window it was asked for."""
 
-    def __init__(self, url: str, *, context_length: int | None = None) -> None:
+    def __init__(self, url: str, server: FakeOllama, *, context_length: int | None = None) -> None:
         super().__init__(url)
+        self.server = server
         self.context_length = context_length
         self.unload_all_calls = 0
-        self.asked: list[int] = []
-        self.tag = CANDIDATE
 
     def unload_all(self, **kwargs) -> None:
         """Count the isolating start."""
@@ -498,11 +498,12 @@ class _FitProbe(_Probe):
 
     def loaded(self) -> tuple:
         """Report the model on the card at the window the last request asked for."""
-        window = self.asked[-1] if self.asked else BASE_NUM_CTX
+        chats = self.server.chats()
+        window = int(chats[-1]["options"]["num_ctx"]) if chats else BASE_NUM_CTX
         loaded_at = window if self.context_length is None else self.context_length
         return (
             measure.LoadedModel(
-                name=self.tag,
+                name=str(chats[-1]["model"]) if chats else CANDIDATE,
                 size_bytes=int(8.0 * GB),
                 size_vram_bytes=int(8.0 * GB),
                 context_length=loaded_at,
@@ -510,30 +511,15 @@ class _FitProbe(_Probe):
         )
 
 
-class _FitClient:
-    """A client whose chat fails for the tags a test names, and answers otherwise."""
+FIT_ANSWER = "Der Hund läuft schnell nach Hause."
+"""What the server answers a measuring request: a proofreading answer of a fixed length."""
 
-    def __init__(self, url: str, failing: set[str], probe: _FitProbe) -> None:
-        self.url = url
-        self.failing = failing
-        self.probe = probe
-        self.asked: list[str] = []
-        self.options: list[dict] = []
-
-    def chat_with_stats(self, model: str, prompt: str, *, options=None, **kwargs):
-        """Record the request, then fail or answer with the statistics of a load."""
-        self.asked.append(model)
-        self.options.append(dict(options or {}))
-        self.probe.tag = model
-        self.probe.asked.append(int((options or {}).get("num_ctx", BASE_NUM_CTX)))
-        if model in self.failing:
-            raise OCRError("model not pulled")
-        return "Der Hund läuft schnell nach Hause.", ChatStats(
-            done_reason="stop",
-            load_duration=4_200_000_000,
-            eval_count=170,
-            eval_duration=2_000_000_000,
-        )
+_REPORT = ChatReport(
+    eval_count=170,
+    load_duration=4_200_000_000,
+    eval_duration=2_000_000_000,
+)
+"""What the server reports with every answer: the load, and 170 tokens in two seconds."""
 
 
 class _FakeAgent:
@@ -594,21 +580,40 @@ class _FakeAgent:
         )
 
 
+@pytest.fixture
+def server() -> Iterator[FakeOllama]:
+    """A loopback server that answers a measuring request and reports its figures."""
+    with FakeOllama() as fake:
+        fake.report(_REPORT)
+        yield fake
+
+
+def _answers(refused: set[str]) -> Callable[[dict], str]:
+    """Return the answer the server gives: the proofreading answer, but not for *refused*."""
+
+    def answer(body: dict) -> str:
+        if str(body.get("model") or "") in refused:
+            raise OCRError("model not pulled")
+        return FIT_ANSWER
+
+    return answer
+
+
 def _fit(
     monkeypatch: pytest.MonkeyPatch,
+    server: FakeOllama,
     *,
     failing: set[str] | None = None,
     context_length: int | None = None,
     agent: _FakeAgent | None = None,
-) -> tuple[_FitClient, _FitProbe]:
-    """Make the command talk to a scripted client, probe and agent."""
-    probe = _FitProbe("http://127.0.0.1:1", context_length=context_length)
-    client = _FitClient("http://127.0.0.1:1", failing or set(), probe)
-    monkeypatch.setattr(verify_model_catalog, "OllamaClient", lambda url: client)
+) -> _FitProbe:
+    """Make the command talk to *server*, a scripted probe and a scripted agent."""
+    server.answer_chats(_answers(set(failing or ())))
+    probe = _FitProbe(server.url, server, context_length=context_length)
     monkeypatch.setattr(verify_model_catalog, "ServerProbe", lambda url: probe)
     if agent is not None:
         monkeypatch.setattr(verify_model_catalog, "AgentClient", lambda url, token=None: agent)
-    return client, probe
+    return probe
 
 
 def _store(tmp_path: Path) -> Path:
@@ -648,12 +653,14 @@ CPU_MACHINE = "rx9070xt-server-cpu"
 """The registry id of the server with its card hidden."""
 
 
-def _fit_args(root: Path, *extra: str, machine: str = "rx9070xt-server") -> list[str]:
+def _fit_args(
+    root: Path, server: FakeOllama, *extra: str, machine: str = "rx9070xt-server"
+) -> list[str]:
     """Return the arguments of a measuring run into the store at *root*."""
     return [
         "fit",
         "--ollama-url",
-        "http://127.0.0.1:1",
+        server.url,
         "--machine",
         machine,
         "--store",
@@ -665,7 +672,10 @@ def _fit_args(root: Path, *extra: str, machine: str = "rx9070xt-server") -> list
 
 
 def test_measuring_a_model_stores_one_record_per_window(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    server: FakeOllama,
 ) -> None:
     """
     Given  a scripted server and a scripted agent
@@ -674,10 +684,10 @@ def test_measuring_a_model_stores_one_record_per_window(
            the agent's window, in raw bytes, and the card is settled before each load
     """
     agent = _FakeAgent()
-    _fit(monkeypatch, agent=agent)
+    _fit(monkeypatch, server, agent=agent)
     root = _store(tmp_path)
 
-    code, out = _run(capsys, *_fit_args(root, "--tag", CANDIDATE))
+    code, out = _run(capsys, *_fit_args(root, server, "--tag", CANDIDATE))
 
     assert code == 0
     records = FitStore(_sizes(root)).records()
@@ -698,7 +708,10 @@ def test_measuring_a_model_stores_one_record_per_window(
 
 
 def test_a_cpu_only_run_asks_for_no_gpu_at_one_window(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    server: FakeOllama,
 ) -> None:
     """
     Given  a scripted server and agent
@@ -707,11 +720,11 @@ def test_a_cpu_only_run_asks_for_no_gpu_at_one_window(
            option and says the device is the processor, and the output says CPU only and names
            the speed
     """
-    client, _probe = _fit(monkeypatch, agent=_FakeAgent(increase_gb=0.0))
+    _fit(monkeypatch, server, agent=_FakeAgent(increase_gb=0.0))
     root = _store(tmp_path)
 
     code, out = _run(
-        capsys, *_fit_args(root, "--cpu-only", "--tag", CANDIDATE, machine=CPU_MACHINE)
+        capsys, *_fit_args(root, server, "--cpu-only", "--tag", CANDIDATE, machine=CPU_MACHINE)
     )
 
     assert code == 0
@@ -719,29 +732,32 @@ def test_a_cpu_only_run_asks_for_no_gpu_at_one_window(
     assert [record.num_ctx for record in records] == [BASE_NUM_CTX]
     assert records[0].options["num_gpu"] == 0
     assert records[0].device == "cpu"
-    assert client.options[0]["num_gpu"] == 0
+    assert server.chats()[0]["options"]["num_gpu"] == 0
     assert "CPU only" in out
     assert "85.0 tokens/s" in out
 
 
 def test_a_cpu_only_measurement_sits_beside_the_cards(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    server: FakeOllama,
 ) -> None:
     """
     Given  a store that already holds the card's measurement of a model
     When   ``fit --cpu-only`` measures the same model on the same machine
     Then   both records are kept, told apart by their device, so neither figure is lost
     """
-    client, _probe = _fit(monkeypatch, agent=_FakeAgent(increase_gb=0.0))
+    _fit(monkeypatch, server, agent=_FakeAgent(increase_gb=0.0))
     root = _store(tmp_path)
     FitStore(_sizes(root)).append(_fit_record())
 
     code, out = _run(
-        capsys, *_fit_args(root, "--cpu-only", "--tag", CANDIDATE, machine=CPU_MACHINE)
+        capsys, *_fit_args(root, server, "--cpu-only", "--tag", CANDIDATE, machine=CPU_MACHINE)
     )
 
     assert code == 0
-    assert client.asked == [CANDIDATE]
+    assert [body["model"] for body in server.chats()] == [CANDIDATE]
     assert {(record.machine, record.device) for record in FitStore(_sizes(root)).records()} == {
         ("rx9070xt-server", "gpu"),
         ("rx9070xt-server-cpu", "cpu"),
@@ -750,7 +766,10 @@ def test_a_cpu_only_measurement_sits_beside_the_cards(
 
 
 def test_a_failed_request_still_closes_the_agents_window(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    server: FakeOllama,
 ) -> None:
     """
     Given  a model whose request fails after the agent opened a window
@@ -758,9 +777,9 @@ def test_a_failed_request_still_closes_the_agents_window(
     Then   the window is closed anyway, so the agent keeps no window open
     """
     agent = _FakeAgent()
-    _fit(monkeypatch, failing={CANDIDATE}, agent=agent)
+    _fit(monkeypatch, server, failing={CANDIDATE}, agent=agent)
 
-    code, _out = _run(capsys, *_fit_args(_store(tmp_path), "--tag", CANDIDATE))
+    code, _out = _run(capsys, *_fit_args(_store(tmp_path), server, "--tag", CANDIDATE))
 
     assert code == 1
     assert agent.windows == 1
@@ -768,7 +787,10 @@ def test_a_failed_request_still_closes_the_agents_window(
 
 
 def test_a_report_after_measuring_holds_only_the_model_and_machine_just_measured(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    server: FakeOllama,
 ) -> None:
     """
     Given  a store that already holds another model and another machine
@@ -784,9 +806,9 @@ def test_a_report_after_measuring_holds_only_the_model_and_machine_just_measured
         _fit_record(tag="huge:70b", size_gb=41.0, card_gb=41.0),
         _fit_record(tag=tag, machine="rtx3070-laptop", size_gb=40.0, card_gb=40.0),
     )
-    _fit(monkeypatch, agent=_FakeAgent())
+    _fit(monkeypatch, server, agent=_FakeAgent())
 
-    code, out = _run(capsys, *_fit_args(root, "--tag", tag))
+    code, out = _run(capsys, *_fit_args(root, server, "--tag", tag))
 
     assert code == 0
     assert "41.00 GB" not in out
@@ -794,39 +816,45 @@ def test_a_report_after_measuring_holds_only_the_model_and_machine_just_measured
 
 
 def test_an_agent_that_does_not_answer_stops_before_the_first_request(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    server: FakeOllama,
 ) -> None:
     """
     Given  an agent that cannot be reached
     When   ``fit`` starts
     Then   it exits with 2 and sends no request, so no record is made without its card reading
     """
-    client, _probe = _fit(monkeypatch)
+    _fit(monkeypatch, server)
 
     def refuse(url: str, token: str | None = None):
         raise AgentError("the memory agent at http://127.0.0.1:1 is not reachable")
 
     monkeypatch.setattr(verify_model_catalog, "AgentClient", refuse)
 
-    code, out = _run(capsys, *_fit_args(_store(tmp_path), "--tag", CANDIDATE))
+    code, out = _run(capsys, *_fit_args(_store(tmp_path), server, "--tag", CANDIDATE))
 
     assert code == 2
     assert "cannot be used" in out
-    assert client.asked == []
+    assert server.chats() == []
 
 
 def test_an_agent_that_stops_answering_ends_the_run(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    server: FakeOllama,
 ) -> None:
     """
     Given  an agent that stops answering at the second window
     When   ``fit`` measures a model
     Then   the first window is stored, the second is not, and the exit code is 2
     """
-    _fit(monkeypatch, agent=_FakeAgent(fail_at=2))
+    _fit(monkeypatch, server, agent=_FakeAgent(fail_at=2))
     root = _store(tmp_path)
 
-    code, out = _run(capsys, *_fit_args(root, "--tag", CANDIDATE))
+    code, out = _run(capsys, *_fit_args(root, server, "--tag", CANDIDATE))
 
     assert code == 2
     assert "stopped answering" in out
@@ -834,21 +862,24 @@ def test_an_agent_that_stops_answering_ends_the_run(
 
 
 def test_without_an_agent_the_records_carry_ollamas_figures_only(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    server: FakeOllama,
 ) -> None:
     """
     Given  ``--no-agent``
     When   ``fit`` measures a model
     Then   the records have no card reading, and the report says so
     """
-    _fit(monkeypatch)
+    _fit(monkeypatch, server)
     root = _store(tmp_path)
 
     code, out = _run(
         capsys,
         "fit",
         "--ollama-url",
-        "http://127.0.0.1:1",
+        server.url,
         "--machine",
         "rx9070xt-server",
         "--store",
@@ -864,33 +895,39 @@ def test_without_an_agent_the_records_carry_ollamas_figures_only(
 
 
 def test_a_second_run_measures_nothing_and_again_measures_again(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    server: FakeOllama,
 ) -> None:
     """
     Given  a store that already holds every window of a model
     When   ``fit`` runs again, and then with ``--again``
     Then   the second run sends no request and the third measures every window again
     """
-    _fit(monkeypatch, agent=_FakeAgent())
+    _fit(monkeypatch, server, agent=_FakeAgent())
     root = _store(tmp_path)
-    _run(capsys, *_fit_args(root, "--tag", CANDIDATE))
-    client, _probe = _fit(monkeypatch, agent=_FakeAgent())
+    _run(capsys, *_fit_args(root, server, "--tag", CANDIDATE))
+    measured = len(server.chats())
 
-    code, out = _run(capsys, *_fit_args(root, "--tag", CANDIDATE))
+    code, out = _run(capsys, *_fit_args(root, server, "--tag", CANDIDATE))
 
     assert code == 0
-    assert client.asked == []
+    assert len(server.chats()) == measured
     assert "already measured" in out
 
-    code, _out = _run(capsys, *_fit_args(root, "--tag", CANDIDATE, "--again"))
+    code, _out = _run(capsys, *_fit_args(root, server, "--tag", CANDIDATE, "--again"))
 
     assert code == 0
-    assert len(client.asked) == 3
+    assert len(server.chats()) == measured + 3
     assert len(FitStore(_sizes(root)).records()) == 6
 
 
 def test_a_window_the_model_cannot_hold_ends_the_ladder(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    server: FakeOllama,
 ) -> None:
     """
     Given  a model whose own maximum is 8192 tokens
@@ -898,27 +935,30 @@ def test_a_window_the_model_cannot_hold_ends_the_ladder(
     Then   that record is stored and the ladder stops, because a larger step would measure the
            same window
     """
-    _fit(monkeypatch, context_length=8192, agent=_FakeAgent())
+    _fit(monkeypatch, server, context_length=8192, agent=_FakeAgent())
     root = _store(tmp_path)
 
-    code, _out = _run(capsys, *_fit_args(root, "--tag", CANDIDATE))
+    code, _out = _run(capsys, *_fit_args(root, server, "--tag", CANDIDATE))
 
     assert code == 0
     assert [record.num_ctx for record in FitStore(_sizes(root)).records()] == [8192, 16384]
 
 
 def test_a_step_that_does_not_fit_the_card_is_stored_and_flagged(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    server: FakeOllama,
 ) -> None:
     """
     Given  a card whose use rises to its total
     When   ``fit`` measures a model
     Then   the step is stored, because it is a real figure, and marked as spilled
     """
-    _fit(monkeypatch, agent=_FakeAgent(increase_gb=CARD_TOTAL / GB - 0.7))
+    _fit(monkeypatch, server, agent=_FakeAgent(increase_gb=CARD_TOTAL / GB - 0.7))
     root = _store(tmp_path)
 
-    code, out = _run(capsys, *_fit_args(root, "--tag", CANDIDATE))
+    code, out = _run(capsys, *_fit_args(root, server, "--tag", CANDIDATE))
 
     assert code == 0
     assert "SPILLED" in out
@@ -926,7 +966,10 @@ def test_a_step_that_does_not_fit_the_card_is_stored_and_flagged(
 
 
 def test_a_model_that_fails_does_not_end_the_fit_run(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    server: FakeOllama,
 ) -> None:
     """
     Given  two tags, and a client whose chat fails with OCRError for the first
@@ -934,19 +977,22 @@ def test_a_model_that_fails_does_not_end_the_fit_run(
     Then   the second tag is measured and the exit code is 1, so one bad tag does not cost the
            whole evening
     """
-    client, _probe = _fit(monkeypatch, failing={CANDIDATE}, agent=_FakeAgent())
+    _fit(monkeypatch, server, failing={CANDIDATE}, agent=_FakeAgent())
     root = _store(tmp_path)
 
-    code, out = _run(capsys, *_fit_args(root, "--tag", CANDIDATE, "--tag", "invented:2b"))
+    code, out = _run(capsys, *_fit_args(root, server, "--tag", CANDIDATE, "--tag", "invented:2b"))
 
     assert code == 1
     assert f"{CANDIDATE}: " in out
-    assert "invented:2b" in client.asked
+    assert "invented:2b" in [body["model"] for body in server.chats()]
     assert {record.tag for record in FitStore(_sizes(root)).records()} == {"invented:2b"}
 
 
 def test_an_unreachable_server_ends_the_fit_run(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    server: FakeOllama,
 ) -> None:
     """
     Given  a probe whose unload_all raises URLError, as a dead server does
@@ -955,20 +1001,20 @@ def test_an_unreachable_server_ends_the_fit_run(
     """
     from urllib.error import URLError  # noqa: PLC0415
 
-    _fit(monkeypatch, agent=_FakeAgent())
+    _fit(monkeypatch, server, agent=_FakeAgent())
     monkeypatch.setattr(
         verify_model_catalog,
         "ServerProbe",
         lambda url: _DeadProbe(url, URLError("connection refused")),
     )
 
-    code, out = _run(capsys, *_fit_args(_store(tmp_path), "--tag", CANDIDATE))
+    code, out = _run(capsys, *_fit_args(_store(tmp_path), server, "--tag", CANDIDATE))
 
     assert code == 2
     assert "cannot be reached" in out
 
 
-class _DeadProbe(_FitProbe):
+class _DeadProbe(_Probe):
     """A server that is gone: every isolating start fails."""
 
     def __init__(self, url: str, error: BaseException) -> None:
@@ -1144,14 +1190,17 @@ def test_an_empty_store_says_so(capsys: pytest.CaptureFixture[str], tmp_path: Pa
 
 
 def test_measuring_needs_a_machine(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    server: FakeOllama,
 ) -> None:
     """
     Given  a measuring run without ``--machine``
     When   ``fit`` starts
     Then   it refuses, because a record without a machine is worthless for the cross-check
     """
-    _fit(monkeypatch, agent=_FakeAgent())
+    _fit(monkeypatch, server, agent=_FakeAgent())
 
     code, out = _run(
         capsys,
@@ -1171,14 +1220,17 @@ def test_measuring_needs_a_machine(
 
 
 def test_measuring_needs_an_agent_or_a_decision_against_one(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    server: FakeOllama,
 ) -> None:
     """
     Given  a measuring run with neither ``--gpu-agent`` nor ``--no-agent``
     When   ``fit`` starts
     Then   it refuses instead of silently storing the weaker figure
     """
-    _fit(monkeypatch)
+    _fit(monkeypatch, server)
 
     code, out = _run(
         capsys,
@@ -1505,16 +1557,17 @@ def test_a_measurement_whose_device_does_not_fit_its_machine_is_refused(
     machine: str,
     flags: list[str],
     said: str,
+    server: FakeOllama,
 ) -> None:
     """
     Given  a registry with a card machine and the same server without its card
     When   ``fit`` names the card-less id without --cpu-only, or the card id with it
     Then   it refuses with exit code 2 and stores nothing
     """
-    _fit(monkeypatch, agent=_FakeAgent(increase_gb=0.0))
+    _fit(monkeypatch, server, agent=_FakeAgent(increase_gb=0.0))
     root = _store(tmp_path)
 
-    code, out = _run(capsys, *_fit_args(root, *flags, "--tag", CANDIDATE, machine=machine))
+    code, out = _run(capsys, *_fit_args(root, server, *flags, "--tag", CANDIDATE, machine=machine))
 
     assert code == 2
     assert said in out

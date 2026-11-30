@@ -10,9 +10,10 @@ read and before any server is contacted, so a failure is the start-up itself.
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 import subprocess
+
+from tests._repo import repo_root
 
 WORKSPACE = "_main"
 """The workspace directory inside the runfiles tree."""
@@ -43,14 +44,6 @@ TIMEOUT_S = 120.0
 """How long one start may take: a cold import of the app's runtime, and nothing else."""
 
 
-def _root() -> Path:
-    """Return the tree the binaries are found in: the runfiles root, or the repository."""
-    found = os.environ.get("RUNFILES_DIR", "")
-    if found:
-        return Path(found) / WORKSPACE
-    return Path(__file__).resolve().parents[2]
-
-
 def _help(path: Path, *args: str) -> subprocess.CompletedProcess:
     """Return what ``path *args --help`` printed and exited with."""
     return subprocess.run(
@@ -64,7 +57,7 @@ def _help(path: Path, *args: str) -> subprocess.CompletedProcess:
 
 def _problems(name: str, *args: str) -> list[str]:
     """Return what went wrong starting the binary *name* with *args*, or nothing."""
-    path = _root() / name
+    path = repo_root() / name
     if not path.is_file():
         return [f"{name}: not in the runfiles"]
     done = _help(path, *args)

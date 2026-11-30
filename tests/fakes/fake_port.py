@@ -8,6 +8,8 @@ schema does not accept.
 
 from __future__ import annotations
 
+import json
+
 from teachers_teammate.domain.context_budget import ContextBudget
 from teachers_teammate.exceptions import TRUNCATED_MESSAGE
 from teachers_teammate.infrastructure.proofreading.port import PortAnswer, StepRequest
@@ -16,6 +18,18 @@ from teachers_teammate.infrastructure.proofreading.port import PortAnswer, StepR
 def answer(raw: str) -> PortAnswer:
     """Return a complete answer whose text is *raw*."""
     return PortAnswer(raw=raw)
+
+
+def explain(*notes: tuple[int, str, str]) -> str:
+    """Return an explain answer as JSON, from ``(id, category, explanation)`` triples."""
+    return json.dumps(
+        {
+            "edits": [
+                {"id": number, "category": category, "explanation": explanation}
+                for number, category, explanation in notes
+            ]
+        }
+    )
 
 
 def cut_off() -> PortAnswer:

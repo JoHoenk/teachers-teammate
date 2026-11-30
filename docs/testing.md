@@ -12,6 +12,7 @@ How to run the tests, write them and measure coverage. Lint and format commands 
 | `pytest-cov` | coverage |
 | `pytest-qt` | `qtbot` fixture for widgets, signals and threads |
 | `Pillow` | synthetic test images in memory |
+| `hypothesis` | generated examples for the property tests |
 
 ---
 
@@ -21,16 +22,31 @@ Bazel brings its own toolchain and isolates every test; use it in CI and for cov
 only for ad-hoc `pytest` runs.
 
 ```bash
-bazel test //tests:unit_tests --test_output=errors       # core and unit tests
+bazel test //tests:fast_tests --test_output=errors       # domain + architecture, seconds
 bazel test //tests:gui_tests --test_output=errors        # pytest-qt, offscreen
-bazel test //tests:coverage_tests --test_output=errors   # unit + GUI + tools
+bazel test //tests:coverage_tests --test_output=errors   # every folder but integration
 bazel test //tests:test_config --test_output=errors      # one test file
 pytest tests/ -m "not needs_ollama"                      # ad hoc, without Bazel
 ```
 
 **Targets.** `app_test()` (`tests/defs.bzl`) makes one target per test file and tags it with its
-folder; `unit_tests`, `gui_tests`, `integration_tests` and `tools_tests` are one `test_suite` per
-tag. `tests/unit/test_test_targets.py` keeps targets and files in step.
+folder; each folder has one `test_suite` on that tag, and `fast_tests` is `domain` plus
+`architecture`. `tests/architecture/test_test_targets.py` keeps targets, files and folders in step.
+
+**Folders.** A test's folder says what it tests:
+
+| Folder | Holds |
+|---|---|
+| `domain/` | the pure layers (`domain`, `core`, `texts`) |
+| `adapters/` | `infrastructure` |
+| `services/` | `application` and the CLI |
+| `architecture/` | the scanners and ratchets over the tree and the suite |
+| `release/` | build, packaging, licences, locks |
+| `harness/` | the walkthrough scripts and the suite's own doubles |
+| `gui/`, `integration/`, `tools/` | the same as before |
+
+`test_a_layer_folder_holds_no_test_of_a_layer_above_it` fails when a test sits in a folder below
+the layer its deps name.
 
 **Real model files.** The built-in reader's tests (`//tests:test_ppocr_models`, the multi-page PDF
 scenario) and the page models' tests (`//tests:test_page_models`) run the real, pinned files, which
@@ -79,6 +95,10 @@ bazel coverage //tests:coverage_tests \
 genhtml --ignore-errors unmapped bazel-out/_coverage/_coverage_report.dat -o coverage_html/
 ```
 
+`tools/ci/coverage_summary.py` turns the report into the lines-coverage table per layer. The
+`Coverage` workflow runs exactly that command weekly and on dispatch, writes the table into the
+job's summary and uploads the report. Nothing in it gates a merge.
+
 ---
 
 ## Writing a test
@@ -90,23 +110,41 @@ genhtml --ignore-errors unmapped bazel-out/_coverage/_coverage_report.dat -o cov
   `make_config` defaults to the built-in reader.
 - **Ollama:** a test that needs a server (real client, threads, pull stream) uses
   `tests/fakes/fake_ollama.py:FakeOllama`; teach it a new switch rather than writing a second fake.
-  `tests/unit/test_fake_ollama.py` pins its answers to Ollama's source. Only a test of
+  `tests/harness/test_fake_ollama.py` pins its answers to Ollama's source. Only a test of
   `OllamaClient`'s own library handling patches `sys.modules["ollama"]`.
+- **Ports:** a double of a port in `application/ports.py` lives in `tests/fakes/`, typed as that
+  protocol (`as_ollama_server`, `as_hardware_probe`), and a service test hands it to
+  `build_app_services(hardware=…, ollama=…, releases=…)` instead of patching an adapter's module.
+  `FakeOllamaServer` answers a server, `FakeHardwareProbe` this computer, `FakeReleaseFeed` the
+  release feed.
 - **Optional packages:** under Bazel only `langchain-core` is installed. Mock provider imports with
   `patch.dict(sys.modules, {...})`; `{"langchain_anthropic": None}` simulates a missing one and
   `create()` raises `RuntimeError` ("is not installed").
 - **Proofreading step:** a pipeline test that scripts the corrector's answers hands in
   `tests/fakes/fake_corrector.py:FakeCorrector` through `proofreading_factory(corrector)`, which
   also stands in for the LangChain model; it records the texts it was asked for. A test of the exchange itself runs the real corrector against `FakeOllama`.
-- **Doubles and waits:** `tests/unit/test_double_budgets.py` counts the `Mock()`s without a spec and
-  the fixed waits, and lists the files that patch `OllamaClient` or `gpu_detector` or call
-  `services_of`. The numbers only go down: give a double its `spec`, wait with
+- **Property:** an invariant, not an example. `hypothesis` draws the examples from a strategy in
+  `tests/_properties.py` (`PLAIN`, `WORD`, `word_edits`, `word_replacements`); the profile that
+  `tests/conftest.py` registers is derandomized, and under Bazel it writes no example database.
+  The text arithmetic — `word_diff`, `OffsetMap`, `split_for_budget`, `sentences` — is held to its
+  properties rather than to hand-picked strings.
+- **Doubles and waits:** `tests/architecture/test_double_budgets.py` counts the `Mock()`s without a spec and
+  the fixed waits, and lists the files that call `services_of`. Two of its lists are empty and stay
+  empty: no test patches `OllamaClient` (a test's server is `FakeOllama`) or `gpu_detector`
+  (`HardwareProbe` is the port). The numbers only go down: give a double its `spec`, wait with
   `qtbot.waitUntil` on a state.
+- **Network:** the autouse guard in `tests/conftest.py` refuses every connection that is not
+  loopback, naming the host, so a forgotten double fails here instead of depending on the runner.
+  The one server a test may reach is its own `FakeOllama`.
 - **GUI:** pytest-qt (`qtbot`). `tests/gui/_service_stubs.py:services_of` hands a flat stub to a
   widget as `AppServices` groups that check every name and call against the real classes. A GUI
   test ends with no background task running: the autouse fixture in `tests/conftest.py` lets a
   leftover finish and fails the test when it is still running a wait round later.
   `tests/gui/_gui_harness.py:drain` waits for the late answers of the pool, not for timers.
+  The window is driven through `tests/e2e/_drivers.py:MainWindowDriver`, which looks a widget up
+  by the name `gui/_handles.py` gives it; the walkthrough uses it, so a test and the bundle walk
+  click the same thing. `tests/architecture/test_gui_reach.py` counts the private reads of the
+  window and the sentences a GUI test writes itself, and both numbers only go down.
 
 ## Test dependencies and Bazel's cache
 
@@ -121,7 +159,7 @@ changes.
 - Lazy imports and `patch("teachers_teammate.…")` strings count as imports.
 - `infrastructure_lib` depends on `texts_lib` (it words its failures), so a `texts/` change reruns
   the infrastructure, application, GUI and CLI tests.
-- `tests/unit/test_layer_imports.py` fails on an import up a layer. A new module goes into its
+- `tests/architecture/test_layer_imports.py` fails on an import up a layer. A new module goes into its
   layer's `_*_SRCS` list in `teachers_teammate/BUILD`; a new layer needs a library there and a row
   in that test.
 
@@ -138,6 +176,8 @@ changes.
 | `platform` | code that differs per operating system; runs on Linux, Windows and macOS |
 | `needs_bazel` | reads Bazel's runfiles; skipped unless `TEST_SRCDIR` is set |
 | `use_case` | links the test to a `UseCase` of `docs/requirements/*.trlc` |
+| `rule` | links the test to a product `Rule` of `docs/requirements/rules.trlc` |
+| `real_update_check` | keeps the window's own update check, with a stand-in release feed |
 
 Two tests read the private evaluation repository and skip unless it is named:
 
@@ -262,15 +302,17 @@ One method on `Walk` and one row in `STEPS` (`tests/e2e/walkthrough.py`), or in 
 (needs a model behind it) or `PLATFORM_STEPS`, each with the step it follows; the steps of the walk
 over an earlier version's data are `UPGRADE_STEPS`.
 
-- Click through `_handles`; declare expected dialogs with `self._answers.expect` before triggering
-  them — any other dialog fails the step.
+- Click through `_handles` (the window's own reads go through
+  `tests/e2e/_drivers.py:MainWindowDriver`); declare expected dialogs with `self._answers.expect`
+  before triggering them — any other dialog fails the step.
 - Open menus and windows through `_in_modal`.
 - Wait with `_settle` (a condition with a deadline) or `_wait_run`, never sleep.
 - New settings go into `write_settings`, new input files into `write_inputs`.
 
-**Imports.** The bundle has no test framework: the walkthrough and the update banner's script may
-import only the standard library, Qt, Pillow, python-docx and `teachers_teammate`
-(`tests/unit/test_walkthrough_imports.py`).
+**Imports.** The bundle has no test framework: the walkthrough, its driver beside it and the update
+banner's script may import only the standard library, Qt, Pillow, python-docx and
+`teachers_teammate` (`tests/harness/test_walkthrough_imports.py`). A container mounts the
+walkthrough and `_drivers.py` beside it, so the mount list grows with a new module of its own.
 
 ---
 
@@ -315,6 +357,8 @@ Then   <the expected outcome>
 ```
 
 A test that covers a formal use case is tagged `@pytest.mark.use_case("UC_NAME")`; the catalogue
-is {doc}`Test Specifications by Use Case <test_specs>`. `tests/unit/test_test_docstrings.py` holds
-every test to the three lines, and `tests/unit/test_use_case_names.py` every tag to a `UseCase` of
-`docs/requirements/`.
+is {doc}`Test Specifications by Use Case <test_specs>`. A test of a product rule is tagged
+`@pytest.mark.rule("RULE_NAME")`. `tests/architecture/test_test_docstrings.py` holds every test to the three
+lines, `tests/architecture/test_use_case_names.py` every tag to a `UseCase` or a `Rule` of
+`docs/requirements/`, and `tests/architecture/test_requirement_levels.py` every requirement to a test above
+the adapter layer or to a step of the walkthrough.

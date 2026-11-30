@@ -4,7 +4,7 @@ Everything a wheel of this package is — archive of the whole package, its extr
 points — is the same for the development build and the release build. Only the version differs,
 so ``app_wheel`` takes it as its argument.
 
-``tests/unit/test_wheel.py`` holds the result to the source tree and to ``pyproject.toml``.
+``tests/release/test_wheel.py`` holds the result to the source tree and to ``pyproject.toml``.
 """
 
 load("@rules_python//python:packaging.bzl", "py_wheel")

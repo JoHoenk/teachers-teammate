@@ -47,7 +47,8 @@ jobs:
 
       - name: Run the platform tests
         run: >-
-          python -m pytest tests/unit tests/gui -p no:cacheprovider
+          python -m pytest tests/domain tests/adapters tests/services tests/architecture
+          tests/release tests/harness tests/gui -p no:cacheprovider
           -m "platform and not needs_reader_models and not needs_ollama and not needs_bazel"
 
       # A native crash ends pytest without a word: its stack is only in the app's crash.log.

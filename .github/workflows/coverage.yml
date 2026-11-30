@@ -1,0 +1,58 @@
+name: Coverage
+
+# Line coverage per layer, weekly and on request.  It blocks nothing: no threshold gates a merge,
+# it is the trend that matters.  `docs/testing.md` → "Coverage" has the same command for a laptop.
+
+on:
+  schedule:
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  coverage:
+    name: Line coverage per layer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Bazel
+        uses: ./.github/actions/setup-bazel
+        with:
+          disk-cache: coverage
+
+      - name: Install the Qt system library
+        # The GUI tests import the GUI layer, so the window needs its library to import at all.
+        run: |
+          echo 'Acquire::Retries "3"; Acquire::http::Timeout "20";' |
+            sudo tee /etc/apt/apt.conf.d/99ci-timeouts > /dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libegl1
+
+      - name: Measure
+        # The suite is the whole folder tree, integration tests aside (the `coverage_tests` suite);
+        # only the app's own package is instrumented, so the tests do not count against it.
+        run: |
+          bazel coverage --config=ci //tests:coverage_tests \
+            --instrumentation_filter="//teachers_teammate" \
+            --combined_report=lcov \
+            --test_output=errors
+
+      - name: Write the table into the job summary
+        if: always()
+        run: |
+          python3 tools/ci/coverage_summary.py \
+            bazel-out/_coverage/_coverage_report.dat >> "${GITHUB_STEP_SUMMARY}" || true
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: coverage-lcov
+          path: bazel-out/_coverage/_coverage_report.dat
+          if-no-files-found: warn

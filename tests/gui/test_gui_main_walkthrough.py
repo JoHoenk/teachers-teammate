@@ -50,6 +50,7 @@ from teachers_teammate.gui.composition import build_main_window
 from teachers_teammate.infrastructure.onnx.store import MODELS_DIR_ENV
 from tests.conftest import models_store, skip_no_page_models, skip_no_reader_models
 from tests.e2e import walkthrough
+from tests.e2e._drivers import DriverError
 
 pytestmark = [pytest.mark.gui]
 
@@ -267,7 +268,7 @@ def test_a_wait_that_runs_out_names_what_the_guards_caught(qtbot, tmp_path: Path
     layout.addWidget(QLabel("The built-in reader is not downloaded yet."))
 
     walk._modals.caught(window)
-    with pytest.raises(walkthrough._Failed) as caught:
+    with pytest.raises(DriverError) as caught:
         walk._settle(lambda: False, "the run to end", 0.01)
 
     assert str(caught.value).startswith("the run to end did not happen within 0.01 s")

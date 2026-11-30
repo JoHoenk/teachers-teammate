@@ -7,6 +7,7 @@ validate that OCR is bypassed for plain-text inputs.
 from __future__ import annotations
 
 import dataclasses
+import logging
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -237,6 +238,7 @@ def test_pipeline_refuses_text_files_in_the_input_folder_before_creating_it(
     assert not cfg.output_dir.exists()
 
 
+@pytest.mark.rule("A_Skipped_File_Is_Not_An_Error")
 @pytest.mark.use_case("TXT_Ingestion_Without_OCR")
 def test_pipeline_with_recognition_off_uses_text_files_and_skips_scans(
     tmp_path: Path, sample_png: Path
@@ -280,3 +282,41 @@ def test_pipeline_with_recognition_off_uses_text_files_and_skips_scans(
     assert by_name["scan.png"].status is FileStatus.SKIPPED
     assert "switched off" in by_name["scan.png"].error
     ocr.assert_not_called()
+
+
+@pytest.mark.rule("No_Log_Line_Holds_A_Text")
+def test_a_run_lets_no_log_line_hold_the_text_of_a_document(
+    tmp_path: Path, sample_png: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """
+    Given  a text file with a sentence of its own, an image and recognition switched off
+    When   the pipeline runs them with the log turned up to every level
+    Then   the log names the files it skips and holds none of the sentence
+    """
+    import shutil  # noqa: PLC0415
+
+    sentence = "Der Aufsatz von Mia über den Ausflug nach Bremen"
+    cfg = make_config(
+        tmp_path,
+        ocr_engine="ppocr",
+        recognition_enabled=False,
+        correction_enabled=False,
+        docx_enabled=False,
+    )
+    (cfg.input_dir / "note.txt").write_text(sentence, encoding="utf-8")
+    shutil.copy(sample_png, cfg.input_dir / "scan.png")
+
+    with caplog.at_level(logging.DEBUG):
+        rc = (
+            OCRPipeline(
+                cfg,
+                FileDiscovery().collect_input_files(cfg),
+                dependencies=pipeline_dependencies(tmp_path),
+            )
+            .run()
+            .exit_code
+        )
+
+    assert rc == 0
+    assert "switched off" in caplog.text
+    assert "Aufsatz von Mia" not in caplog.text

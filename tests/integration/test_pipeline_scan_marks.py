@@ -15,11 +15,11 @@ from teachers_teammate.application.composition import build_app_services
 from teachers_teammate.config import Config
 from teachers_teammate.domain.page_layout import Box, PageReading, ReadLine
 from teachers_teammate.infrastructure.file_discovery import FileDiscovery
-from teachers_teammate.infrastructure.ollama_client import OllamaClient
 from teachers_teammate.infrastructure.onnx.store import ModelStore
 from teachers_teammate.infrastructure.pipeline import OCRPipeline
 from teachers_teammate.infrastructure.teacher_work_store import TeacherWorkStore
 from tests.conftest import fake_reader_store, make_config, pipeline_dependencies
+from tests.fakes.fake_ollama import FakeOllama
 from tests.fakes.fake_reader import mock_reader
 
 _CAT = "Die Katze sitzt auf der Matte."
@@ -129,25 +129,26 @@ def test_a_run_with_an_ollama_reader_marks_through_the_built_in_reader(tmp_path:
     Then   the built-in reader read each page alongside, and the cursor in each sentence of the
            Ollama reading marks that sentence's line on its own page
     """
-    cfg = _config(tmp_path, ocr_engine="ollama", ocr_model="my-model")
-    source = _scan(cfg.input_dir)
     store = fake_reader_store(tmp_path)
     ollama = mock_reader()
     ollama.process_image.side_effect = [_CAT, "Der Hund belt laut."]
     built_in = _built_in_reader()
 
-    with (
-        patch.object(OllamaClient, "check_model"),
-        patch(
-            "teachers_teammate.infrastructure.stage_builder.OllamaOCRProcessor",
-            return_value=ollama,
-        ),
-        patch(
-            "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
-            return_value=built_in,
-        ),
-    ):
-        assert _run(tmp_path, cfg, store) == 0
+    with FakeOllama() as server:
+        server.install("my-model")
+        cfg = _config(tmp_path, ocr_engine="ollama", ocr_model="my-model", ollama_url=server.url)
+        source = _scan(cfg.input_dir)
+        with (
+            patch(
+                "teachers_teammate.infrastructure.stage_builder.OllamaOCRProcessor",
+                return_value=ollama,
+            ),
+            patch(
+                "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+                return_value=built_in,
+            ),
+        ):
+            assert _run(tmp_path, cfg, store) == 0
 
     doc = _check_document(cfg, source, store)
 

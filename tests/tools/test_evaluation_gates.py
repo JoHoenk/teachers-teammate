@@ -41,6 +41,8 @@ from teachers_teammate.domain.proofreading.edit_agreement import ordered_edits
 from tools.evaluation.report import gates, groups, load, score, spot_check
 from tools.evaluation.store import layout, writer
 
+from ._eval_store import _answer, _label, _manifest, _spans, _store
+
 DE_SOURCE = "Er geht heute nach Hause. Das Wetter ist schön."
 DE_REFERENCE = "Er geht heute heim. Das Wetter ist schön."
 EN_SOURCE = "He go to school. The weather is nice."
@@ -48,29 +50,6 @@ EN_REFERENCE = "He goes to school. The weather is nice."
 
 FINGERPRINT = protocol_table.fingerprints_of(protocol_table.current_version())[0]
 """A fingerprint the table records, so a run of it is not refused for an unknown protocol."""
-
-
-def _spans(text: str) -> tuple[tuple[int, int], ...]:
-    """Return the character span of every sentence of *text*, the full stop included."""
-    spans: list[tuple[int, int]] = []
-    start = 0
-    for index, char in enumerate(text):
-        if char == ".":
-            spans.append((start, index + 1))
-            start = index + 2
-    return tuple(spans)
-
-
-def _label(source: str, reference: str, code: str = "R:VERB:FORM") -> ReferenceLabel:
-    """Return the first edit of *reference* against *source* as a label, in characters."""
-    offsets = text_offsets(source)
-    start, end, replacement = ordered_edits(source, reference)[0]
-    return ReferenceLabel(
-        start=offsets[start],
-        end=offsets[end],
-        replacement="".join(replacement),
-        code=code,
-    )
 
 
 def _record(
@@ -153,16 +132,6 @@ def _header(
     )
 
 
-def _answer(record: TestRecord, **changes) -> Answer:
-    """Return one answer of *record* that fixes it as the reference does, with *changes* applied."""
-    answer = Answer(
-        text=f"{record.language}/{record.id}",
-        text_sha256=record.text_sha256,
-        output=record.reference or record.source,
-    )
-    return replace(answer, **changes) if changes else answer
-
-
 def _run(
     records: tuple[TestRecord, ...],
     *,
@@ -177,39 +146,6 @@ def _run(
         sessions=(Session(date="2026-11-14T23:22:00+00:00", tool_revision="ffa440f"),),
         answers=answers if answers is not None else tuple(_answer(record) for record in records),
     )
-
-
-def _manifest(records: tuple[TestRecord, ...]) -> Manifest:
-    """Return a manifest that pins *records*, as the store writes it."""
-    return Manifest(
-        testset="gec-2026-12",
-        built="2026-11-14T23:22:00+00:00",
-        selection_seed=20261109,
-        builder_revision="ffa440f",
-        question_sha256=question_sha256(list(records)),
-        key_sha256=key_sha256(list(records)),
-        items=tuple(
-            ManifestItem(
-                id=record.id,
-                language=record.language,
-                kind=record.kind,
-                corpus=record.corpus,
-                band=record.band,
-                pointer={},
-                source={"sha256": "0" * 64, "words": 1, "chars": len(record.source)},
-                reference={"sha256": "0" * 64},
-            )
-            for record in records
-        ),
-    )
-
-
-def _store(root: Path, records: tuple[TestRecord, ...], *runs: RunFile) -> Path:
-    """Write *records* and *runs* into a store at *root* and return the root."""
-    writer.write_testset(root, "gec-2026-12", records, _manifest(records))
-    for number, run in enumerate(runs):
-        writer.write_run(layout.run_path(root, f"run-{number}.run.jsonl"), run)
-    return root
 
 
 def _group(

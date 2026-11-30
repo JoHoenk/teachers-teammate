@@ -25,7 +25,7 @@ Usage (from the repo root):
     python tools/licenses/inventory.py --compile  # rebuild the list from the committed store
 
 The first form needs the network (PyPI); ``--compile`` and the checks in
-``tests/unit/test_license_inventory.py`` do not.
+``tests/release/test_license_inventory.py`` do not.
 """
 
 from __future__ import annotations

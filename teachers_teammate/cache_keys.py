@@ -8,7 +8,7 @@ settings, the windows a run resolved and the facts of the computer
 A key is also the identity of what was already sent to a provider, and that cannot be sent back.
 So a key changes only with an intended bump of ``AUTO_VERSION``, ``PROMPT_VERSION``,
 ``READER_VERSION`` or the reader's fingerprint — never with a move or a refactoring of this code.
-``tests/unit/test_cache_keys_golden.py`` holds the digests that must not move.
+``tests/adapters/test_cache_keys_golden.py`` holds the digests that must not move.
 """
 
 from __future__ import annotations

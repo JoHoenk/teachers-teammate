@@ -114,6 +114,7 @@ def _drawn(body: CheckBody) -> list:
     return body.scan.view._mark_items
 
 
+@pytest.mark.use_case("Show_Where_A_Sentence_Was_Read")
 @pytest.mark.gui
 def test_the_cursor_in_the_final_text_marks_the_sentence_it_is_in(qtbot, tmp_path) -> None:
     """

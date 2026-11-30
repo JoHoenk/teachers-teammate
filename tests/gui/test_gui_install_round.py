@@ -12,8 +12,8 @@ from teachers_teammate.domain.install_item import InstallItem, InstallKind
 from teachers_teammate.gui import _addon_installer_dialog, _install_round, _long_job
 from teachers_teammate.gui._install_round import InstallRound
 
-from ._gui_harness import real_service
-from ._service_stubs import FinishedThreadStub, RecommendationServiceStub, services_of
+from ._gui_harness import FakeJobThread, real_service
+from ._service_stubs import RecommendationServiceStub, services_of
 
 
 class _Script:
@@ -76,40 +76,31 @@ class _Manager(QObject):
         self.aborted = True
 
 
-class _FakeJob(QObject):
-    """The four signals of ``LongJobThread``, for a fake that reports inside ``start()``."""
-
-    log_line = Signal(str)
-    progress = Signal(object)
-    finished_ok = Signal(object)
-    finished_err = Signal(str)
-
-
-class _FakePipThread(FinishedThreadStub, _FakeJob):
+class _FakePipThread(FakeJobThread):
     """Reports the package list back at once, as the real pip thread does."""
 
-    def __init__(self, _service: Any, packages: list[str]) -> None:
-        super().__init__()
-        self._packages = packages
-
-    def start(self) -> None:
-        item = "pip:" + ",".join(self._packages)
+    def report(self) -> None:
+        item = "pip:" + ",".join(self.packages)
         _Script.order.append(item)
         if _fails(item):
             self.finished_err.emit(_Script.fail_with)
             return
-        self.finished_ok.emit(self._packages)
+        self.finished_ok.emit(self.packages)
+
+    def __init__(self, _service: Any, packages: list[str]) -> None:
+        super().__init__(packages)
+        self.packages = packages
 
 
-class _FakeSpacyThread(FinishedThreadStub, _FakeJob):
+class _FakeSpacyThread(FakeJobThread):
     """Reports a downloaded spaCy model at once."""
 
     def __init__(self, _service: Any, model: str, _target: Any) -> None:
-        super().__init__()
-        self._model = model
+        super().__init__(model)
+        self.model = model
 
-    def start(self) -> None:
-        item = f"spacy:{self._model}"
+    def report(self) -> None:
+        item = f"spacy:{self.model}"
         _Script.order.append(item)
         if _fails(item):
             self.finished_err.emit(_Script.fail_with)
@@ -117,55 +108,53 @@ class _FakeSpacyThread(FinishedThreadStub, _FakeJob):
         self.finished_ok.emit(None)
 
 
-class _FakePullThread(FinishedThreadStub, _FakeJob):
+class _FakePullThread(FakeJobThread):
     """Reports a pulled Ollama model at once."""
 
     def __init__(self, _service: Any, _url: str, model: str) -> None:
-        super().__init__()
-        self._model = model
+        super().__init__(model)
+        self.model = model
 
-    def start(self) -> None:
-        _Script.order.append(self._model)
-        if _fails(self._model):
+    def report(self) -> None:
+        _Script.order.append(self.model)
+        if _fails(self.model):
             self.finished_err.emit(_Script.fail_with)
             return
-        self.finished_ok.emit(self._model)
+        self.finished_ok.emit(self.model)
 
 
-class _FakeReaderThread(FinishedThreadStub, _FakeJob):
+class _FakeReaderThread(FakeJobThread):
     """Reports a downloaded built-in reader at once (or fails, or waits to be stopped)."""
 
-    stopped: ClassVar[bool] = False
+    instances: ClassVar[list[_FakeReaderThread]] = []
 
     def __init__(self, _service: Any, method: str = "download_reader") -> None:
-        super().__init__()
-        self._item = "page_models:all" if method == "download_page_models" else "reader:ppocr"
+        super().__init__(method)
+        self.item = "page_models:all" if method == "download_page_models" else "reader:ppocr"
+        _FakeReaderThread.instances.append(self)
 
-    def stop(self) -> None:
-        _FakeReaderThread.stopped = True
-
-    def start(self) -> None:
-        _Script.order.append("page_models" if self._item == "page_models:all" else "reader")
-        if _fails(self._item):
+    def report(self) -> None:
+        _Script.order.append("page_models" if self.item == "page_models:all" else "reader")
+        if _fails(self.item):
             self.finished_err.emit(_Script.fail_with)
             return
         self.progress.emit((1_000_000, 2_000_000))
         self.finished_ok.emit(None)
 
 
-class _FakeUpdateThread(FinishedThreadStub, _FakeJob):
+class _FakeUpdateThread(FakeJobThread):
     """Runs the service's add-on update at once, as the real thread does in the background."""
 
     def __init__(self, service: Any) -> None:
-        super().__init__()
-        self._service = service
+        super().__init__(service)
+        self.service = service
 
-    def start(self) -> None:
+    def report(self) -> None:
         _Script.order.append("update")
         if _fails("update"):
             self.finished_err.emit(_Script.fail_with)
             return
-        self._service.addons.update_addons(self.log_line.emit)
+        self.service.addons.update_addons(self.log_line.emit)
         self.finished_ok.emit(None)
 
 
@@ -195,7 +184,7 @@ def fake_threads(monkeypatch) -> type[_Script]:
     monkeypatch.setattr(_addon_installer_dialog, "_ModelDownloadThread", _FakeSpacyThread)
     monkeypatch.setattr(_addon_installer_dialog, "_OllamaPullThread", _FakePullThread)
     monkeypatch.setattr(_addon_installer_dialog, "_ReaderDownloadThread", _FakeReaderThread)
-    _FakeReaderThread.stopped = False
+    _FakeReaderThread.instances = []
     return _Script
 
 
@@ -409,13 +398,13 @@ def test_abort_stops_a_running_reader_download(qtbot, monkeypatch) -> None:
             _Script.order.append("reader")
 
     monkeypatch.setattr(_addon_installer_dialog, "_ReaderDownloadThread", _Waiting)
-    _FakeReaderThread.stopped = False
+    _FakeReaderThread.instances = []
     round_, _service = _round()
     round_.start(reader=True)
 
     round_.abort()
 
-    assert _FakeReaderThread.stopped is True
+    assert [thread.stopped for thread in _FakeReaderThread.instances] == [True]
 
 
 @pytest.mark.use_case("Runtime_Addon_Installation")

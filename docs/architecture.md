@@ -448,7 +448,7 @@ Each store in detail: {doc}`development` → "Storage, hashing & caching".
 | Diagnostics watcher | the GUI's start | watches the GUI thread's heartbeat | `logs/diagnostics.log` | daemon |
 
 - **The presentation owns the threads that call the APIs**, in the kinds above
-  (`tests/unit/test_thread_kinds.py`; {doc}`gui` → "Background tasks in the GUI"). A call blocks;
+  (`tests/architecture/test_thread_kinds.py`; {doc}`gui` → "Background tasks in the GUI"). A call blocks;
   progress and run events come on the calling thread, and the GUI moves them to its own with a
   queued signal.
 - **An API is safe from any thread.** Each component guards its memory with its own lock.
@@ -501,9 +501,9 @@ Where the code differs, a test holds the difference and it only shrinks:
 
 | Test | Holds |
 |---|---|
-| `tests/unit/test_layer_imports.py` | `ALLOWED`: the Bazel libraries' order today, with the application above the infrastructure. `TARGET_ALLOWED`: the "May import" table of "Layers". `CROSSINGS`: the modules that still cross it. `UNAPPROVED_LIBRARIES`, `REACHES_OUT`: the inner modules that still import an outside library, or touch files, the environment or processes |
-| `tests/unit/test_application_infrastructure_budget.py` | the names each application module still imports from the infrastructure |
-| `tests/unit/test_lazy_import_budget.py` | the lazy imports in the application |
+| `tests/architecture/test_layer_imports.py` | `ALLOWED`: the Bazel libraries' order today, with the application above the infrastructure. `TARGET_ALLOWED`: the "May import" table of "Layers". `CROSSINGS`: the modules that still cross it. `UNAPPROVED_LIBRARIES`, `REACHES_OUT`: the inner modules that still import an outside library, or touch files, the environment or processes |
+| `tests/architecture/test_application_infrastructure_budget.py` | the names each application module still imports from the infrastructure |
+| `tests/architecture/test_lazy_import_budget.py` | the lazy imports in the application |
 
 | Component or part | Lives today in |
 |---|---|
@@ -616,7 +616,7 @@ Rules:
   and parameterised like the `texts` function that words it. `infrastructure` raises
   `OCRError(download_damaged(name))` and passes a caught error on as `message_of(exc)`.
   `str(message)` gives the sentence once `texts` is imported, and `"key: args"` before.
-  `tests/unit/test_messages.py` holds the factories, the renderers and the golden key list
+  `tests/domain/test_messages.py` holds the factories, the renderers and the golden key list
   together and fails on a caught error handed to a factory as text.
 - **Dynamic parts are functions**, never `%`-formatting at the call site:
   `dlg.no_files_found(folder)`, not `"No files found in %s" % folder`.
@@ -644,7 +644,7 @@ Rules:
   `show_unexpected(parent, error)` is a bug's generic notice with "Open Log Folder". A failed file
   gets no dialog at all: the row says why, and the end-of-run line counts it.
 
-**The ratchet test.** `tests/unit/test_user_text_centralised.py` parses `gui/`, `cli.py`,
+**The ratchet test.** `tests/architecture/test_user_text_centralised.py` parses `gui/`, `cli.py`,
 `application/`, `infrastructure/` and `domain/` with `ast` and fails on:
 
 - a string literal or f-string handed to a sink that shows text: widget calls, dialogs, the

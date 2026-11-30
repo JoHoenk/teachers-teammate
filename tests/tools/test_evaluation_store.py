@@ -44,42 +44,10 @@ from teachers_teammate.domain.proofreading.word_diff import text_offsets
 from teachers_teammate.domain.proofreading.edit_agreement import ordered_edits
 from tools.evaluation.store import layout, marks, reader, validate, writer
 
-SOURCE = "Gestern hat sie ins Kino gegangen mit sein Freundin."
-REFERENCE = "Gestern ist sie mit ihrer Freundin ins Kino gegangen."
+from ._eval_store import SOURCE, REFERENCE, _answer, _label, _record
 
 FINGERPRINT = protocol_table.fingerprints_of(protocol_table.current_version())[0]
 """A fingerprint the table records, so a run of it is not refused for an unknown protocol."""
-
-
-def _label(
-    source: str, reference: str, number: int = 0, code: str = "R:VERB:FORM"
-) -> ReferenceLabel:
-    """Return the *number*-th edit of *reference* against *source* as a label, in characters."""
-    offsets = text_offsets(source)
-    start, end, replacement = ordered_edits(source, reference)[number]
-    return ReferenceLabel(
-        start=offsets[start],
-        end=offsets[end],
-        replacement="".join(replacement),
-        code=code,
-    )
-
-
-def _record(**changes) -> TestRecord:
-    """Return a small German test record, with *changes* applied."""
-    record = TestRecord(
-        id="de-01",
-        language="de",
-        source=SOURCE,
-        kind="errors",
-        reference=REFERENCE,
-        labels=(_label(SOURCE, REFERENCE),),
-        sentence_spans=((0, len(SOURCE)),),
-        origin="a test",
-        band="short",
-        corpus="falko-merlin",
-    )
-    return replace(record, **changes) if changes else record
 
 
 def _header(records: tuple[TestRecord, ...], **changes) -> RunHeader:
@@ -96,14 +64,6 @@ def _header(records: tuple[TestRecord, ...], **changes) -> RunHeader:
         environment=Environment(machine="rx9070xt-server", ollama_version="0.40.16"),
     )
     return replace(header, **changes) if changes else header
-
-
-def _answer(record: TestRecord, **changes) -> Answer:
-    """Return one answer of *record*, with *changes* applied."""
-    answer = Answer(
-        text=f"{record.language}/{record.id}", text_sha256=record.text_sha256, output=REFERENCE
-    )
-    return replace(answer, **changes) if changes else answer
 
 
 def _run(records: tuple[TestRecord, ...], **changes) -> RunFile:

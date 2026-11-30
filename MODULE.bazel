@@ -85,7 +85,7 @@ use_repo(pip_dev, "ocr_dev_dependencies")
 rules_python_config = use_extension("@rules_python//python/extensions:config.bzl", "config")
 rules_python_config.explicit_init_py(default = True)
 
-# Test pip hub: runtime subset + pytest, used by //tests:unit_tests.  Not a dev dependency: the
+# Test pip hub: runtime subset + pytest, used by the test targets.  Not a dev dependency: the
 # evaluation tools in //tools are built from the private evaluation repository, a module of its
 # own that depends on this one, and a dependent module sees only the non-dev parts.
 pip_test = use_extension(
@@ -128,7 +128,7 @@ git_override(
 
 # The built-in reader's pinned model files (domain/local_models.py), fetched once for the tests
 # that run the real models. Keep revision and hashes in step with the catalogue; the test
-# tests/unit/test_local_models.py and the integration test fail first if they drift.
+# tests/domain/test_local_models.py and the integration test fail first if they drift.
 http_file = use_repo_rule(
     "@bazel_tools//tools/build_defs/repo:http.bzl",
     "http_file",

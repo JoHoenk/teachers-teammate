@@ -579,7 +579,7 @@ keys, one `PlannedStep` per summary row, `PlannedDownload`s, the review-model ch
   modal loop, so failures are reported.
 
 Expected tags come from `best_model(...)`, never literals. `FakeOllama` is the only Ollama server in
-the tests; extend it with parameters. `tests/unit/test_fake_ollama.py` drives it with the real
+the tests; extend it with parameters. `tests/harness/test_fake_ollama.py` drives it with the real
 client and its answers follow Ollama's source (e.g. `modified_at`, `details.format`, a failing pull
 that streams `pulling manifest` before the error, all in a 200 stream). No test runs a real
 `ollama serve`.
@@ -776,7 +776,7 @@ class _PipInstallThread(LongJobThread):
 - It holds every started job until it ends (destroying a running `QThread` aborts the process); the
   app waits a bounded moment on close (`wait_for_long_jobs`).
 
-`tests/unit/test_thread_kinds.py` refuses any other `QThread` subclass, except `OCRWorker`,
+`tests/architecture/test_thread_kinds.py` refuses any other `QThread` subclass, except `OCRWorker`,
 which runs and stops as a whole.
 
 ## The theme
@@ -788,7 +788,7 @@ Two modules hold the GUI's look, and no other module holds a colour, a `font-siz
 - `gui/_html.py` — the words of a `style` attribute in rich text: `toned()`, `highlighted()`,
   `span()`, `block()`, and the fragments built on them (`bold`, `link`, `error_line`, …).
 
-`tools/style/inventory.py` finds what escapes; `tests/unit/test_styles_centralised.py` fails on a
+`tools/style/inventory.py` finds what escapes; `tests/architecture/test_styles_centralised.py` fails on a
 finding that is not in `tools/style/allowlist.py` — which is empty and only shrinks. A finding in
 one of the two homes is no finding: `HOMES` says which kinds each may hold. The Check tab's
 reading size is the teacher's zoom (`TEXT_POINT_SIZE`, 8 to 24), not a style: `EXEMPT` names that

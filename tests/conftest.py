@@ -586,13 +586,9 @@ def register_property_profile() -> None:
     """Make every property test draw the same examples in every run.
 
     A failing property names the example that failed it, and the same example comes back: the
-    runs are not randomized, and under Bazel no example database is written beside the sources.
+    runs are not randomized, so no example database is kept.
     """
-    settings.register_profile(
-        "teachers_teammate",
-        derandomize=True,
-        database=None if os.environ.get("TEST_SRCDIR") else ".hypothesis",
-    )
+    settings.register_profile("teachers_teammate", derandomize=True, database=None)
     settings.load_profile("teachers_teammate")
 
 

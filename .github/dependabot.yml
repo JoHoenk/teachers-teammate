@@ -29,8 +29,8 @@ updates:
         update-types: ["minor", "patch"]
     # Held back by packages that cap them (checked in the lock files, which pip-compile
     # resolves together): spacy needs thinc<8.4 and srsly<3, langsmith needs uuid-utils<1,
-    # langchain-cohere needs cohere<6.
-    # Drop an entry once the capping package allows the new major version.
+    # langchain-cohere needs cohere<6, google-genai needs tenacity<9.2.
+    # Drop an entry once the capping package allows the new version.
     ignore:
       - dependency-name: "thinc"
         update-types: ["version-update:semver-major"]
@@ -40,6 +40,10 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "cohere"
         update-types: ["version-update:semver-major"]
+      # A minor cap, not a major one: the add-ons lock resolves tenacity together with
+      # google-genai and stays on 9.1.4.
+      - dependency-name: "tenacity"
+        versions: [">=9.2"]
 
   # The standalone build's own pins: PyInstaller and the platform-only packages the
   # Linux lock cannot hold. A bump here is not covered by the Bazel tests (they run on

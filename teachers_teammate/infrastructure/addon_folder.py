@@ -10,6 +10,7 @@ import shutil
 import sys
 import time
 
+from ..messages import kind_of
 from .addon_list import (
     ADDON_PACKAGES,
     addon_constraints_path,
@@ -47,7 +48,9 @@ def packages_dir_readable(pkg_dir: Path) -> bool:
                     pass
         return True
     except PermissionError as exc:
-        _logger.warning("Cannot read the add-on packages in %s, not using them: %s", pkg_dir, exc)
+        _logger.warning(
+            "Cannot read the add-on packages in %s, not using them: %s", pkg_dir, kind_of(exc)
+        )
         return False
 
 
@@ -90,7 +93,7 @@ def distributions(pkg_dir: Path) -> list[tuple[str, str, Path]]:
     try:
         stamp = pkg_dir.stat().st_mtime_ns
     except OSError as exc:
-        _logger.debug("Cannot read the add-on packages folder %s: %s", pkg_dir, exc)
+        _logger.debug("Cannot read the add-on packages folder %s: %s", pkg_dir, kind_of(exc))
         return []
     remembered = _listed.get(pkg_dir)
     if remembered is not None and remembered[0] == stamp:
@@ -124,7 +127,7 @@ def record_targets(pkg_dir: Path, dist_info: Path) -> list[Path] | None:
     try:
         lines = (dist_info / "RECORD").read_text(encoding="utf-8").splitlines()
     except (OSError, ValueError) as exc:
-        _logger.debug("Cannot read the RECORD in %s: %s", dist_info, exc)
+        _logger.debug("Cannot read the RECORD in %s: %s", dist_info, kind_of(exc))
         return None
     root = pkg_dir.resolve()
     targets: list[Path] = []
@@ -161,12 +164,12 @@ def _move_aside(pkg_dir: Path, targets: list[Path]) -> bool:
             aside.parent.mkdir(parents=True, exist_ok=True)
             os.replace(target, aside)
         except OSError as exc:
-            _logger.info("Could not move %s aside yet: %s", target, exc)
+            _logger.info("Could not move %s aside yet: %s", target, kind_of(exc))
             for original, moved_to in reversed(moved):
                 try:
                     os.replace(moved_to, original)
                 except OSError as undo_exc:
-                    _logger.warning("Could not put %s back: %s", original, undo_exc)
+                    _logger.warning("Could not put %s back: %s", original, kind_of(undo_exc))
             shutil.rmtree(trash, ignore_errors=True)
             remove_empty_folder(trash_root(pkg_dir))
             return False
@@ -208,7 +211,7 @@ def remove_distribution(
             try:
                 target.unlink(missing_ok=True)
             except OSError as exc:
-                _logger.warning("Could not remove %s: %s", target, exc)
+                _logger.warning("Could not remove %s: %s", target, kind_of(exc))
                 continue
             folders.update(p for p in target.parents if root in p.parents)
     shutil.rmtree(dist_info, ignore_errors=True)

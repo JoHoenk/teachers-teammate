@@ -27,7 +27,6 @@ service is not measured at all.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-import threading
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
@@ -44,6 +43,7 @@ from ...application.composition import AppServices
 from ...application.speed_estimates import (
     CLASS_SET_FILES,
     SpeedChoices,
+    SpeedEstimateService,
     SpeedSummary,
     StepEstimate,
     UnmeasuredStep,
@@ -52,11 +52,12 @@ from ...domain.hardware_profile import HardwareDetection
 from ...domain.model_catalog import find_spec
 from ...domain.model_tags import short_model_name
 from ...domain.performance_estimate import ProbeResult, SpeedStep, StepOutcome
-from ...exceptions import RunStoppedError
+from ...messages import message_of
 from ...texts import review as txt
 from .. import _theme
 from .._background import LatestTask
 from .._hardware_profile_selector import HardwareProfileSelector
+from .._long_job import ABORTED, LongJobThread
 
 #: Left margin of the step rows, so they read as part of the heading above them.
 _ROW_INDENT = 12
@@ -102,13 +103,60 @@ class _StepRow:
         self.model.setToolTip(tag)
 
 
+class SpeedTestJob(LongJobThread):
+    """The speed test as the window's long job: it holds the graphics card for minutes.
+
+    A long job and not a pool task, so the app waits for it at close as it waits for a download
+    (``gui/_long_job.wait_for_long_jobs``) and the panel can say *stopping* until it has ended.
+    One test at a time, on the card.
+    """
+
+    #: A step of the test starts: ``(step, model, number, total)``.
+    step_started = Signal(str, str, int, int)
+
+    def __init__(
+        self,
+        speeds: SpeedEstimateService,
+        choices: SpeedChoices,
+        hardware: HardwareDetection | None,
+    ) -> None:
+        """Create the job; nothing is measured until it is started.
+
+        Args:
+            speeds: The service that measures and stores, asked with :attr:`stop_event`.
+            choices: The models the page shows now, unsaved choices included.
+            hardware: This computer as the page resolved it, or ``None`` before it was read.
+        """
+        super().__init__()
+        self._speeds = speeds
+        self._choices = choices
+        self._hardware = hardware
+
+    def work(self) -> ProbeResult:
+        """Measure the chosen models and store the result.
+
+        Raises:
+            :exc:`~teachers_teammate.exceptions.RunStoppedError`: the teacher stopped it.
+        """
+        return self._speeds.test_speed(
+            self._choices,
+            hardware=self._hardware,
+            cancel_event=self.stop_event,
+            on_progress=lambda step, model, number, total: self.step_started.emit(
+                step.value, model, number, total
+            ),
+        )
+
+    def error_text(self, exc: BaseException) -> str:
+        """Return the sentence the panel shows for *exc*: its message, in the text's words."""
+        return str(message_of(exc))
+
+
 class SpeedPanel(QWidget):
     """The speed test and the time estimates for the models chosen on *AI models*."""
 
     #: A test finished and stored its measurement (the figures elsewhere are out of date).
     measured = Signal()
-    #: A step of the running test starts (emitted from the test's thread, so it is queued).
-    _step_started = Signal(str, str, int, int)
 
     def __init__(
         self,
@@ -136,8 +184,7 @@ class SpeedPanel(QWidget):
         self._selector = profile_selector
         self._ollama_url = ollama_url
         self._running = False
-        self._cancel = threading.Event()
-        self._test_task = LatestTask(self)
+        self._job: SpeedTestJob | None = None
         # The server is a remote one: a fetch that waits does not hold up the local tasks.
         self._facts_task = LatestTask(self, network=True)
 
@@ -184,7 +231,6 @@ class SpeedPanel(QWidget):
         self._busy_bar.setFixedHeight(10)
         self._busy_bar.setVisible(False)
         layout.addWidget(self._busy_bar)
-        self._step_started.connect(self._on_step_started)
 
         grid = QGridLayout()
         grid.setContentsMargins(_ROW_INDENT, 0, 0, 0)
@@ -240,22 +286,28 @@ class SpeedPanel(QWidget):
     def stop(self) -> None:
         """Ask a running test to stop; nothing is stored.
 
-        The panel keeps claiming to be running until the test's thread has really ended: the
+        The panel keeps claiming to be running until the job's thread has really ended: the
         request that is waiting is abandoned, but until then the card is still busy, and a
         second test started now would measure against the first.
         """
-        if not self._running or self._cancel.is_set():
+        job = self._job
+        if job is None or job.stopped:
             return
-        self._cancel.set()
+        job.stop()
         self._button.setEnabled(False)
         self._button.setText(txt.SPEED_STOPPING)
 
     def shutdown(self) -> None:
-        """Stop the test and drop pending results: the page is closing."""
-        if self._running:
-            self._cancel.set()
-            self._test_task.cancel()
-            self._set_running(False)
+        """Stop the test and the server fetch: the page is closing.
+
+        The job is stopped, not dropped: the app waits for it at close as for a download, and the
+        panel keeps saying *stopping* until it has ended.
+        """
+        job = self._job
+        if job is not None and not job.stopped:
+            job.stop()
+            self._button.setEnabled(False)
+            self._button.setText(txt.SPEED_STOPPING)
         self._facts_task.cancel()
 
     def is_running(self) -> bool:
@@ -271,34 +323,26 @@ class SpeedPanel(QWidget):
             self._start()
 
     def _start(self) -> None:
-        """Measure the models the page shows now, on a background thread."""
+        """Measure the models the page shows now, as a long job of its own."""
         choices = self._choices()
         if not choices.models():
             return
         self._error.setVisible(False)
-        self._cancel = threading.Event()
-        cancel = self._cancel
-        hardware = self._hardware()
+        # No Qt parent: the panel may be deleted while the job runs, and a parent would take the
+        # running thread down with it.
+        job = SpeedTestJob(self._service.speeds, choices, self._hardware())
+        job.step_started.connect(self._on_step_started)
+        job.finished_ok.connect(self._on_test_done)
+        job.finished_err.connect(self._on_test_failed)
+        job.finished.connect(self._on_job_ended)
+        self._job = job
         self._set_running(True)
-        self._test_task.submit(
-            lambda: self._service.speeds.test_speed(
-                choices,
-                hardware=hardware,
-                cancel_event=cancel,
-                on_progress=lambda step, model, number, total: self._step_started.emit(
-                    step.value, model, number, total
-                ),
-            ),
-            self._on_test_done,
-        )
+        job.start()
 
-    def _on_test_done(self, result: object, error: BaseException | None) -> None:
+    def _on_test_done(self, result: object) -> None:
+        """Show what a test that ran measured, or why the server could not be reached."""
         self._set_running(False)
-        if isinstance(error, RunStoppedError):
-            return  # the teacher stopped it: nothing was stored, nothing to explain
-        reason = str(error) if error is not None else ""
-        if not reason and isinstance(result, ProbeResult):
-            reason = result.error  # a server that could not be reached
+        reason = result.error if isinstance(result, ProbeResult) else ""
         if reason:
             self._error.setText(txt.speed_test_failed(reason))
             self._error.setVisible(True)
@@ -306,6 +350,18 @@ class SpeedPanel(QWidget):
         self._error.setVisible(False)
         self.refresh()
         self.measured.emit()
+
+    def _on_test_failed(self, reason: str) -> None:
+        """Say why a test ended without a measurement; a stopped one has nothing to explain."""
+        self._set_running(False)
+        if reason == ABORTED:
+            return
+        self._error.setText(txt.speed_test_failed(reason))
+        self._error.setVisible(True)
+
+    def _on_job_ended(self) -> None:
+        """Forget the job once its thread has ended, so a new test can start."""
+        self._job = None
 
     def _set_running(self, running: bool) -> None:
         self._running = running

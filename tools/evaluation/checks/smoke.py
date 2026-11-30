@@ -46,6 +46,7 @@ from enum import Enum
 import time
 from typing import TYPE_CHECKING
 
+from ..run.app_corrector import exchange_systems, text_mode_request
 from ..run.ports import ServerUnavailableError
 from .check_rule import CheckRule, CheckRun, Verdict
 from .structured_check import (
@@ -55,7 +56,6 @@ from .structured_check import (
     fixture_named,
     judge,
     text_of,
-    text_request,
     window_of,
 )
 
@@ -115,7 +115,6 @@ MARKERS: tuple[str, ...] = ("**", "~~", "*", "- ")
 _REASONS: dict[Verdict, str] = {
     Verdict.TRUNCATED: "cut off at the window, twice",
     Verdict.INVALID: "the answer did not validate, twice",
-    Verdict.NO_SENTENCES: "answered nothing, twice",
     Verdict.UNCHANGED: "changed nothing, twice",
 }
 """The reason a fixture failed twice, for the verdicts that need no numbers."""
@@ -325,8 +324,6 @@ def _reason(run: CheckRun, verdict: Verdict) -> str:
         return "still writing at the deadline, twice (a runaway)"
     if verdict in _REASONS:
         return _REASONS[verdict]
-    if verdict is Verdict.TOO_FEW_PLACED:
-        return f"placed {run.placed} of {run.total} sentences, twice"
     if verdict is Verdict.PARTIAL:
         return f"answered {run.covered} of {run.cover_of} error sentences, twice"
     if verdict is Verdict.TOO_FEW_EXPLAINED:
@@ -337,22 +334,17 @@ def _reason(run: CheckRun, verdict: Verdict) -> str:
 def profile_problem(sent: Sent, profile: RequestProfile) -> str | None:
     """Return why the request on the wire is not the profile's, or ``None`` when it is.
 
-    The compact rule lengthens the system prompt, so a request that does not carry it is a
-    different request from the one the profile names — which is what the gate-1 v3 run sent
-    without noticing.  The check reads the system text that went to the port, not the
-    profile it meant to send.
+    The profile decides a step's prompt and its settings, so a request that does not carry the
+    profile's own system prompt for step ① is a different request from the one the profile names —
+    which is what the gate-1 v3 run sent without noticing.  The check reads the system text that
+    went to the port, not the profile it meant to send.
     """
-    from tools.evaluation.run.one_request.correction import (  # noqa: PLC0415
-        COMPACT_ANSWER_RULE,
-    )
-
-    carries = COMPACT_ANSWER_RULE in sent.system
-    if carries == profile.compact_json:
+    asked = exchange_systems(profile)[0]
+    if sent.system == asked:
         return None
-    asked = "asks for it" if profile.compact_json else "does not ask for it"
     return (
-        f"the request on the wire {'carries' if carries else 'lacks'} the compact rule, "
-        f"though the profile {asked}"
+        "the request on the wire does not carry the system prompt of step \u2460 that the "
+        f"profile names (its step-\u2460 variant is {profile.correct.prompt!r})"
     )
 
 
@@ -612,7 +604,7 @@ class TextSmokeCheck:
         timeout: float = SMOKE_TIMEOUT,
         on_run: Callable[[TextAnswer], None] | None = None,
         deadline: float | None = SMOKE_DEADLINE,
-        request: Callable[[str, TextFormat, str], tuple[str, str]] = text_request,
+        request: Callable[[str, TextFormat, str], tuple[str, str]] = text_mode_request,
         fixtures: Sequence[str] = TEXT_SMOKE_FIXTURES,
     ) -> None:
         self._chat = chat

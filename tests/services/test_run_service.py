@@ -250,7 +250,7 @@ def test_list_supported_suffixes_returns_frozenset_with_images() -> None:
     assert ".txt" in suffixes
 
 
-# ── Shared anonymization cache (Phase 3) ─────────────────────────────────────
+# ── Shared anonymization cache ─────────────────────────────────────────────────
 
 
 def test_run_selected_passes_a_component_factory_with_the_shared_anonymizer(tmp_path: Path) -> None:

@@ -18,8 +18,9 @@ import re
 import pytest
 
 from teachers_teammate.domain.context_budget import BASE_NUM_CTX
-from teachers_teammate.exceptions import OCRError
+from teachers_teammate.domain.correction_prompts import EXPLAIN_SYSTEM, UNCLEAR_SYSTEM
 from teachers_teammate.domain.model_catalog import request_profile
+from teachers_teammate.exceptions import OCRDeadlineError, OCRError
 from teachers_teammate.infrastructure.ollama_request import ChatStats
 from tools import verify_model_catalog
 from tools.evaluation.checks import gate1_answers, gate_one
@@ -35,7 +36,6 @@ from tools.evaluation.core.machines import MACHINES_DIR
 from tools.evaluation.run import defaults, measure, protocol
 from tools.evaluation.run.agent_client import AgentCard, AgentError, AgentInfo, WindowStats
 from tools.evaluation.run.measure import ServerProbe
-from tools.evaluation.run.one_request.answer_format import ANSWER_FORMAT_VERSION
 from tests.fakes.fake_ollama import ChatReport, FakeOllama
 
 CATALOG_TAG = "gemma4:e4b"
@@ -54,36 +54,44 @@ def _stats(done_reason: str = "stop", prompt: int = 100, answer: int = 100) -> C
     return ChatStats(done_reason=done_reason, prompt_eval_count=prompt, eval_count=answer)
 
 
-def _answer_json(*sentences: tuple[str, str]) -> str:
-    """Return a valid review answer that corrects each ``(original, corrected)`` pair."""
+_SENTENCE_END = re.compile(r"[.!?](?=\s|$)")
+"""Where a sentence of a fixture ends: the mark the scripted step ① changes."""
+
+_EXPLAIN_EDIT = re.compile(r"(?m)^⟦(\d+)⟧ .*→ ")
+"""The numbered edit lines of a step ② request: ``⟦12⟧ "a" → "b"``."""
+
+
+def _corrected_answer(prompt: str) -> str:
+    """Return a corrected text: the text of the request with every sentence ending in "!"."""
+    text = prompt.split("\n\nText:\n\n", 1)[1]
+    return _SENTENCE_END.sub("!", text)
+
+
+def _explain_answer(prompt: str) -> str:
+    """Return a valid step ② answer: one note for every numbered edit of the request."""
+    ids = [int(number) for number in _EXPLAIN_EDIT.findall(prompt)]
     return json.dumps(
         {
-            "sentences": [
+            "edits": [
                 {
-                    "original": original,
-                    "corrected": corrected,
-                    "changes": [
-                        {
-                            "original": original,
-                            "corrected": corrected,
-                            "category": "grammar",
-                            "explanation": "Die Form ist hier nicht richtig.",
-                        }
-                    ],
+                    "id": number,
+                    "category": "punctuation",
+                    "explanation": "Das Satzzeichen ist hier nicht richtig.",
                 }
-                for original, corrected in sentences
-            ],
-            "unclear": [],
+                for number in ids
+            ]
         },
         ensure_ascii=False,
     )
 
 
-def _corrected_answer(prompt: str) -> str:
-    """Return a valid answer that changes every sentence of the text in *prompt*."""
-    text = prompt.split("Text:\n\n", 1)[1]
-    sentences = [piece for piece in re.split(r"(?<=[.!?])\s+", text) if piece.strip()]
-    return _answer_json(*[(sentence, sentence + "!") for sentence in sentences])
+def _answer_exchange(system: str, prompt: str) -> tuple[str, ChatStats]:
+    """Answer one request of the app's exchange: the text, its notes, nothing unclear."""
+    if system == EXPLAIN_SYSTEM:
+        return _explain_answer(prompt), _stats()
+    if system == UNCLEAR_SYSTEM:
+        return json.dumps({"unclear": []}), _stats()
+    return _corrected_answer(prompt), _stats()
 
 
 class _ScriptedChat:
@@ -135,7 +143,7 @@ class _Probe:
         return ()
 
 
-def _install(monkeypatch: pytest.MonkeyPatch, answer: Answer) -> _ScriptedChat:
+def _install(monkeypatch: pytest.MonkeyPatch, answer: Answer = _answer_exchange) -> _ScriptedChat:
     """Make the command talk to a scripted port and probe, and return the port."""
     chat = _ScriptedChat(answer)
     for module in (verify_model_catalog, gate_one):
@@ -185,17 +193,17 @@ def test_the_header_carries_the_protocol_stamp(
     """
     Given  a scripted server and the protocol the tools are at
     When   the check runs
-    Then   the header names the eval version, the fingerprint, the answer format version, the
-           window and the temperature, so the verdicts below are valid for exactly those
+    Then   the header names the eval version, the fingerprint, the exchange, the window and the
+           temperature, so the verdicts below are valid for exactly those
     """
-    _install(monkeypatch, lambda system, prompt: (_corrected_answer(prompt), _stats()))
+    _install(monkeypatch)
     stamp = protocol.current_stamp()
 
     code, out = _run(capsys, *_structured(CANDIDATE))
 
     assert code == 0
     assert f"eval version {stamp.eval_version}, fingerprint {stamp.fingerprint}" in out
-    assert f"answer format version {ANSWER_FORMAT_VERSION}" in out
+    assert "exchange: text-first" in out
     assert f"num_ctx {BASE_NUM_CTX}, temperature 0" in out
     assert "ollama: 0.40.13" in out
     assert f"digest {DIGEST[:12]}" in out
@@ -209,7 +217,7 @@ def test_a_stale_fingerprint_stops_the_check(
     When   the check is started
     Then   it exits with code 2 and its message, and sends no request
     """
-    chat = _install(monkeypatch, lambda system, prompt: (_corrected_answer(prompt), _stats()))
+    chat = _install(monkeypatch)
 
     def refuse() -> protocol.Stamp:
         raise protocol.ProtocolError("the prompts changed since version 3")
@@ -231,7 +239,7 @@ def test_answers_are_saved_and_recheck_gives_the_same_verdicts(
     When   ``recheck`` judges the file without a server
     Then   it prints the same report lines and the same decision
     """
-    _install(monkeypatch, lambda system, prompt: (_corrected_answer(prompt), _stats()))
+    _install(monkeypatch)
 
     code, live = _run(capsys, *_structured(CANDIDATE, answers=tmp_path))
 
@@ -240,12 +248,16 @@ def test_answers_are_saved_and_recheck_gives_the_same_verdicts(
     assert len(files) == 1
     header, answers = gate1_answers.read_answers(files[0])
     assert header.num_ctx == BASE_NUM_CTX
-    assert len(answers) == 6
+    assert header.exchange == "text-first"
+    runs = gate_one.by_attempt(answers)
+    assert len(runs) == 6
+    assert all([saved.step for saved in run][:2] == ["correct", "explain"] for run in runs)
 
     code, again = _run(capsys, "recheck", str(files[0]))
 
     assert code == 0
-    assert _report_lines(again) == _report_lines(live)
+    lines = _report_lines(again)
+    assert len(lines) == 6 and lines == _report_lines(live)
     assert "→ PASS" in again
 
 
@@ -263,7 +275,7 @@ def test_answers_survive_a_run_that_dies(
         calls["n"] += 1
         if calls["n"] > 3:
             raise KeyboardInterrupt
-        return _corrected_answer(prompt), _stats()
+        return _answer_exchange(system, prompt)
 
     _install(monkeypatch, answer)
 
@@ -275,7 +287,7 @@ def test_answers_survive_a_run_that_dies(
     assert len(files) == 1
     header, answers = gate1_answers.read_answers(files[0])
     assert header.num_ctx == BASE_NUM_CTX
-    assert len(answers) == 3
+    assert [saved.step for saved in answers] == ["correct", "explain", "unclear"]
 
 
 def _report_lines(out: str) -> list[str]:
@@ -283,7 +295,7 @@ def _report_lines(out: str) -> list[str]:
     return [
         re.sub(r" \(run \d+/\d+\)$", "", line)
         for line in out.splitlines()
-        if line.startswith("  ") and " placed " in line
+        if line.startswith("  ") and " explained " in line
     ]
 
 
@@ -295,7 +307,7 @@ def test_recheck_refuses_a_changed_fixture(
     When   ``recheck`` judges the file
     Then   it refuses the model and says the check has to run again
     """
-    _install(monkeypatch, lambda system, prompt: (_corrected_answer(prompt), _stats()))
+    _install(monkeypatch)
     _run(capsys, *_structured(CANDIDATE, answers=tmp_path))
     path = next(tmp_path.glob("*.jsonl"))
     lines = path.read_text(encoding="utf-8").splitlines()
@@ -317,7 +329,7 @@ def test_recheck_refuses_another_fingerprint(
     When   ``recheck`` judges it
     Then   it refuses the file, because a different request makes the answers stale
     """
-    _install(monkeypatch, lambda system, prompt: (_corrected_answer(prompt), _stats()))
+    _install(monkeypatch)
     _run(capsys, *_structured(CANDIDATE, answers=tmp_path))
     path = next(tmp_path.glob("*.jsonl"))
     lines = path.read_text(encoding="utf-8").splitlines()
@@ -340,7 +352,7 @@ def test_mixed_tags_check_catalog_models_and_candidates(
     Then   both are checked, the catalog model is counted in the tally and the candidate gets
            a pass or fail, so neither is silently skipped
     """
-    chat = _install(monkeypatch, lambda system, prompt: (_corrected_answer(prompt), _stats()))
+    chat = _install(monkeypatch)
 
     code, out = _run(capsys, *_structured(CATALOG_TAG, CANDIDATE))
 
@@ -359,10 +371,12 @@ def test_a_small_margin_is_warned_about(
     When   the check runs
     Then   the summary warns that less than a tenth of the window was left
     """
-    _install(
-        monkeypatch,
-        lambda system, prompt: (_corrected_answer(prompt), _stats(prompt=4000, answer=4000)),
-    )
+
+    def answer(system: str, prompt: str) -> tuple[str, ChatStats]:
+        asked = _answer_exchange(system, prompt)[0]
+        return asked, _stats(prompt=4000, answer=4000)
+
+    _install(monkeypatch, answer)
 
     code, out = _run(capsys, *_structured(CANDIDATE))
 
@@ -371,21 +385,21 @@ def test_a_small_margin_is_warned_about(
     assert "WARNING: less than 10 % of the window left" in out
 
 
-def test_recheck_judges_both_attempts(
+def test_recheck_judges_both_requests_of_a_cut_off_run(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     """
-    Given  a saved run whose first answer was cut off and whose second try answered
+    Given  a saved run whose first step ① ran away and whose second try answered
     When   ``recheck`` judges the file
-    Then   it judges the second answer and calls the run cut off once, as the live run did
+    Then   it replays both requests of the run and calls it cut off once, as the live run did
     """
     calls = {"n": 0}
 
     def answer(system: str, prompt: str) -> tuple[str, ChatStats]:
         calls["n"] += 1
         if calls["n"] == 1:
-            return '{"sentences": [', _stats(done_reason="length")
-        return _corrected_answer(prompt), _stats()
+            raise OCRDeadlineError("the answer was still being written")
+        return _answer_exchange(system, prompt)
 
     _install(monkeypatch, answer)
 
@@ -394,13 +408,15 @@ def test_recheck_judges_both_attempts(
     assert code == 0
     path = next(tmp_path.glob("*.jsonl"))
     _, answers = gate1_answers.read_answers(path)
-    assert [saved.attempt for saved in answers[:2]] == [1, 2]
-    assert answers[0].done_reason == "length"
+    assert [saved.step for saved in answers[:2]] == ["correct", "correct"]
+    assert (answers[0].failure, answers[0].done_reason) == ("truncated", "length")
+    assert answers[0].deadline_hit is True
 
     code, again = _run(capsys, "recheck", str(path))
 
     assert code == 0
-    assert _report_lines(again) == _report_lines(live)
+    lines = _report_lines(again)
+    assert lines and lines == _report_lines(live)
     assert "CUT OFF, THE SECOND TRY ANSWERED" in again
 
 
@@ -413,7 +429,7 @@ def test_the_profile_is_recorded_in_header_and_answers(
     Then   the header says which setting the invocation used and every answer says which
            profile its model was asked with, so a run is never read as another request
     """
-    _install(monkeypatch, lambda system, prompt: (_corrected_answer(prompt), _stats()))
+    _install(monkeypatch)
 
     code, _ = _run(capsys, *_structured(CANDIDATE, answers=tmp_path), "--compact-json", "off")
 
@@ -1288,10 +1304,10 @@ class _ScreenProbe(_Probe):
 
 
 def _answers_everything(system: str, prompt: str) -> tuple[str, ChatStats]:
-    """Answer the fit's short request and every smoke fixture with a valid answer."""
-    if "Text:\n\n" not in prompt:
+    """Answer the fit's short request and every step of the exchange with a valid answer."""
+    if not system:
         return "Der Hund läuft schnell nach Hause.", _stats()
-    return _corrected_answer(prompt), _stats()
+    return _answer_exchange(system, prompt)
 
 
 def _install_screen(

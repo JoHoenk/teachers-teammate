@@ -36,8 +36,6 @@ from ..settings_schema import DEFAULTS, normalize_saved_ollama_url
 
 #: Answers what a provider is and needs (``None`` for a name that is no provider).
 ProviderLookup = Callable[[str], ProviderInfo | None]
-#: Answers where a provider processes the data: ``"eu"``, ``"non_eu"`` or ``"unknown"``.
-ProviderRegion = Callable[[str], str]
 
 
 def _ollama_location(model: str, ollama_url: str, locate: ServerLocator) -> StageLocation:
@@ -59,22 +57,14 @@ def ocr_location(engine: str, model: str, ollama_url: str, locate: ServerLocator
     return StageLocation(DataLocation.ONLINE, engine)
 
 
-def data_region_of(
-    provider: str,
-    info: ProviderInfo | None,
-    provider_region: ProviderRegion | None = None,
-) -> DataRegion:
-    """Return where *provider* processes the data, defaulting to "not declared".
+def data_region_of(info: ProviderInfo | None) -> DataRegion:
+    """Return where a provider processes the data, defaulting to "not declared".
 
-    *provider_region* answers providers whose region depends on their settings (a custom
-    base URL, an EU endpoint); without it the provider's ``PROVIDER.data_region`` is used.
-    A value that is not one of the known regions counts as :attr:`DataRegion.UNKNOWN`: a
-    school can only rely on what a vendor declares.
+    The answer is the provider's ``PROVIDER.data_region``.  A value that is not one of the
+    known regions counts as :attr:`DataRegion.UNKNOWN`: a school can only rely on what a
+    vendor declares.
     """
-    if provider_region is not None:
-        value: object = provider_region(provider)
-    else:
-        value = info.data_region if info is not None else DataRegion.UNKNOWN
+    value: object = info.data_region if info is not None else DataRegion.UNKNOWN
     try:
         return DataRegion(str(value or ""))
     except ValueError:
@@ -87,7 +77,6 @@ def llm_location(
     ollama_url: str,
     provider_info: ProviderLookup,
     locate: ServerLocator,
-    provider_region: ProviderRegion | None = None,
 ) -> StageLocation:
     """Classify a LangChain provider: self-hosted ones follow the server, others are online.
 
@@ -100,7 +89,7 @@ def llm_location(
     """
     info = provider_info(provider)
     name = display_name_of(provider, info)
-    region = data_region_of(provider, info, provider_region)
+    region = data_region_of(info)
     country = info.vendor_country if info is not None else ""
     self_hosted = info is not None and info.self_hosted
     where = llm_stage_location(self_hosted=self_hosted, model=model, server=locate(ollama_url))
@@ -221,22 +210,16 @@ class DataFlowService:
         *,
         provider_info: ProviderLookup,
         locate: ServerLocator,
-        provider_region: ProviderRegion | None = None,
         anonymizer_models: Callable[[Config], Sequence[str]] = lambda _config: (),
     ) -> None:
         self._provider_info = provider_info
         self._locate = locate
-        self._provider_region = provider_region
         self._anonymizer_models = anonymizer_models
 
     def describe_data_flow(self, config: Config) -> DataFlow:
         """Return where each enabled step of *config* runs (this computer, another, online)."""
         return describe_data_flow(
-            config,
-            self._provider_info,
-            self._locate,
-            self._provider_region,
-            self._anonymizer_models(config),
+            config, self._provider_info, self._locate, self._anonymizer_models(config)
         )
 
     def describe_steps(self, config: Config) -> DataFlow:
@@ -264,7 +247,6 @@ def describe_data_flow(
     config: Config,
     provider_info: ProviderLookup,
     locate: ServerLocator,
-    provider_region: ProviderRegion | None = None,
     anonymizer_models: Sequence[str] = (),
 ) -> DataFlow:
     """Return where every enabled step of *config* runs.
@@ -298,9 +280,7 @@ def describe_data_flow(
         stages.append(
             DataFlowStage(
                 step,
-                llm_location(
-                    provider, model, config.ollama_url, provider_info, locate, provider_region
-                ),
+                llm_location(provider, model, config.ollama_url, provider_info, locate),
                 "text",
                 personal_info_hidden=hidden,
             )

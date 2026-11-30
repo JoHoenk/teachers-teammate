@@ -232,7 +232,9 @@ bundle walk never has proofreading on.
 
 ### Against a bundle
 
-`--_run_script` runs the script inside the app, so a bundle runs the script from its own commit:
+`--_run_script` runs the script inside the app, so a bundle runs the script from its own commit.
+A bundle runs only the scripts its build recorded digests for (`tools/build/run_scripts.py`): the
+walkthrough and the update banner. Any other file is refused with exit 2 and the result says why.
 
 ```bash
 gh run download <run-id> -n teachers-teammate-linux    # then unpack

@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import time
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -59,7 +60,12 @@ def _stored(tmp_path: Path, *, busy: bool = False) -> tuple[StoredResults, Teach
     """Return the service under test, and the store of the teacher's own work."""
     work_store = TeacherWorkStore(tmp_path / "work")
     return (
-        StoredResults(activity=_Activity(busy=busy), work_store=work_store, root=_cache(tmp_path)),
+        StoredResults(
+            activity=_Activity(busy=busy),
+            work_store=work_store,
+            forget=(),
+            root=_cache(tmp_path),
+        ),
         work_store,
     )
 
@@ -215,7 +221,9 @@ def test_a_computer_without_a_writable_cache_folder_has_nothing_stored(
 
     monkeypatch.setattr("teachers_teammate.application.stored_results.artifacts_root", unresolvable)
 
-    stored = StoredResults(activity=_Activity(), work_store=TeacherWorkStore(tmp_path / "work"))
+    stored = StoredResults(
+        activity=_Activity(), work_store=TeacherWorkStore(tmp_path / "work"), forget=()
+    )
 
     assert stored.summary() == StoredSummary(documents=0, bytes_taken=0)
     stored.delete()
@@ -245,6 +253,7 @@ def test_a_models_compared_answers_expire_together(tmp_path: Path) -> None:
     stored = StoredResults(
         activity=_Activity(),
         work_store=TeacherWorkStore(tmp_path / "work"),
+        forget=(),
         root=_cache(tmp_path),
         compare=lambda: tmp_path / "compare",
     )
@@ -267,6 +276,7 @@ def test_the_work_choice_deletes_the_verdicts_on_compared_changes_too(tmp_path: 
     stored = StoredResults(
         activity=_Activity(),
         work_store=TeacherWorkStore(tmp_path / "work"),
+        forget=(),
         root=_cache(tmp_path),
         own_work=lambda: (marks,),
     )
@@ -276,3 +286,60 @@ def test_the_work_choice_deletes_the_verdicts_on_compared_changes_too(tmp_path: 
 
     stored.delete(include_work=True)
     assert not verdicts.exists()
+
+
+def _fill_text_caches() -> tuple[object, ...]:
+    """Fill every cache of the package that holds student text, and return them all."""
+    from teachers_teammate.application import check_document, merged_view  # noqa: PLC0415
+    from teachers_teammate.domain.proofreading import edit_agreement, word_diff  # noqa: PLC0415
+    from teachers_teammate.domain.proofreading.review import CorrectionReview  # noqa: PLC0415
+    from teachers_teammate.domain.text import Text  # noqa: PLC0415
+
+    Text.parse("Anna geht nach Hause.", "plain")
+    word_diff.text_opcodes("Anna geht", "Anna rennt")
+    word_diff.text_offsets("Anna geht")
+    word_diff.word_diff("Anna geht", "Anna rennt")
+    edit_agreement.ordered_edits("Anna geht", "Anna rennt")
+    check_document._aligned("Anna geht", "Anna rennt", None, "Anna rennt", "Anna rennt")
+    check_document._offset_map("Anna geht", "Anna rennt")
+    merged_view._warn_dropped("sha-1", "anna_1", CorrectionReview())
+    return (
+        check_document._align_cached,
+        check_document._offset_map,
+        merged_view._warn_dropped,
+        edit_agreement.ordered_edits,
+        word_diff.text_offsets,
+        word_diff.text_opcodes,
+        word_diff.word_diff,
+        Text.parse,
+    )
+
+
+def test_delete_stored_results_empties_the_memory_of_student_text() -> None:
+    """
+    Given  the services as an entry point builds them, every cache that holds student text
+           filled, an anonymizer loaded, one anonymized text kept and one PDF's text layer asked
+    When   the teacher deletes the stored results
+    Then   every one of those caches is empty, the anonymized text and the PDF answer are gone,
+           and the loaded anonymizer stays: it is no document's content, and loading it again
+           costs seconds
+    """
+    from teachers_teammate.interfaces import Anonymizer  # noqa: PLC0415
+
+    from ._service_helpers import _make_svc  # noqa: PLC0415
+
+    services = _make_svc()
+    caches = _fill_text_caches()
+    anonymity = services.anonymization
+    anonymity._anonymizer_cache[("English", None)] = MagicMock(spec=Anonymizer)
+    anonymity._anonymization_cache.put(("English", "settings", "hash"), ("Anna", {}))
+    services.run_checks._pdf_text_cache[("anna_mueller.pdf", 1, 1, "auto")] = True
+    assert all(cache.cache_info().currsize for cache in caches)
+    assert len(anonymity._anonymization_cache) == 1
+
+    services.stored.delete()
+
+    assert [cache.cache_info().currsize for cache in caches] == [0] * len(caches)
+    assert len(anonymity._anonymization_cache) == 0
+    assert services.run_checks._pdf_text_cache == {}
+    assert len(anonymity._anonymizer_cache) == 1

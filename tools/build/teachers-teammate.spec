@@ -187,6 +187,18 @@ if not _ADDON_LOCK.is_file():
     )
 datas.append((str(_ADDON_LOCK), "teachers_teammate/_build"))
 
+# The scripts this bundle's `--_run_script` may run, as their SHA-256, written by
+# tools/build/run_scripts.py.  CI walks the shipped bundle with them, so they travel with it;
+# every other script is refused (teachers_teammate/frozen_modes.py).  A bundle without the list
+# runs none of them, which a walkthrough reports as a broken bundle, so the build stops here.
+_RUN_SCRIPTS = ROOT / "teachers_teammate" / "_build" / "run_scripts.txt"
+if not _RUN_SCRIPTS.is_file():
+    raise SystemExit(
+        f"{_RUN_SCRIPTS} is missing: build with tools/build/build_standalone.py "
+        "(or run tools/build/run_scripts.py first)"
+    )
+datas.append((str(_RUN_SCRIPTS), "teachers_teammate/_build"))
+
 # The model files the app carries itself: the built-in reader and the page models, fetched by
 # tools/build/fetch_models.py.  Without them the app would ask a teacher to download what the
 # installer was supposed to bring, so a build without them is refused here rather than shipped.

@@ -30,10 +30,24 @@ py_binary(
 )
 
 # Every developer-tool source, for the tests that hold the tool layers to each other and to the
-# app. Not added to any wheel.
+# app. A glob stops at a subpackage, so each one hands in its own. Not added to any wheel.
 filegroup(
     name = "all_sources",
-    srcs = glob(["**/*.py"]),
+    srcs = glob(["*.py"]) + [
+        "//tools/%s:all_sources" % package
+        for package in [
+            "build",
+            "ci",
+            "dev",
+            "evaluation",
+            "licenses",
+            "ocr_eval",
+            "packaging",
+            "release",
+            "style",
+            "user_text",
+        ]
+    ],
     visibility = ["//visibility:public"],
 )
 

@@ -401,8 +401,7 @@ class SentRecord:
     #: Model tag the step ran with.
     model: str = ""
     #: What decides the location besides provider and model: the Ollama host (this computer or
-    #: another computer; a cloud model is in the model tag), or the base URL / regional
-    #: endpoint a provider's ``data_region(**settings)`` reads.  Empty where neither applies.
+    #: another computer; a cloud model is in the model tag).  Empty for a vendor's own service.
     endpoint: str = ""
     #: Number of placeholders the text was sent with; 0 when names went as written.
     names_hidden: int = 0

@@ -31,6 +31,7 @@ from ..messages import (
     contact_failed,
     empty_answer,
     empty_answer_cut_off,
+    kind_of,
     message_of,
     model_not_found,
     model_pull_failed,
@@ -282,8 +283,8 @@ class OllamaClient:
         """
         try:
             self._client().generate(model=model, prompt="", keep_alive=0)
-        except Exception:  # an old server or a hiccup: nothing to do about it
-            logger.debug("could not unload %s from Ollama", model, exc_info=True)
+        except Exception as exc:  # noqa: BLE001  # an old server or a hiccup: nothing to do about it
+            logger.debug("could not unload %s from Ollama: %s", model, kind_of(exc))
 
     def server_facts(self) -> ServerFacts:
         """Return version, model digests and loaded models in one go.

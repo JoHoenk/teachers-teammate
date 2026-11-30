@@ -11,7 +11,9 @@ goes only when the teacher asks for it by name.  The output files — Word docum
 are never touched: they are in the teacher's own folder.
 
 A run in progress is never cut short: both deletions refuse while one is going, because the run
-is writing the very files they would remove.
+is writing the very files they would remove.  Deleting empties the caches that hold the same
+results in memory too — a stored text is the school's, and *Delete stored results* means it is
+gone from this computer, not only from its disk.
 """
 
 from __future__ import annotations
@@ -27,6 +29,7 @@ from ..domain.proofreading.compared_result import key_of_stem
 from ..exceptions import StorageResolutionError
 from ..infrastructure.storage_root import artifacts_root
 from ..infrastructure.teacher_work_store import TeacherWorkStore
+from ..messages import kind_of
 from .ports import RunActivity
 
 __all__ = ["STATE_FOLDER", "RunInProgressError", "StoredResults", "StoredSummary"]
@@ -61,11 +64,16 @@ class StoredResults:
         *,
         activity: RunActivity,
         work_store: TeacherWorkStore,
+        forget: Sequence[Callable[[], None]],
         root: Path | None = None,
         compare: Callable[[], Path] | None = None,
         own_work: Callable[[], Sequence[Path]] | None = None,
     ) -> None:
         self._activity = activity
+        #: The caches that hold the same results in memory, and how to empty them.  The
+        #: composition root passes them: a deleted result is gone from the process too, not
+        #: only from the disk.
+        self._forget = tuple(forget)
         #: The teacher's own work, which only an explicit choice deletes.
         self._work_store = work_store
         #: ``<storage root>/artifacts``: one folder per output folder.  ``None`` looks it up when
@@ -91,7 +99,7 @@ class StoredResults:
             try:
                 size += path.stat().st_size
             except OSError as exc:
-                _logger.debug("Cannot measure the stored file %s: %s", path, exc)
+                _logger.debug("Cannot measure the stored file %s: %s", path, kind_of(exc))
                 continue
             if path.parent.name == STATE_FOLDER and path.suffix == ".json":
                 documents += 1
@@ -102,7 +110,9 @@ class StoredResults:
 
         ``include_work`` also deletes the teacher's own corrections, marks, edited texts and
         verdicts on compared changes — the one thing that cannot be rebuilt, so it is a choice of
-        its own.
+        its own.  The memory goes with the files, also when a file could not be removed: the
+        teacher asked for the results to be gone, and a locked file does not make the texts
+        theirs to keep.
 
         Raises:
             RunInProgressError: a run is going, so a second writer must not remove its files.
@@ -114,6 +124,8 @@ class StoredResults:
         if include_work:
             for folder in (self._work_store.root, *self._own_work()):
                 self._remove_files(folder)
+        for forget in self._forget:
+            forget()
 
     def expire(self, days: int) -> int:
         """Delete the results last written more than *days* days ago; return how many went.
@@ -142,7 +154,7 @@ class StoredResults:
         try:
             return artifacts_root()
         except StorageResolutionError as exc:
-            _logger.warning("No folder for stored results: %s", exc)
+            _logger.warning("No folder for stored results: %s", kind_of(exc))
             return None
 
     def _refuse_while_running(self) -> None:
@@ -157,7 +169,7 @@ class StoredResults:
         try:
             return self._compare_of()
         except StorageResolutionError as exc:
-            _logger.warning("No folder for compared results: %s", exc)
+            _logger.warning("No folder for compared results: %s", kind_of(exc))
             return None
 
     def _own_work(self) -> Sequence[Path]:
@@ -167,7 +179,7 @@ class StoredResults:
         try:
             return self._own_work_of()
         except StorageResolutionError as exc:
-            _logger.warning("No folder for the teacher's work: %s", exc)
+            _logger.warning("No folder for the teacher's work: %s", kind_of(exc))
             return ()
 
     def _files(self) -> Iterator[Path]:
@@ -198,13 +210,13 @@ class StoredResults:
                 return False
             state_file.unlink()
         except OSError as exc:
-            _logger.warning("Cannot delete the stored result %s: %s", state_file, exc)
+            _logger.warning("Cannot delete the stored result %s: %s", state_file, kind_of(exc))
             return False
         for preview in self._previews_of(state_file):
             try:
                 preview.unlink(missing_ok=True)
             except OSError as exc:
-                _logger.warning("Cannot delete the stored preview %s: %s", preview, exc)
+                _logger.warning("Cannot delete the stored preview %s: %s", preview, kind_of(exc))
         return True
 
     def _expire_compared(self, cutoff: float) -> int:
@@ -219,7 +231,7 @@ class StoredResults:
         try:
             folders = sorted(folder for folder in root.iterdir() if folder.is_dir())
         except OSError as exc:
-            _logger.warning("Cannot list the compared results in %s: %s", root, exc)
+            _logger.warning("Cannot list the compared results in %s: %s", root, kind_of(exc))
             return 0
         gone = 0
         for folder in folders:
@@ -240,7 +252,7 @@ class StoredResults:
             try:
                 written = path.stat().st_mtime
             except OSError as exc:
-                _logger.warning("Cannot read the compared result %s: %s", path, exc)
+                _logger.warning("Cannot read the compared result %s: %s", path, kind_of(exc))
                 written = float("inf")  # keeps this model's answers: none of them goes alone
             models.setdefault(key_of_stem(path.stem), []).append((path, written))
         gone = 0
@@ -251,7 +263,7 @@ class StoredResults:
                 try:
                     path.unlink(missing_ok=True)
                 except OSError as exc:
-                    _logger.warning("Cannot delete the compared result %s: %s", path, exc)
+                    _logger.warning("Cannot delete the compared result %s: %s", path, kind_of(exc))
                     continue
                 gone += 1
         return gone
@@ -262,7 +274,7 @@ class StoredResults:
         try:
             return not any(folder.iterdir())
         except OSError as exc:
-            _logger.debug("Cannot read the stored folder %s: %s", folder, exc)
+            _logger.debug("Cannot read the stored folder %s: %s", folder, kind_of(exc))
             return False
 
     @staticmethod
@@ -278,7 +290,7 @@ class StoredResults:
         try:
             entries = list(folder.iterdir())
         except OSError as exc:
-            _logger.warning("Cannot list the stored files of %s: %s", state_file.name, exc)
+            _logger.warning("Cannot list the stored files of %s: %s", state_file.name, kind_of(exc))
             return []
         return [entry for entry in entries if entry.is_file() and entry.name.startswith(prefix)]
 
@@ -290,7 +302,7 @@ class StoredResults:
         except FileNotFoundError:  # nothing stored, so nothing to delete
             return
         except OSError as exc:
-            _logger.warning("Cannot delete all stored results in %s: %s", root, exc)
+            _logger.warning("Cannot delete all stored results in %s: %s", root, kind_of(exc))
 
     @staticmethod
     def _remove_files(folder: Path) -> None:
@@ -300,7 +312,9 @@ class StoredResults:
         except FileNotFoundError:  # no folder of the teacher's work, so nothing to empty
             return
         except OSError as exc:
-            _logger.warning("Cannot read the folder of the teacher's work %s: %s", folder, exc)
+            _logger.warning(
+                "Cannot read the folder of the teacher's work %s: %s", folder, kind_of(exc)
+            )
             return
         for entry in entries:
             try:
@@ -309,4 +323,4 @@ class StoredResults:
                 else:
                     entry.unlink(missing_ok=True)
             except OSError as exc:
-                _logger.warning("Cannot delete %s: %s", entry, exc)
+                _logger.warning("Cannot delete %s: %s", entry, kind_of(exc))

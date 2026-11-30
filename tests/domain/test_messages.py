@@ -24,7 +24,15 @@ from tests._repo import repo_root
 
 #: The public functions of ``messages.py`` that are not a factory for one key.
 _NOT_FACTORIES = frozenset(
-    {"log_failure", "log_once", "message_of", "plain_text", "render_all", "set_renderer"}
+    {
+        "kind_of",
+        "log_failure",
+        "log_once",
+        "message_of",
+        "plain_text",
+        "render_all",
+        "set_renderer",
+    }
 )
 
 #: Factories ``messages.py`` itself calls, so no other module needs to.

@@ -12,6 +12,7 @@ from ...domain.stages import ProgressStage, Stage
 from ...domain.teacher_work import text_identity
 from ...exceptions import RunStoppedError
 from ...interfaces import Corrector
+from ...messages import kind_of
 from ...texts import report as report_text
 from ...texts.review import REVIEW_DOES_NOT_FIT
 from .cache_service import CacheContext
@@ -170,7 +171,7 @@ class CorrectionStage:
                 source_text=texts.transcription.source,
             )
         except OSError as exc:
-            _logger.warning("Could not save correction state for %s: %s", file.name, exc)
+            _logger.warning("Could not save correction state for %s: %s", file.name, kind_of(exc))
             # The answer is still this run's: the outputs and the review are made from it, even
             # though the next run will not find it in the cache.
             return replace(

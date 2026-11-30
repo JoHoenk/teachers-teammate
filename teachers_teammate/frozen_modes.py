@@ -20,25 +20,27 @@ keys sit in the system keychain, which no uninstaller can enumerate.
 
 ``run_script`` runs a script handed to the app — ``--_run_script <script.py> <file.json> [args…]``
 — in the app's own process.  The app walkthrough is such a script: it builds the real main
-window and plays a teacher, so no test-only code ships in the bundle, and a changed script runs
-against an installed copy without rebuilding it.
+window and plays a teacher, so no test-only code ships in the bundle.  A bundle runs only the
+scripts its build recorded digests for (``teachers_teammate/_build/run_scripts.txt``,
+``tools/build/run_scripts.py``), so a changed script needs a new build; a source run takes any.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
+import hashlib
 import importlib
 import importlib.metadata
 from io import BytesIO
 import json
 import os
 from pathlib import Path
-import runpy
 import subprocess
 import sys
 import tempfile
 import time
 import traceback
+import types
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -124,6 +126,9 @@ UNUSED_QT_MODULES: tuple[str, ...] = (
 # A check returns ``None`` when it passes and a short description of the problem when it fails.
 Check = Callable[[], "str | None"]
 
+#: Where the build records the digests of the scripts ``--_run_script`` may run.
+RUN_SCRIPTS_RELATIVE = Path("teachers_teammate") / "_build" / "run_scripts.txt"
+
 
 def _root() -> Path:
     """Return the folder the bundled files sit in (``sys._MEIPASS`` when frozen)."""
@@ -131,6 +136,24 @@ def _root() -> Path:
     if meipass is not None:
         return Path(meipass)
     return Path(__file__).resolve().parent.parent
+
+
+def _runnable_digests() -> set[str] | None:
+    """Return the digests of the scripts this bundle may run, or ``None`` in a source run.
+
+    A frozen bundle without the list returns an empty set: it then runs no script at all.
+    """
+    if not getattr(sys, "frozen", False):
+        return None
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass is None:
+        return set()
+    try:
+        text = (Path(meipass) / RUN_SCRIPTS_RELATIVE).read_text(encoding="utf-8")
+    except OSError:
+        # No list in the bundle: the build that wrote it is broken, and no script may run.
+        return set()
+    return {fields[0].lower() for line in text.splitlines() if (fields := line.split())}
 
 
 def _check_imports() -> str | None:
@@ -793,14 +816,40 @@ def _add_failure(out_path: Path, failure: str, extra: dict[str, object]) -> None
     _write_result(out_path, result)
 
 
+def _run_as_main(source: bytes, script: Path) -> None:
+    """Run *source*, the bytes of *script*, as ``__main__``, the way ``runpy.run_path`` does.
+
+    The module stands in ``sys.modules["__main__"]`` while it runs, so dataclasses and pickling
+    find it, and no folder is added to ``sys.path``.
+    """
+    module = types.ModuleType("__main__")
+    module.__file__ = str(script)
+    code = compile(source, str(script), "exec")
+    previous = sys.modules.get("__main__")
+    sys.modules["__main__"] = module
+    try:
+        exec(code, module.__dict__)
+    finally:
+        if previous is None:
+            sys.modules.pop("__main__", None)
+        else:
+            sys.modules["__main__"] = previous
+
+
 def run_script(script: Path, out_path: Path, args: list[str]) -> int:
     """Run *script* in this process as ``__main__``; 0 when what it checked passed.
 
+    A frozen bundle runs only the scripts its build recorded digests for: the walkthrough and the
+    update banner CI walks the installed app with.  Any other file would be arbitrary code with
+    the app's privileges, so it is refused with exit 2 and the result says why.  A source run
+    takes any script.
+
     The script writes the result file itself.  This runner adds to it when the script failed
     without saying so (an exception that got away, an exit with a message) and writes it when
-    there is none (a missing script, a script that ended without a result).  A result left by an
-    earlier run is removed first, so a script that writes nothing cannot pass on it.  On Windows
-    the windowed build has no stderr, so the file is the only place a crash shows.
+    there is none (a script this bundle may not run, a missing script, a script that ended
+    without a result).  A result left by an earlier run is removed first, so a script that writes
+    nothing cannot pass on it.  On Windows the windowed build has no stderr, so the file is the
+    only place a crash shows.
 
     Args:
         script: The path of the script to run.
@@ -814,12 +863,27 @@ def run_script(script: Path, out_path: Path, args: list[str]) -> int:
     if not script.is_file():
         _write_result(out_path, {"ok": False, "failed": [f"no script at {script}"]})
         return 2
+    # Read once: the bytes that were checked are the bytes that run, so the file cannot be
+    # swapped between the check and the run.
+    source = script.read_bytes()
+    runnable = _runnable_digests()
+    if runnable is not None:
+        digest = hashlib.sha256(source).hexdigest()
+        if digest not in runnable:
+            _write_result(
+                out_path,
+                {
+                    "ok": False,
+                    "failed": [f"this bundle does not run {script.name}: its digest is not listed"],
+                },
+            )
+            return 2
     previous = sys.argv
     sys.argv = [str(script), str(out_path), *args]
     code = 0
     message = ""
     try:
-        runpy.run_path(str(script), run_name="__main__")
+        _run_as_main(source, script)
     except SystemExit as exc:
         code, message = _script_exit(exc)
     except BaseException as exc:  # noqa: BLE001 — anything the script raises is its failure

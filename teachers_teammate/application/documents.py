@@ -26,15 +26,18 @@ from ..domain.freshness import (
     stage_hashes,
 )
 from ..domain.key_facts import KeyFacts
+from ..domain.proofreading import edit_agreement, word_diff
 from ..domain.review_prompts import review_system
 from ..domain.stages import Stage
+from ..domain.text import Text
 from ..settings_schema import DEFAULTS
+from . import check_document, merged_view
 from .anonymization import AnonymizationService
 from .check_document import CheckDocument, check_document_of
 from .correction_options import proofreading_prompts
 from .data_flow import DataFlowService
 from .document_view import DocumentStateView, to_view
-from .merged_view import merged_view, reconciled_view
+from .merged_view import reconciled_view
 from .ports import DocumentStore
 from .queue import QueueRow, StoredStages, queue_row
 from .sent_text import (
@@ -43,6 +46,19 @@ from .sent_text import (
     SentTexts,
     describe_sent_texts,
 )
+
+
+def forget_texts() -> None:
+    """Empty every in-memory cache of student text.
+
+    What *Delete stored results* calls, beside the results the privacy service keeps: the parsed
+    texts, the aligned reviews, the diffs and the offset maps built from the texts.
+    """
+    Text.parse.cache_clear()
+    word_diff.forget_texts()
+    edit_agreement.forget_texts()
+    check_document.forget_texts()
+    merged_view.forget_texts()
 
 
 @dataclass(frozen=True)
@@ -129,7 +145,7 @@ class DocumentQueries:
                     ),
                 )
             else:
-                view = merged_view(to_view(file, state), state, stored.texts)
+                view = merged_view.merged_view(to_view(file, state), state, stored.texts)
             yield file, state, self._sent_verdict(view, current_privacy)
 
     def queue_rows(self, config: Config, files: Sequence[Path]) -> list[QueueRow]:

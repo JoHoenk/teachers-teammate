@@ -146,8 +146,7 @@ def sent_record(
 
     *names_hidden* is the number of placeholders the text was sent with (0 when names went as
     written).  The endpoint is what decides the location besides provider and model: the Ollama
-    host.  A provider whose region depends on a setting (a custom base URL, a regional endpoint)
-    adds that setting here; none does today, so an online provider has no endpoint.
+    host.  An online provider has none: its region is what the provider declares.
     """
     if stage == Stage.EVALUATION:
         provider, model = config.evaluate_provider, config.effective_evaluate_model

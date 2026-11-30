@@ -282,7 +282,7 @@ def normalize_ocr_engine(value: object) -> str:
     """Return *value* if it is a local OCR engine, else the engine used instead.
 
     Settings files written by older versions may name an online engine (``langchain`` or a
-    provider such as ``openai``).  Text recognition never goes online any more, so those fall
+    provider such as ``openai``).  Text recognition runs only on local engines, so those fall
     back to the default instead of silently uploading pages.  A removed local engine
     (``tesseract``, ``paddleocr``) becomes the built-in reader.  What was replaced is reported
     by :func:`normalize_settings`, not here.

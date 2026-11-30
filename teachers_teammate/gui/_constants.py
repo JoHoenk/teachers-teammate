@@ -5,16 +5,12 @@ What a colour means lives in ``_theme``; this module keeps the choices a picker 
 
 from __future__ import annotations
 
-from ..domain.language import LANGUAGES
 from ..domain.name_models import FALLBACK_SPACY_MODEL, SPACY_MODELS
+from ..texts.setup import name_model_choice, name_model_multilingual
 
-# Common languages offered in the dropdown (user may type custom values).  The list itself
-# lives in the domain so the CLI and the system-locale mapping use exactly the same names.
-_LANGUAGES = LANGUAGES
-
-# spaCy NER models offered for download, as (display label, package name) pairs.
+# spaCy NER models offered for download, as (label, package name) pairs.
 # Shared by the addon installer and downloads dialogs.  Built from the one table in
-# `infrastructure/spacy_models.py`, so a language that leaves it leaves this list too.
+# `domain/name_models.py`, so a language that leaves it leaves this list too.
 _SPACY_MODEL_CHOICES: list[tuple[str, str]] = [
-    (f"{language.title()} ({model})", model) for language, model in SPACY_MODELS.items()
-] + [(f"Multilingual ({FALLBACK_SPACY_MODEL})", FALLBACK_SPACY_MODEL)]
+    (name_model_choice(language, model), model) for language, model in SPACY_MODELS.items()
+] + [(name_model_multilingual(FALLBACK_SPACY_MODEL), FALLBACK_SPACY_MODEL)]

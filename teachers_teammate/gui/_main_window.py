@@ -53,7 +53,7 @@ from ._background import LatestTask, wait_for_background_tasks
 from ._chart_widget import ChartWidget
 from ._check_controller import CheckController, CheckHooks
 from ._compare_launcher import CompareLauncher, LauncherHooks
-from ._config_panel import ConfigPanel
+from ._config_panel import ConfigPanel, config_or_lookup
 from ._errors import install_notices, open_log_folder, show_notice, show_unexpected_anywhere
 from ._export_controller import ExportController
 from ._image_utils import load_icon, load_pixmap
@@ -648,14 +648,11 @@ class MainWindow(QMainWindow):
         """Refresh queue from input selection without showing modal validation errors."""
         files = self._scan_input_files()
 
-        try:
-            config = self._config_panel.to_config()
-        except ValueError:
-            # A setting that is not valid yet (no output folder) must not hide stored results:
-            # the lookup config names the same state folder and needs no valid folder.
-            config = self._config_panel.lookup_config()
-        else:
-            self._ensure_hardware_known_for_cache_state(config)
+        # Only a runnable config asks about this computer's card: the probe is a request to the
+        # Ollama server, and a setting that is not valid yet cannot run.
+        config = config_or_lookup(
+            self._config_panel, when_complete=self._ensure_hardware_known_for_cache_state
+        )
         rows = self._app_service.documents.queue_rows(config, files)
         self._results_table.set_queue(rows)
         if any(row.ocr is StageState.DONE for row in rows):
@@ -722,12 +719,7 @@ class MainWindow(QMainWindow):
         A row is the store's answer, so every action that changes a document ends here
         instead of patching cells: a stage that ran, an edit, a *Checked* mark.
         """
-        try:
-            config = self._config_panel.to_config()
-        except ValueError:
-            # A setting that is not valid yet (no output folder) must not hide stored results:
-            # the lookup config names the same state folder and needs no valid folder.
-            config = self._config_panel.lookup_config()
+        config = config_or_lookup(self._config_panel)
         try:
             rows = self._app_service.documents.queue_rows(config, [Path(s) for s in source_ids])
         except OSError, ValueError:

@@ -52,6 +52,8 @@ Dependencies point inward: domain ← application ← infrastructure, presentati
 
 **Nothing starts by itself**
 - Downloads only on request (button, Setup Assistant, CLI flag), never at start-up.
+- The one request at start is the release check (`check_for_updates`, on by default): it asks
+  GitHub for a newer version, sends nothing about the teacher or the documents.
 - The Ollama network search only on a user action; `ollama_url` changes only by the teacher's
   choice. The Setup Assistant writes only keys Settings or the main window own and never turns
   anything off.

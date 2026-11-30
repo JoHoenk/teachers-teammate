@@ -8,7 +8,6 @@ of the window's wording.
 
 from __future__ import annotations
 
-from ..exceptions import RECOGNITION_OFF_MESSAGE
 from .settings import WHERE_ADDONS, WHERE_AI_MODELS
 
 # ── Main window: the documents and results rows ───────────────────────────────
@@ -58,8 +57,6 @@ RECOGNIZE_TEXT_TOOLTIP = (
 RECOGNIZE_NOT_NEEDED = "Not needed here: the text of these documents is already available."
 
 
-#: The tooltip of a "skipped" cell in the queue (the same sentence the pipeline reports).
-RECOGNITION_OFF_REASON = RECOGNITION_OFF_MESSAGE
 NOTHING_TO_READ_LINE = "Nothing to read: no document has text to use without recognition"
 TURN_ON_RECOGNITION = "Turn on"
 PROOFREAD = "Proofread"

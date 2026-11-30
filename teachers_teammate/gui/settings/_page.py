@@ -224,8 +224,8 @@ class SettingsPageBase(QWidget):
     def _open_addons_callback(self, focus: str = FOCUS_LOCAL_MODELS):
         """Return an ``OpenDownloads`` callback that switches to Add-ons inside the window.
 
-        There is no modal round trip any more: the callback returns ``None`` straight away,
-        and the page follows a profile change through the window's shared-state wiring.
+        The callback returns ``None`` straight away instead of opening a modal round trip, and
+        the page follows a profile change through the window's shared-state wiring.
         """
 
         def open_addons(preselect: list[InstallItem], _parent: QWidget | None) -> None:

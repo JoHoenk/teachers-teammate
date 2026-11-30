@@ -38,6 +38,7 @@ from ..domain.ollama_discovery import (
     scan_targets,
     server_url,
 )
+from ..messages import kind_of
 from .wsl import windows_host_addresses
 
 _logger = logging.getLogger(__name__)
@@ -83,7 +84,7 @@ def _get_json(url: str, timeout: float) -> Any:
                 return None
             return json.loads(response.read(_MAX_REPLY_BYTES))
     except (OSError, ValueError, http.client.HTTPException, urllib.error.URLError) as exc:
-        _logger.debug("No answer from %s: %s", url, exc)
+        _logger.debug("No answer from %s: %s", url, kind_of(exc))
         return None
 
 
@@ -155,7 +156,7 @@ def private_interfaces() -> list[tuple[str, int]]:
     try:
         _name, _aliases, addresses = socket.gethostbyname_ex(socket.gethostname())
     except OSError as exc:
-        _logger.debug("Cannot resolve the host name of this computer: %s", exc)
+        _logger.debug("Cannot resolve the host name of this computer: %s", kind_of(exc))
         return []
     return [(address, SCAN_PREFIX) for address in addresses]
 

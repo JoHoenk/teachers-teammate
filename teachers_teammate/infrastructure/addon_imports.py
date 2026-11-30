@@ -7,6 +7,7 @@ import logging
 import os
 import sys
 
+from ..messages import kind_of
 from .addon_folder import (
     foreign_python_packages,
     get_packages_dir,
@@ -56,7 +57,7 @@ def inject_packages_dir() -> None:
             _logger.warning(
                 "Cannot add %s to the DLL search path, native modules may not load: %s",
                 pkg_str,
-                exc,
+                kind_of(exc),
             )
     # Clear the PathFinder cache so importlib.metadata re-scans the addon dir.
     # Required after pip installs packages into the dir via subprocess — the

@@ -4,6 +4,11 @@ Two tables.  ``ALLOWED`` is the build as it is: each Bazel library of ``//teache
 libraries it depends on, so a test that lists only its layer finds everything it imports.
 ``TARGET_ALLOWED`` is the frame of ``docs/architecture.md`` → "Layers"; where today's code still
 crosses it, ``CROSSINGS`` and ``REACHES_OUT`` name the module, and both only shrink.
+
+The same frame holds the evaluation tools, the second driving app beside the presentation: they
+call the application's Engine and AI-resources APIs and read domain values, and ``TOOL_CROSSINGS``
+names the tool that still reaches the infrastructure.  A name is passed on nowhere, in the package
+or in the tools.
 """
 
 from __future__ import annotations
@@ -12,7 +17,7 @@ import ast
 import sys
 from pathlib import Path
 
-from tests._repo import package_root
+from tests._repo import package_root, repo_root, tools_root
 
 #: Layer -> the layers it may import (``teachers_teammate/BUILD`` lists the same as ``deps``).
 #: An adapter reaches the concrete classes only through ``application``; the modules that wire
@@ -561,3 +566,268 @@ def test_the_inner_layers_reach_outside_the_process_only_where_listed() -> None:
         relative: reach for _, relative, path in _inner_modules() if (reach := _reaches_out(path))
     }
     _assert_only_shrinks(found, REACHES_OUT, "REACHES_OUT")
+
+
+# ── The evaluation tools ────────────────────────────────────────────────────────────────────────
+
+#: The row of ``docs/architecture.md`` → "Layers" the tools belong to: they run the app's Engine and
+#: AI-resources APIs and read domain values.  Their own modules are theirs.
+_TOOLS_LAYERS = frozenset({"domain", "application", "ports"})
+
+#: The app modules each tool still imports besides those: tool module -> the modules it names.  Only
+#: shrinks; the tools take the APIs they use, and this is empty once they do.
+TOOL_CROSSINGS: dict[str, frozenset[str]] = {
+    "tools/build/check_addon_resolution.py": frozenset({"infrastructure.addon_list"}),
+    "tools/build/fetch_models.py": frozenset({"infrastructure.onnx"}),
+    "tools/dev/compare_mistral_regions.py": frozenset({"infrastructure.providers"}),
+    "tools/dev/ocr_page_tokens.py": frozenset(
+        {
+            "infrastructure.ocr_processor",
+            "infrastructure.ollama_client",
+            "infrastructure.ollama_request",
+            "infrastructure.onnx",
+            "infrastructure.performance_probe",
+            "infrastructure.preprocessing",
+        }
+    ),
+    "tools/dev/page_lines.py": frozenset(
+        {
+            "infrastructure.onnx",
+            "infrastructure.ppocr",
+            "infrastructure.preprocessing",
+            "texts.install",
+        }
+    ),
+    "tools/evaluate.py": frozenset({"infrastructure.ollama_client"}),
+    "tools/evaluation/checks/model_fit.py": frozenset({"infrastructure.ollama_request"}),
+    "tools/evaluation/checks/smoke.py": frozenset({"infrastructure.ollama_request"}),
+    "tools/evaluation/core/performance.py": frozenset({"infrastructure.ollama_request"}),
+    "tools/evaluation/run/app_corrector.py": frozenset(
+        {"infrastructure.ollama_client", "infrastructure.proofreading"}
+    ),
+    "tools/evaluation/run/measure.py": frozenset(
+        {"infrastructure.ollama_client", "infrastructure.ollama_request"}
+    ),
+    "tools/evaluation/run/one_request/correction.py": frozenset(
+        {
+            "infrastructure.ocr_formats",
+            "infrastructure.ollama_client",
+            "infrastructure.proofreading",
+        }
+    ),
+    "tools/evaluation/run/one_request/correction_schema.py": frozenset(
+        {"infrastructure.ocr_formats"}
+    ),
+    "tools/evaluation/run/ports.py": frozenset(
+        {"infrastructure.ollama_client", "infrastructure.ollama_request"}
+    ),
+    "tools/evaluation/run/protocol.py": frozenset(
+        {
+            "infrastructure.ollama_client",
+            "infrastructure.ollama_request",
+            "infrastructure.proofreading",
+        }
+    ),
+    "tools/evaluation/run/replay.py": frozenset(
+        {"infrastructure.ollama_client", "infrastructure.proofreading"}
+    ),
+    "tools/licenses/inventory.py": frozenset(
+        {"infrastructure.addon_list", "infrastructure.spacy_models"}
+    ),
+    "tools/ocr_eval/cli.py": frozenset({"infrastructure.ollama_client", "infrastructure.onnx"}),
+    "tools/ocr_eval/engine.py": frozenset(
+        {
+            "infrastructure.ocr_processor",
+            "infrastructure.ollama_client",
+            "infrastructure.onnx",
+            "infrastructure.performance_probe",
+            "infrastructure.ppocr",
+        }
+    ),
+    "tools/ocr_eval/metrics.py": frozenset(
+        {"infrastructure.ocr_formats", "infrastructure.ocr_text_cleaner"}
+    ),
+    "tools/ocr_eval/pages.py": frozenset({"infrastructure.input_providers"}),
+    "tools/ocr_eval/prepare.py": frozenset({"infrastructure.onnx", "infrastructure.preprocessing"}),
+    "tools/ocr_eval/runner.py": frozenset(
+        {"infrastructure.ollama_client", "infrastructure.onnx", "infrastructure.preprocessing"}
+    ),
+    "tools/verify_model_catalog.py": frozenset({"infrastructure.ollama_client"}),
+}
+
+#: The private names the tools still import from the app: tool module -> ``module.name``.  Only
+#: shrinks; a name the app keeps to itself is not a tool's to import.
+TOOL_PRIVATE_IMPORTS: dict[str, frozenset[str]] = {
+    "tools/dev/compare_mistral_regions.py": frozenset(
+        {"teachers_teammate.infrastructure.providers._mistral_common"}
+    ),
+}
+
+#: The names a tool passes on instead of defining: tool module -> the finding.  Empty, and it stays
+#: empty: a tool that publishes a name imports it from the module that defines it.
+TOOL_RE_EXPORTS: dict[str, frozenset[str]] = {}
+
+#: The module-level ``NAME = other`` left where ``other`` is a name the module imported: module ->
+#: the aliases.  Only shrinks; an alias is a second home, and the reader is pointed at the first.
+ALIASES: dict[str, frozenset[str]] = {
+    "teachers_teammate/infrastructure/docx_builder.py": frozenset({"_BODY_PT = BODY_PT"}),
+    "teachers_teammate/texts/report.py": frozenset({"TITLE = NAME"}),
+    "tools/evaluation/core/labels.py": frozenset({"CATEGORIES = CHANGE_CATEGORIES"}),
+    "tools/evaluation/run/one_request/correction_schema.py": frozenset(
+        {"CONTRACT_VERSION = ANSWER_FORMAT_VERSION"}
+    ),
+    "tools/evaluation/run/protocol.py": frozenset(
+        {"NUM_CTX = BASE_NUM_CTX", "SETUPS = RUNNABLE_SETUPS"}
+    ),
+}
+
+
+def _tool_modules() -> list[tuple[str, Path]]:
+    """Return ``(path from the root, path)`` for every module of the tools."""
+    root = tools_root()
+    return [
+        (f"tools/{path.relative_to(root).as_posix()}", path) for path in sorted(root.rglob("*.py"))
+    ]
+
+
+def _app_modules() -> list[tuple[str, Path]]:
+    """Return ``(path from the root, path)`` for every module of the package and of the tools."""
+    root = repo_root()
+    package = [
+        (path.relative_to(root).as_posix(), path)
+        for path in sorted((root / _PACKAGE).rglob("*.py"))
+    ]
+    return [*package, *_tool_modules()]
+
+
+def _app_imported(path: Path) -> list[tuple[str, ast.alias]]:
+    """Return ``(module, alias)`` for every absolute import the app package has in *path*.
+
+    A tool's imports of its own package are relative, so they name no app module and are not here.
+    """
+    found: list[tuple[str, ast.alias]] = []
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import):
+            found += [("", alias) for alias in node.names if alias.name.split(".")[0] == _PACKAGE]
+        elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
+            if node.module.split(".")[0] == _PACKAGE:
+                found += [(node.module, alias) for alias in node.names]
+    return found
+
+
+def _tool_crossings() -> dict[str, set[str]]:
+    """Return the app modules each tool imports that the tools' row may not name."""
+    found: dict[str, set[str]] = {}
+    for relative, path in _tool_modules():
+        for module, alias in _app_imported(path):
+            name = f"{module}.{alias.name}" if module else alias.name
+            target = name.split(".")[1:]
+            if target and _target_of(target) not in _TOOLS_LAYERS:
+                found.setdefault(relative, set()).add(".".join(target[:2]))
+    return found
+
+
+def test_the_tools_reach_the_apps_apis_only_or_are_listed_crossings() -> None:
+    """
+    Given  the evaluation tools and the row of the target layers they belong to
+    When   every app module they import is read
+    Then   each one is a domain value or an application API, or the tool is listed under its
+           crossing; a listed crossing that is gone is taken off the list
+    """
+    _assert_only_shrinks(_tool_crossings(), TOOL_CROSSINGS, "TOOL_CROSSINGS")
+
+
+def _private_imports(path: Path) -> set[str]:
+    """Return ``module.name`` for every private name *path* imports from the package."""
+    return {
+        f"{module}.{alias.name}"
+        for module, alias in _app_imported(path)
+        if module and alias.name.startswith("_") and not alias.name.startswith("__")
+    }
+
+
+def test_no_tool_imports_a_private_name_of_the_app() -> None:
+    """
+    Given  every module of the tools
+    When   the names it imports from the app that start with an underscore are read
+    Then   only the two ``TOOL_PRIVATE_IMPORTS`` lists are left: a private name is the app's own,
+           and the tools call the API it stands behind
+    """
+    found = {
+        relative: names for relative, path in _tool_modules() if (names := _private_imports(path))
+    }
+    _assert_only_shrinks(found, TOOL_PRIVATE_IMPORTS, "TOOL_PRIVATE_IMPORTS")
+
+
+def _aliases(path: Path) -> set[str]:
+    """Return ``NAME = other`` for every module-level alias of a name *path* imported."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    imported = {
+        alias.asname or alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        for alias in node.names
+    }
+    found: set[str] = set()
+    for node in tree.body:
+        if not isinstance(node, ast.Assign | ast.AnnAssign):
+            continue
+        value = node.value
+        if not isinstance(value, ast.Name) or value.id not in imported:
+            continue
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+        found |= {f"{target.id} = {value.id}" for target in targets if isinstance(target, ast.Name)}
+    return found
+
+
+def test_the_rule_recognises_an_alias_of_an_imported_name(tmp_path: Path) -> None:
+    """
+    Given  a module that assigns an imported name to a second one, with and without an annotation
+    When   the module-level aliases are read
+    Then   both are seen, and the name the module defines itself is not
+    """
+    module = tmp_path / "aliased.py"
+    module.write_text(
+        "from teachers_teammate.domain.stages import Stage\n"
+        "STEPS = Stage\n"
+        "STEPS_TOO: type[Stage] = Stage\n"
+        "OWN = 1\n",
+        encoding="utf-8",
+    )
+
+    assert _aliases(module) == {"STEPS = Stage", "STEPS_TOO = Stage"}
+
+
+def test_a_module_level_alias_of_an_imported_name_is_a_second_home() -> None:
+    """
+    Given  every module of the package and of the tools
+    When   a module-level ``NAME = other`` is read where ``other`` is a name the module imported
+    Then   only the aliases ``ALIASES`` lists are left, so a name points at the module that defines
+           it; the list only shrinks
+    """
+    found = {relative: names for relative, path in _app_modules() if (names := _aliases(path))}
+    _assert_only_shrinks(found, ALIASES, "ALIASES")
+
+
+def test_the_tools_pass_no_name_on() -> None:
+    """
+    Given  every module of the tools
+    When   the two ways of passing a name on are read: ``from the app import Name as Name``, and a
+           name of ``__all__`` that the module imported from the app
+    Then   a tool publishes what it defines, and ``TOOL_RE_EXPORTS`` lists what is left
+    """
+    found: dict[str, set[str]] = {}
+    for relative, path in _tool_modules():
+        imports = _app_imported(path)
+        imported = {alias.asname or alias.name: module for module, alias in imports}
+        exported = _exported(path)
+        found[relative] = {
+            f"{alias.name} from {module}"
+            for module, alias in imports
+            if module and alias.asname == alias.name
+        }
+        found[relative] |= {
+            f"{name} in __all__, from {imported[name]}" for name in exported if name in imported
+        }
+    found = {relative: names for relative, names in found.items() if names}
+    _assert_only_shrinks(found, TOOL_RE_EXPORTS, "TOOL_RE_EXPORTS")

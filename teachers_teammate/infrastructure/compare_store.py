@@ -21,6 +21,7 @@ from pathlib import Path
 import threading
 
 from ..domain.proofreading.compared_result import ComparedResult, stem_of
+from ..messages import kind_of
 from .json_record_file import JsonRecordFile, RecordPolicy
 
 __all__ = ["CompareStore"]
@@ -57,7 +58,7 @@ class CompareStore:
             try:
                 paths = sorted(folder.glob("*.json"))
             except OSError as exc:
-                _logger.warning("Cannot list the compared results in %s: %s", folder, exc)
+                _logger.warning("Cannot list the compared results in %s: %s", folder, kind_of(exc))
                 return {}
         found: dict[str, ComparedResult] = {}
         for path in paths:

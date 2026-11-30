@@ -26,7 +26,7 @@ from typing import Any
 from ... import __version__
 from ...domain.local_models import HUGGING_FACE_HOST, LocalModel, ModelFile
 from ...exceptions import ModelDownloadCancelledError, ModelDownloadError, ModelMissingError
-from ...messages import download_cancelled, download_damaged, models_not_downloaded
+from ...messages import download_cancelled, download_damaged, kind_of, models_not_downloaded
 from ...texts.addons import download_too_large
 from ..storage_root import app_data_folder
 
@@ -164,7 +164,9 @@ class ModelStore:
                 if (folder / file.name).stat().st_size != file.size:
                     return False
             except OSError as exc:
-                _logger.debug("Cannot stat %s, the model counts as incomplete: %s", file.name, exc)
+                _logger.debug(
+                    "Cannot stat %s, the model counts as incomplete: %s", file.name, kind_of(exc)
+                )
                 return False
         return True
 
@@ -245,7 +247,7 @@ class ModelStore:
         try:
             return path.is_file() and path.stat().st_size == file.size
         except OSError as exc:
-            _logger.debug("Cannot stat %s, treating it as not downloaded: %s", path, exc)
+            _logger.debug("Cannot stat %s, treating it as not downloaded: %s", path, kind_of(exc))
             return False
 
     def _fetch(

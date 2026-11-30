@@ -26,6 +26,7 @@ from ..domain.ollama_discovery import (
 )
 from ..domain.requirements import IssueKind, RequirementIssue
 from ..domain.stages import Stage
+from ..exceptions import RECOGNITION_OFF_MESSAGE
 from ..messages import message_of
 from ..settings_schema import normalize_saved_ollama_url
 from ..texts import dialogs as dlg
@@ -292,7 +293,7 @@ class ReadinessController(QObject):
         off = not panel.recognition_enabled()
         skipped = self._skipped_scans if off else set()
         self._table.set_skipped_sources(
-            {str(path.resolve()) for path in skipped}, txt.RECOGNITION_OFF_REASON
+            {str(path.resolve()) for path in skipped}, RECOGNITION_OFF_MESSAGE
         )
         files = self._table.files()
         panel.show_recognition_note(

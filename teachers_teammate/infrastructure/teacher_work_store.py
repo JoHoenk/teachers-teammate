@@ -24,7 +24,7 @@ from pathlib import Path
 import threading
 
 from ..domain.teacher_work import TeacherWork, WorkTooNewError
-from ..messages import work_saved_by_newer_version
+from ..messages import kind_of, work_saved_by_newer_version
 from .json_record_file import Damaged, JsonRecordFile, Newer, RecordPolicy, RecordState
 
 __all__ = ["TeacherWorkStore"]
@@ -69,7 +69,7 @@ class TeacherWorkStore:
         try:
             return self._read(source_hash)
         except OSError as exc:
-            _logger.debug("Cannot read the work of %s now: %s", source_hash, exc)
+            _logger.debug("Cannot read the work of %s now: %s", source_hash, kind_of(exc))
             return None
 
     def update(

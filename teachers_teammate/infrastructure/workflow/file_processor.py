@@ -213,7 +213,9 @@ class FileProcessor:
             return ProcessingResult.left_out(str(left_out))
         except StageError as exc:
             self._shared.sampler.finish_sample(usable=False)  # a failed step's requests say nothing
-            _logger.error("%s stage failed (%s): %s", exc.stage or "pipeline", exc.kind, exc)
+            # The kind here, the sentence in the file's own row: a log line holds no document's
+            # words, and a stage error's message can quote them.
+            _logger.warning("%s stage failed (%s)", exc.stage or "pipeline", exc.kind)
             return ProcessingResult.failure(str(exc))
 
     # ── Stage helpers ─────────────────────────────────────────────────────

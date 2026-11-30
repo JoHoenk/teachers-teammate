@@ -53,15 +53,13 @@ from teachers_teammate.domain.correction_prompts import CORRECT_VARIANTS
 from teachers_teammate.domain.request_profile import SAMPLING_OPTIONS, RequestProfile
 from teachers_teammate.infrastructure.ollama_client import OllamaClient
 from tools.evaluation.checks.smoke import (
-    SMOKE_DEADLINE,
     SMOKE_TIMEOUT,
     STEP_ONE_SMOKE_FIXTURES,
     Smoke,
-    SmokeCheck,
     TextSmokeCheck,
     smoke_label,
 )
-from tools.evaluation.checks.structured_check import StructuredOutputCheck, step_one_request
+from tools.evaluation.checks.structured_check import step_one_request
 from tools.evaluation.core.formats import FormatError
 from tools.evaluation.core.languages import LANGUAGE_NAMES
 from tools.evaluation.core.machines import require_machine
@@ -231,12 +229,9 @@ def _seams(args: argparse.Namespace) -> runner.Seams:
         # The setup, not the session: one pass covers every repeat and every language of it.
         port = OllamaChatPort(args.ollama_url, num_ctx=protocol.NUM_CTX)
         if exchange is Exchange.ONE_REQUEST_REVIEW:
-            check = StructuredOutputCheck(
-                port, timeout=SMOKE_TIMEOUT, compact_json=args.compact_json, deadline=SMOKE_DEADLINE
-            )
-            return SmokeCheck(check, probe=measure.ServerProbe(args.ollama_url)).run(
-                model, temperature
-            )
+            # Gate 1 judges the app's text-first exchange and no check judges a one-request
+            # review answer, so a comparison of that format runs unscreened and says so.
+            return Smoke(passed=True, reason="not screened: no check judges a review answer")
         if exchange is Exchange.TEXT_FIRST:
             # Step ① decides whether a file fails (the later steps are small JSON answers that
             # never do), so it is screened with its own request on the plain fixtures the run

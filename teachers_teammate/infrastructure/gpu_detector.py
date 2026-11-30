@@ -34,6 +34,7 @@ import sys
 from typing import Any
 
 from ..domain.system_facts import GpuInfo, GpuUsage, SystemUsage
+from ..messages import kind_of
 from .subprocess_utils import child_env, no_console_window_kwargs
 
 _logger = logging.getLogger(__name__)
@@ -134,7 +135,7 @@ def _detect_nvidia_nvml() -> list[GpuInfo]:
         finally:
             pynvml.nvmlShutdown()
     except Exception as exc:  # noqa: BLE001  # NVML raises its own error type per failure (no driver, no device); detection must degrade, not fail
-        _logger.info("NVML could not read the NVIDIA GPUs: %s", exc)
+        _logger.info("NVML could not read the NVIDIA GPUs: %s", kind_of(exc))
         return []
 
 
@@ -456,7 +457,7 @@ def _sysfs_cards(root: Path = _SYSFS_DRM) -> list[tuple[str, Path]]:
     try:
         cards = sorted(path for path in root.iterdir() if re.fullmatch(r"card\d+", path.name))
     except OSError as exc:
-        _logger.debug("Cannot list %s: %s", root, exc)
+        _logger.debug("Cannot list %s: %s", root, kind_of(exc))
         return []
     found: list[tuple[str, Path]] = []
     for card in cards:
@@ -492,7 +493,7 @@ def _read_sysfs_adapters(root: Path = _SYSFS_DRM) -> list[GpuInfo]:
         try:
             name = (device / "product_name").read_text().strip() or name
         except OSError as exc:
-            _logger.debug("Card %s has no product name: %s", device, exc)
+            _logger.debug("Card %s has no product name: %s", device, kind_of(exc))
         gpus.append(GpuInfo(vendor, name, vram))
     return gpus
 
@@ -571,23 +572,23 @@ def detect_gpus() -> list[GpuInfo]:
 
 @dataclass
 class _NvmlFailure:
-    """The last answer NVML gave instead of a load: ``None`` once it answered again."""
+    """The kind of the last error NVML gave instead of a load: ``None`` once it answered again."""
 
-    reason: str | None = None
+    kind: str | None = None
 
 
-#: What NVML answered last time it failed.  The System Monitor reads the load once a second, so
-#: only a changed answer is logged.
+#: The kind NVML last failed with.  The System Monitor reads the load once a second, so only a
+#: changed kind is logged.
 _nvml_failure = _NvmlFailure()
 
 
-def _note_nvml_failure(reason: str | None) -> None:
-    """Log *reason* when it differs from the last one; ``None`` forgets it once NVML works."""
-    if reason == _nvml_failure.reason:
+def _note_nvml_failure(kind: str | None) -> None:
+    """Log *kind* when it differs from the last one; ``None`` forgets it once NVML works."""
+    if kind == _nvml_failure.kind:
         return
-    _nvml_failure.reason = reason
-    if reason is not None:
-        _logger.info("NVML could not read the GPU's load: %s", reason)
+    _nvml_failure.kind = kind
+    if kind is not None:
+        _logger.info("NVML could not read the GPU's load: %s", kind)
 
 
 def read_nvidia_usage() -> GpuUsage | None:
@@ -609,7 +610,7 @@ def read_nvidia_usage() -> GpuUsage | None:
         finally:
             pynvml.nvmlShutdown()
     except Exception as exc:  # noqa: BLE001  # NVML raises its own error type per failure (no driver, no device); the gauge must degrade, not fail
-        _note_nvml_failure(f"{type(exc).__name__}: {exc}")
+        _note_nvml_failure(kind_of(exc))
         return None
     _note_nvml_failure(None)
     return GpuUsage(

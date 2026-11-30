@@ -218,6 +218,17 @@ def word_diff(raw: str, corrected: str) -> tuple[Hunk, ...]:
     return tuple(hunks)
 
 
+def forget_texts() -> None:
+    """Empty the caches of this module: the diffs and the offsets of every text seen so far.
+
+    What *Delete stored results* clears, so the school's texts are gone from memory as well as
+    from the files.
+    """
+    text_opcodes.cache_clear()
+    text_offsets.cache_clear()
+    word_diff.cache_clear()
+
+
 def _trim_layout(
     old: Sequence[str], new: Sequence[str]
 ) -> tuple[str, str, tuple[int, int], tuple[int, int]]:

@@ -26,6 +26,7 @@ import traceback
 from types import FrameType
 from typing import TextIO
 
+from ..messages import kind_of
 from .logging_setup import log_folder
 
 _logger = logging.getLogger(__name__)
@@ -204,8 +205,8 @@ class Diagnostics:
                 return
             try:
                 self._file.write(text + "\n")
-            except OSError, ValueError:
-                _logger.debug("the diagnostics log could not be written", exc_info=True)
+            except (OSError, ValueError) as exc:
+                _logger.debug("the diagnostics log could not be written: %s", kind_of(exc))
 
 
 def _format(frame: FrameType | None, *, limit: int = _FRAMES) -> list[str]:
@@ -251,8 +252,8 @@ def start_if_requested(version: str = "") -> Diagnostics | None:
         return None
     try:
         _instance = Diagnostics(default_log_path())
-    except OSError:
-        _logger.warning("the diagnostics log could not be opened", exc_info=True)
+    except OSError as exc:
+        _logger.warning("the diagnostics log could not be opened: %s", kind_of(exc))
         return None
     frozen = bool(getattr(sys, "frozen", False))
     _instance.note(f"diagnostics on: version {version or '?'}, {sys.platform}, frozen={frozen}")

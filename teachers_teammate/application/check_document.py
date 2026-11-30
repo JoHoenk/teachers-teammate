@@ -278,6 +278,24 @@ def _offset_map(text: str, other: str) -> OffsetMap:
     return OffsetMap.between(text, other)
 
 
+def mark_in_view(doc: CheckDocument, offset: int, text: str) -> Mark | None:
+    """Return the mark for the plain *offset* of *text*, a view's copy of the transcription.
+
+    *text* is what a view shows for the transcription: the text itself, or the string a request
+    is made from, with the placeholders in it.  The pair is mapped here, so a view holds no cache
+    of texts of its own.
+    """
+    if text == doc.raw_plain:
+        return mark_for_cursor(doc, offset)
+    return mark_for_cursor(doc, _offset_map(text, doc.raw_plain).start(offset))
+
+
+def forget_texts() -> None:
+    """Empty the caches of this module: the aligned reviews and the offset maps of every text."""
+    _align_cached.cache_clear()
+    _offset_map.cache_clear()
+
+
 # ── What the box of *What was read* holds ─────────────────────────────────────
 
 

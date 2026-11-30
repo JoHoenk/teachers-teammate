@@ -6,7 +6,7 @@ from collections.abc import Mapping
 import threading
 from typing import cast
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, Signal
 import pytest
 
 from teachers_teammate.application.speed_estimates import (
@@ -32,6 +32,7 @@ from teachers_teammate.domain.performance_estimate import (
 from teachers_teammate.exceptions import RunStoppedError
 from teachers_teammate.texts import review as txt
 from teachers_teammate.gui._hardware_profile_selector import HardwareProfileSelector
+from teachers_teammate.gui._long_job import wait_for_long_jobs
 from teachers_teammate.gui.settings._speed_panel import SpeedPanel
 from teachers_teammate.texts.settings import WHERE_AI_MODELS
 from ._gui_harness import drain
@@ -74,11 +75,13 @@ class _FakeService:
         *,
         fail_with: BaseException | None = None,
         result: ProbeResult | None = None,
+        stop_ends: bool = False,
     ) -> None:
         self.result = result if result is not None else ProbeResult()
         self.summary = summary
         self.reported = choices
         self.fail_with = fail_with
+        self.stop_ends = stop_ends
         self.settings: dict[str, object] = {}
         self.tested: list[SpeedChoices] = []
         self.snapshot_urls: list[str] = []
@@ -119,6 +122,11 @@ class _FakeService:
         if on_progress is not None:
             on_progress(SpeedStep.PROOFREADING, "gemma4:e4b", 2, 3)
         self.started.set()
+        if self.stop_ends:
+            # A server that abandons the request the moment the test is stopped.
+            assert cancel_event is not None
+            cancel_event.wait(5)
+            raise RunStoppedError
         self.release.wait(5)
         if self.fail_with is not None:
             raise self.fail_with
@@ -574,10 +582,10 @@ def test_closing_the_page_stops_the_test(qtbot) -> None:
     """
     Given  a running test
     When   the page is closed
-    Then   the test is told to stop and the panel stops claiming to be running, without waiting
-           for the measurement to finish
+    Then   the job is told to stop and the panel says *stopping* until it has ended, and then
+           claims to be running no more and shows no failure
     """
-    service = _FakeService(_summary(), _choices())
+    service = _FakeService(_summary(), _choices(), stop_ends=True)
     panel = _panel(qtbot, service)
     panel._button.click()
     assert service.started.wait(5)
@@ -586,9 +594,66 @@ def test_closing_the_page_stops_the_test(qtbot) -> None:
 
     assert service.cancel_event is not None
     assert service.cancel_event.is_set()
-    assert not panel.is_running()
+    assert panel._button.text() == txt.SPEED_STOPPING
+    qtbot.waitUntil(lambda: not panel.is_running(), timeout=5000)
     assert panel._button.text() == txt.SPEED_TEST
+    assert panel._error.isHidden()
+
+
+@pytest.mark.gui
+def test_closing_settings_ends_the_test_and_stores_nothing(qtbot) -> None:
+    """
+    Given  a running speed test
+    When   Settings closes and the app waits for its long jobs, as it does at quits
+    Then   the job ends at the stop event, the wait returns, and no measurement was stored or
+           shown: the test ended before it could store one
+    """
+    service = _FakeService(_summary(), _choices(), stop_ends=True)
+    panel = _panel(qtbot, service)
+    stored: list[str] = []
+    panel.measured.connect(lambda: stored.append("measured"))
+    panel._button.click()
+    assert service.started.wait(5)
+
+    panel.shutdown()
+    wait_for_long_jobs()
+    drain(qtbot)  # the job's answers have reached the panel
+
+    assert not panel.is_running()
+    assert stored == []
+    assert panel._error.isHidden()
+    assert service.tested == [service.reported]  # one test, ended at the stop event
+
+
+@pytest.mark.gui
+def test_deleting_the_panel_while_the_test_runs_leaves_the_job_running(qtbot) -> None:
+    """
+    Given  a running speed test on a server that answers only when released
+    When   the page is shut down and the panel deleted, as Settings does when it closes
+    Then   the job's thread outlives the panel, ends when the server answers, and the app's wait
+           for its long jobs returns
+    """
+    service = _FakeService(_summary(), _choices())
+    panel = SpeedPanel(
+        app_service=services_of(service),
+        settings_provider=lambda: {"ollama_url": _URL},
+        profile_selector=cast(HardwareProfileSelector, _FakeSelector(_GPU)),
+        ollama_url=_URL,
+    )
+    panel.refresh()
+    drain(qtbot)
+    panel._button.click()
+    assert service.started.wait(5)
+    job = panel._job
+    assert job is not None
+
+    panel.shutdown()
+    panel.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     service.release.set()
+    wait_for_long_jobs()
+
+    assert job.isFinished()
 
 
 @pytest.mark.gui

@@ -82,6 +82,11 @@ ChangeKey = tuple[int, int, tuple[str, ...]]
 """A change as the agreement compares it: its span in words and the words it puts there."""
 
 
+def forget_texts() -> None:
+    """Empty the cache of this module: the ordered changes of every pair of texts seen so far."""
+    ordered_edits.cache_clear()
+
+
 def change_key(edit: Edit, positions: Sequence[int]) -> ChangeKey:
     """Return the form in which the agreement compares *edit*.
 

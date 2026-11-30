@@ -49,6 +49,7 @@ from ..domain.proofreading.review import (
 from ..domain.task_text import Segment
 from ..domain.text import Text
 from ..interfaces import DocumentCreator
+from ..messages import kind_of
 from .docx_comments import BODY_PT, marks_for, write_marked_text
 
 _logger = logging.getLogger(__name__)
@@ -467,7 +468,7 @@ class DocxDocumentCreator(DocumentCreator):
         try:
             run.add_picture(image_path, width=max_width)
         except Exception as exc:  # noqa: BLE001  # PIL / python-docx image errors vary by format; log the warning and leave placeholder text
-            _logger.warning("Could not insert image '%s': %s", image_path, exc)
+            _logger.warning("Could not insert image '%s': %s", image_path, kind_of(exc))
             run.text = "(image unavailable)"
 
     @staticmethod

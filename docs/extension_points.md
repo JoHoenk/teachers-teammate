@@ -32,8 +32,7 @@ model pickers, Add-ons, the privacy wording and the installer read them from the
   and the run preflight take it from there. `package_optional=True` for one the app can talk to
   directly (Ollama). Leave it `None` for a provider that ships in the base install.
 - `data_region`: `eu`, `non_eu` or `unknown` (the default). `vendor_country` is the tooltip only.
-  If the region depends on settings (custom base URL), add a module function
-  `data_region(**settings) -> str`; `llm_factory.get_provider_data_region()` prefers it.
+  It is a fact about the provider, never about a setting: one service, one region.
 - `key_url` (optional): the vendor page where a key is created; Settings links to it.
 - `strict_json_schema=True` only where the review schema works in the provider's strict mode.
 - Import the package only inside `create()` (`import_guard`): the Add-ons installer loads the

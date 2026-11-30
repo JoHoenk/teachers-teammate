@@ -24,7 +24,7 @@ import threading
 
 from ..domain.proofreading.option_marks import OptionMark, has_foreign_verdict
 from ..exceptions import MarksKeptError
-from ..messages import marks_not_replaced
+from ..messages import kind_of, marks_not_replaced
 from .json_record_file import (
     JsonRecordFile,
     Newer,
@@ -97,7 +97,7 @@ class OptionMarkStore:
                 try:
                     path.unlink(missing_ok=True)
                 except OSError as exc:
-                    _logger.warning("Cannot delete the marks in %s: %s", path, exc)
+                    _logger.warning("Cannot delete the marks in %s: %s", path, kind_of(exc))
                 return
             stored = {
                 "format": FORMAT,

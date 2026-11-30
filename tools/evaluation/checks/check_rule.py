@@ -21,7 +21,7 @@ from enum import Enum
 
 
 class Verdict(Enum):
-    """Why one structured-output run failed, or that it passed."""
+    """Why one run of the exchange failed, or that it passed."""
 
     OK = ""
     """The answer was usable."""
@@ -51,16 +51,11 @@ class Verdict(Enum):
     """The request would not have fitted the context window, so it was not sent."""
 
     INVALID = "ANSWER DID NOT VALIDATE AGAINST THE SCHEMA"
-    """The answer was not JSON matching the review schema."""
-
-    NO_SENTENCES = "VALID ANSWER, BUT IT LISTS NO SENTENCES"
-    """A valid answer that explains nothing, on an error-dense text."""
+    """A step's answer was not the shape the exchange asked for, or step ① answered twice with
+    something that is not the text."""
 
     UNCHANGED = "VALID ANSWER, BUT IT CHANGED NOTHING"
     """A valid answer that left the error-dense text untouched."""
-
-    TOO_FEW_PLACED = "TOO FEW PLACED"
-    """Fewer sentences could be spliced back into the text than the rule allows."""
 
     PARTIAL = "ANSWERED ONLY PART OF THE TEXT"
     """A long text whose answer left too much of it, or its end, untouched."""
@@ -107,13 +102,11 @@ class FirstTry:
 
 @dataclass(frozen=True)
 class CheckRun:
-    """What one request of the structured-output check produced."""
+    """What one run of the check produced: the exchange's answers, judged."""
 
     fixture: str
     temperature: float
     verdict: Verdict
-    placed: int = 0
-    total: int = 0
     explained: int = 0
     needed: int = 0
     orphans: int = 0
@@ -153,7 +146,6 @@ class CheckRun:
     def settings_line(self) -> str:
         """Return the run's numbers as one line for the report."""
         fields = [
-            f"{self.placed}/{self.total} placed",
             f"{self.explained}/{self.needed} explained",
             f"{self.orphans} orphans",
         ]
@@ -172,10 +164,7 @@ class CheckRun:
 
 @dataclass(frozen=True)
 class CheckRule:
-    """The thresholds a model has to reach to be marked as answering the review format."""
-
-    placement_threshold: float = 0.90
-    """Share of the answer's sentences that must be placeable in the text."""
+    """The thresholds a model has to reach to be marked as answering the exchange."""
 
     coverage_threshold: float = 0.80
     """Share of a long fixture's error sentences the answer must touch."""
@@ -203,9 +192,6 @@ class CheckRule:
         """
         if run.verdict is not Verdict.OK:
             return run.verdict
-        ratio = run.placed / run.total if run.total else 0.0
-        if ratio < self.placement_threshold:
-            return Verdict.TOO_FEW_PLACED
         if run.cover_of and (
             run.covered / run.cover_of < self.coverage_threshold
             or (run.late_of and not run.late_covered)

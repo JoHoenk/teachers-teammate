@@ -11,6 +11,7 @@ from ...domain.performance_estimate import SpeedStep
 from ...domain.stages import Stage
 from ...exceptions import RunStoppedError
 from ...interfaces import Evaluator
+from ...messages import kind_of
 from ...texts import report as report_text
 from ..ocr_formats import text_of
 from .correction_stage import Proofread
@@ -118,5 +119,5 @@ class ReviewStage:
                     names_hidden=len(anon_map),
                 )
             except OSError as exc:
-                _logger.warning("Could not save evaluation state for %s: %s", file.name, exc)
+                _logger.warning("Evaluation state of %s not saved: %s", file.name, kind_of(exc))
         return Reviewed(text=eval_text or "", warnings=tuple(eval_warnings))

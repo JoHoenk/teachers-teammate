@@ -16,7 +16,14 @@ from ..exceptions import (
     OllamaUnreachableError,
     RunStoppedError,
 )
-from ..messages import answer_abandoned, http_error, message_of, no_first_token, unreachable
+from ..messages import (
+    answer_abandoned,
+    http_error,
+    kind_of,
+    message_of,
+    no_first_token,
+    unreachable,
+)
 
 if TYPE_CHECKING:
     import ollama
@@ -126,8 +133,8 @@ def _abandon(abandoned: threading.Event, on_abandon: Callable[[], None] | None) 
     if on_abandon is not None:
         try:
             on_abandon()
-        except Exception:  # cutting the connection is best effort
-            logger.debug("could not cut the abandoned Ollama connection", exc_info=True)
+        except Exception as exc:  # noqa: BLE001  # cutting the connection is best effort
+            logger.debug("could not cut the abandoned Ollama connection: %s", kind_of(exc))
 
 
 def _first_item[T](

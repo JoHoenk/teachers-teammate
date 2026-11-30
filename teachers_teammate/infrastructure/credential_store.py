@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING
 
 from ..config import gui_store_location, override_root
 from ..domain.credentials import KeyLocation
+from ..messages import kind_of
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QSettings
@@ -68,8 +69,8 @@ def _keyring() -> ModuleType | None:
     try:
         backend = keyring.get_keyring()
         return keyring if getattr(backend, "priority", 0) > 0 else None
-    except Exception:  # a broken backend is "no keychain", whatever it raised
-        LOG.debug("keyring backend could not be loaded", exc_info=True)
+    except Exception as exc:  # noqa: BLE001  # a broken backend is "no keychain", whatever it raised
+        LOG.debug("keyring backend could not be loaded: %s", kind_of(exc))
         return None
 
 
@@ -98,8 +99,8 @@ class CredentialStore:
         if keyring is not None:
             try:
                 value = keyring.get_password(KEYRING_SERVICE, env_key)
-            except Exception:  # locked or cancelled keyring: use the file copy
-                LOG.debug("keyring read failed for %s", env_key, exc_info=True)
+            except Exception as exc:  # noqa: BLE001  # locked or cancelled keyring: use the file copy
+                LOG.debug("keyring read failed for %s: %s", env_key, kind_of(exc))
                 value = None
             if value:
                 return str(value)
@@ -115,7 +116,7 @@ class CredentialStore:
         if keyring is not None:
             try:
                 keyring.set_password(KEYRING_SERVICE, env_key, value)
-            except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001  # locked or cancelled keyring: the file keeps it
                 LOG.warning("keyring write failed for %s; keeping it in the settings file", env_key)
                 # An older key still in the keychain would otherwise be read first and
                 # shadow the new one.  If that delete fails too, ``get`` and :meth:`migrate`
@@ -138,8 +139,8 @@ class CredentialStore:
     def _delete_keyring_value(keyring: ModuleType, env_key: str) -> None:
         try:
             keyring.delete_password(KEYRING_SERVICE, env_key)
-        except Exception:  # nothing stored (PasswordDeleteError) or locked
-            LOG.debug("keyring delete failed for %s", env_key, exc_info=True)
+        except Exception as exc:  # noqa: BLE001  # nothing stored (PasswordDeleteError) or locked
+            LOG.debug("keyring delete failed for %s: %s", env_key, kind_of(exc))
 
     # ── an old plain-text key ─────────────────────────────────────────────────
 
@@ -155,8 +156,8 @@ class CredentialStore:
             return
         try:
             keyring.set_password(KEYRING_SERVICE, env_key, plain)
-        except Exception:  # keep the plain copy; the next start tries again
-            LOG.debug("moving %s into the keyring failed", env_key, exc_info=True)
+        except Exception as exc:  # noqa: BLE001  # keep the plain copy; the next start tries again
+            LOG.debug("moving %s into the keyring failed: %s", env_key, kind_of(exc))
             return
         self._remove_file_value(env_key)
 

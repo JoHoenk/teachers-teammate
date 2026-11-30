@@ -37,7 +37,12 @@ from ...domain.task_text import Kind, Segment, locate, normalise
 from ...domain.text import Text
 from ...exceptions import AnonymizerError, RunStoppedError
 from ...interfaces import AnonymizationMap, Anonymizer, Corrector, Reporter
-from ...messages import message_of, personal_info_removal_failed, personal_info_restore_failed
+from ...messages import (
+    kind_of,
+    message_of,
+    personal_info_removal_failed,
+    personal_info_restore_failed,
+)
 from ...texts import report as report_text
 from ...texts.review import EXPLANATIONS_MISSING, REVIEW_UNMATCHED, personal_info_still_hidden
 from ..proofreading.chunking import join_warnings, merged_review
@@ -140,7 +145,7 @@ def restore_review(
         restored_plain, offsets = restore_with_offsets(sent_plain, anon_map)
         restored = review.map_text(lambda value: anonymizer.restore(value, anon_map))
     except (ValueError, KeyError) as exc:
-        _logger.warning("Could not restore PII in the review of %s: %s", name, exc)
+        _logger.warning("Could not restore PII in the review of %s: %s", name, kind_of(exc))
         return None, True
     raw_plain = Text.parse(transcription, text_format).plain
     remapped = restored.remapped(offsets)

@@ -34,6 +34,7 @@ from ..domain.formatted_text import PLAIN
 from ..domain.proofreading.carry import ReadingFix
 from ..domain.stages import Stage, normalize_stage
 from ..domain.teacher_work import TeacherWork, WorkTooNewError
+from ..messages import kind_of
 from .ocr_formats import text_of
 from .state_repository import StateRepository, compute_file_hash_cached
 from .teacher_work_store import TeacherWorkStore
@@ -136,7 +137,7 @@ class FileDocumentStore:
         try:
             changed = self.change(source, lambda texts: forget_from_stage(texts, name))
         except (WorkTooNewError, OSError) as exc:
-            _logger.warning("Could not drop the work of %s: %s", source.name, exc)
+            _logger.warning("Could not drop the work of %s: %s", source.name, kind_of(exc))
             return False
         if changed is not None:
             self._state_store.invalidate_from_stage(source, name)
@@ -192,7 +193,9 @@ class FileDocumentStore:
             try:
                 self._state_store.reset_correction(source, state)
             except OSError as exc:
-                _logger.warning("Could not reset the proofreading of %s: %s", source.name, exc)
+                _logger.warning(
+                    "Could not reset the proofreading of %s: %s", source.name, kind_of(exc)
+                )
             # A run that answered the fixed text meanwhile keeps its answer: what it stands for
             # is not this fix's proofreading either way.
             return change
@@ -208,7 +211,7 @@ class FileDocumentStore:
                 source_hash=answer.made_from,
             )
         except OSError as exc:
-            _logger.warning("Could not carry the proofreading of %s: %s", source.name, exc)
+            _logger.warning("Could not carry the proofreading of %s: %s", source.name, kind_of(exc))
             return _not_carried(change)
         # A run answered the fixed text meanwhile: its answer is the one the document has.
         return change if kept is not None else _not_carried(change)

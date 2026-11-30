@@ -18,35 +18,46 @@ back as it was.
 
 from __future__ import annotations
 
-import json
 import logging
 from pathlib import Path
 import threading
 
-from ..atomic_file import write_text_atomic
 from ..domain.proofreading.option_marks import OptionMark, has_foreign_verdict
 from ..exceptions import MarksKeptError
 from ..messages import marks_not_replaced
-from .storage_root import resolve_data_folder
+from .json_record_file import (
+    JsonRecordFile,
+    Newer,
+    Record,
+    RecordPolicy,
+    RecordState,
+)
 
-__all__ = ["OptionMarkStore", "default_marks_root"]
+__all__ = ["OptionMarkStore"]
 
 _logger = logging.getLogger(__name__)
 
 FORMAT = "compare-marks/1"
 """The shape of a stored marks file; a newer app writes another one."""
 
-
-def default_marks_root() -> Path:
-    """Return the folder the teacher's verdicts are kept in (tests patch this)."""
-    return resolve_data_folder("compare_marks")
+#: The bytes of a stored file: one indented level, keys sorted.  A file of another version is
+#: left as it is and a save over it is refused — the teacher's verdicts in it cannot be read now,
+#: and losing them costs clicks.  A file that is not JSON has no verdict to lose and is replaced.
+_POLICY = RecordPolicy(
+    indent=1,
+    keys_sorted=True,
+    ensure_ascii=False,
+    version_key="format",
+    versions=(FORMAT,),
+    newer=Newer.REFUSED,
+)
 
 
 class OptionMarkStore:
     """Reads and writes the teacher's verdicts, one file per text."""
 
-    def __init__(self, root: Path | None = None) -> None:
-        self._root = root if root is not None else default_marks_root()
+    def __init__(self, root: Path) -> None:
+        self._root = root
         #: One writer at a time: a click writes while the window reads what is stored.
         self._lock = threading.RLock()
 
@@ -61,15 +72,10 @@ class OptionMarkStore:
 
     def marks(self, text_sha: str) -> tuple[OptionMark, ...]:
         """Return the verdicts about the text *text_sha*: none when nothing is stored."""
-        path = self.path_for(text_sha)
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except FileNotFoundError:  # nothing marked yet
+        record = self._file(text_sha).read()
+        if record.data is None:  # nothing marked yet, or nothing this version reads
             return ()
-        except (OSError, ValueError) as exc:
-            _logger.warning("Cannot read the marks in %s now: %s", path, exc)
-            return ()
-        return self._read(text_sha, data, path)
+        return self._read(text_sha, record.data, self.path_for(text_sha))
 
     def save(self, text_sha: str, marks: tuple[OptionMark, ...]) -> None:
         """Write *marks* as the verdicts about the text *text_sha*; none deletes the file.
@@ -84,7 +90,7 @@ class OptionMarkStore:
             judged = {(mark.start, mark.end, mark.replacement_sha256) for mark in marks}
             foreign = [
                 record
-                for record in self._foreign_records(path)
+                for record in self._foreign_records(self._file(text_sha).read())
                 if (record["start"], record["end"], record["replacement_sha256"]) not in judged
             ]
             if not marks and not foreign:
@@ -93,48 +99,44 @@ class OptionMarkStore:
                 except OSError as exc:
                     _logger.warning("Cannot delete the marks in %s: %s", path, exc)
                 return
-            record = {
+            stored = {
                 "format": FORMAT,
                 "text_sha": text_sha,
                 "marks": [*foreign, *(mark.to_dict() for mark in marks)],
             }
-            write_text_atomic(
-                path, json.dumps(record, ensure_ascii=False, indent=1, sort_keys=True)
-            )
+            self._file(text_sha).write(stored)
 
     @staticmethod
-    def _foreign_records(path: Path) -> list[dict[str, object]]:
-        """Return the verdicts of a newer app that the file at *path* holds, to be written back.
+    def _foreign_records(stored: Record) -> list[dict[str, object]]:
+        """Return the verdicts of a newer app that *stored* holds, to be written back.
 
         Raises:
             MarksKeptError: the file holds verdicts that cannot be read now, or that another
                 version of the app wrote: this save would destroy them.
         """
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except FileNotFoundError:  # nothing marked yet: nothing to lose
-            return []
-        except ValueError:  # no JSON at all: there is no verdict in it to keep
-            return []
-        except OSError as exc:
-            raise MarksKeptError(marks_not_replaced(locked=True)) from exc
-        if not isinstance(data, dict):
-            return []
-        if data.get("format") != FORMAT:
+        if stored.state is RecordState.LOCKED:
+            raise MarksKeptError(marks_not_replaced(locked=True))
+        if stored.state is RecordState.FOREIGN:
             raise MarksKeptError(marks_not_replaced(locked=False))
-        records = data.get("marks")
+        if stored.data is None:  # nothing marked yet, or no JSON at all: no verdict to keep
+            return []
+        records = stored.data.get("marks")
         if not isinstance(records, list):
             return []
         return [
             record for record in records if isinstance(record, dict) and has_foreign_verdict(record)
         ]
 
+    def _file(self, text_sha: str) -> JsonRecordFile:
+        """Return the record file of the verdicts about the text *text_sha*."""
+        return JsonRecordFile(self.path_for(text_sha), _POLICY)
+
     @staticmethod
-    def _read(text_sha: str, data: object, path: Path) -> tuple[OptionMark, ...]:
-        """Return the marks the file at *path* holds about *text_sha*, or none to use."""
-        if not isinstance(data, dict) or data.get("format") != FORMAT:
-            _logger.warning("Ignoring the marks in %s: not a marks file of this app", path)
-            return ()
+    def _read(text_sha: str, data: dict, path: Path) -> tuple[OptionMark, ...]:
+        """Return the marks the file at *path* holds about *text_sha*, or none to use.
+
+        The file is this version's format already: the policy keeps every other one out.
+        """
         if data.get("text_sha") != text_sha:
             _logger.warning("Ignoring the marks in %s: they belong to another text", path)
             return ()

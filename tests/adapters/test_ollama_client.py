@@ -1261,31 +1261,6 @@ def test_chat_with_stats_tells_an_unreachable_server_from_a_failed_request(monke
     assert not isinstance(refused.value, OllamaUnreachableError)
 
 
-def test_the_structured_ollama_wrapper_lets_a_stop_through() -> None:
-    """
-    Given  an Ollama client whose request is cut off by "Stop now"
-    When   invoke_ollama_structured runs
-    Then   RunStoppedError propagates (any other error becomes a transport failure)
-    """
-    from teachers_teammate.infrastructure._llm_invoke import (  # noqa: PLC0415
-        ChatRequest,
-        invoke_ollama_structured,
-    )
-
-    client = MagicMock()
-    client.chat.side_effect = RunStoppedError
-    request = ChatRequest(model="m", prompt="p", temperature=0.2, timeout=1.0)
-
-    with pytest.raises(RunStoppedError):
-        invoke_ollama_structured(client, request, parse=lambda text: (text, ""))
-
-    client.chat.side_effect = RuntimeError("boom")
-    result = invoke_ollama_structured(client, request, parse=lambda text: (text, ""))
-
-    assert result.failure == "transport"
-    assert result.error.startswith("Correction failed (")
-
-
 def test_stop_requested_reads_an_optional_event() -> None:
     """
     Given  no event, an unset event and a set event

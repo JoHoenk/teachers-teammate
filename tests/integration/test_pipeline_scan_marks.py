@@ -17,8 +17,12 @@ from teachers_teammate.domain.page_layout import Box, PageReading, ReadLine
 from teachers_teammate.infrastructure.file_discovery import FileDiscovery
 from teachers_teammate.infrastructure.onnx.store import ModelStore
 from teachers_teammate.infrastructure.pipeline import OCRPipeline
-from teachers_teammate.infrastructure.teacher_work_store import TeacherWorkStore
-from tests.conftest import fake_reader_store, make_config, pipeline_dependencies
+from tests.conftest import (
+    fake_reader_store,
+    make_config,
+    pipeline_dependencies,
+    teacher_work_store,
+)
 from tests.fakes.fake_ollama import FakeOllama
 from tests.fakes.fake_reader import mock_reader
 
@@ -79,7 +83,7 @@ def _run(tmp_path: Path, cfg: Config, store: ModelStore) -> int:
 
 def _check_document(cfg: Config, source: Path, store: ModelStore) -> CheckDocument:
     """Return the document as the Check tab loads it."""
-    services = build_app_services(model_store=store, work_store=TeacherWorkStore())
+    services = build_app_services(model_store=store, work_store=teacher_work_store())
     doc = services.documents.check_document(cfg, source)
     assert doc is not None
     return doc

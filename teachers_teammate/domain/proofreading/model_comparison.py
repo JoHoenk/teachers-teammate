@@ -69,7 +69,7 @@ class Version:
     """Identity of the settings the answer was made with: the row's name in the comparison."""
 
     text: str
-    """The answer, in plain text (see ``TextFormatter.plain_text``)."""
+    """The answer, in plain text (see ``Text.plain``)."""
 
     review: CorrectionReview | None = None
     """The model's explanations, or ``None`` in corrections-only mode."""

@@ -301,7 +301,7 @@ def judge(sent: Sent) -> CheckRun:
     Args:
         sent: The request, the answer and the statistics Ollama reported for it.
     """
-    from teachers_teammate.application.formatting import TextFormatter  # noqa: PLC0415
+    from teachers_teammate.domain.text import Text  # noqa: PLC0415
     from teachers_teammate.infrastructure.ollama_request import ChatStats  # noqa: PLC0415
     from tools.evaluation.run.one_request.correction_schema import (  # noqa: PLC0415
         to_review,
@@ -340,8 +340,8 @@ def judge(sent: Sent) -> CheckRun:
     placed, total, corrected = counted
     if not total:
         return replace(run, verdict=Verdict.NO_SENTENCES)
-    source_plain = TextFormatter.plain_text(sent.sent_text.text, sent.text_format)
-    corrected_plain = TextFormatter.plain_text(corrected, sent.text_format)
+    source_plain = Text.parse(sent.sent_text.text, sent.text_format).plain
+    corrected_plain = Text.parse(corrected, sent.text_format).plain
     explained = count_explained(
         source_plain, corrected_plain, edit_review(source_plain, corrected_plain, to_review(answer))
     )

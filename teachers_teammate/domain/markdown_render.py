@@ -3,7 +3,7 @@
 The canonical Markdown form (CommonMark + GFM strikethrough/tables + inline ``<sup>``/``<sub>``/
 ``<u>``) and the markup-free plain form are pure transformations of the model, so they live next
 to it: an edit made through :class:`~.text.Text` renders here, without a widget and without the
-parser.  ``infrastructure.ocr_formats`` keeps the :class:`TextRenderer` adapters, which delegate.
+parser.  ``infrastructure.ocr_formats`` renders through these functions.
 
 Pure: no I/O, no parser, no Qt.
 """

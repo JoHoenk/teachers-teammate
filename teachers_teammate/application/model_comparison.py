@@ -55,11 +55,11 @@ from ..domain.proofreading.text_loss import words as count_words
 from ..domain.stages import Stage
 from ..domain.task_text import passage_parts
 from ..domain.teacher_work import text_identity
+from ..domain.text import Text
 from ..exceptions import RunStoppedError, StageError
 from ..interfaces import LoggingReporter, Reporter
 from ..messages import Message, detail, log_failure, message_of, model_not_compared
 from .document_view import DocumentStateView
-from .formatting import TextFormatter
 from .ports import (
     CompareResults,
     OllamaServer,
@@ -272,7 +272,7 @@ class ModelComparisonService:
         if view is None or not view.transcription.strip():
             return None
         text_format = normalize_text_format(view.text_format)
-        plain = TextFormatter.plain_text(view.transcription, text_format)
+        plain = Text.parse(view.transcription, text_format).plain
         if not plain.strip():
             return None
         # A comparison leaves out what a run with these settings leaves out.
@@ -303,7 +303,7 @@ class ModelComparisonService:
             return None
         return Version(
             key=view.correction_config_hash,
-            text=TextFormatter.plain_text(machine, text_format),
+            text=Text.parse(machine, text_format).plain,
             review=view.answer_review,
         )
 
@@ -432,7 +432,7 @@ class ModelComparisonService:
             provider=candidate.provider,
             model=candidate.model,
             language=config.language,
-            text=TextFormatter.plain_text(answer.text, source.text_format),
+            text=Text.parse(answer.text, source.text_format).plain,
             review=answer.review,
             seconds=asked.seconds,
             fell_back=answer.outcome.fell_back,

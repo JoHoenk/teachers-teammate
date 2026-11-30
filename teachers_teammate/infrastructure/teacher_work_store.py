@@ -19,35 +19,30 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import UTC, datetime
-import json
 import logging
 from pathlib import Path
 import threading
 
-from ..atomic_file import write_text_atomic
 from ..domain.teacher_work import TeacherWork, WorkTooNewError
 from ..messages import work_saved_by_newer_version
-from .storage_root import resolve_data_folder
+from .json_record_file import Damaged, JsonRecordFile, Newer, RecordPolicy, RecordState
 
-__all__ = [
-    "TeacherWorkStore",
-    "default_work_root",
-]
+__all__ = ["TeacherWorkStore"]
 
 _logger = logging.getLogger(__name__)
 
-
-def default_work_root() -> Path:
-    """Return the folder the teacher's work is kept in (tests patch this)."""
-    return resolve_data_folder("work")
+#: The bytes of a stored work: two indented levels, the record's own key order, a text kept as it
+#: is.  A file that is not a work file at all is moved aside, so a person can look at it; one that
+#: cannot be opened right now is never written over.  The version is a field of the record itself,
+#: so which work files this app reads is ``TeacherWork.from_dict``'s answer, not the policy's.
+_POLICY = RecordPolicy(ensure_ascii=False, damaged=Damaged.SET_ASIDE, newer=Newer.REFUSED)
 
 
 class TeacherWorkStore:
     """Reads and writes the teacher's work, one file per essay."""
 
-    def __init__(self, root: Path | None = None) -> None:
-        self._root = root if root is not None else default_work_root()
+    def __init__(self, root: Path) -> None:
+        self._root = root
         #: Hashes whose file was written by a newer version: a write would lose what it holds.
         self._too_new: set[str] = set()
         #: One writer at a time: the window writes from the GUI thread and from background
@@ -106,11 +101,12 @@ class TeacherWorkStore:
             stored = replace(changed, source_hash=source_hash, name=name)
             if stored == held:
                 return stored
-            write_text_atomic(
-                self.path_for(source_hash),
-                json.dumps(stored.to_dict(), indent=2, ensure_ascii=False),
-            )
+            self._file(source_hash).write(stored.to_dict())
             return stored
+
+    def _file(self, source_hash: str) -> JsonRecordFile:
+        """Return the record file of the essay whose content hash is *source_hash*."""
+        return JsonRecordFile(self.path_for(source_hash), _POLICY)
 
     def _read(self, source_hash: str) -> TeacherWork | None:
         """Return the work of *source_hash*; raise ``OSError`` for a file that cannot be read.
@@ -118,38 +114,28 @@ class TeacherWorkStore:
         Under the store's lock, so a read in this process never sees a write of it half done.
         """
         with self._lock:
-            path = self.path_for(source_hash)
-            try:
-                raw = json.loads(path.read_text(encoding="utf-8"))
-            except FileNotFoundError:
+            record = self._file(source_hash).read()
+            if record.error is not None:
+                # It cannot be opened or moved aside now: it is not a work, and no write goes
+                # over it.
+                raise record.error
+            if record.state is RecordState.MISSING:
                 self._too_new.discard(source_hash)
                 return None
-            except ValueError:
-                # Not JSON, or not UTF-8: the file itself is broken.
-                self._move_aside(path)
+            if record.data is None:  # not a work file: it was moved aside
                 return None
             try:
-                work = TeacherWork.from_dict(raw if isinstance(raw, dict) else {})
+                work = TeacherWork.from_dict(record.data)
             except WorkTooNewError:
                 self._too_new.add(source_hash)
                 return None
             except ValueError:
-                self._move_aside(path)
+                self._file(source_hash).set_aside()
                 return None
             if work.source_hash != source_hash:
                 # The file is named after its content; one that says otherwise is not this
                 # essay's.
-                self._move_aside(path)
+                self._file(source_hash).set_aside()
                 return None
             self._too_new.discard(source_hash)
             return work
-
-    def _move_aside(self, path: Path) -> None:
-        """Move a broken file out of the way, so it is not read again and not lost.
-
-        Raises:
-            OSError: the file cannot be moved.  It then stays where it is and the caller must
-                not write over it.
-        """
-        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-        path.replace(path.with_name(f"{path.name}.broken-{stamp}"))

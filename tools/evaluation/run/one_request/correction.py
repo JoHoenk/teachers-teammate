@@ -44,14 +44,9 @@ from teachers_teammate.domain.correction_policy import CUT_OFF_TRIES, normalize_
 from teachers_teammate.domain.formatted_text import TextFormat
 from teachers_teammate.domain.proofreading.result import CorrectionOutcome
 from teachers_teammate.domain.request_profile import DEFAULT_REQUEST_PROFILE, RequestProfile
-from teachers_teammate.infrastructure.proofreading.port import (
-    REVIEW_TIMEOUT_CAP,  # noqa: F401  # re-exported for the tests that pin the timeout
-    LangChainPort,
-    ModelPort,
-    OllamaPort,
-    StepRequest,
-    _review_timeout,  # noqa: F401  # re-exported for the tests that pin the timeout
-)
+from teachers_teammate.infrastructure.proofreading.langchain_port import LangChainPort
+from teachers_teammate.infrastructure.proofreading.ollama_port import OllamaPort
+from teachers_teammate.infrastructure.proofreading.port import ModelPort, StepRequest
 from teachers_teammate.infrastructure.proofreading.runner import StepRunner
 from teachers_teammate.interfaces import Corrector
 

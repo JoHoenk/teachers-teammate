@@ -18,7 +18,7 @@ typical learner errors for the writing models.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 import logging
 from pathlib import Path
@@ -32,6 +32,7 @@ from ..domain.model_tags import normalize_tag
 from ..domain.performance_estimate import (
     ModelSpeed,
     ProbeResult,
+    ProgressFn,
     SpeedStep,
     StepOutcome,
     StepResult,
@@ -55,9 +56,6 @@ from .ollama_request import ChatStats, proofreading_options
 from .onnx.store import ModelStore
 
 _logger = logging.getLogger(__name__)
-
-#: ``(step, model, number of the step, number of steps)``: what the probe reports as it starts a step.
-ProgressFn = Callable[[SpeedStep, str, int, int], None]
 
 #: Seconds one measuring request may take.  A model that needs longer is reported as too slow
 #: for that step instead of holding the panel.

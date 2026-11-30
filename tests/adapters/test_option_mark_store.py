@@ -47,6 +47,42 @@ def test_a_stored_mark_comes_back_as_it_went_in(tmp_path: Path) -> None:
     assert store.marks(TEXT_SHA) == (right, wrong)
 
 
+def test_a_saved_mark_is_written_in_the_bytes_of_before(tmp_path: Path) -> None:
+    """
+    Given  one right verdict on the words ``[4, 9)`` of a text
+    When   it is saved
+    Then   the file holds exactly the bytes this app has always written: one indented level,
+           sorted keys, the verdict's own words kept out
+    """
+    mark = OptionMark(
+        text_sha=TEXT_SHA,
+        start=4,
+        end=9,
+        replacement_sha256="b" * 64,
+        verdict=Verdict.RIGHT,
+    )
+
+    OptionMarkStore(tmp_path).save(TEXT_SHA, (mark,))
+
+    written = (tmp_path / f"{TEXT_SHA}.json").read_text(encoding="utf-8")
+
+    assert (
+        written
+        == """{
+ "format": "compare-marks/1",
+ "marks": [
+  {
+   "end": 9,
+   "replacement_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "start": 4,
+   "verdict": "right"
+  }
+ ],
+ "text_sha": "a1b2c3"
+}"""
+    )
+
+
 def test_a_mark_holds_no_text_of_the_document(tmp_path: Path) -> None:
     """
     Given  a verdict on a long replacement

@@ -33,16 +33,17 @@ from ..infrastructure.gpu_detector import SystemHardwareProbe
 from ..infrastructure.key_facts import MachineKeyFacts
 from ..infrastructure.llm_factory import LlmFactoryProviders
 from ..infrastructure.ollama_client import OllamaClient
+from ..infrastructure.ollama_host import ollama_server
 from ..infrastructure.onnx.store import ModelStore
-from ..infrastructure.option_mark_store import OptionMarkStore, default_marks_root
+from ..infrastructure.option_mark_store import OptionMarkStore
 from ..infrastructure.performance_probe import PerformanceProbe
 from ..infrastructure.pipeline import OCRPipeline
 from ..infrastructure.release_feed import GitHubReleaseFeed
 from ..infrastructure.spacy_models import SpacyModels
-from ..infrastructure.speed_store import SampleStore
+from ..infrastructure.speed_store import SampleStore, now_stamp
 from ..infrastructure.stage_builder import LlmBuilderWithKeys, PipelineComponentFactory
 from ..infrastructure.state_repository import StateRepository
-from ..infrastructure.storage_root import compare_root, resolve_data_root
+from ..infrastructure.storage_root import compare_root, resolve_data_folder, resolve_data_root
 from ..infrastructure.teacher_work_store import TeacherWorkStore
 from ..infrastructure.workflow.proofread_unit import proofread_unit_for
 from ..interfaces import SleepBlocker
@@ -74,6 +75,7 @@ if TYPE_CHECKING:
 
     from ..config import Config
     from ..domain.key_facts import KeyFacts
+    from ..domain.ollama_address import ServerLocator
     from ..infrastructure.diagnostics import Diagnostics
     from ..interfaces import Reporter
     from .ports import ProofreadingUnit
@@ -154,6 +156,8 @@ class _Parts:
     addon_state: AddonPackages
     names: SpacyModels
     samples: SampleStore
+    locate: ServerLocator
+    """Says whose computer an Ollama address is: the one answer the whole app classifies with."""
 
 
 def build_app_services(  # noqa: PLR0913  # one keyword per part a caller replaces
@@ -185,7 +189,7 @@ def build_app_services(  # noqa: PLR0913  # one keyword per part a caller replac
     speeds = _speed_estimates(parts, providers)
     anonymization = AnonymizationService(names=parts.names)
     addons = _addons(parts, providers, reader, anonymization)
-    data_flow = _data_flow(providers, anonymization)
+    data_flow = _data_flow(parts, providers, anonymization)
     recommendations = _recommendations(parts, providers, speeds)
     setup = _setup(parts, providers, reader, recommendations, anonymization, addons)
     key_facts = MachineKeyFacts(parts.model_store)
@@ -245,7 +249,9 @@ def _parts(  # noqa: PLR0913  # the parts build_app_services passes on
 ) -> _Parts:
     """Return what the services are built from, each part built here or handed in."""
     online = LlmFactoryProviders()
-    ollama_service = OllamaServerService()
+    # One answer about whose computer a server is, for every service below.
+    locate = ollama_server
+    ollama_service = OllamaServerService(locate=locate)
     keys = ApiKeys(CredentialStore(), providers=online)
     return _Parts(
         keys=keys,
@@ -255,7 +261,7 @@ def _parts(  # noqa: PLR0913  # the parts build_app_services passes on
         state_repository_factory=state_repository_factory or StateRepository,
         component_factory=component_factory
         or PipelineComponentFactory(build_llm=LlmBuilderWithKeys(keys.key_for)),
-        work_store=work_store or TeacherWorkStore(),
+        work_store=work_store or TeacherWorkStore(resolve_data_folder("work")),
         model_store=model_store or ModelStore(),
         sleep_blocker=sleep_blocker or power.default_sleep_blocker(),
         ollama_service=ollama_service,
@@ -264,14 +270,21 @@ def _parts(  # noqa: PLR0913  # the parts build_app_services passes on
         addon_state=AddonPackages(),
         names=SpacyModels(),
         samples=SampleStore(),
+        locate=locate,
     )
 
 
 def _reading(parts: _Parts) -> tuple[ProviderService, ReaderService]:
     """Return the providers and the text recognition: what reads a page, and with what."""
-    providers = ProviderService(ollama=parts.ollama, credentials=parts.keys, online=parts.online)
+    providers = ProviderService(
+        ollama=parts.ollama,
+        credentials=parts.keys,
+        online=parts.online,
+        locate=parts.locate,
+    )
     reader = ReaderService(
         model_store=parts.model_store,
+        locate=parts.locate,
         component_factory=parts.component_factory,
         providers=providers,
     )
@@ -289,6 +302,7 @@ def _speed_estimates(parts: _Parts, providers: ProviderService) -> SpeedEstimate
         samples=parts.samples,
         # The reading step prepares its test page with the page models a run reads with.
         probe_factory=functools.partial(PerformanceProbe, model_store=parts.model_store),
+        now=now_stamp,
     )
 
 
@@ -308,10 +322,13 @@ def _addons(
     )
 
 
-def _data_flow(providers: ProviderService, anonymization: AnonymizationService) -> DataFlowService:
+def _data_flow(
+    parts: _Parts, providers: ProviderService, anonymization: AnonymizationService
+) -> DataFlowService:
     """Return the box that says where a step runs and what it would send."""
     return DataFlowService(
         provider_info=providers.get_provider_info,
+        locate=parts.locate,
         provider_region=providers.get_provider_data_region,
         anonymizer_models=anonymization.describe_anonymizer_models,
     )
@@ -326,6 +343,7 @@ def _recommendations(
         machine_factor=lambda url, task: speeds.machine_factors(url).for_category(task),
         hardware=parts.hardware,
         ollama=parts.ollama,
+        locate=parts.locate,
     )
 
 
@@ -345,6 +363,7 @@ def _setup(
         anonymization=anonymization,
         reader=reader,
         addons=addons,
+        locate=parts.locate,
     )
 
 
@@ -400,6 +419,7 @@ def _run_checks(
             anonymization=anonymization,
             addons=addons,
             documents=documents,
+            locate=parts.locate,
         ),
     )
 
@@ -423,6 +443,7 @@ def _run(
             work_store=parts.work_store,
             samples=parts.samples,
             client_factory=OllamaClient,
+            locate=parts.locate,
         ),
         recommendations=recommendations,
         anonymization=anonymization,
@@ -460,6 +481,7 @@ def _comparison(
             reporter=reporter,
             samples=parts.samples,
             client_factory=OllamaClient,
+            locate=parts.locate,
             stop_event=stop_event,
             # The window a run with these settings would use: the key computed here is its key.
             hardware=recommendations.cached_hardware_profile(
@@ -471,11 +493,11 @@ def _comparison(
         """Return the proofreading key a run with *config* would write on this computer."""
         return correction_key(config, windows_for(config, recommendations=recommendations), facts)
 
-    store = CompareStore()
+    store = CompareStore(compare_root())
     service = ModelComparisonService(
         ComparisonParts(
             store=store,
-            option_marks=OptionMarkStore(),
+            option_marks=OptionMarkStore(_marks_root()),
             unit_for=unit_for,
             documents=documents.load_view,
             key_of=key_of,
@@ -490,12 +512,21 @@ def _comparison(
     return service, candidates
 
 
+def _marks_root() -> Path:
+    """Return the folder of the teacher's verdicts on compared changes.
+
+    One name for the store and for the teacher's own work *Delete stored results* deletes only on
+    request, so the two cannot part.
+    """
+    return resolve_data_folder("compare_marks")
+
+
 def _own_work_beside_the_store() -> tuple[Path, ...]:
     """Return the folders of the teacher's own work that ``TeacherWorkStore`` does not hold.
 
     Their verdicts on compared changes, and ``benchmark``: run history no part of the app reads.
     """
-    return (default_marks_root(), resolve_data_root() / "benchmark")
+    return (_marks_root(), resolve_data_root() / "benchmark")
 
 
 def inject_addon_packages_dir() -> None:

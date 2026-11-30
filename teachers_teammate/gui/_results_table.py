@@ -7,7 +7,7 @@ an action that needs one reads the document through the service.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, ClassVar
@@ -27,9 +27,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..application.data_flow import sent_location
 from ..application.queue import QueueRow, StageState
-from ..domain.data_location import SentStatus
+from ..domain.data_location import SentRecord, SentStatus, StageLocation
 from ..domain.formatted_text import PLAIN, TextFormat
 from ..domain.proofreading.review import CorrectionReview
 from ..domain.run_summary import FileOutcome, FileStatus
@@ -135,8 +134,21 @@ class ResultsTable(QTableWidget):
         _COL_EVALUATION: _theme.STAGE_EVALUATION,
     }
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        *,
+        sent_location: Callable[[SentRecord], StageLocation],
+    ) -> None:
+        """Create the table.
+
+        Args:
+            parent: The widget the table lives in.
+            sent_location: Says where a stored result was made.  The window passes the data-flow
+                service's answer, so the tooltip and the privacy badge cannot disagree.
+        """
         super().__init__(0, 7, parent)
+        self._sent_location = sent_location
         #: What the store says about each file, keyed by source id.
         self._rows: dict[str, QueueRow] = {}
         #: What the run is doing with each file, on top of its row.
@@ -497,7 +509,7 @@ class ResultsTable(QTableWidget):
         status = row.sent.get(stage) if stage else None
         # A stage the run is redoing has no stored result to describe any more.
         sent = (
-            txt.sent_lines(status, stage, sent_location(status.record))
+            txt.sent_lines(status, stage, self._sent_location(status.record))
             if isinstance(status, SentStatus) and not self._stage_is_live(live, stage)
             else ()
         )

@@ -47,9 +47,9 @@ from ..domain.proofreading.review import (
     explained_sentences,
 )
 from ..domain.task_text import Segment
+from ..domain.text import Text
 from ..interfaces import DocumentCreator
 from .docx_comments import BODY_PT, marks_for, write_marked_text
-from .ocr_formats import plain_text_of
 
 _logger = logging.getLogger(__name__)
 
@@ -368,8 +368,8 @@ class DocxDocumentCreator(DocumentCreator):
         if review is not None:
             labels = labels_for(self._labels_language)
             if corrected:
-                raw_plain = plain_text_of(transcription, text_format)
-                corrected_plain = plain_text_of(corrected, text_format)
+                raw_plain = Text.parse(transcription, text_format).plain
+                corrected_plain = Text.parse(corrected, text_format).plain
                 aligned = align(raw_plain, corrected_plain, review)
                 self._add_explanations(
                     doc, explained_sentences(aligned, raw_plain, corrected_plain), labels
@@ -436,10 +436,10 @@ class DocxDocumentCreator(DocumentCreator):
 
         labels = labels_for(self._labels_language)
         pending: list[tuple[int, str]] = []
-        raw_plain = plain_text_of(transcription, text_format)
+        raw_plain = Text.parse(transcription, text_format).plain
         # Without a corrected text the two texts are the same: there is no change to mark, but the
         # unclear expressions of the review are still commented on their words.
-        corrected_plain = plain_text_of(corrected, text_format) if corrected else raw_plain
+        corrected_plain = Text.parse(corrected, text_format).plain if corrected else raw_plain
         aligned = align(raw_plain, corrected_plain, review or CorrectionReview())
         write_marked_text(content[1], raw_plain, marks_for(aligned, labels, raw_plain), pending)
         if review is not None:
@@ -531,7 +531,7 @@ class DocxDocumentCreator(DocumentCreator):
         from .ocr_formats import parse_stored_text  # noqa: PLC0415
 
         doc = parse_stored_text(markdown, "markdown")
-        greyed = _task_blocks(doc, plain_text_of(markdown, "markdown"), task) if task else set()
+        greyed = _task_blocks(doc, Text.parse(markdown, "markdown").plain, task) if task else set()
         self._fill_cell_document(cell, doc, greyed)
 
     def _fill_cell_document(

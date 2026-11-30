@@ -379,7 +379,7 @@ class LocalAiPage(SetupPage):
         layout.addWidget(self._status_holder)
 
         saved = normalize_saved_ollama_url(context.settings.get("ollama_url"))
-        local = self._context.app_service.ollama.is_local(saved, include_wsl_host=True)
+        local = self._context.app_service.ollama.place(saved).is_this_computer
         self._here = QRadioButton(LOCAL_AI_HERE)
         self._server = QRadioButton(LOCAL_AI_SERVER)
         self._here.setChecked(local)
@@ -423,8 +423,9 @@ class LocalAiPage(SetupPage):
     def ollama_url(self) -> str:
         """Return the address Ollama runs at, as the page shows it."""
         text = self._url.text().strip()
-        if self._here.isChecked() and not self._context.app_service.ollama.is_local(
-            text, include_wsl_host=True
+        if (
+            self._here.isChecked()
+            and not self._context.app_service.ollama.place(text).is_this_computer
         ):
             return DEFAULTS["ollama_url"]
         return normalize_ollama_url(text)
@@ -470,8 +471,11 @@ class LocalAiPage(SetupPage):
         on_server = self._server.isChecked()
         self._url.setEnabled(on_server)
         self._find.setEnabled(on_server)
-        if not on_server and not self._context.app_service.ollama.is_local(
-            self._url.text().strip(), include_wsl_host=True
+        if (
+            not on_server
+            and not self._context.app_service.ollama.place(
+                self._url.text().strip()
+            ).is_this_computer
         ):
             self._url.setText(DEFAULTS["ollama_url"])
         self._follow_address()
@@ -481,7 +485,7 @@ class LocalAiPage(SetupPage):
 
     def _on_use_server(self, url: str) -> None:
         """Take the server the status line found, because the teacher pressed "Use it"."""
-        if self._context.app_service.ollama.is_local(url, include_wsl_host=True):
+        if self._context.app_service.ollama.place(url).is_this_computer:
             self._here.setChecked(True)
         else:
             self._server.setChecked(True)
@@ -499,9 +503,7 @@ class LocalAiPage(SetupPage):
 
     def _refresh_computer_text(self) -> None:
         """Say whose computer the suggestions are for: this one, or the one Ollama runs on."""
-        other = not self._context.app_service.ollama.is_local(
-            self.ollama_url(), include_wsl_host=True
-        )
+        other = not self._context.app_service.ollama.place(self.ollama_url()).is_this_computer
         self._computer_heading.setText(
             LOCAL_AI_OTHER_PC_HEADING if other else LOCAL_AI_THIS_PC_HEADING
         )

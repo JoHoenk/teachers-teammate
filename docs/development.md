@@ -402,11 +402,13 @@ Rules in `domain/ollama_discovery.py` (pure: `OLLAMA_HOST` parsing, `/proc/net/r
 (`probe_server`, `discover_this_computer`, `scan_network`) and `infrastructure/wsl.py`.  The only
 entry point for the GUI is `OllamaServerService.discover_ollama_servers(scope)`.
 
-What an address *is* — its normal form, its host, whether it points at this computer, whether a
-model name is installed — is `domain/ollama_address.py`, pure and reachable without a lazy import.
-It takes this computer's names as lookups, so the cheap loopback check answers the default address
-without a socket or DNS call.  Both lookups are required arguments; `OllamaServerService.is_local`
-and `ollama_host.ollama_server` pass `own_host_names` and `windows_host_addresses`.
+What an address *is* — its normal form, its host, whose computer it is on (`ServerAddress`,
+`ServerPlace`), whether a model name is installed — is `domain/ollama_address.py`, pure and
+reachable without a lazy import.  `locate_server` takes this computer's names as lookups, so the
+cheap loopback check answers the default address without a socket or DNS call.  Both lookups are
+required arguments; `ollama_host.ollama_server` passes `own_host_names` and
+`windows_host_addresses`, and the composition hands it to every service as the one `locate`
+(`ServerLocator`).
 
 - `DiscoveryScope.THIS_COMPUTER`: the `OLLAMA_HOST` address, `127.0.0.1:11434`, and -- inside WSL --
   the Windows host (default gateway, then name servers; no `wsl.exe`, that would start a
@@ -420,10 +422,9 @@ and `ollama_host.ollama_server` pass `own_host_names` and `windows_host_addresse
   (`AiSetupPage.set_server_url`); the main window runs one silent THIS_COMPUTER search per saved
   address when Ollama is unreachable and offers the hit as "Use it" (`found_server_fix`,
   `COMMAND_USE_SERVER`).
-- Privacy: `OllamaServerService.is_local(url, include_wsl_host=True)` counts the Windows host of
-  WSL as this computer; the rule itself is `domain/ollama_address.py:is_local_ollama_url`.
-  Hardware and memory probing keep the default (`False`): from inside WSL those figures belong
-  to the Linux side.
+- Privacy: `ServerAddress.is_this_computer` counts the Windows host of WSL
+  (`ServerPlace.WINDOWS_HOST`) as this computer.  Hardware and memory probing ask for
+  `ServerPlace.THIS_COMPUTER` alone: from inside WSL those figures belong to the Linux side.
 
 ## Stopping a run and run outcomes
 
@@ -447,9 +448,10 @@ Rules that keep a stop honest:
   it, so a stopped file keeps it and the next run reuses it.  A request cut off by the stop is
   never stored as a result: `RunStoppedError` leaves the step before anything is recorded.
 * **The event is the truth, `RunStoppedError` is the fast exit.**  It is not an `OCRError`
-  on purpose.  The Ollama wrappers in `_llm_invoke` re-raise it instead of degrading it to a
-  warning (any other error still becomes one, and is a failure even when Stop now was pressed
-  at the same moment); a new wrapper that catches every exception must do the same.
+  on purpose.  The model ports (`proofreading/ollama_port.py`, `proofreading/langchain_port.py`)
+  re-raise it instead of degrading it to a warning (any other error still becomes one, and is a
+  failure even when Stop now was pressed at the same moment); a new wrapper that catches every
+  exception must do the same.
   The stages check the event between steps (`StageShared.stopping()`) and **before** a slow
   anonymization pass, and each raises `Stopped` (`stopped_result(stage, ...)`) itself.
   The stop carries the stage (`ProcessingResult.stopped_stage`, one of `ocr`, `correction`,
@@ -627,7 +629,7 @@ typed by hand.  Such a reference is no truth, only what one other model read.
 `tools/ocr_eval/` reads one page set with the app's own preparation, the app's own reader
 (`PpOcrProcessor(store, settings=…)`), the app's own Ollama request (`ocr_options`,
 `encode_image`) and the app's own OCR answer handling (`clean_ocr_text`, `OcrOutputPostprocessor`,
-`plain_text_of`), and keeps the numbers in the store:
+`Text.parse`), and keeps the numbers in the store:
 
 ```bash
 bazel run //tools/ocr_eval:cli -- screen --url http://127.0.0.1:11434
@@ -719,7 +721,7 @@ page on a thread of its own while the engine's requests run; without its models 
 layout, no mark and no message.  `Config.scan_marks` switches all of it off, and
 `DocumentService.check_document` then serves no places.
 
-② carries the places into the teacher's transcription (`TextFormatter.plain_text` of
+② carries the places into the teacher's transcription (`Text.parse` of
 `DocumentStateView.reading` against `transcription`) and ③ is `mark_for_cursor`
 (`application/check_document.py`): the sentence is the corrected text's where there is one,
 carried into the transcription, and the transcription's otherwise.  A sentence is marked when
@@ -1067,7 +1069,7 @@ correction hash` into each part, so the same settings never ask again.
 corrected 5 (where bound) else 4, the answer itself (text 4) as `answer`, and `status()` for the
 `WorkStatus` a reader marks.  Its reading and transcription are `Text` values, not strings, so
 the reader parses each once (`Text.plain`, `Text.document`); *text_of* is
-`infrastructure/ocr_formats.text_of`, because the domain has no parser.  `domain/document_texts.py`
+`infrastructure/ocr_formats.text_of`, the adapters' name for `Text.parse`.  `domain/document_texts.py`
 holds one function per event — `read`, `fix_reading`, `answered`, `edit`, `check`, `look_at`,
 `keep`, `proofread_as_student`, `forget_not_task`, `drop_unbound_corrections`,
 `forget_from_stage` — each taking the texts and returning the texts, so the window, the CLI and a
@@ -1294,14 +1296,15 @@ engine output ─► clean_ocr_text ─► OcrOutputPostprocessor ─► text + 
 | `OcrOutputParser` | `interfaces.py` | one notation → `FormattedDocument` (`can_parse`, `parse`) |
 | `ChandraHtmlParser`, `MarkdownParser`, `PlainTextParser` | `infrastructure/ocr_formats/` | tried in that order; plain always matches |
 | `DocumentFilter` (`DropPageFurniture`) | `infrastructure/ocr_formats/filters.py` | drops page numbers from headers/footers (other header/footer text is content and stays) |
-| `MarkdownRenderer`, `PlainTextRenderer` | `infrastructure/ocr_formats/renderers.py`, rendering in `domain/markdown_render.py` | canonical Markdown for storage; markup-free text for diffs and metrics |
+| Canonical Markdown parser | `domain/markdown_parse.py` | the notation the app stores, read back: paragraphs, headings, lists, tables, emphasis, strike-through, the inline tags; an HTML block or a fence is one plain paragraph |
 | `Text` | `domain/text.py` | one text with its notation: `source`, `format`, `plain` (the space of every offset), the parsed `document`, `apply(edits)` |
-| `TextFormatter` | `application/formatting.py` | what adapters (GUI/CLI) call; they never import parsers |
+| `render_markdown`, `render_plain`, `render` | `domain/markdown_render.py` | the model back to the notation: canonical Markdown for storage, markup-free text for diffs and metrics |
 
 **A text is a value.**  A text and its notation travel together as a `Text`, so a reader derives
 its plain text once instead of passing a `(str, text_format)` pair around.
-`infrastructure/ocr_formats.text_of(source, text_format)` builds one where the parsers are,
-`TextFormatter.text(...)` where only an adapter may look them up, and `Text.apply(edits)` makes a
+`Text.parse(source, text_format)` builds one and memoises it (the canonical Markdown through
+`domain/markdown_parse.py`), `infrastructure/ocr_formats.text_of` is the name the adapters know, and
+`Text.apply(edits)` makes a
 plain-position edit — `domain/document_edits.py` decides which edits, the same rule the window
 applies through Qt so that a card action stays one undo step.  No `text_format` parameter has a
 default: a forgotten one reads a Markdown text as plain, which loses its marks without an error,
@@ -1327,7 +1330,7 @@ wrapping code fence are removed. A correction of a Markdown text is read as Mark
 written back canonically; for a plain text, markup the model added on its own is removed. A
 failed call returns its fallback untouched.
 
-**Escaping.** `MarkdownRenderer` escapes only what CommonMark would interpret (`snake_case`
+**Escaping.** `render_markdown` escapes only what CommonMark would interpret (`snake_case`
 words and e-mail addresses stay free of backslashes, so the anonymizer's patterns still
 match). Inline styles use Markdown delimiters when their flanking rules allow it and fall
 back to `<b>`/`<i>`/`<s>` tags next to punctuation or other delimiters, so parsing the stored
@@ -1340,7 +1343,7 @@ is recorded only where counting from 1 would be wrong).
 |---|---|
 | Corrector | the stored text with its marks stripped and crossed-out words held back, restored afterwards (`domain/proofreading/markdown_shield.py`) |
 | Evaluator | the stored text; for Markdown the system prompt gains a notation hint (`domain/review_prompts.py`): crossed-out words are not evaluated; inserted words belong to the sentence |
-| Diff tab | `PlainTextRenderer` output — formatting marks never count as differences, crossed-out words are kept |
+| Diff tab | `render_plain` output — formatting marks never count as differences, crossed-out words are kept |
 | DOCX | Word runs (bold, italic, underline, strikethrough, super-/subscript), headings, indented lists, nested tables |
 | Check tab | formatted rich text (`gui/check/_text_views.py`); **⋯ → Show Markdown source** shows the stored Markdown of the view in front |
 
@@ -1348,7 +1351,7 @@ is recorded only where counting from 1 would be wrong).
 Ctrl+Shift+= inserted above the line). The keys and the context menu's formatting actions are
 offered only for a Markdown text: a plain text is stored through the plain renderer, which drops
 every character style. Edits are converted back to Markdown (`document_from_qt` →
-`MarkdownRenderer`) and saved like any other manual edit. Bounding boxes of layout engines are
+`render_markdown`) and saved like any other manual edit. Bounding boxes of layout engines are
 not kept.
 
 **Adding a notation** (hOCR, DocTags, …): implement `OcrOutputParser` in
@@ -1370,8 +1373,8 @@ explanation; an `UnclearNote` has a span in the raw text, the expression, why it
 recommendation.  The edits are always the diff of the student's text against the corrected text
 (`word_diff`), so the model explains edits but never places them.
 
-**The offsets are in the plain text of the stored `transcription`** — `plain_text_of(transcription,
-text_format)`, crossed-out words included, real names.  The exchange makes them in the plain
+**The offsets are in the plain text of the stored `transcription`** — `Text.parse(transcription,
+text_format).plain`, crossed-out words included, real names.  The exchange makes them in the plain
 text of what it was sent, so the two producers that change that text fix the offsets before
 anything stores them:
 
@@ -1431,19 +1434,20 @@ explanation per edit; the exchange rows are pinned by a test.
 own answer shape (a plain text for ①, a schema for ② and ③), so there is nothing for a teacher to
 edit.
 
-**Failures** (`infrastructure/_llm_invoke.py:StructuredResult`). A schema-bound request
-ends as success or as one of three failures. `transport`: the provider call raised; the
+**Failures** (`infrastructure/proofreading/langchain_port.py:StructuredResult`). A schema-bound
+request ends as success or as one of three failures. `transport`: the provider call raised; the
 message is the complete "Correction failed (…)." sentence, and it becomes the `StageError` that
 ends the file.
-`unsupported`: the model or provider cannot bind a schema at all; no repair is attempted.
-`invalid`: it answered, but not in the schema. An invalid answer with some text gets one
-repair request that quotes the validation error, not the rejected answer. Unsupported, invalid-and-empty and
-still-invalid answers all end in the corrections-only fallback for that file, with the
-fixed fallback warning; the raw validation error is only ever sent back to the model.
+`invalid`: it answered, but not in the schema — or the model or provider cannot bind a schema at
+all, which no repair request can mend either. An invalid answer with some text gets one repair
+request that quotes the validation error, not the rejected answer. A provider that cannot bind a
+schema, an invalid-and-empty answer and a still-invalid answer all end in the corrections-only
+fallback for that file, with the fixed fallback warning; the raw validation error is only ever
+sent back to the model.
 A `transport` failure raises a `StageError` for that file; a step ① answer that cannot be used
 is a `failed` outcome, so the unchanged source is never stored as a finished correction either;
 a corrections-only fallback is an outcome and is stored. An
-Ollama server that answers the `format` request with HTTP 400/422 counts as `unsupported`
+Ollama server that answers the `format` request with HTTP 400/422 counts as `invalid`
 (`OCRError.status_code`), not as a network failure.
 
 In the diff the changed and unclear words themselves are the links (`note:N`,
@@ -1485,7 +1489,9 @@ stores and every reader reads.
 | `domain/proofreading/paragraph_gaps.py` | `collapse()` / `restore_gaps()`: narrow a long run of blank lines before the request, put the student's gaps back after it |
 | `domain/proofreading/text_loss.py` | `measure()` / `dropped_text()`: what an answer kept of the text it was sent, for the guard of step ① |
 | `domain/correction_prompts.py` | the fixed English system prompts of the three steps, the parameter and notes blocks, the batch body of step ②, the repair message, `PROMPT_VERSION` |
-| `infrastructure/proofreading/port.py` | `ModelPort` (Bridge): `OllamaPort`, `LangChainPort` |
+| `infrastructure/proofreading/port.py` | `ModelPort` (Bridge), `StepRequest`, `PortAnswer`: what a step asks and what came back |
+| `infrastructure/proofreading/ollama_port.py` | `OllamaPort`: a local or school server, over the app's own client; the one port that knows its window |
+| `infrastructure/proofreading/langchain_port.py` | `LangChainPort` and the LangChain calls behind it: the provider binds the schema and owns the window |
 | `infrastructure/proofreading/runner.py` | `StepRunner`: cut-off tries, one repair, window check, timeout |
 | `infrastructure/proofreading/schemas.py` | the answer schemas of steps ② and ③ with their parsers |
 | `infrastructure/proofreading/exchanges/` | `Exchange` protocol, `EXCHANGES` registry, `TextFirstExchange` |
@@ -1621,10 +1627,11 @@ class ContextBudget:
   `answer_tokens=EVALUATION_ANSWER_TOKENS` (an estimate), which removes the artificial half: a
   review can use the window minus that allowance and its prompt.
 
-`ensure_prompt_fits()` delegates here, and `OllamaClient.chat()` takes the allowance from the
-caller (`answer_tokens`, `None` means "as large as the request"). Over the limit a proofreading
-request warns `TRUNCATED_MESSAGE`; a content review warns its own sentence,
-`TOO_LONG_FOR_REVIEW_WARNING`.
+`ensure_prompt_fits()` delegates here, and the caller hands the allowance in (`answer_tokens`,
+`None` means "as large as the request"): `OllamaClient.chat()` for the requests of a stage that
+reads a text, and `OllamaPort` itself for proofreading and the content review, which read the
+statistics of the answer instead. Over the limit a proofreading request warns `TRUNCATED_MESSAGE`
+and a content review its own sentence, `TOO_LONG_FOR_REVIEW_WARNING`.
 When both stages use the same model they get the same `num_ctx` (see below), so no reload
 happens between them.
 
@@ -1808,26 +1815,28 @@ class Evaluator(ABC):
 one of them is visible afterwards:
 
 - *The answer is too long.* The last stream chunk reports `done_reason == "length"`.
-  `OllamaClient.chat_with_stats()` returns that chunk's `ChatStats`, and `chat()` — the entry
-  point every caller uses — raises `ResponseTruncatedError` instead of handing the fragment
-  on.
+  `OllamaClient.chat_with_stats()` returns that chunk's `ChatStats`, and reads it as
+  `stats.truncated`; `chat()` raises `ResponseTruncatedError` instead of handing the fragment
+  on, and a caller that wants a partial answer (the model port, the OCR page limit) decides
+  from the flag itself.
 - *The prompt is too long.* Ollama silently drops part of the prompt and still reports
   `done_reason == "stop"`, with a `prompt_eval_count` below the real prompt size. Nothing in
   the answer shows it, and the `ollama` client library cannot send `truncate=false`, which would
-  make the server refuse instead. So `chat()` estimates the request size before
-  sending (`ensure_prompt_fits()`) and raises the same error. It applies only to requests that
+  make the server refuse instead. So the request is measured before it is sent
+  (`ensure_prompt_fits()`) and refused with the same error: by `chat()`, and by `OllamaPort` for
+  the requests it sends through `chat_with_stats()`. It applies only to requests that
   set `num_ctx` and carry no image; the estimate errs towards refusing.
 
 An online provider says the same thing in the response metadata, under one of three names
 (`finish_reason == "length"` at OpenAI and Mistral, `stop_reason == "max_tokens"` at Anthropic,
-`finish_reason == "MAX_TOKENS"` at Gemini).  `answer_was_cut_off()` in `_llm_invoke.py` is the one
-place that reads it, and it counts metadata that says nothing as a whole answer, so a provider the
+`finish_reason == "MAX_TOKENS"` at Gemini).  `answer_was_cut_off()` in
+`infrastructure/proofreading/langchain_port.py` is the one place that reads it, and it counts metadata that says nothing as a whole answer, so a provider the
 app cannot read is never reported as cut off.  `LangChainPort.ask_text()` maps it to the same
 `"truncated"` failure as the server does, so a cut-off online answer is reported on both paths and
 never stored as complete.
 
-`_llm_invoke.py` turns the error into the failure kind `"truncated"`, with the warning
-`TRUNCATED_MESSAGE`. What it costs
+`OllamaPort` turns the error into the failure kind `"truncated"`, with the warning
+`TRUNCATED_MESSAGE`, and reports no token figures for it: a partial answer has none of its own. What it costs
 depends on the step: a cut-off ① fails the file and the source is kept (a half-corrected text is
 never stored), while a cut-off ② or ③ only costs that part of the review — the corrected text is
 stored and a warning says what is missing. A provider error (`"transport"`) fails the file at

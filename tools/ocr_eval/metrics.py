@@ -25,7 +25,8 @@ import unicodedata
 
 from rapidfuzz.distance import Levenshtein
 
-from teachers_teammate.infrastructure.ocr_formats import OcrOutputPostprocessor, plain_text_of
+from teachers_teammate.domain.text import Text
+from teachers_teammate.infrastructure.ocr_formats import OcrOutputPostprocessor
 from teachers_teammate.infrastructure.ocr_text_cleaner import clean_ocr_text
 
 from .records import Flags
@@ -95,7 +96,7 @@ def plain_answer(answer: str) -> str:
     what it stores is shown without markup.
     """
     processed = OcrOutputPostprocessor().process_pages([clean_ocr_text(answer)], label_pages=False)
-    return " ".join(plain_text_of(processed.text, processed.text_format).split())
+    return " ".join(Text.parse(processed.text, processed.text_format).plain.split())
 
 
 def reference_of(text: str) -> Reference:

@@ -273,7 +273,12 @@ class PrivacyViewController(QObject):
     def show_what_is_sent(self, report: SentTexts, name: str) -> None:
         """Show the report for one file, remembering it so tests and callers can read it."""
         self._last_sent_texts = report
-        WhatIsSentDialog(report, file_name=name, parent=self._window).exec()
+        WhatIsSentDialog(
+            report,
+            sent_location=self._services.data_flow.sent_location,
+            file_name=name,
+            parent=self._window,
+        ).exec()
 
     def shutdown(self) -> None:
         """Drop the background work when the window closes."""

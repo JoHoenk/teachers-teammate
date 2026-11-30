@@ -41,6 +41,8 @@ from ..domain.performance_estimate import (
     TYPICAL_PAGE_WORDS,
     MachineFactors,
     ModelSpeed,
+    ProbeResult,
+    ProgressFn,
     SpeedBand,
     SpeedSource,
     SpeedStep,
@@ -60,26 +62,19 @@ from ..domain.performance_estimate import (
 )
 from ..domain.proofreading.result import StepName
 from ..domain.request_profile import RequestProfile
-from ..domain.stages import Stage
-from ..domain.system_facts import ServerFacts
-from ..infrastructure.performance_probe import (
-    PerformanceProbe,
-    ProbeResult,
-    ProgressFn,
-    SpeedTestRequest,
-)
-from ..infrastructure.proofreading.corrector import exchange_cost
-from ..infrastructure.speed_store import (
+from ..domain.speed_records import (
     RunSample,
     SampleKey,
-    SampleStore,
     SpeedKey,
     SpeedRecord,
-    SpeedStore,
     StepRecord,
     StoredSpeed,
-    now_stamp,
 )
+from ..domain.stages import Stage
+from ..domain.system_facts import ServerFacts
+from ..infrastructure.performance_probe import PerformanceProbe, SpeedTestRequest
+from ..infrastructure.proofreading.corrector import exchange_cost
+from ..infrastructure.speed_store import SampleStore, SpeedStore
 from ..settings_schema import DEFAULTS, normalize_saved_ollama_url
 from .ports import OllamaClientFactory, OllamaServer
 
@@ -433,6 +428,7 @@ class SpeedEstimateService:
         store: SpeedStore | None = None,
         samples: SampleStore,
         probe_factory: Callable[..., PerformanceProbe],
+        now: Callable[[], str],
     ) -> None:
         """Create the service.
 
@@ -449,6 +445,8 @@ class SpeedEstimateService:
                 estimates read what a run wrote.
             probe_factory: Builds the probe, given the page models it prepares a page with; a
                 test replaces it.
+            now: The clock a stored measurement is stamped with, as an ISO 8601 timestamp in
+                UTC; the composition hands over the process's clock.
         """
         self._effective_model = effective_model
         self._ollama = ollama
@@ -456,6 +454,7 @@ class SpeedEstimateService:
         self._store = store or SpeedStore()
         self._samples = samples
         self._probe_factory = probe_factory
+        self._now = now
 
     # ── what the page measures ─────────────────────────────────────────────
 
@@ -546,7 +545,7 @@ class SpeedEstimateService:
             by_model.setdefault(item.model, []).append(
                 StepRecord(item.step, item.outcome, speed=item.speed, message=item.message)
             )
-        stamp = now_stamp()
+        stamp = self._now()
         return tuple(
             SpeedRecord(
                 key=SpeedKey(

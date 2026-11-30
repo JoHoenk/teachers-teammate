@@ -8,11 +8,11 @@ digest, version or card no longer matches is kept and shown with its date, but i
 to estimate a run: it describes a different thing.
 
 ``samples.json`` holds what real runs measured, one sample per page or per document
-(:class:`RunSample`).  Those are a rolling window of the last :data:`KEEP_SAMPLES` samples per
-key, step and mode.  Their key is only the server, the tag, the step and the mode, without the
-digest: a sample is one document's worth of evidence, so a model that was updated or a card that
-was swapped replaces the evidence within a class set, and asking the server what it is running
-before every page would cost a request per page.
+(:class:`~teachers_teammate.domain.speed_records.RunSample`).  Those are a rolling window of the
+last :data:`KEEP_SAMPLES` samples per key, step and mode.  Their key is only the server, the tag,
+the step and the mode, without the digest: a sample is one document's worth of evidence, so a
+model that was updated or a card that was swapped replaces the evidence within a class set, and
+asking the server what it is running before every page would cost a request per page.
 
 Both files are written atomically (a temporary file, then a replace) and guarded by a lock,
 because the speed test runs on a background thread while the window may be reading the same file.
@@ -29,18 +29,24 @@ fifty times, and a write by another process (a run's worker) is still seen.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from datetime import UTC, datetime
-import json
 import logging
 from pathlib import Path
-import shutil
 import threading
 from typing import Any, cast
 
-from ..atomic_file import write_text_atomic
 from ..domain.ollama_address import normalize_ollama_url
 from ..domain.performance_estimate import ModelSpeed, SpeedStep, StepOutcome
+from ..domain.speed_records import (
+    RunSample,
+    SampleKey,
+    SpeedKey,
+    SpeedRecord,
+    StepRecord,
+    StoredSpeed,
+)
+from .json_record_file import JsonRecordFile, Newer, RecordPolicy
 from .storage_root import resolve_data_folder
 
 _logger = logging.getLogger(__name__)
@@ -49,70 +55,15 @@ _logger = logging.getLogger(__name__)
 #: it were measured by a version whose requests may differ.
 SCHEMA = 1
 
+#: The bytes of both files: two indented levels, the record's own key order.  A file with another
+#: schema number is not read; before this version writes over one it keeps it as ``<name>.bak``,
+#: so an older app never destroys what a newer one measured.
+_POLICY = RecordPolicy(version_key="schema", versions=(SCHEMA,), newer=Newer.KEPT_ASIDE)
+
 #: How many samples of one key, step and mode are kept.  A class set is 30 documents, so the
 #: window covers the last two thirds of one; more would let a model that was updated long ago
 #: keep influencing the median.
 KEEP_SAMPLES = 20
-
-
-@dataclass(frozen=True)
-class SpeedKey:
-    """What a measurement belongs to: the server, the model and the machine it ran on."""
-
-    server: str
-    """The normalised Ollama URL."""
-    tag: str
-    """The model tag as the app asks for it."""
-    digest: str = ""
-    """The model's digest; ``""`` when the server did not report one."""
-    ollama_version: str = ""
-    """The server's version; ``""`` when it did not say."""
-    gpu: str = ""
-    """The graphics card's name for a local server, ``""`` for a remote one."""
-
-
-@dataclass(frozen=True)
-class StepRecord:
-    """What one step of a measurement found."""
-
-    step: SpeedStep
-    outcome: StepOutcome
-    speed: ModelSpeed | None = None
-    message: str = ""
-
-
-@dataclass(frozen=True)
-class SpeedRecord:
-    """One run of the speed test, as it is stored."""
-
-    key: SpeedKey
-    measured_at: str
-    """When it was measured, as an ISO 8601 timestamp in UTC."""
-    steps: tuple[StepRecord, ...] = ()
-    on_battery: bool | None = None
-    """Whether the computer ran on battery power, which slows the card down."""
-    shared: bool = False
-    """Another model was loaded when the test started, so the times may be too long."""
-    swaps: bool = False
-    """The models evicted each other, so every file pays both loads."""
-
-    def step(self, step: SpeedStep) -> StepRecord | None:
-        """Return the record of *step*, or ``None`` when the test did not measure it."""
-        return next((item for item in self.steps if item.step is step), None)
-
-    def measured(self, step: SpeedStep) -> ModelSpeed | None:
-        """Return the speed *step* measured, or ``None`` when it was not measured."""
-        record = self.step(step)
-        return None if record is None else record.speed
-
-
-@dataclass(frozen=True)
-class StoredSpeed:
-    """A stored measurement, and whether it still describes this server and this machine."""
-
-    record: SpeedRecord
-    current: bool
-    """``False`` when the digest, the server version or the card changed since the measurement."""
 
 
 def _newest(record: SpeedRecord) -> str:
@@ -123,50 +74,6 @@ def _newest(record: SpeedRecord) -> str:
 def now_stamp() -> str:
     """Return the current time as the ISO 8601 stamp a record carries."""
     return datetime.now(UTC).isoformat(timespec="seconds")
-
-
-@dataclass(frozen=True)
-class SampleKey:
-    """What a sample of a real run belongs to: the server, the model, the step and the mode."""
-
-    server: str
-    """The normalised Ollama URL."""
-    tag: str
-    """The model tag as the app asked for it."""
-    step: SpeedStep
-    mode: str = ""
-    """``"exchange"`` or ``"text"`` for proofreading, ``""`` for the other steps.
-
-    The mode is part of the key because it decides how long the answer is: the exchange answers
-    with the text and its explanations, a text-mode answer (corrections only) is about the
-    text's length.  Mixing the two would make the answer length meaningless.
-    """
-
-
-@dataclass(frozen=True)
-class RunSample:
-    """One step's requests for one page or one document, as numbers only.
-
-    Nothing here is text: no page, no file name, no path.  The file can be read, copied or sent
-    along without exposing a student's essay.
-    """
-
-    read_tps: float = 0.0
-    """Tokens of the request the server read per second."""
-    write_tps: float = 0.0
-    """Tokens of the answer the server wrote per second."""
-    load_s: float = 0.0
-    """Seconds the server spent loading the model; ``0.0`` when it was already in memory."""
-    image_tokens: int = 0
-    """Text recognition: tokens of the page image, as the request counted them."""
-    answer_tokens: int = 0
-    """Tokens of the answer."""
-    words: int = 0
-    """Words of the text that went through: the page's text, or the text that was proofread."""
-    pieces: int = 1
-    """Requests the step took: a long text is proofread in several pieces."""
-    at: str = ""
-    """When the sample was taken, as an ISO 8601 timestamp in UTC."""
 
 
 class SampleStore:
@@ -244,17 +151,9 @@ class SampleStore:
     def _parse(self) -> dict[SampleKey, list[RunSample]]:
         """Parse the file, without the memo."""
         path = self.path
-        try:
-            raw = json.loads(path.read_text(encoding="utf-8") or "{}")
-        except FileNotFoundError:
-            _logger.debug("speed store: no samples file at %s yet", path)
-            return {}
-        except (OSError, ValueError) as exc:
-            _logger.warning("speed store: cannot read %s: %s", path, exc)
-            return {}
-        data = _as_object(raw)
-        if data is None or data.get("schema") != SCHEMA:
-            _logger.info("speed store: %s has another schema, ignoring it", path)
+        data = JsonRecordFile(path, _POLICY).read().data
+        if data is None:
+            _logger.debug("speed store: no samples file at %s to read", path)
             return {}
         entries = data.get("samples")
         if not isinstance(entries, list):
@@ -275,11 +174,8 @@ class SampleStore:
 
     def _write(self, stored: dict[SampleKey, list[RunSample]]) -> None:
         """Write *stored* to the file, atomically."""
-        path = self.path
-        path.parent.mkdir(parents=True, exist_ok=True)
-        _keep_foreign_file(path)
         self._memo = None
-        text = json.dumps(
+        JsonRecordFile(self.path, _POLICY).write(
             {
                 "schema": SCHEMA,
                 "samples": [
@@ -292,10 +188,8 @@ class SampleStore:
                     }
                     for key, samples in stored.items()
                 ],
-            },
-            indent=2,
+            }
         )
-        write_text_atomic(path, text)
 
 
 class SpeedStore:
@@ -380,17 +274,9 @@ class SpeedStore:
     def _parse(self) -> list[SpeedRecord]:
         """Parse the file, without the memo."""
         path = self.path
-        try:
-            raw = json.loads(path.read_text(encoding="utf-8") or "{}")
-        except FileNotFoundError:
-            _logger.debug("speed store: no measurements file at %s yet", path)
-            return []
-        except (OSError, ValueError) as exc:
-            _logger.warning("speed store: cannot read %s: %s", path, exc)
-            return []
-        data = _as_object(raw)
-        if data is None or data.get("schema") != SCHEMA:
-            _logger.info("speed store: %s has another schema, ignoring it", path)
+        data = JsonRecordFile(path, _POLICY).read().data
+        if data is None:
+            _logger.debug("speed store: no measurements file at %s to read", path)
             return []
         entries = data.get("measurements")
         if not isinstance(entries, list):
@@ -406,18 +292,13 @@ class SpeedStore:
 
     def _write(self, records: list[SpeedRecord]) -> None:
         """Write *records* to the file, atomically."""
-        path = self.path
-        path.parent.mkdir(parents=True, exist_ok=True)
-        _keep_foreign_file(path)
         self._memo = None
-        text = json.dumps(
+        JsonRecordFile(self.path, _POLICY).write(
             {
                 "schema": SCHEMA,
                 "measurements": [_record_to_json(item) for item in records],
-            },
-            indent=2,
+            }
         )
-        write_text_atomic(path, text)
 
 
 #: What identifies one version of a file on disk: modification time, size and inode.  An atomic
@@ -433,29 +314,6 @@ def _stamp(path: Path) -> _Stamp | None:
         _logger.debug("speed store: cannot stat %s", path)
         return None
     return info.st_mtime_ns, info.st_size, info.st_ino
-
-
-def _keep_foreign_file(path: Path) -> None:
-    """Move a file this version cannot read to ``<name>.bak`` before it is written over.
-
-    A file with another schema number was probably written by a newer version of the app;
-    reading it as empty is fine, destroying it is not.  A missing, unparsable or current file
-    is left alone.
-    """
-    try:
-        data = _as_object(json.loads(path.read_text(encoding="utf-8") or "{}"))
-    except OSError, ValueError:
-        # Missing or unparsable: no other version's content is in there to keep safe.
-        return
-    if data is None or data.get("schema") == SCHEMA:
-        return
-    backup = path.with_name(path.name + ".bak")
-    try:
-        shutil.copy2(path, backup)
-    except OSError as exc:
-        _logger.warning("speed store: cannot back up %s: %s", path, exc)
-    else:
-        _logger.info("speed store: kept the file of another schema as %s", backup)
 
 
 # ── the file's shape ───────────────────────────────────────────────────────

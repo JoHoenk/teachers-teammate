@@ -16,6 +16,7 @@ COMMON_SRCS = [
     "run_test.py",
     "conftest.py",
     "__init__.py",
+    "_places.py",
     "_qt_events.py",
     "_repo.py",
     "domain/__init__.py",
@@ -33,9 +34,12 @@ COMMON_SRCS = [
 ]
 
 #: What every test needs: the proofreading steps' schemas are pydantic models, the app reads its
-#: folders from platformdirs, and `conftest.py` sets up the profile the property tests draw from.
+#: folders from platformdirs, `conftest.py` sets up the profile the property tests draw from, and
+#: the domain's `text.py` reads the canonical Markdown with markdown-it-py, so importing any layer
+#: above it imports that library too.
 COMMON_DEPS = [
     "@ocr_test_dependencies//hypothesis:pkg",
+    "@ocr_test_dependencies//markdown_it_py:pkg",
     "@ocr_test_dependencies//pydantic:pkg",
     "@ocr_test_dependencies//platformdirs:pkg",
     "@ocr_test_dependencies//pytest:pkg",

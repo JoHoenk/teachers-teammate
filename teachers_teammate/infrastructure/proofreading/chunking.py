@@ -16,10 +16,10 @@ from collections.abc import Sequence
 from ...domain.formatted_text import TextFormat
 from ...domain.proofreading.result import CorrectionOutcome
 from ...domain.proofreading.review import CorrectionReview, fits, merge_reviews
+from ...domain.text import Text
 from ...domain.text_chunks import Chunk, split_for_budget
 from ...interfaces import Corrector
 from ...texts.review import CHUNK_FAILURE, EXPLANATIONS_MISSING
-from ..ocr_formats import plain_text_of
 
 
 class ChunkingCorrector(Corrector):
@@ -146,14 +146,14 @@ def merged_review(
     found, or whose shifted review no longer quotes the words it points at, loses its review:
     the file keeps the explanations of the other pieces and says that some are missing.
     """
-    whole = plain_text_of(transcription, text_format)
+    whole = Text.parse(transcription, text_format).plain
     cursor = 0
     found: list[tuple[int, CorrectionReview]] = []
     lost = False
     for outcome, piece in zip(outcomes, pieces, strict=True):
         if not piece.strip():
             continue
-        piece_plain = plain_text_of(piece, text_format)
+        piece_plain = Text.parse(piece, text_format).plain
         start = whole.find(piece_plain, cursor)
         if start >= 0:
             # Every piece moves the cursor, a piece without a review too: a later piece with the

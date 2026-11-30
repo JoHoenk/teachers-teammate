@@ -274,7 +274,7 @@ class MainWindow(QMainWindow):
     def _build_widgets(self) -> None:
         """Build what the window shows and the controllers work on."""
         self._config_panel = ConfigPanel(self._app_service)
-        self._results_table = ResultsTable()
+        self._results_table = ResultsTable(sent_location=self._app_service.data_flow.sent_location)
         self._results_table.setObjectName(_handles.RESULTS_TABLE)
         # The tabs are filled once the controllers exist: the Check page is one of them.
         self._tabs = QTabWidget()

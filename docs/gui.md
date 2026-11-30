@@ -243,7 +243,7 @@ converted back. A commit that changes nothing stores nothing.
 `(qt_start, qt_end, plain_start)` per text run; `position()`, `offset()` and `cursor()` are
 bisects.
 
-- Invariant, tested on every Markdown fixture: `PlainMap.text == TextFormatter.plain_text(stored)`.
+- Invariant, tested on every Markdown fixture: `PlainMap.text == Text.parse(stored, text_format).plain`.
 - List markers and table ` | ` / `\n` are *virtual*: a plain range without a Qt range; an offset
   inside snaps to the next run.
 - Where a document breaks the invariant, the view shows it without marks and says so — a wrong mark

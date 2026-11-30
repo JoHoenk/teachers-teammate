@@ -22,7 +22,6 @@ from teachers_teammate.domain.document_texts import DocumentTexts, check, edit, 
 from teachers_teammate.domain.evaluation import EvaluationOutcome
 from teachers_teammate.domain.proofreading.result import CorrectionOutcome
 from teachers_teammate.domain.teacher_work import TeacherWork, text_identity
-from teachers_teammate.infrastructure import teacher_work_store
 from teachers_teammate.infrastructure.file_discovery import FileDiscovery
 from teachers_teammate.infrastructure.pipeline import OCRPipeline
 from teachers_teammate.infrastructure.ocr_formats import text_of
@@ -32,9 +31,8 @@ from teachers_teammate.infrastructure.state_repository import (
     compute_file_hash,
 )
 from teachers_teammate.infrastructure.storage_root import resolve_artifact_dir
-from teachers_teammate.infrastructure.teacher_work_store import TeacherWorkStore
 from teachers_teammate.interfaces import Corrector
-from tests.conftest import make_config, pipeline_dependencies
+from tests.conftest import make_config, pipeline_dependencies, teacher_work_store
 from tests.fakes.fake_corrector import FakeCorrector, no_llm, proofreading_factory
 from tests.fakes.fake_reader import mock_reader
 
@@ -55,7 +53,7 @@ def _texts_of(cfg, source: Path, work: TeacherWork) -> DocumentTexts:
 
 def _change(source: Path, change: Callable[[TeacherWork], TeacherWork]) -> TeacherWork:
     """Apply *change* to the work of *source*, as the window's commands do."""
-    return TeacherWorkStore().update(compute_file_hash(source), source.name, change)
+    return teacher_work_store().update(compute_file_hash(source), source.name, change)
 
 
 def _fix_transcription(cfg, source: Path, text: str) -> None:
@@ -151,7 +149,7 @@ def test_a_proofreading_is_made_from_the_teachers_transcription(tmp_path: Path) 
     assert state is not None
     assert state.answer_source_hash == text_identity("the first essay")
 
-    work = TeacherWorkStore().load(compute_file_hash(second))
+    work = teacher_work_store().load(compute_file_hash(second))
     assert work is not None
     assert work.transcription is not None
     assert work.transcription.checked is True
@@ -261,7 +259,7 @@ def test_a_proofreading_made_from_a_transcription_that_is_gone_is_stale(
         text_identity("the essay")
     )
 
-    shutil.rmtree(teacher_work_store.default_work_root())
+    shutil.rmtree(teacher_work_store().root)
 
     corrector.rearm(CorrectionOutcome("proofread"))
     assert _run(_proofreading_config(tmp_path), corrector=corrector) == 0
@@ -340,7 +338,7 @@ def test_an_emptied_cache_proofreads_the_teachers_transcription(tmp_path: Path) 
     assert corrector.texts == ["the essay, as read"]
     state = _state_for(_proofreading_config(tmp_path), source)
     assert state is not None
-    texts = document_texts_of(state, TeacherWorkStore().load(compute_file_hash(source)), text_of)
+    texts = document_texts_of(state, teacher_work_store().load(compute_file_hash(source)), text_of)
     assert texts.corrected == "another answer"
     assert texts.corrections is None
 
@@ -409,7 +407,7 @@ def test_an_emptied_cache_does_not_read_a_scan_the_teacher_transcribed(
     assert state.ocr_done is True
     assert state.reading == "the essay"
     assert state.preview_img
-    texts = document_texts_of(state, TeacherWorkStore().load(compute_file_hash(scan)), text_of)
+    texts = document_texts_of(state, teacher_work_store().load(compute_file_hash(scan)), text_of)
     assert texts.transcription.source == "the essay"
 
 
@@ -447,5 +445,5 @@ def test_a_changed_reading_setting_does_not_read_a_scan_whose_corrections_were_w
     state = _state_for(changed, scan)
     assert state is not None
     assert state.ocr_config_hash == frozen_hash
-    texts = document_texts_of(state, TeacherWorkStore().load(compute_file_hash(scan)), text_of)
+    texts = document_texts_of(state, teacher_work_store().load(compute_file_hash(scan)), text_of)
     assert texts.corrected == "the essay, corrected by the teacher"

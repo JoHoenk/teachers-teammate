@@ -32,7 +32,7 @@ from teachers_teammate.domain.credentials import KeyLocation
 from teachers_teammate.infrastructure.credential_store import CredentialStore
 from teachers_teammate.application.composition import AppServices
 from teachers_teammate.application.context_choice import ContextChoice, context_choice
-from teachers_teammate.application.data_flow import text_goes_online
+from teachers_teammate.application.data_flow import sent_location, text_goes_online
 from teachers_teammate.application.speed_estimates import SpeedChoices, SpeedSummary
 from teachers_teammate.config import Config
 from teachers_teammate.settings_schema import DEFAULTS
@@ -41,6 +41,7 @@ from teachers_teammate.domain.data_location import (
     DataFlow,
     DataFlowStage,
     DataLocation,
+    SentRecord,
     StageLocation,
 )
 from teachers_teammate.domain.hardware_profile import (
@@ -57,10 +58,12 @@ from teachers_teammate.domain.model_catalog import (
 )
 from teachers_teammate.domain.model_fit import ModelRating, catalog_uses, rate_model
 from teachers_teammate.domain.model_listing import ModelListing
+from teachers_teammate.domain.ollama_address import ServerPlace
 from teachers_teammate.domain.ollama_snapshot import ServerSnapshot
 from teachers_teammate.domain.performance_estimate import ProbeResult, TimeRange
 from teachers_teammate.domain.providers import ProviderInfo, display_name_of
 
+from tests._places import locate
 from tests.conftest import make_api_keys
 
 if TYPE_CHECKING:
@@ -183,6 +186,15 @@ def make_config_panel(service: object | None = None) -> ConfigPanel:
     return ConfigPanel(services_of(service if service is not None else LocalDataFlowStub()))
 
 
+def stored_location(record: SentRecord) -> StageLocation:
+    """Return where a stored result was made, as the domain rule does without any lookup.
+
+    A widget test builds a table or a dialog on its own; the window hands it the data-flow
+    service's answer instead, so the tooltip and the badge cannot disagree.
+    """
+    return sent_location(record, locate)
+
+
 def context_choice_from(settings: Mapping[str, object], card_gb: float | None) -> ContextChoice:
     """Answer the context question with the real rule, as the application service does.
 
@@ -242,14 +254,9 @@ class LocalDataFlowStub:
             on_progress(2_000_000, 2_000_000)
         self.reader_present = True
 
-    def is_local(self, url: str, *, include_wsl_host: bool = False) -> bool:
+    def place(self, url: str) -> ServerPlace:
         """Answer as the real check does for the addresses the pages use."""
-        _ = include_wsl_host
-        return url.startswith("http://127.0.0.1") or url.startswith("http://localhost")
-
-    def normalize(self, url: str) -> str:
-        """Strip a trailing slash, as the real normaliser does."""
-        return url.rstrip("/")
+        return locate(url).place
 
     def addon_license(self, package: str) -> str | None:
         """No license list in a test: the tooltip stays empty."""
@@ -272,6 +279,11 @@ class LocalDataFlowStub:
         _ = config
         here = StageLocation(DataLocation.THIS_COMPUTER, "Ollama")
         return DataFlow((DataFlowStage(Stage.OCR, here, "page images"),))
+
+    def sent_location(self, record: SentRecord) -> StageLocation:
+        """Answer that every stored result was made on this computer."""
+        _ = record
+        return StageLocation(DataLocation.THIS_COMPUTER, "Ollama")
 
     def describe_steps(self, config) -> DataFlow:
         """Every step as if it were ticked, all on this computer."""

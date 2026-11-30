@@ -33,8 +33,9 @@ from teachers_teammate.domain.data_location import (
 from teachers_teammate.domain.hardware_profile import HardwareProfile
 from teachers_teammate.domain.model_catalog import ModelCategory, find_spec
 from teachers_teammate.domain.model_fit import DiskVerdict, ModelRating, Suitability
-from teachers_teammate.domain.ollama_address import is_local_ollama_url
 from teachers_teammate.domain.performance_estimate import SpeedBand
+
+from tests._places import locate
 
 #: The recommendation the fake ``best`` names per task.
 _BEST: dict[str, str] = {"ocr": "qwen2.5vl:7b", "general": "gemma4:e4b"}
@@ -139,11 +140,7 @@ def _plan(
         current if current is not None else _current(),
         facts
         if facts is not None
-        else _facts(
-            ollama_here=is_local_ollama_url(
-                chosen.ollama_url, own_addresses=tuple, windows_hosts=tuple
-            )
-        ),
+        else _facts(ollama_here=locate(chosen.ollama_url).is_this_computer),
         rate=_rater(ratings or {}, speeds),
         best=_best,
         faster=faster,

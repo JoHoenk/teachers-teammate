@@ -47,6 +47,7 @@ from teachers_teammate.domain.request_profile import (
     StepProfile,
 )
 from teachers_teammate.infrastructure.ollama_client import OllamaClient
+from teachers_teammate.infrastructure.ollama_request import ChatStats
 from teachers_teammate.infrastructure.proofreading.corrector import ollama_exchange_corrector
 from teachers_teammate.infrastructure.proofreading.port import PortAnswer, StepRequest
 
@@ -238,7 +239,7 @@ class _CapturingClient(OllamaClient):
         self.requests: list[dict[str, Any]] = []
         self._cut_off = False
 
-    def chat(  # noqa: PLR0913  # the signature of the client it replaces
+    def chat_with_stats(  # noqa: PLR0913  # the signature of the client it replaces
         self,
         model: str,
         prompt: str,
@@ -249,11 +250,10 @@ class _CapturingClient(OllamaClient):
         timeout: float = 120.0,
         format: dict | str | None = None,
         system: str = "",
-        allow_truncated: bool = False,
-        answer_tokens: int | None = None,
-    ) -> str:
+        total_timeout: float | None = None,
+    ) -> tuple[str, ChatStats]:
         """Keep the request and return a valid answer to it."""
-        del model, images, timeout, allow_truncated  # the signature of the client, not kept
+        del model, images, timeout, total_timeout  # the signature of the client, not kept
         kept = {k: v for k, v in (options or {}).items() if k not in _RUN_SETTINGS}
         self.requests.append(
             {
@@ -261,18 +261,20 @@ class _CapturingClient(OllamaClient):
                 "prompt": prompt,
                 "format": format,
                 "think": think,
-                "answer_tokens": answer_tokens,
+                # The one-request corrector sends no answer allowance: its answer repeats the
+                # text, so the fitting rule is the half-window one.
+                "answer_tokens": None,
                 "options": kept,
             }
         )
         if format is None:
-            return _PROBE_TEXT
+            return _PROBE_TEXT, ChatStats()
         if not self._cut_off:
             from teachers_teammate.exceptions import ResponseTruncatedError  # noqa: PLC0415
 
             self._cut_off = True
             raise ResponseTruncatedError()
-        return _PROBE_REVIEW_ANSWER
+        return _PROBE_REVIEW_ANSWER, ChatStats()
 
 
 def _captured(

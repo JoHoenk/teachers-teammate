@@ -116,10 +116,6 @@ class OllamaServer(Protocol):
         """Return ``(connected, model_ok, message)`` for the server at *url*."""
         ...
 
-    def is_local(self, url: str, *, include_wsl_host: bool = False) -> bool:
-        """Return whether *url* points at this computer (or the Windows host behind WSL)."""
-        ...
-
     def program_found(self) -> bool:
         """Return whether the Ollama program is installed on this computer."""
         ...

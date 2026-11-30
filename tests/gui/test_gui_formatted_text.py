@@ -7,8 +7,9 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QTextCharFormat, QTextCursor, QTextDocument
 from PySide6.QtTest import QTest
 
-from teachers_teammate.application.formatting import TextFormatter
 from teachers_teammate.domain.formatted_text import Block, FormattedDocument, Span, Style
+from teachers_teammate.domain.markdown_render import render_markdown
+from teachers_teammate.domain.text import Text
 from teachers_teammate.gui import _theme
 from teachers_teammate.gui._formatted_text import (
     FormattedTextEdit,
@@ -36,7 +37,7 @@ def test_render_html_highlights_struck_and_inserted_text(qtbot) -> None:
     When   render_html is called
     Then   the struck word is red/struck-through and the insertion is raised and blue
     """
-    doc = TextFormatter.document("my ~~backpack~~ <sup>passport</sup>", "markdown")
+    doc = Text.parse("my ~~backpack~~ <sup>passport</sup>", "markdown").document
 
     html_text = render_html(doc)
 
@@ -67,7 +68,7 @@ def test_render_html_colours_crossed_out_words_as_asked(qtbot) -> None:
     When   render_html is called with and without a strike tone
     Then   the default is the model's red and the given one is used instead
     """
-    doc = TextFormatter.document("my ~~backpack~~ bag", "markdown")
+    doc = Text.parse("my ~~backpack~~ bag", "markdown").document
 
     assert f"color:{_theme.ERROR}" in render_html(doc)
     assert f"color:{_theme.MUTED}" in render_html(doc, strike=_theme.Tone.MUTED)
@@ -108,9 +109,9 @@ def test_qt_round_trip_preserves_styles(qtbot) -> None:
     When   it is rendered to HTML, loaded by Qt and read back
     Then   the styles are recovered
     """
-    doc = TextFormatter.document(
+    doc = Text.parse(
         "**b** *i* ~~s~~ <sup>p</sup> <u>u</u> <sub>q</sub> plain", "markdown"
-    )
+    ).document
 
     result = _round_trip(doc)
 
@@ -136,9 +137,9 @@ def test_qt_round_trip_keeps_markdown_identical(qtbot) -> None:
         "- one\n- two\n\n| A | B |\n| --- | --- |\n| 1 | **2** |\n\n![flower icon]()"
     )
 
-    doc = _round_trip(TextFormatter.document(markdown, "markdown"))
+    doc = _round_trip(Text.parse(markdown, "markdown").document)
 
-    assert TextFormatter.markdown(doc) == markdown
+    assert render_markdown(doc) == markdown
 
 
 @pytest.mark.gui
@@ -150,9 +151,9 @@ def test_qt_round_trip_preserves_blanks_and_underscores(qtbot) -> None:
     """
     markdown = "In total: _____ / 62 BE  (two  spaces)\n\n**x**"
 
-    doc = _round_trip(TextFormatter.document(markdown, "markdown"))
+    doc = _round_trip(Text.parse(markdown, "markdown").document)
 
-    assert TextFormatter.markdown(doc) == markdown
+    assert render_markdown(doc) == markdown
 
 
 @pytest.mark.gui
@@ -163,11 +164,11 @@ def test_qt_round_trip_keeps_ordered_list_numbers(qtbot) -> None:
     Then   the numbers are unchanged, so editing does not renumber the answers
     """
     markdown = "3. Antwort **drei**\n4. Antwort vier\n\nZwischentext\n\n7. sieben"
-    doc = TextFormatter.document(markdown, "markdown")
+    doc = Text.parse(markdown, "markdown").document
 
     back = _round_trip(doc)
 
-    assert TextFormatter.markdown(back) == markdown
+    assert render_markdown(back) == markdown
 
 
 @pytest.mark.gui
@@ -234,7 +235,7 @@ def test_enter_after_a_heading_starts_a_plain_paragraph(qtbot) -> None:
 
     assert [block.kind for block in result.blocks] == ["heading", "paragraph"]
     assert result.blocks[1].text == "Max hat gerechnet"
-    assert TextFormatter.markdown(result) == "## Aufgabe 1\n\nMax hat gerechnet"
+    assert render_markdown(result) == "## Aufgabe 1\n\nMax hat gerechnet"
 
 
 @pytest.mark.gui
@@ -263,7 +264,7 @@ def test_a_bracketed_paragraph_the_student_struck_stays_a_paragraph(qtbot) -> No
     When   the view's document is read back
     Then   it stays a paragraph carrying the strike, not the muted placeholder of a figure
     """
-    doc = TextFormatter.document("*~~[Skizze]~~*", "markdown")
+    doc = Text.parse("*~~[Skizze]~~*", "markdown").document
     qt_doc = QTextDocument()
     qt_doc.setHtml(render_html(doc, strike=_theme.Tone.MUTED))
 

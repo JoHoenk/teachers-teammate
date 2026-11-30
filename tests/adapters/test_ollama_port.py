@@ -1,0 +1,82 @@
+"""Unit tests of the Ollama port: what a request cost, and how it ended."""
+
+from __future__ import annotations
+
+import threading
+
+import pytest
+
+from teachers_teammate.exceptions import TRUNCATED_MESSAGE, RunStoppedError
+from teachers_teammate.infrastructure.ollama_client import OllamaClient
+from teachers_teammate.infrastructure.proofreading.ollama_port import OllamaPort
+from teachers_teammate.infrastructure.proofreading.port import StepRequest
+from tests.fakes.fake_ollama import CHAT_ANSWER, ChatReport, FakeOllama
+
+
+def _request() -> StepRequest:
+    """Return one plain-text request of the proofreading exchange."""
+    return StepRequest(step="correct", system="Correct the text.", user="Ich habe ein Hund.")
+
+
+def test_a_cut_off_answer_reports_no_figures_of_the_request_before_it() -> None:
+    """
+    Given  a server that answered one request whole and then cut the next answer off at its
+           output limit
+    When   the port sends both
+    Then   the whole answer carries the server's figures and the cut-off one carries none, so a
+           partial answer is never measured with the numbers of an earlier request
+    """
+    with FakeOllama() as fake:
+        fake.install("m:1b")
+        fake.report(ChatReport(prompt_eval_count=810, eval_count=92))
+        port = OllamaPort(OllamaClient(fake.url), "m:1b")
+        whole = port.ask_text(_request())
+
+        fake.report(ChatReport(done_reason="length", prompt_eval_count=4000, eval_count=7))
+        cut_off = port.ask_text(_request())
+
+    assert (whole.raw, whole.failure) == (CHAT_ANSWER, "")
+    assert (whole.prompt_tokens, whole.answer_tokens) == (810, 92)
+    assert cut_off.failure == "truncated"
+    assert cut_off.error == TRUNCATED_MESSAGE
+    assert (cut_off.prompt_tokens, cut_off.answer_tokens) == (None, None)
+
+
+def test_a_request_too_long_for_the_window_carries_no_figures() -> None:
+    """
+    Given  a server that answered one request whole, and a next request too long for the window
+    When   the port sends both
+    Then   the long one is refused before it is sent and carries no figures, so it is never
+           measured with the numbers of the request before it
+    """
+    with FakeOllama() as fake:
+        fake.install("m:1b")
+        fake.report(ChatReport(prompt_eval_count=810, eval_count=92))
+        port = OllamaPort(OllamaClient(fake.url), "m:1b")
+        whole = port.ask_text(_request())
+
+        too_long = port.ask_text(
+            StepRequest(step="correct", system="Correct the text.", user="Hund " * 100_000)
+        )
+
+    assert (whole.prompt_tokens, whole.answer_tokens) == (810, 92)
+    assert too_long.failure == "truncated"
+    assert too_long.error == TRUNCATED_MESSAGE
+    assert (too_long.prompt_tokens, too_long.answer_tokens) == (None, None)
+
+
+def test_a_stopped_request_is_not_a_failed_one() -> None:
+    """
+    Given  a client whose "Stop now" event is set
+    When   the port sends a request
+    Then   RunStoppedError leaves the port as it is, because a stop never becomes a failure of
+           the model
+    """
+    stop = threading.Event()
+    stop.set()
+    with FakeOllama() as fake:
+        fake.install("m:1b")
+        port = OllamaPort(OllamaClient(fake.url, cancel_event=stop), "m:1b")
+
+        with pytest.raises(RunStoppedError):
+            port.ask_text(_request())

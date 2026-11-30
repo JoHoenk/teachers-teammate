@@ -24,7 +24,7 @@ from ..domain.hardware_profile import (
     ram_needed_gb,
 )
 from ..domain.model_catalog import OllamaModelSpec, find_spec
-from ..domain.ollama_address import models_include
+from ..domain.ollama_address import ServerLocator, ServerPlace, models_include
 from ..domain.ollama_discovery import WaitDetail
 from ..domain.output_files import TEXT_SUFFIX, FolderProblem, output_folder_problem
 from ..domain.pdf_text_layer import PdfTextLayerMode, normalize_pdf_text_layer
@@ -139,6 +139,8 @@ class CheckServices:
     """The services a run asks, one per topic."""
 
     ollama: OllamaServer
+    #: Whose computer the Ollama address of the settings is: this computer or another one.
+    locate: ServerLocator
     #: The cheap question of this computer a run asks; the full probe stays with the
     #: recommendations.
     hardware: HardwareProbe
@@ -156,6 +158,7 @@ class RunChecks:
 
     def __init__(self, *, services: CheckServices) -> None:
         self._ollama = services.ollama
+        self._locate = services.locate
         self._hardware = services.hardware
         self._providers = services.providers
         self._reader = services.reader
@@ -349,7 +352,9 @@ class RunChecks:
         # Settings that would read pages online are refused with every file list: the fix is
         # one model choice, so the rule holds whatever files the run happens to hold.
         if config.recognition_enabled:
-            ocr_reason = ocr_refusal(config.ocr.engine, config.ocr.model, config.ollama_url)
+            ocr_reason = ocr_refusal(
+                config.ocr.engine, config.ocr.model, config.ollama_url, self._locate
+            )
             if ocr_reason:
                 return RunPreflight(ocr_not_allowed=ocr_reason)
         if uses_ollama(config):
@@ -404,7 +409,7 @@ class RunChecks:
         start it.  An address on another computer can only be unreachable.  *message* is what
         the server answered, which the dialog shows.
         """
-        if not self._ollama.is_local(url, include_wsl_host=True):
+        if not self._locate(url).is_this_computer:
             return RequirementIssue(IssueKind.OLLAMA_UNREACHABLE, reason=message)
         if not self._ollama.program_found():
             return RequirementIssue(IssueKind.OLLAMA_NOT_FOUND, reason=message)
@@ -422,7 +427,7 @@ class RunChecks:
         """
         if not uses_ollama(config):
             return WaitDetail()
-        if not self._ollama.is_local(config.ollama_url):
+        if self._locate(config.ollama_url).place is not ServerPlace.THIS_COMPUTER:
             return WaitDetail()
         models = ollama_models(config)
         if not models:
@@ -450,7 +455,7 @@ class RunChecks:
         """
         if not uses_ollama(config):
             return None
-        if not self._ollama.is_local(config.ollama_url):
+        if self._locate(config.ollama_url).place is not ServerPlace.THIS_COMPUTER:
             return None
         available = self._recommendations.available_memory_gb()
         if available is None:

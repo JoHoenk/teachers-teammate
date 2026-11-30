@@ -19,6 +19,7 @@ from typing import Any
 from ..config import Config
 from ..domain.context_budget import RunWindows
 from ..domain.key_facts import KeyFacts
+from ..domain.ollama_address import ServerLocator
 from ..domain.run_summary import KeepAwakeState, RunSummary
 from ..infrastructure.file_discovery import FileDiscovery
 from ..infrastructure.onnx.store import ModelStore
@@ -82,6 +83,9 @@ class RunParts:
     #: Builds every Ollama client a run uses: the app's only factory, handed in by composition,
     #: so a run's clients carry its stop event and its statistics sink.
     client_factory: OllamaClientFactory[Any]
+    #: Says whose computer the Ollama address is.  The app's one answer, handed in by
+    #: composition, so a stage and the privacy badge cannot disagree about a run.
+    locate: ServerLocator
 
 
 class RunService:
@@ -104,6 +108,7 @@ class RunService:
         self._work_store = parts.work_store
         self._samples = parts.samples
         self._client_factory = parts.client_factory
+        self._locate = parts.locate
         self._recommendations = recommendations
         self._anonymization = anonymization
         self._task_text = task_text
@@ -187,6 +192,7 @@ class RunService:
                         samples=self._samples,
                         task_text=self._task_text,
                         client_factory=self._client_factory,
+                        locate=self._locate,
                     ),
                     progress=progress,
                 )
@@ -207,6 +213,7 @@ class RunService:
                 model_store=self._model_store,
                 key_facts=self._key_facts,
                 client_factory=self._client_factory,
+                locate=self._locate,
             )
             return self._pipeline_factory(
                 config, files, dependencies=dependencies

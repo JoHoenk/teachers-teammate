@@ -26,6 +26,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWi
 
 from ..application.composition import AppServices
 from ..application.ollama_server import OllamaStatus
+from ..domain.ollama_address import ServerPlace
 from ..domain.ollama_discovery import (
     OLLAMA_DOWNLOAD_URL,
     DiscoveredServer,
@@ -158,8 +159,14 @@ class OllamaStatusLine(QWidget):
 
     def _interval_ms(self) -> int:
         """Return how often to ask: often on this computer, rarely on a server elsewhere."""
-        local = self._service.ollama.is_local(self._url, include_wsl_host=True)
-        return LOCAL_INTERVAL_MS if local else REMOTE_INTERVAL_MS
+        # The last answer already says whose computer the address is; before the first one only
+        # the service can say, and it says the same thing the answer will.
+        place = (
+            self._status.place
+            if self._status is not None
+            else self._service.ollama.place(self._url)
+        )
+        return interval_for(place)
 
     def _check(self) -> None:
         """Ask the service about the address, off the GUI thread."""
@@ -211,7 +218,7 @@ class OllamaStatusLine(QWidget):
         if status is not None and status.state is OllamaState.RUNNING:
             self._card.show_server(
                 url=self._url,
-                kind=_kind_of(self._url, self._service),
+                kind=_kind_of(status.place),
                 version=status.version,
                 model_count=status.model_count,
                 offer_use=False,
@@ -286,11 +293,16 @@ class OllamaStatusLine(QWidget):
         QTimer.singleShot(START_GRACE_MS, self._check)
 
 
-def _kind_of(url: str, service: AppServices) -> ServerKind:
-    """Return whose computer *url* is on: this one, the Windows PC behind WSL, or another."""
-    if service.ollama.is_local(url):
+def interval_for(place: ServerPlace) -> int:
+    """Return how often to ask a server at *place*: often here, rarely across a network."""
+    return LOCAL_INTERVAL_MS if place.is_this_computer else REMOTE_INTERVAL_MS
+
+
+def _kind_of(place: ServerPlace) -> ServerKind:
+    """Return whose computer a server is on, in the words the card shows it with."""
+    if place is ServerPlace.THIS_COMPUTER:
         return ServerKind.THIS_COMPUTER
-    if service.ollama.is_local(url, include_wsl_host=True):
+    if place is ServerPlace.WINDOWS_HOST:
         return ServerKind.WINDOWS_HOST
     return ServerKind.NETWORK
 

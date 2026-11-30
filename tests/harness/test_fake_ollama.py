@@ -250,7 +250,7 @@ def test_a_request_queued_behind_another_model_says_so_before_it_answers(
     client.detail_sink = lambda detail: events.append(("detail", detail))
     client.first_token_sink = lambda: events.append(("token", None))
 
-    answer = client.chat("b:1b", "hi")
+    answer, stats = client.chat_with_stats("b:1b", "hi")
 
     assert answer == CHAT_ANSWER
     details = [detail for kind, detail in events if kind == "detail"]
@@ -259,8 +259,7 @@ def test_a_request_queued_behind_another_model_says_so_before_it_answers(
     assert any(detail.kind is WaitKind.BUSY and detail.other == "a:1b" for detail in details), (
         details
     )
-    assert client.last_stats is not None
-    assert client.last_stats.waited
+    assert stats.waited
 
 
 def test_a_model_already_in_memory_says_nothing(fake: FakeOllama, quick_wait: None) -> None:
@@ -278,12 +277,12 @@ def test_a_model_already_in_memory_says_nothing(fake: FakeOllama, quick_wait: No
     tokens: list[str] = []
     client.first_token_sink = lambda: tokens.append("token")
 
-    assert client.chat("b:1b", "hi") == CHAT_ANSWER
+    answer, stats = client.chat_with_stats("b:1b", "hi")
 
+    assert answer == CHAT_ANSWER
     assert details == []
     assert tokens == ["token"]
-    assert client.last_stats is not None
-    assert not client.last_stats.waited
+    assert not stats.waited
     # The server was read, and it did list the model: the silence is the answer, not a failure.
     assert client.activity("b:1b").has("b:1b")
 
@@ -301,14 +300,14 @@ def test_a_model_that_is_loading_is_reported_as_loading(fake: FakeOllama, quick_
     details: list[object] = []
     client.detail_sink = details.append
 
-    assert client.chat("b:1b", "hi") == CHAT_ANSWER
+    answer, stats = client.chat_with_stats("b:1b", "hi")
 
+    assert answer == CHAT_ANSWER
     assert details
     first = details[0]
     assert first.kind is WaitKind.LOADING
     assert first.model == "b:1b"
-    assert client.last_stats is not None
-    assert not client.last_stats.waited
+    assert not stats.waited
 
 
 def test_a_proofreading_answer_passes_the_apps_client(fake: FakeOllama) -> None:

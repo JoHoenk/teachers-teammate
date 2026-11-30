@@ -1,4 +1,4 @@
-"""Unit tests for the LangChain helpers of teachers_teammate.infrastructure._llm_invoke."""
+"""Unit tests for the LangChain port: the helpers that ask a provider, and their failures."""
 
 from __future__ import annotations
 
@@ -7,11 +7,12 @@ from types import SimpleNamespace
 from langchain_core.runnables import RunnableLambda
 import pytest
 
-from teachers_teammate.infrastructure._llm_invoke import (
-    _rejected_request,
+from teachers_teammate.infrastructure.proofreading.langchain_port import (
     answer_was_cut_off,
     invoke_langchain_structured,
+    rejected_request,
 )
+from teachers_teammate.texts.review import correction_failed
 
 
 class _HttpxStyleError(Exception):
@@ -28,6 +29,13 @@ class _SdkStyleError(Exception):
     def __init__(self, status: int) -> None:
         super().__init__(f"status {status}")
         self.status_code = status
+
+
+class _UnbindableModel:
+    """A chat model that cannot bind a schema at all."""
+
+    def with_structured_output(self, _schema: object, **_kwargs: object) -> None:
+        raise NotImplementedError("this provider has no structured output")
 
 
 class _FailingModel:
@@ -53,37 +61,37 @@ def test_rejected_request_reads_the_status_wherever_the_sdk_keeps_it(
 ) -> None:
     """
     Given  an error whose HTTP status sits on the error itself or only on its response
-    When   _rejected_request() judges it
+    When   rejected_request() judges it
     Then   only 400 and 422 count as the provider rejecting the request
     """
-    assert _rejected_request(error_type(status)) is rejected
+    assert rejected_request(error_type(status)) is rejected
 
 
 def test_rejected_request_ignores_an_error_without_a_status() -> None:
     """
     Given  a network error and an error whose response has no integer status
-    When   _rejected_request() judges them
+    When   rejected_request() judges them
     Then   neither is a rejected request
     """
-    assert _rejected_request(ConnectionError("down")) is False
+    assert rejected_request(ConnectionError("down")) is False
     error = Exception("odd")
     error.response = SimpleNamespace(status_code="422")
-    assert _rejected_request(error) is False
+    assert rejected_request(error) is False
 
 
 @pytest.mark.parametrize(
     ("status", "failure"),
-    [(422, "unsupported"), (400, "unsupported"), (401, "transport"), (500, "transport")],
+    [(422, "invalid"), (400, "invalid"), (401, "transport"), (500, "transport")],
 )
-def test_a_rejected_structured_request_is_unsupported_not_a_transport_failure(
+def test_a_rejected_structured_request_is_invalid_not_a_transport_failure(
     status: int, failure: str
 ) -> None:
     """
     Given  a model that takes a schema when it is bound but answers it with an httpx-style
            HTTP error (Mistral raises its status only on ``response``)
     When   invoke_langchain_structured() sends the request
-    Then   a 400 or 422 is reported as "unsupported", so the caller falls back to a plain
-           answer, and any other status stays a transport failure with the app's warning
+    Then   a 400 or 422 is an unusable answer, so the caller may fall back to a plain answer,
+           and any other status stays a transport failure; both carry the request's own warning
     """
     result = invoke_langchain_structured(
         _FailingModel(_HttpxStyleError(status)),  # ty: ignore[invalid-argument-type]
@@ -91,12 +99,32 @@ def test_a_rejected_structured_request_is_unsupported_not_a_transport_failure(
         human="{text}",
         variables={"text": "t"},
         schema=dict,
+        failure=correction_failed,
     )
 
     assert result.failure == failure
     assert result.parsed is None
-    if failure == "transport":
-        assert result.error.startswith("Correction failed (")
+    assert result.error.startswith("Correction failed (")
+
+
+def test_a_model_that_cannot_bind_a_schema_answers_nothing_usable() -> None:
+    """
+    Given  a provider whose structured output is not implemented at all
+    When   invoke_langchain_structured() asks it for a schema-bound answer
+    Then   the failure is "invalid", the one word for an answer that cannot be used, so the
+           caller falls back to a plain answer instead of meeting a transport error
+    """
+    result = invoke_langchain_structured(
+        _UnbindableModel(),  # ty: ignore[invalid-argument-type]
+        system="s",
+        human="{text}",
+        variables={"text": "t"},
+        schema=dict,
+        failure=correction_failed,
+    )
+
+    assert result.failure == "invalid"
+    assert result.parsed is None
 
 
 # ── A cut-off answer ───────────────────────────────────────────────────────
@@ -160,6 +188,7 @@ def test_a_cut_off_structured_answer_is_truncated_not_invalid() -> None:
         human="{text}",
         variables={"text": "t"},
         schema=dict,
+        failure=correction_failed,
     )
 
     assert result.failure == "truncated"

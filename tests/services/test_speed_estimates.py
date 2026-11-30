@@ -11,6 +11,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from .._places import locate
 from teachers_teammate.application.ollama_server import OllamaServerService
 from teachers_teammate.application.speed_estimates import (
     CLASS_SET_FILES,
@@ -46,20 +47,24 @@ from teachers_teammate.infrastructure.ollama_client import OllamaClient
 from teachers_teammate.infrastructure.ollama_request import ChatStats
 from teachers_teammate.infrastructure.proofreading.corrector import exchange_cost
 from teachers_teammate.infrastructure.performance_probe import PerformanceProbe
-from teachers_teammate.infrastructure.speed_store import (
+from teachers_teammate.domain.speed_records import (
     RunSample,
     SampleKey,
-    SampleStore,
     SpeedKey,
     SpeedRecord,
-    SpeedStore,
     StepRecord,
 )
+from teachers_teammate.infrastructure.speed_store import SampleStore, SpeedStore
 
 from tests.fakes.fake_ollama import FakeOllama
 from tests.fakes.fake_ollama_server import FakeOllamaServer, as_ollama_server, snapshot_of
 
 _URL = "http://127.0.0.1:11434"
+
+
+def _clock() -> str:
+    """Return a fixed stamp: when a measurement was taken is a value of one test only."""
+    return "2026-11-13T10:00:00+00:00"
 
 
 def _speed(*, write_tps: float = 100.0, on_card: float | None = 0.8) -> ModelSpeed:
@@ -272,6 +277,7 @@ def _service(
             if probe is not None
             else _no_probe_built
         ),
+        now=_clock,
     )
     return service, store, server
 
@@ -284,13 +290,14 @@ def _real_probe_service(tmp_path: Path) -> SpeedEstimateService:
     """
     return SpeedEstimateService(
         effective_model=_effective_model,
-        ollama=OllamaServerService(),
+        ollama=OllamaServerService(locate=locate),
         client_factory=OllamaClient,
         store=SpeedStore(tmp_path / "measurements.json"),
         samples=SampleStore(tmp_path / "samples.json"),
         probe_factory=lambda client, **kwargs: PerformanceProbe(
             client, model_store=MagicMock(), **kwargs
         ),
+        now=_clock,
     )
 
 
@@ -588,6 +595,7 @@ def test_a_stopped_test_stores_nothing(tmp_path: Path) -> None:
         store=store,
         samples=SampleStore(tmp_path / "samples.json"),
         probe_factory=lambda *_a, **_k: cast(PerformanceProbe, _StoppingProbe()),
+        now=_clock,
     )
     event = threading.Event()
     event.set()
@@ -624,6 +632,7 @@ def test_the_client_of_the_test_gets_the_stop_event(tmp_path: Path) -> None:
         store=SpeedStore(tmp_path / "measurements.json"),
         samples=SampleStore(tmp_path / "samples.json"),
         probe_factory=lambda *_a, **_k: cast(PerformanceProbe, _FakeProbe(ProbeResult())),
+        now=_clock,
     )
     event = threading.Event()
 
@@ -1523,6 +1532,7 @@ def test_the_probe_is_told_whether_a_card_was_found(tmp_path: Path) -> None:
         store=store,
         samples=SampleStore(tmp_path / "samples.json"),
         probe_factory=factory,
+        now=_clock,
     )
 
     service.test_speed(_choices(), hardware=_hardware())

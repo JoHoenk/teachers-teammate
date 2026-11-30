@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import functools
 import logging
 import socket
 import threading
 
-from ..domain.ollama_address import is_local_ollama_url, ollama_host
-from ..domain.ollama_discovery import is_private_host
+from ..domain.ollama_address import ServerAddress, locate_server
 from .wsl import windows_host_addresses
 
 logger = logging.getLogger(__name__)
@@ -39,28 +37,10 @@ def warm_up_own_host_names() -> None:
     threading.Thread(target=own_host_names, name="own-host-names", daemon=True).start()
 
 
-@dataclass(frozen=True)
-class ServerAddress:
-    """What the privacy rules need to know about the server at an Ollama URL."""
-
-    host: str
-    #: The server runs on this computer (or the Windows computer behind a WSL session).
-    is_this_computer: bool
-    #: The host is on a local network, so it is a computer the teacher controls.
-    is_private: bool
-
-
 def ollama_server(url: str) -> ServerAddress:
     """Return where the Ollama server at *url* is: the one place that reads the address.
 
     Every classification of a step on Ollama (the badge, the refusal of online text
     recognition, the number of tries) starts here, so they cannot disagree about a URL.
     """
-    host = ollama_host(url)
-    return ServerAddress(
-        host=host,
-        is_this_computer=is_local_ollama_url(
-            url, own_addresses=own_host_names, windows_hosts=windows_host_addresses
-        ),
-        is_private=is_private_host(host),
-    )
+    return locate_server(url, own_addresses=own_host_names, windows_hosts=windows_host_addresses)

@@ -50,6 +50,7 @@ from ..domain.model_fit import (
     writing_picks,
 )
 from ..domain.model_tags import normalize_tag
+from ..domain.ollama_address import ServerLocator
 from ..domain.ollama_discovery import OllamaState
 from ..domain.performance_estimate import SpeedBand
 from ..domain.stages import Stage
@@ -131,7 +132,8 @@ class SetupAnswers:
         """Return where the text goes: online, to another PC in the network, or nowhere.
 
         *ollama_here* is whether :attr:`ollama_url` is this computer (see
-        :meth:`OllamaServerService.is_local`): only the caller can ask that.
+        :meth:`~teachers_teammate.application.ollama_server.OllamaServerService.place`): only
+        the caller can ask that.
         """
         if self.proofreading is ProofreadingPlace.ONLINE:
             return PrivacyCase.ONLINE
@@ -721,8 +723,10 @@ class SetupService:
         anonymization: AnonymizationService,
         reader: ReaderService,
         addons: AddonService,
+        locate: ServerLocator,
     ) -> None:
         self._ollama = ollama
+        self._locate = locate
         self._providers = providers
         self._recommendations = recommendations
         self._anonymization = anonymization
@@ -748,7 +752,7 @@ class SetupService:
         hardware = self._recommendations.resolve_hardware_profile(
             profile_setting(answers.hardware_profile), url
         )
-        local = self._ollama.is_local(url, include_wsl_host=True)
+        local = self._locate(url).is_this_computer
         return SetupFacts(
             profile=hardware.profile,
             system_memory_gb=hardware.system_memory_gb,
@@ -788,8 +792,9 @@ class SetupService:
         Looks at the Ollama address only when the proofreading is local, so no other answer waits
         for a lookup of this computer's names.
         """
-        here = answers.proofreading is not ProofreadingPlace.LOCAL or self._ollama.is_local(
-            answers.ollama_url, include_wsl_host=True
+        here = (
+            answers.proofreading is not ProofreadingPlace.LOCAL
+            or self._locate(answers.ollama_url).is_this_computer
         )
         return answers.privacy_case(ollama_here=here)
 

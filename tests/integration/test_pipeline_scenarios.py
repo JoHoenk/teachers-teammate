@@ -17,12 +17,13 @@ from docx import Document
 
 from teachers_teammate.domain.anonymization import AnonymizerConfig, restore
 from teachers_teammate.domain.evaluation import EvaluationOutcome
+from teachers_teammate.domain.formatted_text import normalize_text_format
 from teachers_teammate.domain.proofreading.edits import EditPart
 from teachers_teammate.domain.proofreading.result import CorrectionOutcome
 from teachers_teammate.domain.proofreading.review import CorrectionReview, EditNote, fits
 from teachers_teammate.domain.proofreading.word_diff import word_diff
+from teachers_teammate.domain.text import Text
 from teachers_teammate.exceptions import OCRError
-from teachers_teammate.infrastructure.ocr_formats import plain_text_of
 from teachers_teammate.infrastructure.file_discovery import FileDiscovery
 from teachers_teammate.infrastructure.pipeline import OCRPipeline
 from teachers_teammate.infrastructure.proofreading.chunking import ChunkingCorrector
@@ -482,5 +483,5 @@ def test_a_text_with_names_hidden_in_pieces_stores_a_review_that_fits(tmp_path: 
     assert state.answer_review is not None
     review = CorrectionReview.from_dict(state.answer_review)
     assert review is not None
-    assert fits(review, plain_text_of(state.reading, state.text_format))
+    assert fits(review, Text.parse(state.reading, normalize_text_format(state.text_format)).plain)
     assert [note.original for note in review.edits] == ["have", "have", "have"]

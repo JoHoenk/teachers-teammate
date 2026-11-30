@@ -17,12 +17,10 @@ from collections.abc import Callable, Mapping, Sequence
 import dataclasses
 from dataclasses import asdict, dataclass
 import hashlib
-import json
 import logging
 from pathlib import Path
 import threading
 
-from ..atomic_file import write_text_atomic
 from ..domain.data_location import SentRecord
 from ..domain.document_state import (
     DocumentState,
@@ -35,6 +33,7 @@ from ..domain.freshness import should_invalidate_preview_artifact
 from ..domain.page_layout import LAYOUT_VERSION, ScanBox
 from ..domain.stages import Stage, normalize_stage
 from ..domain.teacher_work import text_identity
+from .json_record_file import JsonRecordFile, RecordPolicy
 from .storage_root import document_identity, document_stem
 
 _logger = logging.getLogger(__name__)
@@ -227,6 +226,16 @@ def _upgraded(raw: dict) -> dict:
     return {**raw, **renamed, "schema_version": SCHEMA_VERSION}
 
 
+#: The bytes of a stored record: two indented levels, its own key order, the version as a field of
+#: the record itself.  A record of another version — or one that cannot be read — is skipped with a
+#: log: what a run did is made again, and a log line never holds the document's text.
+_POLICY = RecordPolicy(
+    version_key="schema_version",
+    versions=(SCHEMA_VERSION,),
+    upgrade=_upgraded,
+)
+
+
 #: One lock per document, taken by every write of its record.  The window and a run write the
 #: same record, and a write that was decided on an answer must not overwrite a newer one.
 _ANSWER_LOCKS: dict[str, threading.RLock] = {}
@@ -271,10 +280,10 @@ class StateRepository:
 
     def load(self, input_file: Path) -> DocumentState | None:
         path = self.state_path_for_input(input_file)
-        if not path.exists():
+        raw = JsonRecordFile(path, _POLICY).read().data
+        if raw is None:  # nothing stored for the document, or nothing this version reads
             return None
         try:
-            raw = _upgraded(json.loads(path.read_text(encoding="utf-8")))
             known = {field.name for field in dataclasses.fields(DocumentState)}
             # Fields dropped by newer versions are ignored rather than discarding the cache.
             values = {key: value for key, value in raw.items() if key in known}
@@ -288,10 +297,8 @@ class StateRepository:
                 state = dataclasses.replace(state, page_images=[raw["preview_img"]])
             if not state.original_images and raw.get("original_img"):
                 state = dataclasses.replace(state, original_images=[raw["original_img"]])
-        except (OSError, json.JSONDecodeError, TypeError, ValueError) as exc:
+        except (OSError, TypeError, ValueError) as exc:
             _logger.warning("Cannot read %s, the document is processed from scratch: %s", path, exc)
-            return None
-        if state.schema_version != SCHEMA_VERSION:
             return None
         if "text_format" not in raw and self._is_unrecognised_markup(state.reading):
             # Written before notations were tracked: this OCR text is raw model markup that
@@ -312,9 +319,7 @@ class StateRepository:
 
     def save(self, input_file: Path, state: DocumentState) -> None:
         with _answer_lock(input_file):
-            write_text_atomic(
-                self.state_path_for_input(input_file), json.dumps(asdict(state), indent=2)
-            )
+            JsonRecordFile(self.state_path_for_input(input_file), _POLICY).write(asdict(state))
 
     def locked(self, input_file: Path) -> threading.RLock:
         """Return the lock every write of *input_file*'s record takes.

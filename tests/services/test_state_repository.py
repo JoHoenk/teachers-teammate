@@ -860,6 +860,74 @@ def test_the_view_has_no_sent_line_for_a_stage_that_is_not_done(tmp_path: Path) 
     assert set(view.sent) == {Stage.CORRECTION}
 
 
+def test_a_saved_state_is_written_in_the_bytes_of_before(tmp_path: Path) -> None:
+    """
+    Given  a fresh state of a document, as the repository makes it
+    When   it is saved
+    Then   the file holds exactly the bytes this app has always written: two indented levels, the
+           version first, and every field of the record in its own order
+    """
+    source = _source_file(tmp_path, "scan.png")
+    repo = _repo(tmp_path)
+    state = dataclasses.replace(repo.create(source, "hash-1"), source_path="/essays/scan.png")
+
+    repo.save(source, state)
+
+    assert (
+        repo.state_path_for_input(source).read_text(encoding="utf-8")
+        == """{
+  "schema_version": 4,
+  "source_path": "/essays/scan.png",
+  "source_hash": "hash-1",
+  "source_image": "",
+  "reading": "",
+  "answer_text": "",
+  "answer_review": null,
+  "answer_warning": "",
+  "sent_text": "",
+  "sent_map": null,
+  "sent": null,
+  "evaluation_text": "",
+  "evaluation_warning": "",
+  "evaluation_sent": null,
+  "text_format": "plain",
+  "reading_layout": [],
+  "layout_version": 0,
+  "layout_source": "",
+  "task_passages": [],
+  "ocr_done": false,
+  "correction_done": false,
+  "evaluation_done": false,
+  "ocr_config_hash": "",
+  "correction_config_hash": "",
+  "answer_source_hash": "",
+  "eval_config_hash": "",
+  "preview_config_hash": "",
+  "page_images": [],
+  "original_images": [],
+  "preprocess_steps": null
+}"""
+    )
+
+
+def test_a_damaged_state_file_is_left_where_it_is_and_read_as_none(tmp_path: Path) -> None:
+    """
+    Given  a state file that is no JSON at all
+    When   the state of that document is loaded, and a fresh one is loaded for it
+    Then   there is none and a fresh one is made, and the file is left where it is
+    """
+    source = _source_file(tmp_path)
+    repo = _repo(tmp_path)
+    path = repo.state_path_for_input(source)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{not json", encoding="utf-8")
+
+    assert repo.load(source) is None
+    assert repo.load_or_create(source, "some-hash").ocr_done is False
+
+    assert path.read_text(encoding="utf-8") == "{not json"
+
+
 # ── schema version ────────────────────────────────────────────────────────
 
 

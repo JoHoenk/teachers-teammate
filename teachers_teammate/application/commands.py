@@ -34,10 +34,10 @@ from ..domain.key_facts import KeyFacts
 from ..domain.stages import normalize_stage
 from ..domain.task_text import locate
 from ..domain.teacher_work import WorkTooNewError
+from ..domain.text import Text
 from ..messages import Message, log_failure, message_of
 from ..run_rules import resolve_run_windows
 from .document_view import DocumentStateView
-from .formatting import TextFormatter
 from .merged_view import reconciled_view
 from .ports import DocumentStore
 
@@ -104,7 +104,7 @@ class DocumentCommands:
         changed = self._change(
             documents,
             source,
-            lambda texts: fix_reading(texts, TextFormatter.text(text, texts.format)),
+            lambda texts: fix_reading(texts, Text.parse(text, texts.format)),
         )
         if changed is None:
             return None

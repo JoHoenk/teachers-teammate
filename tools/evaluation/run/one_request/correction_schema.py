@@ -130,10 +130,8 @@ def clean_answer(
     * A change whose ``original`` and ``corrected`` are the same words: dropped, because it
       explains nothing.
     """
-    from teachers_teammate.infrastructure.ocr_formats import (  # noqa: PLC0415
-        looks_like_markup,
-        plain_text_of,
-    )
+    from teachers_teammate.domain.text import Text  # noqa: PLC0415
+    from teachers_teammate.infrastructure.ocr_formats import looks_like_markup  # noqa: PLC0415
 
     marks = noop = junk = 0
     sentences: list[SentenceReview] = []
@@ -142,7 +140,7 @@ def clean_answer(
         changes = sentence.changes
         if text_format != "markdown" and corrected.strip():
             if looks_like_markup(corrected) and not looks_like_markup(sentence.original):
-                cleaned = plain_text_of(corrected, "markdown")
+                cleaned = Text.parse(corrected, "markdown").plain
                 marks += cleaned != corrected
                 corrected = cleaned
         if corrected.strip() and sentence.original.strip():

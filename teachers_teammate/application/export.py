@@ -15,11 +15,12 @@ from pathlib import Path
 
 from ..config import Config
 from ..domain.anonymization import AnonymizerConfig
+from ..domain.formatted_text import normalize_text_format
 from ..domain.output_files import feeds_inputs, output_path
+from ..domain.text import Text
 from .anonymization import AnonymizationService
 from .document_view import DocumentStateView
 from .documents import DocumentQueries
-from .formatting import TextFormatter
 
 
 class NothingToExport(ValueError):
@@ -91,7 +92,7 @@ class ExportService:
             out_path,
             source.stem,
             source_image=view.preview_img or None,
-            text_format=TextFormatter.normalize(view.text_format),
+            text_format=normalize_text_format(view.text_format),
             review=view.answer_review,
         )
 
@@ -119,7 +120,7 @@ class ExportService:
         text = view.corrected if corrected else view.transcription
         if anonymize:
             text, _mapping = self._anonymization.anonymize_text(text, language, anonymizer_config)
-        return TextFormatter.plain_text(text, view.text_format)
+        return Text.parse(text, normalize_text_format(view.text_format)).plain
 
     def export_text(
         self,

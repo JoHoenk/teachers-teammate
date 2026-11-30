@@ -6,6 +6,7 @@ from difflib import SequenceMatcher
 
 import pytest
 
+from teachers_teammate.domain.offset_map import OffsetMap
 from teachers_teammate.domain.page_layout import (
     ABBREVIATIONS,
     CONFIDENCE_BANDS,
@@ -23,7 +24,6 @@ from teachers_teammate.domain.page_layout import (
     sentences,
     shade,
 )
-from teachers_teammate.domain.proofreading.word_diff import OffsetMap
 
 _BOX = (((0.1, 0.1), (0.5, 0.1), (0.5, 0.2), (0.1, 0.2)),)
 
@@ -114,7 +114,7 @@ def test_carried_moves_the_ranges_and_keeps_the_page() -> None:
     transcription = "Der Hund bellt laut. Die Katze sitzt."
     box = ScanBox(page=2, start=16, end=32, confidence=0.8, boxes=_BOX)
 
-    moved = carried([box], OffsetMap(reading, transcription))
+    moved = carried([box], OffsetMap.between(reading, transcription))
 
     assert len(moved) == 1
     assert transcription[moved[0].start : moved[0].end] == "Die Katze sitzt."

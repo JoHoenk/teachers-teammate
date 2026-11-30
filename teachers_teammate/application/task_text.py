@@ -17,8 +17,9 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from ..config import Config
+from ..domain.formatted_text import normalize_text_format
 from ..domain.task_text import TaskDocument, TaskTextFound, detect_task_text, new_passages
-from .formatting import TextFormatter
+from ..domain.text import Text
 from .ports import TaskTextStore, WorkLookup
 
 
@@ -52,7 +53,7 @@ class TaskTextService:
                 TaskDocument(
                     name=name,
                     # The reading itself, not the teacher's transcription: see the module.
-                    plain=TextFormatter.plain_text(state.reading, state.text_format),
+                    plain=Text.parse(state.reading, normalize_text_format(state.text_format)).plain,
                     marks=state.task_marks,
                     not_task=work.not_task if work is not None else (),
                 )

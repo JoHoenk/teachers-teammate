@@ -17,25 +17,22 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from functools import lru_cache
 import logging
 
 from ...domain.formatted_text import (
-    PLAIN,
     FormattedDocument,
     TextFormat,
     join_labelled_pages,
     normalize_text_format,
 )
-from ...domain.markdown_render import render_plain
+from ...domain.markdown_render import render_markdown
 from ...domain.text import Text
-from ...interfaces import DocumentFilter, OcrOutputParser, TextRenderer
+from ...interfaces import DocumentFilter, OcrOutputParser
 from ..ocr_text_cleaner import clean_ocr_text
 from .chandra_html import ChandraHtmlParser
 from .filters import DropPageFurniture
 from .markdown import MarkdownParser, unwrap_fenced_page
 from .plain import PlainTextParser
-from .renderers import MarkdownRenderer, PlainTextRenderer
 
 _logger = logging.getLogger(__name__)
 
@@ -43,10 +40,8 @@ __all__ = [
     "ChandraHtmlParser",
     "DropPageFurniture",
     "MarkdownParser",
-    "MarkdownRenderer",
     "OcrOutputPostprocessor",
     "PlainTextParser",
-    "PlainTextRenderer",
     "ProcessedOcrText",
     "clean_llm_answer",
     "default_filters",
@@ -54,7 +49,6 @@ __all__ = [
     "looks_like_markup",
     "normalize_llm_answer",
     "parse_stored_text",
-    "plain_text_of",
     "text_of",
     "upgrade_legacy_text",
 ]
@@ -86,11 +80,9 @@ class OcrOutputPostprocessor:
         self,
         parsers: Sequence[OcrOutputParser] | None = None,
         filters: Sequence[DocumentFilter] | None = None,
-        renderer: TextRenderer | None = None,
     ) -> None:
         self._parsers = tuple(parsers) if parsers is not None else default_parsers()
         self._filters = tuple(filters) if filters is not None else default_filters()
-        self._renderer = renderer or MarkdownRenderer()
         self._fallback = PlainTextParser()
 
     def _detect(self, text: str) -> tuple[str, FormattedDocument, str]:
@@ -136,7 +128,7 @@ class OcrOutputPostprocessor:
         for _text, page_doc, _name in parsed:
             for doc_filter in self._filters:
                 page_doc = doc_filter.apply(page_doc)  # noqa: PLW2901  # filters fold left over the page
-            rendered.append(self._renderer.render(page_doc))
+            rendered.append(render_markdown(page_doc))
         text = self._join(rendered, label_pages=label_pages, markdown=True)
         return ProcessedOcrText(text, "markdown")
 
@@ -151,38 +143,15 @@ class OcrOutputPostprocessor:
 
 def parse_stored_text(text: str, text_format: str | None) -> FormattedDocument:
     """Parse stored *text* (as persisted with its format flag) into the document model."""
-    if normalize_text_format(text_format) == "markdown":
-        return MarkdownParser().parse(text)
-    return PlainTextParser().parse(text)
+    return Text.parse(text, normalize_text_format(text_format)).document
 
 
-def plain_text_of(text: str, text_format: str | None) -> str:
-    """Return stored *text* without markup (crossed-out words are kept).
-
-    Plain text is returned untouched; Markdown is parsed and re-rendered unstyled.
-    """
-    if normalize_text_format(text_format) != "markdown":
-        return text
-    return PlainTextRenderer().render(MarkdownParser().parse(text))
-
-
-# Parsing is the expensive step, and the same stored text is asked for again and again (to
-# show, to diff, to count words).  A ``Text`` is immutable, so it is memoised by text and
-# notation — the one cache of the one parse.
-_TEXT_CACHE_SIZE = 128
-
-
-@lru_cache(maxsize=_TEXT_CACHE_SIZE)
 def text_of(source: str, text_format: str | None) -> Text:
     """Return stored *source* as the :class:`~teachers_teammate.domain.text.Text` it is.
 
-    The one place a stored text is parsed and its plain form derived from that one parse, so a
-    reader never holds the two apart and no offset is counted in a space the text does not have.
+    The name the adapters know; the domain's :meth:`Text.parse` holds the one parse and its cache.
     """
-    notation = normalize_text_format(text_format)
-    document = parse_stored_text(source, notation)
-    plain = source if notation == PLAIN else render_plain(document)
-    return Text(source, notation, plain, document)
+    return Text.parse(source, normalize_text_format(text_format))
 
 
 def looks_like_markup(text: str) -> bool:
@@ -228,7 +197,7 @@ def normalize_llm_answer(answer: str, text_format: str | None, *, source: str = 
     if not cleaned:
         return cleaned
     if normalize_text_format(text_format) == "markdown":
-        return MarkdownRenderer().render(MarkdownParser().parse(cleaned))
+        return render_markdown(MarkdownParser().parse(cleaned))
     if source and looks_like_markup(cleaned) and not looks_like_markup(source):
-        return plain_text_of(cleaned, "markdown")
+        return Text.parse(cleaned, "markdown").plain
     return cleaned

@@ -14,6 +14,7 @@ from unittest.mock import MagicMock
 from teachers_teammate.infrastructure.speed_store import SampleStore
 from teachers_teammate.infrastructure.stage_builder import PipelineComponentFactory
 from teachers_teammate.infrastructure.workflow.proofread_unit import proofread_unit_for
+from tests._places import locate
 from tests.conftest import make_config
 from tests.fakes.fake_client_factory import RecordingClientFactory
 
@@ -48,6 +49,7 @@ def test_the_units_client_comes_from_the_factory_with_its_stop_event(tmp_path: P
         reporter=MagicMock(),
         samples=SampleStore(tmp_path / "samples.json"),
         client_factory=factory,
+        locate=locate,
         stop_event=stop,
     )
 

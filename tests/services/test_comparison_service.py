@@ -28,6 +28,7 @@ from teachers_teammate.application.model_comparison import (
     JobHooks,
     ModelComparisonService,
 )
+from .._places import locate
 from teachers_teammate.application.ollama_server import OllamaServerService
 from teachers_teammate.application.stored_results import RunInProgressError
 from teachers_teammate.cache_keys import correction_key
@@ -721,7 +722,7 @@ def test_the_model_it_loaded_is_unloaded_and_the_one_that_was_there_stays(
         fake.install("qwen3:8b")
         fake.loaded("gemma3:12b")
         unit = _UnitFor(answer=_answer("Der Hund ist laut!"), ollama=fake)
-        service = _service(tmp_path, unit=unit, ollama=OllamaServerService())
+        service = _service(tmp_path, unit=unit, ollama=OllamaServerService(locate=locate))
         source = _source()
         candidate = _candidate()
         service.run(config, source, [candidate])
@@ -742,7 +743,7 @@ def test_a_model_pulled_since_the_last_answer_is_stored_with_its_new_digest(
     with FakeOllama() as fake:
         config = replace(_config(tmp_path), ollama_url=fake.url)
         fake.install("qwen3:8b", digest="sha256:before")
-        server = OllamaServerService()
+        server = OllamaServerService(locate=locate)
         # What the app holds from a moment ago: other weights than the ones installed since.
         server.snapshot(fake.url)
         fake.install("qwen3:8b", digest="sha256:after")
@@ -769,7 +770,9 @@ def test_a_stopped_model_stores_nothing(tmp_path: Path) -> None:
         # A model the server loaded for other work: it stays, as a run's own model does.
         fake.loaded("qwen3:8b")
         unit = _UnitFor(stop_before_answering=True, ollama=fake)
-        service = _service(tmp_path, unit=unit, results=results, ollama=OllamaServerService())
+        service = _service(
+            tmp_path, unit=unit, results=results, ollama=OllamaServerService(locate=locate)
+        )
         source = _source()
         candidate = _candidate()
         (ran,) = service.run(config, source, [candidate])
@@ -940,6 +943,7 @@ def test_a_missing_provider_package_is_a_runtime_error(tmp_path: Path) -> None:
                 reporter=reporter,
                 samples=SampleStore(tmp_path / "samples.json"),
                 client_factory=OllamaClient,
+                locate=locate,
                 stop_event=stop_event,
             ),
             documents=lambda config, path: _view(),
@@ -977,6 +981,7 @@ def test_proofreading_switched_off_is_a_rows_words(tmp_path: Path) -> None:
                 reporter=reporter,
                 samples=SampleStore(tmp_path / "samples.json"),
                 client_factory=OllamaClient,
+                locate=locate,
                 stop_event=stop_event,
             ),
             documents=lambda config, path: _view(),
@@ -1215,6 +1220,7 @@ def test_a_stop_event_that_is_set_ends_the_request_of_a_local_model(tmp_path: Pa
             reporter=MagicMock(),
             samples=SampleStore(tmp_path / "samples.json"),
             client_factory=OllamaClient,
+            locate=locate,
             stop_event=event,
         )
 

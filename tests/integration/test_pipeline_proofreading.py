@@ -17,10 +17,11 @@ import pytest
 from ._docx import docx_text
 
 from teachers_teammate.domain.data_location import SentRecord
+from teachers_teammate.domain.formatted_text import normalize_text_format
 from teachers_teammate.domain.proofreading.review import fits
 from teachers_teammate.domain.run_summary import RunSummary
+from teachers_teammate.domain.text import Text
 from teachers_teammate.infrastructure.file_discovery import FileDiscovery
-from teachers_teammate.infrastructure.ocr_formats import plain_text_of
 from teachers_teammate.infrastructure.pipeline import OCRPipeline
 from teachers_teammate.infrastructure.state_repository import StateRepository
 from teachers_teammate.infrastructure.storage_root import resolve_artifact_dir
@@ -99,7 +100,7 @@ def test_a_proofread_file_stores_the_answer_the_review_and_the_word_file(
     assert state.answer_text == CORRECTED
     review = state.review
     assert review is not None
-    assert fits(review, plain_text_of(RAW, state.text_format)) is True
+    assert fits(review, Text.parse(RAW, normalize_text_format(state.text_format)).plain) is True
     assert "hat laut gebellt" in docx_text(cfg.output_dir / "essay.docx")
     sent = SentRecord(**state.sent)
     assert sent.provider == "ollama"

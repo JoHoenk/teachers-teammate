@@ -18,15 +18,15 @@ from pathlib import Path
 
 from ..domain.data_location import SentStatus
 from ..domain.formatted_text import Style, TextFormat, normalize_text_format
+from ..domain.offset_map import OffsetMap
 from ..domain.page_layout import Mark, ScanBox, carried, mark_of_line, marks, sentence_at
 from ..domain.proofreading.review import AlignedReview, CorrectionReview, align
-from ..domain.proofreading.word_diff import OffsetMap
 from ..domain.stages import Stage
 from ..domain.task_text import locate
 from ..domain.teacher_work import WorkStatus, looked_at_progress
+from ..domain.text import Text
 from .check_items import CheckItem, check_items, countable_keys
 from .document_view import DocumentStateView
-from .formatting import TextFormatter
 
 _CACHE_SIZE = 64
 
@@ -121,14 +121,14 @@ class CheckDocument:
 def check_document_of(view: DocumentStateView) -> CheckDocument:
     """Return the Check tab's data for a stored document."""
     text_format = normalize_text_format(view.text_format)
-    raw_plain = TextFormatter.plain_text(view.transcription, text_format)
-    corrected_plain = TextFormatter.plain_text(view.corrected, text_format)
-    reading = TextFormatter.plain_text(
+    raw_plain = Text.parse(view.transcription, text_format).plain
+    corrected_plain = Text.parse(view.corrected, text_format).plain
+    reading = Text.parse(
         view.reading or view.transcription,
         normalize_text_format(view.reading_format or text_format),
-    )
+    ).plain
     machine_text = view.answer_text or view.corrected
-    machine_plain = TextFormatter.plain_text(machine_text, text_format)
+    machine_plain = Text.parse(machine_text, text_format).plain
     review = view.answer_review
     aligned = _aligned(raw_plain, corrected_plain, review, view.corrected, machine_plain)
     pages = tuple(Path(page) for page in view.page_images)
@@ -187,7 +187,7 @@ def _scan_boxes(layout: tuple[ScanBox, ...], reading: str, raw_plain: str) -> tu
         return ()
     if reading == raw_plain:
         return layout
-    return carried(layout, OffsetMap(reading, raw_plain))
+    return carried(layout, OffsetMap.between(reading, raw_plain))
 
 
 def _original_pages(view: DocumentStateView, count: int) -> tuple[Path | None, ...]:
@@ -251,8 +251,8 @@ def mark_for_cursor(doc: CheckDocument, offset: int, *, corrected: bool = False)
     if not fixed.strip() or fixed == raw:
         return _mark_in(raw, offset, offset, doc.scan_boxes, None)
     to_raw = _offset_map(fixed, raw)
-    in_fixed = offset if corrected else _offset_map(raw, fixed).forward(offset)
-    in_raw = to_raw.forward(offset) if corrected else offset
+    in_fixed = offset if corrected else _offset_map(raw, fixed).start(offset)
+    in_raw = to_raw.start(offset) if corrected else offset
     return _mark_in(fixed, in_fixed, in_raw, doc.scan_boxes, to_raw)
 
 
@@ -269,13 +269,13 @@ def _mark_in(
         return mark_of_line(in_raw, boxes)
     if to_raw is None:
         return marks(sentence.start, sentence.end, boxes)
-    return marks(to_raw.forward(sentence.start), to_raw.forward(sentence.end, end=True), boxes)
+    return marks(to_raw.start(sentence.start), to_raw.end(sentence.end), boxes)
 
 
 @lru_cache(maxsize=_CACHE_SIZE)
 def _offset_map(text: str, other: str) -> OffsetMap:
     """Map *text* onto *other*, once per pair: the cursor keeps moving."""
-    return OffsetMap(text, other)
+    return OffsetMap.between(text, other)
 
 
 # ── What the box of *What was read* holds ─────────────────────────────────────
@@ -396,7 +396,7 @@ def _struck(text: str, text_format: TextFormat) -> bool:
     """Whether *text* holds words the student crossed out, which never leave this computer."""
     if text_format != "markdown":
         return False
-    for block in TextFormatter.document(text, text_format).blocks:
+    for block in Text.parse(text, text_format).document.blocks:
         cells = [span for row in block.rows for cell in row for span in cell]
         if any(Style.STRIKE in span.style for span in (*block.spans, *cells)):
             return True

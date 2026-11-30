@@ -1,8 +1,8 @@
 """Where each step of a run takes place — answers "does anything leave my computer?".
 
 Combines the pure rules in :mod:`teachers_teammate.domain.data_location` with the facts
-only the outside world can answer (is this Ollama URL this computer? is a provider
-hosted by a vendor, and where does that vendor process the data?).  The GUI and CLI
+only the outside world can answer (*locate*: whose computer an Ollama address is; is a
+provider hosted by a vendor, and where does that vendor process the data?).  The GUI and CLI
 render the result; neither decides anything.
 """
 
@@ -28,10 +28,10 @@ from ..domain.data_location import (
     llm_stage_location,
     online_ocr_reason,
 )
+from ..domain.ollama_address import ServerLocator
 from ..domain.providers import ProviderInfo, display_name_of
 from ..domain.stages import Stage
 from ..infrastructure.llm_factory import get_provider_info
-from ..infrastructure.ollama_host import ollama_server
 from ..settings_schema import DEFAULTS, normalize_saved_ollama_url
 
 #: Answers what a provider is and needs (``None`` for a name that is no provider).
@@ -40,32 +40,19 @@ ProviderLookup = Callable[[str], ProviderInfo | None]
 ProviderRegion = Callable[[str], str]
 
 
-def _ollama_location(model: str, ollama_url: str) -> StageLocation:
-    server = ollama_server(ollama_url)
-    return classify_ollama(
-        model,
-        url_is_local=server.is_this_computer,
-        host=server.host,
-        host_is_private=server.is_private,
-    )
+def _ollama_location(model: str, ollama_url: str, locate: ServerLocator) -> StageLocation:
+    return classify_ollama(model, server=locate(ollama_url))
 
 
-def ocr_refusal(engine: str, model: str, ollama_url: str) -> str:
+def ocr_refusal(engine: str, model: str, ollama_url: str, locate: ServerLocator) -> str:
     """Return why text recognition with these settings is refused, or ``""`` when allowed."""
-    server = ollama_server(ollama_url)
-    return online_ocr_reason(
-        engine,
-        model,
-        server.host,
-        url_is_local=server.is_this_computer,
-        host_is_private=server.is_private,
-    )
+    return online_ocr_reason(engine, model, locate(ollama_url))
 
 
-def ocr_location(engine: str, model: str, ollama_url: str) -> StageLocation:
+def ocr_location(engine: str, model: str, ollama_url: str, locate: ServerLocator) -> StageLocation:
     """Classify text recognition with *engine*; only engines the user controls are supported."""
     if engine == ENGINE_OLLAMA:
-        return _ollama_location(model, ollama_url)
+        return _ollama_location(model, ollama_url, locate)
     if engine in OCR_ENGINE_NAMES:
         return StageLocation(DataLocation.THIS_COMPUTER, OCR_ENGINE_NAMES[engine])
     # Not a supported engine: a run is refused, so assume the worst for display.
@@ -99,6 +86,7 @@ def llm_location(
     model: str,
     ollama_url: str,
     provider_info: ProviderLookup,
+    locate: ServerLocator,
     provider_region: ProviderRegion | None = None,
 ) -> StageLocation:
     """Classify a LangChain provider: self-hosted ones follow the server, others are online.
@@ -115,32 +103,27 @@ def llm_location(
     region = data_region_of(provider, info, provider_region)
     country = info.vendor_country if info is not None else ""
     self_hosted = info is not None and info.self_hosted
-    server = ollama_server(ollama_url)
-    where = llm_stage_location(
-        self_hosted=self_hosted,
-        model=model,
-        url_is_local=server.is_this_computer,
-        host=server.host,
-        host_is_private=server.is_private,
-    )
+    where = llm_stage_location(self_hosted=self_hosted, model=model, server=locate(ollama_url))
     if not self_hosted:
         # The Ollama server settings say nothing about a vendor's own service.
         return StageLocation(DataLocation.ONLINE, name, region=region, vendor_country=country)
-    location = _ollama_location(model, ollama_url)
+    location = _ollama_location(model, ollama_url, locate)
     if where is DataLocation.ONLINE:
         # An Ollama cloud model keeps its own, more telling name.
         return replace(location, region=region, vendor_country=country)
     return replace(location, service=name)
 
 
-def sent_location(record: SentRecord) -> StageLocation:
+def sent_location(record: SentRecord, locate: ServerLocator) -> StageLocation:
     """Return where a stored result was made, from the inputs its record kept.
 
     The record holds the inputs of the classification, not the classification, so a changed
     rule changes the wording and not the stored data.  Its ``endpoint`` is the Ollama host,
     which is all :func:`llm_location` needs to tell this computer from another one.
     """
-    return llm_location(record.provider, record.model, _endpoint_url(record), get_provider_info)
+    return llm_location(
+        record.provider, record.model, _endpoint_url(record), get_provider_info, locate
+    )
 
 
 def _endpoint_url(record: SentRecord) -> str:
@@ -237,10 +220,12 @@ class DataFlowService:
         self,
         *,
         provider_info: ProviderLookup,
+        locate: ServerLocator,
         provider_region: ProviderRegion | None = None,
         anonymizer_models: Callable[[Config], Sequence[str]] = lambda _config: (),
     ) -> None:
         self._provider_info = provider_info
+        self._locate = locate
         self._provider_region = provider_region
         self._anonymizer_models = anonymizer_models
 
@@ -249,6 +234,7 @@ class DataFlowService:
         return describe_data_flow(
             config,
             self._provider_info,
+            self._locate,
             self._provider_region,
             self._anonymizer_models(config),
         )
@@ -269,10 +255,15 @@ class DataFlowService:
             )
         )
 
+    def sent_location(self, record: SentRecord) -> StageLocation:
+        """Return where the stored result *record* describes was made."""
+        return sent_location(record, self._locate)
+
 
 def describe_data_flow(
     config: Config,
     provider_info: ProviderLookup,
+    locate: ServerLocator,
     provider_region: ProviderRegion | None = None,
     anonymizer_models: Sequence[str] = (),
 ) -> DataFlow:
@@ -287,7 +278,7 @@ def describe_data_flow(
     load, shown next to it.
     """
     hidden = config.anonymization_enabled
-    ocr = ocr_location(config.ocr.engine, config.ocr.model, config.ollama_url)
+    ocr = ocr_location(config.ocr.engine, config.ocr.model, config.ollama_url, locate)
     stages = [DataFlowStage(Stage.OCR, ocr, "page images")] if config.recognition_enabled else []
     stages += [
         DataFlowStage(
@@ -307,7 +298,9 @@ def describe_data_flow(
         stages.append(
             DataFlowStage(
                 step,
-                llm_location(provider, model, config.ollama_url, provider_info, provider_region),
+                llm_location(
+                    provider, model, config.ollama_url, provider_info, locate, provider_region
+                ),
                 "text",
                 personal_info_hidden=hidden,
             )

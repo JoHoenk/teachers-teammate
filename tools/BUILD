@@ -65,8 +65,8 @@ py_library(
 # the real registry. Six subcommands: sizes, capabilities, structured-output, smoke, fit, recheck.
 # pydantic is needed by tools.evaluation.run.one_request.correction_schema, which the
 # structured-output check uses to build and validate the review schema; ollama is the client
-# the check sends its requests with; lxml and markdown_it are imported by ocr_formats, which
-# TextFormatter.plain_text() reaches for the Markdown fixture.
+# the check sends its requests with; lxml and markdown_it come in with ocr_formats, which the
+# Markdown fixture is read through.
 py_binary(
     name = "verify_model_catalog",
     srcs = ["verify_model_catalog.py"],

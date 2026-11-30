@@ -31,12 +31,13 @@ from PySide6.QtWidgets import QMenu, QTextEdit, QToolTip, QWidget
 
 from ...application.check_document import CheckDocument, SentView
 from ...application.check_items import CheckItem, ItemKind
-from ...application.formatting import TextFormatter
 from ...domain.anonymization import surface_pattern
 from ...domain.document_edits import split_at_gaps
 from ...domain.formatted_text import FormattedDocument, Style, TextFormat
+from ...domain.markdown_render import render
 from ...domain.proofreading.quotes import map_forward
 from ...domain.proofreading.text_edits import TextEdit
+from ...domain.text import Text
 from ...texts import check as check_text
 from ...texts import review as txt
 from .. import _theme
@@ -329,10 +330,10 @@ class CheckTextView(FormattedTextEdit):
     def set_text(self, text: str, text_format: TextFormat) -> None:
         """Fill the view from a stored text (already masked when names are hidden)."""
         self._format = text_format
-        self._plain = TextFormatter.plain_text(text, text_format)
+        self._plain = Text.parse(text, text_format).plain
         self._rendering = True
         try:
-            self.setHtml(self._html_of(TextFormatter.document(text, text_format)))
+            self.setHtml(self._html_of(Text.parse(text, text_format).document))
         finally:
             self._rendering = False
         self._map = self._map_of(self._plain)
@@ -533,7 +534,7 @@ class _EditableView(CheckTextView):
         """
         super().set_text(text, text_format)
         self._set_formatting(text_format == "markdown")
-        self._stored = self._text_of(TextFormatter.document(text, text_format))
+        self._stored = self._text_of(Text.parse(text, text_format).document)
 
     def _set_formatting(self, offered: bool) -> None:
         """Offer the formatting keys and menu entries only where the document stores them.
@@ -573,9 +574,7 @@ class _EditableView(CheckTextView):
 
     def _text_of(self, doc: FormattedDocument) -> str:
         """Return *doc* in the notation of the document."""
-        return (
-            TextFormatter.markdown(doc) if self._format == "markdown" else TextFormatter.plain(doc)
-        )
+        return render(doc, self._format)
 
     def _on_changed(self) -> None:
         """Note a keystroke: the marks belong to the text that was there, so they go."""

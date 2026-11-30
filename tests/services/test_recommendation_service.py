@@ -14,6 +14,7 @@ import pytest
 from tests.fakes.fake_hardware_probe import FakeHardwareProbe, as_hardware_probe
 from tests.fakes.fake_ollama_server import FakeOllamaServer, as_ollama_server
 
+from .._places import locate
 from teachers_teammate.application.model_recommendations import ModelRecommendationService
 from teachers_teammate.settings_schema import DEFAULTS
 from teachers_teammate.domain.hardware_profile import (
@@ -53,6 +54,7 @@ def _service(
         ),
         hardware=as_hardware_probe(hardware if hardware is not None else FakeHardwareProbe()),
         ollama=as_ollama_server(server if server is not None else FakeOllamaServer()),
+        locate=locate,
     )
 
 
@@ -430,6 +432,7 @@ def test_the_context_choice_resolves_the_models_a_run_would_use() -> None:
         effective_model=effective_model,
         hardware=as_hardware_probe(FakeHardwareProbe()),
         ollama=as_ollama_server(FakeOllamaServer()),
+        locate=locate,
     )
     settings: Mapping[str, object] = {
         "correction_provider": "ollama",

@@ -2,7 +2,7 @@
 
 Two halves, one subject.  The first turns a card action in the Check tab — *Take out*, *Put
 back*, *Use suggestion* — into the :class:`TextEdit` values that make it, in character offsets of
-the *plain* text (``TextFormatter.plain_text``), so the caller can apply them to the document it
+the *plain* text (``Text.plain``), so the caller can apply them to the document it
 shows and let the normal commit path store the result.
 
 The second is the model of the teacher's own texts: :class:`TeacherWork`, kept apart from the

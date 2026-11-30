@@ -74,7 +74,7 @@ def restore_with_offsets(text: str, mapping: PlaceholderMap) -> tuple[str, Offse
         new_position += len(replacement)
         position = end
     pieces.append(text[position:])
-    return "".join(pieces), OffsetMap(tuple(runs))
+    return "".join(pieces), OffsetMap.of_runs(runs)
 
 
 def mask(text: str, mapping: PlaceholderMap) -> str:
@@ -129,7 +129,7 @@ def mask_with_offsets(text: str, mapping: PlaceholderMap) -> tuple[str, OffsetMa
         new_position += len(replacement)
         position = end
     pieces.append(text[position:])
-    return "".join(pieces), OffsetMap(tuple(runs))
+    return "".join(pieces), OffsetMap.of_runs(runs)
 
 
 def _word_bounded(value: str) -> str:

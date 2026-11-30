@@ -4,11 +4,16 @@
 the chunking and the sentence split cover one; the properties over all of them hold over plain
 texts.  The strategies here make such a text out of words the tokenizer keeps whole, joined by one
 space, and a pair of a raw text and a corrected one that differs from it by whole words.
+
+``markdown_documents`` draws the documents the canonical notation holds, so rendering one and
+reading the notation back is a round trip.
 """
 
 from __future__ import annotations
 
 import hypothesis.strategies as st
+
+from teachers_teammate.domain.formatted_text import Block, FormattedDocument, Span, Style
 
 #: One word of a plain text: letters, optionally followed by one mark of punctuation.
 WORD = st.from_regex(r"[A-Za-zÄÖÜäöüß]{1,8}[.,!?]?", fullmatch=True)
@@ -59,3 +64,111 @@ def word_edits(draw: st.DrawFn) -> tuple[str, str]:
         elif action == "insert":
             corrected.extend((word, draw(WORD)))
     return " ".join(raw), " ".join(corrected)
+
+
+# ── Documents in the canonical Markdown notation ─────────────────────────────
+
+#: What a block's words are drawn from: the characters Markdown reads as markup, so the escapes
+#: and the inline tags a rendered document carries are drawn from as well.
+MARKDOWN_CHARS = "abZ*_~<>[]()!#\\`&|,;:?-'\"€„“"
+
+#: One word of a block: never a blank, so it splits no line and pads none.
+_BLOCK_WORD = st.text(alphabet=MARKDOWN_CHARS, min_size=1, max_size=4)
+
+#: One line of a block: words joined by one space, with no blank at either end.
+_LINE = st.lists(_BLOCK_WORD, min_size=1, max_size=3).map(" ".join)
+
+#: One run of a block's text: lines joined by a line break, never by a blank line.
+RUN = st.lists(_LINE, min_size=1, max_size=2).map("\n".join)
+
+#: A run of one line: a heading's text, a table cell's.
+SINGLE_LINE = _LINE
+
+#: A figure's alt text: one line, and none of what the notation cannot write between its brackets
+#: (no bracket, no backslash).
+ALT = st.lists(
+    st.text(alphabet="abZ*_~.,?!-'€„“", min_size=1, max_size=4), min_size=1, max_size=3
+).map(" ".join)
+
+#: The styles a canonical document carries, combinations included.
+STYLES = st.sampled_from(
+    [
+        Style.NONE,
+        Style.BOLD,
+        Style.ITALIC,
+        Style.STRIKE,
+        Style.UNDERLINE,
+        Style.SUPERSCRIPT,
+        Style.SUBSCRIPT,
+        Style.BOLD | Style.ITALIC,
+        Style.STRIKE | Style.BOLD,
+    ]
+)
+
+
+@st.composite
+def styled_runs(
+    draw: st.DrawFn, *, texts: st.SearchStrategy[str] = RUN, max_size: int = 4
+) -> tuple[Span, ...]:
+    """Draw the spans of one block: no blank at an edge, and no two neighbours in one style.
+
+    A renderer writes a styled run's edge blanks outside its markers, so a document that has none
+    is the shape both the renderer and the parser give back.
+    """
+    spans: list[Span] = []
+    for _ in range(draw(st.integers(min_value=1, max_value=max_size))):
+        style = draw(STYLES)
+        if spans and spans[-1].style == style:
+            style = Style.BOLD if style == Style.NONE else Style.NONE
+        spans.append(Span(draw(texts), style))
+    return tuple(spans)
+
+
+#: The block kinds the canonical notation holds, in the order a test draws one.
+_BLOCK_KINDS = st.sampled_from(["paragraph", "heading", "list_item", "table", "figure"])
+
+
+@st.composite
+def markdown_documents(draw: st.DrawFn) -> FormattedDocument:
+    """Draw a document the canonical notation holds, every block kind included.
+
+    A list item nests at most one level deeper than an open item, since a deeper one without a
+    parent reads as indented code; a table has rows of one width, since the notation pads a
+    shorter one; and a table cell is one line, since the notation writes a line break as a tag.
+    """
+    blocks: list[Block] = []
+    level = -1  # no list item is open: the first one is at the top level
+    for _ in range(draw(st.integers(min_value=1, max_value=5))):
+        kind = draw(_BLOCK_KINDS)
+        if kind == "list_item":
+            level = draw(st.integers(min_value=0, max_value=min(level + 1, 2)))
+            blocks.append(
+                Block(
+                    "list_item",
+                    draw(styled_runs()),
+                    level=level,
+                    ordered=draw(st.booleans()),
+                )
+            )
+            continue
+        level = -1
+        if kind == "paragraph":
+            blocks.append(Block("paragraph", draw(styled_runs())))
+        elif kind == "heading":
+            blocks.append(
+                Block(
+                    "heading",
+                    draw(styled_runs(texts=SINGLE_LINE)),
+                    level=draw(st.integers(min_value=1, max_value=6)),
+                )
+            )
+        elif kind == "figure":
+            blocks.append(Block("figure", (Span(draw(ALT)),)))
+        else:
+            width = draw(st.integers(min_value=1, max_value=3))
+            rows = tuple(
+                tuple(draw(styled_runs(texts=SINGLE_LINE, max_size=2)) for _ in range(width))
+                for _ in range(draw(st.integers(min_value=1, max_value=3)))
+            )
+            blocks.append(Block("table", rows=rows))
+    return FormattedDocument(tuple(blocks))

@@ -509,18 +509,17 @@ Where the code differs, a test holds the difference and it only shrinks:
 |---|---|
 | Run | `application/run.py`, `run_checks.py`, `task_text.py`; `infrastructure/pipeline.py`, `workflow/*`, `run_report.py`, `run_stats.py`; the decisions of `stage_builder.py` |
 | Text engines | `infrastructure/proofreading/*`, `evaluation.py`, `workflow/proofread_text.py`, `proofread_unit.py`, `hidden_names.py`, `ocr_service.py`, `scan_places.py`, `text_alignment.py`; `preprocessing/recipes.py`; `ocr_formats/` (the notation choice); `stage_builder.build_corrector`, `build_evaluation` |
-| Documents | `application/documents.py`, `commands.py`, `check_document.py`, `check_items.py`, `document_view.py`, `merged_view.py`, `queue.py`, `export.py`, `formatting.py`, `sent_text.py` |
+| Documents | `application/documents.py`, `commands.py`, `check_document.py`, `check_items.py`, `document_view.py`, `merged_view.py`, `queue.py`, `export.py`, `sent_text.py` |
 | Comparison | `application/model_comparison.py`, `compare_candidates.py` |
 | AI resources | `application/ollama_server.py`, `providers.py`, `reader.py`, `addons.py`, `model_recommendations.py`, `context_choice.py`, `speed_estimates.py`, `setup_plan.py` |
 | Privacy | `application/data_flow.py`, `anonymization.py`; the privacy decisions of `stage_builder.py` |
 | Settings & keys | `config.py`, `application/api_keys.py`, the settings-file part of `setup_plan.py` and `gui/_settings_file.py` |
 | Housekeeping | `application/stored_results.py`, `releases.py`; the logging helpers of `application/composition.py` |
 | Ports | `interfaces.py` (stages), `application/ports.py` |
-| `ModelPort` adapters | `infrastructure/proofreading/port.py` (`OllamaPort`, `LangChainPort`), `_llm_invoke.py` |
-| Canonical Markdown parser | `infrastructure/ocr_formats/markdown.py` |
+| `ModelPort` adapters | `infrastructure/proofreading/port.py`, `ollama_port.py`, `langchain_port.py` |
 | Composition root | `application/composition.py`, `gui/composition.py`, `gui/__main__.py`, `cli_composition.py`, `__main__.py`, `frozen_entry.py`, `frozen_modes.py` |
 | One-request baseline | `tools/evaluation/run/one_request/` (correctors of their own) |
-| Ollama port | `OllamaServer` in `application/ports.py`, one port of 15 operations; `is_local` and URL normalising on it |
+| Ollama port | `OllamaServer` in `application/ports.py`, one port of 14 operations |
 | Provider contract | `LLMProviderModule` in `interfaces.py`; the other operations found with `getattr`; `providers/ollama.py:create()` (`ChatOllama`, never called) and `langchain-ollama` in the `llm` extra |
 | Speed test | `infrastructure/performance_probe.py`, its own requests through the Ollama client; in the GUI a query task, without a stop |
 | Send acknowledgements, key fallback | `QSettings`, through `gui/_privacy_settings.py` and `infrastructure/credential_store.py` |

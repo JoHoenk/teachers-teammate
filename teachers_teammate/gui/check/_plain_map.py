@@ -1,7 +1,7 @@
 """Where the characters of a plain text sit in the Qt document that shows it.
 
 A review's offsets are character offsets into the *plain* text of a stored document
-(:meth:`~teachers_teammate.application.formatting.TextFormatter.plain_text`), while what a
+(:attr:`~teachers_teammate.domain.text.Text.plain`), while what a
 teacher reads, clicks and edits is a :class:`QTextDocument` built by
 :func:`~teachers_teammate.gui._formatted_text.render_html`.  The two are not the same text: the
 document has no list markers, no `` | `` between table cells and no blank line between blocks,

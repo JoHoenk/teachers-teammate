@@ -43,6 +43,7 @@ from teachers_teammate.domain.proofreading.result import CorrectionOutcome
 from teachers_teammate.domain.teacher_work import text_identity
 from teachers_teammate.exceptions import RunStoppedError, StageError, StageErrorKind
 from teachers_teammate.infrastructure.ollama_client import OllamaClient
+from teachers_teammate.infrastructure.ollama_server_client import OllamaServerClient
 from teachers_teammate.infrastructure.speed_store import SampleStore
 from teachers_teammate.infrastructure.stage_builder import PipelineComponentFactory
 from teachers_teammate.infrastructure.workflow.proofread_text import ProofreadOutcome
@@ -50,6 +51,8 @@ from teachers_teammate.infrastructure.workflow.proofread_unit import proofread_u
 from teachers_teammate.messages import MessageKey
 from tests.conftest import make_config, make_key_facts
 from tests.fakes.fake_ollama import FakeOllama
+from tests.fakes.fake_ollama_program import FakeOllamaProgram
+from tests.fakes.fake_server_discovery import FakeServerDiscovery
 
 TEXT = "Der Hund ist laut. Er bellt die ganze Nacht."
 
@@ -352,6 +355,16 @@ def _parts(
 def _service(tmp_path: Path, **parts: Any) -> ModelComparisonService:
     """Return the comparison over the fakes."""
     return ModelComparisonService(_parts(**parts))
+
+
+def _servers() -> OllamaServerService:
+    """Return the server service over the app's adapter, which asks a server on loopback."""
+    return OllamaServerService(
+        server=OllamaServerClient(OllamaClient),
+        program=FakeOllamaProgram(found=False),
+        discovery=FakeServerDiscovery(),
+        locate=locate,
+    )
 
 
 def _lister(
@@ -722,7 +735,7 @@ def test_the_model_it_loaded_is_unloaded_and_the_one_that_was_there_stays(
         fake.install("qwen3:8b")
         fake.loaded("gemma3:12b")
         unit = _UnitFor(answer=_answer("Der Hund ist laut!"), ollama=fake)
-        service = _service(tmp_path, unit=unit, ollama=OllamaServerService(locate=locate))
+        service = _service(tmp_path, unit=unit, ollama=_servers())
         source = _source()
         candidate = _candidate()
         service.run(config, source, [candidate])
@@ -743,7 +756,7 @@ def test_a_model_pulled_since_the_last_answer_is_stored_with_its_new_digest(
     with FakeOllama() as fake:
         config = replace(_config(tmp_path), ollama_url=fake.url)
         fake.install("qwen3:8b", digest="sha256:before")
-        server = OllamaServerService(locate=locate)
+        server = _servers()
         # What the app holds from a moment ago: other weights than the ones installed since.
         server.snapshot(fake.url)
         fake.install("qwen3:8b", digest="sha256:after")
@@ -770,9 +783,7 @@ def test_a_stopped_model_stores_nothing(tmp_path: Path) -> None:
         # A model the server loaded for other work: it stays, as a run's own model does.
         fake.loaded("qwen3:8b")
         unit = _UnitFor(stop_before_answering=True, ollama=fake)
-        service = _service(
-            tmp_path, unit=unit, results=results, ollama=OllamaServerService(locate=locate)
-        )
+        service = _service(tmp_path, unit=unit, results=results, ollama=_servers())
         source = _source()
         candidate = _candidate()
         (ran,) = service.run(config, source, [candidate])

@@ -9,7 +9,6 @@ from pathlib import Path
 import pytest
 from teachers_teammate.application.queue import QueueRow, StageState
 from teachers_teammate.application.anonymization import AnonymizationService
-from teachers_teammate.application.providers import ProviderService
 from teachers_teammate.application.run_checks import RunChecks
 from teachers_teammate.gui import _main_window as main_window_module
 from teachers_teammate.domain.data_location import SentRecord
@@ -139,9 +138,6 @@ def _open_document(
 def _no_network(monkeypatch) -> None:
     """Never probe a real service: the status row and the menu ask in the background."""
     monkeypatch.setattr(RunChecks, "check_stage_requirements", lambda *_: [])
-    monkeypatch.setattr(
-        ProviderService, "check_connection", lambda self, **_kw: (False, False, "offline")
-    )
     monkeypatch.setattr(MainWindow, "_load_toml_if_present", lambda self: None)
     monkeypatch.setattr(ReadinessController, "start_check", lambda self, **_kw: None)
     monkeypatch.setattr(main_window_module, "check_for_update", _no_update_check)

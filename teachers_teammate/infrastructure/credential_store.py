@@ -11,8 +11,8 @@ never claims more than is true.
 
 An earlier version kept that fallback in the window store (``QSettings``, an INI file under
 ``~/.config`` on Linux and the registry on Windows), which is where the app remembers its window
-layout.  A key still there moves out when a window or the command line starts: into the secret
-store when there is one, else into the key file, and the old copy is then deleted
+layout.  A key still there moves out when the window starts or the key is first read: into the
+secret store when there is one, else into the key file, and the old copy is then deleted
 (:meth:`CredentialStore.migrate`).  The window store is never written to.
 
 The keys reach :class:`~..application.api_keys.ApiKeys`, never the environment: a key set in the
@@ -33,8 +33,9 @@ from typing import Protocol
 from ..atomic_file import write_text_atomic
 from ..config import override_root
 from ..domain.credentials import KeyLocation
-from ..messages import kind_of
-from .storage_root import resolve_config_root
+from ..exceptions import KeychainRefusedError
+from ..messages import keychain_refused, kind_of, log_failure
+from .storage_root import config_file_written, resolve_config_root
 
 LOG = logging.getLogger(__name__)
 
@@ -94,6 +95,13 @@ def _keyring() -> ModuleType | None:
         return None
 
 
+def _log_keychain_refusal(what: str, error: Exception) -> None:
+    """Write down that the keychain refused a key: expected (locked, prompt cancelled), no bug."""
+    refusal = KeychainRefusedError(keychain_refused())
+    refusal.__cause__ = error
+    log_failure(LOG, what, refusal)
+
+
 class CredentialStore:
     """Read, write and remove API keys; the secret store first, the key file as fallback."""
 
@@ -133,15 +141,15 @@ class CredentialStore:
         instead, so typing it never loses it.
 
         Raises:
-            OSError: the key file cannot be written, and the key would be lost or shadowed by
-                an older copy in it.
+            ConfigFileNotWrittenError: the key file cannot be written (an ``OSError``), and the
+                key would be lost or shadowed by an older copy in it.
         """
         keyring = _keyring()
         if keyring is not None:
             try:
                 keyring.set_password(KEYRING_SERVICE, env_key, value)
-            except Exception:  # noqa: BLE001  # locked or cancelled keyring: the file keeps it
-                LOG.warning("keyring write failed for %s; keeping it in the key file", env_key)
+            except Exception as exc:  # noqa: BLE001  # locked or cancelled keyring: the file keeps it
+                _log_keychain_refusal(f"{env_key} is kept in the key file", exc)
                 # An older key still in the keychain would otherwise be read first and
                 # shadow the new one.  If that delete fails too, ``get`` and :meth:`migrate`
                 # still prefer the file copy (see :meth:`get`).
@@ -156,7 +164,7 @@ class CredentialStore:
         """Forget the key for *env_key* wherever it is kept.
 
         Raises:
-            OSError: the key file holds the key and cannot be written.
+            ConfigFileNotWrittenError: the key file holds the key and cannot be written.
         """
         keyring = _keyring()
         if keyring is not None:
@@ -196,14 +204,14 @@ class CredentialStore:
         try:
             keyring.set_password(KEYRING_SERVICE, env_key, plain)
         except Exception as exc:  # noqa: BLE001  # a locked keychain: the key file keeps the key
-            LOG.warning("moving %s into the keyring failed: %s", env_key, kind_of(exc))
+            _log_keychain_refusal(f"{env_key} was not moved into the keychain", exc)
             self._keep_in_file(env_key, plain, legacy)
             return
         try:
             self._drop_file_value(env_key)
         except OSError as exc:
             # The plain copy stays; ``get`` prefers it, and it holds the key the keychain holds.
-            LOG.warning("dropping the plain copy of %s failed: %s", env_key, kind_of(exc))
+            log_failure(LOG, f"The plain copy of {env_key} stays", exc)
         self._remove_legacy_value(legacy, env_key)
 
     def _keep_in_file(self, env_key: str, value: str, legacy: _WindowStore | None) -> None:
@@ -213,7 +221,7 @@ class CredentialStore:
                 self._store_file_value(env_key, value)
             except OSError as exc:
                 # Nothing is lost: the old copy stays where it is, and the next start tries again.
-                LOG.warning("moving %s into the key file failed: %s", env_key, kind_of(exc))
+                log_failure(LOG, f"{env_key} was not moved into the key file", exc)
                 return
         self._remove_legacy_value(legacy, env_key)
 
@@ -263,28 +271,31 @@ class CredentialStore:
         A damaged file is moved aside first, never written over.
 
         Raises:
-            OSError: the file cannot be read, moved aside or written; the key is then not stored.
+            ConfigFileNotWrittenError: the file cannot be read, moved aside or written; the key
+                is then not stored.
         """
         path = key_file()
-        try:
-            values = self._read_file_values()
-        except ValueError as exc:
-            LOG.warning("the key file is damaged and is set aside: %s", kind_of(exc))
-            path.replace(path.with_name(DAMAGED_KEY_FILE_NAME))
-            values = {}
-        values[env_key] = value
-        self._write_file_values(values)
+        with config_file_written(KEY_FILE_NAME):
+            try:
+                values = self._read_file_values()
+            except ValueError as exc:
+                LOG.warning("the key file is damaged and is set aside: %s", kind_of(exc))
+                path.replace(path.with_name(DAMAGED_KEY_FILE_NAME))
+                values = {}
+            values[env_key] = value
+            self._write_file_values(values)
 
     def _drop_file_value(self, env_key: str) -> None:
         """Delete the plain copy of *env_key*, if the key file holds one.
 
         Raises:
-            OSError: the file holds the copy and cannot be written.
+            ConfigFileNotWrittenError: the file holds the copy and cannot be written.
         """
         values = self._file_values()
         if values.pop(env_key, None) is None:
             return  # no copy, or a file that cannot be read: nothing of it is read as a key
-        self._write_file_values(values)
+        with config_file_written(KEY_FILE_NAME):
+            self._write_file_values(values)
 
     @staticmethod
     def _write_file_values(values: dict[str, str]) -> None:

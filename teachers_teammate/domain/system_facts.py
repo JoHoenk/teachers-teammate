@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 from .model_tags import digest_in, normalize_tag
@@ -60,6 +60,20 @@ class LoadedModel:
     def on_card_share(self) -> float:
         """Return the share (0 to 1) of the model that sits on the card."""
         return self.size_vram_bytes / self.size_bytes if self.size_bytes else 0.0
+
+
+def generating(previous: Mapping[str, str], loaded: Sequence[LoadedModel]) -> tuple[str, ...]:
+    """Return the models of *loaded* that are generating, given the look before this one.
+
+    *previous* is ``{name: expires_at}`` of that look.  Ollama moves a loaded model's expiry on
+    every poll while it generates — undocumented, so it only chooses the wording of a note and
+    never what the app does — and a model seen for the first time says nothing yet.
+    """
+    return tuple(
+        item.name
+        for item in loaded
+        if item.expires_at and previous.get(item.name) not in (None, "", item.expires_at)
+    )
 
 
 @dataclass(frozen=True)

@@ -29,6 +29,7 @@ from teachers_teammate.domain.hardware_profile import (
     HardwareProfile,
 )
 from teachers_teammate.domain.model_catalog import request_profile
+from teachers_teammate.domain.providers import OLLAMA_PROVIDER
 from teachers_teammate.domain.system_facts import ServerFacts
 from teachers_teammate.domain.performance_estimate import (
     AnswerLength,
@@ -44,6 +45,7 @@ from teachers_teammate.domain.performance_estimate import (
 )
 from teachers_teammate.domain.proofreading.result import StepName
 from teachers_teammate.infrastructure.ollama_client import OllamaClient
+from teachers_teammate.infrastructure.ollama_server_client import OllamaServerClient
 from teachers_teammate.infrastructure.ollama_request import ChatStats
 from teachers_teammate.infrastructure.proofreading.corrector import exchange_cost
 from teachers_teammate.infrastructure.performance_probe import PerformanceProbe
@@ -57,7 +59,9 @@ from teachers_teammate.domain.speed_records import (
 from teachers_teammate.infrastructure.speed_store import SampleStore, SpeedStore
 
 from tests.fakes.fake_ollama import FakeOllama
-from tests.fakes.fake_ollama_server import FakeOllamaServer, as_ollama_server, snapshot_of
+from tests.fakes.fake_ollama_program import FakeOllamaProgram
+from tests.fakes.fake_ollama_server import FakeOllamaServer, service_over, snapshot_of
+from tests.fakes.fake_server_discovery import FakeServerDiscovery
 
 _URL = "http://127.0.0.1:11434"
 
@@ -89,7 +93,7 @@ def _hardware(*, gpu: str | None = "AMD Radeon RX 9070 XT") -> HardwareDetection
     )
 
 
-def _effective_model(provider: str, model: str, _task: str) -> str:
+def _effective_model(provider: str, model: str) -> str:
     """Resolve a model the way the provider service does when nothing is left to fill in."""
     return model or f"{provider}-default"
 
@@ -196,7 +200,7 @@ def _exchange_time(
     step ③ only when the model's profile has an unclear check.  *chars_per_token* is the rate
     the speed came with: a stored measurement carries one, a sample does not.
     """
-    profile = request_profile("gemma4:e4b")
+    profile = request_profile("gemma4:e4b", OLLAMA_PROVIDER)
     if corrections_only:
         steps: tuple[StepName, ...] = ("correct",)
     elif profile.unclear_check:
@@ -258,17 +262,21 @@ def _service(
     facts: ServerFacts | None = None,
     probe: _FakeProbe | None = None,
     samples: SampleStore | None = None,
-) -> tuple[SpeedEstimateService, SpeedStore, FakeOllamaServer]:
-    """Return a service over a temporary store, with a fake server.
+    server: FakeOllamaServer | None = None,
+) -> tuple[SpeedEstimateService, SpeedStore, OllamaServerService]:
+    """Return a service over a temporary store, with a fake server and the real server service.
 
     Both stores live under *tmp_path*, so a test never reads the samples of the machine it runs
-    on.
+    on.  The third answer is the service that keeps what the server said, as the app builds it.
     """
     store = SpeedStore(tmp_path / "measurements.json")
-    server = _server(facts)
+    servers = service_over(server if server is not None else _server(facts))
+    if facts is not None:
+        # What the app holds once it looked at the server, which the summary reads.
+        servers.hold(_URL, snapshot_of(facts.version, facts.digests), generation=0)
     service = SpeedEstimateService(
         effective_model=_effective_model,
-        ollama=as_ollama_server(server),
+        ollama=servers,
         client_factory=_client_factory,
         store=store,
         samples=samples if samples is not None else SampleStore(tmp_path / "samples.json"),
@@ -279,7 +287,7 @@ def _service(
         ),
         now=_clock,
     )
-    return service, store, server
+    return service, store, servers
 
 
 def _real_probe_service(tmp_path: Path) -> SpeedEstimateService:
@@ -290,7 +298,12 @@ def _real_probe_service(tmp_path: Path) -> SpeedEstimateService:
     """
     return SpeedEstimateService(
         effective_model=_effective_model,
-        ollama=OllamaServerService(locate=locate),
+        ollama=OllamaServerService(
+            server=OllamaServerClient(OllamaClient),
+            program=FakeOllamaProgram(found=False),
+            discovery=FakeServerDiscovery(),
+            locate=locate,
+        ),
         client_factory=OllamaClient,
         store=SpeedStore(tmp_path / "measurements.json"),
         samples=SampleStore(tmp_path / "samples.json"),
@@ -321,12 +334,10 @@ def test_choices_name_the_models_a_run_would_use() -> None:
         "language": "German",
     }
 
-    choices = SpeedChoices.from_settings(
-        settings, effective_model=lambda _p, _m, task: f"default-{task}"
-    )
+    choices = SpeedChoices.from_settings(settings, effective_model=lambda p, _m: f"{p}-default")
 
-    assert choices.writing_model == "default-correction"
-    assert choices.review_model == "default-evaluation"
+    assert choices.writing_model == "ollama-default"
+    assert choices.review_model == "ollama-default"
     assert choices.reading_model == "glm-ocr:q8_0"
     assert choices.language == "German"
 
@@ -345,7 +356,7 @@ def test_choices_leave_out_a_step_that_does_not_run_on_ollama() -> None:
         "evaluate_model": "gemma4:e4b",
     }
 
-    choices = SpeedChoices.from_settings(settings, effective_model=lambda _p, model, _t: model)
+    choices = SpeedChoices.from_settings(settings, effective_model=lambda _p, model: model)
 
     assert choices.reading_model == ""
     assert choices.writing_model == ""
@@ -382,7 +393,7 @@ def test_choices_of_a_run_leave_out_the_steps_that_are_switched_off(tmp_path: Pa
         evaluate_provider="ollama",
     )
 
-    choices = SpeedChoices.from_config(config, effective_model=lambda _p, m, _t: m or "default")
+    choices = SpeedChoices.from_config(config, effective_model=lambda _p, m: m or "default")
 
     assert choices.reading_model == "glm-ocr:q8_0"
     assert choices.writing_model == ""
@@ -407,7 +418,7 @@ def test_choices_of_a_run_without_recognition_have_no_reading_model(tmp_path: Pa
         correction_model="gemma4:e4b",
     )
 
-    choices = SpeedChoices.from_config(config, effective_model=lambda _p, m, _t: m or "default")
+    choices = SpeedChoices.from_config(config, effective_model=lambda _p, m: m or "default")
 
     assert choices.reading_model == ""
     assert choices.writing_model == "gemma4:e4b"
@@ -420,10 +431,10 @@ def test_choices_carry_the_proofreading_output_mode() -> None:
     Then   the first says "text" and the second falls back to "review", as everywhere else
     """
     text = SpeedChoices.from_settings(
-        {"correction_output": "text"}, effective_model=lambda _p, m, _t: m
+        {"correction_output": "text"}, effective_model=lambda _p, m: m
     )
     typo = SpeedChoices.from_settings(
-        {"correction_output": "texxt"}, effective_model=lambda _p, m, _t: m
+        {"correction_output": "texxt"}, effective_model=lambda _p, m: m
     )
 
     assert text.correction_output == "text"
@@ -533,12 +544,12 @@ def test_a_last_answer_that_is_unreachable_keeps_the_one_held_before(tmp_path: P
             snapshot=ServerSnapshot(unreachable="✗ Cannot reach Ollama"),
         )
     )
-    service, _store, server = _service(tmp_path, facts=facts, probe=probe)
-    server.held = before
+    service, _store, servers = _service(tmp_path, facts=facts, probe=probe)
+    servers.hold(_URL, before, generation=servers.generation(_URL))
 
     service.test_speed(_choices(reading_model=""))
 
-    assert server.held is before
+    assert servers.cached_snapshot(_URL) is before
     assert service.cached_server_facts(_URL) == before.facts()
 
 
@@ -558,20 +569,20 @@ def test_a_forget_while_the_test_runs_holds_nothing(tmp_path: Path) -> None:
 
         def __init__(self, scripted: ProbeResult) -> None:
             super().__init__(scripted)
-            self.server: FakeOllamaServer | None = None
+            self.servers: OllamaServerService | None = None
 
         def run(self, request: object) -> ProbeResult:
-            assert self.server is not None
-            self.server.forget(_URL)
+            assert self.servers is not None
+            self.servers.forget(_URL)
             return super().run(request)
 
     probe = _ForgettingProbe(result)
-    service, _store, server = _service(tmp_path, probe=probe)
-    probe.server = server
+    service, _store, servers = _service(tmp_path, probe=probe)
+    probe.servers = servers
 
     service.test_speed(_choices(reading_model=""))
 
-    assert server.held is None
+    assert servers.cached_snapshot(_URL) is None
     assert service.cached_server_facts(_URL) is None
 
 
@@ -590,7 +601,7 @@ def test_a_stopped_test_stores_nothing(tmp_path: Path) -> None:
     store = SpeedStore(tmp_path / "measurements.json")
     service = SpeedEstimateService(
         effective_model=_effective_model,
-        ollama=as_ollama_server(_server()),
+        ollama=service_over(_server()),
         client_factory=_client_factory,
         store=store,
         samples=SampleStore(tmp_path / "samples.json"),
@@ -627,7 +638,7 @@ def test_the_client_of_the_test_gets_the_stop_event(tmp_path: Path) -> None:
 
     service = SpeedEstimateService(
         effective_model=_effective_model,
-        ollama=as_ollama_server(_server()),
+        ollama=service_over(_server()),
         client_factory=client_factory,
         store=SpeedStore(tmp_path / "measurements.json"),
         samples=SampleStore(tmp_path / "samples.json"),
@@ -910,8 +921,9 @@ def test_a_server_that_did_not_answer_makes_a_measurement_out_of_date(tmp_path: 
     When   the summary is asked for
     Then   it is marked out of date: nothing says the measured model is still there
     """
-    service, store, server = _service(tmp_path)
-    server.answer = ServerSnapshot(unreachable="✗ Cannot connect to Ollama")
+    port = _server()
+    service, store, servers = _service(tmp_path, server=port)
+    servers.hold(_URL, ServerSnapshot(unreachable="✗ Cannot connect to Ollama"), generation=0)
     store.save(_record())
 
     summary = service.speed_summary(_choices(reading_model=""))
@@ -925,12 +937,13 @@ def test_the_summary_never_contacts_the_server(tmp_path: Path) -> None:
     When   the summary is asked for
     Then   the server is not asked either, so the GUI thread never waits
     """
-    service, store, server = _service(tmp_path)
+    port = _server()
+    service, store, _servers = _service(tmp_path, server=port)
     store.save(_record())
 
     service.speed_summary(_choices())
 
-    assert server.calls == 0
+    assert port.calls == 0
 
 
 def test_a_share_of_zero_on_a_computer_with_a_card_is_reported(tmp_path: Path) -> None:
@@ -1527,7 +1540,7 @@ def test_the_probe_is_told_whether_a_card_was_found(tmp_path: Path) -> None:
     store = SpeedStore(tmp_path / "measurements.json")
     service = SpeedEstimateService(
         effective_model=_effective_model,
-        ollama=as_ollama_server(_server()),
+        ollama=service_over(_server()),
         client_factory=_client_factory,
         store=store,
         samples=SampleStore(tmp_path / "samples.json"),

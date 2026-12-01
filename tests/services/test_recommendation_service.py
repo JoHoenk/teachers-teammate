@@ -12,11 +12,10 @@ import logging
 
 import pytest
 from tests.fakes.fake_hardware_probe import FakeHardwareProbe, as_hardware_probe
-from tests.fakes.fake_ollama_server import FakeOllamaServer, as_ollama_server
+from tests.fakes.fake_ollama_server import FakeOllamaServer, service_over
 
 from .._places import locate
 from teachers_teammate.application.model_recommendations import ModelRecommendationService
-from teachers_teammate.settings_schema import DEFAULTS
 from teachers_teammate.domain.hardware_profile import (
     DetectionReason,
     HARDWARE_PROFILES,
@@ -27,17 +26,16 @@ from teachers_teammate.domain.hardware_profile import (
 )
 from teachers_teammate.domain.model_catalog import ModelCategory, ModelUses
 from teachers_teammate.domain.model_fit import best_model
+from teachers_teammate.domain.providers import default_model
 from teachers_teammate.domain.system_facts import GpuInfo
 
 _URL = "http://127.0.0.1:11434"
 _REMOTE_URL = "http://192.168.1.50:11434"
 
 
-def _effective_model(provider: str, model: str, task: str) -> str:
+def _effective_model(provider: str, model: str) -> str:
     """Resolve a model the way the provider service does: a named one, else the default."""
-    _ = provider
-    key = "correction_model" if task == "correction" else "evaluate_model"
-    return model or str(DEFAULTS[key])
+    return model or default_model(provider)
 
 
 def _service(
@@ -53,7 +51,7 @@ def _service(
             (lambda _url, _category: machine_factor) if machine_factor is not None else None
         ),
         hardware=as_hardware_probe(hardware if hardware is not None else FakeHardwareProbe()),
-        ollama=as_ollama_server(server if server is not None else FakeOllamaServer()),
+        ollama=service_over(server if server is not None else FakeOllamaServer()),
         locate=locate,
     )
 
@@ -310,7 +308,7 @@ def test_unreachable_server_is_asked_once_not_per_model() -> None:
 
     server = FakeOllamaServer(capabilities=down)
     service = _service(server=server)
-    asked, timeouts = server.asked, server.timeouts
+    asked, timeouts = server.asked, server.capability_timeouts
     tags = ["a:latest", "b:latest", "c:latest"]
     assert service.classify_ollama_models(tags, _URL) == dict.fromkeys(tags)
     assert asked == ["a:latest"]
@@ -420,18 +418,16 @@ def test_the_context_choice_resolves_the_models_a_run_would_use() -> None:
     When   context_choice is asked what "auto" gives
     Then   the resolved models decide it (an empty field is the default model, not "none")
     """
-    asked: list[tuple[str, str, str]] = []
+    asked: list[tuple[str, str]] = []
 
-    def effective_model(provider: str, model: str, task: str) -> str:
-        asked.append((provider, model, task))
-        return model or str(
-            DEFAULTS[f"{'correction' if task == 'correction' else 'evaluate'}_model"]
-        )
+    def effective_model(provider: str, model: str) -> str:
+        asked.append((provider, model))
+        return model or default_model(provider)
 
     service = ModelRecommendationService(
         effective_model=effective_model,
         hardware=as_hardware_probe(FakeHardwareProbe()),
-        ollama=as_ollama_server(FakeOllamaServer()),
+        ollama=service_over(FakeOllamaServer()),
         locate=locate,
     )
     settings: Mapping[str, object] = {
@@ -444,8 +440,5 @@ def test_the_context_choice_resolves_the_models_a_run_would_use() -> None:
 
     choice = service.context_choice(settings, card_gb=8.0)
 
-    assert [(provider, task) for provider, _model, task in asked] == [
-        ("ollama", "correction"),
-        ("ollama", "evaluation"),
-    ]
+    assert asked == [("ollama", ""), ("ollama", "")]  # both steps, each on the default model
     assert choice.auto_proofreading > 0 and choice.auto_review > 0

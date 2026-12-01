@@ -162,7 +162,7 @@ they cannot open behind it.
     folder check.
   - `fresh=True` asks Ollama for its models again ("Check again", a returning window).
 - Engine probes (`AddonService.is_module_importable`, `ReaderService.reader_installed`) are shared
-  with the connection check, so installs from Add-ons are seen without a restart.
+  with the readiness check, so installs from Add-ons are seen without a restart.
 - **A new requirement** = an `IssueKind`, its check, and **one row in
   `gui/_fix_targets.py:fix_for`**: the readiness-line text and buttons (`FixAction`: a Settings page
   + focus + preselect, or a `command` such as `retry` / `choose_folder`). `DependencyGuardDialog`

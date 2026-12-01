@@ -29,7 +29,12 @@ class _DummyAppService(RecommendationServiceStub):
         return ["ollama", "ppocr"]
 
     def get_provider_info(self, provider: str) -> ProviderInfo:
-        return ProviderInfo(name=provider, display_name=provider, models=(f"{provider}-model",))
+        return ProviderInfo(
+            name=provider,
+            display_name=provider,
+            default_model=f"{provider}-model",
+            models=(f"{provider}-model",),
+        )
 
     def list_provider_models(self, provider: str, *, base_url: str = "") -> list[str]:
         _ = base_url

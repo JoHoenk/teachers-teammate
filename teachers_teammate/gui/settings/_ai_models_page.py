@@ -42,7 +42,6 @@ from ...config import OcrConfig
 from ...domain.hardware_profile import HardwareProfileSetting, profile_setting
 from ...domain.install_item import InstallItem, InstallKind
 from ...domain.ollama_address import normalize_ollama_url
-from ...domain.stages import Stage
 from ...settings_schema import CONTEXT_SETTINGS, DEFAULTS, normalize_saved_ollama_url
 from ...texts import models as words
 from ...texts import review as txt
@@ -295,13 +294,11 @@ class AiModelsPage(SettingsPageBase):
     def _shared_choice_for_review(self) -> tuple[str, str]:
         """Return the ``(provider, model)`` the review runs while it shares the proofreading one.
 
-        The review really runs the proofreading model, even if the task defaults differ one
-        day: an empty proofreading model is written out as its proofreading default.
+        The review really runs the proofreading model: an empty proofreading model is written
+        out as the default of the provider it names.
         """
         provider, model = self._shared.choice()
-        return provider, self._app_service.providers.effective_model(
-            provider, model, Stage.CORRECTION
-        )
+        return provider, self._app_service.providers.effective_model(provider, model)
 
     def owned_keys(self) -> frozenset[str]:
         return frozenset((*_OCR_KEYS, *_PROOFREADING_KEYS, *_REVIEW_KEYS, "proofreading_context"))

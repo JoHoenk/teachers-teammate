@@ -33,13 +33,10 @@ from .domain.ollama_discovery import WaitDetail
 from .domain.page_layout import PageReading
 from .domain.proofreading.result import CorrectionOutcome
 from .domain.proofreading.review import CorrectionReview
-from .domain.providers import ProviderInfo
 from .domain.run_summary import FileOutcome, KeepAwakeState
 from .domain.task_text import Segment, TaskTextFound
 
 if TYPE_CHECKING:
-    from langchain_core.language_models import BaseChatModel
-
     from .config import Config
 
 #: What reads each input suffix: ``"pdf"``, ``"image"`` or ``"text"``.
@@ -53,34 +50,6 @@ INPUT_KINDS: dict[str, str] = {
 
 #: Every input suffix the app accepts, and so every one a provider is built for.
 SUPPORTED_SUFFIXES: frozenset[str] = frozenset(INPUT_KINDS)
-
-
-@runtime_checkable
-class LLMProviderModule(Protocol):
-    """Structural contract every module in ``infrastructure/providers/`` satisfies.
-
-    Provider modules are discovered at runtime by :mod:`infrastructure.llm_factory`.
-    This Protocol makes the implicit duck-typed contract explicit so that the
-    type checker (``ty``) can verify call sites.
-
-    Required members
-    ----------------
-    ``PROVIDER``
-        What the provider is and needs (:class:`~teachers_teammate.domain.providers.ProviderInfo`).
-    ``create(model, **kwargs) -> BaseChatModel``
-        Build and return the provider-specific LLM client.
-
-    Optional members (guarded by ``hasattr`` / ``PROVIDER`` capability flags)
-    ---------------------------------------------------------------------------
-    ``list_models(**kwargs) -> list[str]``
-        Return available model names (live or static).
-    ``check_connection(**kwargs) -> tuple[bool, str]``
-        Return ``(ok, human-readable message)`` for a lightweight health check.
-    """
-
-    PROVIDER: ProviderInfo
-
-    def create(self, model: str, **kwargs: object) -> BaseChatModel: ...
 
 
 class InputProvider(ABC):
@@ -512,18 +481,7 @@ class ProgressCallbacks:
     on_first_token: OnFirstTokenFn | None = None
 
 
-# ── What a check and a preview answer ──────────────────────────────────────
-
-
-class ConnectionCheck(NamedTuple):
-    """What one check of a provider's server answered."""
-
-    connected: bool
-    """The server answered at all."""
-    model_ok: bool
-    """The model the check asked for is there; equal to ``connected`` when none was asked for."""
-    message: str
-    """The sentence the teacher reads, built in :mod:`teachers_teammate.texts`."""
+# ── What a preview answers ─────────────────────────────────────────────────
 
 
 class PreparedPreview(NamedTuple):

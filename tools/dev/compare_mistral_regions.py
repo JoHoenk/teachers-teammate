@@ -2,9 +2,8 @@
 
 NOT run in CI - it needs network access and a Mistral key.  Mistral's documentation says only that
 a regional endpoint "only serves models hosted in that region" and names no list, so the one way
-to know is to ask both endpoints.  Run it after editing the built-in model list of
-``teachers_teammate/infrastructure/providers/_mistral_common.py``, and whenever Mistral changes its
-models::
+to know is to ask both endpoints.  Run it after editing the Mistral entries of
+``teachers_teammate/domain/providers.py``, and whenever Mistral changes its models::
 
     export MISTRAL_API_KEY=...        # in your own shell: the key is read from here only
     bazel run //tools/dev:compare_mistral_regions
@@ -32,6 +31,7 @@ from typing import Any
 import urllib.error
 
 from teachers_teammate.domain.model_listing import CuratedModels
+from teachers_teammate.domain.providers import PROVIDERS
 from teachers_teammate.infrastructure.providers import _mistral_common as common
 
 ENDPOINTS: dict[str, str] = {"global": common.GLOBAL_BASE_URL, "EU": common.EU_BASE_URL}
@@ -238,15 +238,16 @@ def _parse(argv: Sequence[str] | None) -> argparse.Namespace:
 def main(argv: Sequence[str] | None = None) -> int:
     """Ask both endpoints for their models and print the comparison."""
     _parse(argv)
-    api_key = os.environ.get(common.ENV_KEY, "").strip()
+    mistral = PROVIDERS["mistral"]
+    api_key = os.environ.get(mistral.env_key, "").strip()
     if not api_key:
-        print(f"{common.ENV_KEY} is not set", file=sys.stderr)
+        print(f"{mistral.env_key} is not set", file=sys.stderr)
         return 2
     answers = {name: _fetch(name, api_key) for name in ENDPOINTS}
     global_entries, eu_entries = answers["global"], answers["EU"]
     if global_entries is None or eu_entries is None:
         return 1
-    print(format_report(compare(global_entries, eu_entries, common.FALLBACK_MODELS, date.today())))
+    print(format_report(compare(global_entries, eu_entries, mistral.models, date.today())))
     return 0
 
 

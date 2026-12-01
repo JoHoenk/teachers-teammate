@@ -13,8 +13,8 @@ from collections.abc import Callable
 import dataclasses
 
 from ..config import Config
-from ..domain.data_location import PROVIDER_OLLAMA, is_ollama
 from ..domain.model_fit import Suitability, suitability_rank
+from ..domain.providers import OLLAMA_PROVIDER, is_self_hosted
 from .model_comparison import Candidate, CompareSource
 from .ports import CompareResults, ModelAdvice, PageTimes, ProviderCatalogue
 
@@ -54,7 +54,7 @@ class ComparisonCandidates:
         costs no request.  Never call it on the GUI thread.
         """
         url = config.ollama_url
-        installed = self._providers.list_provider_models(PROVIDER_OLLAMA, base_url=url)
+        installed = self._providers.list_provider_models(OLLAMA_PROVIDER, base_url=url)
         if installed:
             self._advice.classify_ollama_models(installed, url)
         for provider in self._online_providers():
@@ -63,7 +63,7 @@ class ComparisonCandidates:
     def _local(self, config: Config, source: CompareSource) -> list[Candidate]:
         """Return the installed Ollama models that can write, with their ratings and times."""
         url = config.ollama_url
-        installed = list(self._providers.get_cached_models(PROVIDER_OLLAMA, base_url=url) or ())
+        installed = list(self._providers.get_cached_models(OLLAMA_PROVIDER, base_url=url) or ())
         if not installed:
             return []
         detection = self._advice.cached_hardware_profile(config.hardware_profile, url)
@@ -82,7 +82,7 @@ class ComparisonCandidates:
         )
         return [
             dataclasses.replace(
-                self._candidate(config, source, PROVIDER_OLLAMA, rating.tag),
+                self._candidate(config, source, OLLAMA_PROVIDER, rating.tag),
                 suitability=rating.suitability,
                 very_slow=rating.very_slow,
                 estimated=times.get(rating.tag),
@@ -103,7 +103,7 @@ class ComparisonCandidates:
         return [
             provider
             for provider in self._providers.list_providers()
-            if not is_ollama(provider)
+            if not is_self_hosted(provider)
             and not self._providers.provider_key_missing(provider)
             and not self._providers.missing_provider_package(provider)
         ]

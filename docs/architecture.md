@@ -79,7 +79,7 @@ ports are refined inside it.
 | Port | What the application needs from outside: an interface it declares | ResultCache, ModelPort |
 | Adapter | Code that connects the app to one outside thing. *Driving*: someone uses the app through it (GUI, CLI). *Driven*: the app uses something through it (Ollama client, JSON store) | `OllamaPort` |
 | Extension point | A port with a registry, where variants are added without changing the caller | providers, OCR engines, exchanges, input kinds, OCR notations, preparation steps |
-| Plug-in | A variant at an extension point, **shipped with the app's code**, that declares itself (`ProviderInfo`, `EngineInfo`, `ExchangeKind`). A teacher never installs one | `providers/mistral_eu.py` |
+| Plug-in | A variant at an extension point, **shipped with the app's code**, with one declaration every rule asks (`ProviderInfo`, `EngineInfo`, `ExchangeKind`). A teacher never installs one | `PROVIDERS["mistral_eu"]` and `providers/mistral_eu.py` |
 | Add-on | The teacher's word: **something installed on request after the app**. An *add-on package* is a Python package pip installs into `packages/` (a provider's LangChain package, spaCy and its language models); a *model download* is a model's files (the reader's and page models into `models/`; Ollama models pulled into the server). An add-on adds no code beyond what a plug-in already expects | `langchain-mistralai`; the reader's files |
 | Provider | A plug-in that connects a writing-model service | OpenAI, Ollama |
 | OCR engine, reader | A plug-in that reads a page image into text | built-in reader, Ollama |
@@ -90,7 +90,7 @@ A plug-in may *need* an add-on package (`ProviderInfo.package`); an add-on never
 its own. The teacher reads "Add-ons"; the code says *add-on package* and *model download*.
 
 "Ollama" names four things, and the code keeps them apart: the **Ollama engine** reads pages; the
-**`ollama` provider** proofreads, and only declares itself: its requests go through `OllamaPort`;
+**`ollama` provider** proofreads; it is an entry of the domain's table and has no plug-in module: its requests go through `OllamaPort`;
 the **Ollama server** (*OllamaServer*) is asked and administered (models, pull, unload); the
 **Ollama program** (*OllamaProgram*) is found and started on this computer. No add-on package
 belongs to Ollama.
@@ -121,8 +121,10 @@ knows.
   keys and run events. Only the presentation words them.
 - **Narrow APIs.** GUI, CLI, the packaging entry and the evaluation tools call application APIs,
   and each gets the APIs it uses.
-- **Plug-ins declare themselves.** Providers, OCR engines, exchanges, input kinds and OCR
-  notations; nothing outside a plug-in branches on its name.
+- **A plug-in has one declaration.** Providers, OCR engines, exchanges, input kinds and OCR
+  notations; every rule asks the declaration, and nothing outside a plug-in branches on its name.
+  A provider's declaration is its entry in the domain's table; an online provider's module only
+  talks to the vendor.
 - **One engine, one request shape.** The run, the comparison, the speed test and the evaluation
   tools build readers and proofreaders through the same Engine API.
 
@@ -174,10 +176,10 @@ the newest release, the log folder and its detail.
 | NameHider | hide names → text and map; restore | Text engines, Privacy, Documents | spaCy anonymizer | `packages/` |
 | DocumentWriter | write Word or text output | Run, Documents | Word writer, text writer | Output folder |
 | ModelConnections | open a `ModelPort` for a provider and model: ask for text, ask for a schema, its window | Text engines | `OllamaPort`, `LangChainPort` | Ollama server, online services |
-| OllamaServer | a server's snapshot (version, models, sizes), a model's capabilities, activity, connection; pull, unload | AI resources | Ollama client | Ollama server(s) |
-| OllamaProgram | found, can start, start | AI resources | Ollama install | OS |
-| ServerDiscovery | Ollama servers on the local network, on a user action | AI resources | discovery | local network |
-| ProviderPlugins | every provider's declaration; an online provider's model list and connection check | AI resources, Privacy | provider plug-ins | online services |
+| OllamaServer | a server's snapshot (version, models, sizes), a model's capabilities, activity; pull, unload | AI resources | Ollama client | Ollama server(s) |
+| OllamaProgram | found, can start, start, the free space its models go on | AI resources | Ollama install | OS |
+| ServerDiscovery | Ollama servers on this computer, and on the local network on a user action | AI resources | discovery | local network |
+| ProviderPlugins | an online provider's model list | AI resources | provider plug-ins | online services |
 | ResultCache | per-document results and page images, by output folder | Run, Documents, Housekeeping | state repository, preview image store | Cache root `artifacts/` |
 | TeacherWork | load and update by source hash | Run (read), Documents | teacher work store | Data root `work/` |
 | CompareResults | answers per text and model | Comparison, Housekeeping | compare store | Cache root `compare/` |
@@ -219,7 +221,7 @@ keeps it through `QSettings`.
 | State | Owner | Key | Lifetime | Sensitivity |
 |---|---|---|---|---|
 | Server snapshot, capabilities | AI resources | Ollama URL; URL and digest | `SNAPSHOT_TTL_S`; forgotten after a pull | — |
-| Provider model lists | AI resources | provider, base URL | `ProviderService._MODEL_CACHE_TTL_S` | — |
+| Provider model lists | AI resources | provider (a self-hosted one's: the server snapshot) | `ProviderService._MODEL_CACHE_TTL_S` | — |
 | Hardware probe | AI resources | — | once per process; refreshed on request | — |
 | Speed memo | AI resources (its store) | the file's stamp | until the file changes | — |
 | Anonymizers | Privacy | language, resolved settings | until the name models change | — |
@@ -373,9 +375,12 @@ teacher's request, report progress as events and work on the caller's thread.
   `SNAPSHOT_TTL_S` and forgotten after a pull. Capabilities per model. Whether an address is this
   computer: *Locality*.
 - *Providers* — the plug-ins' declarations (`ProviderInfo`): label, region, key, package, whether
-  self-hosted, known models. A self-hosted provider gets its models and its connection check from
-  *Servers*; an online provider from its plug-in. Model lists are held per provider and address;
-  keys come from Settings & keys; the model for a task from the catalog.
+  self-hosted, known models. A self-hosted provider gets its models from *Servers*; an online
+  provider from its plug-in. A self-hosted provider's list is held per address, an online
+  one's per provider; a caller hands over the address it has and the service decides which list
+  needs it. Keys come from Settings & keys; the model for a task from the catalog. Rules ask
+  `is_self_hosted()`, never a provider's name; where a name is needed as a value it is
+  `OLLAMA_PROVIDER`.
 - *Downloads* — the model files each OCR engine declares (`EngineInfo`), the page models, the
   add-on packages a plug-in names, the name models.
 - *Advice* — this computer, probed once per process and again on request; how each catalog model
@@ -495,9 +500,12 @@ Each store in detail: {doc}`development` → "Storage, hashing & caching".
   speed, setup. The parts share their memory; a window takes the parts it uses.
 - **The Ollama port is three**: *OllamaServer* (ask, pull, unload), *OllamaProgram* (found, start)
   and *ServerDiscovery*. Whether an address is this computer is *Locality*.
-- **One provider contract**, *ProviderPlugins*, every operation declared. A self-hosted provider
-  gets its models and its connection check from the server, chosen by `self_hosted`, not by name.
-  The `ollama` plug-in builds no LangChain model: `langchain-ollama` is no add-on package.
+- **A provider is one declaration, and an online one also a module**, as an engine is: the
+  declaration in `domain/providers.py:PROVIDERS` (the domain needs the facts), the module with
+  `create` and its model list, both given the key the app holds. No glob, no build-spec entry.
+  *ProviderPlugins* asks an online provider for its models. A self-hosted provider gets its models
+  from the server, chosen by `self_hosted`, not by name, and has no module, no add-on package and
+  no connection check — the readiness line asks the status and the snapshot.
 - **The speed test goes through the Text engines**, so it measures the requests a run sends.
 
 ## The code today
@@ -509,6 +517,7 @@ Where the code differs, a test holds the difference and it only shrinks:
 | `tests/architecture/test_layer_imports.py` | `ALLOWED`: the Bazel libraries' order today, with the application above the infrastructure. `TARGET_ALLOWED`: the "May import" table of "Layers"; `TOOL_CROSSINGS` the same for the evaluation tools' row. `CROSSINGS`: the modules that still cross it. `UNAPPROVED_LIBRARIES`, `REACHES_OUT`: the inner modules that still import an outside library, or touch files, the environment or processes. `ALIASES`: the `NAME = imported` that a module still passes on |
 | `tests/architecture/test_application_infrastructure_budget.py` | the names each application module still imports from the infrastructure |
 | `tests/architecture/test_lazy_import_budget.py` | the lazy imports in the application |
+| `tests/architecture/test_names_have_one_home.py` | the windows and the command line that still ask a provider's kind (`is_self_hosted`) themselves |
 
 | Component or part | Lives today in |
 |---|---|
@@ -517,17 +526,17 @@ Where the code differs, a test holds the difference and it only shrinks:
 | Documents | `application/documents.py`, `commands.py`, `check_document.py`, `check_items.py`, `document_view.py`, `merged_view.py`, `queue.py`, `export.py`, `sent_text.py` |
 | Comparison | `application/model_comparison.py`, `compare_candidates.py` |
 | AI resources | `application/ollama_server.py`, `providers.py`, `reader.py`, `addons.py`, `model_recommendations.py`, `context_choice.py`, `speed_estimates.py`, `setup_plan.py` |
-| Privacy | `application/data_flow.py`, `anonymization.py`; the privacy decisions of `stage_builder.py` |
+| Privacy | `application/data_flow.py`, `anonymization.py`, `sending_answers.py`; the privacy decisions of `stage_builder.py` |
 | Settings & keys | `config.py`, `application/api_keys.py`, the settings-file part of `setup_plan.py` and `gui/_settings_file.py` |
 | Housekeeping | `application/stored_results.py`, `releases.py`; the logging helpers of `application/composition.py` |
 | Ports | `interfaces.py` (stages), `application/ports.py` |
 | `ModelPort` adapters | `infrastructure/proofreading/port.py`, `ollama_port.py`, `langchain_port.py` |
 | Composition root | `application/composition.py`, `gui/composition.py`, `gui/__main__.py`, `cli_composition.py`, `__main__.py`, `frozen_entry.py`, `frozen_modes.py` |
 | One-request baseline | `tools/evaluation/run/one_request/` (correctors of their own) |
-| Ollama port | `OllamaServer` in `application/ports.py`, one port of 14 operations |
-| Provider contract | `LLMProviderModule` in `interfaces.py`; the other operations found with `getattr`; `providers/ollama.py:create()` (`ChatOllama`, never called) and `langchain-ollama` in the `llm` extra |
-| Speed test | `infrastructure/performance_probe.py`, its own requests through the Ollama client; in the GUI a query task, without a stop |
-| Send acknowledgements | `sending_answers.json` in the config root, through `infrastructure/sending_answers_file.py` and `gui/_privacy_settings.py` |
+| Ollama ports | `OllamaServer`, `OllamaProgram` and `ServerDiscovery` in `application/ports.py`, each keeping nothing, over `infrastructure/ollama_server_client.py`, `ollama_install.py` and `ollama_discovery.py`; the memory and the policy are `OllamaServerService`'s, which names no infrastructure module |
+| Provider contract | `ProviderPlugin` in `infrastructure/llm_factory.py` (`PROVIDER`, `create`, `models`), which `LlmFactoryProviders` answers for *ProviderPlugins*; the Mistral plug-ins still take their list's labels from `texts/models.py` |
+| Speed test | `infrastructure/performance_probe.py`, its own requests through the Ollama client, whose last snapshot it hands to `OllamaServerService.hold`; in the GUI a query task, without a stop |
+| Send acknowledgements | `sending_answers.json` in the config root, through `infrastructure/sending_answers_file.py` and `application/sending_answers.py`; `gui/_privacy_settings.py` words them |
 | Key fallback | `keys.json` in the config root, through `infrastructure/credential_store.py` |
 
 ### What a run is made of

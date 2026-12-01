@@ -14,13 +14,13 @@ from .config import gui_store_location
 def build_cli_app_service() -> AppServices:
     """Return the application's services, as the CLI entrypoints use them.
 
-    A key an earlier version kept in the window store moves out first, so a command run before
-    the window ever starts again still finds it.
+    A key an earlier version kept in the window store moves out when a command first reads it,
+    so a command run before the window ever starts again still finds it.
     """
     services = build_app_services()
     store = old_key_store()
     if store is not None:
-        services.keys.move_old_keys(store)
+        services.keys.move_old_keys_on_use(store)
     return services
 
 

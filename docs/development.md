@@ -87,8 +87,9 @@ tag exists with the right category and that every best pick runs at full speed o
 entries must keep them green.
 
 The static defaults (`DEFAULTS["ocr_model"]` / `correction_model` / `evaluate_model` and
-the per-task provider defaults in `_model_defaults.py`) all come from
-`DEFAULT_OCR_MODEL` / `DEFAULT_WRITING_MODEL` in the catalog module. They are independent
+the per-provider `default_model` in `domain/providers.py:PROVIDERS`) are
+`DEFAULT_OCR_MODEL` in the catalog module and `DEFAULT_WRITING_MODEL` beside the provider
+table, which is the self-hosted provider's default. They are independent
 of the hardware profile — the per-profile `RECOMMENDED` lists only drive the GUI
 recommendations — so a default may not fit a small computer.
 
@@ -364,9 +365,13 @@ Proofreading and content review share one widget, `AiServiceSection`
 (`gui/settings/_ai_service_section.py`); an `AiServiceSpec` only names the settings keys of
 the step.  What it relies on:
 
+- **A plug-in is `PROVIDER`, `create` and `models`** (`llm_factory.ProviderPlugin`, one module per
+  id in `infrastructure/providers/`).  Nothing is looked up with `getattr`, and a test holds each
+  module to the contract.  Ollama's module declares its entry only: the app talks to that server
+  itself, so its models come from *Servers*.
 - **Each provider module declares its package** in `PROVIDER.package`
-  (`AddonPackage(module="langchain_mistralai", pip="langchain-mistralai")`); Ollama's connector
-  is `package_optional` because the app talks to Ollama directly.  The Add-ons tables in
+  (`AddonPackage(module="langchain_mistralai", pip="langchain-mistralai")`); Ollama declares none,
+  because the app talks to it directly.  The Add-ons tables in
   `addon_list.py` are built from these declarations.  `ProviderService`
   (`application/providers.py`) answers `missing_provider_package()` and
   `list_provider_packages()` (providers sharing a package appear once), so the pages,
@@ -374,31 +379,40 @@ the step.  What it relies on:
   A missing package is a `RequirementIssue(provider=...)`; the app then opens Settings →
   Add-ons on the online-services tab with `provider:<name>` in `preselect`.
 - **A model list says where it came from** (`domain/model_listing.py:ModelListing`):
-  `live`, `builtin` (the service cannot be asked, by design) or `failed` (with the reason:
-  no key, key refused, no connection).  Providers that can be asked implement
-  `list_models_checked()` (Google asks its REST endpoint like Mistral does, because the SDK
-  behind `langchain-google-genai` changes between versions); `list_provider_models_checked()` in `llm_factory.py` covers the
-  rest.  Only a live or by-design built-in answer is cached, so a key entered a moment
-  later is noticed.
+  `live`, `builtin` (the service cannot be asked, by design) or `failed` (with the reason as a
+  `Message`: no key, key refused, no connection, an empty or an unreadable answer).  A provider
+  that can be asked answers in `models()` (Google asks its REST endpoint like Mistral does,
+  because the SDK behind `langchain-google-genai` changes between versions); the plug-in's own
+  list is what a failed ask falls back on.  `LlmFactoryProviders` is the *ProviderPlugins* port,
+  `ProviderService.list_provider_models_checked()` the answer the pages read.  Only a live or
+  by-design built-in answer is cached, so a key entered a moment later is noticed.
 - **Choosing another provider asks that provider.** The change handler shows the built-in
   names and starts a fetch tagged with the provider; an answer for any other provider is
   dropped.  A model name from the previous provider is kept only if the new one offers it.
-- **Every provider declares where it processes data** in `PROVIDER.data_region`:
-  `eu`, `non_eu` or `unknown`.  An undeclared region counts as `unknown`, which is shown
-  like "outside the EU" — a school can only rely on what a vendor actually declares, so
-  "not declared" must never read as "EU".  `PROVIDER.vendor_country` is optional
-  and only fills the tooltip.  `llm_factory.get_provider_data_region()` returns `"unknown"`
-  for anything missing or unrecognised.
+- **Every provider declares where it processes data** in its entry in
+  `domain/providers.py:PROVIDERS`, field `data_region`: `eu`, `non_eu` or `unknown`.  An
+  undeclared region counts as `unknown`, which is shown like "outside the EU" — a school can
+  only rely on what a vendor actually declares, so "not declared" must never read as "EU".
+  `vendor_country` is optional and only fills the tooltip.  `data_flow.data_region_of()`
+  answers `unknown` for a provider the table does not declare.
   `application/data_flow.py` turns the answer into `StageLocation.region`
   (`domain/data_location.py:DataRegion`), which feeds `PrivacyLevel` and the
   "don't ask again" fingerprint.
 
 ## Finding the Ollama server
 
+`OllamaServerService` (`application/ollama_server.py`) is the one place that asks about a server.
+It is built over three ports, each of which keeps nothing: *OllamaServer* asks one address (its
+snapshot, a model's capabilities, activity, pull, unload), *OllamaProgram* says whether the
+program is on this computer and starts it, *ServerDiscovery* finds the servers on this computer
+and, on the teacher's request, on the network.  Memory — the snapshots, their age, what a model
+can do — is the service's, so a test that fakes a port gets the real policy.
+
 Rules in `domain/ollama_discovery.py` (pure: `OLLAMA_HOST` parsing, `/proc/net/route` and
 `resolv.conf` parsing, `classify_host`, `scan_targets`), I/O in `infrastructure/ollama_discovery.py`
-(`probe_server`, `discover_this_computer`, `scan_network`) and `infrastructure/wsl.py`.  The only
-entry point for the GUI is `OllamaServerService.discover_ollama_servers(scope)`.
+(`probe_server`, `discover_this_computer`, `scan_network`) and `infrastructure/wsl.py`.  The
+*ServerDiscovery* port asks them, through `OllamaDiscovery`; the only entry point for the GUI is
+`OllamaServerService.discover_ollama_servers(scope)`.
 
 What an address *is* — its normal form, its host, whose computer it is on (`ServerAddress`,
 `ServerPlace`), whether a model name is installed — is `domain/ollama_address.py`, pure and
@@ -2108,9 +2122,9 @@ After a model download, `inject_packages_dir()` ensures the model is immediately
 ### Ollama models
 
 Ollama models are pulled via the **Ollama HTTP API**, not pip.  The Add-ons page's
-"AI models for this computer" tab calls `OllamaServerService.pull_ollama_model()`, which uses
-the `ollama` Python client to stream a `POST /api/pull` request to the configured Ollama
-server (default `http://127.0.0.1:11434`).
+"AI models for this computer" tab calls `OllamaServerService.pull_ollama_model()`, which hands
+the pull to the *OllamaServer* port; the adapter there streams a `POST /api/pull` request to the
+configured Ollama server (default `http://127.0.0.1:11434`) through the `ollama` Python client.
 
 Ollama stores models in its own data directory (OS-managed, outside this application).
 No `sys.path` manipulation is involved.  The Ollama server must be running before a pull

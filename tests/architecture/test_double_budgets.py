@@ -16,10 +16,10 @@ import ast
 from collections.abc import Iterator
 from tests._repo import repo_root
 
-SPEC_LESS_DOUBLES = 522
+SPEC_LESS_DOUBLES = 510
 """How many ``Mock()`` and ``MagicMock()`` calls build a double without ``spec`` or ``autospec``."""
 
-FIXED_WAITS = 90
+FIXED_WAITS = 88
 """How often the suite waits a fixed time: ``qtbot.wait(<number>)`` and ``time.sleep(``."""
 
 OLLAMA_CLIENT_PATCHES: frozenset[str] = frozenset()

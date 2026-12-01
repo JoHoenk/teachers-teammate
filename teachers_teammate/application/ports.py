@@ -31,97 +31,121 @@ if TYPE_CHECKING:
     from ..domain.model_catalog import ModelCategory, ModelUses
     from ..domain.model_fit import ModelRating
     from ..domain.model_listing import ModelListing
-    from ..domain.ollama_discovery import WaitDetail
+    from ..domain.ollama_discovery import DiscoveredServer
     from ..domain.ollama_snapshot import ServerSnapshot
     from ..domain.performance_estimate import TimeRange
     from ..domain.proofreading.compared_result import ComparedResult
     from ..domain.proofreading.option_marks import OptionMark
     from ..domain.proofreading.result import CorrectionOutcome
     from ..domain.proofreading.review import CorrectionReview
-    from ..domain.providers import ProviderInfo
     from ..domain.stages import Stage
     from ..domain.system_facts import GpuInfo, GpuUsage, ServerActivity, SystemUsage
     from ..domain.teacher_work import TeacherWork
-    from ..interfaces import Anonymizer, ConnectionCheck, Reporter
+    from ..interfaces import Anonymizer, Reporter
 
 
 class OllamaServer(Protocol):
-    """The Ollama server at an address: what it has installed, what it is doing, and pulls.
+    """One Ollama server at an address: what it has, what it can do, and its models in memory.
 
-    ``OllamaServerService`` implements it: the server's address is an argument of every call, so
-    no method of a service works with a default address of this computer.
+    ``infrastructure/ollama_server_client.py`` realises it, one client per call: this port keeps
+    nothing, so every ask sees what the server says now.  What the app remembers of a server —
+    the answers, their age, what a model could do — is ``OllamaServerService``'s, which is what
+    the rest of the app calls.  The address is an argument of every call, so no call works with
+    a default address of this computer.
     """
 
-    def snapshot(
-        self, url: str, *, max_age: float = ..., timeout: float | None = None
-    ) -> ServerSnapshot:
-        """Return what the server at *url* has installed, asking it when the answer is old.
+    def snapshot(self, url: str, *, timeout: float | None = None) -> ServerSnapshot:
+        """Return what the server at *url* has installed.
 
-        ``max_age=0`` always asks; *timeout* bounds the request.  Blocking network call.
+        *timeout* bounds the request (``None``: the client's own).  Blocking network call.
         """
         ...
 
-    def cached_snapshot(self, url: str, *, max_age: float | None = None) -> ServerSnapshot | None:
-        """Return the latest answer held for *url* (maybe an unreachable one), or ``None``."""
-        ...
-
-    def forget(self, url: str) -> None:
-        """Forget what the app knows about the server at *url*."""
-        ...
-
-    def generation(self, url: str) -> int:
-        """Return how often the answer of *url* was forgotten; read it before asking."""
-        ...
-
-    def hold(self, url: str, snapshot: ServerSnapshot, *, generation: int) -> None:
-        """Keep *snapshot* as the latest answer of *url*, unless it was forgotten since."""
-        ...
-
-    def capabilities(
-        self, url: str, tag: str, *, timeout: float, cached_only: bool = False
-    ) -> frozenset[str] | None:
-        """Return what *tag* can do at *url*, or ``None`` when it cannot say.
-
-        ``cached_only`` never contacts the server.
-        """
-        ...
-
-    def list_ollama_model_sizes(self, url: str) -> dict[str, int]:
-        """Return ``{model_name: size_bytes}`` for the models installed at *url*."""
+    def capabilities(self, url: str, tag: str, *, timeout: float) -> frozenset[str] | None:
+        """Return what *tag* can do at *url*, or ``None`` when the server cannot say."""
         ...
 
     def activity(self, url: str, model: str = "") -> ServerActivity:
         """Return what the server at *url* holds in memory."""
         ...
 
-    def wait_for(self, url: str, model: str) -> WaitDetail:
-        """Return why *model* has to wait for another one at *url*, or nothing."""
-        ...
-
-    def pull_ollama_model(
+    def pull(
         self,
         url: str,
-        model_name: str,
-        progress_cb: Callable[[str, float, float], None] | None = None,
-        abort_event: threading.Event | None = None,
+        tag: str,
+        *,
+        on_progress: Callable[[str, float, float], None] | None = None,
+        stop: threading.Event | None = None,
     ) -> None:
-        """Pull (download) *model_name* from the server at *url*."""
+        """Pull (download) *tag* from the server at *url*."""
         ...
 
     def unload(self, url: str, model: str) -> None:
         """Drop *model* out of the server's memory."""
         ...
 
-    def check_connection(self, url: str, model: str = "") -> ConnectionCheck:
-        """Return ``(connected, model_ok, message)`` for the server at *url*."""
-        ...
 
-    def program_found(self) -> bool:
-        """Return whether the Ollama program is installed on this computer."""
+class OllamaProgram(Protocol):
+    """The Ollama program on this computer: whether it is there, and starting it.
+
+    ``infrastructure/ollama_install.py`` realises it.  What a found program is offered for — a
+    status line that starts it, a setup plan that warns about the disk its models go on — is
+    ``OllamaServerService``'s policy.
+    """
+
+    def found(self) -> bool:
+        """Return whether the Ollama program was found on this computer."""
         ...
 
     def can_start(self) -> bool:
-        """Return whether the app can start Ollama from here."""
+        """Return whether the app can start it for the teacher on this platform.
+
+        Windows and macOS, where the program is a tray app, an app bundle or a command that can
+        serve, and WSL when the program found is the Windows tray app.
+        """
+        ...
+
+    def start(self) -> None:
+        """Start the program and return at once; it is detached, so it outlives the app.
+
+        Does nothing when no program was found, or when the platform cannot start it (on Linux
+        the server is a system service).  A program that was found but does not come up shows in
+        the next status, which asks the address again.
+        """
+        ...
+
+    def free_disk_gb(self) -> float | None:
+        """Return the free space (GB) of the disk this computer's Ollama keeps its models on.
+
+        ``None`` when no folder of that disk could be read.
+        """
+        ...
+
+
+class ServerDiscovery(Protocol):
+    """The Ollama servers this computer can see.
+
+    ``infrastructure/ollama_discovery.py`` realises it.  It keeps nothing: what a hit means and
+    which address is worth asking are the domain's rules.
+    """
+
+    def this_computer(self) -> list[DiscoveredServer]:
+        """Return the servers that answer on this computer and on the Windows host of WSL."""
+        ...
+
+    def network(
+        self,
+        *,
+        stop: threading.Event | None = None,
+        on_found: Callable[[DiscoveredServer], None] | None = None,
+        on_progress: Callable[[int, int], None] | None = None,
+    ) -> list[DiscoveredServer]:
+        """Ask the private network around this computer: blocking, and stoppable at any moment.
+
+        Contacts up to 254 addresses per network card, so a caller runs it only on the teacher's
+        request.  *on_found* is called once per hit and *on_progress* with ``(asked, total)``,
+        both from worker threads.
+        """
         ...
 
 
@@ -143,36 +167,18 @@ class OllamaClientFactory[C](Protocol):
     ) -> C: ...
 
 
-class ProviderDeclarations(Protocol):
-    """What the provider modules declare: which providers there are and what each one is."""
-
-    def names(self) -> list[str]:
-        """Return the ids of all providers, sorted."""
-        ...
-
-    def info(self, provider: str) -> ProviderInfo | None:
-        """Return what *provider* declares, or ``None`` when the name is no provider."""
-        ...
-
-
-class OnlineProviders(ProviderDeclarations, Protocol):
-    """The online AI services: what each declares, and asking one something.
+class ProviderPlugins(Protocol):
+    """The online AI services: asking one which models it serves.
 
     The counterpart of :class:`OllamaServer` for the vendors: ``LlmFactoryProviders`` implements
-    it over the provider modules.  *api_key* is the key the app holds for that service (``""``
-    when it holds none), so no method reads a key of its own.
+    it over the plug-in modules.  This is all the application asks an online service (a run
+    builds its model through *ModelConnections*).  *api_key* is the key the app holds for that
+    service (``""`` when it holds none), so the method reads no key of its own.  What a provider
+    *is* needs no port: it is :data:`teachers_teammate.domain.providers.PROVIDERS`.
     """
 
-    def data_region(self, provider: str) -> str:
-        """Return where *provider* processes data: ``"eu"``, ``"non_eu"`` or ``"unknown"``."""
-        ...
-
-    def list_models_checked(self, provider: str, *, api_key: str) -> ModelListing:
+    def models(self, provider: str, *, api_key: str) -> ModelListing:
         """Return the models of *provider*, and whether the list is live or built in."""
-        ...
-
-    def check_connection(self, provider: str, *, api_key: str) -> tuple[bool, str]:
-        """Return ``(connected, message)`` for *provider*: does it answer with that key?"""
         ...
 
 

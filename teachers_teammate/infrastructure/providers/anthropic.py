@@ -7,47 +7,27 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from langchain_core.language_models import BaseChatModel
 
-from teachers_teammate.domain.data_location import DataRegion
-from teachers_teammate.domain.providers import AddonPackage, ProviderInfo
-from teachers_teammate.infrastructure.providers._helpers import api_key_check, import_guard
+from teachers_teammate.domain.model_listing import ModelListing
+from teachers_teammate.domain.providers import PROVIDERS
+from teachers_teammate.infrastructure.providers._helpers import import_guard
 
-PROVIDER = ProviderInfo(
-    name="anthropic",
-    display_name="Anthropic (Claude)",
-    data_region=DataRegion.NON_EU,
-    vendor_country="USA",
-    needs_api_key=True,
-    # The vendor's page where a key is created; the Settings window links to it.
-    key_url="https://console.anthropic.com/settings/keys",
-    env_key="ANTHROPIC_API_KEY",
-    package=AddonPackage(
-        module="langchain_anthropic", pip="langchain-anthropic", version_spec=">=0.1"
-    ),
-    models=(
-        "claude-opus-4-5",
-        "claude-sonnet-4-5",
-        "claude-haiku-4-5",
-        "claude-3-5-sonnet-20241022",
-        "claude-3-opus-20240229",
-    ),
-)
+PROVIDER = PROVIDERS["anthropic"]
 
 
-def list_models(**_kwargs: object) -> list[str]:
-    """Return the static Anthropic model list (no public listing API available)."""
-    return list(PROVIDER.models)
+def models(*, api_key: str) -> ModelListing:  # noqa: ARG001  # no list to ask
+    """Return the models the app offers: Anthropic has no public listing API."""
+    return ModelListing(list(PROVIDER.models), "builtin")
 
 
 def create(
     model: str,
     *,
     temperature: float,
-    api_key: str | None = None,
-    **_kwargs: object,
+    api_key: str,
 ) -> BaseChatModel:
     """Return a ``ChatAnthropic`` instance for *model*.
 
-    The key comes in as *api_key*; with none, LangChain reads ``$ANTHROPIC_API_KEY`` itself.
+    *api_key* is the key the app holds (``""`` when it holds none).
 
     No ``max_tokens`` is passed: ``ChatAnthropic`` takes each model's own output limit.
     """
@@ -58,6 +38,3 @@ def create(
         temperature=temperature,
         api_key=api_key,
     )
-
-
-check_connection = api_key_check(PROVIDER.env_key)

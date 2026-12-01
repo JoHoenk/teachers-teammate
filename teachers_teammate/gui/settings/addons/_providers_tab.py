@@ -32,8 +32,7 @@ class ProvidersTab(ScrolledTab):
         group_layout = QVBoxLayout(group)
         for prov, (_, pip_pkg) in self._packages.items():
             services = self._svc.providers.package_services(pip_pkg)
-            connector = self._svc.providers.package_is_connector(prov)
-            label = txt.provider_package_label(services, pip_pkg, connector=connector)
+            label = txt.provider_package_label(services, pip_pkg)
             cb = self.item_box(self.key_for(prov), label)
             cb.setToolTip(license_tooltip(self._svc.addons.addon_license(pip_pkg)))
             group_layout.addWidget(cb)

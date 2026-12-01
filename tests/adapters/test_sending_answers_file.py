@@ -6,7 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from teachers_teammate.infrastructure.sending_answers_file import SendingAnswersFile
+from teachers_teammate.exceptions import ConfigFileNotWrittenError
+from teachers_teammate.infrastructure.sending_answers_file import (
+    SENDING_ANSWERS_FILE_NAME,
+    SendingAnswersFile,
+)
+from teachers_teammate.messages import config_file_not_written, message_of
 
 
 @pytest.mark.use_case("Remember_Sending_Answers")
@@ -50,3 +55,19 @@ def test_a_damaged_file_holds_no_answer_so_the_app_asks_again(tmp_path: Path, te
     path.write_text(text, encoding="utf-8")
 
     assert SendingAnswersFile(path).remembered_fingerprints() == frozenset()
+
+
+def test_answers_that_cannot_be_written_raise_an_error_that_names_the_file(tmp_path: Path) -> None:
+    """
+    Given  a path whose folder is a file, so nothing can be written there
+    When   an answer is kept
+    Then   the error names the answers file, and the system's own error is its cause
+    """
+    blocker = tmp_path / "not-a-folder"
+    blocker.write_text("", encoding="utf-8")
+
+    with pytest.raises(ConfigFileNotWrittenError) as raised:
+        SendingAnswersFile(blocker / SENDING_ANSWERS_FILE_NAME).keep_fingerprints(["v2|a"])
+
+    assert message_of(raised.value) == config_file_not_written(SENDING_ANSWERS_FILE_NAME)
+    assert isinstance(raised.value.__cause__, OSError)

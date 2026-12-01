@@ -845,7 +845,6 @@ langchain-core==1.8.5 \
     #   langchain-cohere
     #   langchain-google-genai
     #   langchain-mistralai
-    #   langchain-ollama
     #   langchain-openai
     #   teachers-teammate (pyproject.toml)
 langchain-google-genai==4.5.3 \
@@ -855,10 +854,6 @@ langchain-google-genai==4.5.3 \
 langchain-mistralai==1.2.0 \
     --hash=sha256:47af93835717f0768ec322504a1406551833c1b87bd8ebaf87e17f6a467bb9cc \
     --hash=sha256:59b1729f1b1357531793a87ab1e322903217710aadad1c5c1fa761249c519c35
-    # via teachers-teammate (pyproject.toml)
-langchain-ollama==1.2.0 \
-    --hash=sha256:779e1d9c8c74a9bd870f3a464028e14fc29a8b3e54e0cdd14965c6e200009362 \
-    --hash=sha256:c0618c6557dd80aeb3a061433a7cb28bd0f45e2762cb4c9793d9542c127874ea
     # via teachers-teammate (pyproject.toml)
 langchain-openai==1.8.5 \
     --hash=sha256:53f2612f61290edc115712a887e384dac9984783689d2e2b4ca7fbc75c1e0e64 \
@@ -1379,9 +1374,7 @@ nvidia-ml-py==13.615.71 \
 ollama==0.6.3 \
     --hash=sha256:41fc49a8095c4a75939c4c1f8582e4d0671692fb6eac2a5a7ede8c9872b67096 \
     --hash=sha256:6a20bc42c1a5f889295d7ec490d35e5132fc31f339561530f43a8abd4dbfe508
-    # via
-    #   langchain-ollama
-    #   teachers-teammate (pyproject.toml)
+    # via teachers-teammate (pyproject.toml)
 openai==3.60.0 \
     --hash=sha256:077657587f7d2d55b943a135c3e183f87cf7dc66644caa3c0bbc2bde1fe65de9 \
     --hash=sha256:476e79f256a4ce74848b7abae9f074352a69dca6e7e8987d565ee883a3b7e496

@@ -1,30 +1,25 @@
 """Privacy choices that outlive a run: the data flows the user stopped being asked about.
 
 A run that would send content away from this computer asks first.  Ticking "Don't ask again"
-remembers the answer for exactly those settings, keyed by the data flow's fingerprint.  This
-module is the one place that reads and writes those answers, so the question, the list in
-Settings → Privacy and the reset all agree.
+remembers the answer for exactly those settings, keyed by the data flow's fingerprint; the
+application's :class:`~teachers_teammate.application.sending_answers.SendingAnswersService`
+keeps them.  This module words them for the window.
 
 An answer is stored as the fingerprint of what was agreed to, nothing else: the list says
 what that means ("Proofreading: Online service (Mistral) — names sent as written") by reading
 the fingerprint back (:func:`~teachers_teammate.texts.privacy.describe_fingerprint`), so a
-changed wording changes every line and no English is kept.  The answers live in a file of
-their own in the config root (``AppServices.sending_answers``), not in ``ocr.toml``: a settings
-file passed on carries no consent, and *restore defaults* forgets them here.
+changed wording changes every line and no English is kept.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-import logging
 from typing import Any
 
+from ..application.sending_answers import SendingAnswersService
 from ..domain.data_location import DataFlow
-from ..messages import log_failure
 from ..texts.privacy import describe_fingerprint
-
-_logger = logging.getLogger(__name__)
 
 LEGACY_SETTINGS_KEY = "privacy/acknowledged_data_flows"
 """Where an earlier version kept the answers in the window store: one fingerprint per line."""
@@ -43,18 +38,10 @@ class RememberedFlow:
 
 
 class FlowAcknowledgements:
-    """Reads and writes the remembered answers through the app's store of them.
+    """The remembered answers as the windows show them: the service's, with their summaries."""
 
-    *read* returns the remembered fingerprints and *keep* keeps exactly the ones it is given:
-    ``AppServices.sending_answers`` in the app, a fake in a test.  A write that fails is logged
-    and dropped: a forgotten "don't ask again" only means the app asks once more.
-    """
-
-    def __init__(
-        self, read: Callable[[], Iterable[str]], keep: Callable[[Iterable[str]], None]
-    ) -> None:
-        self._read = read
-        self._keep = keep
+    def __init__(self, answers: SendingAnswersService) -> None:
+        self._answers = answers
 
     def remembered(self) -> list[RememberedFlow]:
         """Return every remembered answer, sorted by its summary."""
@@ -66,33 +53,23 @@ class FlowAcknowledgements:
 
     def fingerprints(self) -> set[str]:
         """Return the fingerprints of the remembered answers."""
-        return set(self._read())
+        return self._answers.fingerprints()
 
     def remember(self, flow: DataFlow) -> None:
         """Stop asking about *flow* (its steps that leave the computer, exactly)."""
-        self.add([flow.fingerprint])
+        self._answers.remember(flow)
 
     def add(self, fingerprints: Iterable[str]) -> bool:
         """Remember *fingerprints* beside the answers kept; return whether they were kept."""
-        return self._write(self.fingerprints() | set(fingerprints))
+        return self._answers.add(fingerprints)
 
     def keep_only(self, fingerprints: Iterable[str]) -> None:
         """Forget every remembered answer whose fingerprint is not in *fingerprints*."""
-        keep = set(fingerprints)
-        self._write({fp for fp in self.fingerprints() if fp in keep})
+        self._answers.keep_only(fingerprints)
 
     def forget_all(self) -> None:
         """Forget every remembered answer: the question comes back before the next such run."""
-        self._write(set())
-
-    def _write(self, fingerprints: set[str]) -> bool:
-        """Keep *fingerprints*; return whether they were kept."""
-        try:
-            self._keep(fingerprints)
-        except OSError as exc:
-            log_failure(_logger, "The sending answers could not be saved", exc)
-            return False
-        return True
+        self._answers.forget_all()
 
 
 def move_old_answers(window_store: Any, acknowledgements: FlowAcknowledgements) -> None:

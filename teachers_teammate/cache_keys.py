@@ -20,13 +20,14 @@ from .config import Config, OcrConfig
 from .domain.anonymization import resolve_anonymizer_config
 from .domain.context_budget import RunWindows, window_from_setting
 from .domain.correction_policy import CorrectionOutput
-from .domain.data_location import ENGINE_PPOCR, SentRecord, is_ollama
+from .domain.data_location import ENGINE_PPOCR, SentRecord
 from .domain.freshness import ExpectedHashes, compute_config_hash
 from .domain.key_facts import KeyFacts
 from .domain.local_models import auto_identity, reader_fingerprint
 from .domain.ocr_prompt import get_ocr_prompt
 from .domain.ollama_address import ollama_host
 from .domain.pdf_text_layer import input_fingerprint
+from .domain.providers import is_self_hosted
 from .domain.review_prompts import review_wording
 from .domain.stages import Stage
 
@@ -155,7 +156,7 @@ def sent_record(
     return SentRecord(
         provider=provider,
         model=model,
-        endpoint=ollama_host(config.ollama_url) if is_ollama(provider) else "",
+        endpoint=ollama_host(config.ollama_url) if is_self_hosted(provider) else "",
         names_hidden=names_hidden,
         hiding_on=config.anonymization_enabled,
         privacy=privacy_key(config, facts),
@@ -169,7 +170,7 @@ def window_fingerprint(config: Config, windows: RunWindows | None = None) -> tup
     Without them only the settings are known, which gives the pinned window and the base step
     for ``"auto"`` — the same key a run at the base window produces.
     """
-    if not is_ollama(config.correction_provider):
+    if not is_self_hosted(config.correction_provider):
         return ()
     window = (
         windows.proofreading
@@ -188,7 +189,7 @@ def evaluation_window_fingerprint(
     of a smaller window must not be reused.  An online provider brings its own window, which the
     app does not set.
     """
-    if not is_ollama(config.evaluate_provider) or windows is None:
+    if not is_self_hosted(config.evaluate_provider) or windows is None:
         return ()
     return (f"num-ctx-{windows.evaluation}",)
 

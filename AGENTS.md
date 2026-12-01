@@ -74,8 +74,8 @@ Dependencies point inward: domain ← application ← infrastructure, presentati
   constructor: a `Protocol` in `application/ports.py` when policy is tested against a fake of it or
   more than one adapter stands behind it, otherwise a plain callable (the clock, keeping awake). The
   lazy-import and infrastructure-import budgets of `application/` only shrink, to zero.
-- A plug-in (provider, OCR engine, exchange) declares itself; add no branch on its name outside
-  it.
+- A plug-in (provider, OCR engine, exchange) has one declaration (`PROVIDERS`, `EngineInfo`, its
+  exchange entry) that every rule asks; add no branch on its name outside it.
 - An in-memory cache has one owner, a key and an invalidation rule; one that holds student text,
   personal data or secrets is cleared on *Delete stored results* (`docs/architecture.md` → "In
   memory").
@@ -132,8 +132,10 @@ Dependencies point inward: domain ← application ← infrastructure, presentati
   (`architecture/`, `release/`, `harness/`); `docs/testing.md` has the table.
 - Configs: `make_config(tmp_path, **overrides)` (plain function). Patch at the import site, e.g.
   `teachers_teammate.infrastructure.stage_builder.PpOcrProcessor`, `langchain_openai.ChatOpenAI`.
-- An Ollama server in a test is `tests/fakes/fake_ollama.py:FakeOllama`; extend it, never write a
-  second one or monkeypatch `OllamaClient`.
+- An Ollama server in a test is `tests/fakes/fake_ollama.py:FakeOllama`; the server service's three
+  ports are `fake_ollama_server.py:FakeOllamaServer`, `fake_ollama_program.py:FakeOllamaProgram`
+  and `fake_server_discovery.py:FakeServerDiscovery`, with `service_over()` to hand them to the
+  real service. Extend them, never write a second one or monkeypatch `OllamaClient`.
 - Only `langchain-core` is installed under Bazel: simulate a missing provider with
   `patch.dict(sys.modules, {"langchain_anthropic": None})` and expect `RuntimeError`.
 - A double of a port lives in `tests/fakes/`, typed as its Protocol. A service test hands it to

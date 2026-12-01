@@ -1,11 +1,11 @@
-"""A stage word, the Ollama address and the Ollama provider id are spelled in one module each.
+"""A stage word, the Ollama address and the Ollama provider are spelled in one module each.
 
 ``domain/stages.py`` writes the stage words (``Stage.OCR`` is the ``"ocr"`` a stored file
 carries), ``domain/ollama_discovery.py`` writes the address the app looks at first and
-``domain/data_location.py`` writes the provider id.  A literal elsewhere means a name with a
-second home: a typo cannot be caught, and a changed name silently reaches only the paths that
-read the constant.  A name is read from the module that defines it, never from one that merely
-imported it.
+``domain/providers.py`` writes the provider ids and the one question about them.  A literal
+elsewhere means a name with a second home: a typo cannot be caught, and a changed name silently
+reaches only the paths that read the constant.  A name is read from the module that defines it,
+never from one that merely imported it.
 """
 
 from __future__ import annotations
@@ -47,15 +47,30 @@ _ADDRESS_HOME = "domain/ollama_discovery.py"
 #: The key of the saved Ollama address in the settings dict.
 _ADDRESS_KEY = "ollama_url"
 
-#: The provider id ``domain/data_location.py`` spells as ``PROVIDER_OLLAMA``.
+#: The provider id ``domain/providers.py`` spells as ``OLLAMA_PROVIDER``.
 _PROVIDER_ID = "ollama"
-_PROVIDER_HOME = "domain/data_location.py"
+_PROVIDER_HOME = "domain/providers.py"
 
 #: The provider id still spelled elsewhere, per module: it names something that is not the
-#: provider — a package to import or the program on disk.
+#: provider — an engine, a package to import or the program on disk.
 _PROVIDER_ID_LEFT: dict[str, int] = {
+    "domain/data_location.py": 1,  # the OCR engine of that name, not the provider
     "frozen_modes.py": 2,  # the ``ollama`` package: imported for the check, read for its version
     "infrastructure/ollama_install.py": 3,  # the program looked for, and started as ``serve``
+}
+
+#: How often a window or the command line asks a provider's kind (``is_self_hosted``) or names
+#: the Ollama provider (``OLLAMA_PROVIDER``), per module.  Asking the declaration is right in the
+#: rules of the inner layers; in the presentation it is a decision the owning service should
+#: make (which address a list needs, which server a step waits for).  The counts only shrink.
+_SELF_HOSTED_NAMES = frozenset({"is_self_hosted", "OLLAMA_PROVIDER"})
+_SELF_HOSTED_REFERENCES_LEFT: dict[str, int] = {
+    "cli.py": 2,
+    "gui/_ocr_config_selector.py": 1,
+    "gui/_run_session.py": 1,
+    "gui/_setup_launcher.py": 2,
+    "gui/settings/_ai_service_section.py": 9,
+    "gui/setup/_pages.py": 4,
 }
 
 
@@ -85,6 +100,16 @@ def _modules() -> list[tuple[str, Path]]:
     """Return ``(module, path)`` for every module of the package."""
     package = package_root()
     return [(path.relative_to(package).as_posix(), path) for path in sorted(package.rglob("*.py"))]
+
+
+def _self_hosted_references(path: Path) -> int:
+    """Return how often *path* reads ``is_self_hosted`` or ``OLLAMA_PROVIDER`` (imports aside)."""
+    return sum(
+        1
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if (isinstance(node, ast.Name) and node.id in _SELF_HOSTED_NAMES)
+        or (isinstance(node, ast.Attribute) and node.attr in _SELF_HOSTED_NAMES)
+    )
 
 
 def _defined_names(path: Path) -> set[str]:
@@ -165,7 +190,7 @@ def test_the_ollama_address_is_spelled_in_domain_ollama_discovery_only() -> None
     assert spelled == {}, f"use DEFAULT_SERVER_URL instead: {spelled}"
 
 
-def test_the_ollama_provider_id_is_spelled_in_domain_data_location_only() -> None:
+def test_the_ollama_provider_id_is_spelled_in_domain_providers_only() -> None:
     """
     Given  every module of the package
     When   the string constants that spell the Ollama provider id are counted per module
@@ -182,7 +207,29 @@ def test_the_ollama_provider_id_is_spelled_in_domain_data_location_only() -> Non
         if (pinned := _PROVIDER_ID_LEFT.get(module, 0)) != counted.get(module, 0)
     }
     assert off == {}, (
-        f"use PROVIDER_OLLAMA instead, or fix the pin (`module: (now, pinned)`): {off}"
+        f"use OLLAMA_PROVIDER instead, or fix the pin (`module: (now, pinned)`): {off}"
+    )
+
+
+def test_the_presentation_leaves_the_provider_kind_to_the_services() -> None:
+    """
+    Given  every module of the windows and the command line
+    When   the references to ``is_self_hosted`` and ``OLLAMA_PROVIDER`` are counted per module
+    Then   each makes exactly as many as pinned, so no window takes on another such decision
+    """
+    counted = {
+        module: references
+        for module, path in _modules()
+        if (module.startswith("gui/") or module == "cli.py")
+        and (references := _self_hosted_references(path))
+    }
+    off = {
+        module: (counted.get(module, 0), pinned)
+        for module in counted.keys() | _SELF_HOSTED_REFERENCES_LEFT.keys()
+        if (pinned := _SELF_HOSTED_REFERENCES_LEFT.get(module, 0)) != counted.get(module, 0)
+    }
+    assert off == {}, (
+        f"let the providers service decide, or fix the pin (`module: (now, pinned)`): {off}"
     )
 
 

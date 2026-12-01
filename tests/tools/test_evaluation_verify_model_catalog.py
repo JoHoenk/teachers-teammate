@@ -20,6 +20,7 @@ import pytest
 from teachers_teammate.domain.context_budget import BASE_NUM_CTX
 from teachers_teammate.domain.correction_prompts import EXPLAIN_SYSTEM, UNCLEAR_SYSTEM
 from teachers_teammate.domain.model_catalog import request_profile
+from teachers_teammate.domain.providers import OLLAMA_PROVIDER
 from teachers_teammate.exceptions import OCRDeadlineError, OCRError
 from teachers_teammate.infrastructure.ollama_request import ChatStats
 from tools import verify_model_catalog
@@ -481,7 +482,7 @@ def test_the_full_exchange_is_asked_at_the_apps_temperatures() -> None:
     """
     for model in ("gemma4:e4b", "qwen3.5:4b", "gemma4:26b-a4b-it-qat", CANDIDATE):
         tool = defaults.request_profile_for(model)
-        app = request_profile(model)
+        app = request_profile(model, OLLAMA_PROVIDER)
         assert (tool.correct.temperature, tool.explain.temperature, tool.unclear.temperature) == (
             app.correct.temperature,
             app.explain.temperature,
@@ -490,7 +491,10 @@ def test_the_full_exchange_is_asked_at_the_apps_temperatures() -> None:
 
     overridden = defaults.request_profile_for("gemma4:e4b", temperature=0.7)
     assert overridden.correct.temperature == 0.7
-    assert overridden.explain.temperature == request_profile("gemma4:e4b").explain.temperature
+    assert (
+        overridden.explain.temperature
+        == request_profile("gemma4:e4b", OLLAMA_PROVIDER).explain.temperature
+    )
 
 
 # ── fit: measure once, decide later ──────────────────────────────────────────

@@ -15,6 +15,7 @@ from teachers_teammate.domain.data_location import (
 from teachers_teammate.domain.anonymization import DEFAULT_PATTERNS, AnonymizerConfig
 from teachers_teammate.texts import review as txt
 from teachers_teammate.application.stored_results import RunInProgressError, StoredSummary
+from teachers_teammate.application.sending_answers import SendingAnswersService
 from teachers_teammate.gui import _dialogs
 from teachers_teammate.gui._privacy_settings import (
     DISPLAY_ANONYMIZED_KEY,
@@ -54,7 +55,7 @@ def answers() -> FakeSendingAnswers:
 
 @pytest.fixture
 def acks(answers: FakeSendingAnswers) -> FlowAcknowledgements:
-    return FlowAcknowledgements(answers.remembered_fingerprints, answers.keep_fingerprints)
+    return FlowAcknowledgements(SendingAnswersService(answers))
 
 
 # ── storage ─────────────────────────────────────────────────────────────────
@@ -157,7 +158,7 @@ def test_an_answer_that_cannot_be_kept_only_means_asking_again() -> None:
     Then   nothing raises, the app will ask again, and the old answer stays for the next start
     """
     refusing = _RefusingAnswers()
-    acks = FlowAcknowledgements(refusing.remembered_fingerprints, refusing.keep_fingerprints)
+    acks = FlowAcknowledgements(SendingAnswersService(refusing))
     flow = _flow("Mistral")
     window_store = MemorySettings({LEGACY_SETTINGS_KEY: flow.fingerprint})
 

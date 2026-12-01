@@ -38,7 +38,7 @@ from teachers_teammate.domain.name_models import (
 from teachers_teammate.domain.ollama_address import ServerPlace
 from teachers_teammate.domain.ollama_discovery import DiscoveryScope, OllamaState
 from teachers_teammate.domain.performance_estimate import TimeRange
-from teachers_teammate.domain.providers import AddonPackage, ProviderInfo
+from teachers_teammate.domain.providers import AddonPackage, ProviderInfo, is_self_hosted
 
 from tests._places import locate
 
@@ -121,6 +121,7 @@ class DummyAppService(RecommendationServiceStub):
             return ProviderInfo(
                 name="openai",
                 display_name="OpenAI (ChatGPT)",
+                default_model="gpt-4o",
                 data_region=DataRegion.NON_EU,
                 vendor_country="USA",
                 needs_api_key=True,
@@ -132,6 +133,7 @@ class DummyAppService(RecommendationServiceStub):
         return ProviderInfo(
             name=provider,
             display_name="Ollama" if provider == "ollama" else provider,
+            default_model=f"{provider}-model",
             self_hosted=provider == "ollama",
             models=(f"{provider}-model",),
         )
@@ -205,14 +207,19 @@ class CachingDummyAppService(DummyAppService):
         super().__init__()
         self._cache: dict[tuple, list[str]] = {}
 
+    @staticmethod
+    def _key(provider: str, base_url: str) -> tuple[str, str]:
+        """Return the cache key as the service has it: an online list is one per provider."""
+        return (provider, base_url if is_self_hosted(provider) else "")
+
     def get_cached_models(self, provider: str, *, base_url: str = "") -> list[str] | None:
-        return self._cache.get((provider, base_url))
+        return self._cache.get(self._key(provider, base_url))
 
     def invalidate_model_cache(self, provider: str, base_url: str = "") -> None:
-        self._cache.pop((provider, base_url), None)
+        self._cache.pop(self._key(provider, base_url), None)
 
     def seed_cache(self, provider: str, models: list[str], base_url: str = "") -> None:
-        self._cache[(provider, base_url)] = models
+        self._cache[self._key(provider, base_url)] = models
 
 
 class ProviderAppService(CachingDummyAppService):
@@ -233,6 +240,7 @@ class ProviderAppService(CachingDummyAppService):
             return ProviderInfo(
                 name=provider,
                 display_name="Mistral" if provider == "mistral" else "Mistral (EU)",
+                default_model="mistral-small-latest",
                 data_region=DataRegion.UNKNOWN if provider == "mistral" else DataRegion.EU,
                 vendor_country="France",
                 needs_api_key=True,
@@ -284,6 +292,7 @@ class NonListableService(DummyAppService):
         return ProviderInfo(
             name=provider,
             display_name="Anthropic",
+            default_model="claude-opus-4-5",
             data_region=DataRegion.NON_EU,
             vendor_country="USA",
             needs_api_key=True,
@@ -466,7 +475,7 @@ class SetupAppService(DummyAppService):
             )[0],
             best=lambda task: best_model(task, facts.profile),
             faster=lambda task: writing_picks(facts.profile).get(ModelRole.SPEED),
-            default_model=self.default_model_for_task,
+            default_model=self.default_model,
         )
 
     def plan_with_model_choices(

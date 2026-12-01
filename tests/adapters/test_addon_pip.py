@@ -596,6 +596,36 @@ def test_update_removes_a_stale_copy_pip_did_not_replace(
     assert addon_folder.addons_outdated() is False
 
 
+def test_a_connector_the_app_no_longer_installs_is_neither_updated_nor_a_failure(
+    tmp_path: Path, frozen_bundle: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    Given  a folder that still holds langchain-ollama, an add-on the app no longer names (the
+           app talks to an Ollama server itself)
+    When   the add-ons are updated
+    Then   pip is asked for the declared add-ons only, the update reports no failure, the
+           leftover copy is left where it is (nothing imports it) and the folder stays usable
+    """
+    pkg_dir = tmp_path / "packages"
+    _dist_info(pkg_dir, "spacy", "3.8.0")
+    _dist_info(pkg_dir, "langchain_ollama", "0.2.2")
+    monkeypatch.setattr(addon_folder, "app_data_folder", lambda: pkg_dir.parent)
+    installs: list[list[str]] = []
+
+    def fake_install(packages: list[str], _target: Path, _cb: object, **_kw: object) -> None:
+        installs.append(packages)
+
+    monkeypatch.setattr(addon_pip, "install_packages_subprocess", fake_install)
+
+    with patch.dict(sys.modules):
+        addon_pip.update_installed_addons(lambda _line: None)
+
+    assert installs == [["spacy>=3.7"]]
+    assert (pkg_dir / "langchain_ollama-0.2.2.dist-info").exists()
+    assert str(pkg_dir) in sys.path
+    assert addon_folder.addons_outdated() is False
+
+
 # ── Add-ons built for another Python ─────────────────────────────────────────
 
 

@@ -20,6 +20,7 @@ from teachers_teammate.run_rules import ollama_models
 from teachers_teammate.texts.issues import issue_text
 from tests.conftest import fake_reader_store, make_config
 from tests.fakes.fake_hardware_probe import FakeHardwareProbe
+from tests.fakes.fake_ollama_program import FakeOllamaProgram
 from ._service_helpers import (
     _change_work,
     _computer,
@@ -180,18 +181,6 @@ _ALL_MODELS = ["qwen3-vl:8b", "qwen3.5:9b", "gemma4:12b", "my-own:latest"]
 def _memory_shortfall_of(svc, config):
     """Return the memory shortfall the run preflight reports."""
     return svc.run_checks.check_run_preflight(config).memory_shortfall
-
-
-@pytest.fixture(autouse=True)
-def _no_real_ollama_program(monkeypatch) -> None:
-    """Keep the Ollama program search off the real computer, so the kind is the same everywhere.
-
-    A test that needs a program found patches it itself.
-    """
-    from teachers_teammate.infrastructure import ollama_install  # noqa: PLC0415
-
-    monkeypatch.setattr(ollama_install, "find_ollama_program", lambda: None)
-    monkeypatch.setattr(ollama_install, "can_start_ollama", lambda: False)
 
 
 def test_a_run_is_refused_when_the_model_would_have_to_swap(tmp_path: Path, monkeypatch) -> None:
@@ -448,15 +437,16 @@ def test_preflight_reports_unreachable_ollama(tmp_path: Path) -> None:
     assert result.missing_models == ()
 
 
-def test_a_local_address_without_a_program_says_ollama_was_not_found(tmp_path: Path) -> None:
+def test_a_local_address_without_a_program_says_ollama_was_not_found(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """
     Given  a local Ollama address that does not answer and no Ollama program on the computer
     When   the run preflight is computed
     Then   the blocker says Ollama wasn't found, so the fix offers the download page
     """
     server = _server_answers([], "✗ Cannot connect to Ollama")
-    server.program_installed = False
-    svc = _make_svc(ollama=server)
+    svc = _make_svc(ollama=server, program=FakeOllamaProgram(found=False))
     cfg = _ollama_config(tmp_path)
 
     result = svc.run_checks.check_run_preflight(cfg)
@@ -469,7 +459,7 @@ def test_a_local_address_without_a_program_says_ollama_was_not_found(tmp_path: P
 
 @pytest.mark.parametrize(("platform", "startable"), [("win32", True), ("linux", False)])
 def test_a_local_address_with_a_program_says_ollama_is_not_running(
-    tmp_path: Path, platform: str, startable: bool
+    tmp_path: Path, platform: str, startable: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
     Given  a local Ollama address that does not answer, but the program is installed
@@ -477,8 +467,8 @@ def test_a_local_address_with_a_program_says_ollama_is_not_running(
     Then   the blocker says Ollama isn't running, and only Windows and macOS offer to start it
     """
     server = _server_answers([], "✗ Cannot connect to Ollama")
-    server.startable = startable
-    svc = _make_svc(ollama=server)
+    program = FakeOllamaProgram(found=True, startable=startable)
+    svc = _make_svc(ollama=server, program=program)
     cfg = _ollama_config(tmp_path)
 
     result = svc.run_checks.check_run_preflight(cfg)

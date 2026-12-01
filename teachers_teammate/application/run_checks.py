@@ -16,7 +16,7 @@ from pathlib import Path
 
 from ..config import Config
 from ..domain.context_budget import memory_at_context_gb
-from ..domain.data_location import ENGINE_PPOCR, is_ollama
+from ..domain.data_location import ENGINE_PPOCR
 from ..domain.hardware_profile import (
     RUN_MEMORY_MARGIN_GB,
     DetectionReason,
@@ -28,6 +28,7 @@ from ..domain.ollama_address import ServerLocator, ServerPlace, models_include
 from ..domain.ollama_discovery import WaitDetail
 from ..domain.output_files import TEXT_SUFFIX, FolderProblem, output_folder_problem
 from ..domain.pdf_text_layer import PdfTextLayerMode, normalize_pdf_text_layer
+from ..domain.providers import is_self_hosted
 from ..domain.requirements import IssueKind, MemoryShortfall, RequirementIssue
 from ..domain.stages import Stage
 from ..run_rules import ollama_models, resolve_run_windows, uses_ollama, window_of_model
@@ -36,7 +37,8 @@ from .anonymization import AnonymizationService
 from .data_flow import ocr_refusal
 from .documents import DocumentQueries, WorkedOn
 from .model_recommendations import ModelRecommendationService
-from .ports import HardwareProbe, OllamaServer
+from .ollama_server import OllamaServerService
+from .ports import HardwareProbe
 from .providers import ProviderService
 from .reader import ReaderService
 
@@ -138,7 +140,7 @@ class RecognitionPlan:
 class CheckServices:
     """The services a run asks, one per topic."""
 
-    ollama: OllamaServer
+    ollama: OllamaServerService
     #: Whose computer the Ollama address of the settings is: this computer or another one.
     locate: ServerLocator
     #: The cheap question of this computer a run asks; the full probe stays with the
@@ -571,7 +573,7 @@ class RunChecks:
             return [RequirementIssue(IssueKind.PACKAGE_MISSING, provider=provider, name=name)]
         if self._providers.provider_key_missing(provider):
             return [RequirementIssue(IssueKind.KEY_MISSING, provider=provider, name=name)]
-        if not is_ollama(provider):
+        if not is_self_hosted(provider):
             return []
         installed, unreachable = self._installed_ollama_models(config.ollama_url)
         models = (model,) if model else ()

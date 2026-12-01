@@ -42,7 +42,6 @@ from ..config import OcrConfig
 from ..domain.data_location import (
     ENGINE_OLLAMA,
     ENGINE_PPOCR,
-    PROVIDER_OLLAMA,
     DataLocation,
 )
 from ..domain.hardware_profile import HardwareProfileSetting
@@ -53,6 +52,7 @@ from ..domain.pdf_text_layer import (
     PdfTextLayerMode,
     normalize_pdf_text_layer,
 )
+from ..domain.providers import OLLAMA_PROVIDER
 from ..domain.request_profile import OCR_TEMPERATURE
 from ..domain.setting_values import PreprocessMethod
 from ..settings_schema import (
@@ -253,7 +253,7 @@ class OcrModelPicker(QWidget):
         """An add-on or model was installed: check the engine's package and the list again."""
         if self.engine() == ENGINE_OLLAMA:
             self._app_service.providers.invalidate_model_cache(
-                PROVIDER_OLLAMA, base_url=self._ollama_url
+                OLLAMA_PROVIDER, base_url=self._ollama_url
             )
         self.refresh()
 
@@ -291,11 +291,11 @@ class OcrModelPicker(QWidget):
     def _on_engine_changed(self, engine: str) -> None:
         self.engine_changed.emit(engine)
 
-        is_ollama = engine == ENGINE_OLLAMA
-        self._ocr_model_label.setVisible(is_ollama)
-        self._ocr_model_row.setVisible(is_ollama)
+        reads_with_model = engine == ENGINE_OLLAMA
+        self._ocr_model_label.setVisible(reads_with_model)
+        self._ocr_model_row.setVisible(reads_with_model)
         # Hint line and "Use best choice" button exist only for Ollama.
-        self._guidance.setVisible(is_ollama)
+        self._guidance.setVisible(reads_with_model)
         self._engine_hint.setText(addons.OCR_ENGINE_HINTS.get(engine, ""))
 
         # The built-in reader has to be downloaded once; say so and offer the download here.

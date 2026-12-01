@@ -35,7 +35,6 @@ from teachers_teammate.application.composition import build_app_services
 from teachers_teammate.application.composition import AppServices
 from teachers_teammate.application.ollama_server import OllamaServerService
 from teachers_teammate.application.queue import QueueRow, StageState
-from teachers_teammate.application.providers import ProviderService
 from teachers_teammate.application.run_checks import RunChecks, RunPreflight
 from teachers_teammate.application.stored_results import StoredSummary
 from teachers_teammate.domain.anonymization import AnonymizerConfig
@@ -55,6 +54,7 @@ from teachers_teammate.gui import _install_round
 from teachers_teammate.gui import _main_window as main_window_module
 from teachers_teammate.gui._background import LatestTask
 from teachers_teammate.gui._long_job import LongJobThread
+from teachers_teammate.application.sending_answers import SendingAnswersService
 from teachers_teammate.gui._privacy_settings import FlowAcknowledgements
 from teachers_teammate.gui._main_window import MainWindow
 from teachers_teammate.gui._run_start import RunStartController
@@ -88,7 +88,12 @@ class FakeGuiService(LocalDataFlowStub):
         return ["ollama", "ppocr"]
 
     def get_provider_info(self, provider: str) -> ProviderInfo:
-        return ProviderInfo(name=provider, display_name=provider, models=(f"{provider}-model",))
+        return ProviderInfo(
+            name=provider,
+            display_name=provider,
+            default_model=f"{provider}-model",
+            models=(f"{provider}-model",),
+        )
 
     def list_provider_models(self, provider: str, *, base_url: str = "") -> list[str]:
         return [f"{provider}-model"]
@@ -127,12 +132,8 @@ class FakeGuiService(LocalDataFlowStub):
         """Nothing waits for a restart unless a test says so."""
         return ()
 
-    def default_model_for_task(self, provider: str, task: str) -> str:
-        return f"{provider}-{task}"
-
-    def check_connection(self, **kwargs: object) -> tuple[bool, bool, str]:
-        _ = kwargs
-        return True, True, "✓ OK"
+    def default_model(self, provider: str) -> str:
+        return f"{provider}-model"
 
     def list_supported_suffixes(self) -> frozenset[str]:
         return frozenset({".pdf", ".png", ".jpg", ".jpeg", ".txt"})
@@ -330,7 +331,6 @@ def neutralize_gui_threads(monkeypatch: Any) -> None:
         monkeypatch.setattr(module, "run_in_background", lambda *a, **k: None)
     monkeypatch.setattr(ReadinessController, "start_check", lambda self, **_kw: None)
     monkeypatch.setattr(MainWindow, "_load_toml_if_present", lambda self: None)
-    monkeypatch.setattr(ProviderService, "check_connection", lambda *a, **k: (True, True, "✓ OK"))
     monkeypatch.setattr(RunChecks, "check_stage_requirements", lambda *a, **k: [])
 
 
@@ -403,9 +403,7 @@ def settings_context(service: Any = None, **overrides: Any) -> SettingsContext:
         "settings": {},
         "app_service": _as_services(service if service is not None else FakeGuiService()),
         "language": "English",
-        "acknowledgements": FlowAcknowledgements(
-            answers.remembered_fingerprints, answers.keep_fingerprints
-        ),
+        "acknowledgements": FlowAcknowledgements(SendingAnswersService(answers)),
     }
     values.update(overrides)
     return SettingsContext(**values)
@@ -586,10 +584,6 @@ def no_network_in_gui_tests(monkeypatch) -> None:
     monkeypatch.setattr(RunChecks, "check_run_preflight", lambda *_args, **_kw: RunPreflight())
     # The silent server search must not probe the real computer or its network.
     monkeypatch.setattr(OllamaServerService, "discover_ollama_servers", lambda *_a, **_kw: [])
-    # The status row checks its services in the background; never probe a real server.
-    monkeypatch.setattr(
-        ProviderService, "check_connection", lambda self, **_kw: (False, False, "offline (test)")
-    )
 
 
 @pytest.fixture(autouse=True)

@@ -18,19 +18,26 @@ pass the stage key. See {doc}`development` → "One error contract".
 
 ## New LLM provider
 
-A new file `<name>.py` in `infrastructure/providers/` and its two default models in
-`teachers_teammate/_model_defaults.py` (`config.py` reads them without importing a provider module);
-`tests/adapters/test_providers.py` checks both. `llm_factory.py` finds the file, and Bazel and the
-bundle spec take the folder as it is. The module exposes `create(model, **kwargs) -> BaseChatModel`
-and `PROVIDER = ProviderInfo(...)` (`domain/providers.py`) — the one place its facts live; the
-model pickers, Add-ons, the privacy wording and the installer read them from there.
+One entry in `domain/providers.py:PROVIDERS` and, for an online provider, one file `<name>.py` in
+`infrastructure/providers/` under the same id; `tests/adapters/test_providers.py` checks that the
+folder holds exactly the online ids (`online_providers()`). The facts live in the table, which
+`config.py`, the settings schema, the model pickers, Add-ons, the privacy wording, the installer
+and the bundle spec all read — no module of the folder is imported for them. The module names its
+entry (`PROVIDER = PROVIDERS["<id>"]`) and offers the two functions `llm_factory.ProviderPlugin`
+names, both held by a test: `create(model, *, temperature, api_key) -> BaseChatModel` and
+`models(*, api_key) -> ModelListing`. `api_key` is the key the app holds (`""` for none); a module
+reads no key of its own. A provider the app reaches over the wire itself (Ollama) has an entry and
+no module.
 
 - `name`: the module name; `display_name`: what a teacher reads.
+- `default_model`: the model a run uses when the teacher names none — proofreading and the content
+  review share it. A property test wants one on every entry.
 - `self_hosted=True` only for a server the user runs themselves — **anything else is shown
   (and confirmed) as an online service**.
 - `package`: the pip package it needs (`AddonPackage(module, pip, version_spec)`); the Add-ons page
-  and the run preflight take it from there. `package_optional=True` for one the app can talk to
-  directly (Ollama). Leave it `None` for a provider that ships in the base install.
+  and the run preflight take it from there. Leave it `None` for a provider the app talks to itself
+  (its server is the connection, so there is no package and no row in the Add-ons list) and for one
+  that ships in the base install.
 - `data_region`: `eu`, `non_eu` or `unknown` (the default). `vendor_country` is the tooltip only.
   It is a fact about the provider, never about a setting: one service, one region.
 - `key_url` (optional): the vendor page where a key is created; Settings links to it.
@@ -57,7 +64,9 @@ other rules says so.
 
 Rules in `domain/data_location.py` (`StageLocation`, `DataRegion`, `PrivacyLevel`, `DataFlow`),
 classification in `application/data_flow.py`; GUI/CLI only render colour, and the badges, lines
-and advice sentences come from `texts/privacy.py`.
+and advice sentences come from `texts/privacy.py`. Whether a provider runs on the teacher's own
+server is `domain/providers.py:is_self_hosted()`; no rule compares a provider with a name, and a
+name is needed as a value only through `OLLAMA_PROVIDER`.
 
 ## Text recognition on/off
 
@@ -73,8 +82,9 @@ so background thread only. See {doc}`development` → "Text recognition switch".
   WSL host in `infrastructure/wsl.py`; the GUI only calls
   `OllamaServerService.discover_ollama_servers(scope)`. See {doc}`development` →
   "Finding the Ollama server"
-- Found / running: `infrastructure/ollama_install.py` (program search, start, models folder, free
-  space, `OLLAMA_DOWNLOAD_URL`); `IssueKind.OLLAMA_NOT_FOUND` / `OLLAMA_NOT_RUNNING` and their
+- Found / running: the *OllamaProgram* port (`infrastructure/ollama_install.py`: program search,
+  start, free space, `OLLAMA_DOWNLOAD_URL`), asked through `OllamaServerService`;
+  `IssueKind.OLLAMA_NOT_FOUND` / `OLLAMA_NOT_RUNNING` and their
   fix rows in `gui/_fix_targets.py`. `RequirementIssue.startable` is `False` on Linux (the
   tooltip names the service command). The readiness line re-checks every 10 s for all three
   Ollama kinds; `gui/_ollama_status_line.py` shows the same state on *This computer*.
@@ -188,9 +198,9 @@ against a fake Ollama). See {doc}`gui` → "Setup Assistant"
 ## A service needs something from infrastructure
 
 1. Add the method to a `Protocol` in `application/ports.py` — narrow: only what the caller asks
-   (`OllamaServer` carries a server's answers, `ProviderDeclarations` what the provider modules
-   declare, `OnlineProviders` that plus what a vendor's service answers, `HardwareProbe` this
-   computer's cards and memory, `AddonState` the packages folder, `NameModels` the spaCy models).
+   (`OllamaServer` carries a server's answers, `ProviderPlugins` what a vendor's service answers,
+   `HardwareProbe` this computer's cards and memory, `AddonState` the packages folder,
+   `NameModels` the spaCy models). A provider's facts are no port: they are the domain's table.
 2. Give the service the protocol as a required constructor argument and call it; the method body
    imports nothing.
 3. Build the implementation in `application/composition.py`. An adapter class whose methods call

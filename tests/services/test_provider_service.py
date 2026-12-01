@@ -3,23 +3,20 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import cast
-
 import pytest
 
 from .._places import locate
 from teachers_teammate.application.composition import build_app_services
-from teachers_teammate.application.ports import OllamaServer, OnlineProviders
+from teachers_teammate.application.ports import ProviderPlugins
 from teachers_teammate.application.providers import ProviderService
 from teachers_teammate.domain.model_listing import ModelListing
 from teachers_teammate.domain.ollama_snapshot import InstalledModel, ServerSnapshot
 from teachers_teammate.infrastructure.llm_factory import LlmFactoryProviders
+from teachers_teammate.messages import detail, model_list_no_key
 
-from teachers_teammate.texts.servers import check_connected
 from tests.conftest import make_api_keys
 
-from ..fakes.fake_ollama import FakeOllama
-from ..fakes.fake_ollama_server import FakeOllamaServer, as_ollama_server
+from ..fakes.fake_ollama_server import FakeOllamaServer, service_over
 from ..fakes.fake_secret_store import FakeSecretStore
 
 
@@ -31,36 +28,26 @@ def _as_listing(fake):
 class _FakeOnline(LlmFactoryProviders):
     """The shipped providers' declarations, with scripted answers instead of asking a service."""
 
-    def __init__(
-        self,
-        *,
-        listing: Callable[..., ModelListing] | None = None,
-        connection: Callable[..., tuple[bool, str]] | None = None,
-    ) -> None:
+    def __init__(self, *, listing: Callable[..., ModelListing] | None = None) -> None:
         self._listing = listing or (lambda *_args, **_kwargs: ModelListing([], "builtin"))
-        self._connection = connection or (lambda *_args, **_kwargs: (True, "✓ OK"))
 
-    def list_models_checked(self, provider: str, *, api_key: str) -> ModelListing:
+    def models(self, provider: str, *, api_key: str) -> ModelListing:
         """Return the scripted listing for *provider*."""
         return self._listing(provider, api_key=api_key)
 
-    def check_connection(self, provider: str, *, api_key: str) -> tuple[bool, str]:
-        """Return the scripted answer for *provider*."""
-        return self._connection(provider, api_key=api_key)
 
-
-class _NoServer:
+class _NoServer(FakeOllamaServer):
     """An Ollama server nothing here asks: these tests are about the providers and their keys."""
 
-    def check_connection(self, url: str, model: str = "") -> tuple[bool, bool, str]:
+    def snapshot(self, url: str, *, timeout: float | None = None) -> ServerSnapshot:
         """Fail loudly: a test that reaches the server needs the fake below instead."""
-        raise AssertionError(f"the server at {url} was asked about {model!r}")
+        raise AssertionError(f"the server at {url} was asked")
 
 
-def _service(online: OnlineProviders | None = None, **kwargs) -> ProviderService:
+def _service(online: ProviderPlugins | None = None, **kwargs) -> ProviderService:
     """Return the service over a server that is never asked and scripted online services."""
     return ProviderService(
-        ollama=cast(OllamaServer, _NoServer()),
+        ollama=service_over(_NoServer()),
         credentials=make_api_keys(FakeSecretStore()),
         online=online or _FakeOnline(),
         locate=locate,
@@ -71,7 +58,7 @@ def _service(online: OnlineProviders | None = None, **kwargs) -> ProviderService
 def _service_with(server: FakeOllamaServer) -> ProviderService:
     """Return the service over the fake Ollama server port *server*."""
     return ProviderService(
-        ollama=as_ollama_server(server),
+        ollama=service_over(server),
         credentials=make_api_keys(FakeSecretStore()),
         online=_FakeOnline(),
         locate=locate,
@@ -151,7 +138,13 @@ def test_an_ollama_list_comes_from_the_service_that_owns_the_server() -> None:
            module, and forgetting is handed to it
     """
     server = FakeOllamaServer(answer=ServerSnapshot(models=(InstalledModel("a:latest"),)))
-    providers = _service_with(server)
+    servers = service_over(server)
+    providers = ProviderService(
+        ollama=servers,
+        credentials=make_api_keys(FakeSecretStore()),
+        online=_FakeOnline(),
+        locate=locate,
+    )
 
     first = providers.list_provider_models("ollama", base_url="http://host:11434/")
     second = providers.list_provider_models("ollama", base_url="http://host:11434")
@@ -160,7 +153,8 @@ def test_an_ollama_list_comes_from_the_service_that_owns_the_server() -> None:
     assert first == second == ["a:latest"]
     # The second look is the answer the server kept, asked for under the same address.
     assert server.calls == 1
-    assert server.forgotten == ["http://host:11434"]
+    # Forgetting is the service's, so the next look asks the server again.
+    assert servers.cached_snapshot("http://host:11434") is None
 
 
 def test_an_unreachable_ollama_says_why_instead_of_listing_nothing() -> None:
@@ -177,7 +171,7 @@ def test_an_unreachable_ollama_says_why_instead_of_listing_nothing() -> None:
 
     assert listing.models == []
     assert listing.source == "failed"
-    assert listing.problem == "Cannot connect to Ollama"
+    assert listing.reason == detail("Cannot connect to Ollama")
 
 
 def test_failed_listing_is_asked_again_while_a_live_one_is_remembered() -> None:
@@ -188,7 +182,7 @@ def test_failed_listing_is_asked_again_while_a_live_one_is_remembered() -> None:
            key entered meanwhile), the live one is, and the cache reports its source
     """
     answers = [
-        ModelListing(["built-in"], "failed", "no Mistral key is set"),
+        ModelListing(["built-in"], "failed", model_list_no_key("Mistral")),
         ModelListing(["glm-live"], "live"),
     ]
     calls = 0
@@ -217,8 +211,8 @@ def test_missing_provider_package_names_the_pip_package_only_when_absent() -> No
     """
     Given  a service where langchain_mistralai is absent but langchain_openai is installed
     When   missing_provider_package() is asked for each, and for Ollama
-    Then   Mistral (global and EU) names its pip package, the installed one and Ollama (whose
-           connector is optional) name none
+    Then   Mistral (global and EU) names its pip package, and the installed one and Ollama
+           (which needs no package at all) name none
     """
     absent = {"langchain_mistralai"}
     providers = _service(importable_module=lambda module: module not in absent)
@@ -240,7 +234,9 @@ def test_provider_packages_list_a_shared_package_once() -> None:
     pip_names = [pip for _module, pip in packages.values()]
     assert pip_names.count("langchain-mistralai") == 1
     assert len(pip_names) == len(set(pip_names))
-    assert {"openai", "anthropic", "google", "cohere", "ollama"} <= set(packages)
+    assert {"openai", "anthropic", "google", "cohere"} <= set(packages)
+    # The local server is reached by the app itself, so it needs no package and gets no row.
+    assert "ollama" not in packages
 
 
 @pytest.mark.parametrize(
@@ -266,7 +262,7 @@ def test_provider_key_missing_follows_the_provider_and_environment(
         keys.remember("MISTRAL_API_KEY", "k")
 
     service = ProviderService(
-        ollama=cast(OllamaServer, _NoServer()),
+        ollama=service_over(_NoServer()),
         credentials=keys,
         online=_FakeOnline(),
         locate=locate,
@@ -307,19 +303,6 @@ def test_a_shared_package_names_every_service_that_needs_it() -> None:
     assert service.package_services("no-such-package") == []
 
 
-def test_only_ollamas_package_is_an_optional_connector() -> None:
-    """
-    Given  the shipped providers
-    When   the service is asked whether a provider's package is an optional connector
-    Then   it is for Ollama, which the app talks to directly, and not for an online service
-    """
-    service = _service()
-
-    assert service.package_is_connector("ollama") is True
-    assert service.package_is_connector("openai") is False
-    assert service.package_is_connector("nonexistent") is False
-
-
 def test_provider_needs_key_follows_the_declaration() -> None:
     """
     Given  a service talked to directly, an online service and a name nobody declares
@@ -331,88 +314,6 @@ def test_provider_needs_key_follows_the_declaration() -> None:
     assert service.provider_needs_key("ollama") is False
     assert service.provider_needs_key("openai") is True
     assert service.provider_needs_key("nonexistent") is False
-
-
-# ── check_connection ──────────────────────────────────────────────────────
-
-
-def test_check_connection_provider_ollama_success() -> None:
-    """
-    Given  provider='ollama' and a server holding one model
-    When   the provider's check for ollama is called
-    Then   returns (connected=True, model_ok=True, <success message>)
-    """
-    with FakeOllama() as server:
-        server.install("llama3")
-        ok, _, msg = build_app_services().providers.check_connection("ollama", url=server.url)
-
-    assert ok is True
-    assert msg == check_connected(1)
-
-
-@pytest.mark.parametrize(
-    ("provider", "env_var"),
-    [
-        ("openai", "OPENAI_API_KEY"),
-        ("anthropic", "ANTHROPIC_API_KEY"),
-        ("google", "GOOGLE_API_KEY"),
-        ("mistral", "MISTRAL_API_KEY"),
-        ("mistral_eu", "MISTRAL_API_KEY"),
-        ("cohere", "COHERE_API_KEY"),
-    ],
-)
-@pytest.mark.use_case("Service_Availability_Check")
-def test_check_connection_provider_returns_true_when_env_var_set(
-    provider: str, env_var: str, monkeypatch
-) -> None:
-    """
-    Given  a known LLM provider and its API key env var is set to a non-empty value
-    When   the provider's check for <name> is called
-    Then   returns (connected=True, model_ok=True, <message containing the env var name>)
-    """
-    monkeypatch.setenv(env_var, "sk-test")
-    services = build_app_services()
-    ok, _, msg = services.providers.check_connection(provider, url="http://127.0.0.1:11434")
-    assert ok is True
-    assert env_var in msg
-
-
-def test_a_key_removed_in_the_app_is_not_taken_from_the_environment(monkeypatch) -> None:
-    """
-    Given  a key exported in the environment that the app then removed
-    When   the connection of that provider is checked
-    Then   it answers that the key is not set
-    """
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-exported")
-    services = build_app_services()
-    services.keys.remember("OPENAI_API_KEY", "")
-
-    ok, _, msg = services.providers.check_connection("openai", url="http://127.0.0.1:11434")
-
-    assert ok is False
-    assert "OPENAI_API_KEY" in msg
-
-
-@pytest.mark.parametrize(
-    ("provider", "env_var"),
-    [
-        ("openai", "OPENAI_API_KEY"),
-        ("anthropic", "ANTHROPIC_API_KEY"),
-    ],
-)
-def test_check_connection_provider_returns_false_when_env_var_missing(
-    provider: str, env_var: str, monkeypatch
-) -> None:
-    """
-    Given  a known LLM provider and its API key env var is not set
-    When   the provider's check for <name> is called
-    Then   returns (connected=False, model_ok=False, <message containing the env var name>)
-    """
-    monkeypatch.delenv(env_var, raising=False)
-    services = build_app_services()
-    ok, _, msg = services.providers.check_connection(provider, url="http://127.0.0.1:11434")
-    assert ok is False
-    assert env_var in msg
 
 
 # ── list_supported_suffixes

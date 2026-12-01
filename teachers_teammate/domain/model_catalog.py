@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from .data_location import PROVIDER_OLLAMA, is_ollama
 from .model_tags import normalize_tag
+from .providers import is_self_hosted
 from .request_profile import DEFAULT_REQUEST_PROFILE, RequestProfile, profile_for
 
 ModelCategory = Literal["ocr", "general"]
@@ -17,17 +17,11 @@ ModelCategory = Literal["ocr", "general"]
 ModelUses = frozenset[ModelCategory]
 
 
-#: Static default models (config DEFAULTS, CLI, provider metadata).  They apply
-#: regardless of hardware; the per-profile picks in :data:`RECOMMENDED` only drive
-#: the hardware-aware GUI recommendations.
+#: The static default OCR model (config DEFAULTS, CLI).  It applies regardless of hardware; the
+#: per-profile picks in :data:`RECOMMENDED` only drive the hardware-aware GUI recommendations.
+#: The default writing model is the self-hosted provider's, in
+#: :data:`~teachers_teammate.domain.providers.DEFAULT_WRITING_MODEL`.
 DEFAULT_OCR_MODEL = "hf.co/prithivMLmods/chandra-ocr-2-GGUF:Q8_0"
-
-
-#: The default writing model must be one that passes the structured-output check:
-#: proofreading explains every change, which needs an answer the model can be constrained to.
-#: It is the model for settings that name none, not a pick: it runs on every computer type, and a
-#: teacher who has it keeps it (see the ``catalog-roles`` gate record).
-DEFAULT_WRITING_MODEL = "gemma4:e4b"
 
 
 @dataclass(frozen=True)
@@ -326,7 +320,7 @@ def licence_note(tag: str) -> str:
     return spec.licence.note if spec is not None and spec.licence is not None else ""
 
 
-def request_profile(tag: str, provider: str = PROVIDER_OLLAMA) -> RequestProfile:
+def request_profile(tag: str, provider: str) -> RequestProfile:
     """Return how the app asks *tag* to proofread: the exchange, its steps and their settings.
 
     The one place the app, the instructions dialog, the cache key and the evaluation tools ask,
@@ -335,6 +329,6 @@ def request_profile(tag: str, provider: str = PROVIDER_OLLAMA) -> RequestProfile
     measured temperature (:data:`STEP_ONE_TEMPERATURES`), steps ② and ③ at the maker's
     (:data:`MAKER_TEMPERATURES`), because no measurement has compared theirs yet.
     """
-    spec = find_spec(tag) if is_ollama(provider) else None
+    spec = find_spec(tag) if is_self_hosted(provider) else None
     base = DEFAULT_REQUEST_PROFILE if spec is None else spec.request_profile
     return profile_for(base, tag, provider)

@@ -190,6 +190,18 @@ section "Functional Requirements" {
         ]
     }
 
+    UseCase Keep_Api_Keys {
+        description = "As a user I want the API key of an online service kept safely on this computer and touched only when it is used, so that I enter it once and a run that uses no online service never asks for my keychain."
+        criteria = [
+            "A key saved in Settings is kept in the system's keychain, or, where there is none, in a file of its own in the app's settings folder that only my user account can read.",
+            "A key the keychain refuses is kept in that file instead, and the app names the service whose key went there.",
+            "A key that cannot be saved anywhere is named in a notice that says which file could not be written, and it stays in use until the app closes.",
+            "A key set in the environment before the app starts is used instead of a saved one, and the app never writes it.",
+            "A key an earlier version kept in the window settings moves to where keys are kept now the first time it is used, so a command that uses no online service does not touch the keychain.",
+            "Remove takes the key away wherever it is kept."
+        ]
+    }
+
     UseCase Delete_Stored_Results {
         description = "As a user I want to empty the stored results, so that I can free the space they use and decide whether my own work goes with them."
         criteria = [

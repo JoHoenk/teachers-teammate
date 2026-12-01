@@ -59,6 +59,7 @@ class _ProviderPackagesService(RecommendationServiceStub):
         return ProviderInfo(
             name=provider,
             display_name=provider.replace("_", " ").title(),
+            default_model=f"{provider}-model",
             package=package,
         )
 
@@ -93,15 +94,27 @@ def test_a_package_box_names_every_service_that_needs_it(qtbot) -> None:
     assert tab.checkboxes[OPENAI].text() == "Openai — langchain-openai"
 
 
-def test_an_optional_connector_is_labelled_as_one() -> None:
-    """
-    Given  the package of a service the app can talk to without it
-    When   its box label is built
-    Then   it says it is a connector, so it is not read as a requirement of an online service
-    """
-    label = txt.provider_package_label(["Ollama"], "langchain-ollama", connector=True)
+class _OllamaBesideOnline(_ProviderPackagesService):
+    """A service that offers the local server beside an online one."""
 
-    assert label == "Ollama LangChain connector — langchain-ollama"
+    def list_providers(self) -> list[str]:
+        return ["ollama", "openai"]
+
+    def list_provider_packages(self) -> dict[str, tuple[str, str]]:
+        return {"openai": ("langchain_openai", "langchain-openai")}
+
+
+def test_the_online_services_tab_has_no_row_for_the_local_server(qtbot) -> None:
+    """
+    Given  a service that offers Ollama beside an online provider, Ollama needing no package
+    When   the Online AI services tab is built
+    Then   only the online service has a box: the app talks to the local server itself, so
+           there is no package to install for it
+    """
+    tab = ProvidersTab(settings_context(_OllamaBesideOnline()).app_service)
+    qtbot.addWidget(tab)
+
+    assert list(tab.checkboxes) == [OPENAI]
 
 
 def test_the_providers_tab_lists_every_package_once(qtbot) -> None:

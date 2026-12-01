@@ -172,3 +172,26 @@ def free_disk_gb(path: Path) -> float | None:
             continue  # the folder may not be there yet: the parent is measured instead
         return usage.free / 1_000_000_000
     return None
+
+
+class OllamaProgramOnDisk:
+    """The Ollama program of this computer, as the app's ``OllamaProgram`` port."""
+
+    def found(self) -> bool:
+        """Return whether the Ollama program was found on this computer."""
+        return find_ollama_program() is not None
+
+    def can_start(self) -> bool:
+        """Return whether the app can start Ollama for the teacher from here."""
+        return can_start_ollama()
+
+    def start(self) -> None:
+        """Start the program, unless there is none or this platform has no way to start it."""
+        program = find_ollama_program()
+        if program is None or not can_start_ollama():
+            return
+        start_ollama(program)
+
+    def free_disk_gb(self) -> float | None:
+        """Return the free space (GB) of the disk Ollama keeps its models on."""
+        return free_disk_gb(ollama_models_dir())

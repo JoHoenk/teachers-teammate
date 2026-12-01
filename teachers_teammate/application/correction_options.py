@@ -9,7 +9,6 @@ from ..domain.correction_policy import CorrectionOutput
 from ..domain.formatted_text import TextFormat
 from ..domain.prompt_text import migrate_saved_default
 from ..domain.review_prompts import notation_hint
-from ..domain.stages import Stage
 from ..settings_schema import DEFAULTS
 
 
@@ -38,22 +37,22 @@ def evaluation_fixed_instructions(text_format: TextFormat) -> str:
 
 
 def review_has_own_model(
-    values: Mapping[str, object], effective_model: Callable[[str, str, str], str]
+    values: Mapping[str, object], effective_model: Callable[[str, str], str]
 ) -> bool:
     """Return whether the content review uses another service or model than proofreading.
 
-    Both sides are compared as a run would use them (*effective_model*: provider, model, task;
-    an empty model means the task's default), so "no model chosen" on one side and the default
+    Both sides are compared as a run would use them (*effective_model*: provider, model; an
+    empty model means the provider's default), so "no model chosen" on one side and the default
     on the other are the same model.  The Settings page ticks its override from this, and the
     Setup Assistant leaves a review that has its own model alone.
     """
 
-    def effective(provider_key: str, model_key: str, task: Stage) -> tuple[str, str]:
+    def effective(provider_key: str, model_key: str) -> tuple[str, str]:
         provider = str(values.get(provider_key) or DEFAULTS[provider_key])
-        return provider, effective_model(provider, str(values.get(model_key) or ""), task)
+        return provider, effective_model(provider, str(values.get(model_key) or ""))
 
-    return effective("evaluate_provider", "evaluate_model", Stage.EVALUATION) != effective(
-        "correction_provider", "correction_model", Stage.CORRECTION
+    return effective("evaluate_provider", "evaluate_model") != effective(
+        "correction_provider", "correction_model"
     )
 
 

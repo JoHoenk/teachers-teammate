@@ -19,12 +19,15 @@ from teachers_teammate.domain.hardware_profile import (
 )
 from teachers_teammate.domain.model_catalog import (
     DEFAULT_OCR_MODEL,
-    DEFAULT_WRITING_MODEL,
     ModelUses,
     OLLAMA_CATALOG,
 )
 from teachers_teammate.domain.model_fit import RECOMMENDED
-from teachers_teammate.domain.providers import AddonPackage, ProviderInfo
+from teachers_teammate.domain.providers import (
+    DEFAULT_WRITING_MODEL,
+    AddonPackage,
+    ProviderInfo,
+)
 from teachers_teammate.gui import _dialogs, _theme
 from teachers_teammate.texts import addons as txt
 from teachers_teammate.gui._constants import _SPACY_MODEL_CHOICES
@@ -390,7 +393,12 @@ class _ProviderPackagesService(_StubService):
             if provider in ("mistral", "mistral_eu")  # one package serves both
             else AddonPackage(module="langchain_openai", pip="langchain-openai")
         )
-        return ProviderInfo(name=provider, display_name=provider.title(), package=package)
+        return ProviderInfo(
+            name=provider,
+            display_name=provider.title(),
+            default_model=f"{provider}-model",
+            package=package,
+        )
 
     def get_installation_status(self, *, ollama_models=None, **kwargs) -> dict[InstallItem, bool]:
         status = super().get_installation_status(ollama_models=ollama_models, **kwargs)

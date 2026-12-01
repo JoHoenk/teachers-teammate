@@ -44,7 +44,7 @@ from .. import __version__
 from ..cache_keys import sent_record, with_task_text
 from ..config import Config
 from ..domain.correction_policy import CorrectionOutput
-from ..domain.data_location import StageLocation, is_ollama
+from ..domain.data_location import StageLocation
 from ..domain.formatted_text import TextFormat, normalize_text_format
 from ..domain.model_fit import Suitability
 from ..domain.performance_estimate import TimeRange
@@ -52,6 +52,7 @@ from ..domain.proofreading.compared_result import ComparedResult
 from ..domain.proofreading.model_comparison import Comparison, Option, Version, compare
 from ..domain.proofreading.option_marks import OptionMark, Verdict, identity
 from ..domain.proofreading.text_loss import words as count_words
+from ..domain.providers import is_self_hosted
 from ..domain.stages import Stage
 from ..domain.task_text import passage_parts
 from ..domain.teacher_work import text_identity
@@ -60,9 +61,9 @@ from ..exceptions import RunStoppedError, StageError
 from ..interfaces import LoggingReporter, Reporter
 from ..messages import Message, detail, kind_of, log_failure, message_of, model_not_compared
 from .document_view import DocumentStateView
+from .ollama_server import OllamaServerService
 from .ports import (
     CompareResults,
-    OllamaServer,
     OptionMarks,
     ProofreadAnswer,
     ProofreadUnitBuilder,
@@ -239,7 +240,7 @@ class ComparisonParts:
     run: RunSession
     """The run in progress: a comparison counts as one and refuses while one is going."""
 
-    ollama: OllamaServer
+    ollama: OllamaServerService
     """The AI server, for the models it holds in memory and the digest of a model."""
 
     reporter: Reporter | None = None
@@ -458,7 +459,7 @@ class ModelComparisonService:
         pulled in a terminal since would otherwise be stored with the digest of the weights it
         no longer has.  One request per model, in a job that takes minutes.
         """
-        if not is_ollama(candidate.provider):
+        if not is_self_hosted(candidate.provider):
             return ""
         return self._ollama.snapshot(ollama_url, max_age=0.0).digest_of(candidate.model)
 
@@ -486,7 +487,7 @@ class ModelComparisonService:
 
     def _loaded_models(self, config: Config, candidate: Candidate) -> frozenset[str]:
         """Return the models the server held before the answer, or nothing for another service."""
-        if not is_ollama(candidate.provider):
+        if not is_self_hosted(candidate.provider):
             return frozenset()
         try:
             return frozenset(self._ollama.activity(config.ollama_url).loaded_names())
@@ -502,7 +503,7 @@ class ModelComparisonService:
         Only the ones that were not in memory before: a model the teacher was already using stays
         loaded.
         """
-        if not is_ollama(candidate.provider):
+        if not is_self_hosted(candidate.provider):
             return
         try:
             loaded = self._ollama.activity(config.ollama_url).loaded_names()

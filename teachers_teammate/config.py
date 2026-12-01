@@ -18,7 +18,6 @@ import shutil
 import tomllib
 from typing import Any
 
-from ._model_defaults import default_model_for_task
 from .atomic_file import write_text_atomic
 from .domain.anonymization import (
     SECONDARY_MODEL_AUTO,
@@ -30,9 +29,9 @@ from .domain.hardware_profile import HardwareProfileSetting
 from .domain.model_catalog import request_profile
 from .domain.output_files import DocxFormat
 from .domain.pdf_text_layer import PdfTextLayerMode, normalize_pdf_text_layer
+from .domain.providers import default_model
 from .domain.request_profile import OCR_TEMPERATURE, RequestProfile, review_temperature
 from .domain.setting_values import ContextSetting, PreprocessMethod
-from .domain.stages import Stage
 from .exceptions import ConfigFileParseError
 from .settings_schema import (
     DEFAULTS,
@@ -270,15 +269,13 @@ class Config:
 
     @property
     def effective_correction_model(self) -> str:
-        if self.correction_model:
-            return self.correction_model
-        return default_model_for_task(self.correction_provider, Stage.CORRECTION)
+        """The model proofreading runs: the one named, else its provider's default."""
+        return self.correction_model or default_model(self.correction_provider)
 
     @property
     def effective_evaluate_model(self) -> str:
-        if self.evaluate_model:
-            return self.evaluate_model
-        return default_model_for_task(self.evaluate_provider, Stage.EVALUATION)
+        """The model the content review runs: the one named, else its provider's default."""
+        return self.evaluate_model or default_model(self.evaluate_provider)
 
     @property
     def correction_profile(self) -> RequestProfile:

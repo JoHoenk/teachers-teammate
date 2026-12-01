@@ -49,12 +49,12 @@ from ..domain.model_fit import (
 )
 from ..domain.model_tags import normalize_tag
 from ..domain.ollama_address import ServerLocator, ServerPlace, normalize_ollama_url
-from ..domain.stages import Stage
 from ..domain.system_facts import GpuInfo, GpuUsage, SystemUsage
 from ..exceptions import OllamaUnreachableError
 from ..settings_schema import DEFAULTS
 from .context_choice import ContextChoice, context_choice
-from .ports import HardwareProbe, OllamaServer
+from .ollama_server import OllamaServerService
+from .ports import HardwareProbe
 
 _logger = logging.getLogger(__name__)
 
@@ -89,18 +89,18 @@ class ModelRecommendationService:
     def __init__(
         self,
         *,
-        effective_model: Callable[[str, str, str], str],
+        effective_model: Callable[[str, str], str],
         machine_factor: Callable[[str, ModelCategory], float | None] | None = None,
         hardware: HardwareProbe,
-        ollama: OllamaServer,
+        ollama: OllamaServerService,
         locate: ServerLocator,
     ) -> None:
         """Create the service.
 
         Args:
-            effective_model: ``(provider, model, task)`` → the model a run would
-                use; :meth:`context_choice` needs it to promise the window a run
-                really uses.
+            effective_model: ``(provider, model)`` → the model a run would use;
+                :meth:`context_choice` needs it to promise the window a run really
+                uses.
             machine_factor: ``(ollama_url, category)`` → how much slower this
                 computer is than the reference machine, for the speed a rating
                 of :meth:`rate_ollama_models` may carry.
@@ -275,13 +275,11 @@ class ModelRecommendationService:
         return context_choice(
             proofreading_provider=proofreading_provider,
             proofreading_model=self._effective_model(
-                proofreading_provider,
-                str(settings.get("correction_model") or ""),
-                Stage.CORRECTION,
+                proofreading_provider, str(settings.get("correction_model") or "")
             ),
             review_provider=review_provider,
             review_model=self._effective_model(
-                review_provider, str(settings.get("evaluate_model") or ""), Stage.EVALUATION
+                review_provider, str(settings.get("evaluate_model") or "")
             ),
             card_gb=card_gb,
         )

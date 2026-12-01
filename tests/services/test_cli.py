@@ -639,13 +639,13 @@ def test_correction_model_help_names_the_catalog_default(capsys) -> None:
     When   --help is rendered
     Then   the Ollama model named there is the catalog default (not a stale literal)
     """
-    from teachers_teammate._model_defaults import default_model_for_task  # noqa: PLC0415
+    from teachers_teammate.domain.providers import default_model  # noqa: PLC0415
     from teachers_teammate.cli import _parse_args  # noqa: PLC0415
 
     with pytest.raises(SystemExit):
         _parse_args(argv=["--help"])
     help_text = " ".join(capsys.readouterr().out.split())
-    assert f"{default_model_for_task('ollama', 'correction')} (ollama)" in help_text
+    assert f"{default_model('ollama')} (ollama)" in help_text
 
 
 @pytest.mark.use_case("Headless_CLI_Batch")
@@ -1570,7 +1570,7 @@ def test_the_command_line_uses_the_key_saved_in_settings(monkeypatch) -> None:
 
     assert services.providers.provider_key_missing("openai") is False
     stage_builder.LlmBuilderWithKeys(key_for=services.keys.key_for)(
-        provider="openai", model="gpt-5", base_url="", temperature=0.0
+        provider="openai", model="gpt-5", temperature=0.0
     )
     assert built == {"provider": "openai", "key": "sk-stored"}
 

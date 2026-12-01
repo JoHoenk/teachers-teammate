@@ -24,6 +24,7 @@ from ..domain.hardware_profile import (
 )
 from ..domain.model_catalog import ModelCategory, ModelUses
 from ..domain.model_fit import ModelRole, Suitability
+from ..messages import Message
 from .app import NAME
 from .review import REMOVE_PERSONAL_INFO
 from .settings import WHERE_AI_SETUP
@@ -424,6 +425,47 @@ def models_from_text(count: int, service: str) -> str:
     return f"{model_count(count)} from {service}"
 
 
+# ── a model list that could not be read ──────────────────────────────────────
+
+MODEL_LIST_NO_KEY = "no {service} key is set"
+MODEL_LIST_KEY_REFUSED = "{service} did not accept the key"
+MODEL_LIST_NO_CONNECTION = "no connection to {service}"
+MODEL_LIST_UNEXPECTED = "{service} answered unexpectedly"
+MODEL_LIST_EMPTY = "{service} returned no chat models"
+MODEL_LIST_UNREADABLE = "the model list could not be read"
+MODEL_LIST_ERROR = "{service} answered with error {status}"
+
+
+def model_list_no_key(service: str) -> str:
+    """Return why a service was not asked for its models: the app holds no key for it."""
+    return MODEL_LIST_NO_KEY.format(service=service)
+
+
+def model_list_key_refused(service: str) -> str:
+    """Return why a service listed no model: it did not accept the key."""
+    return MODEL_LIST_KEY_REFUSED.format(service=service)
+
+
+def model_list_no_connection(service: str) -> str:
+    """Return why a service listed no model: it could not be reached."""
+    return MODEL_LIST_NO_CONNECTION.format(service=service)
+
+
+def model_list_unexpected(service: str) -> str:
+    """Return why a service listed no model: it answered in a way the app cannot read."""
+    return MODEL_LIST_UNEXPECTED.format(service=service)
+
+
+def model_list_empty(service: str) -> str:
+    """Return why a service listed no model: it answered with an empty list."""
+    return MODEL_LIST_EMPTY.format(service=service)
+
+
+def model_list_error(service: str, status: int) -> str:
+    """Return why a service listed no model: it answered with an HTTP error."""
+    return MODEL_LIST_ERROR.format(service=service, status=status)
+
+
 # ── The status line under a model field ──────────────────────────────────────
 
 STATUS_LOADING = "● loading…"
@@ -438,10 +480,10 @@ def listing_builtin(count: int) -> str:
     return f"● {model_count(count)} · built-in list"
 
 
-def listing_failed(count: int, problem: str) -> str:
+def listing_failed(count: int, problem: Message | None) -> str:
     """Return the status of a model list that fell back to the app's own after a failed query."""
     what = f"built-in list of {model_count(count)}" if count else "no models to show"
-    return f"● {what} — {problem or SERVICE_NOT_ASKED}"
+    return f"● {what} — {str(problem) if problem is not None else SERVICE_NOT_ASKED}"
 
 
 def saved_model_not_offered_text(model: str, service: str) -> str:

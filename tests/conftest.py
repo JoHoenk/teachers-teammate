@@ -297,11 +297,10 @@ def make_config(tmp_path: Path, **overrides: object):
 
 
 def make_api_keys(store: SecretStore) -> ApiKeys:
-    """Return the app's keys over *store*, reading the providers the app ships."""
+    """Return the app's keys over *store*."""
     from teachers_teammate.application.api_keys import ApiKeys  # noqa: PLC0415
-    from teachers_teammate.infrastructure.llm_factory import LlmFactoryProviders  # noqa: PLC0415
 
-    return ApiKeys(store, providers=LlmFactoryProviders())
+    return ApiKeys(store)
 
 
 def make_key_facts():
@@ -678,7 +677,8 @@ PLATFORM_TEST_FILES = frozenset(
         "test_ollama_address.py",
         "test_ollama_discovery.py",
         "test_ollama_install.py",
-        "test_ollama_server.py",
+        "test_ollama_server_service.py",
+        "test_ollama_server_client.py",
         "test_ollama_client.py",
         "test_ollama_host.py",
         "test_ollama_request.py",

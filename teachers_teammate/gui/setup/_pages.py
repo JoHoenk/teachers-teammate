@@ -47,18 +47,14 @@ from ...application.setup_plan import (
     SetupPlan,
 )
 from ...domain.anonymization import SECONDARY_MODEL_AUTO
-from ...domain.data_location import (
-    DataLocation,
-    DataRegion,
-    StageLocation,
-    is_ollama,
-)
+from ...domain.data_location import DataLocation, DataRegion, StageLocation
 from ...domain.hardware_profile import HardwareProfileSetting, profile_setting
 from ...domain.install_item import InstallItem, InstallKind
 from ...domain.language import LANGUAGES
 from ...domain.local_models import PAGE_MODELS_ADDON_ID
 from ...domain.model_fit import DiskVerdict, Suitability
 from ...domain.ollama_address import normalize_ollama_url
+from ...domain.providers import is_self_hosted
 from ...domain.stages import Stage
 from ...settings_schema import DEFAULTS, normalize_saved_ollama_url
 from ...texts import addons as addon_text
@@ -542,8 +538,8 @@ class ProofreadingPage(SetupPage):
         self._places = QButtonGroup(self)
         for button in (self._local, self._online, self._off):
             self._places.addButton(button)
-        self._local.setChecked(is_ollama(saved))
-        self._online.setChecked(bool(saved) and not is_ollama(saved))
+        self._local.setChecked(is_self_hosted(saved))
+        self._online.setChecked(bool(saved) and not is_self_hosted(saved))
         layout.addWidget(self._local)
         self._suggestion = _note(SUGGESTION_CHECKING)
         layout.addWidget(_indent(self._suggestion))
@@ -1043,7 +1039,7 @@ class SummaryPage(SetupPage):
 
     def _place_of(self, provider: str) -> str:
         """Return where *provider* runs in the few words the summary has room for."""
-        if is_ollama(provider):
+        if is_self_hosted(provider):
             url = self.assistant().answers().ollama_url
             return short_place(
                 self._context.app_service.providers.describe_llm_location(provider, "", url)
@@ -1064,7 +1060,7 @@ class SummaryPage(SetupPage):
             step.provider
             for step in plan.steps
             if step.provider
-            and not is_ollama(step.provider)
+            and not is_self_hosted(step.provider)
             and self._context.app_service.providers.provider_key_missing(step.provider)
         }
 

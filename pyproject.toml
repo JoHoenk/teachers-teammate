@@ -32,7 +32,7 @@ dependencies = [
     # document: the one step where the two texts are not both clean.
     "rapidfuzz>=3.9",
     # API keys of the online AI services: the system keychain (macOS Keychain, Windows
-    # Credential Manager, Linux Secret Service); without one the keys stay in the settings file.
+    # Credential Manager, Linux Secret Service); without one they go to a key file of their own.
     "keyring>=24",
     # The System Monitor's GPU and VRAM gauges (module ``pynvml``). 60 KB, pure Python, BSD:
     # bundled rather than downloaded, so nothing asks for a package at start-up.  Without an
@@ -43,7 +43,6 @@ dependencies = [
 [project.optional-dependencies]
 llm = [
     "langchain-core>=1.4.7",
-    "langchain-ollama>=0.2",
     "langchain-openai>=0.2",
     "langchain-anthropic>=0.1",
     "langchain-google-genai>=2.0",
@@ -208,7 +207,6 @@ allowed-unresolved-imports = [
     "langchain_cohere",
     "langchain_google_genai",
     "langchain_mistralai",
-    "langchain_ollama",
     "langchain_openai",
     "lxml.etree",
     "mistralai",

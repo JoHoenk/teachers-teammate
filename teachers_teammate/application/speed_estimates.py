@@ -32,7 +32,7 @@ import threading
 from ..config import Config, OcrConfig
 from ..domain.context_budget import BASE_NUM_CTX
 from ..domain.correction_policy import CorrectionOutput, normalize_output_mode
-from ..domain.data_location import ENGINE_OLLAMA, is_ollama
+from ..domain.data_location import ENGINE_OLLAMA
 from ..domain.hardware_profile import HardwareDetection
 from ..domain.model_catalog import AnswerLength, ModelCategory, find_spec, request_profile
 from ..domain.model_fit import rate_model
@@ -61,6 +61,7 @@ from ..domain.performance_estimate import (
     reading_page_time,
 )
 from ..domain.proofreading.result import StepName
+from ..domain.providers import OLLAMA_PROVIDER, is_self_hosted
 from ..domain.request_profile import RequestProfile
 from ..domain.speed_records import (
     RunSample,
@@ -70,13 +71,13 @@ from ..domain.speed_records import (
     StepRecord,
     StoredSpeed,
 )
-from ..domain.stages import Stage
 from ..domain.system_facts import ServerFacts
 from ..infrastructure.performance_probe import PerformanceProbe, SpeedTestRequest
 from ..infrastructure.proofreading.corrector import exchange_cost
 from ..infrastructure.speed_store import SampleStore, SpeedStore
 from ..settings_schema import DEFAULTS, normalize_saved_ollama_url
-from .ports import OllamaClientFactory, OllamaServer
+from .ollama_server import OllamaServerService
+from .ports import OllamaClientFactory
 
 _logger = logging.getLogger(__name__)
 
@@ -120,7 +121,7 @@ class SpeedChoices:
         cls,
         settings: Mapping[str, object],
         *,
-        effective_model: Callable[[str, str, str], str],
+        effective_model: Callable[[str, str], str],
     ) -> SpeedChoices:
         """Return the choices *settings* describe, with the models a run would really use.
 
@@ -157,7 +158,7 @@ class SpeedChoices:
         cls,
         config: Config,
         *,
-        effective_model: Callable[[str, str, str], str],
+        effective_model: Callable[[str, str], str],
     ) -> SpeedChoices:
         """Return the choices of one run: only the steps *config* switches on.
 
@@ -194,20 +195,20 @@ class SpeedChoices:
         evaluation: tuple[str, str] | None,
         correction_output: str,
         language: str,
-        effective_model: Callable[[str, str, str], str],
+        effective_model: Callable[[str, str], str],
     ) -> SpeedChoices:
         """Build the choices; a step that is ``None``/``False`` or not on Ollama gets no model."""
 
-        def ollama_model(choice: tuple[str, str] | None, task: Stage) -> str:
-            if choice is None or not is_ollama(choice[0]):
+        def ollama_model(choice: tuple[str, str] | None) -> str:
+            if choice is None or not is_self_hosted(choice[0]):
                 return ""
-            return effective_model(choice[0], choice[1], task)
+            return effective_model(choice[0], choice[1])
 
         return cls(
             ollama_url=ollama_url,
             reading_model=ocr.model if reading and ocr.engine == ENGINE_OLLAMA else "",
-            writing_model=ollama_model(correction, Stage.CORRECTION),
-            review_model=ollama_model(evaluation, Stage.EVALUATION),
+            writing_model=ollama_model(correction),
+            review_model=ollama_model(evaluation),
             correction_output=normalize_output_mode(correction_output),
             language=language,
             num_ctx=BASE_NUM_CTX,
@@ -422,8 +423,8 @@ class SpeedEstimateService:
     def __init__(
         self,
         *,
-        effective_model: Callable[[str, str, str], str],
-        ollama: OllamaServer,
+        effective_model: Callable[[str, str], str],
+        ollama: OllamaServerService,
         client_factory: OllamaClientFactory[object],
         store: SpeedStore | None = None,
         samples: SampleStore,
@@ -433,7 +434,7 @@ class SpeedEstimateService:
         """Create the service.
 
         Args:
-            effective_model: ``(provider, model, task)`` → the model a run would use;
+            effective_model: ``(provider, model)`` → the model a run would use;
                 :meth:`choices` and :meth:`choices_for_config` need it, so the page tests what a
                 run would use rather than what an empty field happens to mean.
             ollama: The server whose facts decide whether a stored measurement is out of date.
@@ -832,7 +833,7 @@ def _page_time(
         return reading_page_time(speed, answer or answer_length_for(spec, category))
     if step is SpeedStep.REVIEW:
         return content_review_time(speed, words)
-    profile = request_profile(tag)
+    profile = request_profile(tag, OLLAMA_PROVIDER)
     return proofreading_time(
         speed,
         words,

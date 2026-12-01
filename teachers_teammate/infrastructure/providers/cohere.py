@@ -6,10 +6,8 @@ pip install langchain-cohere
 
 Authentication
 --------------
-The key is passed in as ``api_key``; with none, LangChain reads the ``COHERE_API_KEY``
-environment variable, so exporting it works as well:
-
-    export COHERE_API_KEY=<your-key>
+The key is the one the app holds, passed in as ``api_key``: saved in Settings, or
+``COHERE_API_KEY`` set before the app starts.
 """
 
 from __future__ import annotations
@@ -19,45 +17,27 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from langchain_core.language_models import BaseChatModel
 
-from teachers_teammate.domain.data_location import DataRegion
-from teachers_teammate.domain.providers import AddonPackage, ProviderInfo
-from teachers_teammate.infrastructure.providers._helpers import api_key_check, import_guard
+from teachers_teammate.domain.model_listing import ModelListing
+from teachers_teammate.domain.providers import PROVIDERS
+from teachers_teammate.infrastructure.providers._helpers import import_guard
 
-PROVIDER = ProviderInfo(
-    name="cohere",
-    display_name="Cohere",
-    data_region=DataRegion.NON_EU,
-    vendor_country="Canada",
-    needs_api_key=True,
-    # The vendor's page where a key is created; the Settings window links to it.
-    key_url="https://dashboard.cohere.com/api-keys",
-    env_key="COHERE_API_KEY",
-    package=AddonPackage(module="langchain_cohere", pip="langchain-cohere", version_spec=">=0.1"),
-    models=(
-        "command-r-plus",
-        "command-r",
-        "command",
-        "command-light",
-        "command-nightly",
-    ),
-)
+PROVIDER = PROVIDERS["cohere"]
 
 
-def list_models(**_kwargs: object) -> list[str]:
-    """Return the static Cohere model list."""
-    return list(PROVIDER.models)
+def models(*, api_key: str) -> ModelListing:  # noqa: ARG001  # no list to ask
+    """Return the models the app offers: Cohere has no listing the app reads."""
+    return ModelListing(list(PROVIDER.models), "builtin")
 
 
 def create(
     model: str,
     *,
     temperature: float,
-    api_key: str | None = None,
-    **_kwargs: object,
+    api_key: str,
 ) -> BaseChatModel:
     """Return a ``ChatCohere`` instance for *model*.
 
-    The key comes in as *api_key*; with none, LangChain reads ``$COHERE_API_KEY`` itself.
+    *api_key* is the key the app holds (``""`` when it holds none).
 
     Args:
         model:       Cohere model name (e.g. ``"command-r-plus"``).
@@ -66,6 +46,3 @@ def create(
     with import_guard("langchain-cohere"):
         from langchain_cohere import ChatCohere  # noqa: PLC0415
     return ChatCohere(model=model, temperature=temperature, cohere_api_key=api_key)
-
-
-check_connection = api_key_check(PROVIDER.env_key)

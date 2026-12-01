@@ -56,7 +56,6 @@ _CORE_MODULES = {
     "interfaces",
     "run_rules",
     "settings_schema",
-    "_model_defaults",
 }
 _CLI_MODULES = {"cli", "cli_composition", "__main__"}
 
@@ -257,7 +256,6 @@ _TARGET_OF_MODULE = {
     "config": "domain",
     "run_rules": "domain",
     "settings_schema": "domain",
-    "_model_defaults": "domain",
     "interfaces": "ports",
     "atomic_file": "infrastructure",
     "cli": "presentation",
@@ -282,7 +280,6 @@ CROSSINGS: dict[tuple[str, str], frozenset[str]] = {
             "infrastructure/anonymizer.py",
             "infrastructure/evaluation.py",
             "infrastructure/input_providers.py",
-            "infrastructure/llm_factory.py",
             "infrastructure/ollama_client.py",
             "infrastructure/onnx/store.py",
             "infrastructure/performance_probe.py",
@@ -368,10 +365,7 @@ APPROVED_LIBRARIES: dict[str, frozenset[str]] = {
 }
 
 #: Where an inner layer still imports an unapproved library: module -> libraries.  Only shrinks.
-UNAPPROVED_LIBRARIES: dict[str, frozenset[str]] = {
-    # The LLM factory port hands out a LangChain model: ModelConnections opens a ModelPort.
-    "interfaces.py": frozenset({"langchain_core"}),
-}
+UNAPPROVED_LIBRARIES: dict[str, frozenset[str]] = {}
 
 #: Standard-library modules that reach outside the process (files, environment, processes,
 #: network).  The inner layers leave them to adapters.

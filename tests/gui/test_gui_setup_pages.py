@@ -1098,7 +1098,9 @@ def test_the_summary_says_where_a_remote_ollama_runs(qtbot, url: str, expected: 
                 provider,
                 model,
                 ollama_url,
-                lambda _p: ProviderInfo(name=_p, display_name="Ollama", self_hosted=True),
+                lambda _p: ProviderInfo(
+                    name=_p, display_name="Ollama", default_model="ollama-model", self_hosted=True
+                ),
                 locate,
             )
 

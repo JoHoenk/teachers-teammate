@@ -33,7 +33,10 @@ from ..infrastructure.gpu_detector import SystemHardwareProbe
 from ..infrastructure.key_facts import MachineKeyFacts
 from ..infrastructure.llm_factory import LlmFactoryProviders
 from ..infrastructure.ollama_client import OllamaClient
+from ..infrastructure.ollama_discovery import OllamaDiscovery
 from ..infrastructure.ollama_host import ollama_server
+from ..infrastructure.ollama_install import OllamaProgramOnDisk
+from ..infrastructure.ollama_server_client import OllamaServerClient
 from ..infrastructure.onnx.store import ModelStore
 from ..infrastructure.option_mark_store import OptionMarkStore
 from ..infrastructure.performance_probe import PerformanceProbe
@@ -65,12 +68,20 @@ from .export import ExportService
 from .model_comparison import ComparisonParts, ModelComparisonService
 from .model_recommendations import ModelRecommendationService
 from .ollama_server import OllamaServerService
-from .ports import DocumentStore, HardwareProbe, OllamaServer, ReleaseFeed, SendingAnswers
+from .ports import (
+    DocumentStore,
+    HardwareProbe,
+    OllamaProgram,
+    OllamaServer,
+    ReleaseFeed,
+    ServerDiscovery,
+)
 from .providers import ProviderService
 from .reader import ReaderService
 from .releases import ReleaseService
 from .run import RunParts, RunService, state_store_for, windows_for
 from .run_checks import CheckServices, RunChecks
+from .sending_answers import SendingAnswersService
 from .setup_plan import SetupService
 from .speed_estimates import SpeedEstimateService
 from .stored_results import StoredResults
@@ -134,7 +145,7 @@ class AppServices:
     """The results kept for earlier runs: how much they take, and deleting them."""
     keys: ApiKeys
     """The API keys of the online AI services: what the app holds for each of them."""
-    sending_answers: SendingAnswers
+    sending_answers: SendingAnswersService
     """The "don't ask again" answers before a run that sends content away, on this computer."""
     work_store: TeacherWorkStore
     model_store: ModelStore
@@ -156,16 +167,36 @@ class _Parts:
     work_store: TeacherWorkStore
     model_store: ModelStore
     sleep_blocker: SleepBlocker
-    ollama_service: OllamaServerService
-    """The full service: the windows and the Setup Assistant also find, start and search for Ollama."""
-    ollama: OllamaServer
-    """What the other services ask: a test's fake, or the same service."""
+    servers: OllamaServerService
+    """The Ollama servers: the answers they gave, their status and their models.
+
+    One service over the ``OllamaServer`` port: the windows, the Setup Assistant and every
+    service below ask it, so one answer about a server is the answer the whole app sees.
+    """
     hardware: HardwareProbe
     addon_state: AddonPackages
     names: SpacyModels
     samples: SampleStore
     locate: ServerLocator
     """Says whose computer an Ollama address is: the one answer the whole app classifies with."""
+
+
+@dataclass(frozen=True)
+class OllamaParts:
+    """The three Ollama ports, for a caller that replaces one: ``None`` is the app's own."""
+
+    server: OllamaServer | None = None
+    program: OllamaProgram | None = None
+    discovery: ServerDiscovery | None = None
+
+    def service(self, locate: ServerLocator) -> OllamaServerService:
+        """Return the one server service over these ports, the app's own where none is given."""
+        return OllamaServerService(
+            server=self.server or OllamaServerClient(OllamaClient),
+            program=self.program or OllamaProgramOnDisk(),
+            discovery=self.discovery or OllamaDiscovery(),
+            locate=locate,
+        )
 
 
 def build_app_services(  # noqa: PLR0913  # one keyword per part a caller replaces
@@ -178,7 +209,7 @@ def build_app_services(  # noqa: PLR0913  # one keyword per part a caller replac
     model_store: ModelStore | None = None,
     work_store: TeacherWorkStore | None = None,
     hardware: HardwareProbe | None = None,
-    ollama: OllamaServer | None = None,
+    ollama: OllamaParts | None = None,
     releases: ReleaseFeed | None = None,
 ) -> AppServices:
     """Build the application's services, sharing the parts that must exist once."""
@@ -191,7 +222,7 @@ def build_app_services(  # noqa: PLR0913  # one keyword per part a caller replac
         model_store=model_store,
         work_store=work_store,
         hardware=hardware,
-        ollama=ollama,
+        ollama=ollama or OllamaParts(),
     )
     providers, reader = _reading(parts)
     speeds = _speed_estimates(parts, providers)
@@ -212,7 +243,7 @@ def build_app_services(  # noqa: PLR0913  # one keyword per part a caller replac
     return AppServices(
         run=run,
         run_checks=run_checks,
-        ollama=parts.ollama_service,
+        ollama=parts.servers,
         providers=providers,
         keys=parts.keys,
         reader=reader,
@@ -241,11 +272,18 @@ def build_app_services(  # noqa: PLR0913  # one keyword per part a caller replac
             compare=compare_root,
             own_work=_own_work_beside_the_store,
         ),
-        sending_answers=SendingAnswersFile(resolve_config_root() / SENDING_ANSWERS_FILE_NAME),
+        sending_answers=_sending_answers(),
         work_store=parts.work_store,
         model_store=parts.model_store,
         sleep_blocker=parts.sleep_blocker,
         key_facts=key_facts,
+    )
+
+
+def _sending_answers() -> SendingAnswersService:
+    """Return the "don't ask again" answers, kept in their file in the config root."""
+    return SendingAnswersService(
+        SendingAnswersFile(resolve_config_root() / SENDING_ANSWERS_FILE_NAME)
     )
 
 
@@ -259,14 +297,14 @@ def _parts(  # noqa: PLR0913  # the parts build_app_services passes on
     model_store: ModelStore | None,
     work_store: TeacherWorkStore | None,
     hardware: HardwareProbe | None,
-    ollama: OllamaServer | None,
+    ollama: OllamaParts,
 ) -> _Parts:
     """Return what the services are built from, each part built here or handed in."""
     online = LlmFactoryProviders()
     # One answer about whose computer a server is, for every service below.
     locate = ollama_server
-    ollama_service = OllamaServerService(locate=locate)
-    keys = ApiKeys(CredentialStore(), providers=online)
+    servers = ollama.service(locate)
+    keys = ApiKeys(CredentialStore())
     return _Parts(
         keys=keys,
         online=online,
@@ -278,8 +316,7 @@ def _parts(  # noqa: PLR0913  # the parts build_app_services passes on
         work_store=work_store or TeacherWorkStore(resolve_data_folder("work")),
         model_store=model_store or ModelStore(),
         sleep_blocker=sleep_blocker or power.default_sleep_blocker(),
-        ollama_service=ollama_service,
-        ollama=ollama or ollama_service,
+        servers=servers,
         hardware=hardware or SystemHardwareProbe(),
         addon_state=AddonPackages(),
         names=SpacyModels(),
@@ -291,7 +328,7 @@ def _parts(  # noqa: PLR0913  # the parts build_app_services passes on
 def _reading(parts: _Parts) -> tuple[ProviderService, ReaderService]:
     """Return the providers and the text recognition: what reads a page, and with what."""
     providers = ProviderService(
-        ollama=parts.ollama,
+        ollama=parts.servers,
         credentials=parts.keys,
         online=parts.online,
         locate=parts.locate,
@@ -311,7 +348,7 @@ def _speed_estimates(parts: _Parts, providers: ProviderService) -> SpeedEstimate
     # on one file.
     return SpeedEstimateService(
         effective_model=providers.effective_model,
-        ollama=parts.ollama,
+        ollama=parts.servers,
         client_factory=OllamaClient,
         samples=parts.samples,
         # The reading step prepares its test page with the page models a run reads with.
@@ -355,7 +392,7 @@ def _recommendations(
         effective_model=providers.effective_model,
         machine_factor=lambda url, task: speeds.machine_factors(url).for_category(task),
         hardware=parts.hardware,
-        ollama=parts.ollama,
+        ollama=parts.servers,
         locate=parts.locate,
     )
 
@@ -370,7 +407,7 @@ def _setup(
 ) -> SetupService:
     """Return the service the Setup Assistant asks its questions of."""
     return SetupService(
-        ollama=parts.ollama_service,
+        ollama=parts.servers,
         providers=providers,
         recommendations=recommendations,
         anonymization=anonymization,
@@ -424,7 +461,7 @@ def _run_checks(
     """Return the checks a run passes before it starts: the services they ask, one per topic."""
     return RunChecks(
         services=CheckServices(
-            ollama=parts.ollama,
+            ollama=parts.servers,
             hardware=parts.hardware,
             providers=providers,
             reader=reader,
@@ -516,7 +553,7 @@ def _comparison(
             key_of=key_of,
             facts=facts,
             run=run,
-            ollama=parts.ollama,
+            ollama=parts.servers,
         )
     )
     candidates = ComparisonCandidates(

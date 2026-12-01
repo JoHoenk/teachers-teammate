@@ -36,10 +36,9 @@ PAGE_MODELS_PROGRESS_STATUS = "Page models"
 # ── The engines, the built-in reader and the page models ──────────────────────
 
 
-def provider_package_label(services: Sequence[str], pip: str, *, connector: bool) -> str:
+def provider_package_label(services: Sequence[str], pip: str) -> str:
     """Return the Add-ons box label of a provider package: who needs it, and its pip name."""
-    kind = " LangChain connector" if connector else ""
-    return f"{' and '.join(services)}{kind} — {pip}"
+    return f"{' and '.join(services)} — {pip}"
 
 
 #: The engine choice, by engine id.
@@ -405,16 +404,9 @@ def log_ollama_start(model: str) -> str:
     return f"Pulling Ollama model: {model}"
 
 
-# ── The name detection's extra model, the provider check ──────────────────────
+# ── The name detection's extra model ─────────────────────────────────────────
 
 INSTALLED_MARK = "✓ Installed"
-NO_HEALTH_CHECK = "no health check available"
-MODEL_LIST_UNREADABLE = "the model list could not be read"
-
-
-def provider_check_failed(provider: str, reason: BaseException) -> str:
-    """Return the line for a *provider* whose health check raised."""
-    return f"✗ Could not check provider '{provider}': {reason}"
 
 
 def extra_model_language_unknown(document_language: str) -> str:

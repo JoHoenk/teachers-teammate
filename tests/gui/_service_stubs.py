@@ -26,7 +26,6 @@ import threading
 from types import FunctionType
 from typing import TYPE_CHECKING, get_type_hints
 
-from teachers_teammate._model_defaults import default_model_for_task
 from teachers_teammate.application.api_keys import ApiKeys
 from teachers_teammate.application.ports import LegacyKeyStore
 from teachers_teammate.domain.credentials import KeyLocation
@@ -62,7 +61,7 @@ from teachers_teammate.domain.model_listing import ModelListing
 from teachers_teammate.domain.ollama_address import ServerPlace
 from teachers_teammate.domain.ollama_snapshot import ServerSnapshot
 from teachers_teammate.domain.performance_estimate import ProbeResult, TimeRange
-from teachers_teammate.domain.providers import ProviderInfo, display_name_of
+from teachers_teammate.domain.providers import ProviderInfo, default_model, display_name_of
 
 from tests._places import locate
 from tests.conftest import make_api_keys
@@ -330,13 +329,13 @@ class LocalDataFlowStub:
     #: What ``anonymizer_available`` answers (name detection can run).
     anonymizer_ready: bool = True
 
-    def default_model_for_task(self, provider: str, task: str) -> str:
-        """Answer like the real service: the task's default model of the provider."""
-        return default_model_for_task(provider, task)
+    def default_model(self, provider: str) -> str:
+        """Answer like the real service: the model the provider runs with by default."""
+        return default_model(provider)
 
-    def effective_model(self, provider: str, model: str, task: str) -> str:
-        """Answer like the real service: an empty model means the task's default."""
-        return model.strip() or self.default_model_for_task(provider, task)
+    def effective_model(self, provider: str, model: str) -> str:
+        """Answer like the real service: an empty model means the provider's default."""
+        return model.strip() or self.default_model(provider)
 
     def sends_text_online(self, settings: Mapping[str, object]) -> bool:
         """Answer with the real rule, over this stub's own location and default models."""
@@ -352,7 +351,7 @@ class LocalDataFlowStub:
 
     def get_provider_info(self, provider: str) -> ProviderInfo:
         """Provider metadata; the fakes that are asked about providers override this."""
-        return ProviderInfo(name=provider, display_name=provider)
+        return ProviderInfo(name=provider, display_name=provider, default_model=f"{provider}-model")
 
     def display_name(self, provider: str) -> str:
         """Mirror the real service: the name a teacher reads, or the provider id."""
@@ -385,11 +384,6 @@ class LocalDataFlowStub:
             and info.package is not None
             and info.package.pip == pip
         ]
-
-    def package_is_connector(self, provider: str) -> bool:
-        """Mirror the real service: whether the provider's package is an optional connector."""
-        info = self.get_provider_info(provider)
-        return info is not None and info.package is not None and info.package_optional
 
     def provider_key_missing(self, provider: str) -> bool:
         """Mirror the real service: a key is missing when the provider needs one and none is set."""

@@ -12,9 +12,14 @@ import sys
 from unittest.mock import MagicMock
 import pytest
 from teachers_teammate.config import Config
-from teachers_teammate.application.composition import AppServices, build_app_services
+from teachers_teammate.application.composition import AppServices, OllamaParts, build_app_services
 from teachers_teammate.application.commands import DocumentCommands
-from teachers_teammate.application.ports import HardwareProbe, OllamaServer
+from teachers_teammate.application.ports import (
+    HardwareProbe,
+    OllamaProgram,
+    OllamaServer,
+    ServerDiscovery,
+)
 from teachers_teammate.domain.document_state import document_texts_of
 from teachers_teammate.domain.document_texts import DocumentTexts
 from teachers_teammate.domain.ollama_snapshot import InstalledModel, ServerSnapshot
@@ -38,7 +43,9 @@ from tests.conftest import (
     teacher_work_store,
 )
 from tests.fakes.fake_hardware_probe import FakeHardwareProbe
+from tests.fakes.fake_ollama_program import FakeOllamaProgram
 from tests.fakes.fake_ollama_server import FakeOllamaServer
+from tests.fakes.fake_server_discovery import FakeServerDiscovery
 
 
 def _discovery_of(*names: str) -> MagicMock:
@@ -68,6 +75,8 @@ def _make_svc(
     model_store=None,
     hardware: HardwareProbe | None = None,
     ollama: OllamaServer | None = None,
+    program: OllamaProgram | None = None,
+    server_discovery: ServerDiscovery | None = None,
 ) -> AppServices:
     """Return the services over a computer nothing is probed from unless a test scripts one."""
     mock_pipeline_factory = pipeline_factory or MagicMock(return_value=MagicMock(run=lambda: 0))
@@ -81,7 +90,11 @@ def _make_svc(
         state_repository_factory=mock_state_factory,
         model_store=model_store or _DEFAULT_STORE,
         hardware=hardware if hardware is not None else FakeHardwareProbe(),
-        ollama=ollama,
+        ollama=OllamaParts(
+            server=ollama,
+            program=program if program is not None else FakeOllamaProgram(found=False),
+            discovery=server_discovery if server_discovery is not None else FakeServerDiscovery(),
+        ),
     )
 
 

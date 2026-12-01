@@ -28,6 +28,11 @@ DEFAULT_SERVER_URL = f"http://127.0.0.1:{OLLAMA_PORT}"
 #: The largest network a scan asks: one ``/24``, so 254 addresses.  A wider network (a school
 #: with a ``/16``) is cut down to the ``/24`` around the computer's own address.
 SCAN_PREFIX = 24
+#: How long an address on this computer (or on the Windows host) gets to answer.
+LOCAL_TIMEOUT_S = 1.0
+#: How long the status line's look at the chosen server may take, for each of its two requests
+#: (models, version): a busy server or one on the network answers slower than a probe expects.
+STATUS_TIMEOUT_S = 2.0
 
 #: Where a teacher downloads Ollama from, when the app offers to open the page.
 OLLAMA_DOWNLOAD_URL = "https://ollama.com/download"

@@ -357,7 +357,9 @@ def test_a_disc_is_round_on_every_platform(qtbot, platform_font) -> None:
     holder = QWidget()
     qtbot.addWidget(holder)
     holder.resize(80, 80)
-    disc = QPushButton(win.INFO_MARK, holder)
+    # No glyph: its size comes from the font all the same, and the glyph fills the room inside,
+    # so its edge would cover the pixels that tell the fill.
+    disc = QPushButton("", holder)
     disc.move(10, 10)
     _theme.set_role(disc, _theme.Role.INFO_DISC, tone=_theme.Tone.ERROR)
     holder.show()

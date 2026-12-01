@@ -15,6 +15,7 @@ from pathlib import Path
 
 from ..atomic_file import write_text_atomic
 from ..messages import kind_of
+from .storage_root import config_file_written
 
 LOG = logging.getLogger(__name__)
 
@@ -46,10 +47,11 @@ class SendingAnswersFile:
         """Keep exactly *fingerprints*; with none, the file goes.
 
         Raises:
-            OSError: the file cannot be written or removed.
+            ConfigFileNotWrittenError: the file cannot be written or removed (an ``OSError``).
         """
         kept = sorted(set(fingerprints) - {""})
-        if not kept:
-            self._path.unlink(missing_ok=True)
-            return
-        write_text_atomic(self._path, json.dumps(kept, indent=2) + "\n")
+        with config_file_written(SENDING_ANSWERS_FILE_NAME):
+            if not kept:
+                self._path.unlink(missing_ok=True)
+                return
+            write_text_atomic(self._path, json.dumps(kept, indent=2) + "\n")

@@ -22,7 +22,6 @@ from pathlib import Path
 import sys
 
 from . import __version__
-from ._model_defaults import default_model_for_task
 from .application.composition import (
     AppServices,
     console_wanted,
@@ -31,9 +30,10 @@ from .application.composition import (
 )
 from .application.run_checks import RunPreflight
 from .config import Config, load_config_file
-from .domain.data_location import LOCAL_OCR_ENGINES, PROVIDER_OLLAMA, DataFlow
+from .domain.data_location import LOCAL_OCR_ENGINES, DataFlow
 from .domain.output_files import folder_problem
 from .domain.pdf_text_layer import PDF_TEXT_LAYER_MODES
+from .domain.providers import OLLAMA_PROVIDER, default_model
 from .domain.stages import Stage
 from .exceptions import ConfigFileNotFoundError, ConfigFileParseError, ModelDownloadError
 from .settings_schema import (
@@ -138,9 +138,9 @@ def _add_proofreading_details(
         help=(
             cli_text.correction_model_help(
                 [
-                    (PROVIDER_OLLAMA, default_model_for_task(PROVIDER_OLLAMA, Stage.CORRECTION)),
-                    ("openai", default_model_for_task("openai", Stage.CORRECTION)),
-                    ("anthropic", default_model_for_task("anthropic", Stage.CORRECTION)),
+                    (OLLAMA_PROVIDER, default_model(OLLAMA_PROVIDER)),
+                    ("openai", default_model("openai")),
+                    ("anthropic", default_model("anthropic")),
                 ]
             )
         ),

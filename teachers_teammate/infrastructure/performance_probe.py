@@ -37,6 +37,7 @@ from ..domain.performance_estimate import (
     StepOutcome,
     StepResult,
 )
+from ..domain.providers import OLLAMA_PROVIDER
 from ..domain.request_profile import OCR_TEMPERATURE, review_temperature
 from ..domain.system_facts import ServerFacts
 from ..exceptions import (
@@ -591,8 +592,14 @@ def _writing_request(
         # The content review sends its instructions inside the message, as the evaluator does.
         system = review_system(DEFAULTS["evaluate_prompt"], "plain")
         prompt = f"{system}\n\n{review_message(request.language, paragraph)}"
-        return "", prompt, None, review_temperature(model), request_profile(model).think
-    profile = request_profile(model)
+        return (
+            "",
+            prompt,
+            None,
+            review_temperature(model, OLLAMA_PROVIDER),
+            request_profile(model, OLLAMA_PROVIDER).think,
+        )
+    profile = request_profile(model, OLLAMA_PROVIDER)
     system = correct_system(profile.correct.prompt)
     prompt = correct_user(paragraph, language=request.language, level=DEFAULT_LEVEL)
     return system, prompt, None, profile.temperature, profile.think

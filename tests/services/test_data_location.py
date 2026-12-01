@@ -27,7 +27,6 @@ from teachers_teammate.domain.data_location import (
     StageLocation,
     anonymization_badge,
     classify_ollama,
-    is_ollama,
     is_ollama_cloud_host,
     is_ollama_cloud_model,
     online_ocr_reason,
@@ -40,17 +39,23 @@ from tests._places import locate
 from tests.conftest import make_config
 
 _PROVIDERS = {
-    "ollama": ProviderInfo(name="ollama", display_name="Ollama", self_hosted=True),
+    "ollama": ProviderInfo(
+        name="ollama", display_name="Ollama", default_model="m", self_hosted=True
+    ),
     "openai": ProviderInfo(
-        name="openai", display_name="OpenAI (ChatGPT)", data_region=DataRegion.NON_EU
+        name="openai",
+        display_name="OpenAI (ChatGPT)",
+        default_model="m",
+        data_region=DataRegion.NON_EU,
     ),
     "mistral_eu": ProviderInfo(
         name="mistral_eu",
         display_name="Mistral (EU)",
+        default_model="m",
         data_region=DataRegion.EU,
         vendor_country="France",
     ),
-    "novendor": ProviderInfo(name="novendor", display_name="Novendor"),
+    "novendor": ProviderInfo(name="novendor", display_name="Novendor", default_model="m"),
 }
 
 
@@ -407,6 +412,7 @@ def test_llm_location_online_provider_keeps_its_own_name_whatever_the_ollama_set
         return ProviderInfo(
             name="openai",
             display_name="OpenAI",
+            default_model="gpt-5",
             data_region=DataRegion.NON_EU,
             vendor_country="USA",
         )
@@ -654,6 +660,7 @@ def test_ollama_cloud_keeps_its_name_and_gets_the_declared_region() -> None:
         "ollama": ProviderInfo(
             name="ollama",
             display_name="Ollama",
+            default_model="m",
             self_hosted=True,
             data_region=DataRegion.NON_EU,
             vendor_country="USA",
@@ -892,8 +899,8 @@ def _llm_step_location(provider: str, model: str, url: str) -> StageLocation:
     return llm_location(provider, model, url, _info, locate)
 
 
-def _default_model(provider: str, model: str, task: str) -> str:
-    return model.strip() or f"{provider}-{task}"
+def _default_model(provider: str, model: str) -> str:
+    return model.strip() or f"{provider}-default"
 
 
 @pytest.mark.parametrize(
@@ -1074,15 +1081,3 @@ def test_sent_location_places_an_ipv6_loopback_host_on_this_computer(host: str) 
     location = sent_location(SentRecord(provider="ollama", model="m", endpoint=host), locate)
 
     assert location.location is DataLocation.THIS_COMPUTER
-
-
-@pytest.mark.parametrize(
-    ("provider", "is_the_server"), [("ollama", True), ("mistral", False), ("Mistral", False)]
-)
-def test_only_the_servers_own_id_is_the_local_server(provider: str, is_the_server: bool) -> None:
-    """
-    Given  the id of the Ollama server, an online service and the same name in other capitals
-    When   the provider name is judged
-    Then   only the server's own id counts, so no vendor can be taken for the local one
-    """
-    assert is_ollama(provider) is is_the_server

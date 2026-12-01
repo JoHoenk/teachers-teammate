@@ -36,6 +36,7 @@ from teachers_teammate.domain.performance_estimate import (
     proofreading_time,
 )
 from teachers_teammate.domain.proofreading.result import DEFAULT_EXCHANGE_COST
+from teachers_teammate.domain.providers import OLLAMA_PROVIDER
 
 from ...core.machines import Machine
 from ...core.modes import ALL_STEPS, DEFAULT_EXCHANGE
@@ -139,7 +140,7 @@ def asked_as_the_app(summary: PerformanceSummary) -> bool:
     sends the model, with the card to itself.  A temperature sweep, a prompt variant or a run that
     shared the card measured something else, and its page time says nothing about the app's.
     """
-    profile = request_profile(summary.model)
+    profile = request_profile(summary.model, OLLAMA_PROVIDER)
     return (
         summary.isolated
         and set(summary.steps) == set(ALL_STEPS)

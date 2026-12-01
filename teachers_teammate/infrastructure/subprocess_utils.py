@@ -7,7 +7,7 @@ import os
 import sys
 from typing import Any
 
-from .llm_factory import get_provider_info, list_providers
+from ..domain.providers import PROVIDERS
 
 _CREATE_NO_WINDOW = 0x08000000
 
@@ -26,11 +26,7 @@ def no_console_window_kwargs() -> dict[str, Any]:
 @cache
 def _provider_env_keys() -> frozenset[str]:
     """Return the environment variables the providers read their API keys from."""
-    return frozenset(
-        info.env_key
-        for provider in list_providers()
-        if (info := get_provider_info(provider)) is not None and info.env_key
-    )
+    return frozenset(info.env_key for info in PROVIDERS.values() if info.env_key)
 
 
 def child_env() -> dict[str, str]:

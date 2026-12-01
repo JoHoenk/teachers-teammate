@@ -25,10 +25,8 @@ from ..config import INSTALLER_SETTING_KEYS, load_config_file
 from ..domain.anonymization import SECONDARY_MODEL_AUTO
 from ..domain.data_location import (
     ENGINE_PPOCR,
-    PROVIDER_OLLAMA,
     RETIRED_OCR_ENGINES,
     STAGE_ANONYMIZATION,
-    is_ollama,
 )
 from ..domain.hardware_profile import HardwareProfile, profile_setting
 from ..domain.local_models import (
@@ -53,6 +51,7 @@ from ..domain.model_tags import normalize_tag
 from ..domain.ollama_address import ServerLocator
 from ..domain.ollama_discovery import OllamaState
 from ..domain.performance_estimate import SpeedBand
+from ..domain.providers import OLLAMA_PROVIDER, is_self_hosted
 from ..domain.stages import Stage
 from ..settings_schema import DEFAULTS, normalize_preprocess_method
 from .addons import AddonService
@@ -417,7 +416,7 @@ def _reading_plan(
         return {}, [row], ""
     tag, rating, installed = _propose(_current(current, "ocr_model"), "ocr", facts, rate, best)
     row = PlannedStep(
-        stage=Stage.OCR, provider=PROVIDER_OLLAMA, model=tag, rating=rating, installed=installed
+        stage=Stage.OCR, provider=OLLAMA_PROVIDER, model=tag, rating=rating, installed=installed
     )
     return {"ocr_model": tag}, [row], tag
 
@@ -437,21 +436,21 @@ def _proofreading_plan(
         tag = answers.local_model
         row = PlannedStep(
             stage=Stage.CORRECTION,
-            provider=PROVIDER_OLLAMA,
+            provider=OLLAMA_PROVIDER,
             model=tag,
             rating=rate(tag, "general"),
             installed=_installed(tag, facts),
         )
         return (
-            {"correction_provider": PROVIDER_OLLAMA, "correction_model": tag},
+            {"correction_provider": OLLAMA_PROVIDER, "correction_model": tag},
             [row],
-            PROVIDER_OLLAMA,
+            OLLAMA_PROVIDER,
             tag,
         )
     if place is ProofreadingPlace.LOCAL:
         candidate = (
             _current(current, "correction_model")
-            if is_ollama(_current(current, "correction_provider"))
+            if is_self_hosted(_current(current, "correction_provider"))
             else ""
         )
         tag, rating, installed = _propose(candidate, "general", facts, rate, best)
@@ -460,15 +459,15 @@ def _proofreading_plan(
             tag, rating, installed = swapped
         row = PlannedStep(
             stage=Stage.CORRECTION,
-            provider=PROVIDER_OLLAMA,
+            provider=OLLAMA_PROVIDER,
             model=tag,
             rating=rating,
             installed=installed,
         )
         return (
-            {"correction_provider": PROVIDER_OLLAMA, "correction_model": tag},
+            {"correction_provider": OLLAMA_PROVIDER, "correction_model": tag},
             [row],
-            PROVIDER_OLLAMA,
+            OLLAMA_PROVIDER,
             tag,
         )
     if place is ProofreadingPlace.ONLINE:
@@ -482,11 +481,11 @@ def _review_plan(
     place: ProofreadingPlace,
     pair: tuple[str, str],
     current: Mapping[str, Any],
-    default_model: Callable[[str, str], str],
+    default_model: Callable[[str], str],
 ) -> tuple[dict[str, Any], list[PlannedStep], bool]:
     """Return the review settings, its row and whether the review keeps its own model."""
     kept = review_has_own_model(
-        current, lambda provider, model, task: model.strip() or default_model(provider, task)
+        current, lambda provider, model: model.strip() or default_model(provider)
     )
     if kept or place is ProofreadingPlace.OFF:
         row = PlannedStep(
@@ -497,7 +496,7 @@ def _review_plan(
         )
         return {}, [row], kept
     provider, model = pair
-    review_model = model or default_model(provider, Stage.CORRECTION)
+    review_model = model or default_model(provider)
     row = PlannedStep(stage=Stage.EVALUATION, provider=provider, model=review_model)
     return {"evaluate_provider": provider, "evaluate_model": review_model}, [row], kept
 
@@ -632,14 +631,14 @@ def build_setup_plan(
     rate: Callable[[str, ModelCategory], ModelRating],
     best: Callable[[ModelCategory], str],
     faster: Callable[[ModelCategory], str | None],
-    default_model: Callable[[str, str], str],
+    default_model: Callable[[str], str],
 ) -> SetupPlan:
     """Return the setup plan for *answers* on this computer.
 
     *current* is the settings as they are now (the Settings-window keys plus the main window's
     ``anonymization_enabled``).  *rate* rates one Ollama tag for a task, *best* names the
     recommendation for a task, *faster* names this computer's speed model for a task or ``None``
-    when it has none, and *default_model* resolves a provider's default model for a task.
+    when it has none, and *default_model* names the model *provider* runs with by default.
     """
     settings: dict[str, Any] = {}
     panel: dict[str, Any] = {"language": answers.language}
@@ -742,11 +741,6 @@ class SetupService:
         thread.  *current* is the settings as they are now, including the main window's
         ``anonymization_enabled``.
         """
-        from ..infrastructure.ollama_install import (  # noqa: PLC0415
-            free_disk_gb,
-            ollama_models_dir,
-        )
-
         url = answers.ollama_url
         running = self._ollama.ollama_status(url).state is OllamaState.RUNNING
         hardware = self._recommendations.resolve_hardware_profile(
@@ -760,11 +754,11 @@ class SetupService:
             ollama_running=running,
             ollama_here=local,
             installed_tags=(
-                frozenset(self._providers.list_provider_models(PROVIDER_OLLAMA, base_url=url))
+                frozenset(self._providers.list_provider_models(OLLAMA_PROVIDER, base_url=url))
                 if running
                 else frozenset()
             ),
-            free_disk_gb=free_disk_gb(ollama_models_dir()) if local else None,
+            free_disk_gb=self._ollama.free_disk_gb() if local else None,
             removal_on=bool(current.get("anonymization_enabled")),
             name_detection=self._anonymization.anonymizer_available(answers.language),
             spacy_installed=self._addons.is_module_importable("spacy"),
@@ -862,7 +856,7 @@ class SetupService:
             "rate": rate,
             "best": best,
             "faster": faster,
-            "default_model": self._providers.default_model_for_task,
+            "default_model": self._providers.default_model,
         }
 
     # ── The settings file of this start ───────────────────────────────────

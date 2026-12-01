@@ -44,7 +44,8 @@ What this module does NOT do
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 import hashlib
 import logging
@@ -58,8 +59,13 @@ import platformdirs
 from platformdirs import user_cache_dir
 
 from ..config import override_root
-from ..exceptions import ConfigFileNotFoundError, StorageResolutionError
-from ..messages import config_file_missing, kind_of, storage_root_unresolved
+from ..exceptions import ConfigFileNotFoundError, ConfigFileNotWrittenError, StorageResolutionError
+from ..messages import (
+    config_file_missing,
+    config_file_not_written,
+    kind_of,
+    storage_root_unresolved,
+)
 
 __all__ = [
     "StorageRoot",
@@ -203,6 +209,17 @@ def app_data_folder() -> Path:
 def resolve_config_root() -> Path:
     """Return the folder of the settings file (``ocr.toml``)."""
     return _user_root("config")
+
+
+@contextmanager
+def config_file_written(name: str) -> Iterator[None]:
+    """Turn an ``OSError`` while changing the config root's file *name* into one that names it."""
+    try:
+        yield
+    except ConfigFileNotWrittenError:
+        raise
+    except OSError as exc:
+        raise ConfigFileNotWrittenError(config_file_not_written(name)) from exc
 
 
 def resolve_data_root() -> Path:

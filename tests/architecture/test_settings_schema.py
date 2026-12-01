@@ -19,6 +19,7 @@ from teachers_teammate.domain.run_summary import RunSummary
 from teachers_teammate.domain.settings_notice import SettingNoticeKind
 from teachers_teammate.gui._types import SettingsDict
 from teachers_teammate.domain.ollama_discovery import DEFAULT_SERVER_URL
+from teachers_teammate.domain.providers import PROVIDERS
 from teachers_teammate.settings_schema import (
     DEFAULTS,
     SETTINGS,
@@ -448,3 +449,18 @@ def test_a_known_provider_is_taken_as_saved() -> None:
 
     assert loaded.values == {"correction_provider": "openai", "evaluate_provider": "ollama"}
     assert loaded.notices == ()
+
+
+@pytest.mark.parametrize("provider", sorted(PROVIDERS))
+def test_the_normaliser_accepts_exactly_the_providers_the_table_declares(provider: str) -> None:
+    """
+    Given  a provider id the domain's table declares, and one it does not
+    When   both are normalised as the saved proofreading provider
+    Then   the declared one is kept and the other is refused, so the settings and the
+           declarations cannot drift apart
+    """
+    assert normalize_settings({"correction_provider": provider}).values == {
+        "correction_provider": provider
+    }
+    unknown = normalize_settings({"correction_provider": f"{provider}-not-a-provider"})
+    assert "correction_provider" not in unknown.values

@@ -38,3 +38,14 @@ KEY_LINE_GET_KEY = "Get a key at {link}."
 def key_line_get_key(link: str) -> str:
     """Return the sentence that says where to get a key; *link* is already markup."""
     return KEY_LINE_GET_KEY.format(link=link)
+
+
+# ── Why a key or an answer was not kept (``Message`` keys) ──────────────────────
+
+CONFIG_FILE_NOT_WRITTEN = "The file {file} in the app's settings folder could not be written"
+KEYCHAIN_REFUSED = "the system's keychain did not accept the key"
+
+
+def config_file_not_written(file: str) -> str:
+    """Return why a file of the app's own in the settings folder was not changed."""
+    return CONFIG_FILE_NOT_WRITTEN.format(file=file)

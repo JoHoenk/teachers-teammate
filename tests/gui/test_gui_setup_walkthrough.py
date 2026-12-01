@@ -40,7 +40,7 @@ from PySide6.QtWidgets import QApplication, QWizard
 import pytest
 
 from teachers_teammate.application.anonymization import AnonymizationService
-from teachers_teammate.application.composition import AppServices, build_app_services
+from teachers_teammate.application.composition import AppServices, OllamaParts, build_app_services
 from teachers_teammate.application.setup_plan import (
     DownloadKind,
     HandIn,
@@ -71,13 +71,13 @@ from teachers_teammate.gui.setup._pages import (
     ProofreadingPage,
     SummaryPage,
 )
-from teachers_teammate.infrastructure import ollama_install
 from teachers_teammate.infrastructure.onnx.store import ModelStore
 from teachers_teammate.texts import dialogs as dlg
 from teachers_teammate.texts._types import Notice
 
 from ..fakes.fake_hardware_probe import FakeHardwareProbe, as_hardware_probe
 from ..fakes.fake_ollama import FakeOllama
+from ..fakes.fake_ollama_program import FakeOllamaProgram
 from ._gui_harness import drain
 from ._settings_stubs import commit_key, select_provider
 
@@ -375,6 +375,7 @@ class Walkthrough:
         settings: Mapping[str, Any] | None = None,
         first_start: bool = False,
         ollama_url: str | None = None,
+        program: FakeOllamaProgram | None = None,
     ) -> None:
         self.qtbot = qtbot
         self.tmp_path = tmp_path
@@ -388,11 +389,12 @@ class Walkthrough:
         # One folder for the cache, the config root and the data root.
         monkeypatch.setenv("TEACHERS_TEAMMATE_TMPDIR", str(tmp_path))
         # The computer: a fixed disk and a fixed memory, so the setup plan is the same everywhere.
-        monkeypatch.setattr(ollama_install, "free_disk_gb", lambda _path: FREE_DISK_GB)
-
         self.services = build_app_services(
             hardware=as_hardware_probe(FakeHardwareProbe(system_gb=SYSTEM_MEMORY_GB)),
             model_store=ModelStore(tmp_path / "models", bundled_root=tmp_path / "no-bundle"),
+            ollama=OllamaParts(
+                program=program or FakeOllamaProgram(found=True, free_gb=FREE_DISK_GB)
+            ),
         )
         self.service = self.services.run
         monkeypatch.setattr(
@@ -726,8 +728,10 @@ def test_s6_a_stopped_server_is_left_out_and_nothing_is_pulled(walkthrough, monk
     Then   the page says Ollama is not there, the setup plan leaves the Ollama downloads out, no pull
            is attempted and the page models are downloaded all the same
     """
-    monkeypatch.setattr(ollama_install, "find_ollama_program", lambda: None)
-    walk = walkthrough(ollama_url=closed_port_url())
+    walk = walkthrough(
+        ollama_url=closed_port_url(),
+        program=FakeOllamaProgram(found=False, free_gb=FREE_DISK_GB),
+    )
     notes: list[str] = []
 
     def script(driver: Driver) -> None:
@@ -933,7 +937,7 @@ def test_s7_an_online_service_installs_its_package_and_keeps_the_key(
         lambda _language, _config=None: True,  # name detection is there: no spaCy download
     )
     monkeypatch.setattr(
-        "teachers_teammate.infrastructure.llm_factory.list_provider_models_checked",
+        "teachers_teammate.infrastructure.llm_factory.listing_of",
         lambda _provider, **_kwargs: ModelListing(models=[MODEL]),
     )
 

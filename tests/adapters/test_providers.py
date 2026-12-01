@@ -23,7 +23,7 @@ from teachers_teammate.domain.providers import (
     default_model,
     online_providers,
 )
-from teachers_teammate.infrastructure.addon_list import addon_requirements
+from teachers_teammate.domain.addon_packages import addon_requirements
 from teachers_teammate.infrastructure import providers as providers_package
 from teachers_teammate.messages import (
     Message,

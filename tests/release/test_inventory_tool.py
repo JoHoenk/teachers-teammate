@@ -9,7 +9,7 @@ import zipfile
 
 import pytest
 
-from teachers_teammate.infrastructure.spacy_models import SPACY_MODEL_PINS
+from teachers_teammate.domain.name_models import SPACY_MODEL_PINS
 from tools.licenses import inventory
 
 #: A lock in pip-compile's shape: a header, pins, and ``# via`` in both of its forms.

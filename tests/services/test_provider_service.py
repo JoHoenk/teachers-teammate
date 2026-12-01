@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 import pytest
 
 from .._places import locate
@@ -11,29 +10,18 @@ from teachers_teammate.application.ports import ProviderPlugins
 from teachers_teammate.application.providers import ProviderService
 from teachers_teammate.domain.model_listing import ModelListing
 from teachers_teammate.domain.ollama_snapshot import InstalledModel, ServerSnapshot
-from teachers_teammate.infrastructure.llm_factory import LlmFactoryProviders
 from teachers_teammate.messages import detail, model_list_no_key
 
 from tests.conftest import make_api_keys
 
 from ..fakes.fake_ollama_server import FakeOllamaServer, service_over
+from ..fakes.fake_provider_plugins import FakeProviderPlugins
 from ..fakes.fake_secret_store import FakeSecretStore
 
 
 def _as_listing(fake):
     """Wrap a fake that returns model names as the checked listing the service asks for."""
     return lambda provider, **kwargs: ModelListing(list(fake(provider, **kwargs)))
-
-
-class _FakeOnline(LlmFactoryProviders):
-    """The shipped providers' declarations, with scripted answers instead of asking a service."""
-
-    def __init__(self, *, listing: Callable[..., ModelListing] | None = None) -> None:
-        self._listing = listing or (lambda *_args, **_kwargs: ModelListing([], "builtin"))
-
-    def models(self, provider: str, *, api_key: str) -> ModelListing:
-        """Return the scripted listing for *provider*."""
-        return self._listing(provider, api_key=api_key)
 
 
 class _NoServer(FakeOllamaServer):
@@ -49,7 +37,7 @@ def _service(online: ProviderPlugins | None = None, **kwargs) -> ProviderService
     return ProviderService(
         ollama=service_over(_NoServer()),
         credentials=make_api_keys(FakeSecretStore()),
-        online=online or _FakeOnline(),
+        online=online or FakeProviderPlugins(),
         locate=locate,
         **kwargs,
     )
@@ -60,7 +48,7 @@ def _service_with(server: FakeOllamaServer) -> ProviderService:
     return ProviderService(
         ollama=service_over(server),
         credentials=make_api_keys(FakeSecretStore()),
-        online=_FakeOnline(),
+        online=FakeProviderPlugins(),
         locate=locate,
     )
 
@@ -81,7 +69,7 @@ def test_list_provider_models_uses_ttl_cache() -> None:
         call_count += 1
         return ["model-a", "model-b"]
 
-    providers = _service(_FakeOnline(listing=_as_listing(_fake_list)))
+    providers = _service(FakeProviderPlugins(_as_listing(_fake_list)))
 
     first = providers.list_provider_models("openai")
     second = providers.list_provider_models("openai")
@@ -104,7 +92,7 @@ def test_invalidate_model_cache_forces_refetch() -> None:
         call_count += 1
         return ["model-a"]
 
-    providers = _service(_FakeOnline(listing=_as_listing(_fake_list)))
+    providers = _service(FakeProviderPlugins(_as_listing(_fake_list)))
 
     providers.list_provider_models("openai")
     providers.invalidate_model_cache("openai")
@@ -142,7 +130,7 @@ def test_an_ollama_list_comes_from_the_service_that_owns_the_server() -> None:
     providers = ProviderService(
         ollama=servers,
         credentials=make_api_keys(FakeSecretStore()),
-        online=_FakeOnline(),
+        online=FakeProviderPlugins(),
         locate=locate,
     )
 
@@ -192,7 +180,7 @@ def test_failed_listing_is_asked_again_while_a_live_one_is_remembered() -> None:
         calls += 1
         return answers.pop(0)
 
-    providers = _service(_FakeOnline(listing=fake))
+    providers = _service(FakeProviderPlugins(fake))
 
     first = providers.list_provider_models_checked("mistral")
     second = providers.list_provider_models_checked("mistral")
@@ -264,7 +252,7 @@ def test_provider_key_missing_follows_the_provider_and_environment(
     service = ProviderService(
         ollama=service_over(_NoServer()),
         credentials=keys,
-        online=_FakeOnline(),
+        online=FakeProviderPlugins(),
         locate=locate,
     )
 

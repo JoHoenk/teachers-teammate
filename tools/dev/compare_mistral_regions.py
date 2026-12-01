@@ -8,11 +8,16 @@ to know is to ask both endpoints.  Run it after editing the Mistral entries of
     export MISTRAL_API_KEY=...        # in your own shell: the key is read from here only
     bazel run //tools/dev:compare_mistral_regions
 
-The report lists every entry either endpoint returns, whether each endpoint has it, and what the
-app does with it: offered to a teacher, hidden (with the reason: code, audio, embedding, archived
-...), retiring, served under another name, or retired.  It also says, for every model of the
-built-in list, whether each endpoint serves it; which models only one endpoint offers; and which
-fields the EU entries carry, in case Mistral adds a region field.  The key is never printed and
+Both endpoints are asked the way the app asks them: the two declarations of ``PROVIDERS``, and
+each provider's model list through the *ProviderPlugins* port.  What the app does with a name is
+``ModelListing.name_status``, the rule the Settings window asks, so the report agrees with it: the
+models a teacher is offered, the ones retiring, the ones still accepted under another name, which
+endpoint offers a model alone, and, for every model of the built-in list, whether each endpoint
+serves it.  An endpoint that does not answer serves nothing in the report: the built-in list the
+app shows instead is not the endpoint's.
+
+The report does not show the entries the app hides (code, audio, embedding, archived models) or
+the fields of a raw entry: the port gives the curated list only.  The key is never printed and
 never taken from the command line.
 
 Exit code: 0 when both endpoints answered, 1 when one did not, 2 when no key is set.
@@ -24,37 +29,28 @@ import argparse
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+import logging
 import os
 import sys
-from typing import Any
-import urllib.error
 
-from teachers_teammate.domain.model_listing import CuratedModels
-from teachers_teammate.domain.providers import PROVIDERS
-from teachers_teammate.infrastructure.providers import _mistral_common as common
+from teachers_teammate.application.ports import ProviderPlugins
+from teachers_teammate.application.tool_composition import tool_providers
+from teachers_teammate.domain.model_listing import ModelListing, NameStatus
+from teachers_teammate.domain.providers import PROVIDERS, ProviderInfo
+from teachers_teammate.messages import plain_text
 
-ENDPOINTS: dict[str, str] = {"global": common.GLOBAL_BASE_URL, "EU": common.EU_BASE_URL}
-"""The endpoints compared, by the name the report calls them."""
+ENDPOINTS: dict[str, str] = {"global": "mistral", "EU": "mistral_eu"}
+"""The endpoints compared, by the name the report calls them, and the provider each one is."""
 
-
-OFFERED, RETIRING, ALSO_SERVED, RETIRED, HIDDEN = (
-    "offered",
-    "retiring",
-    "also served",
-    "retired",
-    "hidden",
-)
-"""What the app does with an entry, in the order the report lists them."""
-
-_KINDS = (OFFERED, RETIRING, ALSO_SERVED, RETIRED, HIDDEN)
+_KINDS = (NameStatus.OFFERED, NameStatus.RETIRING, NameStatus.ALSO_SERVED)
+"""What the app does with a name an endpoint answered with, in the order the report lists them."""
 
 
 @dataclass(frozen=True)
 class Status:
-    """What the app does with one entry of an endpoint."""
+    """What the app does with one model name an endpoint answered with."""
 
-    kind: str
+    kind: NameStatus
     detail: str = ""
 
     def __str__(self) -> str:
@@ -63,17 +59,52 @@ class Status:
 
 @dataclass(frozen=True)
 class Served:
-    """The model names one endpoint answers to, from its ``/models`` entries."""
+    """One endpoint's answer: the models it serves, and what the app does with each."""
 
-    entries: int
-    names: frozenset[str]
-    """Every name a chat-capable, not yet retired model answers to (IDs and aliases)."""
-    offered: frozenset[str]
-    """The names the app would list for a teacher."""
-    fields: frozenset[str]
-    """The keys the raw entries carry."""
-    status: Mapping[str, Status]
-    """What the app does with each entry, by its ID."""
+    provider: str
+    listing: ModelListing
+
+    @property
+    def answered(self) -> bool:
+        """Whether the answer is the endpoint's own, not the built-in list standing in."""
+        return self.listing.source == "live"
+
+    @property
+    def names(self) -> frozenset[str]:
+        """Return every name the endpoint answers to: offered, retiring or still accepted.
+
+        Empty when the endpoint did not answer: the built-in list standing in is not its own.
+        """
+        if not self.answered:
+            return frozenset()
+        return frozenset(
+            {
+                *self.listing.models,
+                *(model.id for model in self.listing.retiring),
+                *self.listing.also_served,
+            }
+        )
+
+    @property
+    def offered(self) -> frozenset[str]:
+        """Return the names the app offers for a teacher (none when the endpoint did not answer)."""
+        return frozenset(self.listing.models) if self.answered else frozenset()
+
+    @property
+    def status(self) -> Mapping[str, Status]:
+        """Return what the app does with each of its names, by name."""
+        return {name: status_of(name, self.listing) for name in self.names}
+
+
+def status_of(name: str, listing: ModelListing) -> Status:
+    """Return what the app does with *name*, given the list the endpoint answered with."""
+    kind = listing.name_status(name)
+    if kind is NameStatus.RETIRING:
+        retiring = listing.retiring_model(name)
+        return Status(kind, str(retiring.retires_on or "") if retiring else "")
+    if kind is NameStatus.ALSO_SERVED:
+        return Status(kind, "alias or older version of an offered model")
+    return Status(kind)
 
 
 @dataclass(frozen=True)
@@ -97,69 +128,29 @@ class Comparison:
 
     @property
     def rows(self) -> list[tuple[str, bool, bool, str]]:
-        """Return every entry of either endpoint as ``(id, on global, on EU, what the app does)``.
+        """Return every name of either endpoint as ``(name, on global, on EU, what the app does)``.
 
-        Ordered by what the app does with the entry (offered first), then by ID.  When the two
-        endpoints disagree about an entry, the text says both.
+        Ordered by what the app does with the name (offered first), then by name.  When the two
+        endpoints disagree about a name, the text says both.
         """
         rows: list[tuple[int, str, bool, bool, str]] = []
-        for model_id in sorted({*self.global_.status, *self.eu.status}):
-            on_global, on_eu = model_id in self.global_.status, model_id in self.eu.status
-            seen = self.global_.status.get(model_id), self.eu.status.get(model_id)
+        for name in sorted({*self.global_.status, *self.eu.status}):
+            on_global, on_eu = name in self.global_.status, name in self.eu.status
+            seen = self.global_.status.get(name), self.eu.status.get(name)
             first = seen[0] or seen[1]
             if seen[0] and seen[1] and seen[0] != seen[1]:
                 text = f"global: {seen[0]} / EU: {seen[1]}"
             else:
                 text = str(first)
-            rows.append(
-                (_KINDS.index(first.kind) if first else 0, model_id, on_global, on_eu, text)
-            )
+            rows.append((_KINDS.index(first.kind) if first else 0, name, on_global, on_eu, text))
         rows.sort(key=lambda row: (row[0], row[1]))
-        return [(model_id, on_global, on_eu, text) for _, model_id, on_global, on_eu, text in rows]
+        return [(name, on_global, on_eu, text) for _, name, on_global, on_eu, text in rows]
 
 
-def _status(entry: dict[str, Any], curated: CuratedModels) -> Status:
-    """Return what the app does with *entry*, given the curation of its endpoint's answer."""
-    reason = common.unusable_reason(entry)
-    if reason:
-        return Status(HIDDEN, reason)
-    model_id = str(entry["id"])
-    if model_id in curated.ids:
-        return Status(OFFERED)
-    retiring = next((model for model in curated.retiring if model.id == model_id), None)
-    if retiring is not None:
-        return Status(RETIRING, str(retiring.retires_on or ""))
-    if model_id in curated.also_served:
-        return Status(ALSO_SERVED, "alias or older version of an offered model")
-    return Status(RETIRED)
-
-
-def served_by(entries: list[dict[str, Any]], today: date) -> Served:
-    """Return what an endpoint that answered with *entries* serves.
-
-    The same curation as the app's own model list decides what a chat model is, so the report
-    agrees with what the Settings window would show.  A model that retires later is still served
-    today, so it counts as served.
-    """
-    curated = common.curate_mistral_models(entries, today)
-    names = {*curated.ids, *curated.also_served, *(model.id for model in curated.retiring)}
-    fields = {key for entry in entries if isinstance(entry, dict) for key in entry}
-    status = {
-        str(entry["id"]): _status(entry, curated)
-        for entry in entries
-        if isinstance(entry, dict) and entry.get("id")
-    }
-    return Served(len(entries), frozenset(names), frozenset(curated.ids), frozenset(fields), status)
-
-
-def compare(
-    global_entries: list[dict[str, Any]],
-    eu_entries: list[dict[str, Any]],
-    builtin: Sequence[str],
-    today: date,
-) -> Comparison:
+def compare(answers: Mapping[str, ModelListing], builtin: Sequence[str]) -> Comparison:
     """Return the two endpoints' answers compared, with each *builtin* model looked up."""
-    global_, eu = served_by(global_entries, today), served_by(eu_entries, today)
+    served = {name: Served(ENDPOINTS[name], listing) for name, listing in answers.items()}
+    global_, eu = served["global"], served["EU"]
     return Comparison(
         global_,
         eu,
@@ -167,25 +158,34 @@ def compare(
     )
 
 
+def builtin_models(declared: Sequence[ProviderInfo]) -> list[str]:
+    """Return every model the declarations offer, once each, in the order they name them."""
+    return list(dict.fromkeys(name for info in declared for name in info.models))
+
+
 def _yes_no(value: bool) -> str:
     return "yes" if value else "NO"
 
 
 def _summary(name: str, served: Served) -> str:
-    """Return the one line that says how many entries *name* answered with and what became of them."""
+    """Return the one line that says what *name* answered with, or why it could not be asked."""
+    if not served.answered:
+        reason = served.listing.reason
+        said = plain_text(reason, own_words=False) if reason else "no reason"
+        return f"{name.ljust(6)}  {served.provider}: did not answer ({said})"
     counts = Counter(status.kind for status in served.status.values())
     parts = ", ".join(f"{counts[kind]} {kind}" for kind in _KINDS if counts[kind])
-    return f"{name.ljust(6)}  {ENDPOINTS[name]}: {served.entries} entries ({parts or 'none'})"
+    return f"{name.ljust(6)}  {served.provider}: {len(served.names)} models ({parts or 'none'})"
 
 
 def _all_models(comparison: Comparison) -> list[str]:
-    """Return the table of every entry either endpoint returned."""
+    """Return the table of every name either endpoint answered with."""
     rows = comparison.rows
-    width = max((len(model_id) for model_id, *_ in rows), default=len("model"))
+    width = max((len(name) for name, *_ in rows), default=len("model"))
     lines = [f"All models ({len(rows)}):", f"  {'model'.ljust(width)}  global  EU     in the app"]
-    for model_id, on_global, on_eu, text in rows:
+    for name, on_global, on_eu, text in rows:
         lines.append(
-            f"  {model_id.ljust(width)}  {('yes' if on_global else '-').ljust(6)}  "
+            f"  {name.ljust(width)}  {('yes' if on_global else '-').ljust(6)}  "
             f"{('yes' if on_eu else '-').ljust(5)}  {text}"
         )
     return lines
@@ -209,21 +209,12 @@ def format_report(comparison: Comparison) -> str:
     lines += [f"  {name}" for name in comparison.only_global] or ["  (none)"]
     lines += ["", f"Offered on the EU endpoint only ({len(comparison.only_eu)}):"]
     lines += [f"  {name}" for name in comparison.only_eu] or ["  (none)"]
-    lines += ["", "Fields of an EU entry: " + (", ".join(sorted(comparison.eu.fields)) or "-")]
     return "\n".join(lines)
 
 
-def _fetch(name: str, api_key: str) -> list[dict[str, Any]] | None:
-    """Return the entries the endpoint *name* answers with, or ``None`` after saying why not."""
-    try:
-        return common.fetch_model_entries(ENDPOINTS[name], api_key)
-    except urllib.error.HTTPError as exc:  # an OSError too, but its status says why
-        print(f"{name} endpoint answered with error {exc.code}", file=sys.stderr)
-    except OSError:
-        print(f"{name} endpoint: no connection", file=sys.stderr)
-    except ValueError, AttributeError:
-        print(f"{name} endpoint: the answer is not a model list", file=sys.stderr)
-    return None
+def _key(provider: str) -> str:
+    """Return the key *provider* declares, read from its environment variable only."""
+    return os.environ.get(PROVIDERS[provider].env_key, "").strip()
 
 
 def _parse(argv: Sequence[str] | None) -> argparse.Namespace:
@@ -235,20 +226,27 @@ def _parse(argv: Sequence[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    """Ask both endpoints for their models and print the comparison."""
+def main(argv: Sequence[str] | None = None, *, providers: ProviderPlugins | None = None) -> int:
+    """Ask both endpoints for their models and print the comparison.
+
+    *providers* is the port the endpoints are asked through; ``None`` uses the app's plug-ins.
+    """
     _parse(argv)
-    mistral = PROVIDERS["mistral"]
-    api_key = os.environ.get(mistral.env_key, "").strip()
-    if not api_key:
-        print(f"{mistral.env_key} is not set", file=sys.stderr)
-        return 2
-    answers = {name: _fetch(name, api_key) for name in ENDPOINTS}
-    global_entries, eu_entries = answers["global"], answers["EU"]
-    if global_entries is None or eu_entries is None:
-        return 1
-    print(format_report(compare(global_entries, eu_entries, mistral.models, date.today())))
-    return 0
+    # A failure the plug-in expected is the summary line's; only a bug's frames go to stderr.
+    logging.basicConfig(level=logging.ERROR, stream=sys.stderr)
+    keys = {name: _key(provider) for name, provider in ENDPOINTS.items()}
+    for name, provider in ENDPOINTS.items():
+        if not keys[name]:
+            print(f"{PROVIDERS[provider].env_key} is not set", file=sys.stderr)
+            return 2
+    online = providers or tool_providers()
+    answers = {
+        name: online.models(provider, api_key=keys[name]) for name, provider in ENDPOINTS.items()
+    }
+    declared = [PROVIDERS[provider] for provider in ENDPOINTS.values()]
+    comparison = compare(answers, builtin_models(declared))
+    print(format_report(comparison))
+    return 0 if comparison.global_.answered and comparison.eu.answered else 1
 
 
 if __name__ == "__main__":

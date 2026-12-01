@@ -7,8 +7,9 @@ crosses it, ``CROSSINGS`` and ``REACHES_OUT`` name the module, and both only shr
 
 The same frame holds the evaluation tools, the second driving app beside the presentation: they
 call the application's Engine and AI-resources APIs and read domain values, and ``TOOL_CROSSINGS``
-names the tool that still reaches the infrastructure.  A name is passed on nowhere, in the package
-or in the tools.
+names the tool that still reaches the infrastructure.  A build or licence tool reads domain values,
+and a file the app ships through the adapter that reads it: ``BUILD_TOOL_ADAPTERS`` names each
+such adapter with its reason.  A name is passed on nowhere, in the package or in the tools.
 """
 
 from __future__ import annotations
@@ -604,9 +605,6 @@ TOOL_ROOTS: frozenset[str] = frozenset({"application.tool_composition"})
 #: The app modules each tool still imports besides those: tool module -> the modules it names.  Only
 #: shrinks; the tools take the APIs they use, and this is empty once they do.
 TOOL_CROSSINGS: dict[str, frozenset[str]] = {
-    "tools/build/check_addon_resolution.py": frozenset({"infrastructure.addon_list"}),
-    "tools/build/fetch_models.py": frozenset({"infrastructure.onnx"}),
-    "tools/dev/compare_mistral_regions.py": frozenset({"infrastructure.providers"}),
     "tools/dev/ocr_page_tokens.py": frozenset(
         {
             "infrastructure.ocr_processor",
@@ -652,9 +650,6 @@ TOOL_CROSSINGS: dict[str, frozenset[str]] = {
         {"infrastructure.ollama_client", "infrastructure.ollama_request"}
     ),
     "tools/evaluation/run/replay.py": frozenset({"infrastructure.ollama_client"}),
-    "tools/licenses/inventory.py": frozenset(
-        {"infrastructure.addon_list", "infrastructure.spacy_models"}
-    ),
     "tools/ocr_eval/cli.py": frozenset({"infrastructure.ollama_client", "infrastructure.onnx"}),
     "tools/ocr_eval/engine.py": frozenset(
         {
@@ -674,13 +669,24 @@ TOOL_CROSSINGS: dict[str, frozenset[str]] = {
     "tools/verify_model_catalog.py": frozenset({"infrastructure.ollama_client"}),
 }
 
+#: The folders of the build and licence tools: docs/architecture.md → "Layers", the build tools' row.
+BUILD_TOOL_FOLDERS = ("tools/build/", "tools/licenses/")
+
+#: The app adapters a build or licence tool reaches, and why: it runs in the build, not in the app,
+#: so there is no service to ask, and a file the app ships is written or read through the adapter
+#: the app reads it with, so the two cannot part.  A list the app declares is a domain value, not
+#: an adapter's.  An entry whose import is gone is taken off.
+BUILD_TOOL_ADAPTERS: dict[str, dict[str, str]] = {
+    "tools/build/fetch_models.py": {
+        "infrastructure.onnx": (
+            "it fills the model folder the app reads its bundled models from and downloads into"
+        ),
+    },
+}
+
 #: The private names the tools still import from the app: tool module -> ``module.name``.  Only
 #: shrinks; a name the app keeps to itself is not a tool's to import.
-TOOL_PRIVATE_IMPORTS: dict[str, frozenset[str]] = {
-    "tools/dev/compare_mistral_regions.py": frozenset(
-        {"teachers_teammate.infrastructure.providers._mistral_common"}
-    ),
-}
+TOOL_PRIVATE_IMPORTS: dict[str, frozenset[str]] = {}
 
 #: The names a tool passes on instead of defining: tool module -> the finding.  Empty, and it stays
 #: empty: a tool that publishes a name imports it from the module that defines it.
@@ -734,17 +740,31 @@ def _app_imported(path: Path) -> list[tuple[str, ast.alias]]:
     return found
 
 
+def _crossings_of(path: Path) -> set[str]:
+    """Return the app modules *path* imports that the tools' row may not name."""
+    found: set[str] = set()
+    for module, alias in _app_imported(path):
+        name = f"{module}.{alias.name}" if module else alias.name
+        target = name.split(".")[1:]
+        if ".".join(target[:2]) in TOOL_ROOTS:
+            continue
+        if target and _target_of(target) not in _TOOLS_LAYERS:
+            found.add(".".join(target[:2]))
+    return found
+
+
 def _tool_crossings() -> dict[str, set[str]]:
-    """Return the app modules each tool imports that the tools' row may not name."""
+    """Return the app modules each tool imports that the tools' row may not name.
+
+    What a build or licence tool reads through the adapter it states a reason for is not a
+    crossing: that list is :data:`BUILD_TOOL_ADAPTERS`.
+    """
     found: dict[str, set[str]] = {}
     for relative, path in _tool_modules():
-        for module, alias in _app_imported(path):
-            name = f"{module}.{alias.name}" if module else alias.name
-            target = name.split(".")[1:]
-            if ".".join(target[:2]) in TOOL_ROOTS:
-                continue
-            if target and _target_of(target) not in _TOOLS_LAYERS:
-                found.setdefault(relative, set()).add(".".join(target[:2]))
+        stated = BUILD_TOOL_ADAPTERS.get(relative, {})
+        crossing = _crossings_of(path) - set(stated)
+        if crossing:
+            found[relative] = crossing
     return found
 
 
@@ -756,6 +776,47 @@ def test_the_tools_reach_the_apps_apis_only_or_are_listed_crossings() -> None:
            crossing; a listed crossing that is gone is taken off the list
     """
     _assert_only_shrinks(_tool_crossings(), TOOL_CROSSINGS, "TOOL_CROSSINGS")
+
+
+def _beyond_the_domain(path: Path) -> set[str]:
+    """Return the app modules *path* imports that are not domain values."""
+    found: set[str] = set()
+    for module, alias in _app_imported(path):
+        name = f"{module}.{alias.name}" if module else alias.name
+        target = name.split(".")[1:]
+        if target and _target_of(target) != "domain":
+            found.add(".".join(target[:2]))
+    return found
+
+
+def test_a_build_tool_reads_only_the_adapters_it_states_a_reason_for() -> None:
+    """
+    Given  the build and licence tools, and the adapters each one states a reason for
+    When   every app module of those tools is read
+    Then   each listed tool exists and is a build or licence tool, each tool reaches nothing but
+           domain values and its stated adapters, each with a reason, and no adapter is stated
+           that it no longer reads
+    """
+    paths = dict(_tool_modules())
+    gone = sorted(set(BUILD_TOOL_ADAPTERS) - set(paths))
+    assert not gone, f"gone, take it off BUILD_TOOL_ADAPTERS: {gone}"
+    other = sorted(key for key in BUILD_TOOL_ADAPTERS if not key.startswith(BUILD_TOOL_FOLDERS))
+    assert not other, f"not a build or licence tool, take it off BUILD_TOOL_ADAPTERS: {other}"
+    found = {
+        relative: reached
+        for relative, path in paths.items()
+        if relative.startswith(BUILD_TOOL_FOLDERS) and (reached := _beyond_the_domain(path))
+    }
+    stated = {relative: set(adapters) for relative, adapters in BUILD_TOOL_ADAPTERS.items()}
+
+    assert found == stated, f"A build tool reaches what it does not state: {found}"
+    silent = [
+        f"  {relative}: {module}"
+        for relative, adapters in BUILD_TOOL_ADAPTERS.items()
+        for module, reason in adapters.items()
+        if len(reason.split()) < 4
+    ]
+    assert not silent, "Say why the tool reads that adapter:\n" + "\n".join(silent)
 
 
 def _private_imports(path: Path) -> set[str]:
@@ -771,8 +832,8 @@ def test_no_tool_imports_a_private_name_of_the_app() -> None:
     """
     Given  every module of the tools
     When   the names it imports from the app that start with an underscore are read
-    Then   only the two ``TOOL_PRIVATE_IMPORTS`` lists are left: a private name is the app's own,
-           and the tools call the API it stands behind
+    Then   the list is empty: a private name is the app's own, and a tool calls the API it stands
+           behind
     """
     found = {
         relative: names for relative, path in _tool_modules() if (names := _private_imports(path))

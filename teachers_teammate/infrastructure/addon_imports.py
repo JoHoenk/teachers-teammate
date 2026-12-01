@@ -7,6 +7,7 @@ import logging
 import os
 import sys
 
+from ..domain.addon_packages import ADDON_CHECK_MODULE
 from ..messages import kind_of
 from .addon_folder import (
     foreign_python_packages,
@@ -14,7 +15,7 @@ from .addon_folder import (
     outdated_shared_packages,
     packages_dir_readable,
 )
-from .addon_list import ADDON_CHECK_MODULE, addon_constraints_path
+from .addon_list import addon_constraints_path
 
 _logger = logging.getLogger(__name__)
 

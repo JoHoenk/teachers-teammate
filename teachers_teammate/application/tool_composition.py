@@ -1,4 +1,4 @@
-"""The text engines an evaluation tool measures with.
+"""What a tool asks through: the text engines it measures with, and the online services.
 
 A tool asks a model the way a teacher's run asks it, so what it measures is what the teacher's run
 sends: the engines are the app's own, built here instead of in ``composition.py`` because a
@@ -40,6 +40,11 @@ def tool_connections(
         # A tool holds no keys: an online model is built with none.
         build_llm=functools.partial(llm_factory.build_llm, api_key=""),
     )
+
+
+def tool_providers() -> ports.ProviderPlugins:
+    """Return the online services as the app asks them for their models: its own plug-ins."""
+    return llm_factory.LlmFactoryProviders()
 
 
 def tool_notation() -> NotationReader:

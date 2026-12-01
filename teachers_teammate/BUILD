@@ -26,6 +26,7 @@ _PKG_SRCS = [
 # domain/: pure business concepts, no import from any other layer.
 _DOMAIN_SRCS = [
     "domain/__init__.py",
+    "domain/addon_packages.py",
     "domain/anonymization.py",
     "domain/correction_policy.py",
     "domain/context_budget.py",

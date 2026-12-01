@@ -240,7 +240,7 @@ def _slug(name: str) -> str:
 
 def addons_to_check() -> dict[str, list[str]]:
     """Return the add-ons to resolve: every one the app offers under Settings → Add-ons."""
-    from teachers_teammate.infrastructure.addon_list import addon_requirements  # noqa: PLC0415
+    from teachers_teammate.domain.addon_packages import addon_requirements  # noqa: PLC0415
 
     return addon_requirements()
 

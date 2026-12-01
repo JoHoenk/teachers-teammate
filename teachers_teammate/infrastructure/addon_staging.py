@@ -14,6 +14,7 @@ from pathlib import Path
 import shutil
 import time
 
+from ..domain.addon_packages import normalise
 from ..exceptions import AddonInstallError, InstallFailure
 from ..messages import kind_of
 from .addon_folder import (
@@ -26,7 +27,7 @@ from .addon_folder import (
     remove_retired_addons,
     trash_root,
 )
-from .addon_list import addon_constraints_path, normalise, read_constraints
+from .addon_list import addon_constraints_path, read_constraints
 
 _logger = logging.getLogger(__name__)
 

@@ -16,6 +16,7 @@ import sys
 import threading
 from typing import Any
 
+from ..domain.addon_packages import ADDON_CHECK_MODULE, ADDON_PACKAGES, requirement_name
 from ..exceptions import AddonInstallError, AddonUpdateError, InstallFailure
 from ..messages import addons_update_needs_install, kind_of
 from .addon_folder import (
@@ -28,13 +29,7 @@ from .addon_folder import (
     remove_empty_folder,
 )
 from .addon_imports import clear_stale_modules, inject_packages_dir
-from .addon_list import (
-    ADDON_CHECK_MODULE,
-    ADDON_PACKAGES,
-    addon_constraints_path,
-    addon_lock_path,
-    requirement_name,
-)
+from .addon_list import addon_constraints_path, addon_lock_path
 from .addon_staging import merge_staged_packages, new_staging_dir, staging_root
 from .spacy_models import spacy_model_url
 from .subprocess_utils import child_env, no_console_window_kwargs

@@ -34,8 +34,8 @@ py_library(
     ],
 )
 
-# inventory.py imports the app (the model catalog and the add-on lists), so importing it imports
-# the domain, which reads the canonical Markdown with markdown-it-py.
+# inventory.py reads the app's domain (the model catalog, the add-on and spaCy lists), which reads
+# the canonical Markdown with markdown-it-py.
 py_library(
     name = "licenses_lib",
     srcs = [
@@ -45,7 +45,7 @@ py_library(
     data = ["policy.toml"],
     visibility = ["//visibility:public"],
     deps = [
-        "//teachers_teammate:ocr_lib",
+        "//teachers_teammate:domain_lib",
         "@ocr_test_dependencies//markdown_it_py:pkg",
     ],
 )
@@ -57,7 +57,7 @@ py_binary(
     main = "inventory.py",
     visibility = ["//visibility:public"],
     deps = [
-        "//teachers_teammate:ocr_lib",
+        "//teachers_teammate:domain_lib",
         "@ocr_test_dependencies//markdown_it_py:pkg",
     ],
 )

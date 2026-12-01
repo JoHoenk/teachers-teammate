@@ -332,6 +332,12 @@ py_library(
 )
 
 py_library(
+    name = "fake_provider_plugins",
+    srcs = ["fakes/fake_provider_plugins.py"],
+    deps = _APPLICATION_LIB,
+)
+
+py_library(
     name = "fake_release_feed",
     srcs = ["fakes/fake_release_feed.py"],
     deps = _APPLICATION_LIB,
@@ -897,6 +903,7 @@ app_test(
     deps = _PIPELINE_DEPS + _APPLICATION_LIB + ["@ocr_test_dependencies//ollama:pkg"] + [
         ":fake_ollama",
         ":fake_ollama_server",
+        ":fake_provider_plugins",
         ":fake_secret_store",
     ],
 )
@@ -1113,7 +1120,7 @@ app_test(
 
 app_test(
     "release/test_addon_constraints.py",
-    deps = ["//tools/build:build_tools_lib"] + _INFRASTRUCTURE_LIB,
+    deps = ["//tools/build:build_tools_lib"] + _DOMAIN_LIB,
 )
 
 app_test(
@@ -1267,7 +1274,7 @@ app_test(
 
 app_test(
     "release/test_inventory_tool.py",
-    deps = ["//tools/licenses:licenses_lib"] + _INFRASTRUCTURE_LIB,
+    deps = ["//tools/licenses:licenses_lib"] + _DOMAIN_LIB,
 )
 
 # The committed store, checked offline: the rows are the closures of the locks, every license
@@ -1569,7 +1576,7 @@ app_test(
         "ADDON_LOCK": "$(rlocationpath //:requirements_addons_lock.txt)",
         "PYPROJECT": "$(rlocationpath //:pyproject.toml)",
     },
-    deps = _INFRASTRUCTURE_LIB,
+    deps = _DOMAIN_LIB,
 )
 
 app_test(
@@ -2123,7 +2130,10 @@ app_test(
 # comparison and the command line, with the endpoints' answers faked.
 app_test(
     "tools/test_compare_mistral_regions.py",
-    deps = _INFRASTRUCTURE_LIB + ["//tools/dev:compare_mistral_regions_lib"],
+    deps = _APPLICATION_LIB + [
+        ":fake_provider_plugins",
+        "//tools/dev:compare_mistral_regions_lib",
+    ],
 )
 
 # The developer tool that measures what a reading model costs on one page: the pure parts, so no

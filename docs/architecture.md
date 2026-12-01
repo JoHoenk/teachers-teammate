@@ -40,6 +40,7 @@ every layer.
 | **Presentation** | How a person, or a script, drives the app | Desktop GUI (windows, controllers, view models), CLI, packaging entry, `texts`, theme, dialogs, window layout | application APIs, domain values | infrastructure, policy, availability logic, model state in widgets | pytest-qt with fake APIs |
 | **Composition root** | Who builds what | One module per entry point (GUI, CLI, packaging): builds each adapter once, plugs it into the ports, hands each driving adapter the APIs it uses | every layer | logic of its own | the app walkthrough, the smoke test |
 | **Evaluation tools** | How a developer measures models | A second driving app with its own adapters (record store, GPU agent) | the Engine and AI-resources APIs, domain values | the app's infrastructure | their own tests |
+| **Build tools** | How the app is built, pinned and licensed | The scripts of `tools/build/` and `tools/licenses/`, run by the build, not by the app | domain values; the adapter of a file the app ships, each with its reason | the application, any other adapter | their own tests |
 
 Approved pure libraries do no I/O: `markdown-it-py` for the domain; `pydantic` (answer schemas) and
 `rapidfuzz` (line places) for the application.
@@ -54,6 +55,7 @@ Approved pure libraries do no I/O: `markdown-it-py` for the domain; `pydantic` (
 | presentation | values | APIs only | no | — | no |
 | composition root | yes | yes | yes | yes | — |
 | evaluation tools | values | Engine and AI-resources APIs | no | no | its own |
+| build tools | values | no | the adapter of a shipped file | no | no |
 
 **Where the other parts belong.**
 - `config.py`, `settings_schema.py`, `cache_keys.py`, `run_rules.py` (today "core"): values,
@@ -517,7 +519,7 @@ Where the code differs, a test holds the difference and it only shrinks:
 
 | Test | Holds |
 |---|---|
-| `tests/architecture/test_layer_imports.py` | `ALLOWED`: the Bazel libraries' order today, with the application above the infrastructure. `TARGET_ALLOWED`: the "May import" table of "Layers"; `TOOL_CROSSINGS` the same for the evaluation tools' row. `CROSSINGS`: the modules that still cross it. `UNAPPROVED_LIBRARIES`, `REACHES_OUT`: the inner modules that still import an outside library, or touch files, the environment or processes. `ALIASES`: the `NAME = imported` that a module still passes on |
+| `tests/architecture/test_layer_imports.py` | `ALLOWED`: the Bazel libraries' order today, with the application above the infrastructure. `TARGET_ALLOWED`: the "May import" table of "Layers"; `TOOL_CROSSINGS` the same for the evaluation tools' row; `BUILD_TOOL_ADAPTERS` the shipped-file adapters of the build tools' row, each with its reason. `CROSSINGS`: the modules that still cross it. `UNAPPROVED_LIBRARIES`, `REACHES_OUT`: the inner modules that still import an outside library, or touch files, the environment or processes. `ALIASES`: the `NAME = imported` that a module still passes on |
 | `tests/architecture/test_application_infrastructure_budget.py` | the names each application module still imports from the infrastructure |
 | `tests/architecture/test_lazy_import_budget.py` | the lazy imports in the application |
 | `tests/architecture/test_names_have_one_home.py` | the windows and the command line that still ask a provider's kind (`is_self_hosted`) themselves |

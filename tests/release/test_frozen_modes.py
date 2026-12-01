@@ -371,10 +371,8 @@ def test_addon_lock_check_wants_every_addon_pinned(tmp_path: Path, monkeypatch) 
     """
     import sys  # noqa: PLC0415
 
-    from teachers_teammate.infrastructure.addon_list import (  # noqa: PLC0415
-        ADDON_LOCK_RELATIVE,
-        addon_package_names,
-    )
+    from teachers_teammate.domain.addon_packages import addon_package_names  # noqa: PLC0415
+    from teachers_teammate.infrastructure.addon_list import ADDON_LOCK_RELATIVE  # noqa: PLC0415
 
     bundle = tmp_path / "bundle"
     lock = bundle / ADDON_LOCK_RELATIVE
@@ -551,13 +549,14 @@ def _frozen_addons(monkeypatch) -> dict[str, list[str]]:
     """A frozen app whose pip does nothing, with one add-on; returns what was installed."""
     import sys  # noqa: PLC0415
 
-    from teachers_teammate.infrastructure import addon_list, addon_pip  # noqa: PLC0415
+    from teachers_teammate.domain import addon_packages  # noqa: PLC0415
+    from teachers_teammate.infrastructure import addon_pip  # noqa: PLC0415
 
     installed: dict[str, list[str]] = {"addons": [], "models": []}
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "path", list(sys.path))
-    monkeypatch.setattr(addon_list, "addon_requirements", lambda: {"privacy": ["spacy"]})
-    monkeypatch.setattr(addon_list, "addon_module", lambda _addon: "json")
+    monkeypatch.setattr(addon_packages, "addon_requirements", lambda: {"privacy": ["spacy"]})
+    monkeypatch.setattr(addon_packages, "addon_module", lambda _addon: "json")
     monkeypatch.setattr(
         addon_pip,
         "install_addon_subprocess",
@@ -612,9 +611,9 @@ def test_addon_smoke_test_names_an_addon_that_installs_but_does_not_import(
     When   the add-on smoke test runs
     Then   it fails and names the module and the error
     """
-    from teachers_teammate.infrastructure import addon_list  # noqa: PLC0415
+    from teachers_teammate.domain import addon_packages  # noqa: PLC0415
 
-    monkeypatch.setattr(addon_list, "addon_module", lambda _addon: "teachers_teammate.nope")
+    monkeypatch.setattr(addon_packages, "addon_module", lambda _addon: "teachers_teammate.nope")
     out = tmp_path / "addons.json"
 
     exit_code = frozen_modes.run_addon_smoke_test(out)

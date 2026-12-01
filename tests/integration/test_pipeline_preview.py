@@ -11,6 +11,7 @@ import shutil
 
 import pytest
 
+from teachers_teammate.domain.page_preparation import PreparationRecipe, PreparedPage
 from teachers_teammate.domain.setting_values import PreprocessMethod
 from teachers_teammate.config import OcrConfig
 from teachers_teammate.infrastructure.onnx.store import ModelStore
@@ -121,39 +122,37 @@ def test_preprocess_preview_applies_the_steps_a_page_needs(tmp_path: Path) -> No
 
 
 @pytest.mark.use_case("Preview_Preprocessing")
-def test_preprocess_preview_uses_the_given_build_preprocessor(
+def test_preprocess_preview_uses_the_given_build_page_preparer(
     tmp_path: Path, sample_png: Path
 ) -> None:
     """
-    Given  a build_preprocessor callable that differs from the default constructor
+    Given  a build_page_preparer callable that differs from the default constructor
     When   preprocess_preview() is called with it
-    Then   it is used (called with the same tmp_dir/save_steps/ocr) instead of
-           stage_builder.default_build_preprocessor
+    Then   it is used (called with the same tmp_dir/save_steps/store) instead of
+           stage_builder.default_build_page_preparer
 
     Regression guard: a caller whose OCRPipeline was built with a non-default
     PipelineComponentFactory expects the preview to match what that pipeline would
     actually run; calling the default constructor directly would silently diverge.
     """
-    calls: list[tuple[Path, bool, OcrConfig, ModelStore]] = []
+    calls: list[tuple[Path, bool, ModelStore]] = []
     ocr = OcrConfig(preprocess_method=PreprocessMethod.AUTO)
 
-    class _StubPreprocessor:
-        def preprocess(self, image_path: Path) -> tuple[Path, list[str]]:
-            return image_path, ["stub_step"]
+    class _StubPreparer:
+        def prepare(self, image: Path, recipe: PreparationRecipe) -> PreparedPage:
+            return PreparedPage(image, ("stub_step",))
 
     store = ModelStore(tmp_path / "models")
 
-    def _stub_build_preprocessor(
-        *, tmp_dir: Path, save_steps: bool, ocr: OcrConfig, store: ModelStore
-    ):
-        calls.append((tmp_dir, save_steps, ocr, store))
-        return _StubPreprocessor()
+    def _stub_build_page_preparer(*, tmp_dir: Path, save_steps: bool, store: ModelStore):
+        calls.append((tmp_dir, save_steps, store))
+        return _StubPreparer()
 
     _original, _processed, steps = preprocess_preview(
-        sample_png, ocr, tmp_path, store, _stub_build_preprocessor
+        sample_png, ocr, tmp_path, store, _stub_build_page_preparer
     )
     assert steps == ["stub_step"]
-    assert calls == [(tmp_path, False, ocr, store)]
+    assert calls == [(tmp_path, False, store)]
 
 
 @pytest.mark.use_case("Preview_Preprocessing")

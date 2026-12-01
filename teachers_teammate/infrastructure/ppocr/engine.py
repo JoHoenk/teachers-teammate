@@ -60,9 +60,9 @@ class PpOcrProcessor(OCRProcessor):
             RunStoppedError: if "Stop now" was pressed while reading.
             OCRError: if the image cannot be read or the models misbehave.
         """
-        return self.read_page(image_path).text
+        return self.read(image_path, language="English").text
 
-    def read_page(self, image_path: Path, language: str = "English") -> PageReading:  # noqa: ARG002
+    def read(self, image: Path, *, language: str) -> PageReading:  # noqa: ARG002
         """Read the page and keep its lines: their text, their boxes and their confidence.
 
         *language* is not used: one model reads 50 languages.  The corners are fractions of the
@@ -75,13 +75,13 @@ class PpOcrProcessor(OCRProcessor):
             OCRError: if the image cannot be read or the models misbehave.
         """
         detector, recogniser = self._load()
-        image = read_image(image_path)
-        if image is None:
-            raise OCRError(image_unreadable(image_path))
-        height, width = image.shape[:2]
+        page = read_image(image)
+        if page is None:
+            raise OCRError(image_unreadable(image))
+        height, width = page.shape[:2]
         try:
             started = time.perf_counter()
-            boxes = detect(detector, image, self._settings)
+            boxes = detect(detector, page, self._settings)
             detected = time.perf_counter()
             rows = reading_order(boxes)
             lines: list[ReadLine] = []
@@ -92,7 +92,7 @@ class PpOcrProcessor(OCRProcessor):
                 for box in row:
                     if stop_requested(self._stop_event):
                         raise RunStoppedError
-                    text, confidence = self._read(recogniser, crop_line(image, box))
+                    text, confidence = self._read(recogniser, crop_line(page, box))
                     if text.strip():
                         words.append(text.strip())
                         confidences.append(confidence)
@@ -109,7 +109,7 @@ class PpOcrProcessor(OCRProcessor):
         except RunStoppedError, OCRError:
             raise
         except Exception as exc:  # cv2.error and shape errors from the models
-            _logger.warning("built-in reader failed on %s: %s", image_path, kind_of(exc))
+            _logger.warning("built-in reader failed on %s: %s", image, kind_of(exc))
             raise OCRError(READER_PAGE_FAILED) from exc
         _logger.debug(
             "built-in reader: %d boxes, %d lines, detection %.2fs, recognition %.2fs",

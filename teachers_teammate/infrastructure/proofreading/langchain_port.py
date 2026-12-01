@@ -12,19 +12,22 @@ says nothing counts as whole.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
+import time
 from typing import TYPE_CHECKING, Any, cast
 
+from ...application.ports import PortAnswer, StepRequest
 from ...domain.proofreading.result import FailureKind
+from ...domain.request_figures import RequestFigures
 from ...exceptions import TRUNCATED_MESSAGE
+from ...messages import message_of
 from ...texts.review import ANSWER_NOT_STRUCTURED
-from .port import PortAnswer, StepRequest
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from langchain_core.language_models import BaseChatModel
+
+    from ...messages import Message
 
 
 @dataclass(frozen=True)
@@ -32,11 +35,13 @@ class InvokeAnswer:
     """What one request to a model returned: the text, and how it ended."""
 
     text: str = ""
-    warning: str | None = None
+    cause: Message | None = None
     """Why the request did not answer as asked; ``None`` when it did."""
     truncated: bool = False
     """Whether the output limit cut the answer off: its end is missing, so it must not replace
     the text it was asked about."""
+    figures: RequestFigures = field(default_factory=RequestFigures)
+    """What the request cost: the provider's own token counts, and this computer's clock."""
 
 
 @dataclass(frozen=True)
@@ -48,8 +53,13 @@ class StructuredResult[T]:
     raw: str = ""
     """What the model said, for the repair request (empty when it said nothing usable)."""
     error: str = ""
-    """For ``transport``, the complete warning to show; otherwise the reason, for the model."""
+    """For ``invalid``, the reason to quote back to the model; for ``truncated``, why the answer
+    is unusable."""
     failure: FailureKind = ""
+    cause: Message | None = None
+    """Why a ``transport`` request never got an answer; the caller words it."""
+    figures: RequestFigures = field(default_factory=RequestFigures)
+    """What the request cost: the provider's own token counts, and this computer's clock."""
 
 
 #: The finish reasons that say the provider stopped at its output limit rather than because it
@@ -108,6 +118,31 @@ def rejected_request(exc: BaseException) -> bool:
     return isinstance(status, int) and status in _REJECTED_STATUSES
 
 
+def _timed(started: float) -> RequestFigures:
+    """Return the figures of a request that carried no answer: the seconds it took, nothing else."""
+    return RequestFigures(total_seconds=time.perf_counter() - started)
+
+
+def _count(value: object) -> int | None:
+    """Return *value* when the provider reported a token count, else ``None``."""
+    return value if isinstance(value, int) else None
+
+
+def _figures_of(message: object, *, started: float) -> RequestFigures:
+    """Return what one answer cost: the provider's token counts, and this computer's clock.
+
+    A provider that reports its usage names the counts ``input_tokens`` and ``output_tokens``; one
+    that reports nothing leaves them as ``None`` rather than as zeroes that look measured.
+    """
+    usage = getattr(message, "usage_metadata", None)
+    counts = usage if isinstance(usage, dict) else {}
+    return RequestFigures(
+        prompt_tokens=_count(counts.get("input_tokens")),
+        answer_tokens=_count(counts.get("output_tokens")),
+        total_seconds=time.perf_counter() - started,
+    )
+
+
 def invoke_langchain_chain(
     llm: BaseChatModel,
     *,
@@ -115,22 +150,26 @@ def invoke_langchain_chain(
     human: str,
     variables: dict[str, str],
     fallback: str,
-    failure: Callable[[Exception], str],
 ) -> InvokeAnswer:
     """Build a ``(system, human)`` chain and invoke it.
 
     The message the provider returned is kept instead of being parsed to its text: the finish
     reason lives in the message, and a parser drops it.  On any provider error, returns
-    *fallback* with the warning *failure* words for it.
+    *fallback* and the error's message, which the caller words.
     """
     from langchain_core.prompts import ChatPromptTemplate  # noqa: PLC0415
 
     template = ChatPromptTemplate.from_messages([("system", system), ("human", human)])
+    started = time.perf_counter()
     try:
         message = (template | llm).invoke(variables)
     except Exception as exc:  # noqa: BLE001  # LangChain raises provider-specific errors; degrade with a warning
-        return InvokeAnswer(fallback, failure(exc))
-    return InvokeAnswer(_message_text(message), truncated=answer_was_cut_off(message))
+        return InvokeAnswer(fallback, cause=message_of(exc), figures=_timed(started))
+    return InvokeAnswer(
+        _message_text(message),
+        truncated=answer_was_cut_off(message),
+        figures=_figures_of(message, started=started),
+    )
 
 
 def invoke_langchain_structured[T](
@@ -140,7 +179,6 @@ def invoke_langchain_structured[T](
     human: str,
     variables: dict[str, str],
     schema: type[T],
-    failure: Callable[[Exception], str],
     strict: bool = False,
 ) -> StructuredResult[T]:
     """Invoke *llm* constrained to *schema*.
@@ -150,7 +188,8 @@ def invoke_langchain_structured[T](
     text -- which is what the repair retry needs to quote back to the model.  A provider that
     cannot bind a schema at all, like one that refuses the schema it bound, answers nothing
     usable and is reported as ``invalid``: the caller falls back to a plain answer either way.
-    *failure* words the error of a request that failed, as :func:`invoke_langchain_chain`'s does.
+    A request that never reached the provider carries the error's message, which the caller
+    words.
     """
     from langchain_core.prompts import ChatPromptTemplate  # noqa: PLC0415
 
@@ -162,19 +201,21 @@ def invoke_langchain_structured[T](
         else:
             structured = llm.with_structured_output(schema, include_raw=True)
     except Exception as exc:  # noqa: BLE001  # NotImplementedError, TypeError, ValueError, ... all mean "cannot bind a schema"
-        return StructuredResult(error=failure(exc), failure="invalid")
+        return StructuredResult(failure="invalid", cause=message_of(exc))
     template = ChatPromptTemplate.from_messages([("system", system), ("human", human)])
+    started = time.perf_counter()
     try:
         answer = (template | structured).invoke(variables)
     except Exception as exc:  # noqa: BLE001  # LangChain raises provider-specific errors; degrade with a warning
         if rejected_request(exc):
             # The provider took the schema when it was bound but refuses it when it is sent
             # (e.g. OpenAI's json_schema on gpt-3.5-turbo): a plain answer may still work.
-            return StructuredResult(error=failure(exc), failure="invalid")
-        return StructuredResult(error=failure(exc), failure="transport")
+            return StructuredResult(failure="invalid", cause=message_of(exc))
+        return StructuredResult(failure="transport", cause=message_of(exc), figures=_timed(started))
     raw = answer.get("raw") if isinstance(answer, dict) else answer
+    figures = _figures_of(raw, started=started)
     if answer_was_cut_off(raw):
-        return StructuredResult(error=TRUNCATED_MESSAGE, failure="truncated")
+        return StructuredResult(error=TRUNCATED_MESSAGE, failure="truncated", figures=figures)
     parsed = answer.get("parsed") if isinstance(answer, dict) else answer
     if parsed is None:
         error = answer.get("parsing_error") if isinstance(answer, dict) else None
@@ -182,8 +223,9 @@ def invoke_langchain_structured[T](
             raw=_message_text(raw),
             error=str(error or ANSWER_NOT_STRUCTURED),
             failure="invalid",
+            figures=figures,
         )
-    return StructuredResult(parsed=cast("T", parsed), raw=_message_text(raw))
+    return StructuredResult(parsed=cast("T", parsed), raw=_message_text(raw), figures=figures)
 
 
 def _escape_braces(text: str) -> str:
@@ -223,13 +265,12 @@ class LangChainPort:
             human=_TEXT_VARIABLE,
             variables={"text": req.user},
             fallback="",
-            failure=req.failed,
         )
         if answer.truncated:
-            return PortAnswer(failure="truncated", error=TRUNCATED_MESSAGE)
-        if answer.warning is not None:
-            return PortAnswer(failure="transport", error=answer.warning)
-        return PortAnswer(raw=answer.text)
+            return PortAnswer(failure="truncated", error=TRUNCATED_MESSAGE, figures=answer.figures)
+        if answer.cause is not None:
+            return PortAnswer(failure="transport", cause=answer.cause, figures=answer.figures)
+        return PortAnswer(raw=answer.text, figures=answer.figures)
 
     def ask_structured(self, req: StepRequest) -> PortAnswer:
         """Send *req* constrained to its schema, through the provider's own mechanism."""
@@ -241,12 +282,13 @@ class LangChainPort:
             human=_TEXT_VARIABLE,
             variables={"text": req.user},
             schema=req.schema,
-            failure=req.failed,
             strict=self._strict,
         )
         return PortAnswer(
             raw=result.raw,
             parsed=result.parsed,
             failure=result.failure,
+            cause=result.cause,
             error=result.error,
+            figures=result.figures,
         )

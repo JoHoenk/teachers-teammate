@@ -10,6 +10,7 @@ builder runs for real.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -26,28 +27,34 @@ from teachers_teammate.domain.text import Text
 from teachers_teammate.exceptions import OCRError
 from teachers_teammate.infrastructure.file_discovery import FileDiscovery
 from teachers_teammate.infrastructure.pipeline import OCRPipeline
-from teachers_teammate.infrastructure.proofreading.chunking import ChunkingCorrector
+from teachers_teammate.application.engines import ChunkingCorrector
 from teachers_teammate.infrastructure.spacy_models import SpacyModels
+from teachers_teammate.infrastructure.stage_builder import PipelineComponentFactory
 from teachers_teammate.infrastructure.state_repository import StateRepository
 from teachers_teammate.infrastructure.storage_root import resolve_artifact_dir
-from teachers_teammate.interfaces import Corrector
+from teachers_teammate.interfaces import Corrector, Evaluator
 from tests.conftest import (
     make_config,
     pipeline_dependencies,
     reader_store,
     skip_no_reader_models,
 )
-from tests.fakes.fake_corrector import FakeCorrector, proofreading_factory
+from tests.fakes.fake_corrector import FakeCorrector, no_llm
 
 
 def _state_for(cfg, source: Path):
     return StateRepository(resolve_artifact_dir(cfg.output_dir) / "state").load(source)
 
 
-def _dependencies(tmp_path: Path, corrector: Corrector, **builders: object):
-    """Return what a run is given from outside: *corrector* proofreads, *builders* build the rest."""
+def _dependencies(
+    tmp_path: Path, corrector: Corrector, *, evaluator: Evaluator | None = None, **builders: Any
+):
+    """Return what a run is given from outside: *corrector* proofreads, *evaluator* reviews."""
     return pipeline_dependencies(
-        tmp_path, component_factory=proofreading_factory(corrector, **builders)
+        tmp_path,
+        corrector=corrector,
+        evaluator=evaluator,
+        component_factory=PipelineComponentFactory(build_llm=no_llm, **builders),
     )
 
 
@@ -116,21 +123,15 @@ def test_evaluation_stage_runs_and_persists(tmp_path: Path) -> None:
     evaluator = MagicMock()
     evaluator.evaluate.return_value = EvaluationOutcome("Grade: A. Well done.")
 
-    with (
-        patch(
-            "teachers_teammate.infrastructure.stage_builder.PortEvaluator",
-            return_value=evaluator,
-        ),
-    ):
-        rc = (
-            OCRPipeline(
-                cfg,
-                FileDiscovery().collect_input_files(cfg),
-                dependencies=_dependencies(tmp_path, corrector),
-            )
-            .run()
-            .exit_code
+    rc = (
+        OCRPipeline(
+            cfg,
+            FileDiscovery().collect_input_files(cfg),
+            dependencies=_dependencies(tmp_path, corrector, evaluator=evaluator),
         )
+        .run()
+        .exit_code
+    )
 
     assert rc == 0
     assert evaluator.evaluate.call_args.args[0] == "corrected answer"

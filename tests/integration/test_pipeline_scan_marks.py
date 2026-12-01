@@ -55,7 +55,7 @@ def _scan(input_dir: Path) -> Path:
 def _built_in_reader() -> MagicMock:
     """Return a built-in reader that gives the lines of :data:`_PAGES`, page by page."""
     reader = MagicMock()
-    reader.read_page.side_effect = list(_PAGES)
+    reader.read.side_effect = list(_PAGES)
     return reader
 
 
@@ -156,7 +156,7 @@ def test_a_run_with_an_ollama_reader_marks_through_the_built_in_reader(tmp_path:
 
     doc = _check_document(cfg, source, store)
 
-    assert built_in.read_page.call_count == len(_PAGES)
+    assert built_in.read.call_count == len(_PAGES)
     assert "belt" in doc.raw_plain
     _assert_marks_each_page(doc)
 

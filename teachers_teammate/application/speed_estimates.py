@@ -33,6 +33,7 @@ from ..config import Config, OcrConfig
 from ..domain.context_budget import BASE_NUM_CTX
 from ..domain.correction_policy import CorrectionOutput, normalize_output_mode
 from ..domain.data_location import ENGINE_OLLAMA
+from ..domain.engine_specs import steps_of
 from ..domain.hardware_profile import HardwareDetection
 from ..domain.model_catalog import AnswerLength, ModelCategory, find_spec, request_profile
 from ..domain.model_fit import rate_model
@@ -73,9 +74,9 @@ from ..domain.speed_records import (
 )
 from ..domain.system_facts import ServerFacts
 from ..infrastructure.performance_probe import PerformanceProbe, SpeedTestRequest
-from ..infrastructure.proofreading.corrector import exchange_cost
 from ..infrastructure.speed_store import SampleStore, SpeedStore
 from ..settings_schema import DEFAULTS, normalize_saved_ollama_url
+from .engines import exchange_cost
 from .ollama_server import OllamaServerService
 from .ports import OllamaClientFactory
 
@@ -837,7 +838,7 @@ def _page_time(
     return proofreading_time(
         speed,
         words,
-        exchange_cost(profile.exchange),
+        exchange_cost(profile.exchange.value),
         _proofreading_steps(profile, corrections_only=corrections_only),
         answer=answer,
     )
@@ -849,16 +850,8 @@ def _proofreading_mode(corrections_only: bool) -> str:
 
 
 def _proofreading_steps(profile: RequestProfile, *, corrections_only: bool) -> tuple[StepName, ...]:
-    """Return the steps a proofreading run sends for *profile*.
-
-    *Corrections only* stops after step ①; a model whose profile has no unclear check skips
-    step ③.
-    """
-    if corrections_only:
-        return ("correct",)
-    if profile.unclear_check:
-        return ("correct", "explain", "unclear")
-    return ("correct", "explain")
+    """Return the steps a proofreading run sends for *profile*."""
+    return steps_of(review=not corrections_only, unclear=profile.unclear_check)
 
 
 def _sample_speed(samples: Sequence[RunSample]) -> ModelSpeed | None:

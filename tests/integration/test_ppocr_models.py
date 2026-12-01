@@ -131,10 +131,10 @@ def test_a_drawn_page_is_read_exactly(tmp_path: Path) -> None:
 def test_a_drawn_page_gives_the_lines_it_was_read_as(tmp_path: Path) -> None:
     """
     Given  a page drawn with Pillow: 8 lines of black text, about 10 pt at 300 DPI
-    When   the page is read with read_page
+    When   the page is read with read
     Then   the lines' texts make the page's text, and their corners and confidence are the page's
     """
-    reading = PpOcrProcessor(reader_store(tmp_path)).read_page(_drawn_page(tmp_path))
+    reading = PpOcrProcessor(reader_store(tmp_path)).read(_drawn_page(tmp_path), language="English")
 
     assert [line.text for line in reading.lines] == _LINES
     assert "\n".join(line.text for line in reading.lines) == reading.text

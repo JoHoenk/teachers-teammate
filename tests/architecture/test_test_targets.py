@@ -31,7 +31,18 @@ LAYER_FOLDERS = {
     "domain": frozenset({"", "pkg", "domain", "core", "texts"}),
     "adapters": frozenset({"", "pkg", "domain", "core", "texts", "infrastructure"}),
     "services": frozenset(
-        {"", "pkg", "domain", "core", "texts", "infrastructure", "application", "cli"}
+        {
+            "",
+            "pkg",
+            "domain",
+            "core",
+            "ports",
+            "texts",
+            "engines",
+            "infrastructure",
+            "application",
+            "cli",
+        }
     ),
 }
 

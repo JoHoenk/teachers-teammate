@@ -145,7 +145,8 @@ they cannot open behind it.
   same answer (`ticked_steps`), so places are asked once per refresh.
 - The review is a child of proofreading: `ConfigPanel.review_will_run()` (ticked **and**
   proofreading ticked) is what `to_config()` / `lookup_config()` pass as `evaluation_enabled`, so
-  nothing counts a review the pipeline would drop (`StageBuilder.build_evaluation`). The tick itself
+  nothing counts a review the pipeline would drop (the run asks for a reviewer only when the
+  proofreading runs). The tick itself
   is saved.
 
 ### Requirements and their fixes

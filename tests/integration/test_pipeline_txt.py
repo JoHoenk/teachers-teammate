@@ -21,7 +21,8 @@ from teachers_teammate.domain.run_summary import FileOutcome, FileStatus
 from teachers_teammate.infrastructure.state_repository import StateRepository
 from teachers_teammate.infrastructure.storage_root import resolve_artifact_dir
 from tests.conftest import make_config, pipeline_dependencies
-from tests.fakes.fake_corrector import FakeCorrector, proofreading_factory
+from tests.fakes.fake_corrector import FakeCorrector
+from tests.fakes.fake_page_reader import FakePageReader
 
 
 @pytest.mark.use_case("TXT_Ingestion_Without_OCR")
@@ -118,9 +119,7 @@ def test_pipeline_txt_input_enters_correction_pipeline(tmp_path: Path) -> None:
         OCRPipeline(
             cfg,
             FileDiscovery().collect_input_files(cfg),
-            dependencies=pipeline_dependencies(
-                tmp_path, component_factory=proofreading_factory(corrector)
-            ),
+            dependencies=pipeline_dependencies(tmp_path, corrector=corrector),
         )
         .run()
         .exit_code
@@ -261,27 +260,25 @@ def test_pipeline_with_recognition_off_uses_text_files_and_skips_scans(
     (cfg.input_dir / "note.txt").write_text("Typed essay", encoding="utf-8")
     shutil.copy(sample_png, cfg.input_dir / "scan.png")
     events: list[FileOutcome] = []
-    ocr = MagicMock()
+    reader = FakePageReader()
 
-    with patch("teachers_teammate.infrastructure.pipeline.OCRStageService") as stage:
-        stage.return_value.read_pages = ocr
-        rc = (
-            OCRPipeline(
-                cfg,
-                FileDiscovery().collect_input_files(cfg),
-                progress=ProgressCallbacks(on_file_done=events.append),
-                dependencies=pipeline_dependencies(tmp_path),
-            )
-            .run()
-            .exit_code
+    rc = (
+        OCRPipeline(
+            cfg,
+            FileDiscovery().collect_input_files(cfg),
+            progress=ProgressCallbacks(on_file_done=events.append),
+            dependencies=pipeline_dependencies(tmp_path, page_reader=reader),
         )
+        .run()
+        .exit_code
+    )
 
     assert rc == 0
     by_name = {e.name: e for e in events}
     assert by_name["note.txt"].status is FileStatus.SAVED
     assert by_name["scan.png"].status is FileStatus.SKIPPED
     assert "switched off" in by_name["scan.png"].error
-    ocr.assert_not_called()
+    assert reader.calls == []
 
 
 @pytest.mark.rule("No_Log_Line_Holds_A_Text")

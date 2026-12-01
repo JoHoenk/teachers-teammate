@@ -11,6 +11,7 @@ import pytest
 from teachers_teammate.application.composition import build_app_services
 from teachers_teammate.config import OcrConfig
 from teachers_teammate.domain.local_models import PAGE_MODELS
+from teachers_teammate.domain.page_preparation import PreparedPage
 from teachers_teammate.domain.setting_values import PreprocessMethod
 from tests.conftest import fake_page_models_store, fake_reader_store
 
@@ -67,22 +68,22 @@ def test_preprocess_preview_uses_injected_component_factory(
     """
     Given  a ReaderService constructed with a custom component_factory
     When   preprocess_preview() is called
-    Then   the factory's build_preprocessor is used instead of the module default
+    Then   the factory's build_page_preparer is used instead of the module default
 
-    Regression guard: preprocess_preview() used to call
-    stage_builder.default_build_preprocessor directly, so the preview silently
-    diverged from a pipeline configured with a non-default factory.
+    Regression guard: preprocess_preview() used to call the default constructor
+    directly, so the preview silently diverged from a pipeline configured with a
+    non-default factory.
     """
     from teachers_teammate.infrastructure.stage_builder import (  # noqa: PLC0415
         PipelineComponentFactory,
     )
 
-    class _StubPreprocessor:
-        def preprocess(self, image_path):
-            return image_path, ["stub_step"]
+    class _StubPreparer:
+        def prepare(self, image, recipe):
+            return PreparedPage(image, ("stub_step",))
 
-    build_preprocessor = MagicMock(return_value=_StubPreprocessor())
-    factory = PipelineComponentFactory(build_preprocessor=build_preprocessor)
+    build_page_preparer = MagicMock(return_value=_StubPreparer())
+    factory = PipelineComponentFactory(build_page_preparer=build_page_preparer)
     store = MagicMock()
     reader = build_app_services(model_store=store, component_factory=factory).reader
     ocr = OcrConfig(preprocess_method=PreprocessMethod.AUTO)
@@ -90,9 +91,7 @@ def test_preprocess_preview_uses_injected_component_factory(
     _original, _processed, steps = reader.preprocess_preview(sample_png, ocr, tmp_path)
 
     assert steps == ["stub_step"]
-    build_preprocessor.assert_called_once_with(
-        tmp_dir=tmp_path, save_steps=False, ocr=ocr, store=store
-    )
+    build_page_preparer.assert_called_once_with(tmp_dir=tmp_path, save_steps=False, store=store)
 
 
 def test_the_page_models_are_installed_when_the_store_has_them(tmp_path: Path) -> None:

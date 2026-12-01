@@ -39,7 +39,7 @@ import time
 from typing import Any
 
 from teachers_teammate.domain.correction_prompts import correct_user, parameters
-from teachers_teammate.infrastructure.proofreading.schemas import (
+from teachers_teammate.application.engines._schemas import (
     Category,
     ExplainAnswer,
     ExplainNote,

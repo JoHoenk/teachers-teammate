@@ -6,9 +6,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
+from ...domain.page_preparation import PreparedPage
 from ...exceptions import PipelineInputError, RecognitionSwitchedOffError
 from ...interfaces import (
-    ImagePreprocessor,
     ImageUnit,
     InputPayload,
     InputProvider,
@@ -58,11 +58,12 @@ class PreprocessService:
         self,
         *,
         tmp_dir: Path,
-        preprocessor: ImagePreprocessor,
+        prepare: Callable[[Path], PreparedPage],
         provider_factory: Callable[[str, Path], InputProvider] | None = None,
     ) -> None:
+        """*prepare* is the text engines' preparation of one page, as the run's recipe asks."""
         self._tmp_dir = tmp_dir
-        self._preprocessor = preprocessor
+        self._prepare = prepare
         self._provider_factory = provider_factory or (
             lambda suffix, tmp_dir: get_input_provider(suffix, tmp_dir=tmp_dir)
         )
@@ -97,10 +98,10 @@ class PreprocessService:
         text_parts: list[str] = []
         for unit in payload.units:
             if isinstance(unit, ImageUnit):
-                proc_path, page_steps = self._preprocessor.preprocess(unit.path)
-                preprocessed.append(proc_path)
+                page = self._prepare(unit.path)
+                preprocessed.append(page.path)
                 originals.append(unit.path)
-                steps_per_page.append(tuple(page_steps))
+                steps_per_page.append(page.steps)
             elif unit.text:
                 text_parts.append(unit.text)
 

@@ -19,7 +19,7 @@ carries the text names the text language and the explanation language, so neithe
 nor answer format contain a language placeholder.
 
 The app no longer runs this path: it proofreads through the exchange
-(:class:`~teachers_teammate.infrastructure.proofreading.corrector.ExchangeCorrector`).  These
+(:class:`~teachers_teammate.application.engines.ExchangeCorrector`).  These
 correctors are what the evaluation tools measure, so a saved run stays comparable.
 """
 
@@ -35,6 +35,8 @@ if TYPE_CHECKING:
 
     from teachers_teammate.infrastructure.ollama_client import OllamaClient
 
+from teachers_teammate.application.engines import StepRunner
+from teachers_teammate.application.ports import ModelPort, StepRequest
 from teachers_teammate.domain.context_budget import (
     BASE_NUM_CTX,
     REVIEW_ANSWER_FACTOR,
@@ -46,8 +48,6 @@ from teachers_teammate.domain.proofreading.result import CorrectionOutcome
 from teachers_teammate.domain.request_profile import DEFAULT_REQUEST_PROFILE, RequestProfile
 from teachers_teammate.infrastructure.proofreading.langchain_port import LangChainPort
 from teachers_teammate.infrastructure.proofreading.ollama_port import OllamaPort
-from teachers_teammate.infrastructure.proofreading.port import ModelPort, StepRequest
-from teachers_teammate.infrastructure.proofreading.runner import StepRunner
 from teachers_teammate.interfaces import Corrector
 
 from .answer_format import resolve_format
@@ -441,7 +441,7 @@ class _ReviewCorrector(Corrector):
         """Correct in review mode; ``None`` means the answer was unusable (-> text mode).
 
         The rules of the requests themselves live in
-        :class:`~teachers_teammate.infrastructure.proofreading.runner.StepRunner`: a cut-off
+        :class:`~teachers_teammate.application.engines.StepRunner`: a cut-off
         answer is asked again, an answer that does not match the schema gets one repair request,
         a repair that cannot fit the window is skipped, and a transport error ends the step.
 

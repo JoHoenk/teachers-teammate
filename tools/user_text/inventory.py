@@ -211,12 +211,20 @@ INVARIANT_MESSAGES: frozenset[tuple[str, str]] = frozenset(
             "f'the flatten model answered the shape {out.shape}'",
         ),
         (
-            "teachers_teammate/infrastructure/proofreading/corrector.py",
+            "teachers_teammate/application/engines/_corrector.py",
             "this port sends no request",
         ),
         (
-            "teachers_teammate/infrastructure/proofreading/exchanges/base.py",
-            "f'unknown exchange {kind!r} (known: {known})'",
+            "teachers_teammate/application/engines/_corrector.py",
+            "this notation reader reads no answer",
+        ),
+        (
+            "teachers_teammate/application/engines/_engines.py",
+            "these text engines read no pages: they have no page ports",
+        ),
+        (
+            "teachers_teammate/application/engines/_exchanges.py",
+            "f'unknown exchange {exchange!r} (known: {known})'",
         ),
         (
             "teachers_teammate/infrastructure/proofreading/langchain_port.py",
@@ -246,7 +254,7 @@ INVARIANT_MESSAGES: frozenset[tuple[str, str]] = frozenset(
             "the pip process opened no output stream",
         ),
         (
-            "teachers_teammate/infrastructure/proofreading/schemas.py",
+            "teachers_teammate/application/engines/_schemas.py",
             "Category names other categories than CHANGE_CATEGORIES does",
         ),
     }

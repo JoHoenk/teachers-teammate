@@ -49,6 +49,7 @@ import shlex
 import sys
 from typing import cast
 
+from teachers_teammate.application.tool_composition import tool_engines
 from teachers_teammate.domain.correction_prompts import CORRECT_VARIANTS
 from teachers_teammate.domain.request_profile import SAMPLING_OPTIONS, RequestProfile
 from teachers_teammate.infrastructure.ollama_client import OllamaClient
@@ -80,7 +81,7 @@ from tools.evaluation.run import defaults, protocol, replay, run_log, runner
 from tools.evaluation.run.app_corrector import (
     BUILT_EXCHANGES,
     CorrectorFactory,
-    app_corrector_factory,
+    proofreader_factory,
 )
 from tools.evaluation.run.ports import OllamaChatPort, RecordingPort
 from tools.evaluation.run.progress import STYLES, Progress
@@ -211,13 +212,18 @@ def _seams(args: argparse.Namespace) -> runner.Seams:
                 source=args.replay_source,
                 records=args.replay_records,
             )
-        return app_corrector_factory(
-            cast(OllamaClient, client),
+        engines = tool_engines(
+            args.ollama_url,
+            client=cast(OllamaClient, client),
             timeout=args.timeout,
+            window=protocol.NUM_CTX,
+        )
+        return proofreader_factory(
+            engines,
             exchange=exchange,
             steps=steps,
-            num_ctx=protocol.NUM_CTX,
             profile=profile,
+            num_ctx=protocol.NUM_CTX,
         )
 
     def smoke(

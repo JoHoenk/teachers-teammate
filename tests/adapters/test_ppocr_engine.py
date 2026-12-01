@@ -158,12 +158,12 @@ def test_empty_lines_are_dropped(tmp_path: Path) -> None:
 def test_read_page_gives_a_line_per_row_with_its_text(tmp_path: Path) -> None:
     """
     Given  a fake detector with two lines
-    When   the page is read with read_page
+    When   the page is read with read
     Then   there is one line per row, in order, and their texts make the page's text
     """
     reader = _reader(tmp_path, _FakeRecogniser([1, 2]))
 
-    reading = reader.read_page(_page(tmp_path))
+    reading = reader.read(_page(tmp_path), language="English")
 
     assert [line.text for line in reading.lines] == ["a", "b"]
     assert reading.text == "a\nb"
@@ -177,7 +177,7 @@ def test_a_line_carries_its_boxes_as_fractions_of_the_page(tmp_path: Path) -> No
     """
     page = _page(tmp_path)  # 320 rows x 640 columns
 
-    reading = _reader(tmp_path, _FakeRecogniser([1, 2])).read_page(page)
+    reading = _reader(tmp_path, _FakeRecogniser([1, 2])).read(page, language="English")
 
     corners = [corner for box in reading.lines[0].boxes for corner in box]
     assert len(reading.lines[0].boxes[0]) == 4
@@ -195,7 +195,7 @@ def test_a_lines_confidence_is_the_lowest_of_its_boxes(tmp_path: Path) -> None:
     bars = [(60, 90, 40, 200), (60, 90, 300, 500)]
     reader = _reader(tmp_path, _FakeRecogniser([1, 3], peaks=[0.8, 0.5]), bars)
 
-    reading = reader.read_page(_page(tmp_path))
+    reading = reader.read(_page(tmp_path), language="English")
 
     assert reading.lines[0].confidence == pytest.approx(0.5)
 

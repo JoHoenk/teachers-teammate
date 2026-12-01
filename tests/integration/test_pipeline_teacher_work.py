@@ -9,7 +9,6 @@ times and check what the corrector receives, what the cache stores and what the 
 from __future__ import annotations
 
 from collections.abc import Callable
-from contextlib import ExitStack
 from pathlib import Path
 import shutil
 from unittest.mock import MagicMock, patch
@@ -25,7 +24,6 @@ from teachers_teammate.domain.teacher_work import TeacherWork, text_identity
 from teachers_teammate.infrastructure.file_discovery import FileDiscovery
 from teachers_teammate.infrastructure.pipeline import OCRPipeline
 from teachers_teammate.infrastructure.ocr_formats import text_of
-from teachers_teammate.infrastructure.stage_builder import PipelineComponentFactory
 from teachers_teammate.infrastructure.state_repository import (
     StateRepository,
     compute_file_hash,
@@ -33,7 +31,7 @@ from teachers_teammate.infrastructure.state_repository import (
 from teachers_teammate.infrastructure.storage_root import resolve_artifact_dir
 from teachers_teammate.interfaces import Corrector
 from tests.conftest import make_config, pipeline_dependencies, teacher_work_store
-from tests.fakes.fake_corrector import FakeCorrector, no_llm, proofreading_factory
+from tests.fakes.fake_corrector import FakeCorrector
 from tests.fakes.fake_reader import mock_reader
 
 
@@ -77,31 +75,18 @@ def _look_at(cfg, source: Path, keys: list[str]) -> None:
 
 
 def _run(cfg, *, corrector: Corrector | None = None, evaluator: MagicMock | None = None) -> int:
-    """Run the pipeline with *corrector* proofreading and the evaluator replaced by a double."""
-    factory = (
-        proofreading_factory(corrector)
-        if corrector is not None
-        else PipelineComponentFactory(build_llm=no_llm)
-    )
-    with ExitStack() as stack:
-        if evaluator is not None:
-            stack.enter_context(
-                patch(
-                    "teachers_teammate.infrastructure.stage_builder.PortEvaluator",
-                    return_value=evaluator,
-                )
-            )
-        return (
-            OCRPipeline(
-                cfg,
-                FileDiscovery().collect_input_files(cfg),
-                dependencies=pipeline_dependencies(
-                    cfg.output_dir.parent, component_factory=factory
-                ),
-            )
-            .run()
-            .exit_code
+    """Run the pipeline with *corrector* proofreading and *evaluator* as the content review."""
+    return (
+        OCRPipeline(
+            cfg,
+            FileDiscovery().collect_input_files(cfg),
+            dependencies=pipeline_dependencies(
+                cfg.output_dir.parent, corrector=corrector, evaluator=evaluator
+            ),
         )
+        .run()
+        .exit_code
+    )
 
 
 def _proofreading_config(tmp_path: Path, **overrides: object):

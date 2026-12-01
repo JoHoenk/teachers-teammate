@@ -18,7 +18,7 @@ from teachers_teammate.domain.proofreading.edits import EditPart
 from teachers_teammate.domain.proofreading.result import CorrectionOutcome
 from teachers_teammate.domain.proofreading.review import CorrectionReview, EditNote
 from teachers_teammate.exceptions import StageError, StageErrorKind
-from teachers_teammate.infrastructure.proofreading.chunking import ChunkingCorrector
+from teachers_teammate.application.engines import ChunkingCorrector
 from teachers_teammate.interfaces import Corrector
 from teachers_teammate.texts.review import EXPLANATIONS_MISSING
 from tools.evaluation.core.performance import Performance, RequestStats

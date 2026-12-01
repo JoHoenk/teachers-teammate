@@ -25,9 +25,9 @@ import unicodedata
 
 from rapidfuzz.distance import Levenshtein
 
+from teachers_teammate.domain.ocr_text import clean_ocr_text
 from teachers_teammate.domain.text import Text
 from teachers_teammate.infrastructure.ocr_formats import OcrOutputPostprocessor
-from teachers_teammate.infrastructure.ocr_text_cleaner import clean_ocr_text
 
 from .records import Flags
 

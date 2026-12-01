@@ -9,17 +9,41 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING
 
+from ...application.ports import PortAnswer, StepRequest
 from ...domain.context_budget import BASE_NUM_CTX, ContextBudget
+from ...domain.request_figures import RequestFigures
 from ...exceptions import TRUNCATED_MESSAGE, ResponseTruncatedError, RunStoppedError
+from ...messages import message_of
 from ..ollama_request import ensure_prompt_fits, proofreading_options
 from .langchain_port import rejected_request
-from .port import PortAnswer, StepRequest
 
 if TYPE_CHECKING:
     from ..ollama_client import OllamaClient
+    from ..ollama_request import ChatStats
 
 REVIEW_TIMEOUT_CAP = 600.0
 """Upper bound in seconds for a request whose answer is long, whatever the text length is."""
+
+_NANOSECONDS = 1e9
+"""What one second is in the durations the server reports: Ollama counts them in nanoseconds."""
+
+
+def _figures_of(stats: ChatStats, *, seconds: float) -> RequestFigures:
+    """Return what the server reported of one answer, in seconds, and this computer's clock.
+
+    The server's own durations are kept apart — reading the request, writing the answer, loading
+    the model — because each measures something different; *seconds* is what the whole request
+    took from here, the wait included.
+    """
+    return RequestFigures(
+        done_reason=stats.done_reason,
+        prompt_tokens=stats.prompt_eval_count,
+        answer_tokens=stats.eval_count,
+        prompt_seconds=stats.prompt_eval_duration / _NANOSECONDS,
+        answer_seconds=stats.eval_duration / _NANOSECONDS,
+        load_seconds=stats.load_duration / _NANOSECONDS,
+        total_seconds=seconds,
+    )
 
 
 def _review_timeout(base_timeout: float, text: str) -> float:
@@ -85,28 +109,26 @@ class OllamaPort:
             if schema is not None and rejected_request(exc):
                 # An older server or a model that refuses ``format``: a plain answer may still
                 # work, so this is an unusable answer, not an unreachable server.
-                return PortAnswer(failure="invalid", error=req.failed(exc))
-            return PortAnswer(failure="transport", error=req.failed(exc))
+                return PortAnswer(failure="invalid", cause=message_of(exc))
+            return PortAnswer(failure="transport", cause=message_of(exc))
         if stats.truncated:
             return self._cut_off(started)
         return PortAnswer(
-            raw=text,
-            prompt_tokens=stats.prompt_eval_count,
-            answer_tokens=stats.eval_count,
-            seconds=time.perf_counter() - started,
+            raw=text, figures=_figures_of(stats, seconds=time.perf_counter() - started)
         )
 
     @staticmethod
     def _cut_off(started: float) -> PortAnswer:
-        """Return the answer of a request the window cut off, with no figures of its own.
+        """Return the answer of a request the window cut off: no answer, and no token counts.
 
         Half an answer is no answer, and what a partial one cost says nothing about the request:
-        the figures of the request before it must not be read as this one's.
+        the figures of the request before it must not be read as this one's.  The seconds the
+        server spent on it are the only number that is this request's own.
         """
         return PortAnswer(
             failure="truncated",
             error=TRUNCATED_MESSAGE,
-            seconds=time.perf_counter() - started,
+            figures=RequestFigures(total_seconds=time.perf_counter() - started),
         )
 
     def _timeout_of(self, req: StepRequest) -> float:

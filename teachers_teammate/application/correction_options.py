@@ -5,11 +5,11 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 
 from ..config import Config
-from ..domain.correction_policy import CorrectionOutput
 from ..domain.formatted_text import TextFormat
 from ..domain.prompt_text import migrate_saved_default
 from ..domain.review_prompts import notation_hint
 from ..settings_schema import DEFAULTS
+from .engines import exchange_prompts
 
 
 def proofreading_prompts(config: Config) -> tuple[tuple[str, str], ...]:
@@ -20,12 +20,7 @@ def proofreading_prompts(config: Config) -> tuple[tuple[str, str], ...]:
     step ① alone; a model without the unclear check leaves step ③ out.  The step is a key:
     the adapter names it, through :func:`teachers_teammate.texts.review.prompt_step_title`.
     """
-    from ..infrastructure.proofreading.corrector import exchange_prompts  # noqa: PLC0415
-
-    return exchange_prompts(
-        config.correction_profile,
-        corrections_only=config.correction_output == CorrectionOutput.TEXT,
-    )
+    return exchange_prompts(config.correction_profile, steps=config.correction_steps)
 
 
 def evaluation_fixed_instructions(text_format: TextFormat) -> str:

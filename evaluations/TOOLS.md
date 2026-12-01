@@ -62,7 +62,7 @@ Then write the gate record in `$EVALS/gates/` and enter the catalog values
 ## Gate 1: the structured-output check
 
 **Request.** The app's own exchange, `TextFirstExchange`
-(`infrastructure/proofreading/exchanges/text_first.py`), on the app's `OllamaPort` with every request
+(`application/engines/_text_first.py`), on the app's `OllamaPort` with every request
 recorded: ① the corrected text, ② the explanation of every change, ③ the unclear wording. No
 request is rebuilt here, so the gate cannot drift from the app — the prompt, the answers' shapes,
 the window check, the timeouts, the cut-off retry, the text budget and what a failed step means

@@ -91,12 +91,13 @@ STR_ERRORS_LEFT: dict[str, int] = {
 STR_ERRORS_JUSTIFIED: dict[str, int] = {
     # The answer's schema error is sent back to the model, which is asked again; a teacher never
     # sees it, and no line holds it.
-    "teachers_teammate/infrastructure/proofreading/schemas.py": 2,
+    "teachers_teammate/application/engines/_schemas.py": 2,
 }
 
 #: The modules, besides the composition root, that wire concrete classes for an entry point.
 WIRING = (
     COMPOSITION,
+    f"{PACKAGE}/application/tool_composition.py",
     f"{PACKAGE}/gui/composition.py",
     f"{PACKAGE}/gui/__main__.py",
     f"{PACKAGE}/cli_composition.py",
@@ -113,7 +114,6 @@ MODEL_BUILDERS = (f"{PACKAGE}/infrastructure/llm_factory.py",)
 #: The functions of the tools that still guess a notation: module -> the functions.  Only shrinks;
 #: the tools read a text's notation from the caller like the app does.
 TOOL_NOTATION_DEFAULTS: dict[str, frozenset[str]] = {
-    "tools/evaluation/run/app_corrector.py": frozenset({"correct", "max_text_chars", "pieces"}),
     "tools/evaluation/run/one_request/correction.py": frozenset(
         {"correct", "max_text_chars", "request_messages"}
     ),
@@ -395,10 +395,10 @@ def _read_as_a_sentence(handler: ast.ExceptHandler) -> bool:
 
 
 def _sentence_counts() -> dict[str, int]:
-    """Return how many handlers of the infrastructure read their error as a sentence, per module."""
+    """Return how many handlers of the infrastructure and the engines read their error as one."""
     found: dict[str, int] = {}
     for name, text in _sources().items():
-        if not name.startswith(f"{PACKAGE}/infrastructure/"):
+        if not name.startswith((f"{PACKAGE}/infrastructure/", f"{PACKAGE}/application/engines/")):
             continue
         handlers = [
             node for node in ast.walk(ast.parse(text)) if isinstance(node, ast.ExceptHandler)
@@ -411,7 +411,7 @@ def _sentence_counts() -> dict[str, int]:
 
 def test_a_handler_does_not_read_its_error_as_a_sentence() -> None:
     """
-    Given  every handler of the infrastructure
+    Given  every handler of the infrastructure and of the text engines
     When   ``str(name)`` and ``f"{name}"`` of the error an ``except … as name`` caught are read
     Then   each such site is in ``STR_ERRORS_LEFT`` or ``STR_ERRORS_JUSTIFIED``: a foreign error's
            words can quote the text that was sent, so a line, a row and a sentence hold the kind

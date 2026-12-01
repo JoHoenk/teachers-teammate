@@ -3,7 +3,7 @@
 A test writes the outcomes it expects the exchange to give, in order; the corrector hands them out
 and records every text and format it was asked for.  It is a real
 :class:`~teachers_teammate.interfaces.Corrector`, so a stage method added to the interface fails
-when the fake is built, and a test gives it to the run through :func:`proofreading_factory`
+when the fake is built, and a test gives it to the run through ``PipelineDependencies.corrector``
 instead of patching ``StageBuilder`` or ``build_llm``.
 """
 
@@ -14,7 +14,6 @@ from dataclasses import dataclass
 from unittest.mock import MagicMock
 
 from teachers_teammate.domain.proofreading.result import CorrectionOutcome
-from teachers_teammate.infrastructure.stage_builder import PipelineComponentFactory
 from teachers_teammate.interfaces import Corrector, TextFormat
 
 
@@ -76,17 +75,3 @@ def no_llm(**_settings: object) -> MagicMock:
     A run builds the port before any stage asks it; the stage that would ask is a fake.
     """
     return MagicMock()
-
-
-def proofreading_factory(corrector: Corrector, **builders: object) -> PipelineComponentFactory:
-    """Return the component factory of a run whose proofreading *corrector* answers.
-
-    Every stage that asks for a corrector gets *corrector*, whatever port, profile and settings a
-    real exchange would be built from: a test that cares about those asserts on the requests the
-    corrector recorded.  *builders* replace further builders of the factory.
-    """
-    return PipelineComponentFactory(
-        build_corrector=lambda **_stage: corrector,
-        build_llm=no_llm,
-        **builders,  # ty: ignore[invalid-argument-type]
-    )

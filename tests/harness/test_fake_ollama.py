@@ -23,7 +23,7 @@ from teachers_teammate.domain.correction_prompts import correct_user, explain_us
 from teachers_teammate.domain.ollama_discovery import WaitKind
 from teachers_teammate.infrastructure import ollama_client, ollama_stream
 from teachers_teammate.infrastructure.ollama_client import OllamaClient
-from teachers_teammate.infrastructure.proofreading.schemas import (
+from teachers_teammate.application.engines._schemas import (
     UnclearAnswer,
     explain_schema,
     parse_explain,

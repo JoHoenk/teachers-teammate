@@ -549,7 +549,7 @@ dialog shows the request that is sent and a profile change re-runs only that mod
   does not send that request; the evaluation tools measure it per model.
 - **A cut-off answer is asked once more** (`cut_off_tries`: not for an online service and not at
   temperature 0, where it would be the same answer); a cut-off *repair* answer is not retried
-  (`infrastructure/proofreading/runner.py`).
+  (`application/engines/_runner.py`).
 
 ## Text recognition engines
 
@@ -597,12 +597,12 @@ stored pages are read again.
 
 ### The lines of a page
 
-`PpOcrProcessor.read_page` returns a `PageReading` (`domain/page_layout.py`): the text
-`process_image` gives, plus a `ReadLine` per non-empty row — its text, the lowest `ctc_decode`
+`PpOcrProcessor.read` — the *PageReader* of `application/ports.py` — returns a `PageReading`
+(`domain/page_layout.py`): the text `process_image` gives, plus a `ReadLine` per non-empty row — its text, the lowest `ctc_decode`
 confidence of its boxes, and its boxes' corners as fractions of the page's width and height, so
 a mark drawn over a stored image of another size still sits on the line.  `process_image`
-returns `read_page(...).text`.  An engine without a layout of its own — an Ollama reader, a
-PDF's text layer — takes the interface's default and returns the text alone.
+returns `read(...).text`.  An engine without a layout of its own — an Ollama reader, a PDF's
+text layer — returns the text alone.
 
 **Do the rows line up with the written lines?**  `tools/dev/page_lines.py` measures it:
 
@@ -720,10 +720,10 @@ reading, between two readings of the same page; everything after it is between c
 
     boxes ──①── reading (R) ──②── transcription (T) ──③── corrected text (C)
 
-① is `infrastructure/text_alignment.py`: RapidFuzz's character opcodes of the joined pages against
-the plain text of the stored reading, then `domain/page_layout.py:place`, which keeps a line only
-where its stretch of R is at least `PLACE_MIN` similar to what the reader read.  It runs only while
-an engine reads the pages (`infrastructure/workflow/scan_places.py`, built by
+① is `application/engines/_scan_places.py`: RapidFuzz's character opcodes of the joined pages
+against the plain text of the stored reading, then `domain/page_layout.py:place`, which keeps a line
+only where its stretch of R is at least `PLACE_MIN` similar to what the reader read.  It runs only
+while an engine reads the pages (`ScanPlaces` there, built by
 `StageBuilder.build_scan_places`), and the places are stored beside the reading
 (`DocumentState.reading_layout`, `LAYOUT_VERSION`, the identity of R).  They are never made afterwards:
 a reading without them, or with places that are stale or of an older version, shows no mark until
@@ -746,7 +746,7 @@ by does not change.
 **Measured on 8 handwritten pages** (4 ink photos, 4 pencil scans, 178 written lines): the
 built-in reader's rows line up with 78 % of the written lines (43/43 printed); how far a row's
 confidence predicts its misread words is the comment on `CONFIDENCE_BANDS`, and which alignment
-holds on misread text, at what cost, the docstring of `infrastructure/text_alignment.py`.
+holds on misread text, at what cost, the docstring of `application/engines/_scan_places.py`.
 
 **Not measured:** those figures come from one typed reference beside the pages, not from an Ollama
 reading of a teacher's own scans, and the gate behind the decision — at most 5 % of the shown marks
@@ -817,10 +817,13 @@ and **Original page** (`"none"`).  `infrastructure/preprocessing/` holds all of 
 - `identity.py` — `available_page_steps(store)`: which page models a store can run, without
   importing OpenCV (the cache key needs it for every page).  The identity itself is
   `domain/local_models.py` (`AUTO_VERSION`, `auto_output`, `auto_identity`).
-- `recipes.py` — `steps_for(ocr, store)`: `none` → `[]`, anything else → `auto_steps(ocr.engine,
-  store)`.  `stage_builder.default_build_preprocessor(tmp_dir, save_steps, ocr, store)` is
-  `StepPipeline(steps_for(ocr, store or ModelStore()), …)`; the factory, `preprocess_preview`, the
-  speed probe and `tools/dev/ocr_page_tokens.py` all pass the model store through.
+- `recipes.py` — `steps_for(recipe, store)`: `none` → `[]`, anything else →
+  `auto_steps(recipe.engine, store)`, for the `PreparationRecipe` an `OcrConfig.recipe` gives.
+  `RecipePreparer` is the *PagePreparer*: one `StepPipeline` per recipe, so the page models load
+  once.  The run prepares each page through the engines' reader (`PageReadingService.prepare`), the
+  preview through `preprocess_preview`; both get it from
+  `stage_builder.default_build_page_preparer`.  The speed probe and
+  `tools/dev/ocr_page_tokens.py` pass the model store through too.
 
 **The gates are conservative on purpose.**  Every step acts only where its measurement says so
 and leaves the page alone otherwise, so a clean scan passes unchanged; a thing the steps get
@@ -1336,9 +1339,10 @@ Beside Chandra's `data-*` HTML, HTML a model writes on its own (`<table>`, `<p>`
 `<strike>`, …) is recognised as markup; a `# ` before a number (`# 3 Äpfel`) is not a heading.
 
 **Answers of the proofreading and review models** pass through the same cleaning before they
-are stored (`normalize_llm_answer` / `clean_llm_answer` in `ocr_formats/__init__.py`, applied
-by the correctors and evaluators via `tidy_answer`): reasoning blocks, control tokens and a
-wrapping code fence are removed. A correction of a Markdown text is read as Markdown and
+are stored: reasoning blocks, control tokens and a wrapping code fence are removed
+(`domain/ocr_text.py:clean_llm_answer`, which the content review applies), and a proofreading
+answer is read back through the *NotationReader*'s `normalize` (`ocr_formats/__init__.py:
+normalize_llm_answer`), which the engines are handed. A correction of a Markdown text is read as Markdown and
 written back canonically; for a plain text, markup the model added on its own is removed. A
 failed call returns its fallback untouched.
 
@@ -1390,7 +1394,7 @@ text_format).plain`, crossed-out words included, real names.  The exchange makes
 text of what it was sent, so the two producers that change that text fix the offsets before
 anything stores them:
 
-- **Pieces** (`infrastructure/proofreading/chunking.py`).  A text longer than one request is
+- **Pieces** (`application/engines/_chunking.py`).  A text longer than one request is
   proofread in pieces.  Each piece's plain text is found in the whole plain text from a forward
   cursor; its review is shifted by that start, the edit ids are renumbered over the whole text
   and `EditNote.sentences` is recomputed from it (`merge_reviews`).  A piece whose plain text is
@@ -1471,7 +1475,7 @@ Link tooltips in the diff are shown from a `ToolTip` event handler, not through 
 `title` attribute: Qt does not decode entities in attribute values, so a quote in an
 explanation would show as `&quot;`.
 
-`pydantic` is imported by `infrastructure/proofreading/schemas.py` (and by the tools'
+`pydantic` is imported by `application/engines/_schemas.py` (and by the tools'
 `one_request/correction_schema.py`), so it is declared in `pyproject.toml` (it already arrives
 with `ollama`).
 
@@ -1487,7 +1491,7 @@ and list are tested with pytest-qt in `tests/gui/test_gui_text_views.py` and
 The exchange is the shape of the proofreading the app runs: three requests instead of one, and
 the edits are always the diff of the student's text against the corrected text, so the model
 explains edits but never places them.  `ExchangeCorrector`
-(`infrastructure/proofreading/corrector.py`) is the pipeline's `Corrector`: it runs the text-first exchange
+(`application/engines/_corrector.py`) is the pipeline's `Corrector`: it runs the text-first exchange
 over a `ModelPort` and returns the edit-based review as it is, so what it makes is what the cache
 stores and every reader reads.
 
@@ -1501,13 +1505,17 @@ stores and every reader reads.
 | `domain/proofreading/paragraph_gaps.py` | `collapse()` / `restore_gaps()`: narrow a long run of blank lines before the request, put the student's gaps back after it |
 | `domain/proofreading/text_loss.py` | `measure()` / `dropped_text()`: what an answer kept of the text it was sent, for the guard of step ① |
 | `domain/correction_prompts.py` | the fixed English system prompts of the three steps, the parameter and notes blocks, the batch body of step ②, the repair message, `PROMPT_VERSION` |
-| `infrastructure/proofreading/port.py` | `ModelPort` (Bridge), `StepRequest`, `PortAnswer`: what a step asks and what came back |
+| `application/ports.py` | the ports of the text engines, `ModelPort` among them, with `StepRequest`, `PortAnswer` and `RequestFigures`: what a step asks and what came back (`ports_lib`) |
 | `infrastructure/proofreading/ollama_port.py` | `OllamaPort`: a local or school server, over the app's own client; the one port that knows its window |
 | `infrastructure/proofreading/langchain_port.py` | `LangChainPort` and the LangChain calls behind it: the provider binds the schema and owns the window |
-| `infrastructure/proofreading/runner.py` | `StepRunner`: cut-off tries, one repair, window check, timeout |
-| `infrastructure/proofreading/schemas.py` | the answer schemas of steps ② and ③ with their parsers |
-| `infrastructure/proofreading/exchanges/` | `Exchange` protocol, `EXCHANGES` registry, `TextFirstExchange` |
-| `infrastructure/proofreading/chunking.py` | `ChunkingCorrector`: a text longer than one request is proofread in pieces and the results joined; `Corrector.pieces()` counts them |
+| `application/engines/_runner.py` | `StepRunner`: cut-off tries, one repair, window check, timeout |
+| `application/engines/_schemas.py` | the answer schemas of steps ② and ③ with their parsers |
+| `application/engines/` | the API (`__init__`): `TextEngines`, the `Exchange` protocol and its `EXCHANGES` registry; `TextFirstExchange` in `_text_first.py`, `PortEvaluator` in `_content_review.py` |
+| `application/engines/_chunking.py` | `ChunkingCorrector`: a text longer than one request is proofread in pieces and the results joined; `Corrector.pieces()` counts them |
+| `application/engines/_proofread_text.py` | `ProofreadText`: the proofreading step of a run — hide the names, cut out the task text, proofread, put the names back and move the review with them; `pieces()` says how many requests a text takes |
+| `application/engines/_engines.py` | `TextEngines`: what a run, a comparison, the speed test and the tools ask — `proofreader`, `reviewer`, `reader`, `prompts`, `cache_part`, `cost` for a spec; `PagePorts` and `EngineSinks`, what it is built with |
+| `application/engines/_specs.py` | the spec a `Config` gives: `proofread_spec`, `review_spec`, `read_spec` |
+| `infrastructure/model_connections.py` | the *ModelConnections* adapter: opens the `ModelPort` of a provider and model; whether a request leaves this computer is Privacy's `data_flow.llm_online` |
 
 **The three steps.** ① *Correct* sends the shielded text and gets plain text back; its answer
 is restored into the source notation and stored. ② *Explain* sends the sentences of a batch
@@ -1586,20 +1594,19 @@ failed, the answer lacks part of what was asked, so `ExchangeCorrector` sets
 `CorrectionOutcome.fell_back` and the file processor drops the speed sample of that document: its
 requests would be counted into the answer length of a mode that answered in full.
 
-**The stage builder** (`infrastructure/stage_builder.py:build_corrector`) builds the corrector
-from the run's settings: on Ollama an `OllamaPort` with the run's proofreading window and
-`ocr_timeout`, on an online provider a `LangChainPort` over the provider's chat model (strict
-schema for `openai`), always wrapped in `ChunkingCorrector` so a long text goes out in pieces.
-`PipelineComponentFactory.build_corrector(port, settings, profile, cut_off_tries)` is the seam a
-test replaces; the cut-off tries come from step ①'s temperature, because ① is the step whose
-answer is as long as the text.  `ProofreadingSettings` carries what the teacher set (level,
-explanation language, notes, corrections only); the connection's own settings (`num_ctx`,
+**The engines** (`application/engines/_engines.py:TextEngines.proofreader`) build the corrector
+from the spec a `Config` gives: the connection opens as an `OllamaPort` with the window the spec
+names and the run's `ocr_timeout`, or as a `LangChainPort` over the provider's chat model (strict
+schema for `openai`), and the corrector is wrapped in `ChunkingCorrector` unless the window is
+unbounded, so a long text goes out in pieces.  The cut-off tries come from step ①'s temperature,
+because ① is the step whose answer is as long as the text.  The spec carries what the teacher set
+(level, explanation language, notes, the steps); the connection's own settings (`num_ctx`,
 `strict_schema`) belong to the port.
 
 **Adding an exchange.** Implement `Exchange` (`proofread`, `max_text_chars`, `cost_model`),
 register it in `EXCHANGES` under its `ExchangeKind`, and build it through `build_exchange()`
 so the port, the cut-off tries and the clause check arrive the same way for every exchange.
-Nothing outside `infrastructure/proofreading/` sees an exchange's own answer schema: each
+Nothing outside `application/engines/` sees an exchange's own answer schema: each
 exchange maps its answer to `ExchangeResult`, and the GUI, the DOCX builder and the cache read
 `CorrectionReview` only.
 
@@ -1699,7 +1706,7 @@ window probes in a background task and shows the queue again.
 
 ### Long texts are proofread in pieces
 
-`ChunkingCorrector` (`infrastructure/proofreading/chunking.py`) decorates the exchange corrector
+`ChunkingCorrector` (`application/engines/_chunking.py`) decorates the exchange corrector
 in `stage_builder.py`; an online provider's port has no window, so `_chunked` leaves it unwrapped —
 it asks for both notations and wraps when either is bounded, since the budget depends on the text's
 notation and there is no text yet. On **every call** it asks its inner corrector for

@@ -47,7 +47,7 @@ from teachers_teammate.domain.proofreading.result import StepName
 from teachers_teammate.infrastructure.ollama_client import OllamaClient
 from teachers_teammate.infrastructure.ollama_server_client import OllamaServerClient
 from teachers_teammate.infrastructure.ollama_request import ChatStats
-from teachers_teammate.infrastructure.proofreading.corrector import exchange_cost
+from teachers_teammate.application.engines import exchange_cost
 from teachers_teammate.infrastructure.performance_probe import PerformanceProbe
 from teachers_teammate.domain.speed_records import (
     RunSample,
@@ -210,7 +210,7 @@ def _exchange_time(
     return proofreading_time(
         ModelSpeed(read_tps=1000.0, write_tps=100.0, chars_per_token=chars_per_token),
         words,
-        exchange_cost(profile.exchange),
+        exchange_cost(profile.exchange.value),
         steps,
         answer=answer,
     )

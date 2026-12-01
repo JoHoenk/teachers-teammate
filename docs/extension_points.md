@@ -132,15 +132,16 @@ over them are their work (`TeacherWork.not_task`), hold for that document alone,
 ## New OCR engine
 
 Id in `OCR_ENGINE_NAMES` (`domain/data_location.py`); a `build_<engine>_ocr` field and branch in
-`PipelineComponentFactory` / `StageBuilder.build_ocr` (`infrastructure/stage_builder.py`); its
+`PipelineComponentFactory` / `StageBuilder.build_reader` (`infrastructure/stage_builder.py`); its
 cache identity in `ocr_key` (`cache_keys.py`); a check in
 `_ocr_engine_issues`, an `IssueKind` and its row in
 `gui/_fix_targets.py:fix_for`; its label in `texts/addons.py:OCR_ENGINE_LABELS`. The built-in
 reader is `ppocr` (`infrastructure/ppocr/`), its version `READER_VERSION` in
-`domain/local_models.py`. An engine that knows where its words sit on the page overrides
-`read_page` and returns `PageReading(text, lines)` (`domain/page_layout.py`); one that does not
-takes the interface's default, and the built-in reader reads its pages alongside for the Check
-tab's marks (`StageBuilder.build_scan_places`). See {doc}`development`
+`domain/local_models.py`. An engine that knows where its words sit on the page is a *PageReader*
+(`application/ports.py`): `read(image, *, language)` returns a `PageReading(text, lines)`
+(`domain/page_layout.py`); one that does not answers the text alone, and the built-in reader reads
+its pages alongside for the Check tab's marks (`StageBuilder.build_scan_places`). See
+{doc}`development`
 → "Text recognition engines"
 
 ## A model file the app runs itself
@@ -305,11 +306,12 @@ evaluation tools use the same `request_profile(tag, provider)` / `review_tempera
 
 ## New proofreading exchange
 
-Implement `Exchange` (`proofread`, `max_text_chars`, `cost_model`) in a module of
-`infrastructure/proofreading/exchanges/`, register it in `EXCHANGES` under its `ExchangeKind`
-(`domain/proofreading/result.py`), and build it through `build_exchange()` so port, cut-off tries
-and clause check arrive the same way. Map the exchange's own answer schema to `ExchangeResult`:
-nothing outside `infrastructure/proofreading/` may see it.
+Implement `Exchange` (`proofread`, `max_text_chars`, `prompts`, `cost_model`) in a private module of
+`application/engines/` and register its factory under its id with `register_exchange()` (the app's
+own ids are the `ExchangeKind` values, `domain/proofreading/result.py`); it is built through
+`build_exchange()`, so the port, the notation reader, the cut-off tries and the clause check arrive
+the same way. Map the exchange's own answer schema to `ExchangeResult`:
+nothing outside `application/engines/` may see it.
 
 What step ① sends is not quite the text it was given: `domain/proofreading/markdown_shield.py`
 strips the notation of a Markdown text, and `domain/proofreading/paragraph_gaps.py` narrows a run
@@ -325,8 +327,8 @@ The three system prompts (`CORRECT_SYSTEM`, `EXPLAIN_SYSTEM`, `UNCLEAR_SYSTEM`,
 travel in the user message. Step ① variants: `CORRECT_VARIANTS`, adopted per model in
 `STEP_ONE_PROMPTS`, hashed into the cache key by `prompt_identity()`. A step's key is what
 travels; the heading a teacher reads over its prompt is `texts/review.py:PROMPT_STEP_TITLES`.
-Answer schemas of steps ② and ③: `infrastructure/proofreading/schemas.py`; retry and repair rules:
-`runner.py:StepRunner`. See {doc}`development` → "Request profiles: temperatures and prompts per
+Answer schemas of steps ② and ③: `application/engines/_schemas.py`; retry and repair rules:
+`application/engines/_runner.py:StepRunner`. See {doc}`development` → "Request profiles: temperatures and prompts per
 model"
 
 ## Stored review / Word file explanations
@@ -384,9 +386,9 @@ correctors about the same transcription, one after another.
   atomically and counts into the retention and
   *Delete stored results*. The retention expires one model's answers together. It is the only place that writes `ComparedResult`
   (`domain/proofreading/compared_result.py`); the answer holds the text and is never logged.
-- `infrastructure/workflow/proofread_unit.py:proofread_unit_for` is the one unit that hides names,
-  proofreads and restores them; a comparison and `FileProcessor` share it, so a compared answer
-  goes the way a run's text goes (`SentRecord` included).
+- `TextEngines.proofreader(spec)` (`application/engines/`) is the one unit that hides names,
+  proofreads and restores them; a comparison and `FileProcessor` both take it, so a compared
+  answer goes the way a run's text goes (`SentRecord` included).
 - `gui/compare/` is the window: `_window.py:CompareWindow` and `CompareHooks`, `_job.py` the models
   in a `LongJobThread`, `_models.py` the ticks and row states, `_changes.py` / `_side_by_side.py` /
   `_overview.py` the three tabs, `_rows.py` the `Comparison` turned into rows. Words are

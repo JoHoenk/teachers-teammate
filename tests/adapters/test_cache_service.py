@@ -137,7 +137,7 @@ def test_prepare_keys_with_the_facts_it_was_given(tmp_path: Path) -> None:
         def system_language(self) -> str:
             return "English"
 
-        def exchange_identity(self, profile: object, *, corrections_only: bool) -> str:
+        def exchange_identity(self, profile: object, *, steps: tuple[str, ...]) -> str:
             return "exchange"
 
     src = tmp_path / "doc.png"
@@ -355,7 +355,7 @@ def test_correction_config_hash_changes_with_the_prompt_version(
     When   _correction_config_hash() is called before and after the bump
     Then   the hashes differ, so results made with the old prompts are not served as fresh
     """
-    from teachers_teammate.infrastructure.proofreading import corrector  # noqa: PLC0415
+    from teachers_teammate.application.engines import _corrector as corrector  # noqa: PLC0415
 
     svc, _, _ = _make_svc(tmp_path, correction_enabled=True)
     before = svc._correction_config_hash()
@@ -373,7 +373,7 @@ def test_correction_config_hash_follows_the_text_of_a_step_prompt(
     When   _correction_config_hash() is called before and after the edit
     Then   the hashes differ, so an edited prompt invalidates the stored proofreadings
     """
-    from teachers_teammate.infrastructure.proofreading.exchanges import text_first as t  # noqa: PLC0415
+    from teachers_teammate.application.engines import _text_first as t  # noqa: PLC0415
 
     svc, _, _ = _make_svc(tmp_path, correction_enabled=True)
     before = svc._correction_config_hash()

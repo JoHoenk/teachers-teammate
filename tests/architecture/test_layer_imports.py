@@ -27,9 +27,11 @@ ALLOWED: dict[str, frozenset[str]] = {
     "domain": frozenset({"pkg"}),
     "core": frozenset({"pkg", "domain"}),
     "texts": frozenset({"pkg", "domain"}),
-    "infrastructure": frozenset({"pkg", "domain", "core", "texts"}),
-    "application": frozenset({"pkg", "domain", "core", "infrastructure"}),
-    "cli": frozenset({"pkg", "domain", "core", "application", "texts"}),
+    "ports": frozenset({"pkg", "domain", "core"}),
+    "engines": frozenset({"pkg", "domain", "core", "ports", "texts"}),
+    "infrastructure": frozenset({"engines", "pkg", "domain", "core", "ports", "texts"}),
+    "application": frozenset({"pkg", "domain", "core", "engines", "infrastructure", "ports"}),
+    "cli": frozenset({"pkg", "domain", "core", "application", "ports", "texts"}),
     "gui": frozenset({"pkg", "domain", "core", "application", "texts"}),
 }
 
@@ -72,6 +74,12 @@ def _layer_of(parts: list[str], package: Path) -> str:
     if not parts or parts[0] in _PKG_MODULES:
         return "pkg"
     first = parts[0]
+    # The ports are a library of their own inside the application's folder.
+    if parts[:2] == ["application", "ports"]:
+        return "ports"
+    # The text engines are the application's own library.
+    if parts[:2] == ["application", "engines"]:
+        return "engines"
     if (package / first).is_dir():
         return first
     if first in _CORE_MODULES:
@@ -124,7 +132,9 @@ def test_every_import_points_down_the_layers() -> None:
         layer = _layer_of(_own_parts(relative), package)
         allowed = ALLOWED[layer]
         if relative.as_posix() in _COMPOSITION_MODULES:
-            allowed = allowed | {"infrastructure"}
+            # Wiring is the composition root's job: it builds the adapters, and the engines they
+            # stand behind.
+            allowed = allowed | {"engines", "infrastructure"}
         for target in _imported_modules(path, list(relative.parts[:-1])):
             other = _layer_of(target, package)
             if other != layer and other not in allowed:
@@ -243,8 +253,11 @@ TARGET_ALLOWED: dict[str, frozenset[str]] = {
     ),
 }
 
-#: The modules that build the concrete classes, one per entry point, and the shared one.
-_TARGET_COMPOSITION = _COMPOSITION_MODULES | {"application/composition.py"}
+#: The modules that build the concrete classes, one per entry point, and the shared ones.
+_TARGET_COMPOSITION = _COMPOSITION_MODULES | {
+    "application/composition.py",
+    "application/tool_composition.py",
+}
 
 #: Today's core and package modules by the target layer they belong to.  ``config.py`` saves the
 #: settings itself; that part becomes the *SettingsStore* adapter.
@@ -274,22 +287,39 @@ _TARGET_OF_FOLDER = {
 CROSSINGS: dict[tuple[str, str], frozenset[str]] = {
     # Saving the settings: the SettingsStore adapter.
     ("domain", "infrastructure"): frozenset({"config.py"}),
+    # Warnings and the step reports worded by the engines: Message keys (phase 4).
+    ("application", "presentation"): frozenset(
+        {
+            "application/engines/_chunking.py",
+            "application/engines/_content_review.py",
+            "application/engines/_corrector.py",
+            "application/engines/_proofread_text.py",
+            "application/engines/_text_first.py",
+        }
+    ),
+    # The run's modules build the engines across a layer until phase 3 moves them out of the
+    # infrastructure: each of these is a module phase 3 takes out.
+    ("infrastructure", "application"): frozenset(
+        {
+            "infrastructure/pipeline.py",
+            "infrastructure/stage_builder.py",
+            "infrastructure/workflow/correction_stage.py",
+            "infrastructure/workflow/file_processor.py",
+            "infrastructure/workflow/hidden_names.py",
+            "infrastructure/workflow/reading_stage.py",
+        }
+    ),
     # Warnings and the run's lines worded by adapters: Message keys and run events.
     ("infrastructure", "presentation"): frozenset(
         {
             "infrastructure/anonymizer.py",
-            "infrastructure/evaluation.py",
             "infrastructure/input_providers.py",
             "infrastructure/ollama_client.py",
             "infrastructure/onnx/store.py",
             "infrastructure/performance_probe.py",
             "infrastructure/pipeline.py",
             "infrastructure/ppocr/engine.py",
-            "infrastructure/proofreading/chunking.py",
-            "infrastructure/proofreading/corrector.py",
-            "infrastructure/proofreading/exchanges/text_first.py",
             "infrastructure/proofreading/langchain_port.py",
-            "infrastructure/proofreading/port.py",
             "infrastructure/providers/_mistral_common.py",
             "infrastructure/reporting.py",
             "infrastructure/run_report.py",
@@ -298,7 +328,6 @@ CROSSINGS: dict[tuple[str, str], frozenset[str]] = {
             "infrastructure/workflow/correction_stage.py",
             "infrastructure/workflow/file_processor.py",
             "infrastructure/workflow/output_writer.py",
-            "infrastructure/workflow/proofread_text.py",
             "infrastructure/workflow/reading_stage.py",
             "infrastructure/workflow/review_stage.py",
             "infrastructure/workflow/task_text_pass.py",
@@ -568,6 +597,10 @@ def test_the_inner_layers_reach_outside_the_process_only_where_listed() -> None:
 #: AI-resources APIs and read domain values.  Their own modules are theirs.
 _TOOLS_LAYERS = frozenset({"domain", "application", "ports"})
 
+#: The one root the tools may name: it wires the engines and the adapters a measured run asks, the
+#: way an entry point names its composition.  Naming it crosses no layer, so it is not a crossing.
+TOOL_ROOTS: frozenset[str] = frozenset({"application.tool_composition"})
+
 #: The app modules each tool still imports besides those: tool module -> the modules it names.  Only
 #: shrinks; the tools take the APIs they use, and this is empty once they do.
 TOOL_CROSSINGS: dict[str, frozenset[str]] = {
@@ -616,15 +649,9 @@ TOOL_CROSSINGS: dict[str, frozenset[str]] = {
         {"infrastructure.ollama_client", "infrastructure.ollama_request"}
     ),
     "tools/evaluation/run/protocol.py": frozenset(
-        {
-            "infrastructure.ollama_client",
-            "infrastructure.ollama_request",
-            "infrastructure.proofreading",
-        }
+        {"infrastructure.ollama_client", "infrastructure.ollama_request"}
     ),
-    "tools/evaluation/run/replay.py": frozenset(
-        {"infrastructure.ollama_client", "infrastructure.proofreading"}
-    ),
+    "tools/evaluation/run/replay.py": frozenset({"infrastructure.ollama_client"}),
     "tools/licenses/inventory.py": frozenset(
         {"infrastructure.addon_list", "infrastructure.spacy_models"}
     ),
@@ -638,9 +665,7 @@ TOOL_CROSSINGS: dict[str, frozenset[str]] = {
             "infrastructure.ppocr",
         }
     ),
-    "tools/ocr_eval/metrics.py": frozenset(
-        {"infrastructure.ocr_formats", "infrastructure.ocr_text_cleaner"}
-    ),
+    "tools/ocr_eval/metrics.py": frozenset({"infrastructure.ocr_formats"}),
     "tools/ocr_eval/pages.py": frozenset({"infrastructure.input_providers"}),
     "tools/ocr_eval/prepare.py": frozenset({"infrastructure.onnx", "infrastructure.preprocessing"}),
     "tools/ocr_eval/runner.py": frozenset(
@@ -716,6 +741,8 @@ def _tool_crossings() -> dict[str, set[str]]:
         for module, alias in _app_imported(path):
             name = f"{module}.{alias.name}" if module else alias.name
             target = name.split(".")[1:]
+            if ".".join(target[:2]) in TOOL_ROOTS:
+                continue
             if target and _target_of(target) not in _TOOLS_LAYERS:
                 found.setdefault(relative, set()).add(".".join(target[:2]))
     return found

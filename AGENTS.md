@@ -34,11 +34,13 @@ Dependencies point inward: domain ← application ← infrastructure, presentati
   (`CROSSINGS`, `REACHES_OUT`, `UNAPPROVED_LIBRARIES`), and the application's two budgets count
   it. The lists only shrink: new code adds no entry, a fix removes one.
 - The Bazel libraries still build in today's order (`ALLOWED`, same test): `pkg` → `domain` →
-  `texts`, core → `infrastructure` → `application` → `gui`, `cli`. An adapter cannot import
-  `application/ports.py` yet; it satisfies the `Protocol` without naming it.
+  core → `ports` → `texts` → `engines` → `infrastructure` → `application` → `gui`, `cli`. An
+  adapter names the port it satisfies, from `application/ports.py` (`ports_lib`). The text engines
+  (`application/engines/`, `engines_lib`) are called through their `__init__` only.
 - A name has one home; no module re-exports a name it does not define.
-- Stages are ABCs in `interfaces.py`. `OCRPipeline` builds them through `StageBuilder`,
-  `FileProcessor` runs one file, `run_files()` the list.
+- Stages are ABCs in `interfaces.py`. `OCRPipeline` builds them through `StageBuilder` and asks
+  the engines (`TextEngines`) for the proofreading and the review; `FileProcessor` runs one file,
+  `run_files()` the list.
 
 ## Hard rules
 
@@ -131,7 +133,9 @@ Dependencies point inward: domain ← application ← infrastructure, presentati
 - A test's folder names its layer (`domain/`, `adapters/`, `services/`) or its kind
   (`architecture/`, `release/`, `harness/`); `docs/testing.md` has the table.
 - Configs: `make_config(tmp_path, **overrides)` (plain function). Patch at the import site, e.g.
-  `teachers_teammate.infrastructure.stage_builder.PpOcrProcessor`, `langchain_openai.ChatOpenAI`.
+  `langchain_openai.ChatOpenAI`.
+- A page reader in a test is `tests/fakes/fake_page_reader.py:FakePageReader`, handed in where a
+  run's parts are built; the pages it answers and the language it is asked in are recorded.
 - An Ollama server in a test is `tests/fakes/fake_ollama.py:FakeOllama`; the server service's three
   ports are `fake_ollama_server.py:FakeOllamaServer`, `fake_ollama_program.py:FakeOllamaProgram`
   and `fake_server_discovery.py:FakeServerDiscovery`, with `service_over()` to hand them to the

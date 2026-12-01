@@ -91,12 +91,12 @@ def test_ollama_read_page_returns_the_text_and_no_lines(
 ) -> None:
     """
     Given  an Ollama reader, whose reading has no layout
-    When   the page is read with read_page
+    When   the page is read with read
     Then   the text comes back and the lines are empty
     """
     fake.answer_chats(lambda _body: "extracted text")
 
-    reading = _make_ollama_proc(fake.url).read_page(sample_png, language="English")
+    reading = _make_ollama_proc(fake.url).read(sample_png, language="English")
 
     assert reading.text == "extracted text"
     assert reading.lines == ()

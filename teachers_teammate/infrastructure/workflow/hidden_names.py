@@ -9,9 +9,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from ...application.engines import hide_personal_info, names_left_hidden, restore_personal_info
 from ...domain.stages import Stage
 from ...interfaces import AnonymizationMap, Anonymizer, Reporter
-from .proofread_text import hide_personal_info, names_left_hidden, restore_personal_info
 
 
 class LazyAnonymization:

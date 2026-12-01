@@ -118,7 +118,7 @@ from teachers_teammate.gui._settings_file import APP_VERSION_KEY
 from teachers_teammate.gui._worker import OCRWorker, detached_workers_running
 from teachers_teammate.gui.composition import build_main_window
 from teachers_teammate.gui.settings import SettingsPage, SettingsWindow
-from teachers_teammate.infrastructure.proofreading.schemas import Category
+from teachers_teammate.application.engines._schemas import Category
 from teachers_teammate.infrastructure.state_repository import StateRepository
 from teachers_teammate.infrastructure.storage_root import compare_root, resolve_data_folder
 from teachers_teammate.settings_schema import SETTINGS

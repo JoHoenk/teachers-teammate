@@ -30,7 +30,7 @@ def _pipeline(
     """Return the pipeline the app builds for *method*, with no page models downloaded."""
     ocr = OcrConfig(engine=engine, preprocess_method=method)
     store = ModelStore((tmp_dir or Path("/nonexistent")) / "no_models")
-    return StepPipeline(steps_for(ocr, store), tmp_dir=tmp_dir, save_steps=save_steps)
+    return StepPipeline(steps_for(ocr.recipe, store), tmp_dir=tmp_dir, save_steps=save_steps)
 
 
 def _jpeg_with_tags(path: Path, *, orientation: int | None, camera: bool) -> Path:
@@ -203,7 +203,7 @@ def test_default_method_is_auto(tmp_path: Path, sample_png: Path) -> None:
     Then   it is the automatic preparation (eight steps, the first one "measure")
     """
     store = ModelStore(tmp_path / "no_models")
-    names = [step.name for step in steps_for(OcrConfig(), store)]
+    names = [step.name for step in steps_for(OcrConfig().recipe, store)]
     assert names[0] == "measure"
     assert len(names) == 8
 

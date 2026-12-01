@@ -8,20 +8,30 @@ patching a module path.
 Each protocol names only what its callers ask.  The rest of that module — installs with their
 own progress and errors, the machine facts of this process, the pure helpers on strings and
 names — stays a module, and a service keeps importing it.
+
+This module is a library of its own, below ``infrastructure`` (``teachers_teammate/BUILD``:
+``ports_lib``), because an adapter names the ports it satisfies: the model port and the page ports
+below are what the adapters of the text engines implement.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sequence
 from contextlib import AbstractContextManager
+from dataclasses import dataclass, field
 import threading
 from typing import TYPE_CHECKING, Any, Protocol
+
+from ..domain.request_figures import RequestFigures
 
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from pydantic import BaseModel
+
     from ..config import Config
     from ..domain.anonymization import AnonymizerConfig
+    from ..domain.context_budget import ContextBudget
     from ..domain.credentials import KeyLocation
     from ..domain.data_location import StageLocation
     from ..domain.document_state import StoredDocument
@@ -33,15 +43,19 @@ if TYPE_CHECKING:
     from ..domain.model_listing import ModelListing
     from ..domain.ollama_discovery import DiscoveredServer
     from ..domain.ollama_snapshot import ServerSnapshot
+    from ..domain.page_layout import PageReading
+    from ..domain.page_preparation import PreparationRecipe, PreparedPage
     from ..domain.performance_estimate import TimeRange
     from ..domain.proofreading.compared_result import ComparedResult
     from ..domain.proofreading.option_marks import OptionMark
-    from ..domain.proofreading.result import CorrectionOutcome
+    from ..domain.proofreading.result import CorrectionOutcome, FailureKind, StepName
     from ..domain.proofreading.review import CorrectionReview
     from ..domain.stages import Stage
     from ..domain.system_facts import GpuInfo, GpuUsage, ServerActivity, SystemUsage
     from ..domain.teacher_work import TeacherWork
-    from ..interfaces import Anonymizer, Reporter
+    from ..domain.text import Text
+    from ..interfaces import AnonymizationMap, Anonymizer, Reporter
+    from ..messages import Message
 
 
 class OllamaServer(Protocol):
@@ -650,4 +664,142 @@ class ProviderCatalogue(Protocol):
 
     def describe_llm_location(self, provider: str, model: str, ollama_url: str) -> StageLocation:
         """Return where proofreading with *provider* and *model* runs."""
+        ...
+
+
+# ── The text engines: the connection to a model, and the page ports ──────────
+
+
+@dataclass(frozen=True)
+class StepRequest:
+    """One request of one step: the messages, the answer shape, and how to send it."""
+
+    step: StepName
+    system: str
+    user: str
+    schema: type[BaseModel] | None = None
+    """The answer shape of a structured step; ``None`` asks for plain text."""
+    temperature: float = 0.0
+    think: bool | str = False
+    options: tuple[tuple[str, float], ...] = ()
+    """Sampling values besides the temperature (the step's profile); empty: the tag decides."""
+    answer_factor: float = 1.0
+    """How long the answer is compared with the request: the window check and the timeout."""
+    answer_tokens: int | None = None
+    """How many tokens the answer may take; ``None`` — as many as the request, which is the
+    proofreading shape.  A content review passes a short fixed allowance."""
+    repairable: bool = True
+    """Whether an answer that does not match the schema is worth one repair request."""
+
+
+@dataclass(frozen=True)
+class PortAnswer:
+    """What one request returned: the answer, how it ended, and what it cost."""
+
+    raw: str = ""
+    """The answer text, as the model wrote it (empty when it wrote nothing usable)."""
+    failure: FailureKind = ""
+    cause: Message | None = None
+    """Why a ``transport`` request never got an answer: the message the error was raised with.
+
+    The connection does not word it.  The step that sent the request says what failed — the
+    proofreading, the content review — so a failure is named by the one that knows what it was
+    for, and a log line or a stored warning never carries a foreign error's own words.
+    """
+    error: str = ""
+    """For ``invalid``, the reason to quote back to the model; for ``truncated``, why the answer
+    is unusable; for ``transport``, the complete warning when the sender has one — a step an
+    experiment deliberately did not send — and ``""`` when *cause* is to be worded."""
+    parsed: object | None = None
+    """The answer the provider already validated, when it did; the runner uses it as it is."""
+    figures: RequestFigures = field(default_factory=RequestFigures)
+    """What the request cost, as the server reported it; an answer that was cut off or never
+    sent carries the seconds it waited and no token counts."""
+
+
+class ModelPort(Protocol):
+    """One connection to a model, as the steps of an exchange see it."""
+
+    def ask_text(self, req: StepRequest) -> PortAnswer:
+        """Send *req* and return the plain-text answer."""
+        ...
+
+    def ask_structured(self, req: StepRequest) -> PortAnswer:
+        """Send *req* and return the answer to its schema."""
+        ...
+
+    def window(self) -> ContextBudget | None:
+        """Return the context window this port enforces, or ``None`` when the provider does."""
+        ...
+
+
+class ModelConnections(Protocol):
+    """The connections to the models of one run or one comparison, opened per model and stage.
+
+    The adapter carries what every connection of that run shares — the server's client, the stop
+    that abandons a request, the sink its figures are collected in — so a step asks for its own
+    connection instead of building one, and building one contacts no server.
+    """
+
+    def open(self, provider: str, model: str, *, window: int, temperature: float) -> ModelPort:
+        """Return the connection to *model* on *provider*.
+
+        *window* is the context window a local model is asked for and checked against; a provider
+        that manages its own window ignores it.  *temperature* is the one this stage's requests
+        use, so two stages that ask differently get two connections.
+        """
+        ...
+
+
+class NameHider(Protocol):
+    """The names of a text hidden before it is sent, and put back into the answer."""
+
+    def anonymize(self, text: str) -> tuple[str, AnonymizationMap]:
+        """Return *text* with its names replaced by placeholders, and the map back."""
+        ...
+
+    def restore(self, text: str, mapping: AnonymizationMap) -> str:
+        """Return *text* with the placeholders of *mapping* replaced by the names again."""
+        ...
+
+
+class PagePreparer(Protocol):
+    """The preparation of a page before it is read: one recipe, one image, one prepared page."""
+
+    def prepare(self, image: Path, recipe: PreparationRecipe) -> PreparedPage:
+        """Return the page to read and the steps that were applied to it."""
+        ...
+
+
+class PageReader(Protocol):
+    """One reading engine: a prepared page in, the text it holds and where that text sits."""
+
+    def read(self, image: Path, *, language: str) -> PageReading:
+        """Return the page's text and the lines it stands on.
+
+        ``language`` has no default: what a page is read as is the teacher's choice, and no
+        engine may stand in for it.
+
+        Raises:
+            OCRError: the engine could not read the page.
+        """
+        ...
+
+
+class NotationReader(Protocol):
+    """One reading engine's notation: the pages as the app's text, an answer tidied for reading."""
+
+    def pages(self, pages: Sequence[str], *, label_pages: bool = True) -> Text:
+        """Return the cleaned output of *pages* as one canonical :class:`Text`.
+
+        *label_pages* prefixes multi-page text with ``Page N:`` lines, the run's own format.
+        """
+        ...
+
+    def normalize(self, answer: str, *, text_format: TextFormat, source: str) -> str:
+        """Return a proofreading *answer* in the notation of the text *source* it answers.
+
+        Cleaned of reasoning blocks, control tokens and a wrapping fence; a Markdown answer is
+        written back canonically, and markup a model added to a plain *source* is dropped.
+        """
         ...

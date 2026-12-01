@@ -6,7 +6,7 @@ the same corrections and without the cost of step ①.
 
 The chain is the app's: ``ChunkingCorrector`` around ``ExchangeCorrector`` around
 :class:`ReplayExchange`, which takes step ①'s text from the store and hands it to
-:meth:`~teachers_teammate.infrastructure.proofreading.exchanges.text_first.TextFirstExchange.review`.
+:meth:`~teachers_teammate.application.engines.TextFirstExchange.review`.
 A long text is cut where the app cuts it today, and the stored corrected text is cut at the same
 places (:func:`corrected_pieces`), so each piece's review is the one the app makes of it.  A text
 whose step ① failed stays failed and sends nothing.  The stretches step ① left out are counted as
@@ -20,19 +20,19 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from teachers_teammate.application.engines import (
+    ChunkingCorrector,
+    ExchangeCorrector,
+    ExchangeResult,
+    TextFirstExchange,
+    build_exchange,
+)
+from teachers_teammate.application.tool_composition import tool_connections, tool_notation
+from teachers_teammate.domain.engine_specs import ProofreadSpec, steps_of
 from teachers_teammate.domain.formatted_text import PLAIN
 from teachers_teammate.domain.offset_map import OffsetMap
 from teachers_teammate.domain.proofreading.result import ExchangeKind
-from teachers_teammate.infrastructure.proofreading.chunking import ChunkingCorrector
-from teachers_teammate.infrastructure.proofreading.corrector import ExchangeCorrector
-from teachers_teammate.infrastructure.proofreading.exchanges.base import (
-    ExchangeResult,
-    build_exchange,
-)
-from teachers_teammate.infrastructure.proofreading.exchanges.text_first import (
-    TextFirstExchange,
-)
-from teachers_teammate.infrastructure.proofreading.ollama_port import OllamaPort
+from teachers_teammate.domain.providers import OLLAMA_PROVIDER
 
 from ..core import axes
 from ..core.axis_table import axis_label, axis_values, plain
@@ -44,11 +44,11 @@ from .app_corrector import CorrectorFactory
 from .runner import WARM_UP_TEXT
 
 if TYPE_CHECKING:
+    from teachers_teammate.application.engines import ProofreadContext
     from teachers_teammate.domain.proofreading.result import ExchangeCost, StepName
     from teachers_teammate.domain.request_profile import RequestProfile
     from teachers_teammate.domain.text_chunks import Chunk
     from teachers_teammate.infrastructure.ollama_client import OllamaClient
-    from teachers_teammate.infrastructure.proofreading.exchanges.base import ProofreadContext
 
 REPLAY_STEPS: tuple[Step, ...] = (Step.EXPLAIN, Step.UNCLEAR)
 """The steps a replay can send; step ① is the stored run's."""
@@ -232,6 +232,7 @@ class ReplayExchange:
     """
 
     kind: ExchangeKind = ExchangeKind.TEXT_FIRST
+    id: str = ExchangeKind.TEXT_FIRST.value
 
     def __init__(self, inner: TextFirstExchange, stored: Mapping[str, Stored]) -> None:
         self._inner = inner
@@ -257,14 +258,25 @@ class ReplayExchange:
         return self._inner.max_text_chars(ctx)
 
     def prompts(
-        self, profile: RequestProfile, *, corrections_only: bool = False
+        self, profile: RequestProfile, *, steps: tuple[StepName, ...]
     ) -> tuple[tuple[StepName, str], ...]:
         """Return the wrapped exchange's prompts."""
-        return self._inner.prompts(profile, corrections_only=corrections_only)
+        return self._inner.prompts(profile, steps=steps)
 
     def cost_model(self) -> ExchangeCost:
         """Return the wrapped exchange's cost."""
         return self._inner.cost_model()
+
+
+def _replay_spec(profile: RequestProfile) -> ProofreadSpec:
+    """Return the spec a replay proofreads with: every step *profile* lets run.
+
+    Step ① is answered from the store; step ③ runs only when the replay asks it and the profile
+    allows it (:func:`replay_profile`).
+    """
+    return ProofreadSpec(
+        profile=profile, steps=steps_of(review=True, unclear=profile.unclear_check)
+    )
 
 
 def replay_profile(profile: RequestProfile, steps: Sequence[Step]) -> RequestProfile:
@@ -272,12 +284,22 @@ def replay_profile(profile: RequestProfile, steps: Sequence[Step]) -> RequestPro
     return replace(profile, unclear_check=profile.unclear_check and Step.UNCLEAR in steps)
 
 
+_OFFLINE_URL = "http://replay.invalid"
+"""The server of a replay that only cuts texts: its port is built, never asked."""
+
+
 def _text_first(
     client: OllamaClient | None, model: str, timeout: float, num_ctx: int
 ) -> TextFirstExchange:
-    """Return the app's text-first exchange on *client*; ``None`` only cuts texts, it sends nothing."""
-    port = OllamaPort(client, model, timeout=timeout, num_ctx=num_ctx)  # ty: ignore[invalid-argument-type]
-    exchange = build_exchange(ExchangeKind.TEXT_FIRST, port)
+    """Return the app's text-first exchange on *client*; ``None`` only cuts texts, it sends nothing.
+
+    The port is opened through the app's own connections, as a run opens it.
+    """
+    url = client.base_url if client is not None else _OFFLINE_URL
+    port = tool_connections(url, client=client, timeout=timeout).open(
+        OLLAMA_PROVIDER, model, window=num_ctx, temperature=0.0
+    )
+    exchange = build_exchange(ExchangeKind.TEXT_FIRST.value, port, notation=tool_notation())
     if not isinstance(exchange, TextFirstExchange):
         raise TypeError(f"the text-first exchange is a {type(exchange).__name__}")
     return exchange
@@ -297,7 +319,7 @@ def check_source(
     """
     exchange = _text_first(None, source.header.protocol.model, 1.0, num_ctx)
     splitter = ChunkingCorrector(
-        ExchangeCorrector(exchange, profile=replay_profile(profile, steps))
+        ExchangeCorrector(exchange, spec=_replay_spec(replay_profile(profile, steps)))
     )
     try:
         stored_table(source.run, records, splitter)
@@ -325,9 +347,10 @@ def replay_factory(
 
     def build(model: str, temperature: float) -> ChunkingCorrector:  # noqa: ARG001  # see above
         exchange = _text_first(client, model, timeout, num_ctx)
-        splitter = ChunkingCorrector(ExchangeCorrector(exchange, profile=chosen))
+        spec = _replay_spec(chosen)
+        splitter = ChunkingCorrector(ExchangeCorrector(exchange, spec=spec))
         table = stored_table(source.run, records, splitter)
-        return ChunkingCorrector(ExchangeCorrector(ReplayExchange(exchange, table), profile=chosen))
+        return ChunkingCorrector(ExchangeCorrector(ReplayExchange(exchange, table), spec=spec))
 
     return build
 

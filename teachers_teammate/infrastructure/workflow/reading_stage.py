@@ -6,9 +6,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 import logging
 from pathlib import Path
-from typing import TYPE_CHECKING
 
-from ...domain.formatted_text import PLAIN, TextFormat, join_labelled_pages
+from ...application.engines import PageReadingService, ScanPlaces
+from ...domain.formatted_text import PLAIN, TextFormat
 from ...domain.page_layout import ScanBox
 from ...domain.performance_estimate import SpeedStep
 from ...domain.stages import ProgressStage, Stage
@@ -32,14 +32,9 @@ from ...messages import (
 )
 from ...texts import report as report_text
 from .cache_service import CacheContext
-from .ocr_service import OCRStageService
 from .preprocess_service import PreparedInput, PreprocessService
 from .processing_result import stopped_result
-from .scan_places import ScanPlaces
 from .stage_shared import StageShared, stage_error
-
-if TYPE_CHECKING:
-    from ..ocr_formats import OcrOutputPostprocessor
 
 _logger = logging.getLogger(__name__)
 
@@ -83,17 +78,15 @@ class ReadingStage:
         shared: StageShared,
         *,
         preprocess_service: PreprocessService,
-        ocr_stage_service: OCRStageService,
+        page_reading: PageReadingService,
         scan_places: ScanPlaces | None = None,
-        postprocessor: OcrOutputPostprocessor | None = None,
         recognize: bool = True,
         on_ocr_done: OnOcrDoneFn | None = None,
     ) -> None:
         self._shared = shared
         self._preprocess_service = preprocess_service
-        self._ocr_stage_service = ocr_stage_service
+        self._page_reading = page_reading
         self._scan_places = scan_places
-        self._postprocessor = postprocessor
         self._recognize = recognize
         self._on_ocr_done = on_ocr_done
 
@@ -281,29 +274,15 @@ class ReadingStage:
             else None
         )
         try:
-            readings = self._ocr_stage_service.read_pages(
+            read = self._page_reading.read_pages(
                 prepared.ocr_inputs,
-                self._shared.language,
+                places=pending,
+                name=file.name,
                 on_page=page_started,
                 on_page_done=page_done,
+                on_wait=lambda: self._shared.reporter.status(report_text.PLACING_LINES),
             )
-            page_texts = [page.text for page in readings]
-            text_format: TextFormat = PLAIN
-            if self._postprocessor is not None:
-                processed = self._postprocessor.process_pages(page_texts)
-                reading, text_format = processed.text, processed.text_format
-            else:
-                reading = join_labelled_pages(page_texts)
-            layout: tuple[ScanBox, ...] = ()
-            if pending is not None and reading:
-                layout = pending.places(
-                    readings,
-                    reading,
-                    text_format,
-                    name=file.name,
-                    on_wait=lambda: self._shared.reporter.status(report_text.PLACING_LINES),
-                )
         finally:
             if pending is not None:
                 pending.close()
-        return reading, text_format, len(page_texts), layout
+        return read.text.source, read.text.format, len(read.page_texts), read.layout

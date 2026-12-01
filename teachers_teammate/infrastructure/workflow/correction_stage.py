@@ -6,19 +6,18 @@ from dataclasses import dataclass, replace
 import logging
 from pathlib import Path
 
+from ...application.engines import ProofreadOutcome, ProofreadText
 from ...domain.document_texts import DocumentTexts, answered
 from ...domain.proofreading.review import CorrectionReview, fitted_review
 from ...domain.stages import ProgressStage, Stage
 from ...domain.teacher_work import text_identity
 from ...exceptions import RunStoppedError
-from ...interfaces import Corrector
 from ...messages import kind_of
 from ...texts import report as report_text
 from ...texts.review import REVIEW_DOES_NOT_FIT
 from .cache_service import CacheContext
 from .hidden_names import LazyAnonymization, NameHiding
 from .processing_result import Stopped, stopped_result
-from .proofread_text import ProofreadOutcome, ProofreadText
 from .stage_shared import StageShared
 
 _logger = logging.getLogger(__name__)
@@ -64,7 +63,7 @@ class CorrectionStage:
     """Proofreads one file, or serves the answer an earlier run stored."""
 
     def __init__(
-        self, shared: StageShared, *, correction: Corrector | None, names: NameHiding
+        self, shared: StageShared, *, correction: ProofreadText | None, names: NameHiding
     ) -> None:
         self._shared = shared
         self._correction = correction
@@ -95,13 +94,7 @@ class CorrectionStage:
         self._shared.reporter.status(report_text.RUNNING_CORRECTION)
         self._shared.notify(file, ProgressStage.CORRECTION)
         try:
-            result = ProofreadText(
-                self._correction,
-                self._names.anonymizer,
-                self._shared.language,
-                reporter=self._shared.reporter,
-                sampler=self._shared.sampler,
-            )(
+            result = self._correction(
                 texts.transcription.source,
                 texts.format,
                 name=file.name,

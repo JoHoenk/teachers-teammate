@@ -6,8 +6,8 @@ and delegates all actual work to the stage services in `infrastructure/workflow/
 
 Responsibilities
 ----------------
-- `OCRPipeline` — wires `CacheReconciliationService`, the stage services
-  (`PreprocessService`, `OCRStageService`), and the workflow coordinator
+- `OCRPipeline` — wires `CacheReconciliationService`, `PreprocessService`, the
+  text engines (reader, proofreader, reviewer), and the workflow coordinator
   function into a runnable unit.
 - `PipelineDependencies` / `PipelineComponentFactory` — injection seams for
   tests and adapters that need to substitute specific services or constructors.
@@ -35,13 +35,15 @@ Public API
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 import logging
 from pathlib import Path
 import threading
 from typing import NamedTuple
 
+from ..application.engines import ProofreadText, TextEngines
+from ..application.ports import PageReader
 from ..config import Config, OcrConfig
 from ..domain.data_location import ENGINE_OLLAMA
 from ..domain.hardware_profile import HardwareDetection
@@ -52,7 +54,16 @@ from ..domain.output_files import output_folder_problem
 from ..domain.run_summary import KeepAwakeState, RunSummary
 from ..domain.task_text import MIN_DOCUMENTS
 from ..exceptions import OllamaUnreachableError, ProviderNotAvailableError
-from ..interfaces import ImageUnit, PreparedPreview, ProgressCallbacks, Reporter, TaskTextMarker
+from ..interfaces import (
+    Anonymizer,
+    Corrector,
+    Evaluator,
+    ImageUnit,
+    PreparedPreview,
+    ProgressCallbacks,
+    Reporter,
+    TaskTextMarker,
+)
 from ..messages import kind_of, log_failure, message_of, preview_needs_images
 from ..texts import report as report_text
 from ..texts.dialogs import folder_problem_text
@@ -62,13 +73,13 @@ from .ollama_client import ClientFactory, OllamaClient
 from .onnx.store import ModelStore
 from .preview_image_store import PreviewImageStore
 from .reporting import StdoutReporter
-from .run_stats import RunStatsCollector
+from .run_stats import RunStatsCollector, StepSampler
 from .speed_store import SampleStore
 from .stage_builder import (
+    PagePreparerBuilder,
     PipelineComponentFactory,
-    PreprocessorBuilder,
     StageBuilder,
-    default_build_preprocessor,
+    default_build_page_preparer,
 )
 from .state_repository import StateRepository
 from .storage_root import resolve_artifact_dir, resolve_storage_root
@@ -76,7 +87,6 @@ from .teacher_work_store import TeacherWorkStore
 from .workflow.cache_service import CacheReconciliationService
 from .workflow.coordinator import run_files as _run_files_coordinator
 from .workflow.file_processor import FileProcessor, FileProcessorDeps
-from .workflow.ocr_service import OCRStageService
 from .workflow.preprocess_service import PreprocessService
 from .workflow.processing_result import ProcessingResult
 from .workflow.task_text_pass import mark_task_text
@@ -102,7 +112,14 @@ class PipelineDependencies:
     state_repo: StateRepository | None = None
     cache_service: CacheReconciliationService | None = None
     preprocess_service: PreprocessService | None = None
-    ocr_stage_service: OCRStageService | None = None
+    # The page reader a test substitutes for the engine's; the run's preparation, notation and
+    # privacy rule stay the engines' own.
+    page_reader: PageReader | None = None
+    # The corrector a test substitutes for the engine's; the run then wraps it in the same
+    # proofreading step, with this run's anonymizer and language.
+    corrector: Corrector | None = None
+    # The content review a test substitutes for the engine's, so no model is asked.
+    evaluator: Evaluator | None = None
     component_factory: PipelineComponentFactory | None = None
     # Sink for the run narrative/warnings; defaults to stdout (CLI behaviour).
     reporter: Reporter | None = None
@@ -126,6 +143,9 @@ class PipelineDependencies:
     # Says whose computer the Ollama address is.  The application layer passes the callable the
     # window classifies with, so a run's stages decide locality the same way the badge does.
     locate: ServerLocator = field(kw_only=True)
+    # ``llm_online(provider, model, ollama_url)``: whether a request leaves this computer, as
+    # Privacy classifies it.  The badge asks the same, so the cut-off tries agree.
+    llm_online: Callable[[str, str, str], bool] = field(kw_only=True)
 
 
 # ── Public helpers ─────────────────────────────────────────────────────────
@@ -136,7 +156,7 @@ def preprocess_preview(
     ocr: OcrConfig,
     tmp_dir: Path,
     model_store: ModelStore,
-    build_preprocessor: PreprocessorBuilder = default_build_preprocessor,
+    build_page_preparer: PagePreparerBuilder = default_build_page_preparer,
 ) -> PreparedPreview:
     """Preprocess *source_path* and return paths for both the original and processed image.
 
@@ -145,19 +165,18 @@ def preprocess_preview(
     For PDF inputs the first page is rendered to ``tmp_dir`` (at ``ocr.pdf_render_dpi``)
     and used as the original image.  For image inputs the file is used directly.
 
-    Builds the preprocessor via *build_preprocessor*, which defaults to the same
-    constructor a real run uses (:func:`stage_builder.default_build_preprocessor`). Pass
-    a :class:`PipelineComponentFactory`'s ``build_preprocessor`` (e.g.
-    ``factory.build_preprocessor``) when the caller was configured with a non-default
-    factory, so the preview matches what that run would actually apply.
+    Prepares the page through a *PagePreparer*, built by *build_page_preparer*, which defaults
+    to the one a real run uses (:func:`stage_builder.default_build_page_preparer`).  Pass a
+    :class:`PipelineComponentFactory`'s ``build_page_preparer`` when the caller was configured
+    with a non-default factory, so the preview matches what that run would actually apply.
 
     Args:
         source_path: Path to a supported input file (PDF or image).
         ocr:         The OCR config slice (method, PDF DPI) to preview.
         tmp_dir:     Temporary directory for any intermediate and output files.
         model_store: Where the page models of the automatic preparation are.
-        build_preprocessor: Preprocessor constructor; defaults to
-            :func:`stage_builder.default_build_preprocessor`.
+        build_page_preparer: Page preparer constructor; defaults to
+            :func:`stage_builder.default_build_page_preparer`.
 
     Returns:
         The original page, the prepared page, and the steps that were applied.
@@ -173,9 +192,9 @@ def preprocess_preview(
     if image_path is None:
         raise ValueError(preview_needs_images(source_path.name))
 
-    preprocessor = build_preprocessor(tmp_dir=tmp_dir, save_steps=False, ocr=ocr, store=model_store)
-    out_path, steps = preprocessor.preprocess(image_path)
-    return PreparedPreview(image_path, out_path, steps)
+    preparer = build_page_preparer(tmp_dir=tmp_dir, save_steps=False, store=model_store)
+    prepared = preparer.prepare(image_path, ocr.recipe)
+    return PreparedPreview(image_path, prepared.path, list(prepared.steps))
 
 
 # ── Pipeline ───────────────────────────────────────────────────────────────
@@ -257,7 +276,10 @@ class OCRPipeline:
         self._state_repo: StateRepository | None = deps.state_repo
         self._cache_service: CacheReconciliationService | None = deps.cache_service
         self._preprocess_service: PreprocessService | None = deps.preprocess_service
-        self._ocr_stage_service: OCRStageService | None = deps.ocr_stage_service
+        self._page_reader: PageReader | None = deps.page_reader
+        self._llm_online = deps.llm_online
+        self._corrector: Corrector | None = deps.corrector
+        self._evaluator: Evaluator | None = deps.evaluator
         self._task_text = deps.task_text
         self._client_factory: ClientFactory = deps.client_factory
 
@@ -390,7 +412,12 @@ class OCRPipeline:
             self._hardware,
             locate=self._locate,
         )
-        preprocess_service = builder.build_preprocessor_service(tmp_dir)
+        # Nothing is read, so no reader is built and no reading is refused: only the preparation.
+        preparer = builder.build_page_preparer(tmp_dir)
+        recipe = cfg.ocr.recipe
+        preprocess_service = builder.build_preprocessor_service(
+            tmp_dir, prepare=lambda image: preparer.prepare(image, recipe)
+        )
         return preprocess_service, self._files, tmp_dir
 
     def _run_preview_batch(
@@ -553,7 +580,6 @@ class OCRPipeline:
     ) -> FileProcessor:
         """Build all pipeline services and return a ready-to-use FileProcessor."""
         cfg = self._config
-        reporter = self._reporter
         builder = StageBuilder(
             cfg,
             self._component_factory,
@@ -563,15 +589,20 @@ class OCRPipeline:
             locate=self._locate,
         )
 
-        ocr = builder.build_ocr(ollama_client=ollama_client, stop_event=self._stop_event)
+        anonymizer = builder.build_anonymizer_for_run()
+        sampler = StepSampler(run_stats)
+        engines = builder.build_text_engines(
+            ollama_client,
+            online=lambda provider, model: self._llm_online(provider, model, cfg.ollama_url),
+            tmp_dir=tmp_dir,
+            stop_event=self._stop_event,
+            names=anonymizer,
+            sampler=sampler,
+            page_reader=self._page_reader,
+        )
+        page_reading = engines.reader(engines.read_spec(cfg))
 
-        correction, anonymizer = builder.build_correction_and_anonymizer(ollama_client)
-        if cfg.correction_enabled:
-            reporter.status(report_text.CORRECTION_LLM_BUILT)
-
-        evaluation = builder.build_evaluation(correction, ollama_client)
-        if evaluation is not None:
-            reporter.status(report_text.EVALUATION_LLM_BUILT)
+        correction, evaluation = self._text_steps(engines, anonymizer, sampler)
 
         doc_creator = builder.build_doc_creator()
         text_anonymizer = builder.build_text_anonymizer(anonymizer)
@@ -584,10 +615,8 @@ class OCRPipeline:
             facts=self._key_facts,
             work_store=self._work_store,
         )
-        preprocess_service = self._preprocess_service or builder.build_preprocessor_service(tmp_dir)
-        ocr_stage_service = self._ocr_stage_service or OCRStageService(
-            processor=ocr,
-            stop_event=self._stop_event,
+        preprocess_service = self._preprocess_service or builder.build_preprocessor_service(
+            tmp_dir, prepare=page_reading.prepare
         )
         return FileProcessor(
             FileProcessorDeps(
@@ -599,13 +628,12 @@ class OCRPipeline:
                 language=cfg.language,
                 cache_service=cache_service,
                 preprocess_service=preprocess_service,
-                ocr_stage_service=ocr_stage_service,
+                page_reading=page_reading,
                 correction=correction,
                 evaluation=evaluation,
                 doc_creator=doc_creator,
                 anonymizer=anonymizer,
                 scan_places=builder.build_scan_places(self._stop_event),
-                postprocessor=builder.build_ocr_postprocessor(),
                 recognize=cfg.recognition_enabled,
                 stop_event=self._stop_event,
                 on_ocr_done=self._progress.on_ocr_done,
@@ -613,6 +641,53 @@ class OCRPipeline:
                 reporter=self._reporter,
                 stats=run_stats,
             )
+        )
+
+    def _text_steps(
+        self,
+        engines: TextEngines,
+        anonymizer: Anonymizer | None,
+        sampler: StepSampler | None,
+    ) -> tuple[ProofreadText | None, Evaluator | None]:
+        """Return what this run proofreads with and what it reviews with, either one ``None``.
+
+        The two are asked of the same engines, so the review is always sent to the model the run
+        proofreads with, and a review asked for without a proofreading says why it is skipped.
+        """
+        cfg = self._config
+        correction = None
+        if cfg.correction_enabled:
+            correction = self._correction(engines, anonymizer, sampler)
+            self._reporter.status(report_text.CORRECTION_LLM_BUILT)
+        evaluation = None
+        if cfg.evaluation_enabled:
+            if correction is None:
+                # A review judges a corrected text; without one there is nothing to review.
+                self._reporter.warn(report_text.EVALUATION_NEEDS_CORRECTION)
+            else:
+                evaluation = self._evaluator or engines.reviewer(engines.review_spec(cfg))
+                self._reporter.status(report_text.EVALUATION_LLM_BUILT)
+        return correction, evaluation
+
+    def _correction(
+        self,
+        engines: TextEngines,
+        anonymizer: Anonymizer | None,
+        sampler: StepSampler | None,
+    ) -> ProofreadText:
+        """Return the proofreading step of this run.
+
+        A test's corrector is wrapped here, in the step the engines build anyway: the run's
+        anonymizer, language and sample sink are the same either way.
+        """
+        if self._corrector is None:
+            return engines.proofreader(engines.proofread_spec(self._config))
+        return ProofreadText(
+            self._corrector,
+            anonymizer,
+            self._config.language,
+            reporter=self._reporter,
+            sampler=sampler,
         )
 
     def _cleanup_tmp(self, tmp_dir: Path, artifact_store: PreviewImageStore) -> None:

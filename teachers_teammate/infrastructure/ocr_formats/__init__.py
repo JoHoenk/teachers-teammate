@@ -25,13 +25,14 @@ from ...domain.formatted_text import (
     join_labelled_pages,
     normalize_text_format,
 )
+from ...domain.markdown_parse import unwrap_fenced_page
 from ...domain.markdown_render import render_markdown
+from ...domain.ocr_text import clean_llm_answer
 from ...domain.text import Text
 from ...interfaces import DocumentFilter, OcrOutputParser
-from ..ocr_text_cleaner import clean_ocr_text
 from .chandra_html import ChandraHtmlParser
 from .filters import DropPageFurniture
-from .markdown import MarkdownParser, unwrap_fenced_page
+from .markdown import MarkdownParser
 from .plain import PlainTextParser
 
 _logger = logging.getLogger(__name__)
@@ -43,7 +44,6 @@ __all__ = [
     "OcrOutputPostprocessor",
     "PlainTextParser",
     "ProcessedOcrText",
-    "clean_llm_answer",
     "default_filters",
     "default_parsers",
     "looks_like_markup",
@@ -132,6 +132,22 @@ class OcrOutputPostprocessor:
         text = self._join(rendered, label_pages=label_pages, markdown=True)
         return ProcessedOcrText(text, "markdown")
 
+    def pages(self, pages: Sequence[str], *, label_pages: bool = True) -> Text:
+        """Return the output of *pages* as one canonical :class:`Text`.
+
+        The name a :class:`~teachers_teammate.application.ports.NotationReader` answers to; the
+        notation is the one :meth:`process_pages` decided for the document.
+        """
+        processed = self.process_pages(pages, label_pages=label_pages)
+        return Text.parse(processed.text, processed.text_format)
+
+    def normalize(self, answer: str, *, text_format: TextFormat, source: str) -> str:
+        """Return a proofreading *answer* in the notation of *source* (:func:`normalize_llm_answer`).
+
+        The second verb of a :class:`~teachers_teammate.application.ports.NotationReader`.
+        """
+        return normalize_llm_answer(answer, text_format, source=source)
+
     @staticmethod
     def _join(pages: list[str], *, label_pages: bool, markdown: bool) -> str:
         if len(pages) == 1:
@@ -171,22 +187,10 @@ def upgrade_legacy_text(text: str) -> ProcessedOcrText:
     return OcrOutputPostprocessor().process_pages([text], label_pages=False)
 
 
-def clean_llm_answer(answer: str) -> str:
-    """Strip reasoning blocks, control tokens and a code fence around a whole *answer*.
-
-    What every chat answer (proofreading, review) needs before it is stored, whatever
-    notation the text is in.
-    """
-    cleaned = clean_ocr_text(answer)
-    if not cleaned:
-        return cleaned
-    return unwrap_fenced_page(cleaned).strip()
-
-
 def normalize_llm_answer(answer: str, text_format: str | None, *, source: str = "") -> str:
     """Return a proofreading *answer* in the notation of the text it answers.
 
-    On top of :func:`clean_llm_answer`:
+    On top of :func:`~teachers_teammate.domain.ocr_text.clean_llm_answer`:
 
     * Markdown text: the model was told its input is Markdown, so the answer is read as
       Markdown and written back canonically (HTML tags, odd list markers, ... included).

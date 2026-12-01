@@ -142,23 +142,19 @@ class OCRProcessor(ABC):
             :exc:`~teachers_teammate.exceptions.OCRError`: on failure.
         """
 
-    def read_page(self, image_path: Path, language: str = "English") -> PageReading:
-        """Read *image_path* and return its text with the lines it stands on.
+    def read(self, image: Path, *, language: str) -> PageReading:
+        """Read *image* and return its text with the lines it stands on.
 
-        An engine that knows where a line sits on the page overrides this.  The default returns
-        the text alone: an Ollama reader and a PDF's text layer have no layout to give.
+        The name a :class:`~teachers_teammate.application.ports.PageReader` answers to.  An
+        engine that knows where a line sits on the page overrides this.  The default returns the
+        text alone: an Ollama reader and a PDF's text layer have no layout to give.
 
-        Args:
-            image_path: Path to the preprocessed image.
-            language: Natural language of the document text.
-
-        Returns:
-            The page's text and its lines, empty when the engine has no layout.
+        *language* has no default: what a page is read as is the teacher's choice.
 
         Raises:
             :exc:`~teachers_teammate.exceptions.OCRError`: on failure.
         """
-        return PageReading(text=self.process_image(image_path, language))
+        return PageReading(text=self.process_image(image, language))
 
 
 class OcrOutputParser(ABC):
@@ -194,11 +190,10 @@ class Corrector(ABC):
     """Proofreads and corrects extracted text.
 
     The app's implementation is
-    :class:`~infrastructure.proofreading.corrector.ExchangeCorrector`, which runs an exchange
-    over a model port; :class:`~infrastructure.proofreading.chunking.ChunkingCorrector` wraps it
-    so a long text goes out in pieces.  To add another corrector, implement this ABC, add a
-    constructor field to :class:`~infrastructure.stage_builder.PipelineComponentFactory`, and
-    select it in :meth:`~infrastructure.stage_builder.StageBuilder.build_corrector`.
+    :class:`~teachers_teammate.application.engines.ExchangeCorrector`, which runs an exchange over
+    a model port; :class:`~teachers_teammate.application.engines.ChunkingCorrector` wraps it so a
+    long text goes out in pieces.  A corrector that can only carry so much text per request says
+    how much (:meth:`max_text_chars`); one that sends any length keeps the defaults.
     """
 
     @abstractmethod
@@ -234,18 +229,10 @@ class Corrector(ABC):
         *,
         text_format: TextFormat,  # noqa: ARG002  # interface parameter
     ) -> int | None:
-        """Return how many characters one request can carry, or ``None`` when unbounded.
+        """Return how many characters of *language* text one request carries, ``None`` for any.
 
-        Callers wrap a bounded corrector in a chunking decorator that proofreads a long text
-        in pieces.  ``None`` means the provider's window is large enough for any text
-        (online providers), so no splitting happens.
-
-        Args:
-            language: Language of the text.
-            text_format: Notation of the text.
-
-        Returns:
-            The character budget of one request, or ``None``.
+        ``None`` means the connection brings a window large enough for any text (an online
+        provider), so nothing is split.
         """
         return None
 
@@ -256,19 +243,10 @@ class Corrector(ABC):
         *,
         text_format: TextFormat,  # noqa: ARG002  # interface parameter
     ) -> int | None:
-        """Return how many requests proofreading *text* takes, or ``None`` when unbounded.
+        """Return how many requests proofreading *text* takes, ``None`` when it goes out whole.
 
-        The one place that counts, so the console line and the run cannot disagree.  ``None`` means the corrector sends any length in one request (an online
-        provider); a corrector that splits a long text answers with the number of non-blank
-        pieces, because a whitespace-only piece is not sent.
-
-        Args:
-            text: The text to proofread.
-            language: Language of the text.
-            text_format: Notation of the text.
-
-        Returns:
-            The number of requests, or ``None`` when the text goes out whole whatever its length.
+        The one place that counts, so the console line and the run cannot disagree; a corrector
+        that splits answers with the number of non-blank pieces, because a blank one is not sent.
         """
         return None
 
@@ -276,9 +254,8 @@ class Corrector(ABC):
 class Evaluator(ABC):
     """Assesses the quality of corrected OCR text.
 
-    Implementation: :class:`~infrastructure.evaluation.PortEvaluator`, which asks over the
-    run's connection to a model.  To review in another way, implement this ABC and swap the
-    :attr:`~infrastructure.stage_builder.PipelineComponentFactory.build_evaluator` field.
+    Implementation: :class:`~teachers_teammate.application.engines.PortEvaluator`, which asks
+    over the run's connection to a model.
     """
 
     @abstractmethod

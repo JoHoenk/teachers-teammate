@@ -140,6 +140,8 @@ _INFRASTRUCTURE_LIB = ["//teachers_teammate:infrastructure_lib"]
 
 _APPLICATION_LIB = ["//teachers_teammate:application_lib"]
 
+_ENGINES_LIB = ["//teachers_teammate:engines_lib"]
+
 _CLI_LIB = ["//teachers_teammate:cli_lib"]
 
 _LANGCHAIN_DEPS = ["@ocr_test_dependencies//langchain_core:pkg"]
@@ -156,9 +158,12 @@ _CV_DEPS = [
 ]
 
 # infrastructure/ocr_formats reads the HTML of an OCR answer with lxml, next to the Markdown read
-# that the domain does (markdown-it-py, in every test through COMMON_DEPS).  lxml also arrives with
-# python-docx, but is listed so format tests do not rely on that.
+# that the domain does (markdown-it-py, in every test through COMMON_DEPS).  A test that hands the
+# engines the app's notation reader, or imports the ``fake_ollama``, carries it.
 _FORMAT_DEPS = ["@ocr_test_dependencies//lxml:pkg"]
+
+# The engines' layer, with lxml for the notation reader the tests hand it.
+_ENGINES_DEPS = _FORMAT_DEPS + _ENGINES_LIB
 
 # The developer tools' shared deps.  lxml: text mode tidies the answer through
 # ocr_formats, and the protocol fingerprint asks the app's corrector in both modes.
@@ -279,7 +284,7 @@ py_library(
 py_library(
     name = "fake_ollama",
     srcs = ["fakes/fake_ollama.py"],
-    deps = _INFRASTRUCTURE_LIB,
+    deps = _ENGINES_DEPS + _INFRASTRUCTURE_LIB,
 )
 
 py_library(
@@ -312,6 +317,12 @@ py_library(
 py_library(
     name = "fake_process",
     srcs = ["fakes/fake_process.py"],
+)
+
+py_library(
+    name = "fake_page_reader",
+    srcs = ["fakes/fake_page_reader.py"],
+    deps = _DOMAIN_LIB,
 )
 
 py_library(
@@ -371,6 +382,13 @@ py_library(
     deps = ["//tools/evaluation:run"],
 )
 
+# The request bodies every evaluation setup sends, one digest per request: they must stay what a
+# saved run measured.
+py_library(
+    name = "request_goldens",
+    srcs = ["tools/_request_goldens.py"],
+)
+
 py_library(
     name = "gui_harness",
     srcs = ["gui/_gui_harness.py"],
@@ -418,8 +436,8 @@ app_test(
 )
 
 app_test(
-    "adapters/test_step_runner.py",
-    deps = _INFRASTRUCTURE_LIB + [":fake_port"],
+    "services/test_step_runner.py",
+    deps = _ENGINES_DEPS + [":fake_port"],
 )
 
 app_test(
@@ -508,14 +526,20 @@ app_test(
     ],
 )
 
+# The engines' API: the spec a config gives, and the unit a run and a comparison proofread with.
 app_test(
-    "adapters/test_proofread_unit.py",
-    deps = _PIPELINE_DEPS + _INFRASTRUCTURE_LIB + [":fake_client_factory"],
+    "services/test_text_engines.py",
+    deps = _PIPELINE_DEPS + _APPLICATION_LIB + [
+        ":fake_ollama",
+        ":fake_page_reader",
+        "@ocr_test_dependencies//ollama:pkg",
+    ],
 )
 
+# The proofreading step of the engines: hiding the names, proofreading, restoring them.
 app_test(
-    "adapters/test_proofread_text.py",
-    deps = _PIPELINE_DEPS + _INFRASTRUCTURE_LIB,
+    "services/test_proofread_text.py",
+    deps = _ENGINES_DEPS,
 )
 
 app_test(
@@ -648,23 +672,23 @@ app_test(
 )
 
 app_test(
-    "adapters/test_exchange_schemas.py",
-    deps = _INFRASTRUCTURE_LIB + [":fake_port"],
+    "services/test_exchange_schemas.py",
+    deps = _ENGINES_DEPS + [":fake_port"],
 )
 
 app_test(
-    "adapters/test_prompt_pin.py",
-    deps = _INFRASTRUCTURE_LIB,
+    "services/test_prompt_pin.py",
+    deps = _ENGINES_DEPS,
 )
 
 app_test(
-    "adapters/test_exchange_corrector.py",
-    deps = _FORMAT_DEPS + _INFRASTRUCTURE_LIB + [":fake_port"],
+    "services/test_exchange_corrector.py",
+    deps = _ENGINES_DEPS + [":fake_port"],
 )
 
 app_test(
-    "adapters/test_exchange_text_first.py",
-    deps = _FORMAT_DEPS + _LANGCHAIN_DEPS + _INFRASTRUCTURE_LIB + [":fake_port"],
+    "services/test_exchange_text_first.py",
+    deps = _LANGCHAIN_DEPS + _INFRASTRUCTURE_LIB + _ENGINES_DEPS + [":fake_port"],
 )
 
 # Two essays with a long gap between, against a model that reads such a gap as two texts.
@@ -681,9 +705,9 @@ app_test(
 )
 
 app_test(
-    "adapters/test_evaluation.py",
-    deps = _FORMAT_DEPS +
-           _LANGCHAIN_DEPS +
+    "services/test_evaluation.py",
+    deps = _LANGCHAIN_DEPS +
+           _ENGINES_DEPS +
            _INFRASTRUCTURE_LIB + [
         "@ocr_test_dependencies//ollama:pkg",
     ] + [
@@ -705,7 +729,7 @@ app_test(
 # The LangChain port: which errors count as the provider rejecting a request.
 app_test(
     "adapters/test_langchain_port.py",
-    deps = _LANGCHAIN_DEPS + _INFRASTRUCTURE_LIB,
+    deps = _LANGCHAIN_DEPS + _ENGINES_DEPS + _INFRASTRUCTURE_LIB,
 )
 
 # The Ollama port: what a request cost, and how it ended.
@@ -732,8 +756,8 @@ app_test(
 )
 
 app_test(
-    "adapters/test_ocr_text_cleaner.py",
-    deps = _INFRASTRUCTURE_LIB,
+    "domain/test_ocr_text.py",
+    deps = _DOMAIN_LIB,
 )
 
 app_test(
@@ -808,7 +832,8 @@ app_test(
 
 app_test(
     "harness/test_fake_ollama.py",
-    deps = _REQUESTS_DEPS + ["@ocr_test_dependencies//ollama:pkg"] + _INFRASTRUCTURE_LIB + [
+    deps = _REQUESTS_DEPS + ["@ocr_test_dependencies//ollama:pkg"] + _ENGINES_DEPS +
+           _INFRASTRUCTURE_LIB + [
         ":fake_ollama",
     ],
 )
@@ -884,7 +909,10 @@ app_test(
 
 app_test(
     "integration/test_pipeline_txt.py",
-    deps = _PIPELINE_DEPS + _INFRASTRUCTURE_LIB + [":fake_corrector"],
+    deps = _PIPELINE_DEPS + _INFRASTRUCTURE_LIB + [
+        ":fake_corrector",
+        ":fake_page_reader",
+    ],
 )
 
 app_test(
@@ -1125,6 +1153,17 @@ app_test(
 app_test(
     "architecture/test_layer_imports.py",
     data = [
+        "//teachers_teammate:all_sources",
+        "//tools:all_sources",
+    ],
+)
+
+# The text engines are one component: nothing outside calls a module of their own that the package
+# does not name, apart from the tests listed in the test, which test its parts.
+app_test(
+    "architecture/test_component_apis.py",
+    data = [
+        ":all_sources",
         "//teachers_teammate:all_sources",
         "//tools:all_sources",
     ],
@@ -1665,8 +1704,8 @@ app_test(
 )
 
 app_test(
-    "adapters/test_chunking_corrector.py",
-    deps = _FORMAT_DEPS + _INFRASTRUCTURE_LIB,
+    "services/test_chunking_corrector.py",
+    deps = _ENGINES_DEPS,
 )
 
 app_test(
@@ -1998,6 +2037,17 @@ app_test(
     ],
 )
 
+# The request bodies each evaluation setup sends: recorded before the tools moved onto the
+# Engine API, and unchanged by the move.
+app_test(
+    "tools/test_evaluation_request_goldens.py",
+    deps = _PIPELINE_DEPS + [
+        ":request_goldens",
+        "//tools/evaluation:core",
+        "//tools/evaluation:run",
+    ],
+)
+
 # The pass/fail rule a check is judged by: the verdicts, the thresholds and the retry ladder.
 app_test(
     "tools/test_evaluation_check_rule.py",
@@ -2292,7 +2342,10 @@ app_test(
 
 app_test(
     "adapters/test_file_processor.py",
-    deps = _REQUESTS_DEPS + _FORMAT_DEPS + _ALIGN_DEPS + _INFRASTRUCTURE_LIB + [":fake_port"],
+    deps = _REQUESTS_DEPS + _ENGINES_DEPS + _ALIGN_DEPS + _INFRASTRUCTURE_LIB + [
+        ":fake_page_reader",
+        ":fake_port",
+    ],
 )
 
 app_test(
@@ -2306,13 +2359,13 @@ app_test(
 )
 
 app_test(
-    "adapters/test_scan_places.py",
-    deps = _ALIGN_DEPS + _FORMAT_DEPS + _INFRASTRUCTURE_LIB,
+    "services/test_scan_places.py",
+    deps = _ALIGN_DEPS + _ENGINES_DEPS,
 )
 
 app_test(
-    "adapters/test_ocr_stage_service.py",
-    deps = _ALIGN_DEPS + _INFRASTRUCTURE_LIB + [":fake_reader"],
+    "services/test_page_reading.py",
+    deps = _ALIGN_DEPS + _ENGINES_DEPS + _INFRASTRUCTURE_LIB + [":fake_page_reader"],
 )
 
 app_test(

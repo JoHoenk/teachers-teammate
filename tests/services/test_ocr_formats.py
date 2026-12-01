@@ -19,6 +19,7 @@ from teachers_teammate.domain.formatted_text import (
 )
 from teachers_teammate.domain.markdown_parse import parse_markdown
 from teachers_teammate.domain.markdown_render import render_markdown, render_plain
+from teachers_teammate.domain.ocr_text import clean_llm_answer
 from teachers_teammate.domain.text import Text
 from teachers_teammate.infrastructure.ocr_formats import (
     ChandraHtmlParser,
@@ -26,7 +27,6 @@ from teachers_teammate.infrastructure.ocr_formats import (
     MarkdownParser,
     OcrOutputPostprocessor,
     PlainTextParser,
-    clean_llm_answer,
     looks_like_markup,
     normalize_llm_answer,
     parse_stored_text,

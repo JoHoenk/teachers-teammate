@@ -94,7 +94,7 @@ def _pages(paths: Sequence[Path]) -> list[Path]:
 
 def _prepared(page: Path, tmp_dir: Path, ocr: OcrConfig) -> Path:
     """Return *page* preprocessed the way a run preprocesses it."""
-    preprocessor = StepPipeline(steps_for(ocr, ModelStore()), tmp_dir=tmp_dir)
+    preprocessor = StepPipeline(steps_for(ocr.recipe, ModelStore()), tmp_dir=tmp_dir)
     processed, _steps = preprocessor.preprocess(page)
     return processed
 

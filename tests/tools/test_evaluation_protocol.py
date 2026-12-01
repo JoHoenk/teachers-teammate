@@ -17,7 +17,9 @@ from tools.evaluation.core import protocol_table
 from tools.evaluation.core.languages import LANGUAGE_NAMES
 from tools.evaluation.core.modes import Exchange, Step
 from tools.evaluation.run import protocol
+from teachers_teammate.domain.context_budget import BASE_NUM_CTX
 from tools.evaluation.run.one_request import correction, correction_schema
+from tools.evaluation.run.one_request import exchange as one_request_exchange
 
 
 @pytest.mark.use_case("Model_Eval_Measure")
@@ -57,16 +59,16 @@ def test_the_protocol_file_holds_every_version_and_the_current_one_is_what_the_t
     """
     Given  the version file of the request side
     When   the current stamp is asked for
-    Then   it is version 5, versions 1 to 4 are still recorded (their runs stay checkable), and
+    Then   it is version 6, versions 1 to 5 are still recorded (their runs stay checkable), and
            the current fingerprint is the one the tool computes
     """
     stamp = protocol.current_stamp()
     table = protocol_table.read_table()
 
-    assert stamp.eval_version == 5
-    assert [entry["version"] for entry in table["versions"]] == [1, 2, 3, 4, 5]
-    assert stamp.fingerprint in protocol_table.fingerprints_of(5)
-    for version in (1, 2, 3, 4):
+    assert stamp.eval_version == 6
+    assert [entry["version"] for entry in table["versions"]] == [1, 2, 3, 4, 5, 6]
+    assert stamp.fingerprint in protocol_table.fingerprints_of(6)
+    for version in (1, 2, 3, 4, 5):
         assert protocol_table.accepts(version, protocol_table.fingerprints_of(version)[0])
 
 
@@ -115,7 +117,7 @@ def test_the_fingerprint_changes_when_a_prompt_changes(monkeypatch) -> None:
         (correction, "_HUMAN_REVIEW", "Text: {text}\nLanguage: {language}\n{explanation}"),
         (correction, "_HUMAN_TEXT", "Text: {text}\nLanguage: {language}"),
         (correction_schema.CorrectionAnswer, "model_json_schema", lambda: {"type": "object"}),
-        (correction, "REVIEW_ANSWER_FACTOR", 3.0),
+        (one_request_exchange, "REVIEW_ANSWER_FACTOR", 3.0),
         (protocol, "repair_message", lambda error: "Again, please."),
         (protocol, "NUM_CTX", 16384),
         (protocol, "ANSWER_FORMAT_VERSION", 99),
@@ -146,23 +148,20 @@ def test_the_run_settings_are_not_part_of_the_fingerprint() -> None:
     When   the corrector is asked at another temperature and timeout than the capture's
     Then   the fingerprint is unchanged, because those belong to the run header, not to the request
     """
-    from tools.evaluation.run import app_corrector  # noqa: PLC0415
-
     before = protocol.fingerprint_sha256()
-    real = app_corrector.app_corrector_factory
+    real = protocol.proofreader_factory
 
-    def other_settings(client, *, timeout, exchange, steps, num_ctx, profile):
+    def other_settings(engines, *, exchange, steps, profile, num_ctx=BASE_NUM_CTX):
         return lambda model, temperature: real(
-            client,
-            timeout=timeout * 3,
+            engines,
             exchange=exchange,
             steps=steps,
-            num_ctx=num_ctx,
             profile=profile,
+            num_ctx=num_ctx,
         )(model, 0.9)
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(protocol, "app_corrector_factory", other_settings)
+        patch.setattr(protocol, "proofreader_factory", other_settings)
         assert protocol.fingerprint_sha256() == before
 
 
@@ -365,8 +364,9 @@ def test_a_correct_only_run_sends_exactly_the_first_request_of_the_exchange() ->
     """
     Given  the request side of the exchange and of its step ① alone
     When   their requests for the probe text are compared, per language and profile
-    Then   the step-① setup sends one request, and it hashes like the exchange's first one, so
-           such a run measures the corrections of the exchange and nothing else
+    Then   the step-① setup sends step ① alone — once, and once more after the cut-off answer
+           the capture makes — and it hashes like the exchange's step ①, so such a run measures
+           the corrections of the exchange and nothing else
     """
     side = protocol.fingerprint()["requests"]
 
@@ -380,10 +380,10 @@ def test_a_correct_only_run_sends_exactly_the_first_request_of_the_exchange() ->
             "prompt-shot",
         ):
             only = side["text-first/correct"][code][label]
-            assert len(only) == 1
-            assert only[0] == side["text-first"][code][label][0]
-        assert len(side["text-first"][code]["plain"]) == 3
-        assert len(side["text-first"][code]["no-unclear"]) == 2
+            assert only == side["text-first"][code][label][:2]
+            assert only[0] == only[1]
+        assert len(side["text-first"][code]["plain"]) == 4
+        assert len(side["text-first"][code]["no-unclear"]) == 3
 
 
 @pytest.mark.use_case("Model_Eval_Measure")
@@ -396,9 +396,10 @@ def test_sampling_values_change_the_request_of_their_own_step_only() -> None:
     """
     side = protocol.fingerprint()["requests"]["text-first"]["de"]
 
+    # Step ① twice: its first answer is cut off and asked again.
     assert side["plain"][0] != side["sampled"][0]  # step ①: presence_penalty and top_p
-    assert side["plain"][1] != side["sampled"][1]  # step ②: top_k
-    assert side["plain"][2] == side["sampled"][2]  # step ③: nothing set
+    assert side["plain"][2] != side["sampled"][2]  # step ②: top_k
+    assert side["plain"][3] == side["sampled"][3]  # step ③: nothing set
 
 
 @pytest.mark.use_case("Model_Eval_Measure")
@@ -425,11 +426,12 @@ def test_the_correct_only_instructions_hash_covers_step_one_alone(monkeypatch) -
     assert protocol.instructions_sha256(["de"], steps=(Step.CORRECT,)) != only
 
 
-#: The request side of every setup, pinned as it was before the one-request path moved out of the
-#: app.  Saved evaluation runs are looked up by these hashes, so the move must not change a byte
-#: of them: a failure here means the move changed what a run sends, not that the pin is stale.
+#: The request side of every setup in version 6.  The one-request setups are byte for byte what
+#: version 5 pinned; the text-first setups are version 5's requests with step ① sent once more after
+#: its cut-off answer, and step ① alone is cut by its own budget.  A failure here means a change of
+#: what a run sends, which needs a new version.
 _PINNED: dict[str, object] = {
-    "sha256": "f037208052b37496a2c9f694d868e0a3b54f6db54a795ec0571320d04aaedc3f",
+    "sha256": "abfe49e1aa593bfb68bcb861f8c729851a314f8e8e0f59061fece15ad0304e50",
     "one-request-review": [
         "5cee79f68176628d5db29b8c87cb462b020b50e183595071bbac0f015ef7ae39",
         "5cee79f68176628d5db29b8c87cb462b020b50e183595071bbac0f015ef7ae39",
@@ -437,14 +439,18 @@ _PINNED: dict[str, object] = {
     "one-request-text": ["a415cfd5dac6d0939f34c7e299a6a1bc16345ac1d163c52c391f555c887a163c"],
     "text-first": [
         "f2c609ed873c9fe4f5f23d46c3ceb43da40e308525b15cd45b567d224bb2b8a3",
+        "f2c609ed873c9fe4f5f23d46c3ceb43da40e308525b15cd45b567d224bb2b8a3",
         "56305d109118e175b206013dba229d1efd2e357be1339073279c392f7c82454c",
         "d3472b62ae50d44668f53ad4c12464b7c8220304f3a6960a2184317b1e2b2e3f",
     ],
-    "text-first/correct": ["f2c609ed873c9fe4f5f23d46c3ceb43da40e308525b15cd45b567d224bb2b8a3"],
+    "text-first/correct": [
+        "f2c609ed873c9fe4f5f23d46c3ceb43da40e308525b15cd45b567d224bb2b8a3",
+        "f2c609ed873c9fe4f5f23d46c3ceb43da40e308525b15cd45b567d224bb2b8a3",
+    ],
     "one-request-review_budget": 2796,
     "one-request-text_budget": 2796,
     "text-first_budget": 4749,
-    "text-first/correct_budget": 4749,
+    "text-first/correct_budget": 11453,
     "repair": "b3a84db263fcfeb4462875db1b0ec2d33994a70bdeae6dd78cc82c7ba68432c6",
     "answer_format_version": 1,
     "repair_answer_tokens": 4096,
@@ -454,8 +460,8 @@ _PINNED: dict[str, object] = {
 def test_the_request_side_is_byte_identical_to_the_pinned_one() -> None:
     """
     Given  the request side of today's code, for every setup and the German plain profile
-    When   it is compared with the values pinned before the one-request path moved
-    Then   every hash, every text budget and the repair message are unchanged, so a saved run is
+    When   it is compared with the values pinned for version 6
+    Then   every hash, every text budget and the repair message are version 6's, so a saved run is
            still found under the version it names
     """
     side = protocol.fingerprint()

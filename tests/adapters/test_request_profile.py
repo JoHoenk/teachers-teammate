@@ -282,20 +282,18 @@ def test_every_profile_names_an_exchange_the_app_can_build() -> None:
     When   their request profiles are read
     Then   each names an exchange of ``EXCHANGES``, so no profile points at nothing
     """
+    from teachers_teammate.application.engines import EXCHANGES  # noqa: PLC0415
     from teachers_teammate.domain.model_catalog import OLLAMA_CATALOG  # noqa: PLC0415
     from teachers_teammate.domain.providers import (  # noqa: PLC0415
         DEFAULT_WRITING_MODEL,
         PROVIDERS,
-    )
-    from teachers_teammate.infrastructure.proofreading.exchanges import (  # noqa: PLC0415
-        EXCHANGES,
     )
 
     profiles = [spec.request_profile for spec in OLLAMA_CATALOG]
     profiles += [request_profile(DEFAULT_WRITING_MODEL, provider) for provider in sorted(PROVIDERS)]
 
     assert profiles
-    assert {profile.exchange for profile in profiles} <= set(EXCHANGES)
+    assert {profile.exchange.value for profile in profiles} <= set(EXCHANGES)
 
 
 def test_unknown_models_get_the_default_profile_and_the_measured_step_one_temperature() -> None:

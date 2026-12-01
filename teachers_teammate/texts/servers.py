@@ -213,40 +213,22 @@ def answer_abandoned(seconds: float) -> str:
     return f"the answer was still being written after {seconds:g}s; the request was abandoned"
 
 
-# ── The connection check: one line for the Settings page and the command line ─
+# ── A server that did not answer, as one line: what a row or a page shows ─────
 
 
 def check_cannot_connect(url: str) -> str:
-    """Return the check's line for a server that refused the connection."""
+    """Return the line for a server that refused the connection."""
     return f"✗ Cannot connect to Ollama at {url} — is it running? {START_OLLAMA_HINT}"
 
 
 def check_timed_out(url: str) -> str:
-    """Return the check's line for a server that answered too late."""
+    """Return the line for a server that answered too late."""
     return f"✗ Connection timed out at {url} — check URL and network"
 
 
 def check_unexpected(reason: BaseException) -> str:
-    """Return the check's line for any other failure to reach the server."""
+    """Return the line for any other failure to reach the server."""
     return f"✗ Unexpected error contacting Ollama: {reason}"
-
-
-CHECK_NO_MODELS = "✗ Connected to Ollama but no models are pulled — run: ollama pull <model>"
-
-
-def check_connected(count: int) -> str:
-    """Return the check's line for a server that answered, with *count* models."""
-    return f"✓ Connected — {count} model(s) available"
-
-
-def check_model_available(model: str) -> str:
-    """Return the check's line for a server that holds *model*."""
-    return f"✓ Connected — model '{model}' is available"
-
-
-def check_model_missing(model: str, available: str) -> str:
-    """Return the check's line for a server that does not hold *model*, naming *available*."""
-    return f"✗ Model '{model}' not found. Available: {available}"
 
 
 # ── What a run warns about the OCR model ──────────────────────────────────────

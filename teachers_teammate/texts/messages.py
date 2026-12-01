@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from ..messages import Message, MessageKey, plain_text, render_all, set_renderer
-from . import addons, compare, review, run, servers
+from . import addons, compare, credentials, models, review, run, servers
 
 #: The language the app speaks.  Only English exists so far.
 ENGLISH = "en"
@@ -48,6 +48,14 @@ _RENDERERS: dict[MessageKey, Callable[..., str]] = {
     MessageKey.READER_MODEL_MISMATCH: addons.reader_model_mismatch,
     MessageKey.PACKAGE_NOT_INSTALLED: addons.package_not_installed,
     MessageKey.MODEL_PULL_FAILED: addons.model_pull_failed,
+    # ── A service's model list ────────────────────────────────────────────────
+    MessageKey.MODEL_LIST_NO_KEY: models.model_list_no_key,
+    MessageKey.MODEL_LIST_KEY_REFUSED: models.model_list_key_refused,
+    MessageKey.MODEL_LIST_NO_CONNECTION: models.model_list_no_connection,
+    MessageKey.MODEL_LIST_UNEXPECTED: models.model_list_unexpected,
+    MessageKey.MODEL_LIST_EMPTY: models.model_list_empty,
+    MessageKey.MODEL_LIST_UNREADABLE: _constant(models.MODEL_LIST_UNREADABLE),
+    MessageKey.MODEL_LIST_ERROR: models.model_list_error,
     # ── The saved work ────────────────────────────────────────────────────────
     MessageKey.WORK_SAVED_BY_NEWER_VERSION: review.work_saved_by_newer_version,
     # ── What a run says about a file and what it writes ───────────────────────
@@ -90,6 +98,9 @@ _RENDERERS: dict[MessageKey, Callable[..., str]] = {
     MessageKey.MARKS_NOT_REPLACED: compare.marks_not_replaced,
     # ── The command line ─────────────────────────────────────────────────────
     MessageKey.CONFIG_FILE_MISSING: run.config_file_missing,
+    # ── The files of the config root and the keychain ────────────────────────
+    MessageKey.CONFIG_FILE_NOT_WRITTEN: credentials.config_file_not_written,
+    MessageKey.KEYCHAIN_REFUSED: _constant(credentials.KEYCHAIN_REFUSED),
 }
 
 

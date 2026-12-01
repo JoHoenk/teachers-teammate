@@ -16,6 +16,7 @@ from teachers_teammate.domain.hardware_profile import (
     card_budget_gb,
 )
 from teachers_teammate.domain.model_catalog import request_profile
+from teachers_teammate.domain.providers import OLLAMA_PROVIDER
 from teachers_teammate.domain.performance_estimate import TYPICAL_PAGE_WORDS
 from tools.evaluation.core.machines import Machine
 from tools.evaluation.core.modes import ALL_STEPS, Exchange, Step
@@ -117,7 +118,9 @@ def _summary(
     """
     return PerformanceSummary(
         model=model,
-        temperature=request_profile(model).temperature if temperature is None else temperature,
+        temperature=request_profile(model, OLLAMA_PROVIDER).temperature
+        if temperature is None
+        else temperature,
         mode=Exchange.TEXT_FIRST,
         exchange=Exchange.TEXT_FIRST,
         steps=steps,

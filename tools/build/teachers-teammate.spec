@@ -156,10 +156,6 @@ def _keep(entry):
 
 datas = [
     (str(ASSETS), "teachers_teammate/assets"),
-    (
-        str(ROOT / "teachers_teammate" / "infrastructure" / "providers"),
-        "teachers_teammate/infrastructure/providers",
-    ),
     (str(ROOT / "docs" / "using_the_app.md"), "docs"),
     (str(ROOT / "docs" / "advanced_user_guide.md"), "docs"),
     (str(ROOT / "docs" / "index.md"), "docs"),
@@ -221,12 +217,14 @@ if _INCOMPLETE:
     )
 datas.append((str(_MODELS), "teachers_teammate/_models"))
 binaries = []
-# Providers are discovered at runtime from the providers folder (bundled as data above);
-# PyInstaller cannot see the modules behind that discovery.
+# A provider's module is imported by name when it is used, so PyInstaller cannot see it.  The
+# names come from the domain's table: every online provider there has one module of that name.
+from teachers_teammate.domain.providers import online_providers as _online_providers  # noqa: E402
+
 _PROVIDERS_PACKAGE = "teachers_teammate.infrastructure.providers"
 _PROVIDER_MODULES = [
-    _PROVIDERS_PACKAGE if path.stem == "__init__" else f"{_PROVIDERS_PACKAGE}.{path.stem}"
-    for path in sorted((ROOT / "teachers_teammate" / "infrastructure" / "providers").glob("*.py"))
+    _PROVIDERS_PACKAGE,
+    *[f"{_PROVIDERS_PACKAGE}.{name}" for name in _online_providers()],
 ]
 hiddenimports = [
     *_PROVIDER_MODULES,

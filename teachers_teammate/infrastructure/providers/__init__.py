@@ -1,5 +1,5 @@
-"""Provider sub-package: one module per LLM integration.
+"""One module per online provider, named by its id in ``domain/providers.py:PROVIDERS``.
 
-Each module exposes a single ``create(model, **kwargs) -> BaseChatModel`` function.
-The active provider is selected at runtime by :func:`~teachers_teammate.infrastructure.llm_factory.build_llm`.
+Each module satisfies :class:`~teachers_teammate.infrastructure.llm_factory.ProviderPlugin`:
+``PROVIDER``, ``create(model, *, temperature, api_key)`` and ``models(*, api_key)``.
 """

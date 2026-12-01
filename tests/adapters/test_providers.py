@@ -7,25 +7,40 @@ covered without any changes here.
 from __future__ import annotations
 
 import importlib
+import inspect
 import io
 import json
+from pathlib import Path
 from types import ModuleType
 import urllib.error
 from unittest.mock import MagicMock, patch
 
-from teachers_teammate._model_defaults import default_model_for_task
 from teachers_teammate.domain.data_location import DataRegion
-from teachers_teammate.domain.providers import AddonPackage, ProviderInfo
-from teachers_teammate.domain.stages import Stage
+from teachers_teammate.domain.providers import (
+    PROVIDERS,
+    AddonPackage,
+    ProviderInfo,
+    default_model,
+    online_providers,
+)
 from teachers_teammate.infrastructure.addon_list import addon_requirements
-from teachers_teammate.infrastructure.llm_factory import list_providers
-from teachers_teammate.messages import MessageKey
+from teachers_teammate.infrastructure import providers as providers_package
+from teachers_teammate.messages import (
+    Message,
+    MessageKey,
+    model_list_empty,
+    model_list_error,
+    model_list_key_refused,
+    model_list_no_connection,
+    model_list_no_key,
+    model_list_unexpected,
+)
 
 import pytest
 
-from tests.fakes.fake_ollama import UNREACHABLE_URL, FakeOllama
-
-_PROVIDER_NAMES = list_providers()
+_PROVIDER_NAMES = online_providers()
+PROVIDERS_DIR = Path(providers_package.__file__).parent
+"""The folder of plug-in modules, one per provider."""
 
 
 def _load(name: str) -> ModuleType:
@@ -94,45 +109,83 @@ def test_the_app_installs_the_package_the_provider_declares(name: str) -> None:
 
 
 @pytest.mark.parametrize("name", _PROVIDER_NAMES)
-def test_every_provider_has_a_default_model_for_both_tasks(name: str) -> None:
+def test_every_provider_declares_the_model_a_run_uses_by_default(name: str) -> None:
     """
-    Given  a provider the factory offers
-    When   the default model of each pipeline task is asked for
-    Then   it answers, so a model picker never falls back to another service's
+    Given  a provider the app offers
+    When   its default model is read
+    Then   it is the declaration's, so a model picker never falls back to another service's
     """
-    for stage in (Stage.CORRECTION, Stage.EVALUATION):
-        assert default_model_for_task(name, stage)
+    assert default_model(name) == PROVIDERS[name].default_model
 
 
 @pytest.mark.parametrize("name", _PROVIDER_NAMES)
-def test_provider_create_is_callable(name: str) -> None:
+def test_a_plug_in_offers_the_two_functions_and_nothing_else(name: str) -> None:
     """
-    Given  a provider module identified by name
-    When   its create attribute is inspected
-    Then   it is callable
+    Given  a plug-in module of the providers folder
+    When   the functions it defines itself are read
+    Then   they are exactly create() and models(): nothing is looked up with getattr, and a
+           module cannot hide half its contract behind a missing function
     """
-    assert callable(_load(name).create)
+    module = _load(name)
+    own = {
+        member
+        for member, value in vars(module).items()
+        if inspect.isfunction(value)
+        and value.__module__ == module.__name__
+        and not member.startswith("_")
+    }
+    assert own == {"create", "models"}
 
 
 @pytest.mark.parametrize("name", _PROVIDER_NAMES)
-def test_provider_list_models_is_callable(name: str) -> None:
+def test_a_plug_in_is_called_the_way_the_contract_says(name: str) -> None:
     """
-    Given  a provider module identified by name
-    When   its list_models attribute is inspected
-    Then   it is callable
+    Given  the plug-in of an online provider
+    When   the signatures of create() and models() are read
+    Then   create() takes the model and, as keywords, the temperature and the key; models()
+           takes the key — so no caller guesses a parameter name
     """
-    assert callable(_load(name).list_models)
+    module = _load(name)
+
+    create = inspect.signature(module.create)
+    assert list(create.parameters) == ["model", "temperature", "api_key"]
+    assert create.parameters["temperature"].kind is inspect.Parameter.KEYWORD_ONLY
+
+    assert list(inspect.signature(module.models).parameters) == ["api_key"]
+
+
+def test_the_table_and_the_plug_in_folder_name_the_same_ids() -> None:
+    """
+    Given  the domain's table of providers and the folder of plug-in modules
+    When   their ids are compared
+    Then   the folder holds exactly the online ones, so a declaration without a module (or the
+           other way round) is caught here rather than by a missing package at run time; the
+           self-hosted provider has none, because the app talks to its server itself
+    """
+    folder = {path.stem for path in (PROVIDERS_DIR.glob("*.py")) if not path.stem.startswith("_")}
+
+    assert folder == set(online_providers())
+    assert all(PROVIDERS[name].self_hosted for name in set(PROVIDERS) - folder)
+
+
+@pytest.mark.parametrize("name", _PROVIDER_NAMES)
+def test_each_plug_in_module_names_its_entry_in_the_table(name: str) -> None:
+    """
+    Given  a plug-in module of the providers folder
+    When   the declaration it names is compared with the table's entry
+    Then   it is that entry, so the facts a module works with are the app's facts
+    """
+    assert _load(name).PROVIDER is PROVIDERS[name]
 
 
 def test_all_expected_providers_are_present() -> None:
     """
     Given  the providers directory
     When   all .py module names are collected
-    Then   the expected provider modules (ollama, openai, anthropic, google, mistral,
-           mistral_eu, cohere) are all present
+    Then   the expected provider modules (openai, anthropic, google, mistral, mistral_eu,
+           cohere) are all present
     """
     for expected in (
-        "ollama",
         "openai",
         "anthropic",
         "google",
@@ -143,57 +196,45 @@ def test_all_expected_providers_are_present() -> None:
         assert expected in _PROVIDER_NAMES, f"Provider module '{expected}.py' not found"
 
 
-# ── list_models() — static-list providers ──────────────────────────────────
+# ── models() — the built-in list, and the one it stands in for ─────────────
 
 
 @pytest.mark.parametrize("name", ["anthropic", "cohere"])
-def test_static_list_providers_return_non_empty_model_list(name: str) -> None:
+def test_a_static_list_provider_offers_its_built_in_models(name: str) -> None:
     """
-    Given  a provider whose list_models() returns a hard-coded static list
-    When   list_models() is called
-    Then   a non-empty list of strings is returned without any network call
+    Given  a provider whose service has no list the app reads
+    When   models() is called
+    Then   its built-in list comes back marked built-in, with no reason: nothing failed
     """
-    mod = _load(name)
-    result = mod.list_models()
-    assert isinstance(result, list)
-    assert len(result) > 0
-    assert all(isinstance(m, str) for m in result)
+    listing = _load(name).models(api_key="")
+
+    assert listing.source == "builtin"
+    assert listing.models
+    assert all(isinstance(model, str) for model in listing.models)
+    assert listing.reason is None
 
 
-def test_ollama_list_models_returns_list_when_server_unreachable() -> None:
+def test_openai_listing_that_fails_keeps_the_built_in_models() -> None:
     """
-    Given  an address at which no Ollama server answers
-    When   ollama.list_models() is called
-    Then   an empty list is returned (no exception propagated)
-    """
-    result = _load("ollama").list_models(base_url=UNREACHABLE_URL)
-
-    assert result == []
-
-
-def test_openai_list_models_falls_back_to_static_list_when_api_unavailable() -> None:
-    """
-    Given  the OpenAI API is unavailable (import works but client.models.list raises)
-    When   openai.list_models() is called
-    Then   the static fallback model list from PROVIDER is returned
+    Given  the OpenAI API is unavailable (the import works but client.models.list raises)
+    When   openai.models() is called with a key
+    Then   the built-in list comes back as a failed listing, with the reason the teacher reads
     """
     import sys  # noqa: PLC0415
 
     mock_openai_mod = MagicMock()
     mock_client = MagicMock()
-    mock_client.models.list.side_effect = Exception("no network")
+    mock_client.models.list.side_effect = ConnectionError("no network")
     mock_openai_mod.OpenAI.return_value = mock_client
 
     with patch.dict(sys.modules, {"openai": mock_openai_mod}):
-        mod = _load("openai")
-        result = mod.list_models()
+        listing = _load("openai").models(api_key="sk-test")
 
-    from teachers_teammate.infrastructure.providers.openai import PROVIDER  # noqa: PLC0415
-
-    assert result == list(PROVIDER.models)
+    assert (listing.source, listing.models) == ("failed", list(PROVIDERS["openai"].models))
+    assert listing.reason == model_list_no_connection("OpenAI")
 
 
-# ── create() — installed providers (langchain_openai, langchain_ollama) ───
+# ── create() — installed providers (langchain_openai) ─────────────────────
 
 
 def test_openai_create_returns_base_chat_model() -> None:
@@ -212,36 +253,12 @@ def test_openai_create_returns_base_chat_model() -> None:
     # ChatOpenAI is imported lazily inside create(); inject a fake module.
     with patch.dict(sys.modules, {"langchain_openai": fake_mod}):
         mod = _load("openai")
-        result = mod.create("gpt-4o-mini", temperature=0.2)
+        result = mod.create("gpt-4o-mini", temperature=0.2, api_key="sk-held")
 
-    fake_mod.ChatOpenAI.assert_called_once_with(model="gpt-4o-mini", temperature=0.2, api_key=None)
-    assert result is mock_instance
-
-
-def test_ollama_create_returns_base_chat_model() -> None:
-    """
-    Given  langchain-ollama is installed
-    When   ollama.create('llama3', base_url='http://...', temperature=0.2) is called
-    Then   a BaseChatModel instance is returned (no server connection at construction time)
-    """
-    import sys  # noqa: PLC0415
-
-    from langchain_core.language_models import BaseChatModel  # noqa: PLC0415
-
-    fake_instance = MagicMock(spec=BaseChatModel)
-    fake_mod = MagicMock()
-    fake_mod.ChatOllama = MagicMock(return_value=fake_instance)
-
-    with patch.dict(sys.modules, {"langchain_ollama": fake_mod}):
-        mod = _load("ollama")
-        model = mod.create("llama3", base_url="http://127.0.0.1:11434", temperature=0.2)
-
-    fake_mod.ChatOllama.assert_called_once_with(
-        model="llama3",
-        base_url="http://127.0.0.1:11434",
-        temperature=0.2,
+    fake_mod.ChatOpenAI.assert_called_once_with(
+        model="gpt-4o-mini", temperature=0.2, api_key="sk-held"
     )
-    assert model is fake_instance
+    assert result is mock_instance
 
 
 # ── create() — uninstalled providers exit with error ──────────────────────
@@ -271,7 +288,7 @@ def test_uninstalled_provider_create_raises_runtime_error(
     with patch.dict(sys.modules, {package_name: None}):
         mod = _load(provider_name)
         with pytest.raises(RuntimeError) as raised:
-            mod.create("some-model", temperature=0.7)
+            mod.create("some-model", temperature=0.7, api_key="")
 
     assert raised.value.args[0].key is MessageKey.PACKAGE_NOT_INSTALLED
 
@@ -294,7 +311,7 @@ def test_the_install_hint_fits_the_kind_of_app(
     with patch.dict(sys.modules, {"langchain_anthropic": None}):
         mod = _load("anthropic")
         with pytest.raises(RuntimeError) as raised:
-            mod.create("some-model", temperature=0.7)
+            mod.create("some-model", temperature=0.7, api_key="")
 
     sentence = wording.render(raised.value.args[0])
 
@@ -302,7 +319,7 @@ def test_the_install_hint_fits_the_kind_of_app(
     assert ("pip" in sentence) is not installed_app
 
 
-# ── list_models() / create() — mistral (global + EU) ──────────────────────
+# ── models() / create() — mistral (global + EU) ───────────────────────────
 
 _MISTRAL_PROVIDERS = [
     ("mistral", "https://api.mistral.ai/v1"),
@@ -321,16 +338,15 @@ def _models_response(payload: object) -> MagicMock:
 
 
 @pytest.mark.parametrize(("name", "base_url"), _MISTRAL_PROVIDERS)
-def test_mistral_list_models_queries_own_endpoint_and_keeps_chat_models(
-    name: str, base_url: str, monkeypatch: pytest.MonkeyPatch
+def test_mistral_models_queries_own_endpoint_and_keeps_chat_models(
+    name: str, base_url: str
 ) -> None:
     """
     Given  an API key and an endpoint answering with chat, embedding, archived and code models
-    When   list_models() of the global or the EU provider is called
+    When   models() of the global or the EU provider is called
     Then   that provider's own /models URL is asked, with the key as bearer token, and only
-           the usable chat models are returned
+           the usable chat models are returned, marked as the service's own answer
     """
-    monkeypatch.setenv("MISTRAL_API_KEY", "k-test")
     response = _models_response(
         {
             "data": [
@@ -343,76 +359,44 @@ def test_mistral_list_models_queries_own_endpoint_and_keeps_chat_models(
         }
     )
     with patch(_URLOPEN, return_value=response) as urlopen:
-        result = _load(name).list_models()
+        listing = _load(name).models(api_key="k-test")
 
     request = urlopen.call_args.args[0]
-    assert result == ["mistral-small-latest", "ministral-8b-2410"]
+    assert (listing.source, listing.models) == (
+        "live",
+        ["mistral-small-latest", "ministral-8b-2410"],
+    )
     assert request.full_url == f"{base_url}/models"
     assert request.get_header("Authorization") == "Bearer k-test"
 
 
 @pytest.mark.parametrize("name", [n for n, _ in _MISTRAL_PROVIDERS])
-def test_mistral_list_models_with_an_empty_key_ignores_the_environment(
+def test_mistral_models_with_an_empty_key_ignores_the_environment(
     name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
     Given  MISTRAL_API_KEY exported, and the app holding no key (an empty one)
-    When   list_models_checked() is called with that empty key
-    Then   the static list comes back as failed and no request is made
+    When   models() is called with that empty key
+    Then   the built-in list comes back as failed, saying no key is set, and nothing is asked
     """
     monkeypatch.setenv("MISTRAL_API_KEY", "k-exported")
     with patch(_URLOPEN) as urlopen:
-        listing = _load(name).list_models_checked(api_key="")
+        listing = _load(name).models(api_key="")
 
     assert listing.source == "failed"
-    urlopen.assert_not_called()
-
-
-@pytest.mark.parametrize("name", ["openai", "anthropic", "google", "cohere", "mistral"])
-def test_check_connection_with_an_empty_key_ignores_the_environment(
-    name: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """
-    Given  the provider's key exported, and the app holding no key (an empty one)
-    When   its check_connection() is called with that empty key
-    Then   the key counts as not set; without a key given, the environment's counts
-    """
-    module = _load(name)
-    monkeypatch.setenv(module.PROVIDER.env_key, "k-exported")
-
-    assert module.check_connection(api_key="")[0] is False
-    assert module.check_connection()[0] is True
-
-
-@pytest.mark.parametrize("name", [n for n, _ in _MISTRAL_PROVIDERS])
-def test_mistral_list_models_without_key_returns_static_list_without_network(
-    name: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """
-    Given  no MISTRAL_API_KEY is set
-    When   list_models() is called
-    Then   the static fallback list is returned and no request is made
-    """
-    monkeypatch.delenv("MISTRAL_API_KEY", raising=False)
-    with patch(_URLOPEN) as urlopen:
-        result = _load(name).list_models()
-
-    assert result == list(_load(name).PROVIDER.models)
+    assert listing.reason == model_list_no_key("Mistral")
     urlopen.assert_not_called()
 
 
 @pytest.mark.parametrize("name", [n for n, _ in _MISTRAL_PROVIDERS])
 @pytest.mark.parametrize("failure", ["http_error", "bad_json", "wrong_shape", "empty"])
-def test_mistral_list_models_falls_back_to_static_on_failure(
-    name: str, failure: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_mistral_models_falls_back_to_the_built_in_list_on_failure(name: str, failure: str) -> None:
     """
     Given  an API key, and the models request fails, returns invalid JSON, an unexpected
            shape or lists no models
-    When   list_models() is called
-    Then   the static fallback list from PROVIDER is returned
+    When   models() is called
+    Then   the provider's built-in list is offered as failed
     """
-    monkeypatch.setenv("MISTRAL_API_KEY", "k-test")
     kwargs: dict = {}
     if failure == "http_error":
         kwargs["side_effect"] = urllib.error.HTTPError("u", 401, "Unauthorized", None, None)  # ty: ignore[invalid-argument-type]
@@ -425,56 +409,55 @@ def test_mistral_list_models_falls_back_to_static_on_failure(
     else:
         kwargs["return_value"] = _models_response({"data": []})
     with patch(_URLOPEN, **kwargs):
-        result = _load(name).list_models()
+        listing = _load(name).models(api_key="k-test")
 
-    assert result == list(_load(name).PROVIDER.models)
+    assert listing.source == "failed"
+    assert listing.models == list(_load(name).PROVIDER.models)
 
 
 @pytest.mark.parametrize("name", [n for n, _ in _MISTRAL_PROVIDERS])
-def test_mistral_listing_of_a_live_answer_is_marked_live(
-    name: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_mistral_listing_of_a_live_answer_is_marked_live(name: str) -> None:
     """
     Given  an API key and an endpoint that answers with chat models
-    When   list_models_checked() is called
-    Then   the listing is live and has no problem text
+    When   models() is called
+    Then   the listing is live and carries no reason
     """
-    monkeypatch.setenv("MISTRAL_API_KEY", "k-test")
     with patch(_URLOPEN, return_value=_models_response({"data": [{"id": "glm-test"}]})):
-        listing = _load(name).list_models_checked()
+        listing = _load(name).models(api_key="k-test")
 
-    assert (listing.source, listing.models, listing.problem) == ("live", ["glm-test"], "")
+    assert (listing.source, listing.models, listing.reason) == ("live", ["glm-test"], None)
 
 
 @pytest.mark.parametrize("name", [n for n, _ in _MISTRAL_PROVIDERS])
 @pytest.mark.parametrize(
-    ("failure", "expected_problem"),
+    ("failure", "reason"),
     [
-        ("no_key", "no Mistral key is set"),
-        ("refused", "Mistral did not accept the key"),
-        ("server_error", "Mistral answered with error 500"),
-        ("offline", "no connection to Mistral"),
-        ("bad_json", "Mistral answered unexpectedly"),
-        ("empty", "Mistral returned no chat models"),
+        ("no_key", model_list_no_key("Mistral")),
+        ("refused", model_list_key_refused("Mistral")),
+        ("bad_request", model_list_error("Mistral", 400)),
+        ("server_error", model_list_error("Mistral", 500)),
+        ("offline", model_list_no_connection("Mistral")),
+        ("bad_json", model_list_unexpected("Mistral")),
+        ("empty", model_list_empty("Mistral")),
     ],
 )
 def test_mistral_listing_after_a_failure_says_why_and_is_not_live(
-    name: str, failure: str, expected_problem: str, monkeypatch: pytest.MonkeyPatch
+    name: str, failure: str, reason: Message
 ) -> None:
     """
-    Given  a key that is missing, refused, a server error, no connection, an invalid answer
-           or an answer without chat models
-    When   list_models_checked() is called
-    Then   the built-in list is returned marked as failed, with the reason in plain words,
-           so the dialog cannot present it as the service's own answer
+    Given  a key that is missing, refused, a bad request, a server error, no connection, an
+           invalid answer or an answer without chat models
+    When   models() is called
+    Then   the built-in list comes back marked as failed, with the reason the teacher reads
+           (an HTTP error names its status), so the dialog cannot present it as the service's
+           own answer
     """
-    if failure == "no_key":
-        monkeypatch.delenv("MISTRAL_API_KEY", raising=False)
-    else:
-        monkeypatch.setenv("MISTRAL_API_KEY", "k-test")
+    key = "" if failure == "no_key" else "k-test"
     kwargs: dict = {}
     if failure == "refused":
         kwargs["side_effect"] = urllib.error.HTTPError("u", 401, "Unauthorized", None, None)  # ty: ignore[invalid-argument-type]
+    elif failure == "bad_request":
+        kwargs["side_effect"] = urllib.error.HTTPError("u", 400, "Bad Request", None, None)  # ty: ignore[invalid-argument-type]
     elif failure == "server_error":
         kwargs["side_effect"] = urllib.error.HTTPError("u", 500, "Server", None, None)  # ty: ignore[invalid-argument-type]
     elif failure == "offline":
@@ -486,95 +469,104 @@ def test_mistral_listing_after_a_failure_says_why_and_is_not_live(
     elif failure == "empty":
         kwargs["return_value"] = _models_response({"data": []})
     with patch(_URLOPEN, **kwargs):
-        listing = _load(name).list_models_checked()
+        listing = _load(name).models(api_key=key)
 
     assert listing.source == "failed"
-    assert listing.problem == expected_problem
+    assert listing.reason == reason
     assert listing.models == list(_load(name).PROVIDER.models)
 
 
-@pytest.mark.parametrize("name", ["openai", "google"])
+@pytest.mark.parametrize(("name", "service"), [("openai", "OpenAI"), ("google", "Google")])
 def test_listing_of_keyed_providers_without_key_is_failed_without_network(
-    name: str, monkeypatch: pytest.MonkeyPatch
+    name: str, service: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    Given  the provider's API key is not set
-    When   list_models_checked() is called
-    Then   the built-in list is returned as a failed listing and the SDK is never asked
+    Given  the app holds no key for the provider, and one is exported in the environment
+    When   models() is called with the empty key
+    Then   the built-in list comes back as failed, saying no key is set, and nothing is asked:
+           the plug-in reads no key of its own
     """
     mod = _load(name)
-    monkeypatch.delenv(mod.PROVIDER.env_key, raising=False)
+    monkeypatch.setenv(mod.PROVIDER.env_key, "k-exported")
 
-    listing = mod.list_models_checked()
+    listing = mod.models(api_key="")
 
     assert listing.source == "failed"
-    assert "key is set" in listing.problem
+    assert listing.reason == model_list_no_key(service)
     assert listing.models == list(mod.PROVIDER.models)
 
 
 @pytest.mark.parametrize(
-    ("status", "expected"),
+    ("status", "reason"),
     [
-        (401, "did not accept the key"),
-        (403, "did not accept the key"),
-        (None, "answered unexpectedly"),
+        (401, model_list_key_refused("Acme")),
+        (403, model_list_key_refused("Acme")),
+        (429, model_list_error("Acme", 429)),
+        (None, model_list_unexpected("Acme")),
     ],
 )
-def test_problem_from_exception_reads_the_http_status(status: int | None, expected: str) -> None:
+def test_problem_of_reads_the_http_status(status: int | None, reason: Message) -> None:
     """
     Given  an SDK error carrying an HTTP status (or none)
-    When   problem_from_exception() describes it
-    Then   a refused key is named as such and anything unknown is "answered unexpectedly"
+    When   problem_of() describes it
+    Then   a refused key is named as such, another status is named by its number, and anything
+           unknown is "answered unexpectedly"
     """
-    from teachers_teammate.infrastructure.providers._helpers import (  # noqa: PLC0415
-        problem_from_exception,
-    )
+    from teachers_teammate.infrastructure.providers._helpers import problem_of  # noqa: PLC0415
 
     exc = RuntimeError("boom")
     exc.status_code = status
 
-    assert expected in problem_from_exception(exc, "Acme")
+    assert problem_of(exc, "Acme") == reason
 
 
 @pytest.mark.parametrize(
-    ("code", "expected"),
+    ("code", "reason"),
     [
-        (400, "Acme did not accept the key"),
-        (401, "Acme did not accept the key"),
-        (403, "Acme did not accept the key"),
-        (404, "Acme answered with error 404"),
-        (500, "Acme answered with error 500"),
+        (400, model_list_error("Acme", 400)),
+        (401, model_list_key_refused("Acme")),
+        (403, model_list_key_refused("Acme")),
+        (404, model_list_error("Acme", 404)),
+        (500, model_list_error("Acme", 500)),
     ],
 )
-def test_problem_from_exception_reads_the_status_of_a_plain_http_error(
-    code: int, expected: str
-) -> None:
+def test_problem_of_reads_the_status_of_a_plain_http_error(code: int, reason: Message) -> None:
     """
     Given  an error from a plain HTTP request (urllib), which is an OSError too
-    When   problem_from_exception() describes it
-    Then   its status decides (a refused key, or the error number) and it is not reported as
-           a missing connection
+    When   problem_of() describes it
+    Then   its status decides (a refused key, or the status by its number) and it is not
+           reported as a missing connection
     """
-    from teachers_teammate.infrastructure.providers._helpers import (  # noqa: PLC0415
-        problem_from_exception,
-    )
+    from teachers_teammate.infrastructure.providers._helpers import problem_of  # noqa: PLC0415
 
     exc = urllib.error.HTTPError("u", code, "x", None, None)  # ty: ignore[invalid-argument-type]
 
-    assert problem_from_exception(exc, "Acme") == expected
+    assert problem_of(exc, "Acme") == reason
 
 
-def test_problem_from_exception_names_a_missing_connection() -> None:
+def test_a_bad_request_is_a_refused_key_only_where_the_service_answers_so() -> None:
+    """
+    Given  a plain HTTP 400
+    When   problem_of() describes it for a service that answers a wrong key with 400 (Google)
+    Then   it is a refused key there, and the status elsewhere
+    """
+    from teachers_teammate.infrastructure.providers._helpers import problem_of  # noqa: PLC0415
+
+    exc = urllib.error.HTTPError("u", 400, "x", None, None)  # ty: ignore[invalid-argument-type]
+
+    assert problem_of(exc, "Acme", bad_request_is_key=True) == model_list_key_refused("Acme")
+    assert problem_of(exc, "Acme") == model_list_error("Acme", 400)
+
+
+def test_problem_of_names_a_missing_connection() -> None:
     """
     Given  a connection error
-    When   problem_from_exception() describes it
+    When   problem_of() describes it
     Then   it says there is no connection to the service
     """
-    from teachers_teammate.infrastructure.providers._helpers import (  # noqa: PLC0415
-        problem_from_exception,
-    )
+    from teachers_teammate.infrastructure.providers._helpers import problem_of  # noqa: PLC0415
 
-    assert problem_from_exception(ConnectionError("down"), "Acme") == "no connection to Acme"
+    assert problem_of(ConnectionError("down"), "Acme") == model_list_no_connection("Acme")
 
 
 @pytest.mark.parametrize("name", _PROVIDER_NAMES)
@@ -608,7 +600,7 @@ def test_mistral_create_passes_explicit_endpoint_and_seed(
     monkeypatch.setenv("MISTRAL_BASE_URL", "https://elsewhere.example/v1")
     fake_mod = MagicMock()
     with patch.dict(sys.modules, {"langchain_mistralai": fake_mod}):
-        _load(name).create("mistral-small-latest", temperature=0.2)
+        _load(name).create("mistral-small-latest", temperature=0.2, api_key="")
 
     kwargs = fake_mod.ChatMistralAI.call_args.kwargs
     assert kwargs["endpoint"] == base_url
@@ -634,22 +626,19 @@ def test_mistral_providers_share_key_and_differ_in_display_name() -> None:
     assert "EU" not in glob.display_name
 
 
-# ── list_models() — google ────────────────────────────────────────────────
+# ── models() — google ─────────────────────────────────────────────────────
 
 _GOOGLE_URLOPEN = "teachers_teammate.infrastructure.providers.google.urllib.request.urlopen"
 
 
-def test_google_list_models_asks_the_rest_api_and_keeps_text_generating_gemini_models(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_google_models_asks_the_rest_api_and_keeps_text_generating_gemini_models() -> None:
     """
     Given  a Google key and an answer in two pages with Gemini, embedding and non-Gemini models
-    When   google.list_models_checked() is called
+    When   google.models() is called
     Then   every page is read with the key in a header (not the URL), and only the Gemini
            models that can generate text come back, sorted and without the 'models/' prefix,
            marked as live
     """
-    monkeypatch.setenv("GOOGLE_API_KEY", "k-test")
     pages = [
         _models_response(
             {
@@ -686,7 +675,7 @@ def test_google_list_models_asks_the_rest_api_and_keeps_text_generating_gemini_m
         ),
     ]
     with patch(_GOOGLE_URLOPEN, side_effect=pages) as urlopen:
-        listing = _load("google").list_models_checked()
+        listing = _load("google").models(api_key="k-test")
 
     first, second = (call.args[0] for call in urlopen.call_args_list)
     assert (listing.source, listing.models) == ("live", ["gemini-1.5-pro", "gemini-2.0-flash"])
@@ -696,24 +685,23 @@ def test_google_list_models_asks_the_rest_api_and_keeps_text_generating_gemini_m
 
 
 @pytest.mark.parametrize(
-    ("failure", "expected_problem"),
+    ("failure", "reason"),
     [
-        ("bad_key", "Google did not accept the key"),
-        ("server_error", "Google answered with error 500"),
-        ("offline", "no connection to Google"),
-        ("empty", "Google returned no chat models"),
+        ("bad_key", model_list_key_refused("Google")),
+        ("server_error", model_list_error("Google", 500)),
+        ("offline", model_list_no_connection("Google")),
+        ("empty", model_list_empty("Google")),
     ],
 )
-def test_google_listing_after_a_failure_says_why_and_falls_back_to_the_static_list(
-    failure: str, expected_problem: str, monkeypatch: pytest.MonkeyPatch
+def test_google_listing_after_a_failure_says_why_and_falls_back_to_the_built_in_list(
+    failure: str, reason: Message
 ) -> None:
     """
     Given  a Google key and an answer that is a wrong key (400), a server error, no connection
            or a list without Gemini models
-    When   google.list_models_checked() and list_models() are called
-    Then   the static list is returned as a failed listing with the reason in plain words
+    When   google.models() is called
+    Then   the built-in list comes back as a failed listing with the reason the teacher reads
     """
-    monkeypatch.setenv("GOOGLE_API_KEY", "k-test")
     kwargs: dict = {}
     if failure == "bad_key":
         kwargs["side_effect"] = urllib.error.HTTPError("u", 400, "Bad Request", None, None)  # ty: ignore[invalid-argument-type]
@@ -725,21 +713,20 @@ def test_google_listing_after_a_failure_says_why_and_falls_back_to_the_static_li
         kwargs["return_value"] = _models_response({"models": []})
     mod = _load("google")
     with patch(_GOOGLE_URLOPEN, **kwargs):
-        listing = mod.list_models_checked()
-        plain = mod.list_models()
+        listing = mod.models(api_key="k-test")
 
-    assert (listing.source, listing.problem) == ("failed", expected_problem)
-    assert listing.models == plain == list(mod.PROVIDER.models)
-
-
-# ── list_models() — openai success path ──────────────────────────────────
+    assert (listing.source, listing.reason) == ("failed", reason)
+    assert listing.models == list(mod.PROVIDER.models)
 
 
-def test_openai_list_models_returns_chat_models_from_api() -> None:
+# ── models() — openai success path ───────────────────────────────────────
+
+
+def test_openai_models_returns_chat_models_from_api() -> None:
     """
     Given  the OpenAI API returns a list including both chat and non-chat model IDs
-    When   openai.list_models() is called
-    Then   only models matching chat prefixes are returned (sorted)
+    When   openai.models() is called with a key
+    Then   only models matching chat prefixes come back, marked as the service's own answer
     """
     import sys  # noqa: PLC0415
 
@@ -756,12 +743,12 @@ def test_openai_list_models_returns_chat_models_from_api() -> None:
     mock_openai_mod.OpenAI.return_value = mock_client
 
     with patch.dict(sys.modules, {"openai": mock_openai_mod}):
-        mod = _load("openai")
-        result = mod.list_models()
+        listing = _load("openai").models(api_key="sk-test")
 
-    assert "gpt-4o" in result
-    assert "gpt-3.5-turbo" in result
-    assert "dall-e-3" not in result
+    assert listing.source == "live"
+    assert "gpt-4o" in listing.models
+    assert "gpt-3.5-turbo" in listing.models
+    assert "dall-e-3" not in listing.models
 
 
 # ── create() — installed providers (mocked langchain packages) ────────────
@@ -794,7 +781,7 @@ def test_installed_provider_create_returns_model_instance(
 
     with patch.dict(sys.modules, {package_name: fake_mod}):
         mod = _load(provider_name)
-        result = mod.create("some-model", temperature=0.2)
+        result = mod.create("some-model", temperature=0.2, api_key="")
 
     chat_cls = getattr(fake_mod, class_name)
     assert chat_cls.call_args.kwargs["model"] == "some-model"
@@ -816,46 +803,22 @@ def test_anthropic_answers_keep_the_librarys_per_model_limit() -> None:
 
     with patch.dict(sys.modules, {"langchain_anthropic": fake_mod}):
         mod = _load("anthropic")
-        mod.create("some-model", temperature=0.7)
+        mod.create("some-model", temperature=0.7, api_key="")
 
     assert "max_tokens" not in fake_mod.ChatAnthropic.call_args.kwargs
 
 
-def test_ollama_list_models_returns_models_when_server_reachable() -> None:
+def test_uninstalled_openai_provider_create_raises_runtime_error() -> None:
     """
-    Given  an Ollama server holding two models
-    When   ollama.list_models(base_url=...) is called
-    Then   the tags the server lists are returned
-    """
-    with FakeOllama() as server:
-        server.install("llama3")
-        server.install("mistral")
-        result = _load("ollama").list_models(base_url=server.url)
-
-    assert result == ["llama3", "mistral"]
-
-
-@pytest.mark.parametrize(
-    ("provider_name", "package_name"),
-    [
-        ("openai", "langchain_openai"),
-        ("ollama", "langchain_ollama"),
-    ],
-)
-def test_uninstalled_openai_ollama_provider_create_raises_runtime_error(
-    provider_name: str,
-    package_name: str,
-) -> None:
-    """
-    Given  langchain-openai or langchain-ollama is not installed
+    Given  langchain-openai is not installed
     When   create() is called
     Then   RuntimeError is raised (not ImportError or SystemExit)
     """
     import sys  # noqa: PLC0415
 
-    with patch.dict(sys.modules, {package_name: None}):
-        mod = _load(provider_name)
+    with patch.dict(sys.modules, {"langchain_openai": None}):
+        mod = _load("openai")
         with pytest.raises(RuntimeError) as raised:
-            mod.create("some-model", base_url="http://127.0.0.1:11434", temperature=0.7)
+            mod.create("some-model", temperature=0.7, api_key="")
 
     assert raised.value.args[0].key is MessageKey.PACKAGE_NOT_INSTALLED

@@ -1,15 +1,17 @@
-"""The Ollama server: discovery, status, model sizes, pulls and what it has installed.
+"""The Ollama server: what it answered, what it can do, its status and its pulls.
 
-One place asks the server anything, so the address a teacher typed is used everywhere and
-never replaced by a default of this computer.  What the server answered is kept here too: its
-version and what it has installed are one answer, and a pull or a restart changes all of it at
-once.
+One place asks the server anything, so the address a teacher typed is used everywhere and never
+replaced by a default of this computer.  What the server answered is kept here too: its version
+and what it has installed are one answer, and a pull or a restart changes all of it at once.
+The asking itself is three ports' — ``OllamaServer`` for the address, ``OllamaProgram`` for the
+program on this computer, ``ServerDiscovery`` for the servers around it — each of which keeps
+nothing, so a test fakes one call and gets this service's memory and policy.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import threading
 import time
 from typing import TYPE_CHECKING
@@ -20,6 +22,7 @@ from ..domain.ollama_address import (
     normalize_ollama_url,
 )
 from ..domain.ollama_discovery import (
+    STATUS_TIMEOUT_S,
     DiscoveredServer,
     DiscoveryScope,
     OllamaState,
@@ -28,15 +31,12 @@ from ..domain.ollama_discovery import (
     ollama_state,
 )
 from ..domain.ollama_snapshot import SNAPSHOT_TTL_S, ServerSnapshot
-from ..domain.system_facts import ServerActivity
+from ..domain.system_facts import ServerActivity, generating
 from ..exceptions import OllamaUnreachableError
-from ..infrastructure.ollama_client import OllamaClient
-from ..infrastructure.ollama_host import warm_up_own_host_names
-from ..interfaces import ConnectionCheck
 from ..messages import cannot_reach, detail
 
 if TYPE_CHECKING:
-    from .ports import OllamaClientFactory
+    from .ports import OllamaProgram, OllamaServer, ServerDiscovery
 
 
 @dataclass(frozen=True)
@@ -66,21 +66,28 @@ class OllamaServerService:
     def __init__(
         self,
         *,
-        client_factory: OllamaClientFactory[OllamaClient] = OllamaClient,
+        server: OllamaServer,
+        program: OllamaProgram,
+        discovery: ServerDiscovery,
         clock: Callable[[], float] = time.monotonic,
         locate: ServerLocator,
     ) -> None:
-        """Create the service.
+        """Create the service over the three ports it asks.
 
         Args:
-            client_factory: Builds the client of one address.  One factory is shared with the
-                run, the comparison and the speed test, so a test replaces it once and nothing
-                else builds a client of its own.
+            server: Asks one address what it has, what a model can do and what is in memory.
+                The composition hands over the app's one adapter; a test hands over a fake and
+                gets this service's memory and policy, not the server's replacements.
+            program: Says whether the Ollama program is on this computer, and starts it.  Looked
+                for only when no server answered, so a running server costs no file system look.
+            discovery: Finds the servers on this computer and, on request, on the network.
             clock: What the age of a snapshot is measured with; a test replaces it.
             locate: Says whose computer an address is; the composition hands over the one that
                 reads this computer's names.
         """
-        self._client = client_factory
+        self._server = server
+        self._program = program
+        self._discovery = discovery
         self._clock = clock
         self._locate = locate
         # One lock around the dicts, never held during a request: the GUI thread reads what is
@@ -90,6 +97,9 @@ class OllamaServerService:
         # Counts the forgets per address: an answer asked for before a forget is not kept.
         self._generations: dict[str, int] = {}
         self._capabilities: dict[tuple[str, str], frozenset[str]] = {}
+        # The ``expires_at`` of the previous look at ``/api/ps``, per address: what tells a
+        # generating model from an idle one.  Only the wording of a note reads it.
+        self._expiries: dict[str, dict[str, str]] = {}
 
     # ── what the server answered ───────────────────────────────────────────
 
@@ -110,7 +120,7 @@ class OllamaServerService:
             return held
         with self._lock:
             generation = self._generations.get(key, 0)
-        snapshot = self._client(key, timeout=timeout).snapshot()
+        snapshot = self._server.snapshot(key, timeout=timeout)
         with self._lock:
             if self._generations.get(key, 0) == generation:
                 self._snapshots[key] = (self._clock(), snapshot)
@@ -150,9 +160,10 @@ class OllamaServerService:
     def hold(self, url: str, snapshot: ServerSnapshot, *, generation: int) -> None:
         """Keep *snapshot* as the latest answer of *url*, unless it was forgotten since.
 
-        For a caller that asked the server itself (the speed test): what it measured and what
-        the app knows then come from one answer.  *generation* is what :meth:`generation` said
-        before the request went out, so a pull or a restart meanwhile wins over this answer.
+        For AI resources only — the status look and the speed test, which ask the server
+        themselves: what they saw and what the app knows then come from one answer.
+        *generation* is what :meth:`generation` said before the request went out, so a pull or
+        a restart meanwhile wins over this answer.  No window or command calls it.
         """
         key = normalize_ollama_url(url)
         with self._lock:
@@ -196,7 +207,7 @@ class OllamaServerService:
                 return known
         if cached_only:
             return None
-        capabilities = self._client(key, timeout=timeout).model_capabilities(tag)
+        capabilities = self._server.capabilities(key, tag, timeout=timeout)
         if capabilities is not None and digest:
             with self._lock:
                 self._capabilities[(key, digest)] = capabilities
@@ -218,9 +229,7 @@ class OllamaServerService:
         when the person did.  Blocking network calls: run it on a background thread.  Changes
         no setting; *on_found* / *on_progress* are called from worker threads.
         """
-        from ..infrastructure import ollama_discovery  # noqa: PLC0415
-
-        found = ollama_discovery.discover_this_computer()
+        found = self._discovery.this_computer()
         if on_found is not None:
             for server in found:
                 on_found(server)
@@ -228,8 +237,8 @@ class OllamaServerService:
             known = {server.url for server in found}
             found += [
                 server
-                for server in ollama_discovery.scan_network(
-                    stop_event=stop_event, on_found=on_found, on_progress=on_progress
+                for server in self._discovery.network(
+                    stop=stop_event, on_found=on_found, on_progress=on_progress
                 )
                 if server.url not in known
             ]
@@ -238,30 +247,30 @@ class OllamaServerService:
     def ollama_status(self, url: str) -> OllamaStatus:
         """Return whether Ollama answers at *url*, and what the app can do about it.
 
-        One probe; the program is looked for only when nothing answered.  Blocking network
-        call: run it on a background thread.
+        Asks the server now, with the status line's own timeout.  A whole answer (models and
+        version) also becomes the snapshot the rest of the app reads; one that is not — no
+        connection, or no version in time — leaves the held snapshot as it is, so a slow look
+        never wipes what a run would use.  The program is looked for only when nothing
+        answered.  Blocking network call: run it on a background thread.
         """
-        from ..infrastructure import ollama_discovery  # noqa: PLC0415
-        from ..infrastructure.ollama_install import (  # noqa: PLC0415
-            can_start_ollama,
-            find_ollama_program,
-        )
-
         normalized = normalize_ollama_url(url)
+        generation = self.generation(normalized)
+        snapshot = self._server.snapshot(normalized, timeout=STATUS_TIMEOUT_S)
+        answered = not snapshot.unreachable
+        if answered and snapshot.version:
+            self.hold(normalized, snapshot, generation=generation)
         server = self._locate(normalized)
-        info = ollama_discovery.probe_server(normalized)
-        program = None if info is not None else find_ollama_program()
         state = ollama_state(
-            answered=info is not None,
+            answered=answered,
             local_address=server.is_this_computer,
-            program_found=program is not None,
+            program_found=False if answered else self._program.found(),
         )
         return OllamaStatus(
             state=state,
             place=server.place,
-            version=info.version if info is not None else "",
-            model_count=info.model_count if info is not None else None,
-            can_start=state is OllamaState.NOT_RUNNING and can_start_ollama(),
+            version=snapshot.version if answered else "",
+            model_count=len(snapshot.models) if answered else None,
+            can_start=state is OllamaState.NOT_RUNNING and self._program.can_start(),
         )
 
     def list_ollama_model_sizes(self, url: str) -> dict[str, int]:
@@ -271,17 +280,22 @@ class OllamaServerService:
     def activity(self, url: str, model: str = "") -> ServerActivity:
         """Return what the server at *url* holds in memory, and whether *model* is there.
 
-        Never raises: an unreachable server reports nothing loaded and nothing busy.
+        Never raises: an unreachable server reports nothing loaded and nothing busy.  A model
+        whose expiry moved since the previous look is generating; that is this service's memory,
+        not the port's, so a fresh adapter still tells a busy model from an idle one.
         """
-        return self._client(url).activity(model)
+        key = normalize_ollama_url(url)
+        answer = self._server.activity(key, model)
+        if not answer.reachable:
+            return answer
+        with self._lock:
+            busy = generating(self._expiries.get(key, {}), answer.loaded)
+            self._expiries[key] = {item.name: item.expires_at for item in answer.loaded}
+        return replace(answer, busy=busy)
 
     def unload(self, url: str, model: str) -> None:
         """Drop *model* out of the server's memory at *url*, so it costs no memory any more."""
-        self._client(url).unload(model)
-
-    def check_connection(self, url: str, model: str = "") -> ConnectionCheck:
-        """Return ``(connected, model_ok, message)`` for the server at *url*."""
-        return self._client(url).check_connection(model)
+        self._server.unload(url, model)
 
     def wait_for(self, url: str, model: str) -> WaitDetail:
         """Return why *model* has to wait for another one at *url*, or nothing.
@@ -310,23 +324,17 @@ class OllamaServerService:
         was stopped can still have installed part of it.
         """
         try:
-            self._client(url).pull(model_name, progress_cb, abort_event)
+            self._server.pull(url, model_name, on_progress=progress_cb, stop=abort_event)
         finally:
             self.forget(url)
 
-    @staticmethod
-    def program_found() -> bool:
+    def program_found(self) -> bool:
         """Return whether the Ollama program is installed on this computer."""
-        from ..infrastructure.ollama_install import find_ollama_program  # noqa: PLC0415
+        return self._program.found()
 
-        return find_ollama_program() is not None
-
-    @staticmethod
-    def can_start() -> bool:
+    def can_start(self) -> bool:
         """Return whether the app can start Ollama from here (Windows and macOS only)."""
-        from ..infrastructure.ollama_install import can_start_ollama  # noqa: PLC0415
-
-        return can_start_ollama()
+        return self._program.can_start()
 
     def start_ollama(self) -> None:
         """Start the Ollama program on this computer (background thread only).
@@ -334,25 +342,15 @@ class OllamaServerService:
         Does nothing when no program was found, or when the platform has no way to start it
         (on Linux the server is a system service).
         """
-        from ..infrastructure.ollama_install import (  # noqa: PLC0415
-            can_start_ollama,
-            find_ollama_program,
-            start_ollama,
-        )
+        self._program.start()
 
-        program = find_ollama_program()
-        if program is None or not can_start_ollama():
-            return
-        start_ollama(program)
+    def free_disk_gb(self) -> float | None:
+        """Return the free space (GB) of the disk this computer's Ollama keeps its models on.
 
-    @staticmethod
-    def warm_up_locality_checks() -> None:
-        """Start, in the background, the lookup that tells whether an Ollama URL is this computer.
-
-        Call it at start-up so classifying where a step runs never waits for the network
-        on the GUI thread.
+        Only meaningful for a server on this computer: a download lands on the disk the program
+        writes to.  ``None``: no folder of that disk could be read.
         """
-        warm_up_own_host_names()
+        return self._program.free_disk_gb()
 
     def place(self, url: str) -> ServerPlace:
         """Return where the server at *url* is: this computer, the Windows host, or elsewhere."""

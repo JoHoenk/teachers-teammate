@@ -10,8 +10,7 @@ import sys
 from types import MappingProxyType
 
 from ..domain.local_models import PRIVACY_ADDON_ID
-from ..domain.providers import AddonPackage
-from .llm_factory import get_provider_info, list_providers
+from ..domain.providers import PROVIDERS, AddonPackage, provider_info
 
 _logger = logging.getLogger(__name__)
 
@@ -41,8 +40,8 @@ def _llm_addons() -> dict[str, AddonPackage]:
     """
     addons: dict[str, AddonPackage] = {}
     seen: set[str] = set()
-    for provider in list_providers():
-        info = get_provider_info(provider)
+    for provider in sorted(PROVIDERS):
+        info = provider_info(provider)
         if info is None or info.package is None or info.package.pip in seen:
             continue
         seen.add(info.package.pip)

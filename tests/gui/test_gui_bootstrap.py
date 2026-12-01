@@ -13,6 +13,7 @@ import pytest
 from PySide6.QtWidgets import QApplication, QWidget
 
 from teachers_teammate.gui import _main_window
+from teachers_teammate.gui import composition as gui_composition
 from teachers_teammate.gui._app_bootstrap import create_app, finish_process
 from teachers_teammate.gui._main_window import main_gui
 from teachers_teammate.gui.composition import build_main_window
@@ -86,6 +87,24 @@ def test_main_gui_constructs_and_shows_window(qtbot, monkeypatch) -> None:
 
     main_gui(window_factory=factory)
     assert shown and shown[0].isVisible()
+
+
+@pytest.mark.gui
+def test_the_window_is_built_after_this_computers_names_are_looked_up(monkeypatch) -> None:
+    """
+    Given  the GUI's composition root, which builds the window a process starts
+    When   it builds the main window
+    Then   it starts the lookup of this computer's own names first, so no widget waits for the
+           network to say where a step runs
+    """
+    order: list[str] = []
+    monkeypatch.setattr(gui_composition, "warm_up_own_host_names", lambda: order.append("lookup"))
+    monkeypatch.setattr(gui_composition, "build_app_services", lambda: order.append("services"))
+    monkeypatch.setattr(gui_composition, "MainWindow", lambda **_kw: order.append("window"))
+
+    gui_composition.build_main_window()
+
+    assert order == ["lookup", "services", "window"]
 
 
 @pytest.mark.gui

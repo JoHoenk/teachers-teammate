@@ -34,7 +34,6 @@ from ..application.composition import (
     start_diagnostics,
     start_logging,
 )
-from ..application.ollama_server import OllamaServerService
 from ..application.queue import StageState
 from ..config import Config
 from ..domain.data_location import DataFlow
@@ -578,8 +577,7 @@ class MainWindow(QMainWindow):
 
     def acknowledgements(self) -> FlowAcknowledgements:
         """Return the "don't ask again" answers, kept on this computer in a file of their own."""
-        store = self._app_service.sending_answers
-        return FlowAcknowledgements(store.remembered_fingerprints, store.keep_fingerprints)
+        return FlowAcknowledgements(self._app_service.sending_answers)
 
     def _save_settings(self, *, notify: bool = True, silent_on_error: bool = False) -> None:
         """Write the settings file and remember the window geometry."""
@@ -963,8 +961,6 @@ def main_gui(
     # did not, and a language model downloaded in a session would be lost after a restart.
     inject_addon_packages_dir()
     diagnostics_phase("add-on packages folder on sys.path")
-    # Start the slow own-host-name lookup before any widget asks where a step runs.
-    OllamaServerService.warm_up_locality_checks()
     # Suppress Qt's D-Bus tray warning when org.kde.StatusNotifierWatcher is absent.
     os.environ.setdefault("QT_LOGGING_RULES", "qt.qpa.tray*=false")
     # Where a warning or an unexpected error goes: the log file, and stderr when there is one.

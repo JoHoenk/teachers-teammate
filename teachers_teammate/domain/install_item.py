@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
-from .data_location import PROVIDER_OLLAMA
+from .providers import OLLAMA_PROVIDER
 
 
 class InstallKind(StrEnum):
@@ -33,7 +33,7 @@ class InstallKind(StrEnum):
     PAGE_MODELS = "page_models"
     """The page models of the automatic image preparation."""
 
-    OLLAMA = PROVIDER_OLLAMA
+    OLLAMA = OLLAMA_PROVIDER
     """A model on the Ollama server."""
 
     LANGCHAIN = "langchain"

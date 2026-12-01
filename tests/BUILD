@@ -283,8 +283,23 @@ py_library(
 )
 
 py_library(
+    name = "fake_ollama_program",
+    srcs = ["fakes/fake_ollama_program.py"],
+    deps = _APPLICATION_LIB,
+)
+
+py_library(
     name = "fake_ollama_server",
     srcs = ["fakes/fake_ollama_server.py"],
+    deps = _APPLICATION_LIB + [
+        ":fake_ollama_program",
+        ":fake_server_discovery",
+    ],
+)
+
+py_library(
+    name = "fake_server_discovery",
+    srcs = ["fakes/fake_server_discovery.py"],
     deps = _APPLICATION_LIB,
 )
 
@@ -337,7 +352,9 @@ py_library(
     srcs = ["services/_service_helpers.py"],
     deps = _APPLICATION_LIB + _INFRASTRUCTURE_LIB + [
         ":fake_hardware_probe",
+        ":fake_ollama_program",
         ":fake_ollama_server",
+        ":fake_server_discovery",
         "@ocr_test_dependencies//pytest:pkg",
     ],
 )
@@ -486,6 +503,8 @@ app_test(
     "services/test_comparison_service.py",
     deps = _PIPELINE_DEPS + ["@ocr_test_dependencies//ollama:pkg"] + _APPLICATION_LIB + [
         ":fake_ollama",
+        ":fake_ollama_program",
+        ":fake_server_discovery",
     ],
 )
 
@@ -584,6 +603,11 @@ app_test(
 app_test(
     "adapters/test_sending_answers_file.py",
     deps = _INFRASTRUCTURE_LIB,
+)
+
+app_test(
+    "services/test_sending_answers_service.py",
+    deps = _APPLICATION_LIB,
 )
 
 app_test(
@@ -717,11 +741,20 @@ app_test(
     deps = _IMAGE_DEPS + _CV_DEPS + _INFRASTRUCTURE_LIB,
 )
 
-# The fake Ollama server: what the service remembers is what the server answered, so the test
-# asks a server over loopback rather than a client of its own.
+# The service's memory and policy, over the fake server port: no request leaves the test.
 app_test(
-    "services/test_ollama_server.py",
-    deps = _REQUESTS_DEPS + ["@ocr_test_dependencies//ollama:pkg"] + _APPLICATION_LIB + [
+    "services/test_ollama_server_service.py",
+    deps = _APPLICATION_LIB + [
+        ":fake_ollama_program",
+        ":fake_ollama_server",
+        ":fake_server_discovery",
+    ],
+)
+
+# The adapter over a server that speaks the API on loopback.
+app_test(
+    "adapters/test_ollama_server_client.py",
+    deps = _REQUESTS_DEPS + ["@ocr_test_dependencies//ollama:pkg"] + _INFRASTRUCTURE_LIB + [
         ":fake_ollama",
     ],
 )
@@ -1434,6 +1467,7 @@ app_test(
     "services/test_run_checks.py",
     deps = _PIPELINE_DEPS + _APPLICATION_LIB + _TEXTS_LIB + [
         ":fake_hardware_probe",
+        ":fake_ollama_program",
         ":service_helpers",
     ],
 )
@@ -1579,7 +1613,9 @@ app_test(
     "services/test_speed_estimates.py",
     deps = _FORMAT_DEPS + _APPLICATION_LIB + ["@ocr_test_dependencies//ollama:pkg"] + [
         ":fake_ollama",
+        ":fake_ollama_program",
         ":fake_ollama_server",
+        ":fake_server_discovery",
     ],
 )
 
@@ -1610,6 +1646,11 @@ app_test(
 
 app_test(
     "domain/test_model_fit.py",
+    deps = _DOMAIN_LIB,
+)
+
+app_test(
+    "domain/test_provider_table.py",
     deps = _DOMAIN_LIB,
 )
 
@@ -2532,6 +2573,7 @@ app_test(
     ] + [
         ":fake_hardware_probe",
         ":fake_ollama",
+        ":fake_ollama_program",
         ":gui_harness",
     ],
 )

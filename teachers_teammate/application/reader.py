@@ -13,14 +13,10 @@ import threading
 import uuid
 
 from ..config import OcrConfig
-from ..domain.data_location import (
-    LOCAL_OCR_ENGINES,
-    PROVIDER_OLLAMA,
-    StageLocation,
-    is_ollama_cloud_model,
-)
+from ..domain.data_location import LOCAL_OCR_ENGINES, StageLocation, is_ollama_cloud_model
 from ..domain.local_models import PAGE_MODELS, READER_MODELS
 from ..domain.ollama_address import ServerLocator
+from ..domain.providers import OLLAMA_PROVIDER
 from ..infrastructure.onnx.store import ModelStore
 from ..infrastructure.pipeline import preprocess_preview
 from ..infrastructure.stage_builder import PipelineComponentFactory
@@ -58,7 +54,7 @@ class ReaderService:
         """Return the Ollama models usable for text recognition (cloud models are left out)."""
         return [
             model
-            for model in self._providers.list_provider_models(PROVIDER_OLLAMA, base_url=base_url)
+            for model in self._providers.list_provider_models(OLLAMA_PROVIDER, base_url=base_url)
             if not is_ollama_cloud_model(model)
         ]
 

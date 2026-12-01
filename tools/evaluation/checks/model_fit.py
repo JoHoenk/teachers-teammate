@@ -17,6 +17,7 @@ from typing import Any
 from teachers_teammate.domain.context_budget import BASE_NUM_CTX, CONTEXT_STEPS
 from teachers_teammate.domain.hardware_profile import HardwareProfile, comfortable_model_gb
 from teachers_teammate.domain.model_catalog import request_profile
+from teachers_teammate.domain.providers import OLLAMA_PROVIDER
 
 from ..core.constants import CARD_USED_TOLERANCE_BYTES, CPU_ONLY_OPTIONS
 from ..core.sizes import (
@@ -584,7 +585,7 @@ def measure_tag(  # noqa: PLR0913  # one keyword per thing a measurement needs
                     tag,
                     PROMPT,
                     options=options,
-                    think=request_profile(tag).think,
+                    think=request_profile(tag, OLLAMA_PROVIDER).think,
                     timeout=timeout,
                 )
             except Exception as error:  # any failure means this model is not measurable

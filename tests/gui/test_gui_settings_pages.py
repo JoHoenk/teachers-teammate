@@ -19,10 +19,14 @@ from teachers_teammate.domain.hardware_profile import (
     HardwareProfileSetting,
     profile_setting,
 )
-from teachers_teammate.domain.model_catalog import DEFAULT_WRITING_MODEL
 from teachers_teammate.domain.model_fit import RECOMMENDED
 from teachers_teammate.domain.model_listing import ModelListing
-from teachers_teammate.domain.providers import ProviderInfo
+from teachers_teammate.domain.providers import DEFAULT_WRITING_MODEL, ProviderInfo
+from teachers_teammate.messages import (
+    model_list_key_refused,
+    model_list_no_connection,
+    model_list_unreadable,
+)
 from teachers_teammate.gui import _anonymizer_config_widget, _dialogs, _theme
 from teachers_teammate.gui._background import pending_background_tasks
 from teachers_teammate.texts import review as txt
@@ -1594,7 +1598,12 @@ def test_on_provider_changed_seeds_the_model(qtbot, monkeypatch) -> None:
     monkeypatch.setattr(
         section._app_service.providers,
         "get_provider_info",
-        lambda p: ProviderInfo(name=p, display_name=p, models=(f"{p}-model-1", f"{p}-model-2")),
+        lambda p: ProviderInfo(
+            name=p,
+            display_name=p,
+            default_model=f"{p}-model-1",
+            models=(f"{p}-model-1", f"{p}-model-2"),
+        ),
     )
 
     section._on_provider_changed("openai")
@@ -1717,13 +1726,14 @@ def test_changing_the_provider_preselects_its_default_model(qtbot, monkeypatch) 
     monkeypatch.setattr(
         section._app_service.providers,
         "get_provider_info",
-        lambda p: ProviderInfo(name=p, display_name=p, models=(f"{p}-model-1", f"{p}-model-2")),
+        lambda p: ProviderInfo(
+            name=p,
+            display_name=p,
+            default_model=f"{p}-model-1",
+            models=(f"{p}-model-1", f"{p}-model-2"),
+        ),
     )
-    monkeypatch.setattr(
-        section._app_service.providers,
-        "default_model_for_task",
-        lambda p, _task: f"{p}-model-2",
-    )
+    monkeypatch.setattr(section._app_service.providers, "default_model", lambda p: f"{p}-model-2")
     section._model.setCurrentText("")
 
     section._on_provider_changed("openai")
@@ -1828,7 +1838,7 @@ def test_a_failed_listing_without_any_models_still_says_why(qtbot, monkeypatch) 
     """
     monkeypatch.setenv("MISTRAL_API_KEY", "k-test")
     svc = ProviderAppService()
-    svc.listing = ModelListing([], "failed", "the model list could not be read")
+    svc.listing = ModelListing([], "failed", model_list_unreadable())
     section = _proofreading(qtbot, svc, {"correction_provider": "mistral"})
     _wait_for_fetch(qtbot, section, svc, calls=1)
 
@@ -1909,7 +1919,7 @@ def test_a_failed_listing_is_shown_as_the_built_in_list_with_the_reason(qtbot, m
     monkeypatch.setenv("MISTRAL_API_KEY", "k-wrong")
     svc = ProviderAppService()
     svc.listing = ModelListing(
-        ["mistral-small-latest", "open-mistral-nemo"], "failed", "Mistral did not accept the key"
+        ["mistral-small-latest", "open-mistral-nemo"], "failed", model_list_key_refused("Mistral")
     )
     section = _proofreading(qtbot, svc, {"correction_provider": "mistral"})
     _wait_for_fetch(qtbot, section, svc, calls=1)
@@ -2244,7 +2254,7 @@ def test_the_ollama_hint_comes_back_when_ollama_does_not_answer(qtbot) -> None:
     section._set_busy(True, "Asking Ollama…")
     assert section._guidance.isHidden()
 
-    section._show_listing(ModelListing([], "failed", "no connection to Ollama"))
+    section._show_listing(ModelListing([], "failed", model_list_no_connection("Ollama")))
 
     assert not section._guidance.isHidden()
 
@@ -3085,7 +3095,7 @@ def test_a_key_the_service_refuses_says_why_and_offers_a_retry(qtbot, no_keys) -
     Then   the status says the built-in list is shown and why, with "Try again"
     """
     svc = ProviderAppService()
-    svc.listing = ModelListing(["m1"], "failed", "Mistral did not accept the key")
+    svc.listing = ModelListing(["m1"], "failed", model_list_key_refused("Mistral"))
     section = _proofreading(qtbot, svc, {"correction_provider": "mistral_eu"})
 
     commit_key(section.key_row(), "k-wrong")
@@ -3199,7 +3209,7 @@ def test_the_override_starts_ticked_only_for_different_effective_models() -> Non
            default count as the same model
     """
     service = DummyAppService()
-    default = service.default_model_for_task
+    default = service.default_model
     effective = service.effective_model
     same = {
         "correction_provider": "ollama",
@@ -3214,7 +3224,7 @@ def test_the_override_starts_ticked_only_for_different_effective_models() -> Non
         "correction_provider": "openai",
         "correction_model": "",
         "evaluate_provider": "openai",
-        "evaluate_model": default("openai", "evaluation"),
+        "evaluate_model": default("openai"),
     }
     assert not review_has_own_model(empty, effective)
 
@@ -3232,7 +3242,7 @@ def test_unticked_the_review_settings_are_a_copy_of_the_proofreading_ones(qtbot)
 
     values = page.values()
 
-    default = DummyAppService().default_model_for_task("ollama", "correction")
+    default = DummyAppService().default_model("ollama")
     assert values["correction_model"] == ""
     assert values["evaluate_provider"] == "ollama"
     assert values["evaluate_model"] == default
@@ -3766,8 +3776,8 @@ def test_ticking_the_override_changes_nothing_when_no_model_is_chosen(qtbot) -> 
     page._override.setChecked(True)
 
     assert page.values() == before
-    assert before["evaluate_model"] == DummyAppService().default_model_for_task(
-        before["correction_provider"], "correction"
+    assert before["evaluate_model"] == DummyAppService().default_model(
+        before["correction_provider"]
     )
 
 

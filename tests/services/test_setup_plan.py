@@ -75,9 +75,9 @@ def _faster(task: ModelCategory) -> str | None:
     return _FASTER[task]
 
 
-def _default_model(provider: str, task: str) -> str:
-    """Return a recognisable default model name for *provider* and *task*."""
-    return f"{provider}-default-{task}"
+def _default_model(provider: str) -> str:
+    """Return a recognisable default model name for *provider*."""
+    return f"{provider}-default"
 
 
 def _answers(**overrides: Any) -> SetupAnswers:
@@ -410,14 +410,14 @@ def test_an_online_service_without_a_model_gets_its_default_for_the_review() -> 
     """
     Given  the teacher picked an online service and left the model to the app
     When   the setup plan is built
-    Then   the review gets the provider's default model for the correction task
+    Then   the review gets the provider's default model, as the proofreading would
     """
     plan = _plan(
         answers=_answers(proofreading=ProofreadingPlace.ONLINE, online_choice=("mistral", ""))
     )
 
     assert plan.settings["correction_model"] == ""
-    assert plan.settings["evaluate_model"] == "mistral-default-correction"
+    assert plan.settings["evaluate_model"] == "mistral-default"
 
 
 def test_a_review_with_its_own_model_is_kept() -> None:

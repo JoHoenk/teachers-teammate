@@ -5,9 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 from .correction_prompts import correct_system, prompt_identity
-from .data_location import PROVIDER_OLLAMA, is_ollama
 from .model_tags import measured_value, tag_value
 from .proofreading.result import ExchangeKind, StepName, stored_exchange_id
+from .providers import is_self_hosted
 
 DEFAULT_CORRECTION_TEMPERATURE = 0.2
 """The proofreading temperature of a step whose model has no measured or recommended value.
@@ -282,7 +282,7 @@ def _temperature(tag: str, provider: str, default: float) -> float:
     Only the table of Ollama tags applies to Ollama: another provider's model of the same name is
     a different service with its own defaults.
     """
-    if not is_ollama(provider):
+    if not is_self_hosted(provider):
         return default
     recommended = recommended_temperature(tag)
     return default if recommended is None else recommended
@@ -290,7 +290,7 @@ def _temperature(tag: str, provider: str, default: float) -> float:
 
 def _step_one_temperature(tag: str, provider: str) -> float:
     """Return the temperature step ① is sent at: measured for a local model, else the default."""
-    if not is_ollama(provider):
+    if not is_self_hosted(provider):
         return DEFAULT_CORRECTION_TEMPERATURE
     measured = step_one_temperature(tag)
     return STEP_ONE_DEFAULT_TEMPERATURE if measured is None else measured
@@ -298,18 +298,18 @@ def _step_one_temperature(tag: str, provider: str) -> float:
 
 def _step_one_prompt(tag: str, provider: str) -> str:
     """Return the step-① prompt variant of a local model, ``""`` for the standard prompt."""
-    if not is_ollama(provider):
+    if not is_self_hosted(provider):
         return ""
     return measured_value(STEP_ONE_PROMPTS, tag) or ""
 
 
-def profile_for(base: RequestProfile, tag: str, provider: str = PROVIDER_OLLAMA) -> RequestProfile:
+def profile_for(base: RequestProfile, tag: str, provider: str) -> RequestProfile:
     """Return *base* with the settings the app sends for *tag*.
 
     Step ① runs at its measured temperature (:data:`STEP_ONE_TEMPERATURES`), steps ② and ③ at
     the maker's (:data:`MAKER_TEMPERATURES`), because no measurement has compared theirs yet.
     """
-    level = think_level(tag) if is_ollama(provider) else None
+    level = think_level(tag) if is_self_hosted(provider) else None
     maker = _temperature(tag, provider, DEFAULT_CORRECTION_TEMPERATURE)
     return replace(
         base,
@@ -323,6 +323,6 @@ def profile_for(base: RequestProfile, tag: str, provider: str = PROVIDER_OLLAMA)
     )
 
 
-def review_temperature(tag: str, provider: str = PROVIDER_OLLAMA) -> float:
+def review_temperature(tag: str, provider: str) -> float:
     """Return the temperature the content review is sent at for *tag*."""
     return _temperature(tag, provider, DEFAULT_REVIEW_TEMPERATURE)

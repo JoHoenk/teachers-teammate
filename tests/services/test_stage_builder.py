@@ -21,7 +21,7 @@ from teachers_teammate.domain.ollama_address import (
     ServerPlace,
     ollama_host,
 )
-from teachers_teammate.domain.providers import ProviderInfo
+from teachers_teammate.domain.providers import OLLAMA_PROVIDER
 from teachers_teammate.infrastructure.onnx.store import ModelStore
 from teachers_teammate.exceptions import OnlineOcrNotAllowedError
 from teachers_teammate.infrastructure.preprocessing.steps import StepPipeline
@@ -983,6 +983,7 @@ def test_the_request_profile_reaches_every_kind_of_corrector(tmp_path: Path) -> 
            temperature of its first step
     """
     from teachers_teammate.domain.model_catalog import request_profile  # noqa: PLC0415
+    from teachers_teammate.domain.providers import OLLAMA_PROVIDER  # noqa: PLC0415
 
     llm = MagicMock()
     factory = PipelineComponentFactory(build_llm=llm)
@@ -1003,7 +1004,7 @@ def test_the_request_profile_reaches_every_kind_of_corrector(tmp_path: Path) -> 
         tmp_path, config=online, factory=factory
     ).build_correction_and_anonymizer(ollama_client=MagicMock())
 
-    assert local_corrector.inner._profile == request_profile("gemma4:e4b")
+    assert local_corrector.inner._profile == request_profile("gemma4:e4b", OLLAMA_PROVIDER)
     assert online_corrector._profile == request_profile("gpt-4o", "openai")
     assert (
         llm.call_args.kwargs["temperature"]
@@ -1040,18 +1041,6 @@ def test_the_teacher_settings_reach_the_exchange(tmp_path: Path) -> None:
 
 # ── one rule for "this step runs online" ──────────────────────────────────────
 
-
-def _fake_provider(monkeypatch: pytest.MonkeyPatch, name: str, info: ProviderInfo) -> None:
-    """Register a provider module that declares *info*."""
-    import sys  # noqa: PLC0415
-    import types  # noqa: PLC0415
-
-    module_name = f"teachers_teammate.infrastructure.providers.{name}"
-    module = types.ModuleType(module_name)
-    module.PROVIDER = info
-    monkeypatch.setitem(sys.modules, module_name, module)
-
-
 #: One address of each place, as the settings would hold it.
 _PLACE_URLS = {
     ServerPlace.THIS_COMPUTER: "http://127.0.0.1:11434",
@@ -1067,56 +1056,53 @@ def _server_at(place: ServerPlace) -> ServerLocator:
 
 
 @pytest.mark.parametrize(
-    ("place", "model", "self_hosted", "online"),
+    ("place", "model", "provider", "online"),
     [
         # This computer, the Windows PC behind WSL and the school's own server: a downloaded
         # model stays there, a cloud model and a provider of its own do not.
-        (ServerPlace.THIS_COMPUTER, "qwen3.5:9b", True, False),
-        (ServerPlace.THIS_COMPUTER, "gpt-oss:120b-cloud", True, True),
-        (ServerPlace.THIS_COMPUTER, "qwen3.5:9b", False, True),
-        (ServerPlace.WINDOWS_HOST, "qwen3.5:9b", True, False),
-        (ServerPlace.WINDOWS_HOST, "gpt-oss:120b-cloud", True, True),
-        (ServerPlace.PRIVATE_NETWORK, "qwen3.5:9b", True, False),
-        (ServerPlace.PRIVATE_NETWORK, "gpt-oss:120b-cloud", True, True),
+        (ServerPlace.THIS_COMPUTER, "qwen3.5:9b", OLLAMA_PROVIDER, False),
+        (ServerPlace.THIS_COMPUTER, "gpt-oss:120b-cloud", OLLAMA_PROVIDER, True),
+        (ServerPlace.THIS_COMPUTER, "qwen3.5:9b", "openai", True),
+        (ServerPlace.WINDOWS_HOST, "qwen3.5:9b", OLLAMA_PROVIDER, False),
+        (ServerPlace.WINDOWS_HOST, "gpt-oss:120b-cloud", OLLAMA_PROVIDER, True),
+        (ServerPlace.PRIVATE_NETWORK, "qwen3.5:9b", OLLAMA_PROVIDER, False),
+        (ServerPlace.PRIVATE_NETWORK, "gpt-oss:120b-cloud", OLLAMA_PROVIDER, True),
         # A server on the internet takes the text away, whatever the model.
-        (ServerPlace.PUBLIC, "qwen3.5:9b", True, True),
-        (ServerPlace.PUBLIC, "gpt-oss:120b-cloud", True, True),
-        (ServerPlace.PUBLIC, "qwen3.5:9b", False, True),
+        (ServerPlace.PUBLIC, "qwen3.5:9b", OLLAMA_PROVIDER, True),
+        (ServerPlace.PUBLIC, "gpt-oss:120b-cloud", OLLAMA_PROVIDER, True),
+        (ServerPlace.PUBLIC, "qwen3.5:9b", "openai", True),
     ],
 )
 def test_the_badge_and_the_run_tries_agree_on_every_place(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
     place: ServerPlace,
     model: str,
-    self_hosted: bool,
+    provider: str,
     online: bool,
 ) -> None:
     """
     Given  a server at each place (this computer, the Windows PC behind WSL, the school's own
-           network, the internet), a downloaded model or a cloud tag, and a provider that does
-           or does not declare itself self-hosted
+           network, the internet), a downloaded model or a cloud tag, and the self-hosted
+           provider or a vendor's
     When   the privacy badge and the run's own decision are worked out from the same address
     Then   both say the same thing, so a teacher is never shown "stays here" for a step that is
            sent out, nor asked to wait for tries that will never come
     """
     from teachers_teammate.application.data_flow import DataFlowService  # noqa: PLC0415
     from teachers_teammate.domain.data_location import DataLocation  # noqa: PLC0415
+    from teachers_teammate.domain.providers import provider_info  # noqa: PLC0415
     from teachers_teammate.domain.stages import Stage  # noqa: PLC0415
-    from teachers_teammate.infrastructure.llm_factory import get_provider_info  # noqa: PLC0415
 
-    info = ProviderInfo(name="ownserver", display_name="Own server", self_hosted=self_hosted)
-    _fake_provider(monkeypatch, "ownserver", info)
     config = make_config(
         tmp_path,
         correction_enabled=True,
-        correction_provider="ownserver",
+        correction_provider=provider,
         correction_model=model,
         ollama_url=_PLACE_URLS[place],
     )
     locate_at = _server_at(place)
 
-    badge = DataFlowService(provider_info=get_provider_info, locate=locate_at)
+    badge = DataFlowService(provider_info=provider_info, locate=locate_at)
     correction = badge.describe_data_flow(config).stage(Stage.CORRECTION)
     assert correction is not None
     assert (correction.location.location is DataLocation.ONLINE) is online
@@ -1128,17 +1114,14 @@ def test_the_badge_and_the_run_tries_agree_on_every_place(
 
 
 @pytest.mark.parametrize(
-    ("info", "expected_online"),
-    [
-        (ProviderInfo(name="ownserver", display_name="Own server", self_hosted=True), False),
-        (ProviderInfo(name="ownserver", display_name="Vendor"), True),
-    ],
+    ("provider", "expected_online"),
+    [(OLLAMA_PROVIDER, False), ("openai", True)],
 )
 def test_the_privacy_badge_and_the_number_of_tries_agree(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, info: ProviderInfo, expected_online: bool
+    tmp_path: Path, provider: str, expected_online: bool
 ) -> None:
     """
-    Given  a provider module that declares itself self-hosted, and one that does not, both
+    Given  the provider the table declares self-hosted, and one it declares as a vendor's, both
            pointed at a local Ollama URL
     When   the privacy badge and the number of tries are worked out
     Then   both say the same thing: a self-hosted provider is local and gets the local tries, a
@@ -1146,15 +1129,14 @@ def test_the_privacy_badge_and_the_number_of_tries_agree(
     """
     from teachers_teammate.application.data_flow import llm_location  # noqa: PLC0415
     from teachers_teammate.domain.data_location import DataLocation  # noqa: PLC0415
-    from teachers_teammate.infrastructure.llm_factory import get_provider_info  # noqa: PLC0415
+    from teachers_teammate.domain.providers import provider_info  # noqa: PLC0415
 
-    _fake_provider(monkeypatch, "ownserver", info)
     url = "http://127.0.0.1:11434"
     config = make_config(
-        tmp_path, correction_provider="ownserver", correction_model="m", ollama_url=url
+        tmp_path, correction_provider=provider, correction_model="m", ollama_url=url
     )
 
-    where = llm_location("ownserver", "m", url, get_provider_info, locate)
+    where = llm_location(provider, "m", url, provider_info, locate)
     online = _stage_builder(
         tmp_path, config=config, factory=PipelineComponentFactory()
     )._correction_is_online()

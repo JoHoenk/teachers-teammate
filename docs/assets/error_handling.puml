@@ -32,6 +32,9 @@ package "teachers_teammate.exceptions" {
   class ConfigFileNotFoundError
   class ConfigFileParseError
   class MarksKeptError
+  class ConfigFileNotWrittenError
+  class KeychainRefusedError
+  class ModelListError
   class StorageResolutionError
   class ProviderNotAvailableError
   class ModelDownloadError
@@ -62,6 +65,9 @@ ValueError <|-- ConfigFileParseError
 PipelineInputError <|-- RecognitionSwitchedOffError
 FileNotFoundError <|-- ConfigFileNotFoundError
 OSError <|-- MarksKeptError
+OSError <|-- ConfigFileNotWrittenError
+RuntimeError <|-- KeychainRefusedError
+RuntimeError <|-- ModelListError
 RuntimeError <|-- StorageResolutionError
 RuntimeError <|-- ProviderNotAvailableError
 RuntimeError <|-- ModelDownloadError

@@ -11,6 +11,7 @@ from teachers_teammate.config import OcrConfig
 from teachers_teammate.domain.context_budget import BASE_NUM_CTX
 from teachers_teammate.domain.correction_prompts import correct_system
 from teachers_teammate.domain.model_catalog import request_profile
+from teachers_teammate.domain.providers import OLLAMA_PROVIDER
 from teachers_teammate.domain.system_facts import LoadedModel, ServerFacts
 from teachers_teammate.domain.performance_estimate import SpeedStep, StepOutcome
 from teachers_teammate.domain.ollama_snapshot import InstalledModel, ServerSnapshot
@@ -339,7 +340,9 @@ def test_writing_request_sends_step_one_of_the_exchange() -> None:
     assert measuring["options"]["num_ctx"] == 4096
     assert 0.0 <= measuring["options"]["temperature"] <= 1.0
     assert measuring["format"] is None
-    assert measuring["system"] == correct_system(request_profile("gemma4:e4b").correct.prompt)
+    assert measuring["system"] == correct_system(
+        request_profile("gemma4:e4b", OLLAMA_PROVIDER).correct.prompt
+    )
     assert sample_paragraph("English") in measuring["prompt"]
 
 

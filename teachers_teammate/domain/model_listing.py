@@ -17,6 +17,8 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Literal
 
+from ..messages import Message
+
 ListingSource = Literal["live", "builtin", "failed"]
 """``live``: returned by the service; ``builtin``: the service cannot be asked, by design;
 ``failed``: asking failed, so the built-in list stands in."""
@@ -67,8 +69,12 @@ class ModelListing:
 
     models: list[str]
     source: ListingSource = "live"
-    problem: str = ""
-    """Short plain-language reason when *source* is ``failed`` (empty otherwise)."""
+    reason: Message | None = None
+    """Why the list is not the service's own when *source* is ``failed`` (``None`` otherwise).
+
+    A key and its data, worded by ``texts``: the plug-in that failed says *what* went wrong, and
+    the sentence the teacher reads is not written below the adapters.
+    """
     details: tuple[ListedModel, ...] = ()
     """Per-model extras (group, label, tooltip) when the service provides them."""
     retiring: tuple[ListedModel, ...] = ()

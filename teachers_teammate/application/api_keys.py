@@ -8,10 +8,9 @@ the teacher gave this app, and neither does a library that reads the environment
 
 The store is asked on first use of a key and the answer is remembered, ``"no key"`` included: a
 keychain read can ask the teacher to unlock it, so a run that asks nothing online never touches
-the keychain.
+the keychain.  A key an earlier version left in the window store moves on that first use too.
 
-What a provider declares is not worked out here: which providers there are and what each one's
-key is called come in through the constructor.
+Which providers there are, and what each one's key is called, is the domain's table.
 """
 
 from __future__ import annotations
@@ -20,15 +19,17 @@ from collections.abc import Iterable
 import os
 
 from ..domain.credentials import KeyLocation
-from .ports import LegacyKeyStore, ProviderDeclarations, SecretStore
+from ..domain.providers import PROVIDERS, provider_info
+from .ports import LegacyKeyStore, SecretStore
 
 
 class ApiKeys:
     """The API keys of the online AI services: what the app holds, the environment, the store."""
 
-    def __init__(self, store: SecretStore, *, providers: ProviderDeclarations) -> None:
+    def __init__(self, store: SecretStore) -> None:
         self._store = store
-        self._providers = providers
+        #: The window store an earlier version kept plain-text keys in, once one is handed over.
+        self._legacy: LegacyKeyStore | None = None
         #: The keys the app holds, by environment-variable name.  A name that is here wins over
         #: the environment, so a key typed into Settings takes effect for the rest of the session.
         self._held: dict[str, str] = {}
@@ -37,7 +38,7 @@ class ApiKeys:
 
     def key_for(self, provider: str) -> str | None:
         """Return the key of *provider*, or ``None`` when the app has none for it."""
-        info = self._providers.info(provider)
+        info = provider_info(provider)
         env_key = info.env_key if info is not None else ""
         return (self.key(env_key) or None) if env_key else None
 
@@ -49,6 +50,7 @@ class ApiKeys:
         if from_environment:
             return from_environment
         if env_key not in self._stored:
+            self._store.migrate(env_key, self._legacy)
             self._stored[env_key] = self._store.get(env_key).strip()
         return self._stored[env_key]
 
@@ -85,14 +87,14 @@ class ApiKeys:
             if value:
                 self.remember(env_key, value)
 
-    def move_old_keys(self, legacy: LegacyKeyStore) -> None:
-        """Move every provider's key *legacy* still holds where a key is kept now.
+    def move_old_keys_on_use(self, legacy: LegacyKeyStore) -> None:
+        """Move a key *legacy* still holds where a key is kept now, the first time it is read.
 
-        The command line runs this at start; the windows do it in :meth:`load_stored`.  The
-        store is asked only about names *legacy* or its own key file holds a copy of.
+        The command line hands the window store over at start; nothing is moved, and the
+        keychain is not touched, until a command reads a key.  The windows move every key at
+        once in :meth:`load_stored`.
         """
-        for env_key in self._provider_env_keys():
-            self._store.migrate(env_key, legacy)
+        self._legacy = legacy
 
     def save(self, env_key: str, value: str) -> KeyLocation:
         """Keep *value* for *env_key* in the store, and return where it ended up.
@@ -133,9 +135,8 @@ class ApiKeys:
     def _provider_env_keys(self) -> list[str]:
         """Return the names of the providers' keys, each once."""
         names = []
-        for provider in self._providers.names():
-            info = self._providers.info(provider)
-            if info is not None and info.env_key and info.env_key not in names:
+        for info in PROVIDERS.values():
+            if info.env_key and info.env_key not in names:
                 names.append(info.env_key)
         return names
 

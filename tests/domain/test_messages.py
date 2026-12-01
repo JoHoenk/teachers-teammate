@@ -145,6 +145,13 @@ def test_the_value_of_a_key_only_grows() -> None:
         "READER_MODEL_MISMATCH": "reader_model_mismatch",
         "PACKAGE_NOT_INSTALLED": "package_not_installed",
         "MODEL_PULL_FAILED": "model_pull_failed",
+        "MODEL_LIST_NO_KEY": "model_list_no_key",
+        "MODEL_LIST_KEY_REFUSED": "model_list_key_refused",
+        "MODEL_LIST_NO_CONNECTION": "model_list_no_connection",
+        "MODEL_LIST_UNEXPECTED": "model_list_unexpected",
+        "MODEL_LIST_EMPTY": "model_list_empty",
+        "MODEL_LIST_UNREADABLE": "model_list_unreadable",
+        "MODEL_LIST_ERROR": "model_list_error",
         "WORK_SAVED_BY_NEWER_VERSION": "work_saved_by_newer_version",
         "IMAGE_NOT_ENCODED": "image_not_encoded",
         "IMAGE_NOT_WRITTEN": "image_not_written",
@@ -182,6 +189,8 @@ def test_the_value_of_a_key_only_grows() -> None:
         "PROOFREADING_NOT_COMPARED": "proofreading_not_compared",
         "MARKS_NOT_REPLACED": "marks_not_replaced",
         "CONFIG_FILE_MISSING": "config_file_missing",
+        "CONFIG_FILE_NOT_WRITTEN": "config_file_not_written",
+        "KEYCHAIN_REFUSED": "keychain_refused",
     }
 
 

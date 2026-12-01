@@ -17,7 +17,6 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Any
 
-from ._model_defaults import default_model_for_task
 from .domain.anonymization import (
     SECONDARY_MODEL_AUTO,
     SECONDARY_MODEL_NONE,
@@ -33,21 +32,20 @@ from .domain.correction_prompts import NOTES_LIMIT
 from .domain.data_location import (
     ENGINE_OLLAMA,
     LOCAL_OCR_ENGINES,
-    PROVIDER_OLLAMA,
     RETIRED_OCR_ENGINES,
     OcrEngine,
 )
 from .domain.hardware_profile import HardwareProfileSetting, parse_profile_setting
-from .domain.model_catalog import DEFAULT_OCR_MODEL, DEFAULT_WRITING_MODEL
+from .domain.model_catalog import DEFAULT_OCR_MODEL
 from .domain.ollama_address import normalize_ollama_url
 from .domain.ollama_discovery import DEFAULT_SERVER_URL
 from .domain.output_files import DocxFormat
 from .domain.pdf_text_layer import PDF_TEXT_LAYER_MODES, parse_pdf_text_layer
 from .domain.prompt_text import migrate_saved_default
+from .domain.providers import DEFAULT_WRITING_MODEL, OLLAMA_PROVIDER, provider_info
 from .domain.review_prompts import REVIEW_SYSTEM
 from .domain.setting_values import ContextSetting, PreprocessMethod
 from .domain.settings_notice import SettingNotice, SettingNoticeKind
-from .domain.stages import Stage
 
 #: Values accepted for ``proofreading_context``: ``"auto"`` or a window from this ladder.
 CONTEXT_SETTINGS: tuple[ContextSetting, ...] = tuple(ContextSetting)
@@ -193,22 +191,16 @@ def log_detail_of(value: object) -> LogDetail:
         return LogDetail.NORMAL
 
 
-def _provider_of(task: Stage) -> Callable[[object], str]:
-    """Return a normaliser that accepts only a provider that has a default model for *task*.
+def _known_provider(value: object) -> str:
+    """Return *value* as a provider id, refusing a name the app does not declare.
 
     A saved provider the app no longer knows (a removed one, a hand edit) is ignored with a
     notice, so the default applies instead of every later model lookup failing.
     """
-
-    def normalize(value: object) -> str:
-        name = str(value).strip()
-        try:
-            default_model_for_task(name, task)
-        except ValueError:
-            raise ValueError(f"'{value}' is not a provider") from None
-        return name
-
-    return normalize
+    name = str(value).strip()
+    if provider_info(name) is None:
+        raise ValueError(f"'{value}' is not a provider")
+    return name
 
 
 def _pdf_text_layer(value: object) -> str:
@@ -381,9 +373,7 @@ SETTINGS: tuple[Setting, ...] = (
     # ── Correction ────────────────────────────────────────────────────────────
     Setting("correction_enabled", True, SettingScope.RUN, _flag),
     Setting("anonymization_enabled", False, SettingScope.RUN, _flag),
-    Setting(
-        "correction_provider", PROVIDER_OLLAMA, SettingScope.RUN, _provider_of(Stage.CORRECTION)
-    ),
+    Setting("correction_provider", OLLAMA_PROVIDER, SettingScope.RUN, _known_provider),
     Setting("correction_model", DEFAULT_WRITING_MODEL, SettingScope.RUN),
     # What the teacher wants the model to know about this class or this text.  The instructions
     # themselves are fixed by the app; the notes are the one place a teacher adds context.
@@ -404,7 +394,7 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("skip_task_text", True, SettingScope.RUN, _flag),
     # ── Evaluation ────────────────────────────────────────────────────────────
     Setting("evaluation_enabled", False, SettingScope.RUN, _flag),
-    Setting("evaluate_provider", PROVIDER_OLLAMA, SettingScope.RUN, _provider_of(Stage.EVALUATION)),
+    Setting("evaluate_provider", OLLAMA_PROVIDER, SettingScope.RUN, _known_provider),
     Setting("evaluate_model", DEFAULT_WRITING_MODEL, SettingScope.RUN),
     Setting("evaluate_prompt", REVIEW_SYSTEM, SettingScope.RUN, _evaluate_prompt),
     # ── Output ────────────────────────────────────────────────────────────────

@@ -30,6 +30,7 @@ import urllib.error
 import urllib.request
 
 from ..domain.ollama_discovery import (
+    LOCAL_TIMEOUT_S,
     OLLAMA_PORT,
     SCAN_PREFIX,
     DiscoveredServer,
@@ -43,8 +44,6 @@ from .wsl import windows_host_addresses
 
 _logger = logging.getLogger(__name__)
 
-#: How long an address on this computer (or the Windows host) gets to answer.
-LOCAL_TIMEOUT_S = 1.0
 #: How long a computer on the network gets: a quiet address answers "no route" much sooner.
 NETWORK_TIMEOUT_S = 0.3
 #: Probes of a network search that run at once.
@@ -205,6 +204,28 @@ def scan_network(
         stop_event=stop_event,
     )
     return sorted(found, key=lambda server: server.url)
+
+
+class OllamaDiscovery:
+    """The servers this computer can see, as the app's ``ServerDiscovery`` port.
+
+    Two answers, both of them the module's own functions: a search of this computer, and one of
+    the network around it, which only a teacher's request may start.
+    """
+
+    def this_computer(self) -> list[DiscoveredServer]:
+        """Return the servers that answer on this computer and on the Windows host of WSL."""
+        return discover_this_computer()
+
+    def network(
+        self,
+        *,
+        stop: threading.Event | None = None,
+        on_found: Callable[[DiscoveredServer], None] | None = None,
+        on_progress: Callable[[int, int], None] | None = None,
+    ) -> list[DiscoveredServer]:
+        """Ask the private network around this computer for Ollama servers."""
+        return scan_network(stop_event=stop, on_found=on_found, on_progress=on_progress)
 
 
 def _scan_targets(cards: list[tuple[str, int]]) -> list[str]:

@@ -16,7 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ..domain.context_budget import BASE_NUM_CTX, CONTEXT_STEPS, RunWindows, stage_windows
-from ..domain.data_location import is_ollama
+from ..domain.providers import is_self_hosted
 
 
 @dataclass(frozen=True)
@@ -57,8 +57,8 @@ def context_choice(
             setting,
             proofreading_model=proofreading_model,
             evaluation_model=review_model,
-            proofreading_local=is_ollama(proofreading_provider),
-            evaluation_local=is_ollama(review_provider),
+            proofreading_local=is_self_hosted(proofreading_provider),
+            evaluation_local=is_self_hosted(review_provider),
             evaluation_runs=True,
             card_gb=card_gb,
         )

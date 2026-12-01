@@ -99,7 +99,7 @@ from teachers_teammate.application.composition import AppServices, build_app_ser
 from teachers_teammate.application.queue import StageState
 from teachers_teammate.application.run import state_store_for
 from teachers_teammate.config import Config, load_config_file, save_settings_file
-from teachers_teammate.domain.data_location import PROVIDER_OLLAMA
+from teachers_teammate.domain.providers import OLLAMA_PROVIDER
 from teachers_teammate.domain.output_files import DOCX_SUFFIX, output_path
 from teachers_teammate.domain.proofreading.option_marks import Verdict
 from teachers_teammate.domain.proofreading.review import CorrectionReview
@@ -1775,7 +1775,7 @@ class Walk:
         image = Path(self._source(PNG_NAME))
         # The app forgets a model list after a while; the window has to ask for it again, as it
         # does for a teacher who opens it long after the run listed the models.
-        self._service.providers.invalidate_model_cache(PROVIDER_OLLAMA, setup.url)
+        self._service.providers.invalidate_model_cache(OLLAMA_PROVIDER, setup.url)
         opener = self._button(_handles.CHECK_COMPARE_BUTTON)
         self._settle(opener.isVisible, "Compare models… over the proofread document", UI_S)
         opener.click()

@@ -208,13 +208,13 @@ def _setup_answers(settings: Mapping[str, object]) -> SetupAnswers:
 def _setup_plan_problem(plan: SetupPlan, frozen: bool) -> str | None:
     """Return what is wrong with *plan*, or ``None`` when it is what the defaults should give."""
     from teachers_teammate.application.setup_plan import DownloadKind  # noqa: PLC0415
-    from teachers_teammate.domain.data_location import PROVIDER_OLLAMA, is_ollama  # noqa: PLC0415
+    from teachers_teammate.domain.providers import OLLAMA_PROVIDER, is_self_hosted  # noqa: PLC0415
 
     if not plan.steps:
         return "the setup plan has no step"
     provider = plan.settings.get("correction_provider")
-    if not is_ollama(provider):
-        return f"the setup plan proofreads with {provider!r} instead of {PROVIDER_OLLAMA!r}"
+    if not is_self_hosted(provider):
+        return f"the setup plan proofreads with {provider!r} instead of {OLLAMA_PROVIDER!r}"
     if frozen:
         # The bundle carries the page models, so the defaults (handwritten pages, automatic image
         # preparation) must not plan their download: this is the real ``setup_facts`` seeing them.
@@ -381,19 +381,15 @@ def _check_docx() -> str | None:
 
 
 def _check_providers() -> str | None:
-    """Check that every provider module on disk is listed and imports."""
-    from teachers_teammate.infrastructure import llm_factory  # noqa: PLC0415
+    """Check that the plug-in module of every online provider in the domain's table imports.
 
-    listed = llm_factory.list_providers()
+    The table is the list: in a bundle the modules live in the archive, not as files on disk.
+    """
+    from teachers_teammate.domain.providers import online_providers  # noqa: PLC0415
+
+    listed = online_providers()
     if not listed:
         return "no provider is listed"
-    on_disk = sorted(
-        path.stem
-        for path in (Path(llm_factory.__file__).parent / "providers").glob("*.py")
-        if not path.stem.startswith("_")
-    )
-    if listed != on_disk:
-        return f"listed {listed} but bundled {on_disk}"
     problems: list[str] = []
     for name in listed:
         try:
@@ -627,10 +623,9 @@ def forget_keys() -> int:
     """
     from teachers_teammate.application.api_keys import ApiKeys  # noqa: PLC0415
     from teachers_teammate.infrastructure.credential_store import CredentialStore  # noqa: PLC0415
-    from teachers_teammate.infrastructure.llm_factory import LlmFactoryProviders  # noqa: PLC0415
 
     try:
-        ApiKeys(CredentialStore(), providers=LlmFactoryProviders()).forget_all()
+        ApiKeys(CredentialStore()).forget_all()
     except OSError:
         # The exit code carries this to the uninstaller, which deletes the key file anyway.
         return 1

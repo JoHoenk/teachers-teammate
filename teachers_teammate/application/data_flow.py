@@ -29,9 +29,8 @@ from ..domain.data_location import (
     online_ocr_reason,
 )
 from ..domain.ollama_address import ServerLocator
-from ..domain.providers import ProviderInfo, display_name_of
+from ..domain.providers import ProviderInfo, display_name_of, provider_info
 from ..domain.stages import Stage
-from ..infrastructure.llm_factory import get_provider_info
 from ..settings_schema import DEFAULTS, normalize_saved_ollama_url
 
 #: Answers what a provider is and needs (``None`` for a name that is no provider).
@@ -110,9 +109,7 @@ def sent_location(record: SentRecord, locate: ServerLocator) -> StageLocation:
     rule changes the wording and not the stored data.  Its ``endpoint`` is the Ollama host,
     which is all :func:`llm_location` needs to tell this computer from another one.
     """
-    return llm_location(
-        record.provider, record.model, _endpoint_url(record), get_provider_info, locate
-    )
+    return llm_location(record.provider, record.model, _endpoint_url(record), provider_info, locate)
 
 
 def _endpoint_url(record: SentRecord) -> str:
@@ -164,22 +161,22 @@ def ticked_steps(
     )
 
 
-#: Settings-key prefix and default-model task of each text step.
-_LLM_STEP_SETTINGS: dict[Stage, tuple[str, Stage]] = {
-    Stage.CORRECTION: ("correction", Stage.CORRECTION),
-    Stage.EVALUATION: ("evaluate", Stage.EVALUATION),
+#: The settings-key prefix of each text step.
+_LLM_STEP_SETTINGS: dict[Stage, str] = {
+    Stage.CORRECTION: "correction",
+    Stage.EVALUATION: "evaluate",
 }
 
 
 def text_goes_online(
     settings: Mapping[str, object],
     describe: Callable[[str, str, str], StageLocation],
-    effective_model: Callable[[str, str, Stage], str],
+    effective_model: Callable[[str, str], str],
 ) -> bool:
     """Return whether a run with *settings* sends text to an online service.
 
     Only the steps that run count (:func:`llm_steps`), each with the model it really uses
-    (*effective_model*: provider, model, task), classified by *describe* (provider, model,
+    (*effective_model*: provider, model), classified by *describe* (provider, model,
     Ollama URL) -- the classification the data-flow box uses, but from settings, so a page can
     ask before anything is saved.
     """
@@ -189,9 +186,9 @@ def text_goes_online(
     )
     ollama_url = normalize_saved_ollama_url(settings.get("ollama_url"))
     for step in steps:
-        prefix, task = _LLM_STEP_SETTINGS[step]
+        prefix = _LLM_STEP_SETTINGS[step]
         provider = str(settings.get(f"{prefix}_provider") or DEFAULTS[f"{prefix}_provider"])
-        model = effective_model(provider, str(settings.get(f"{prefix}_model") or ""), task)
+        model = effective_model(provider, str(settings.get(f"{prefix}_model") or ""))
         if describe(provider, model, ollama_url).location is DataLocation.ONLINE:
             return True
     return False

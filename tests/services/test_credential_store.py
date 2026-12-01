@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from teachers_teammate.domain.credentials import KeyLocation
+from teachers_teammate.exceptions import ConfigFileNotWrittenError
 from teachers_teammate.infrastructure import credential_store
 from teachers_teammate.infrastructure.credential_store import (
     DAMAGED_KEY_FILE_NAME,
@@ -20,6 +21,7 @@ from teachers_teammate.infrastructure.credential_store import (
 )
 from teachers_teammate.infrastructure.credential_store import _keyring as real_keyring
 from teachers_teammate.infrastructure.credential_store import key_file as real_key_file
+from teachers_teammate.messages import config_file_not_written, message_of
 
 from tests.conftest import make_api_keys
 
@@ -37,6 +39,7 @@ def _keychain(monkeypatch) -> FakeKeyring:
     return fake
 
 
+@pytest.mark.use_case("Keep_Api_Keys")
 def test_without_a_keychain_keys_live_in_a_file_of_their_own(credential_file) -> None:
     """
     Given  a computer without a system keychain
@@ -82,6 +85,7 @@ def test_the_key_file_is_readable_by_its_user_only(credential_file, monkeypatch)
     assert json.loads(path.read_text(encoding="utf-8")) == {"OPENAI_API_KEY": "sk-1"}
 
 
+@pytest.mark.use_case("Keep_Api_Keys")
 def test_with_a_keychain_keys_go_there_and_not_into_the_file(keychain, credential_file) -> None:
     """
     Given  a working system keychain, and an old plain-text copy of the key in the key file
@@ -99,6 +103,7 @@ def test_with_a_keychain_keys_go_there_and_not_into_the_file(keychain, credentia
     assert store.get("OPENAI_API_KEY") == "sk-new"
 
 
+@pytest.mark.use_case("Keep_Api_Keys")
 def test_a_keychain_that_refuses_the_write_does_not_lose_the_key(
     monkeypatch, credential_file
 ) -> None:
@@ -116,6 +121,7 @@ def test_a_keychain_that_refuses_the_write_does_not_lose_the_key(
     assert CredentialStore().get("OPENAI_API_KEY") == "sk-1"
 
 
+@pytest.mark.use_case("Keep_Api_Keys")
 def test_removing_forgets_the_key_in_both_places(keychain, credential_file) -> None:
     """
     Given  a key in the keychain and a plain copy in the key file
@@ -191,6 +197,7 @@ def test_a_provider_without_a_stored_key_is_not_asked_again(monkeypatch) -> None
     assert store.asked == ["OPENAI_API_KEY"]
 
 
+@pytest.mark.use_case("Keep_Api_Keys")
 def test_a_key_in_the_environment_wins_over_the_stored_one(keychain, monkeypatch) -> None:
     """
     Given  a key in the keychain and another one set in the environment before the app started
@@ -492,11 +499,12 @@ def test_a_key_file_that_cannot_be_read_is_not_written_over(credential_file) -> 
     before = path.read_bytes()
     path.chmod(0)
     try:
-        with pytest.raises(PermissionError):
+        with pytest.raises(ConfigFileNotWrittenError) as raised:
             CredentialStore().set("OPENAI_API_KEY", "sk-1")
     finally:
         path.chmod(0o600)
 
+    assert isinstance(raised.value.__cause__, PermissionError)
     assert path.read_bytes() == before
 
 
@@ -516,20 +524,26 @@ def test_a_key_file_others_could_read_is_made_private_by_the_next_save(credentia
     assert path.stat().st_mode & 0o777 == 0o600
 
 
+@pytest.mark.use_case("Keep_Api_Keys")
 def test_a_key_that_cannot_be_written_is_reported_not_dropped(credential_file, monkeypatch) -> None:
     """
     Given  no keychain, and a key file that cannot be written
     When   a key is saved, and an older one removed
-    Then   both raise, so the window can say the key was not kept
+    Then   both raise an error that names the key file, so the window can say which file was
+           not written, without quoting the system's own words
     """
     credential_file["MISTRAL_API_KEY"] = "m-1"
     _refuse_writes(monkeypatch)
     store = CredentialStore()
 
-    with pytest.raises(OSError, match="the disk is full"):
+    with pytest.raises(ConfigFileNotWrittenError) as saved:
         store.set("OPENAI_API_KEY", "sk-1")
-    with pytest.raises(OSError, match="the disk is full"):
+    with pytest.raises(ConfigFileNotWrittenError) as removed:
         store.remove("MISTRAL_API_KEY")
+
+    for raised in (saved, removed):
+        assert message_of(raised.value) == config_file_not_written(KEY_FILE_NAME)
+        assert "the disk is full" in str(raised.value.__cause__)
 
 
 def test_a_keychain_save_reports_an_older_plain_copy_it_cannot_delete(
@@ -543,7 +557,7 @@ def test_a_keychain_save_reports_an_older_plain_copy_it_cannot_delete(
     credential_file["OPENAI_API_KEY"] = "sk-older"
     _refuse_writes(monkeypatch)
 
-    with pytest.raises(OSError, match="the disk is full"):
+    with pytest.raises(ConfigFileNotWrittenError):
         CredentialStore().set("OPENAI_API_KEY", "sk-new")
 
 
@@ -560,7 +574,7 @@ def test_forgetting_every_key_goes_on_past_one_that_fails(
         keychain.passwords[(KEYRING_SERVICE, name)] = "kept"
     _refuse_writes(monkeypatch)
 
-    with pytest.raises(OSError, match="the disk is full"):
+    with pytest.raises(ConfigFileNotWrittenError):
         make_api_keys(CredentialStore()).forget_all()
 
     assert keychain.passwords == {}

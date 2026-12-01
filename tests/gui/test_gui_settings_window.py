@@ -504,10 +504,13 @@ def test_remembered_answers_are_written_back_on_ok_only(qtbot) -> None:
         DataLocation,
         StageLocation,
     )
+    from teachers_teammate.application.sending_answers import (  # noqa: PLC0415
+        SendingAnswersService,
+    )
     from teachers_teammate.gui._privacy_settings import FlowAcknowledgements  # noqa: PLC0415
 
     answers = FakeSendingAnswers()
-    acks = FlowAcknowledgements(answers.remembered_fingerprints, answers.keep_fingerprints)
+    acks = FlowAcknowledgements(SendingAnswersService(answers))
     online = StageLocation(DataLocation.ONLINE, "Mistral")
     acks.remember(DataFlow((DataFlowStage("correction", online, "text"),)))
 

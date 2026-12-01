@@ -192,6 +192,18 @@ class MarksKeptError(OSError):
     """
 
 
+class ConfigFileNotWrittenError(OSError):
+    """A file of the app's own in the config root was not written; its ``Message`` says which."""
+
+
+class KeychainRefusedError(RuntimeError):
+    """The system's keychain did not accept a key; it carries the ``Message`` that says so."""
+
+
+class ModelListError(RuntimeError):
+    """A service could not be asked for its models; it carries the ``Message`` that says why."""
+
+
 class StorageResolutionError(RuntimeError):
     """Raised when no candidate storage root is writable."""
 

@@ -114,9 +114,13 @@ job's summary and uploads the report. Nothing in it gates a merge.
   `OllamaClient`'s own library handling patches `sys.modules["ollama"]`.
 - **Ports:** a double of a port in `application/ports.py` lives in `tests/fakes/`, typed as that
   protocol (`as_ollama_server`, `as_hardware_probe`), and a service test hands it to
-  `build_app_services(hardware=…, ollama=…, releases=…)` instead of patching an adapter's module.
-  `FakeOllamaServer` answers a server, `FakeHardwareProbe` this computer, `FakeReleaseFeed` the
-  release feed.
+  `build_app_services(hardware=…, ollama=…, program=…, server_discovery=…, releases=…)` instead of
+  patching an adapter's module.  `FakeOllamaServer` is the Ollama server port — what a test
+  scripted, and the asks it recorded; `FakeOllamaProgram` says whether the program is there, and
+  `FakeServerDiscovery` answers with the servers of this computer and of the network, recording
+  every search.  `tests/fakes/fake_ollama_server.py:service_over` puts the app's server service
+  over them, so a service test keeps the real memory and policy.  `FakeHardwareProbe` answers for
+  this computer, `FakeReleaseFeed` for the release feed.
 - **Optional packages:** under Bazel only `langchain-core` is installed. Mock provider imports with
   `patch.dict(sys.modules, {...})`; `{"langchain_anthropic": None}` simulates a missing one and
   `create()` raises `RuntimeError` ("is not installed").

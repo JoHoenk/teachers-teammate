@@ -28,6 +28,9 @@ ENTRY_POINTS = (
     f"{PACKAGE}/cli_composition.py",
 )
 
+#: The functions that decide what is sent to a model: the provider is part of the question.
+REQUEST_PROFILES = frozenset({"request_profile", "profile_for", "review_temperature"})
+
 #: The collaborators a module must be given, never build for itself: a store, the reporter, the
 #: preview images' store, the cache reconciler, the factory of the run's parts, and the client of
 #: the one Ollama server.
@@ -47,8 +50,6 @@ STORES = (
 #: Where one of them is still built, or handed itself as a default: module -> what it builds there.
 #: Only shrinks, to empty: the composition root hands each of them in.
 BUILT_ELSEWHERE: dict[str, frozenset[str]] = {
-    # The server service's client factory, which defaults to the client itself.
-    "teachers_teammate/application/ollama_server.py": frozenset({"OllamaClient"}),
     # The reader's preview, built to stay in step with a factory a test swaps in.
     "teachers_teammate/application/reader.py": frozenset({"PipelineComponentFactory"}),
     # The client's own progress lines, and the reporter a run without one writes through.
@@ -66,8 +67,6 @@ BUILT_ELSEWHERE: dict[str, frozenset[str]] = {
             "StdoutReporter",
         }
     ),
-    # A provider's two connection checks, which talk to the server the address names.
-    "teachers_teammate/infrastructure/providers/ollama.py": frozenset({"OllamaClient"}),
 }
 
 #: The handlers of the infrastructure that still read the error they caught as a sentence, per
@@ -266,6 +265,23 @@ def test_every_online_model_is_built_at_the_callers_temperature() -> None:
     assert not findings, (
         "A model is built at the temperature its step's profile names:\n" + "\n".join(findings)
     )
+
+
+def test_the_provider_of_a_request_is_always_given() -> None:
+    """
+    Given  every module of the package
+    When   the parameters named ``provider`` are read
+    Then   the ones that decide a request's profile have no default: a caller that names none
+           would send the Ollama settings to a vendor's model of the same name
+    """
+    findings = [
+        f"{name}: {node.name}:{node.lineno}"
+        for name, text in _sources().items()
+        for node in _functions(ast.parse(text))
+        if node.name in REQUEST_PROFILES and "provider" in _defaulted_parameters(node)
+    ]
+
+    assert not findings, "A request says which provider it is for:\n" + "\n".join(findings)
 
 
 def _notation_defaults(text: str) -> set[str]:

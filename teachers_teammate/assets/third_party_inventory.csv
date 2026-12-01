@@ -51,7 +51,6 @@ langchain-cohere,0.6.0,MIT,addon,package
 langchain-core,1.8.5,MIT,addon,package
 langchain-google-genai,4.5.3,MIT,addon,package
 langchain-mistralai,1.2.0,MIT,addon,package
-langchain-ollama,1.2.0,MIT,addon,package
 langchain-openai,1.8.5,MIT,addon,package
 langchain-protocol,0.0.22,MIT,addon,package
 langsmith,0.16.2,MIT,addon,package

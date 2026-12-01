@@ -10,6 +10,7 @@ import pytest
 from teachers_teammate.domain import model_catalog
 from teachers_teammate.domain.model_catalog import OLLAMA_CATALOG, find_spec, request_profile
 from teachers_teammate.domain.proofreading.result import ExchangeKind
+from teachers_teammate.domain.providers import OLLAMA_PROVIDER
 from teachers_teammate.domain.request_profile import (
     DEFAULT_REQUEST_PROFILE,
     STEP_ONE_PROMPTS,
@@ -77,7 +78,7 @@ def test_step_one_gets_the_measured_temperature_and_the_others_the_makers() -> N
     When   its request profile is asked for
     Then   step ① carries the measured value and steps ② and ③ the maker's
     """
-    profile = request_profile("qwen3.5:9b")
+    profile = request_profile("qwen3.5:9b", OLLAMA_PROVIDER)
 
     assert profile.correct.temperature == 0.05
     assert profile.explain.temperature == 0.7
@@ -90,7 +91,7 @@ def test_a_reasoning_family_is_asked_for_its_lowest_level_in_every_step() -> Non
     When   its request profile is asked for
     Then   all three steps ask for the lowest reasoning level
     """
-    profile = request_profile("gpt-oss:20b")
+    profile = request_profile("gpt-oss:20b", OLLAMA_PROVIDER)
 
     assert profile.correct.think == "low"
     assert profile.explain.think == "low"
@@ -228,13 +229,13 @@ def test_no_model_gets_a_prompt_variant_until_one_is_adopted(monkeypatch) -> Non
            (also written with :latest), and an online service never does
     """
     assert STEP_ONE_PROMPTS == {}
-    assert request_profile("gemma4:12b").correct.prompt == ""
+    assert request_profile("gemma4:12b", OLLAMA_PROVIDER).correct.prompt == ""
 
     monkeypatch.setitem(STEP_ONE_PROMPTS, "qwen3.5:4b", "keep")
 
-    assert request_profile("qwen3.5:4b").correct.prompt == "keep"
-    assert request_profile("qwen3.5:4b").explain.prompt == ""
-    assert request_profile("gemma4:12b").correct.prompt == ""
+    assert request_profile("qwen3.5:4b", OLLAMA_PROVIDER).correct.prompt == "keep"
+    assert request_profile("qwen3.5:4b", OLLAMA_PROVIDER).explain.prompt == ""
+    assert request_profile("gemma4:12b", OLLAMA_PROVIDER).correct.prompt == ""
     assert request_profile("qwen3.5:4b", "openai").correct.prompt == ""
 
 
@@ -247,9 +248,9 @@ def test_a_variant_of_a_model_has_the_prompt_of_the_model(monkeypatch) -> None:
     """
     monkeypatch.setitem(STEP_ONE_PROMPTS, "qwen3.5:9b", "keep")
 
-    assert request_profile("qwen3.5:9b-q8_0").correct.prompt == "keep"
-    assert request_profile("qwen3.5:9b").correct.prompt == "keep"
-    assert request_profile("qwen3.5:4b-q8_0").correct.prompt == ""
+    assert request_profile("qwen3.5:9b-q8_0", OLLAMA_PROVIDER).correct.prompt == "keep"
+    assert request_profile("qwen3.5:9b", OLLAMA_PROVIDER).correct.prompt == "keep"
+    assert request_profile("qwen3.5:4b-q8_0", OLLAMA_PROVIDER).correct.prompt == ""
 
 
 def test_the_fingerprint_of_a_profile_follows_the_prompt_variant_and_its_text(monkeypatch) -> None:
@@ -277,18 +278,21 @@ def test_the_fingerprint_of_a_profile_follows_the_prompt_variant_and_its_text(mo
 
 def test_every_profile_names_an_exchange_the_app_can_build() -> None:
     """
-    Given  the catalog's models and every provider module the app ships
+    Given  the catalog's models and every provider the app offers
     When   their request profiles are read
     Then   each names an exchange of ``EXCHANGES``, so no profile points at nothing
     """
-    from teachers_teammate.domain.model_catalog import DEFAULT_WRITING_MODEL, OLLAMA_CATALOG  # noqa: PLC0415
-    from teachers_teammate.infrastructure.llm_factory import list_providers  # noqa: PLC0415
+    from teachers_teammate.domain.model_catalog import OLLAMA_CATALOG  # noqa: PLC0415
+    from teachers_teammate.domain.providers import (  # noqa: PLC0415
+        DEFAULT_WRITING_MODEL,
+        PROVIDERS,
+    )
     from teachers_teammate.infrastructure.proofreading.exchanges import (  # noqa: PLC0415
         EXCHANGES,
     )
 
     profiles = [spec.request_profile for spec in OLLAMA_CATALOG]
-    profiles += [request_profile(DEFAULT_WRITING_MODEL, provider) for provider in list_providers()]
+    profiles += [request_profile(DEFAULT_WRITING_MODEL, provider) for provider in sorted(PROVIDERS)]
 
     assert profiles
     assert {profile.exchange for profile in profiles} <= set(EXCHANGES)
@@ -300,7 +304,7 @@ def test_unknown_models_get_the_default_profile_and_the_measured_step_one_temper
     When   its request profile is asked for
     Then   it is the default apart from step ①, which runs at the measured 0.4
     """
-    profile = request_profile("some-model:7b")
+    profile = request_profile("some-model:7b", OLLAMA_PROVIDER)
 
     assert profile.compact_json is False
     assert profile.exchange == DEFAULT_REQUEST_PROFILE.exchange
@@ -316,9 +320,11 @@ def test_a_variant_of_a_low_temperature_model_keeps_its_models_step_one_temperat
     Then   step ① runs at that model's 0.05, not at the default 0.4, and a longer name that only
            starts like a measured tag does not
     """
-    assert request_profile("qwen3.5:4b-q8_0").temperature == 0.05
-    assert request_profile("ministral-3:8b-instruct-2512-q4_K_M").temperature == 0.05
-    assert request_profile("qwen3.5:40b").temperature == 0.4
+    assert request_profile("qwen3.5:4b-q8_0", OLLAMA_PROVIDER).temperature == 0.05
+    assert (
+        request_profile("ministral-3:8b-instruct-2512-q4_K_M", OLLAMA_PROVIDER).temperature == 0.05
+    )
+    assert request_profile("qwen3.5:40b", OLLAMA_PROVIDER).temperature == 0.4
 
 
 def test_every_catalog_model_starts_on_the_default_profile() -> None:
@@ -342,8 +348,8 @@ def test_a_catalog_profile_is_found_by_its_tag() -> None:
     )
     catalog = tuple(spec if other.tag == spec.tag else other for other in OLLAMA_CATALOG)
     with patch.object(model_catalog, "OLLAMA_CATALOG", catalog):
-        assert request_profile("gemma4:e4b").compact_json is True
-        assert request_profile("gemma4").compact_json is False
+        assert request_profile("gemma4:e4b", OLLAMA_PROVIDER).compact_json is True
+        assert request_profile("gemma4", OLLAMA_PROVIDER).compact_json is False
 
 
 def test_step_one_gets_the_measured_temperature_and_the_other_steps_the_makers() -> None:
@@ -353,16 +359,16 @@ def test_step_one_gets_the_measured_temperature_and_the_other_steps_the_makers()
     Then   step ① gets the measured value (0.4 where none was measured), steps ② and ③ the
            maker's, and the review the maker's or 0.7
     """
-    assert request_profile("gemma4:e4b").correct.temperature == 0.4
-    assert request_profile("gemma4:e4b").explain.temperature == 1.0
-    assert request_profile("qwen3.5:9b").correct.temperature == 0.05
-    assert request_profile("qwen3.5:9b").explain.temperature == 0.7
-    assert request_profile("ministral-3:8b").correct.temperature == 0.05
-    assert request_profile("gemma4:e4b:latest").correct.temperature == 0.4
-    assert request_profile("gpt-oss:20b").correct.temperature == 0.4
-    assert request_profile("hf.co/some/candidate:Q4").correct.temperature == 0.4
-    assert review_temperature("gemma4:e4b") == 1.0
-    assert review_temperature("gpt-oss:20b") == 0.7
+    assert request_profile("gemma4:e4b", OLLAMA_PROVIDER).correct.temperature == 0.4
+    assert request_profile("gemma4:e4b", OLLAMA_PROVIDER).explain.temperature == 1.0
+    assert request_profile("qwen3.5:9b", OLLAMA_PROVIDER).correct.temperature == 0.05
+    assert request_profile("qwen3.5:9b", OLLAMA_PROVIDER).explain.temperature == 0.7
+    assert request_profile("ministral-3:8b", OLLAMA_PROVIDER).correct.temperature == 0.05
+    assert request_profile("gemma4:e4b:latest", OLLAMA_PROVIDER).correct.temperature == 0.4
+    assert request_profile("gpt-oss:20b", OLLAMA_PROVIDER).correct.temperature == 0.4
+    assert request_profile("hf.co/some/candidate:Q4", OLLAMA_PROVIDER).correct.temperature == 0.4
+    assert review_temperature("gemma4:e4b", OLLAMA_PROVIDER) == 1.0
+    assert review_temperature("gpt-oss:20b", OLLAMA_PROVIDER) == 0.7
 
 
 def test_the_temperature_tables_apply_to_ollama_only() -> None:
@@ -383,7 +389,9 @@ def test_the_request_profile_asks_gpt_oss_for_a_level_not_the_flag() -> None:
     Then   gpt-oss gets the lowest reasoning level and the others keep the flag off, so the cache
            key, the evaluation tools and the request read one value
     """
-    assert request_profile("gpt-oss:20b").think == "low"
-    assert request_profile("hf.co/unsloth/gpt-oss-20b-GGUF:UD-Q4_K_XL").think == "low"
-    assert request_profile("gemma4:e4b").think is False
+    assert request_profile("gpt-oss:20b", OLLAMA_PROVIDER).think == "low"
+    assert (
+        request_profile("hf.co/unsloth/gpt-oss-20b-GGUF:UD-Q4_K_XL", OLLAMA_PROVIDER).think == "low"
+    )
+    assert request_profile("gemma4:e4b", OLLAMA_PROVIDER).think is False
     assert request_profile("gpt-oss:20b", "openai").think is False

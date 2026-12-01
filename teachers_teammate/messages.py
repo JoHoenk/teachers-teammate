@@ -45,6 +45,15 @@ class MessageKey(StrEnum):
     PACKAGE_NOT_INSTALLED = "package_not_installed"
     MODEL_PULL_FAILED = "model_pull_failed"
 
+    # ── A service's model list ────────────────────────────────────────────────────
+    MODEL_LIST_NO_KEY = "model_list_no_key"
+    MODEL_LIST_KEY_REFUSED = "model_list_key_refused"
+    MODEL_LIST_NO_CONNECTION = "model_list_no_connection"
+    MODEL_LIST_UNEXPECTED = "model_list_unexpected"
+    MODEL_LIST_EMPTY = "model_list_empty"
+    MODEL_LIST_UNREADABLE = "model_list_unreadable"
+    MODEL_LIST_ERROR = "model_list_error"
+
     # ── The saved work ────────────────────────────────────────────────────────────
     WORK_SAVED_BY_NEWER_VERSION = "work_saved_by_newer_version"
 
@@ -91,6 +100,10 @@ class MessageKey(StrEnum):
 
     # ── The command line ──────────────────────────────────────────────────────────
     CONFIG_FILE_MISSING = "config_file_missing"
+
+    # ── The files of the config root and the keychain ────────────────────────────
+    CONFIG_FILE_NOT_WRITTEN = "config_file_not_written"
+    KEYCHAIN_REFUSED = "keychain_refused"
 
 
 @dataclass(frozen=True)
@@ -335,6 +348,44 @@ def model_pull_failed(reason: Message) -> Message:
     return Message(MessageKey.MODEL_PULL_FAILED, {"reason": reason})
 
 
+# ── A service's model list ─────────────────────────────────────────────────
+
+
+def model_list_no_key(service: str) -> Message:
+    """Return why a service was not asked for its models: the app holds no key for it."""
+    return Message(MessageKey.MODEL_LIST_NO_KEY, {"service": service})
+
+
+def model_list_key_refused(service: str) -> Message:
+    """Return why a service listed no model: it did not accept the key."""
+    return Message(MessageKey.MODEL_LIST_KEY_REFUSED, {"service": service})
+
+
+def model_list_no_connection(service: str) -> Message:
+    """Return why a service listed no model: it could not be reached."""
+    return Message(MessageKey.MODEL_LIST_NO_CONNECTION, {"service": service})
+
+
+def model_list_unexpected(service: str) -> Message:
+    """Return why a service listed no model: it answered in a way the app cannot read."""
+    return Message(MessageKey.MODEL_LIST_UNEXPECTED, {"service": service})
+
+
+def model_list_empty(service: str) -> Message:
+    """Return why a service listed no model: it answered with an empty list."""
+    return Message(MessageKey.MODEL_LIST_EMPTY, {"service": service})
+
+
+def model_list_unreadable() -> Message:
+    """Return why no service could be asked at all: its plug-in could not be read."""
+    return Message(MessageKey.MODEL_LIST_UNREADABLE)
+
+
+def model_list_error(service: str, status: int) -> Message:
+    """Return why a service listed no model: it answered with an HTTP error *status*."""
+    return Message(MessageKey.MODEL_LIST_ERROR, {"service": service, "status": status})
+
+
 # ── The saved work ─────────────────────────────────────────────────────────
 
 
@@ -536,3 +587,16 @@ def marks_not_replaced(*, locked: bool) -> Message:
 def config_file_missing(path: Path) -> Message:
     """Return what ``--config`` says about a file that is not there."""
     return Message(MessageKey.CONFIG_FILE_MISSING, {"path": str(path)})
+
+
+# ── The files of the config root and the keychain ──────────────────────────
+
+
+def config_file_not_written(file: str) -> Message:
+    """Return why a file of the app's own in the config root was not changed (``keys.json``)."""
+    return Message(MessageKey.CONFIG_FILE_NOT_WRITTEN, {"file": file})
+
+
+def keychain_refused() -> Message:
+    """Return why a key stayed in the key file: the system's keychain did not accept it."""
+    return Message(MessageKey.KEYCHAIN_REFUSED)

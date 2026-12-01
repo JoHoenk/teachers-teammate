@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from ..domain.ollama_address import models_include, normalize_ollama_url
 from ..domain.ollama_discovery import WaitDetail, WaitKind
 from ..domain.ollama_snapshot import InstalledModel, ServerSnapshot
-from ..domain.system_facts import LoadedModel, ServerActivity, ServerFacts
+from ..domain.system_facts import LoadedModel, ServerActivity, ServerFacts, generating
 from ..exceptions import (
     OCRError,
     OllamaUnreachableError,
@@ -23,7 +23,7 @@ from ..exceptions import (
     RunStoppedError,
     stop_requested,
 )
-from ..interfaces import ConnectionCheck, Reporter
+from ..interfaces import Reporter
 from ..messages import (
     cannot_connect,
     cannot_reach,
@@ -39,11 +39,7 @@ from ..messages import (
     unreachable,
 )
 from ..texts.servers import (
-    CHECK_NO_MODELS,
     check_cannot_connect,
-    check_connected,
-    check_model_available,
-    check_model_missing,
     check_timed_out,
     check_unexpected,
     model_not_loaded,
@@ -187,7 +183,7 @@ class OllamaClient:
         """Return the installed models, or the failure that kept them from being read.
 
         One request to ``/api/tags``, with this client's timeout.  The caller decides how to
-        word the failure: the connection check and a run's start say it differently.
+        word the failure: the status line and a run's start say it differently.
         """
         try:
             resp = self._client().list()
@@ -265,15 +261,9 @@ class OllamaClient:
         loaded = self._ps_models()
         if loaded is None:
             return ServerActivity(reachable=False)
-        busy: list[str] = []
-        seen: dict[str, str] = {}
-        for item in loaded:
-            seen[item.name] = item.expires_at
-            before = self._last_expiry.get(item.name)
-            if before and item.expires_at and before != item.expires_at:
-                busy.append(item.name)
-        self._last_expiry = seen
-        return ServerActivity(loaded=loaded, busy=tuple(busy))
+        busy = generating(self._last_expiry, loaded)
+        self._last_expiry = {item.name: item.expires_at for item in loaded}
+        return ServerActivity(loaded=loaded, busy=busy)
 
     def unload(self, model: str) -> None:
         """Ask the server to drop *model* from memory (``keep_alive=0``).
@@ -296,31 +286,6 @@ class OllamaClient:
         with every request.
         """
         return self.snapshot().facts(loaded=self.loaded_models())
-
-    # ── Connectivity checks ────────────────────────────────────────────────
-
-    def check_connection(self, model: str = "") -> ConnectionCheck:
-        """Return ``(connected, model_ok, message)`` for the Ollama server.
-
-        * ``connected=False`` — server is unreachable.
-        * ``connected=True, model_ok=False`` — server is up, but *model* is
-          not installed (only meaningful when *model* is provided).
-        * ``connected=True, model_ok=True`` — server is up and *model* is
-          available (or no model was requested).
-        """
-        # Only /api/tags: the readiness line asks every few seconds and needs no version.
-        listed, trouble = self._listed_or_reason()
-        if trouble is not None:
-            return ConnectionCheck(False, False, _trouble_message(self.base_url, trouble))
-
-        models = [model.tag for model in listed]
-        if not models:
-            return ConnectionCheck(True, False, CHECK_NO_MODELS)
-        if not model:
-            return ConnectionCheck(True, True, check_connected(len(models)))
-        if models_include(model, models):
-            return ConnectionCheck(True, True, check_model_available(model))
-        return ConnectionCheck(True, False, check_model_missing(model, ", ".join(models)))
 
     def model_capabilities(self, tag: str) -> frozenset[str] | None:
         """Return the capabilities of *tag* (e.g. ``{"completion", "vision"}``).

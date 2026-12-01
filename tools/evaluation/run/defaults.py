@@ -7,6 +7,7 @@ import os
 from typing import TYPE_CHECKING
 
 from teachers_teammate.domain.model_catalog import request_profile
+from teachers_teammate.domain.providers import OLLAMA_PROVIDER
 
 if TYPE_CHECKING:
     from teachers_teammate.domain.request_profile import RequestProfile
@@ -59,7 +60,7 @@ def request_profile_for(
             the standard prompt to a model that has a variant (to measure the two against each
             other).
     """
-    profile = request_profile(model)
+    profile = request_profile(model, OLLAMA_PROVIDER)
     if compact_json == "on":
         profile = replace(profile, compact_json=True)
     elif compact_json == "off":

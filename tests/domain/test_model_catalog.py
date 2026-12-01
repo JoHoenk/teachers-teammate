@@ -3,18 +3,16 @@
 from __future__ import annotations
 
 import pytest
-from teachers_teammate._model_defaults import (
-    _DEFAULT_MODELS,
-    _TEXT_TASKS,
-    default_model_for_task,
+from teachers_teammate.domain.providers import (
+    DEFAULT_WRITING_MODEL,
+    PROVIDERS,
+    default_model,
 )
-from teachers_teammate.domain.stages import Stage
 from teachers_teammate.settings_schema import DEFAULTS
 
 from teachers_teammate.domain.hardware_profile import HARDWARE_PROFILES
 from teachers_teammate.domain.model_catalog import (
     DEFAULT_OCR_MODEL,
-    DEFAULT_WRITING_MODEL,
     OLLAMA_CATALOG,
     find_spec,
     licence_note,
@@ -73,21 +71,19 @@ def test_catalog_memory_and_download_sizes_are_plausible() -> None:
 @pytest.mark.use_case("Model_Category_Guidance")
 def test_default_ocr_model_is_a_catalogued_reading_model() -> None:
     """
-    Given  the static DEFAULTS and per-task model defaults
+    Given  the static DEFAULTS
     When   the Ollama OCR default is inspected
     Then   it is a catalogued reading model (regression: gpt-oss cannot read images)
-           and no online provider has an OCR default
     """
     assert DEFAULTS["ocr_model"] == DEFAULT_OCR_MODEL
     spec = find_spec(DEFAULTS["ocr_model"])
     assert spec is not None
     assert spec.category == "ocr"
-    assert Stage.OCR not in _TEXT_TASKS  # no online provider ever reads pages
 
 
 def test_default_writing_models_equal_the_default_writing_model() -> None:
     """
-    Given  the static DEFAULTS, per-task model defaults, and provider metadata
+    Given  the static DEFAULTS and the providers' declarations
     When   the Ollama writing-model defaults are inspected
     Then   all equal DEFAULT_WRITING_MODEL, a catalogued writing model
     """
@@ -97,19 +93,17 @@ def test_default_writing_models_equal_the_default_writing_model() -> None:
     assert spec.category == "general"
     assert DEFAULTS["correction_model"] == expected
     assert DEFAULTS["evaluate_model"] == expected
-    assert _DEFAULT_MODELS["ollama"] == expected
+    assert PROVIDERS["ollama"].default_model == expected
 
 
-def test_an_unknown_provider_or_task_has_no_default_model() -> None:
+def test_a_name_that_is_no_provider_has_no_default_model() -> None:
     """
-    Given  the per-task model defaults
-    When   a default model is asked for a name no provider declares, or for text recognition
+    Given  the providers' declarations
+    When   a default model is asked for a name no provider declares
     Then   it raises instead of answering with another service's model
     """
     with pytest.raises(ValueError, match="provider"):
-        default_model_for_task("no_such_provider", Stage.CORRECTION)
-    with pytest.raises(ValueError, match="task"):
-        default_model_for_task("ollama", Stage.OCR)
+        default_model("no_such_provider")
 
 
 @pytest.mark.use_case("Model_Category_Guidance")

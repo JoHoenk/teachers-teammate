@@ -97,7 +97,6 @@ _DOMAIN_SRCS = [
 
 # The settings (config.py) and the stage interfaces: depend on domain/ only.
 _CORE_SRCS = [
-    "_model_defaults.py",
     "atomic_file.py",
     "cache_keys.py",
     "config.py",
@@ -171,6 +170,7 @@ _INFRASTRUCTURE_SRCS = [
     "infrastructure/ollama_host.py",
     "infrastructure/ollama_install.py",
     "infrastructure/ollama_request.py",
+    "infrastructure/ollama_server_client.py",
     "infrastructure/ollama_stream.py",
     "infrastructure/onnx/__init__.py",
     "infrastructure/onnx/runner.py",
@@ -265,6 +265,7 @@ _APPLICATION_SRCS = [
     "application/releases.py",
     "application/run.py",
     "application/run_checks.py",
+    "application/sending_answers.py",
     "application/sent_text.py",
     "application/speed_estimates.py",
     "application/stored_results.py",

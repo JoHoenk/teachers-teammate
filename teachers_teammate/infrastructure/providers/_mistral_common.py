@@ -12,12 +12,10 @@ HTTP dependency) out of the install.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from datetime import date
 import json
 import re
 from typing import TYPE_CHECKING, Any
-import urllib.error
 import urllib.request
 
 if TYPE_CHECKING:
@@ -29,7 +27,12 @@ from teachers_teammate.domain.model_listing import (
     ModelGroup,
     ModelListing,
 )
-from teachers_teammate.infrastructure.providers._helpers import import_guard, key_of
+from teachers_teammate.domain.providers import PROVIDERS, ProviderInfo
+from teachers_teammate.infrastructure.providers._helpers import (
+    failed_listing,
+    import_guard,
+)
+from teachers_teammate.messages import model_list_empty, model_list_no_key
 from teachers_teammate.texts.models import (
     OWN_LABEL,
     PINNED_LABEL,
@@ -37,7 +40,9 @@ from teachers_teammate.texts.models import (
     current_version_note,
 )
 
-ENV_KEY = "MISTRAL_API_KEY"
+#: How the app names the service in a failure's sentence.
+_SERVICE = "Mistral"
+
 
 #: Global endpoint: Mistral makes no promise about where requests are processed.
 GLOBAL_BASE_URL = "https://api.mistral.ai/v1"
@@ -45,14 +50,8 @@ GLOBAL_BASE_URL = "https://api.mistral.ai/v1"
 #: EU endpoint: processed in EU/EFTA data centres (billed at a surcharge by Mistral).
 EU_BASE_URL = "https://api.eu.mistral.ai/v1"
 
-DEFAULT_MODEL = "mistral-small-latest"
-
-#: Used when the live query is unavailable (no key, offline, auth error).
-FALLBACK_MODELS: list[str] = [
-    "mistral-large-latest",
-    "mistral-medium-latest",
-    "mistral-small-latest",
-]
+#: The model the app suggests: both endpoints serve the default a run uses.
+DEFAULT_MODEL = PROVIDERS["mistral"].default_model
 
 #: Fixed seed so the same text and settings give the same correction when comparing runs.
 RANDOM_SEED = 42
@@ -337,8 +336,9 @@ def _size_rank(model_id: str) -> int:
 def fetch_model_entries(base_url: str, api_key: str) -> list[dict[str, Any]]:
     """Return the raw ``/models`` entries *base_url* answers with.
 
-    Raises ``OSError`` (``HTTPError``, ``URLError``, a timeout) when the endpoint cannot be
-    asked, and ``ValueError`` / ``AttributeError`` when the answer is not the expected JSON.
+    Raises ``OSError`` (an HTTP error, a refused connection, a timeout) when the endpoint
+    cannot be asked, and ``ValueError`` / ``AttributeError`` when the answer is not the expected
+    JSON.
     """
     request = urllib.request.Request(
         f"{base_url}/models",
@@ -348,38 +348,29 @@ def fetch_model_entries(base_url: str, api_key: str) -> list[dict[str, Any]]:
         return json.load(response).get("data", [])
 
 
-def list_chat_models_checked(
+def chat_models(
     base_url: str,
-    fallback: Sequence[str],
+    provider: ProviderInfo,
     *,
-    api_key: str | None = None,
+    api_key: str,
 ) -> ModelListing:
     """Return the chat-capable model IDs served at *base_url*, saying whether they are live.
 
     Asking the endpoint the provider will use means the EU provider only lists models the
-    EU endpoint actually serves.  The key is the one the app hands over; ``None`` asks the
-    environment.
-    Any problem gives the *fallback* list with ``source="failed"`` and the reason, never a list
-    that looks like the service's answer.
+    EU endpoint actually serves.  *api_key* is the key the app holds; *provider* names the
+    built-in list to fall back on.  Any problem gives that list with ``source="failed"`` and
+    the reason, never a list that looks like the service's answer.
     """
-    api_key = key_of(ENV_KEY, api_key)
-    if not api_key:
-        return ModelListing(list(fallback), "failed", "no Mistral key is set")
+    fallback = provider.models
+    key = api_key.strip()
+    if not key:
+        return ModelListing(list(fallback), "failed", model_list_no_key(_SERVICE))
     try:
-        entries = fetch_model_entries(base_url, api_key)
-        curated = curate_mistral_models(entries, date.today())
-    except urllib.error.HTTPError as exc:  # an OSError too, but its status says why
-        if exc.code in (401, 403):
-            problem = "Mistral did not accept the key"
-        else:
-            problem = f"Mistral answered with error {exc.code}"
-        return ModelListing(list(fallback), "failed", problem)
-    except OSError:  # URLError, timeout: no connection
-        return ModelListing(list(fallback), "failed", "no connection to Mistral")
-    except ValueError, AttributeError, TypeError, KeyError:
-        return ModelListing(list(fallback), "failed", "Mistral answered unexpectedly")
+        curated = curate_mistral_models(fetch_model_entries(base_url, key), date.today())
+    except Exception as exc:  # noqa: BLE001  # an HTTP status, a refusal, or a shape we cannot read
+        return failed_listing(fallback, exc, _SERVICE)
     if not curated.offered:
-        return ModelListing(list(fallback), "failed", "Mistral returned no chat models")
+        return ModelListing(list(fallback), "failed", model_list_empty(_SERVICE))
     return ModelListing(
         curated.ids,
         "live",
@@ -389,12 +380,10 @@ def list_chat_models_checked(
     )
 
 
-def create_chat_model(
-    model: str, temperature: float, base_url: str, api_key: str | None
-) -> BaseChatModel:
+def create_chat_model(model: str, temperature: float, base_url: str, api_key: str) -> BaseChatModel:
     """Return a ``ChatMistralAI`` for *model* talking to *base_url*.
 
-    *api_key* is the key the app holds; with none, LangChain reads ``$MISTRAL_API_KEY``.
+    *api_key* is the key the app holds (``""`` when it holds none).
     Retries (5) and the request timeout (120 s) are LangChain's defaults.
     """
     with import_guard("langchain-mistralai"):

@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from teachers_teammate.domain.model_listing import ModelListing
+from teachers_teammate.messages import model_list_no_key
 
 
 @pytest.mark.parametrize(
@@ -12,7 +13,7 @@ from teachers_teammate.domain.model_listing import ModelListing
     [
         (ModelListing(["a"]), True),
         (ModelListing(["a"], "builtin"), True),
-        (ModelListing(["a"], "failed", "no key"), False),
+        (ModelListing(["a"], "failed", model_list_no_key("OpenAI")), False),
         (ModelListing([]), False),
     ],
 )

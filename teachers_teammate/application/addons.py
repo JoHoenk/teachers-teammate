@@ -11,7 +11,6 @@ from collections.abc import Callable
 import importlib.util
 from pathlib import Path
 
-from ..domain.data_location import PROVIDER_OLLAMA
 from ..domain.install_item import (
     PAGE_MODELS_ITEM,
     READER_ITEM,
@@ -20,6 +19,7 @@ from ..domain.install_item import (
 )
 from ..domain.local_models import PAGE_MODELS, READER_MODELS
 from ..domain.model_tags import normalize_tag
+from ..domain.providers import OLLAMA_PROVIDER
 from ..infrastructure.onnx.store import ModelStore
 from .anonymization import AnonymizationService
 from .ports import AddonState
@@ -95,7 +95,7 @@ class AddonService:
                 pulled = {
                     normalize_tag(name)
                     for name in self._providers.list_provider_models(
-                        PROVIDER_OLLAMA, base_url=ollama_url
+                        OLLAMA_PROVIDER, base_url=ollama_url
                     )
                 }
             except Exception:  # noqa: BLE001

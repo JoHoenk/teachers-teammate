@@ -34,7 +34,6 @@ from ..domain.context_budget import RunWindows
 from ..domain.data_location import (
     ENGINE_PPOCR,
     DataLocation,
-    is_ollama,
     llm_stage_location,
     online_ocr_reason,
 )
@@ -42,6 +41,7 @@ from ..domain.formatted_text import MARKDOWN, PLAIN
 from ..domain.hardware_profile import HardwareDetection
 from ..domain.local_models import READER_MODELS
 from ..domain.ollama_address import ServerLocator
+from ..domain.providers import is_self_hosted, provider_info
 from ..domain.request_profile import RequestProfile
 from ..exceptions import OnlineOcrNotAllowedError, ProviderNotAvailableError
 from ..interfaces import (
@@ -61,7 +61,7 @@ from ..texts.dialogs import cli_warning
 from ..texts.run import personal_info_not_removed
 from .docx_builder import DocxDocumentCreator
 from .evaluation import PortEvaluator
-from .llm_factory import build_llm, get_provider_info
+from .llm_factory import build_llm
 from .ocr_processor import OllamaOCRProcessor
 from .ollama_client import OllamaClient
 from .onnx.store import ModelStore
@@ -106,10 +106,9 @@ def _default_build_ollama_ocr(
     )
 
 
-def _default_build_llm(
-    *, provider: str, model: str, base_url: str, temperature: float
-) -> BaseChatModel:
-    return build_llm(provider, model, base_url=base_url, temperature=temperature)
+def _default_build_llm(*, provider: str, model: str, temperature: float) -> BaseChatModel:
+    # Without the app's keys (a test, a tool): the model is built with none.
+    return build_llm(provider, model, temperature=temperature, api_key="")
 
 
 @dataclass(frozen=True)
@@ -122,14 +121,11 @@ class LlmBuilderWithKeys:
 
     key_for: Callable[[str], str | None]
 
-    def __call__(
-        self, *, provider: str, model: str, base_url: str, temperature: float
-    ) -> BaseChatModel:
+    def __call__(self, *, provider: str, model: str, temperature: float) -> BaseChatModel:
         """Return the chat model of *provider*, built with the key it is given."""
         return build_llm(
             provider,
             model,
-            base_url=base_url,
             temperature=temperature,
             api_key=self.key_for(provider) or "",
         )
@@ -176,13 +172,13 @@ def _default_build_ocr_postprocessor() -> OcrOutputPostprocessor:
 
 def _is_self_hosted(provider: str) -> bool:
     """Return whether *provider* runs on a server the teacher names, not at a vendor."""
-    info = get_provider_info(provider)
+    info = provider_info(provider)
     return info is not None and info.self_hosted
 
 
 def _strict_json_schema(provider: str) -> bool:
     """Return whether *provider* answers the review schema only in its strict mode."""
-    info = get_provider_info(provider)
+    info = provider_info(provider)
     return info is not None and info.strict_json_schema
 
 
@@ -235,11 +231,13 @@ class OllamaOcrBuilder(Protocol):
 
 
 class LlmBuilder(Protocol):
-    """Builds the chat model of an online provider."""
+    """Builds the chat model of an online provider.
 
-    def __call__(
-        self, *, provider: str, model: str, base_url: str, temperature: float
-    ) -> BaseChatModel:
+    No address: an online service has its own, and the one provider that needs the teacher's
+    address is reached through the server's port, never here.
+    """
+
+    def __call__(self, *, provider: str, model: str, temperature: float) -> BaseChatModel:
         """Return the chat model of *provider*."""
         ...
 
@@ -376,7 +374,7 @@ class StageBuilder:
             ollama_client: The run's client, built by composition.  An Ollama stage without one
                 is a bug, so nothing here builds a second.
         """
-        if is_ollama(provider):
+        if is_self_hosted(provider):
             return OllamaPort(
                 ollama_client,
                 model,
@@ -387,7 +385,6 @@ class StageBuilder:
             self.factory.build_llm(
                 provider=provider,
                 model=model,
-                base_url=self.config.ollama_url,
                 temperature=temperature,
             ),
             strict=_strict_json_schema(provider),

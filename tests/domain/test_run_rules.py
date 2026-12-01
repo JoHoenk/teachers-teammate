@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 
 from teachers_teammate.domain.context_budget import BASE_NUM_CTX
+from teachers_teammate.domain.providers import PROVIDERS, provider_info
 from teachers_teammate.run_rules import (
     ollama_models,
     resolve_run_windows,
@@ -151,3 +153,18 @@ def test_the_model_a_stage_writes_with_takes_its_window(tmp_path: Path) -> None:
 
     assert window_of_model(config, windows, "qwen3:14b") == windows.proofreading
     assert window_of_model(config, windows, "qwen3:30b") == windows.evaluation
+
+
+@pytest.mark.parametrize("provider", sorted(PROVIDERS))
+def test_a_run_needs_the_server_exactly_when_its_provider_declares_one(
+    tmp_path: Path, provider: str
+) -> None:
+    """
+    Given  a run that proofreads with one of the providers the app declares
+    When   the run asks whether it talks to a server, and which models it needs
+    Then   that follows from the declaration alone, so a second self-hosted provider needs no rule
+    """
+    config = make_config(tmp_path, correction_enabled=True, correction_provider=provider)
+
+    assert uses_ollama(config) is bool(provider_info(provider).self_hosted)
+    assert bool(ollama_models(config)) is bool(provider_info(provider).self_hosted)

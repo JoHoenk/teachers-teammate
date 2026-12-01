@@ -18,6 +18,7 @@ from PySide6.QtCore import QObject
 from PySide6.QtWidgets import QComboBox, QProgressBar, QWidget
 
 from ..domain.model_listing import ModelGroup, ModelListing
+from ..messages import message_of
 from ..texts import main_window
 from ..texts.models import (
     STATUS_ERROR,
@@ -87,7 +88,7 @@ class ModelFetcher:
 
         def deliver(result: object, error: BaseException | None) -> None:
             if error is not None:
-                listing = ModelListing([], "failed", str(error))
+                listing = ModelListing([], "failed", message_of(error))
             elif isinstance(result, ModelListing):
                 listing = result
             elif isinstance(result, list):
@@ -141,7 +142,7 @@ def _listing_status(listing: ModelListing, service: str = "") -> str:
     """
     count = len(listing.models)
     if listing.source == "failed":
-        failed = _html.toned(listing_failed(count, listing.problem), _theme.Tone.WARNING)
+        failed = _html.toned(listing_failed(count, listing.reason), _theme.Tone.WARNING)
         return f"{failed} {_html.link('retry', STATUS_RETRY)}"
     if listing.source == "builtin":
         return _html.toned(listing_builtin(count), _theme.Tone.MUTED)

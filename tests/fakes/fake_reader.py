@@ -25,7 +25,5 @@ def mock_reader(
     """
     reader = MagicMock()
     read_image = answer or reader.process_image
-    reader.read_page.side_effect = lambda path, **kwargs: PageReading(
-        text=read_image(path, **kwargs)
-    )
+    reader.read.side_effect = lambda path, **kwargs: PageReading(text=read_image(path, **kwargs))
     return reader

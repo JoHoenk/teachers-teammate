@@ -61,7 +61,7 @@ def digest_of(image_path: Path, steps: list[str]) -> str:
 def prepare(source: Path, folder: Path) -> tuple[Path, list[str]]:
     """Prepare *source* the way a run does for the built-in reader without page models."""
     ocr = OcrConfig(engine="ppocr", preprocess_method=PreprocessMethod.AUTO)
-    pipeline = StepPipeline(steps_for(ocr, ModelStore(folder / "no_models")), tmp_dir=folder)
+    pipeline = StepPipeline(steps_for(ocr.recipe, ModelStore(folder / "no_models")), tmp_dir=folder)
     return pipeline.preprocess(source)
 
 

@@ -35,6 +35,7 @@ _DOMAIN_SRCS = [
     "domain/document_edits.py",
     "domain/document_state.py",
     "domain/document_texts.py",
+    "domain/engine_specs.py",
     "domain/evaluation.py",
     "domain/formatted_text.py",
     "domain/freshness.py",
@@ -51,18 +52,21 @@ _DOMAIN_SRCS = [
     "domain/model_tags.py",
     "domain/name_models.py",
     "domain/ocr_prompt.py",
+    "domain/ocr_text.py",
     "domain/offset_map.py",
     "domain/ollama_address.py",
     "domain/ollama_discovery.py",
     "domain/ollama_snapshot.py",
     "domain/output_files.py",
     "domain/page_layout.py",
+    "domain/page_preparation.py",
     "domain/pdf_text_layer.py",
     "domain/performance_estimate.py",
     "domain/plain_text.py",
     "domain/prompt_text.py",
     "domain/review_prompts.py",
     "domain/releases.py",
+    "domain/request_figures.py",
     "domain/request_profile.py",
     "domain/requirements.py",
     "domain/proofreading/__init__.py",
@@ -148,7 +152,6 @@ _INFRASTRUCTURE_SRCS = [
     "infrastructure/document_store.py",
     "infrastructure/docx_builder.py",
     "infrastructure/docx_comments.py",
-    "infrastructure/evaluation.py",
     "infrastructure/file_discovery.py",
     "infrastructure/gpu_detector.py",
     "infrastructure/image_io.py",
@@ -158,13 +161,13 @@ _INFRASTRUCTURE_SRCS = [
     "infrastructure/json_record_file.py",
     "infrastructure/llm_factory.py",
     "infrastructure/logging_setup.py",
+    "infrastructure/model_connections.py",
     "infrastructure/ocr_formats/__init__.py",
     "infrastructure/ocr_formats/chandra_html.py",
     "infrastructure/ocr_formats/filters.py",
     "infrastructure/ocr_formats/markdown.py",
     "infrastructure/ocr_formats/plain.py",
     "infrastructure/ocr_processor.py",
-    "infrastructure/ocr_text_cleaner.py",
     "infrastructure/ollama_client.py",
     "infrastructure/ollama_discovery.py",
     "infrastructure/ollama_host.py",
@@ -196,16 +199,8 @@ _INFRASTRUCTURE_SRCS = [
     "infrastructure/reporting.py",
     "infrastructure/run_report.py",
     "infrastructure/proofreading/__init__.py",
-    "infrastructure/proofreading/chunking.py",
-    "infrastructure/proofreading/corrector.py",
-    "infrastructure/proofreading/exchanges/__init__.py",
-    "infrastructure/proofreading/exchanges/base.py",
-    "infrastructure/proofreading/exchanges/text_first.py",
     "infrastructure/proofreading/langchain_port.py",
     "infrastructure/proofreading/ollama_port.py",
-    "infrastructure/proofreading/port.py",
-    "infrastructure/proofreading/runner.py",
-    "infrastructure/proofreading/schemas.py",
     "infrastructure/run_stats.py",
     "infrastructure/sending_answers_file.py",
     "infrastructure/spacy_models.py",
@@ -216,7 +211,6 @@ _INFRASTRUCTURE_SRCS = [
     "infrastructure/subprocess_utils.py",
     "infrastructure/system_locale.py",
     "infrastructure/teacher_work_store.py",
-    "infrastructure/text_alignment.py",
     "infrastructure/wsl.py",
     "infrastructure/workflow/__init__.py",
     "infrastructure/workflow/cache_service.py",
@@ -224,18 +218,38 @@ _INFRASTRUCTURE_SRCS = [
     "infrastructure/workflow/correction_stage.py",
     "infrastructure/workflow/file_processor.py",
     "infrastructure/workflow/hidden_names.py",
-    "infrastructure/workflow/ocr_service.py",
     "infrastructure/workflow/output_writer.py",
     "infrastructure/workflow/preprocess_service.py",
     "infrastructure/workflow/processing_result.py",
     "infrastructure/workflow/reading_stage.py",
     "infrastructure/workflow/review_stage.py",
-    "infrastructure/workflow/scan_places.py",
     "infrastructure/workflow/stage_shared.py",
-    "infrastructure/workflow/proofread_text.py",
-    "infrastructure/workflow/proofread_unit.py",
     "infrastructure/workflow/task_text_pass.py",
 ] + glob(["infrastructure/providers/*.py"])
+
+# application/ports.py: the protocols an adapter satisfies and a service asks; a library of its own,
+# below the infrastructure that names them.
+_PORTS_SRCS = [
+    "application/ports.py",
+]
+
+# application/engines/: the text engines.  Above the ports, below the infrastructure until phase 3
+# moves the run out of it.
+_ENGINES_SRCS = [
+    "application/engines/__init__.py",
+    "application/engines/_chunking.py",
+    "application/engines/_content_review.py",
+    "application/engines/_corrector.py",
+    "application/engines/_engines.py",
+    "application/engines/_exchanges.py",
+    "application/engines/_page_reading.py",
+    "application/engines/_proofread_text.py",
+    "application/engines/_runner.py",
+    "application/engines/_scan_places.py",
+    "application/engines/_schemas.py",
+    "application/engines/_specs.py",
+    "application/engines/_text_first.py",
+]
 
 # application/: the service the adapters call; imports infrastructure/, domain/, core.
 _APPLICATION_SRCS = [
@@ -258,7 +272,6 @@ _APPLICATION_SRCS = [
     "application/model_comparison.py",
     "application/model_recommendations.py",
     "application/ollama_server.py",
-    "application/ports.py",
     "application/providers.py",
     "application/queue.py",
     "application/reader.py",
@@ -271,6 +284,7 @@ _APPLICATION_SRCS = [
     "application/stored_results.py",
     "application/setup_plan.py",
     "application/task_text.py",
+    "application/tool_composition.py",
 ]
 
 # The command-line adapter and the module entry point.
@@ -285,7 +299,9 @@ _OCR_SRCS = (
     _PKG_SRCS +
     _DOMAIN_SRCS +
     _CORE_SRCS +
+    _PORTS_SRCS +
     _TEXTS_SRCS +
+    _ENGINES_SRCS +
     _INFRASTRUCTURE_SRCS +
     _APPLICATION_SRCS +
     _CLI_SRCS
@@ -484,6 +500,17 @@ py_library(
 )
 
 py_library(
+    name = "ports_lib",
+    srcs = _PORTS_SRCS,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":core_lib",
+        ":domain_lib",
+        ":pkg_lib",
+    ],
+)
+
+py_library(
     name = "texts_lib",
     srcs = _TEXTS_SRCS,
     visibility = ["//visibility:public"],
@@ -494,13 +521,30 @@ py_library(
 )
 
 py_library(
+    name = "engines_lib",
+    srcs = _ENGINES_SRCS,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":core_lib",
+        ":domain_lib",
+        ":pkg_lib",
+        ":ports_lib",
+        ":texts_lib",
+        # rapidfuzz: the character alignment that places a scan's lines in its text.
+        "@ocr_test_dependencies//rapidfuzz:pkg",
+    ],
+)
+
+py_library(
     name = "infrastructure_lib",
     srcs = _INFRASTRUCTURE_SRCS,
     visibility = ["//visibility:public"],
     deps = [
         ":core_lib",
         ":domain_lib",
+        ":engines_lib",
         ":pkg_lib",
+        ":ports_lib",
         ":texts_lib",
     ],
 )
@@ -512,8 +556,10 @@ py_library(
     deps = [
         ":core_lib",
         ":domain_lib",
+        ":engines_lib",
         ":infrastructure_lib",
         ":pkg_lib",
+        ":ports_lib",
     ],
 )
 
@@ -525,8 +571,10 @@ py_library(
         ":application_lib",
         ":core_lib",
         ":domain_lib",
+        ":engines_lib",
         ":infrastructure_lib",
         ":pkg_lib",
+        ":ports_lib",
         ":texts_lib",
     ],
 )
@@ -555,8 +603,10 @@ py_library(
         ":cli_lib",
         ":core_lib",
         ":domain_lib",
+        ":engines_lib",
         ":infrastructure_lib",
         ":pkg_lib",
+        ":ports_lib",
         ":texts_lib",
     ],
 )

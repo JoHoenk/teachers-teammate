@@ -25,10 +25,13 @@ from .domain.anonymization import (
     resolve_patterns,
 )
 from .domain.correction_policy import CorrectionOutput
+from .domain.engine_specs import steps_of
 from .domain.hardware_profile import HardwareProfileSetting
 from .domain.model_catalog import request_profile
 from .domain.output_files import DocxFormat
+from .domain.page_preparation import PreparationRecipe
 from .domain.pdf_text_layer import PdfTextLayerMode, normalize_pdf_text_layer
+from .domain.proofreading.result import StepName
 from .domain.providers import default_model
 from .domain.request_profile import OCR_TEMPERATURE, RequestProfile, review_temperature
 from .domain.setting_values import ContextSetting, PreprocessMethod
@@ -72,6 +75,11 @@ class OcrConfig:
         )
         object.__setattr__(self, "pdf_render_dpi", int(self.pdf_render_dpi))
         object.__setattr__(self, "pdf_text_layer", normalize_pdf_text_layer(self.pdf_text_layer))
+
+    @property
+    def recipe(self) -> PreparationRecipe:
+        """Return the preparation these settings ask for: the method, and the engine it serves."""
+        return PreparationRecipe(method=self.preprocess_method, engine=self.engine)
 
     @classmethod
     def from_settings(cls, values: Mapping[str, object]) -> OcrConfig:
@@ -287,6 +295,19 @@ class Config:
         :data:`~.domain.request_profile.MAKER_TEMPERATURES`).
         """
         return request_profile(self.effective_correction_model, self.correction_provider)
+
+    @property
+    def correction_steps(self) -> tuple[StepName, ...]:
+        """Return the steps a proofreading with these settings sends, in step order.
+
+        *Corrections only* leaves step ① alone; a model whose profile has no unclear check leaves
+        step ③ out.  The one place both choices meet, so the requests, the prompts shown and the
+        cache key agree.
+        """
+        return steps_of(
+            review=self.correction_output != CorrectionOutput.TEXT,
+            unclear=self.correction_profile.unclear_check,
+        )
 
     @property
     def correction_temperature(self) -> float:

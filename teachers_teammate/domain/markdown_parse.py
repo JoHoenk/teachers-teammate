@@ -54,6 +54,20 @@ _TOKEN_STYLE: dict[str, Style] = {
 
 _PARSER = MarkdownIt("commonmark", {"html": True}).enable(["table", "strikethrough"])
 
+# Info strings of a fence that merely wraps the whole answer (chat models like to write
+# ```markdown ... ```); any other language means the page really is a code block.
+_WRAPPER_INFO = frozenset({"", "markdown", "md", "html"})
+
+
+def unwrap_fenced_page(text: str) -> str:
+    """Return the content of *text* if one code fence wraps all of it, else *text* unchanged."""
+    tokens = _PARSER.parse(text)
+    if len(tokens) != 1 or tokens[0].type != "fence":
+        return text
+    if tokens[0].info.strip().lower() not in _WRAPPER_INFO:
+        return text
+    return tokens[0].content
+
 
 def _plain_html_block(content: str) -> tuple[Block, ...]:
     """Return a raw HTML block as one plain paragraph: the canonical notation holds none."""

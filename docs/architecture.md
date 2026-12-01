@@ -286,7 +286,10 @@ seconds and how it ended; the caller turns them into speed samples.
 
 **The evaluation tools** call the Engine API as the app does: a proofreader with the steps they
 measure, a reader for a page, and the one-request baseline registered as their own exchange. A
-recording wraps the `ModelPort` they are given; nothing subclasses an adapter.
+recording wraps the `ModelPort` they are given; where a check measures the request body itself
+(the request goldens, the protocol fingerprint, the gate's chat port), it records beneath the
+app's own `OllamaPort` instead, so what it hashes is what the server receives. Nothing subclasses
+an adapter.
 
 ## Run
 
@@ -518,21 +521,22 @@ Where the code differs, a test holds the difference and it only shrinks:
 | `tests/architecture/test_application_infrastructure_budget.py` | the names each application module still imports from the infrastructure |
 | `tests/architecture/test_lazy_import_budget.py` | the lazy imports in the application |
 | `tests/architecture/test_names_have_one_home.py` | the windows and the command line that still ask a provider's kind (`is_self_hosted`) themselves |
+| `tests/architecture/test_component_apis.py` | `PRIVATE_USERS`: the tests that import a private module of the engines; `TRANSITIONAL`: the names the engines export only for the run and the tools |
 
 | Component or part | Lives today in |
 |---|---|
 | Run | `application/run.py`, `run_checks.py`, `task_text.py`; `infrastructure/pipeline.py`, `workflow/*`, `run_report.py`, `run_stats.py`; the decisions of `stage_builder.py` |
-| Text engines | `infrastructure/proofreading/*`, `evaluation.py`, `workflow/proofread_text.py`, `proofread_unit.py`, `hidden_names.py`, `ocr_service.py`, `scan_places.py`, `text_alignment.py`; `preprocessing/recipes.py`; `ocr_formats/` (the notation choice); `stage_builder.build_corrector`, `build_evaluation` |
+| Text engines | `application/engines/` (the API in `__init__`; the names it exports only for the run and the tools are listed in `tests/architecture/test_component_apis.py`); the run's `workflow/hidden_names.py`, `correction_stage.py`, `reading_stage.py` and `stage_builder.build_text_engines` build or call it across a layer until phase 3; the engines keep a reporter, and the run's speed samples come from the Ollama client's sink, until the run's narrative is events; `preprocessing/recipes.py` (the *PagePreparer*), `ocr_formats/` (the *NotationReader*) |
 | Documents | `application/documents.py`, `commands.py`, `check_document.py`, `check_items.py`, `document_view.py`, `merged_view.py`, `queue.py`, `export.py`, `sent_text.py` |
 | Comparison | `application/model_comparison.py`, `compare_candidates.py` |
 | AI resources | `application/ollama_server.py`, `providers.py`, `reader.py`, `addons.py`, `model_recommendations.py`, `context_choice.py`, `speed_estimates.py`, `setup_plan.py` |
 | Privacy | `application/data_flow.py`, `anonymization.py`, `sending_answers.py`; the privacy decisions of `stage_builder.py` |
 | Settings & keys | `config.py`, `application/api_keys.py`, the settings-file part of `setup_plan.py` and `gui/_settings_file.py` |
 | Housekeeping | `application/stored_results.py`, `releases.py`; the logging helpers of `application/composition.py` |
-| Ports | `interfaces.py` (stages), `application/ports.py` |
-| `ModelPort` adapters | `infrastructure/proofreading/port.py`, `ollama_port.py`, `langchain_port.py` |
+| Ports | `interfaces.py` (stages), `application/ports.py` (a library of its own, so an adapter can name a port) |
+| `ModelPort` adapters | `infrastructure/proofreading/ollama_port.py`, `langchain_port.py`; `infrastructure/model_connections.py` opens them |
 | Composition root | `application/composition.py`, `gui/composition.py`, `gui/__main__.py`, `cli_composition.py`, `__main__.py`, `frozen_entry.py`, `frozen_modes.py` |
-| One-request baseline | `tools/evaluation/run/one_request/` (correctors of their own) |
+| One-request baseline | `tools/evaluation/run/one_request/exchange.py`, an exchange the tools register |
 | Ollama ports | `OllamaServer`, `OllamaProgram` and `ServerDiscovery` in `application/ports.py`, each keeping nothing, over `infrastructure/ollama_server_client.py`, `ollama_install.py` and `ollama_discovery.py`; the memory and the policy are `OllamaServerService`'s, which names no infrastructure module |
 | Provider contract | `ProviderPlugin` in `infrastructure/llm_factory.py` (`PROVIDER`, `create`, `models`), which `LlmFactoryProviders` answers for *ProviderPlugins*; the Mistral plug-ins still take their list's labels from `texts/models.py` |
 | Speed test | `infrastructure/performance_probe.py`, its own requests through the Ollama client, whose last snapshot it hands to `OllamaServerService.hold`; in the GUI a query task, without a stop |

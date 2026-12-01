@@ -16,8 +16,9 @@ from __future__ import annotations
 
 from tests._repo import layer_dir
 
-BUDGET = 20
-"""How many ``# noqa: PLC0415`` suppressions ``teachers_teammate/application/`` may carry."""
+BUDGET = 19
+"""How many ``# noqa: PLC0415`` suppressions ``teachers_teammate/application/`` may carry, its
+subpackages included."""
 
 LAYER = "application"
 MARKER = "# noqa: PLC0415"
@@ -26,10 +27,11 @@ MARKER = "# noqa: PLC0415"
 def _suppressions() -> dict[str, int]:
     """Return ``{module: count}`` of the lazy-import suppressions of the layer, biggest first."""
     found: dict[str, int] = {}
-    for path in sorted(layer_dir(LAYER).glob("*.py")):
+    layer = layer_dir(LAYER)
+    for path in sorted(layer.rglob("*.py")):
         count = sum(1 for line in path.read_text(encoding="utf-8").splitlines() if MARKER in line)
         if count:
-            found[path.name] = count
+            found[path.relative_to(layer).as_posix()] = count
     return dict(sorted(found.items(), key=lambda item: (-item[1], item[0])))
 
 

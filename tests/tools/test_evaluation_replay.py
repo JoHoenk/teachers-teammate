@@ -12,12 +12,10 @@ from pathlib import Path
 
 import pytest
 
+from teachers_teammate.domain.correction_prompts import EXPLAIN_SYSTEM
 from teachers_teammate.domain.request_profile import RequestProfile
 from teachers_teammate.domain.text_chunks import Chunk
-from teachers_teammate.infrastructure.proofreading.exchanges.base import ProofreadContext
-from teachers_teammate.infrastructure.proofreading.exchanges.text_first import (
-    TextFirstExchange,
-)
+from teachers_teammate.application.engines import ProofreadContext, TextFirstExchange
 from tests.fakes.fake_ollama import FakeOllama, ProofreadingAnswers
 from tests.fakes.fake_port import FakePort, answer
 from tools import evaluate
@@ -40,6 +38,10 @@ from tools.evaluation.core.records import (
 )
 from tools.evaluation.run import replay
 from tools.evaluation.store import layout, reader, writer
+from teachers_teammate.infrastructure.ocr_formats import OcrOutputPostprocessor
+
+NOTATION = OcrOutputPostprocessor()
+"""The notation reader a run reads a model's answer with."""
 
 SOURCE = "Ein Hund lauft.\n\nEr bellt laut."
 CORRECTED = "Ein Hund läuft.\n\nEr bellt sehr laut."
@@ -142,7 +144,7 @@ def test_a_stored_text_is_reviewed_by_steps_two_and_three_alone() -> None:
     """
     port = FakePort(answer(_notes(1)), answer(json.dumps({"unclear": []})))
     stored = {"Ein Hund lauft.": replay.Stored(corrected="Ein Hund läuft.")}
-    exchange = replay.ReplayExchange(TextFirstExchange(port), stored)
+    exchange = replay.ReplayExchange(TextFirstExchange(port, notation=NOTATION), stored)
 
     result = exchange.proofread(
         "Ein Hund lauft.", ProofreadContext(language="German", text_format="plain")
@@ -161,7 +163,7 @@ def test_a_text_whose_step_one_failed_stays_failed_and_sends_nothing() -> None:
     """
     port = FakePort()
     stored = {SOURCE: replay.Stored(failed=True, warning="The model dropped part of the text.")}
-    exchange = replay.ReplayExchange(TextFirstExchange(port), stored)
+    exchange = replay.ReplayExchange(TextFirstExchange(port, notation=NOTATION), stored)
 
     result = exchange.proofread(SOURCE, ProofreadContext(language="German", text_format="plain"))
 
@@ -349,6 +351,31 @@ def test_a_replay_writes_the_stored_corrections_with_a_new_review(tmp_path: Path
     assert written.review is not None
     assert all(note.explanation for note in written.review.edits)
     assert {request.step for request in written.requests} <= {"explain", "unclear"}
+
+
+def test_a_replay_of_step_two_alone_sends_no_step_three(tmp_path: Path) -> None:
+    """Given  a correct-only run of one text, and a server that holds the same model
+    When   step ② alone is replayed on it
+    Then   only explain requests reach the server: step ③ is not sent
+    """
+    record = _record()
+    source = RunFile(
+        header=_header(record),
+        sessions=(Session(date="2026-11-28T10:00:00+00:00"),),
+        answers=(_answer(record),),
+    )
+    root = tmp_path / "store"
+    path = _store(root, record, source)
+
+    with FakeOllama() as server:
+        server.install(MODEL, digest=DIGEST)
+        server.answer_chats(ProofreadingAnswers())
+        code = _replay(root, path, server.url, "--steps", "explain")
+        systems = [chat["messages"][0]["content"] for chat in server.chats()]
+
+    assert code == 0
+    assert systems
+    assert all(system == EXPLAIN_SYSTEM for system in systems)
 
 
 def test_a_replay_on_other_weights_is_refused(tmp_path: Path, capsys) -> None:

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "current": 5,
+  "current": 6,
   "versions": [
     {
       "version": 1,
@@ -42,6 +42,14 @@
         "f037208052b37496a2c9f694d868e0a3b54f6db54a795ec0571320d04aaedc3f"
       ],
       "why": "Additive: the repair message after an invalid answer names the reason and no longer quotes the rejected answer. Only the repair part of the fingerprint changes; every request hashes as in version 4 (checked on 2026-11-27 by hashing with the old message), so version 4 runs are re-stamped as version 5 when no answer in them was repaired."
+    },
+    {
+      "version": 6,
+      "date": "2026-12-01",
+      "fingerprints": [
+        "abfe49e1aa593bfb68bcb861f8c729851a314f8e8e0f59061fece15ad0304e50"
+      ],
+      "why": "The text-first setups are measured through the app's own engines, as a teacher's run proofreads: a cut-off answer is asked once more on a local server at a step 1 temperature above 0 (the fingerprint cuts off the first step 1 answer, so that try is captured), and step 1 alone is cut by its own text budget (11453 characters for German at num_ctx 8192) instead of the three-step one (4749). The one-request setups hash as in version 5, the text-first requests are version 5's with the step 1 try added (checked on 2026-12-01). Not additive: a version 5 text-first run is not re-stamped, because a cut-off answer it failed would now be asked again and a long correct-only text is sent in fewer pieces."
     }
   ]
 }

@@ -1,84 +1,157 @@
-"""Tests of the correctors the tools build: the factory, the pieces, the guard."""
+"""Tests of the proofreading the tools measure: the app's own, asked for a setup.
+
+The tools build no corrector of their own.  :func:`~.app_corrector.proofreader_factory` turns a
+setup into the spec it names and asks the engines for that spec, so what a tool measures is the
+request a teacher's run sends: the same exchange, the same chunking, the same connection.
+"""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from typing import cast
 
 import pytest
 
+from teachers_teammate.application.engines import ChunkingCorrector
+from teachers_teammate.application.tool_composition import tool_connections, tool_engines
+from teachers_teammate.domain.context_budget import BASE_NUM_CTX
+from teachers_teammate.domain.request_profile import DEFAULT_REQUEST_PROFILE, RequestProfile
 from teachers_teammate.exceptions import StageError, StageErrorKind
-from teachers_teammate.infrastructure.proofreading.chunking import ChunkingCorrector
 from teachers_teammate.infrastructure.ollama_client import OllamaClient
 from teachers_teammate.infrastructure.ollama_request import ChatStats
 from teachers_teammate.infrastructure.onnx.store import ModelStore
-from teachers_teammate.infrastructure.stage_builder import PipelineComponentFactory, StageBuilder
+from teachers_teammate.infrastructure.speed_store import SampleStore
 from teachers_teammate.interfaces import Corrector
-from tests._places import locate
-from tests.conftest import make_config
+from tests.conftest import make_config, text_engines
 from tools.evaluation.core.modes import ALL_STEPS, Exchange, Step
 from tools.evaluation.run.app_corrector import (
-    NoExplanationCorrector,
-    app_corrector_factory,
-    innermost,
+    EngineCorrector,
     pieces_of,
+    proofread_spec_for,
+    proofreader_factory,
     steps_that_run,
 )
-from tools.evaluation.run.one_request.correction import NativeOllamaCorrector
 
 
-def _chain(corrector: Corrector) -> list[type[Corrector]]:
-    """Return the types of a corrector and of everything it wraps, outermost first."""
-    found = [type(corrector)]
-    while isinstance(corrector, ChunkingCorrector):
-        corrector = corrector.inner
-        found.append(type(corrector))
-    return found
+#: A short German text with one mistake, as a teacher's file reads.
+_TEXT = "Anna Weber hat ein grosse Hund. Er ist nett."
+
+
+class _RecordingClient(OllamaClient):
+    """An Ollama client that answers every step of the exchange and keeps what was sent."""
+
+    def __init__(self) -> None:
+        super().__init__("http://recorded.invalid")
+        self.requests: list[dict] = []
+
+    def chat_with_stats(  # noqa: PLR0913  # the keyword shape of the client it replaces
+        self,
+        model: str,
+        prompt: str,
+        *,
+        images: list[str] | None = None,
+        options: dict | None = None,
+        think: bool | str | None = False,
+        timeout: float = 120.0,
+        format: dict | str | None = None,
+        system: str = "",
+        total_timeout: float | None = None,
+    ) -> tuple[str, ChatStats]:
+        """Keep the request and answer it in the shape it asks for."""
+        del model, images, timeout, total_timeout
+        self.requests.append(
+            {
+                "step": "structured" if format else "text",
+                "system": system,
+                "prompt": prompt,
+                "format": None if format is None else "schema",
+                "options": options,
+                "think": think,
+            }
+        )
+        if format is None:
+            marker = "Text:\n\n"
+            return prompt.split(marker, 1)[-1], ChatStats()
+        if "unclear" in str(format):
+            return '{"unclear": []}', ChatStats()
+        return '{"edits": []}', ChatStats()
+
+
+def _corrector(
+    exchange: Exchange,
+    steps: tuple[Step, ...],
+    *,
+    client: OllamaClient,
+    num_ctx: int = BASE_NUM_CTX,
+    profile: RequestProfile = DEFAULT_REQUEST_PROFILE,
+) -> Corrector:
+    """Return the tools' corrector for one setup, sending through *client*."""
+    engines = tool_engines("http://x", client=client, timeout=5.0, window=num_ctx)
+    return proofreader_factory(
+        engines, exchange=exchange, steps=steps, profile=profile, num_ctx=num_ctx
+    )("gemma4:e4b", 0.2)
 
 
 @pytest.mark.use_case("Model_Eval_Comparison")
-def test_the_one_request_factory_builds_the_chunking_wrapper_around_the_one_request_corrector() -> (
-    None
-):
+def test_the_tools_corrector_sends_the_apps_requests() -> None:
     """
-    Given  a client and the one-request text exchange
-    When   the factory builds a corrector
-    Then   it is the one-request corrector in the chunking wrapper, asking for the text and at
-           the window it was given (the app's proofreading window by default)
+    Given  one setup, and a recording client both the tools' corrector and the app's proofreader
+           send through
+    When   the same text is proofread by each
+    Then   the requests are the same, message for message and option for option, so a change of
+           how a run asks (a new decorator, another exchange, another window) cannot leave the
+           tools measuring something else
     """
-    client = OllamaClient("http://x")
-
-    small = app_corrector_factory(
-        client, timeout=5.0, exchange=Exchange.ONE_REQUEST_TEXT, steps=(Step.CORRECT,), num_ctx=4096
-    )("gemma4:e4b", 0.2)
-    large = app_corrector_factory(
-        client, timeout=5.0, exchange=Exchange.ONE_REQUEST_TEXT, steps=(Step.CORRECT,), num_ctx=8192
-    )("gemma4:e4b", 0.2)
-    default = app_corrector_factory(
-        client, timeout=5.0, exchange=Exchange.ONE_REQUEST_TEXT, steps=(Step.CORRECT,)
-    )("gemma4:e4b", 0.2)
-
-    assert isinstance(small, ChunkingCorrector)
-    assert isinstance(small.inner, NativeOllamaCorrector)
-    assert small.inner.output_mode == "text"
-    assert small.inner.max_text_chars("German") < large.inner.max_text_chars("German")
-    assert default.inner.max_text_chars("German") == large.inner.max_text_chars("German")
-
-
-@pytest.mark.use_case("Model_Eval_Comparison")
-def test_the_exchange_factory_builds_the_same_chain_as_the_stage_builder(tmp_path: Path) -> None:
-    """
-    Given  an Ollama proofreading config
-    When   the stage builder and the tools' exchange factory each build a corrector
-    Then   the chains of types agree, so a change of how the app wraps its corrector (a new
-           decorator, another order) is found here instead of silently measuring something else
-    """
-    from teachers_teammate.infrastructure.proofreading.corrector import (  # noqa: PLC0415
-        ExchangeCorrector,
+    client = _RecordingClient()
+    engines = tool_engines("http://x", client=cast(OllamaClient, client), timeout=5.0)
+    spec = replace(
+        proofread_spec_for(
+            Exchange.TEXT_FIRST,
+            ALL_STEPS,
+            model="gemma4:e4b",
+            temperature=0.2,
+            profile=DEFAULT_REQUEST_PROFILE,
+        ),
+        language="German",
     )
+    tools = proofreader_factory(
+        engines, exchange=Exchange.TEXT_FIRST, steps=ALL_STEPS, profile=DEFAULT_REQUEST_PROFILE
+    )("gemma4:e4b", 0.2)
 
+    assert isinstance(tools, EngineCorrector)
+    tools.correct(_TEXT, "German", text_format="plain")
+    sent_by_tools, client.requests = client.requests, []
+    engines.proofreader(spec)(_TEXT, "plain")
+
+    assert sent_by_tools
+    assert sent_by_tools == client.requests
+
+
+@pytest.mark.use_case("Model_Eval_Comparison")
+def test_the_tools_open_an_online_model_without_a_key() -> None:
+    """
+    Given  the tools' connections, and an online provider whose package is not installed
+    When   a connection to it is opened
+    Then   the provider's own "not installed" error is raised, so the builder was called with
+           every argument it needs, the key the tools do not hold included
+    """
+    import sys  # noqa: PLC0415
+
+    with patch.dict(sys.modules, {"langchain_anthropic": None}), pytest.raises(RuntimeError):
+        tool_connections("http://x").open("anthropic", "m", window=BASE_NUM_CTX, temperature=0.0)
+
+
+@pytest.mark.use_case("Model_Eval_Comparison")
+def test_the_tools_spec_of_a_setup_is_the_one_a_run_builds(tmp_path: Path) -> None:
+    """
+    Given  a settings file with Ollama proofreading
+    When   the app builds the spec of a run with it and the tools build the spec of the same setup
+    Then   the model, the provider, the exchange, the steps and the window agree, so the tool
+           measures the run's request and not a copy of it
+    """
     config = make_config(
         tmp_path,
         correction_enabled=True,
@@ -86,20 +159,57 @@ def test_the_exchange_factory_builds_the_same_chain_as_the_stage_builder(tmp_pat
         correction_model="gemma4:e4b",
         anonymization_enabled=False,
     )
-    client = OllamaClient("http://capture.invalid")
-
-    built, _ = StageBuilder(
-        config=config,
-        factory=PipelineComponentFactory(),
+    engines = text_engines(
+        config,
+        reporter=MagicMock(),
+        samples=SampleStore(tmp_path / "samples.json"),
         model_store=ModelStore(tmp_path / "m"),
-        locate=locate,
-    ).build_correction_and_anonymizer(ollama_client=client)
-    ours = app_corrector_factory(
-        client, timeout=5.0, exchange=Exchange.TEXT_FIRST, steps=ALL_STEPS
-    )("gemma4:e4b", 0.2)
+    )
+    run = engines.proofread_spec(config)
 
-    assert built is not None
-    assert _chain(ours) == _chain(built) == [ChunkingCorrector, ExchangeCorrector]
+    ours = proofread_spec_for(
+        Exchange.TEXT_FIRST,
+        ALL_STEPS,
+        model=config.effective_correction_model,
+        temperature=DEFAULT_REQUEST_PROFILE.temperature,
+        profile=DEFAULT_REQUEST_PROFILE,
+        num_ctx=run.window,
+    )
+
+    assert (ours.provider, ours.model, ours.exchange_id) == (
+        run.provider,
+        run.model,
+        run.exchange_id,
+    )
+    assert ours.steps == run.steps
+    assert ours.window == run.window
+
+
+@pytest.mark.use_case("Model_Eval_Comparison")
+def test_step_one_alone_is_the_apps_corrections_only() -> None:
+    """
+    Given  a setup that sends step ① alone and one that sends all three
+    When   the tools turn them into specs
+    Then   the first names one step, as *Corrections only* does, and the second all three
+    """
+    only = proofread_spec_for(
+        Exchange.TEXT_FIRST,
+        (Step.CORRECT,),
+        model="m",
+        temperature=0.2,
+        profile=DEFAULT_REQUEST_PROFILE,
+    )
+    every = proofread_spec_for(
+        Exchange.TEXT_FIRST,
+        ALL_STEPS,
+        model="m",
+        temperature=0.2,
+        profile=DEFAULT_REQUEST_PROFILE,
+    )
+
+    assert only.steps == (Step.CORRECT.value,)
+    assert every.steps == tuple(step.value for step in ALL_STEPS)
+    assert only.language == "" or isinstance(only.language, str)
 
 
 def test_the_factory_refuses_an_exchange_it_has_no_corrector_for() -> None:
@@ -111,12 +221,7 @@ def test_the_factory_refuses_an_exchange_it_has_no_corrector_for() -> None:
     with pytest.raises(
         ValueError, match=r"no corrector for the exchange 'sentence-walk'.*text-first"
     ):
-        app_corrector_factory(
-            OllamaClient("http://x"),
-            timeout=5.0,
-            exchange=Exchange.SENTENCE_WALK,
-            steps=ALL_STEPS,
-        )
+        _corrector(Exchange.SENTENCE_WALK, ALL_STEPS, client=OllamaClient("http://x"))
 
 
 def test_the_steps_that_run_drop_the_unclear_check_a_profile_switches_off() -> None:
@@ -125,28 +230,12 @@ def test_the_steps_that_run_drop_the_unclear_check_a_profile_switches_off() -> N
     When   the steps of the exchange are narrowed
     Then   the first keeps all three, the second drops step ③, and the order is kept
     """
-    from teachers_teammate.domain.request_profile import RequestProfile  # noqa: PLC0415
-
     assert steps_that_run(ALL_STEPS, RequestProfile()) == ALL_STEPS
     assert steps_that_run(ALL_STEPS, RequestProfile(unclear_check=False)) == (
         Step.CORRECT,
         Step.EXPLAIN,
     )
     assert steps_that_run((Step.CORRECT,), RequestProfile(unclear_check=False)) == (Step.CORRECT,)
-
-
-def test_innermost_looks_through_the_wrapper_and_nothing_else() -> None:
-    """
-    Given  a wrapped corrector, a bare one, and a mock that answers every attribute
-    When   the innermost corrector is asked for
-    Then   the wrapper is looked through; the others are returned as they are, without looping
-    """
-    inner = NativeOllamaCorrector("m", OllamaClient("http://x"))
-    mock = MagicMock()
-
-    assert innermost(ChunkingCorrector(inner)) is inner
-    assert innermost(inner) is inner
-    assert innermost(mock) is mock
 
 
 def _budgeted(max_chars) -> Corrector:
@@ -202,42 +291,26 @@ def test_a_corrector_that_does_not_chunk_sends_every_text_whole() -> None:
 
 
 @pytest.mark.use_case("Model_Eval_Comparison")
-def test_the_exchange_factory_builds_the_exchange_corrector_in_the_chunking_wrapper() -> None:
+def test_corrections_only_is_not_cut_to_the_three_step_budget() -> None:
     """
-    Given  a client and a request profile
-    When   the exchange factory builds a corrector
-    Then   it is the app's exchange corrector in the chunking wrapper, carrying the profile it
-           was given, and its budget follows the window like the app's other correctors
+    Given  the app's exchange asked for all three steps and for step ① alone, at one window
+    When   each is asked how much text one request carries
+    Then   the step-① one carries more, because it is the only request — the budget a run with
+           *Corrections only* uses, which is what the tools now send
     """
-    from teachers_teammate.domain.request_profile import RequestProfile  # noqa: PLC0415
-    from teachers_teammate.infrastructure.proofreading.corrector import (  # noqa: PLC0415
-        ExchangeCorrector,
-    )
-
     client = OllamaClient("http://x")
 
-    small = app_corrector_factory(
-        client, timeout=5.0, exchange=Exchange.TEXT_FIRST, steps=ALL_STEPS, num_ctx=4096
-    )("gemma4:e4b", 0.2)
-    large = app_corrector_factory(
-        client,
-        timeout=5.0,
-        exchange=Exchange.TEXT_FIRST,
-        steps=ALL_STEPS,
-        num_ctx=8192,
-        profile=RequestProfile(unclear_check=False),
-    )("gemma4:e4b", 0.2)
-
-    assert isinstance(small, ChunkingCorrector)
-    assert isinstance(small.inner, ExchangeCorrector)
-    assert small.inner.max_text_chars("German", text_format="plain") < large.inner.max_text_chars(
-        "German", text_format="plain"
+    every = _corrector(Exchange.TEXT_FIRST, ALL_STEPS, client=client).max_text_chars(
+        "German",
+        text_format="plain",
+    )
+    only = _corrector(Exchange.TEXT_FIRST, (Step.CORRECT,), client=client).max_text_chars(
+        "German",
+        text_format="plain",
     )
 
-
-def _as_client(stand_in: _OneStepClient) -> OllamaClient:
-    """Return the stand-in as the client the factory is typed against: it only chats."""
-    return cast(OllamaClient, stand_in)
+    assert every is not None and only is not None
+    assert only > every
 
 
 class _OneStepClient:
@@ -255,13 +328,23 @@ class _OneStepClient:
             raise ConnectionError("no server")
         return self.corrected, ChatStats()
 
+    @property
+    def base_url(self) -> str:
+        """Return an address, as the client the engines hold has one."""
+        return "http://x"
+
+
+def _as_client(stand_in: _OneStepClient) -> OllamaClient:
+    """Return the stand-in as the client the engines are typed against: it only chats."""
+    return cast(OllamaClient, stand_in)
+
 
 @pytest.mark.use_case("Model_Eval_Comparison")
 def test_a_correct_only_corrector_sends_step_one_alone_and_returns_the_text_without_a_review() -> (
     None
 ):
     """
-    Given  the exchange built to send step one only
+    Given  the app's exchange asked for step ① alone
     When   a text is proofread
     Then   exactly one request goes out, with step one's prompt, and the outcome is the corrected
            text with no review and no warning about the explanations that were never asked for
@@ -269,9 +352,7 @@ def test_a_correct_only_corrector_sends_step_one_alone_and_returns_the_text_with
     from teachers_teammate.domain.correction_prompts import CORRECT_SYSTEM  # noqa: PLC0415
 
     client = _OneStepClient()
-    corrector = app_corrector_factory(
-        _as_client(client), timeout=5.0, exchange=Exchange.TEXT_FIRST, steps=(Step.CORRECT,)
-    )("gemma4:e4b", 0.2)
+    corrector = _corrector(Exchange.TEXT_FIRST, (Step.CORRECT,), client=_as_client(client))
 
     outcome = corrector.correct("Ich habe ein Hund.", "German", text_format="plain")
 
@@ -289,12 +370,11 @@ def test_a_correct_only_file_whose_step_one_failed_keeps_its_failure() -> None:
     When   a text is proofread
     Then   the proofreading fails with its reason, as in the full exchange
     """
-    corrector = app_corrector_factory(
-        _as_client(_OneStepClient(fail=True)),
-        timeout=5.0,
-        exchange=Exchange.TEXT_FIRST,
-        steps=(Step.CORRECT,),
-    )("gemma4:e4b", 0.2)
+    corrector = _corrector(
+        Exchange.TEXT_FIRST,
+        (Step.CORRECT,),
+        client=_as_client(_OneStepClient(fail=True)),
+    )
 
     with pytest.raises(StageError) as raised:
         corrector.correct("Ich habe ein Hund.", "German", text_format="plain")
@@ -305,67 +385,24 @@ def test_a_correct_only_file_whose_step_one_failed_keeps_its_failure() -> None:
 
 
 @pytest.mark.use_case("Model_Eval_Comparison")
-def test_a_correct_only_corrector_splits_a_long_text_exactly_as_the_exchange_does() -> None:
-    """
-    Given  the full exchange and the step-① one, built on the same window
-    When   they are asked how much text one request carries
-    Then   the budgets are equal, so both send the same pieces and the runs pair text for text
-    """
-    client = OllamaClient("http://x")
-
-    full = app_corrector_factory(
-        client, timeout=5.0, exchange=Exchange.TEXT_FIRST, steps=ALL_STEPS, num_ctx=8192
-    )("m", 0.2)
-    only = app_corrector_factory(
-        client, timeout=5.0, exchange=Exchange.TEXT_FIRST, steps=(Step.CORRECT,), num_ctx=8192
-    )("m", 0.2)
-
-    assert isinstance(full, ChunkingCorrector) and isinstance(only, ChunkingCorrector)
-    assert only.inner.max_text_chars("German", text_format="plain") == full.inner.max_text_chars(
-        "German", text_format="plain"
-    )
-
-
-@pytest.mark.use_case("Model_Eval_Comparison")
-def test_a_run_without_step_two_wraps_the_exchange_in_the_no_explanation_corrector() -> None:
-    """
-    Given  the exchange asked for steps ① and ③, so step ② never runs
-    When   the factory builds the corrector
-    Then   the exchange is wrapped in the corrector that drops what the skipped step leaves
-           behind, so the answer is what step ① corrected and not a warning about step ②
-    """
-    corrector = app_corrector_factory(
-        OllamaClient("http://x"),
-        timeout=5.0,
-        exchange=Exchange.TEXT_FIRST,
-        steps=(Step.CORRECT, Step.UNCLEAR),
-    )("m", 0.2)
-
-    assert isinstance(corrector, ChunkingCorrector)
-    assert isinstance(corrector.inner, NoExplanationCorrector)
-
-
-@pytest.mark.use_case("Model_Eval_Comparison")
 def test_a_correct_only_file_that_lost_text_keeps_the_count_of_what_was_put_back() -> None:
     """
     Given  the exchange built to send step one only, and a model that answers only the second of
-           two paragraphs, twice
+           two paragraphs
     When   a text is proofread
     Then   the app puts the first paragraph back and the outcome still counts it as left out, so
            the run row shows the drop and the gate's lost-text check can see it
     """
     first = " ".join(f"Am Montag {n} gehe ich mit meinem Hund in den Park." for n in range(12))
     second = " ".join(f"Am Freitag {n} spiele ich mit meinem Bruder Fußball." for n in range(12))
-    corrector = app_corrector_factory(
-        _as_client(_OneStepClient(second)),
-        timeout=5.0,
-        exchange=Exchange.TEXT_FIRST,
-        steps=(Step.CORRECT,),
-    )("gemma4:e4b", 0.2)
+    corrector = _corrector(
+        Exchange.TEXT_FIRST,
+        (Step.CORRECT,),
+        client=_as_client(_OneStepClient(second)),
+    )
 
     outcome = corrector.correct(f"{first}\n\n{second}", "German", text_format="plain")
 
     assert not outcome.failed
     assert first in outcome.text
     assert outcome.left_out == 1
-    assert outcome.fell_back

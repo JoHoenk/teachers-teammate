@@ -1,4 +1,4 @@
-"""Unit tests for the blank-line gaps of the proofreading exchange (``exchanges/text_first.py``)."""
+"""Unit tests for the blank-line gaps of the proofreading exchange (``application/engines/_text_first.py``)."""
 
 from __future__ import annotations
 
@@ -8,10 +8,13 @@ import pytest
 
 from teachers_teammate.domain.proofreading.paragraph_gaps import BREAK
 from teachers_teammate.infrastructure.ollama_client import OllamaClient
-from teachers_teammate.infrastructure.proofreading.exchanges import TextFirstExchange
-from teachers_teammate.infrastructure.proofreading.exchanges.base import ProofreadContext
+from teachers_teammate.application.engines import ProofreadContext, TextFirstExchange
 from teachers_teammate.infrastructure.proofreading.ollama_port import OllamaPort
 from tests.fakes.fake_ollama import FakeOllama, ProofreadingAnswers
+from teachers_teammate.infrastructure.ocr_formats import OcrOutputPostprocessor
+
+NOTATION = OcrOutputPostprocessor()
+"""The notation reader a run reads a model's answer with."""
 
 GAP = "\n\n\n\n\n"
 """Four blank lines, as the two essays of the held-out en-10 text stand apart."""
@@ -57,7 +60,7 @@ def test_a_model_that_stops_at_a_long_gap_still_answers_the_whole_text(fake: Fak
     fake.answer_chats(ProofreadingAnswers(last_word="Zielwort", skips_before_gap=3))
     port = OllamaPort(OllamaClient(fake.url), "m:1b")
 
-    result = TextFirstExchange(port).proofread(SOURCE, _ctx())
+    result = TextFirstExchange(port, notation=NOTATION).proofread(SOURCE, _ctx())
 
     assert _asked_text(fake).endswith(f"{FIRST}{BREAK}{SECOND}")
     assert result.failed is False

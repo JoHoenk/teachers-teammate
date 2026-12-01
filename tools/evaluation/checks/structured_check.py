@@ -1,8 +1,8 @@
 """Gate 1: does a model answer the app's text-first exchange reliably?
 
 This is what decides ``OllamaModelSpec.structured_output`` in the catalog.  It asks the model the
-app's own questions: the run is :class:`~teachers_teammate.infrastructure.proofreading.exchanges.
-text_first.TextFirstExchange` — ① the corrected text, ② the explanation of every change, ③ the
+app's own questions: the run is
+:class:`~teachers_teammate.application.engines.TextFirstExchange` — ① the corrected text, ② the explanation of every change, ③ the
 unclear wording — on the app's ``OllamaPort`` with every request recorded
 (``run/app_corrector.ExchangePort``).  No request is rebuilt here, so the check cannot drift from
 the app: the prompt, the answers' shapes, the window check, the timeouts, the cut-off retry, the

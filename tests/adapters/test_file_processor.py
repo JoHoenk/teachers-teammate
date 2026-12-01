@@ -8,12 +8,13 @@ import json
 import logging
 import threading
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from unittest.mock import MagicMock, call
 
 import pytest
 
-from teachers_teammate.domain.formatted_text import TextFormat
+from teachers_teammate.domain.engine_specs import CORRECTIONS_ONLY, ProofreadSpec, steps_of
+from teachers_teammate.domain.formatted_text import MARKDOWN, TextFormat
 from teachers_teammate.domain.proofreading.edits import EditPart, edits
 from teachers_teammate.domain.evaluation import EvaluationOutcome
 from teachers_teammate.domain.proofreading.result import CorrectionOutcome
@@ -22,20 +23,21 @@ from teachers_teammate.domain.page_layout import LAYOUT_VERSION, PageReading, Re
 from teachers_teammate.domain.performance_estimate import SpeedStep
 from teachers_teammate.domain.text import Text
 from teachers_teammate.domain.teacher_work import text_identity
-from teachers_teammate.infrastructure.proofreading.chunking import ChunkingCorrector
-from teachers_teammate.infrastructure.proofreading.corrector import (
+from teachers_teammate.application.engines import (
+    ChunkingCorrector,
     ExchangeCorrector,
-    ProofreadingSettings,
+    PageReadingService,
+    ProofreadText,
+    ScanPlaces,
+    TextFirstExchange,
 )
-from teachers_teammate.infrastructure.proofreading.exchanges import TextFirstExchange
 from teachers_teammate.infrastructure.ollama_request import ChatStats
-from teachers_teammate.infrastructure.run_stats import RunStatsCollector
+from teachers_teammate.infrastructure.run_stats import RunStatsCollector, StepSampler
 from teachers_teammate.domain.speed_records import RunSample, SampleKey
 from teachers_teammate.domain.document_state import DocumentState, document_texts_of
-from teachers_teammate.infrastructure.ocr_formats import text_of
+from teachers_teammate.infrastructure.ocr_formats import OcrOutputPostprocessor, text_of
 from teachers_teammate.infrastructure.workflow.cache_service import CacheContext
 from teachers_teammate.infrastructure.workflow.preprocess_service import PreparedInput
-from teachers_teammate.infrastructure.workflow.scan_places import ScanPlaces
 from teachers_teammate.exceptions import (
     FILE_GONE_MESSAGE,
     OCRError,
@@ -43,6 +45,7 @@ from teachers_teammate.exceptions import (
     StageError,
     StageErrorKind,
 )
+from teachers_teammate.application.ports import NotationReader, PortAnswer, StepRequest
 from teachers_teammate.infrastructure.workflow.file_processor import (
     FileProcessor,
     FileProcessorDeps,
@@ -52,8 +55,11 @@ from teachers_teammate.interfaces import Corrector
 from teachers_teammate.texts import report as report_text
 from teachers_teammate.texts.review import REVIEW_DOES_NOT_FIT, REVIEW_UNMATCHED
 from teachers_teammate.texts.run import output_replaces_another
-from teachers_teammate.infrastructure.proofreading.port import PortAnswer, StepRequest
+from tests.fakes.fake_page_reader import FakePagePreparer, FakePageReader
 from tests.fakes.fake_port import FakePort, answer
+
+NOTATION = OcrOutputPostprocessor()
+"""The notation reader a run reads a model's answer with."""
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────
@@ -169,6 +175,9 @@ class _ListReporter:
     def warn(self, line: str) -> None:
         self.lines.append(line.strip())
 
+    def error(self, line: str) -> None:
+        self.lines.append(line.strip())
+
 
 def _make_processor(
     tmp_path: Path,
@@ -179,15 +188,24 @@ def _make_processor(
     doc_creator: MagicMock | None = None,
     stop_event: threading.Event | None = None,
     on_ocr_done: MagicMock | None = None,
+    notation: NotationReader | None = None,
     **config_extras: Any,
-) -> tuple[FileProcessor, MagicMock, MagicMock, MagicMock]:
+) -> tuple[FileProcessor, MagicMock, MagicMock, FakePageReader]:
     returns = returns or _StubReturns()
     if isinstance(corrector, MagicMock) and isinstance(corrector.pieces.return_value, MagicMock):
         # A stand-in corrector sends any length in one request, as an online provider does.
         corrector.pieces.return_value = None
     cache_service = MagicMock()
     preprocess_service = MagicMock()
-    ocr_stage_service = MagicMock()
+    reader = FakePageReader(texts=returns.ocr_return, lines=returns.ocr_lines)
+    page_reading = PageReadingService(
+        preparer=FakePagePreparer(),
+        recipe=None,
+        reader=reader,
+        notation=notation or OcrOutputPostprocessor(),
+        language="English",
+        stop_event=stop_event,
+    )
 
     default_state = _make_state()
     cache_ctx = returns.cache_ctx or _make_ctx(default_state)
@@ -214,17 +232,24 @@ def _make_processor(
         )
     preprocess_service.preprocess_input.return_value = prepared
 
-    ocr_stage_service.read_pages.return_value = [
-        PageReading(text=text, lines=returns.ocr_lines) for text in returns.ocr_return
-    ]
-
+    correction = (
+        None
+        if corrector is None
+        else ProofreadText(
+            cast(Corrector, corrector),
+            config_extras.get("anonymizer"),
+            "English",
+            reporter=config_extras.get("reporter") or _ListReporter(),
+            sampler=StepSampler(config_extras.get("stats")),
+        )
+    )
     cfg = FileProcessorDeps(
         output_dir=tmp_path / "output",
         language="English",
         cache_service=cache_service,
         preprocess_service=preprocess_service,
-        ocr_stage_service=ocr_stage_service,
-        correction=corrector,
+        page_reading=page_reading,
+        correction=correction,
         evaluation=evaluator,
         doc_creator=doc_creator or MagicMock(),
         stop_event=stop_event,
@@ -233,7 +258,7 @@ def _make_processor(
     )
     (tmp_path / "output").mkdir(parents=True, exist_ok=True)
     fp = FileProcessor(cfg)
-    return fp, cache_service, preprocess_service, ocr_stage_service
+    return fp, cache_service, preprocess_service, reader
 
 
 # ── Cache hit path ─────────────────────────────────────────────────────────
@@ -287,7 +312,7 @@ def test_cache_hit_skips_ocr_and_returns_cached_text(tmp_path: Path) -> None:
     assert result.ok is True
     assert _source(result.transcription) == "cached text"
     preprocess_svc.preprocess_input.assert_not_called()
-    ocr_svc.read_pages.assert_not_called()
+    assert ocr_svc.calls == []
 
 
 def test_cache_hit_invokes_on_ocr_done_callback(tmp_path: Path) -> None:
@@ -432,7 +457,7 @@ def test_stop_event_before_ocr_returns_stopped(tmp_path: Path) -> None:
     assert _source(result.transcription) == ""
     assert _source(result.corrected) == ""
     assert result.evaluation_text == ""
-    ocr_svc.read_pages.assert_not_called()
+    assert ocr_svc.calls == []
 
 
 def test_stop_during_ocr_request_returns_stopped(tmp_path: Path) -> None:
@@ -442,7 +467,7 @@ def test_stop_during_ocr_request_returns_stopped(tmp_path: Path) -> None:
     Then   the file is stopped before recognition, with the preview kept, and nothing is stored
     """
     fp, cache_svc, _, ocr_svc = _make_processor(tmp_path)
-    ocr_svc.read_pages.side_effect = RunStoppedError
+    ocr_svc.error = RunStoppedError()
 
     result = fp.process(tmp_path / "doc.png")
 
@@ -649,11 +674,7 @@ def test_a_stop_before_proofreading_does_not_wait_for_the_anonymizer(tmp_path: P
         tmp_path, stop_event=stop, corrector=corrector, anonymizer=anonymizer
     )
 
-    def read(*_args: object, **_kwargs: object) -> list[PageReading]:
-        stop.set()
-        return [PageReading(text="extracted text")]
-
-    ocr.read_pages.side_effect = read
+    ocr.on_read = lambda _page: stop.set()
 
     result = fp.process(tmp_path / "doc.png")
 
@@ -699,7 +720,7 @@ def test_the_anonymizer_pre_pass_is_skipped_when_stopping(tmp_path: Path) -> Non
     stop = threading.Event()
     anonymizer = MagicMock()
     fp, _, _, ocr = _make_processor(tmp_path, stop_event=stop, anonymizer=anonymizer)
-    ocr.read_pages.side_effect = lambda *_a, **_k: (stop.set(), [PageReading(text="text")])[1]
+    ocr.on_read = lambda _page: stop.set()
 
     fp.process(tmp_path / "doc.png")
 
@@ -714,7 +735,7 @@ def test_text_input_skips_ocr_stage(tmp_path: Path) -> None:
     """
     Given  preprocess_service returns a raw_text_hint (text input, not image)
     When   process() is called
-    Then   ocr_stage_service.read_pages is NOT called and the hint text is used
+    Then   the run's engine is not asked and the hint text is used
     """
     file = tmp_path / "doc.txt"
     preprocess_return = ([], [], None, "plain text content")
@@ -726,7 +747,7 @@ def test_text_input_skips_ocr_stage(tmp_path: Path) -> None:
 
     assert result.ok is True
     assert _source(result.transcription) == "plain text content"
-    ocr_svc.read_pages.assert_not_called()
+    assert ocr_svc.calls == []
 
 
 @pytest.mark.use_case("Batch_OCR_Processing")
@@ -748,7 +769,7 @@ def test_pdf_text_layer_skips_ocr_and_reports_embedded_text(tmp_path: Path) -> N
 
     assert result.ok is True
     assert _source(result.transcription) == "typed worksheet text"
-    ocr_svc.read_pages.assert_not_called()
+    assert ocr_svc.calls == []
     assert "→ Embedded PDF text used (OCR skipped)" in reporter.lines
 
 
@@ -777,7 +798,7 @@ def test_pdf_text_layer_fallback_reports_reason_before_ocr(tmp_path: Path) -> No
     result = fp.process(tmp_path / "doc.pdf")
 
     assert result.ok is True
-    ocr_svc.read_pages.assert_called_once()
+    assert len(ocr_svc.calls) == 1
     assert "→ PDF page 2: contains images (scanned or pasted) — using OCR" in reporter.lines
 
 
@@ -808,7 +829,9 @@ def test_fresh_ocr_multi_page_joins_with_prefix(tmp_path: Path) -> None:
     Then   reading contains 'Page 1:' and 'Page 2:' prefixes
     """
     file = tmp_path / "doc.png"
-    fp, _, _, _ = _make_processor(tmp_path, returns=_StubReturns(ocr_return=["first", "second"]))
+    fp, _, _, _ = _make_processor(
+        tmp_path, returns=_image_returns(tmp_path, [], pages=2, ocr_pages=["first", "second"])
+    )
 
     result = fp.process(file)
 
@@ -821,15 +844,13 @@ def test_fresh_ocr_multi_page_joins_with_prefix(tmp_path: Path) -> None:
 
 def test_fresh_ocr_error_returns_false(tmp_path: Path) -> None:
     """
-    Given  ocr_stage_service.read_pages raises the failure of the reading stage
+    Given  the engine fails the page with the reading stage's error
     When   process() is called
     Then   the file fails with that sentence and carries no texts
     """
     file = tmp_path / "doc.png"
     fp, _, _, ocr_svc = _make_processor(tmp_path)
-    ocr_svc.read_pages.side_effect = StageError(
-        "OCR model timed out", kind=StageErrorKind.ENGINE, stage="ocr"
-    )
+    ocr_svc.error = StageError("OCR model timed out", kind=StageErrorKind.ENGINE, stage="ocr")
 
     result = fp.process(file)
 
@@ -842,7 +863,7 @@ def test_fresh_ocr_error_returns_false(tmp_path: Path) -> None:
 
 def test_empty_ocr_response_returns_false(tmp_path: Path) -> None:
     """
-    Given  ocr_stage_service.read_pages returns a list with an empty string
+    Given  the engine answers the page with an empty string
     When   process() is called
     Then   result is (False, 'Empty response from OCR model.', ...)
     """
@@ -1456,8 +1477,13 @@ def test_no_doc_creator_returns_results_cached_message(tmp_path: Path) -> None:
         [tmp_path / "img.png"], [], tmp_path / "img.png", None, None
     )
 
-    ocr_svc = MagicMock()
-    ocr_svc.read_pages.return_value = [PageReading(text="text")]
+    page_reading = PageReadingService(
+        preparer=FakePagePreparer(),
+        recipe=None,
+        reader=FakePageReader(texts=("text",)),
+        notation=OcrOutputPostprocessor(),
+        language="English",
+    )
 
     (tmp_path / "output").mkdir(parents=True, exist_ok=True)
     cfg = FileProcessorDeps(
@@ -1465,7 +1491,7 @@ def test_no_doc_creator_returns_results_cached_message(tmp_path: Path) -> None:
         language="English",
         cache_service=cache_svc,
         preprocess_service=preprocess_svc,
-        ocr_stage_service=ocr_svc,
+        page_reading=page_reading,
         correction=None,
         evaluation=None,
         doc_creator=None,
@@ -1914,16 +1940,6 @@ def test_process_multi_page_passes_page_progress_callback(tmp_path: Path) -> Non
         tmp_path, returns=_image_returns(tmp_path, ["grayscale"], pages=2), reporter=reporter
     )
 
-    def _read_pages(inputs, _language, on_page=None, on_page_done=None):
-        for i in range(len(inputs)):
-            if on_page is not None:
-                on_page(i + 1, len(inputs))
-            if on_page_done is not None:
-                on_page_done("page text")
-        return [PageReading(text="a"), PageReading(text="b")]
-
-    ocr_svc.read_pages.side_effect = _read_pages
-
     fp.process(tmp_path / "doc.pdf")
 
     assert "→ OCR page 1/2..." in reporter.lines
@@ -1941,16 +1957,6 @@ def test_process_single_page_logs_no_page_number(tmp_path: Path) -> None:
     fp, _cache, _prep, ocr_svc = _make_processor(
         tmp_path, returns=_image_returns(tmp_path, ["grayscale"]), reporter=reporter
     )
-
-    def _read_pages(inputs, _language, on_page=None, on_page_done=None):
-        for i in range(len(inputs)):
-            if on_page is not None:
-                on_page(i + 1, len(inputs))
-            if on_page_done is not None:
-                on_page_done("page text")
-        return [PageReading(text="a")]
-
-    ocr_svc.read_pages.side_effect = _read_pages
 
     fp.process(tmp_path / "doc.png")
 
@@ -2021,19 +2027,19 @@ def _markdown_ctx(**state_kwargs: Any) -> CacheContext:
     return _make_ctx(state)
 
 
-def test_postprocessed_ocr_text_and_format_are_recorded(tmp_path: Path) -> None:
+def test_the_notations_text_and_format_are_recorded(tmp_path: Path) -> None:
     """
-    Given  a postprocessor that turns the page texts into Markdown
-    When   process() runs OCR
+    Given  a notation that makes the page text into Markdown
+    When   process() reads the file
     Then   the Markdown is what gets recorded and returned, with its format
     """
-    postprocessor = MagicMock()
-    postprocessor.process_pages.return_value = MagicMock(text="~~a~~ b", text_format="markdown")
+    notation = MagicMock()
+    notation.pages.return_value = Text.parse("~~a~~ b", MARKDOWN)
     ctx = _markdown_ctx()
     fp, cache_svc, _, _ = _make_processor(
         tmp_path,
         returns=_StubReturns(cache_ctx=ctx, ocr_return=["<del>a</del> b"]),
-        postprocessor=postprocessor,
+        notation=notation,
     )
 
     result = fp.process(tmp_path / "doc.png")
@@ -2041,39 +2047,39 @@ def test_postprocessed_ocr_text_and_format_are_recorded(tmp_path: Path) -> None:
     assert result.ok is True
     assert _source(result.transcription) == "~~a~~ b"
     assert result.transcription is not None and result.transcription.format == "markdown"
-    postprocessor.process_pages.assert_called_once_with(["<del>a</del> b"])
+    notation.pages.assert_called_once_with(("<del>a</del> b",))
     record_kwargs = cache_svc.record_ocr.call_args.kwargs
     assert record_kwargs["reading"] == "~~a~~ b"
     assert record_kwargs["text_format"] == "markdown"
 
 
-def test_text_input_is_recorded_as_plain_without_postprocessing(tmp_path: Path) -> None:
+def test_a_text_input_is_recorded_as_plain_without_reading_it(tmp_path: Path) -> None:
     """
-    Given  a .txt input (raw_text_hint) and a postprocessor
+    Given  a .txt input (raw_text_hint)
     When   process() is called
-    Then   the postprocessor is not consulted and the text is recorded as plain
+    Then   no page is read and the text is recorded as plain
     """
-    postprocessor = MagicMock()
-    fp, cache_svc, _, _ = _make_processor(
+    fp, cache_svc, _, reader = _make_processor(
         tmp_path,
         returns=_StubReturns(preprocess_return=([], [], None, "**not markdown**")),
-        postprocessor=postprocessor,
     )
 
     result = fp.process(tmp_path / "doc.txt")
 
     assert _source(result.transcription) == "**not markdown**"
-    postprocessor.process_pages.assert_not_called()
+    assert reader.calls == []
     assert cache_svc.record_ocr.call_args.kwargs["text_format"] == "plain"
 
 
-def test_without_postprocessor_pages_are_joined_as_before(tmp_path: Path) -> None:
+def test_the_pages_are_joined_with_page_labels(tmp_path: Path) -> None:
     """
-    Given  no postprocessor and two OCR pages
+    Given  two pages of one document
     When   process() is called
     Then   the pages are joined with "Page N:" labels and recorded as plain text
     """
-    fp, cache_svc, _, _ = _make_processor(tmp_path, returns=_StubReturns(ocr_return=["one", "two"]))
+    fp, cache_svc, _, _ = _make_processor(
+        tmp_path, returns=_image_returns(tmp_path, [], pages=2, ocr_pages=["one", "two"])
+    )
 
     result = fp.process(tmp_path / "doc.pdf")
 
@@ -2135,17 +2141,18 @@ def test_plain_text_is_corrected_with_plain_format(tmp_path: Path) -> None:
     assert corrector.correct.call_args.kwargs == {"text_format": "plain"}
 
 
-def _anonymizing_review_processor(tmp_path: Path, restore):
+def _anonymizing_review_processor(tmp_path: Path, restore, *, original: str = "have"):
     """Return a processor whose corrector answers with a review quoting a placeholder name.
 
     The name is shorter than its placeholder, so every offset after it moves when the names are
-    put back: a review that is not remapped would point at the wrong words.
+    put back: a review that is not remapped would point at the wrong words.  *original* is what
+    the note quotes of the text sent; the default is the word the model corrected.
     """
     review = CorrectionReview(
         edits=(
             EditNote(
                 id=1,
-                parts=(EditPart(raw_start=11, raw_end=15, original="have", corrected="has"),),
+                parts=(EditPart(raw_start=11, raw_end=15, original=original, corrected="has"),),
                 sentences=(0,),
                 category="grammar",
                 explanation="[PERSON_1] is third person.",
@@ -2231,21 +2238,9 @@ def test_a_review_that_does_not_fit_the_restored_text_is_dropped_and_says_so(
            were left out
     """
     fp, cache, _, _ = _anonymizing_review_processor(
-        tmp_path, lambda text, mapping: text.replace("[PERSON_1]", mapping["[PERSON_1]"])
-    )
-    fp._correction.correct.return_value = CorrectionOutcome(
-        "[PERSON_1] has gone.",
-        CorrectionReview(
-            edits=(
-                EditNote(
-                    id=1,
-                    parts=(EditPart(raw_start=11, raw_end=15, original="hve", corrected="has"),),
-                    sentences=(0,),
-                    category="grammar",
-                    explanation="[PERSON_1] is third person.",
-                ),
-            )
-        ),
+        tmp_path,
+        lambda text, mapping: text.replace("[PERSON_1]", mapping["[PERSON_1]"]),
+        original="hve",
     )
 
     result = fp.process(tmp_path / "doc.png")
@@ -2521,7 +2516,7 @@ def test_scan_is_skipped_when_recognition_is_off(tmp_path: Path) -> None:
     assert not result.ok
     assert "switched off" in result.message
     preprocess_svc.preprocess_input.assert_called_once_with(file, allow_images=False)
-    ocr_svc.read_pages.assert_not_called()
+    assert ocr_svc.calls == []
     cache_svc.record_ocr.assert_not_called()
 
 
@@ -2709,8 +2704,11 @@ _CORRECTED = "[PERSON_1] hat einen großen Hund. Er ist nett."
 def _exchange_corrector(port: FakePort, *, corrections_only: bool = False) -> ExchangeCorrector:
     """Return the corrector the pipeline runs, over a scripted port."""
     return ExchangeCorrector(
-        TextFirstExchange(port),
-        settings=ProofreadingSettings(level="B1", corrections_only=corrections_only),
+        TextFirstExchange(port, notation=NOTATION),
+        spec=ProofreadSpec(
+            level="B1",
+            steps=CORRECTIONS_ONLY if corrections_only else steps_of(review=True, unclear=True),
+        ),
     )
 
 
@@ -2877,7 +2875,7 @@ def _lines(text: str, *, confidence: float = 0.9) -> tuple[ReadLine, ...]:
 def _reader_with_lines(*texts: str) -> MagicMock:
     """Return a built-in reader that gives each of *texts* as one page of one line."""
     reader = MagicMock()
-    reader.read_page.side_effect = [PageReading(text=text, lines=_lines(text)) for text in texts]
+    reader.read.side_effect = [PageReading(text=text, lines=_lines(text)) for text in texts]
     return reader
 
 
@@ -2964,7 +2962,7 @@ def test_the_built_in_reader_reads_each_page_alongside_an_ollama_reader(tmp_path
     placed = _places_stored(cache_svc)
     assert [place.page for place in placed] == [0, 1]
     assert [raw[place.start : place.end] for place in placed] == texts
-    assert [c.args[0] for c in reader.read_page.call_args_list] == pages
+    assert [c.args[0] for c in reader.read.call_args_list] == pages
     assert _alongside_threads() == []
 
 
@@ -2987,7 +2985,7 @@ def test_the_run_says_it_waits_for_the_reading_alongside(tmp_path: Path) -> None
         return PageReading(text="Die Katze sitzt.", lines=_lines("Die Katze sitzt."))
 
     reader = MagicMock()
-    reader.read_page.side_effect = _read
+    reader.read.side_effect = _read
     reporter = _Reporter()
     fp, cache_svc, _, _ = _make_processor(
         tmp_path,
@@ -3011,7 +3009,7 @@ def test_a_page_the_built_in_reader_cannot_read_costs_only_the_places(
     Then   the file is stored as read, with no places, and the log line says why
     """
     reader = MagicMock()
-    reader.read_page.side_effect = OCRError("model crashed")
+    reader.read.side_effect = OCRError("model crashed")
     fp, cache_svc, _, _ = _make_processor(tmp_path, scan_places=ScanPlaces(reader))
 
     with caplog.at_level(logging.WARNING):
@@ -3031,7 +3029,7 @@ def test_a_failure_of_the_placing_costs_only_the_places(
     Then   the reading is stored all the same, without places, and the log says so
     """
     monkeypatch.setattr(
-        "teachers_teammate.infrastructure.workflow.scan_places.places",
+        "teachers_teammate.application.engines._scan_places.places",
         MagicMock(side_effect=ValueError("broken")),
     )
     fp, cache_svc, _, _ = _make_processor(
@@ -3056,16 +3054,19 @@ def test_a_stop_while_the_built_in_reader_reads_keeps_the_reading(tmp_path: Path
     Then   the reading the Ollama reader gave is stored, without places
     """
     stop = threading.Event()
+    read = threading.Event()
 
     def _stopped(*_args: Any, **_kwargs: Any) -> PageReading:
+        read.wait(timeout=5)  # the run's own reader answers first; the stop comes while it reads
         stop.set()
         raise RunStoppedError
 
     reader = MagicMock()
-    reader.read_page.side_effect = _stopped
-    fp, cache_svc, _, _ = _make_processor(
+    reader.read.side_effect = _stopped
+    fp, cache_svc, _, run_reader = _make_processor(
         tmp_path, stop_event=stop, scan_places=ScanPlaces(reader, stop)
     )
+    run_reader.on_read = lambda _page: read.set()
 
     fp.process(tmp_path / "doc.png")
 
@@ -3081,9 +3082,7 @@ def test_a_failed_reading_lets_the_reading_alongside_go(tmp_path: Path) -> None:
     """
     reader = _reader_with_lines("extracted text")
     fp, cache_svc, _, ocr_svc = _make_processor(tmp_path, scan_places=ScanPlaces(reader))
-    ocr_svc.read_pages.side_effect = StageError(
-        "the server went away", kind=StageErrorKind.ENGINE, stage="ocr"
-    )
+    ocr_svc.error = StageError("the server went away", kind=StageErrorKind.ENGINE, stage="ocr")
 
     result = fp.process(tmp_path / "doc.png")
 
@@ -3109,8 +3108,8 @@ def test_a_stored_reading_without_places_is_not_read_for_them(tmp_path: Path) ->
     result = fp.process(tmp_path / "doc.png")
 
     assert result.ok is True
-    ocr_svc.read_pages.assert_not_called()
-    reader.read_page.assert_not_called()
+    assert ocr_svc.calls == []
+    reader.read.assert_not_called()
     cache_svc.record_ocr.assert_not_called()
 
 
@@ -3133,6 +3132,6 @@ def test_a_text_that_was_not_read_keeps_no_places(tmp_path: Path) -> None:
     result = fp.process(tmp_path / "doc.pdf")
 
     assert result.ok is True
-    ocr_svc.read_pages.assert_not_called()
-    reader.read_page.assert_not_called()
+    assert ocr_svc.calls == []
+    reader.read.assert_not_called()
     assert _places_stored(cache_svc) == ()

@@ -39,12 +39,12 @@ from tools.evaluation.checks.structured_check import (
     text_of,
 )
 from tools.evaluation.core.modes import ALL_STEPS, Exchange
+from teachers_teammate.application.tool_composition import tool_engines
 from tools.evaluation.run.app_corrector import (
     ExchangePort,
-    app_corrector_factory,
     exchange_budget,
     exchange_systems,
-    innermost,
+    proofreader_factory,
     run_exchange,
 )
 from tools.evaluation.run.ports import ServerUnavailableError
@@ -205,8 +205,29 @@ class _ScriptedChat:
 
 
 def _as_client(stand_in: _RecordingClient) -> OllamaClient:
-    """Return the stand-in as the client the factory is typed against: it only chats."""
+    """Return the stand-in as the client the engines are typed against: it only chats."""
     return cast(OllamaClient, stand_in)
+
+
+def _corrector(
+    client: OllamaClient,
+    *,
+    exchange: Exchange,
+    steps: tuple,
+    profile,
+    num_ctx: int,
+    timeout: float = 5.0,
+    model: str = "m",
+    temperature: float = 0.2,
+):
+    """Return the tools' corrector for one setup, sending through *client*."""
+    return proofreader_factory(
+        tool_engines("http://capture.invalid", client=client, timeout=timeout, window=num_ctx),
+        exchange=exchange,
+        steps=steps,
+        profile=profile,
+        num_ctx=num_ctx,
+    )(model, temperature)
 
 
 class _RecordingClient:
@@ -577,14 +598,13 @@ def test_the_gate_sends_the_exchanges_requests() -> None:
     sent = check.send("m", fixture, 0.2)[0]
 
     client = _RecordingClient(answers)
-    corrector = app_corrector_factory(
+    corrector = _corrector(
         _as_client(client),
-        timeout=5.0,
         exchange=Exchange.TEXT_FIRST,
         steps=ALL_STEPS,
-        num_ctx=check.window,
         profile=profile,
-    )("m", 0.2)
+        num_ctx=check.window,
+    )
     corrector.correct(sent.sent_text.text, fixture.language, text_format=fixture.text_format)
 
     assert [step.step for step in sent.steps] == ["correct", "explain", "unclear"]
@@ -696,15 +716,14 @@ def _corrector_budget(
     language: str, text_format: TextFormat, num_ctx: int, profile: RequestProfile
 ) -> int:
     """Return the budget the app's text-first corrector reports for *profile* at *num_ctx*."""
-    corrector = app_corrector_factory(
+    corrector = _corrector(
         _as_client(_RecordingClient(_ProofreadingAnswers())),
-        timeout=5.0,
         exchange=Exchange.TEXT_FIRST,
         steps=ALL_STEPS,
-        num_ctx=num_ctx,
         profile=profile,
-    )("m", 0.2)
-    budget = innermost(corrector).max_text_chars(language, text_format=text_format)
+        num_ctx=num_ctx,
+    )
+    budget = corrector.max_text_chars(language, text_format=text_format)
     assert budget is not None
     return budget
 

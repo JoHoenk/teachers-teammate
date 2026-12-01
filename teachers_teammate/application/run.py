@@ -86,6 +86,9 @@ class RunParts:
     #: Says whose computer the Ollama address is.  The app's one answer, handed in by
     #: composition, so a stage and the privacy badge cannot disagree about a run.
     locate: ServerLocator
+    #: Privacy's classification of a writing model: ``(provider, model, ollama_url)`` → whether
+    #: a request leaves this computer.  The badge asks the same, so the cut-off tries agree.
+    llm_online: Callable[[str, str, str], bool]
 
 
 class RunService:
@@ -109,6 +112,7 @@ class RunService:
         self._samples = parts.samples
         self._client_factory = parts.client_factory
         self._locate = parts.locate
+        self._llm_online = parts.llm_online
         self._recommendations = recommendations
         self._anonymization = anonymization
         self._task_text = task_text
@@ -193,6 +197,7 @@ class RunService:
                         task_text=self._task_text,
                         client_factory=self._client_factory,
                         locate=self._locate,
+                        llm_online=self._llm_online,
                     ),
                     progress=progress,
                 )
@@ -214,6 +219,7 @@ class RunService:
                 key_facts=self._key_facts,
                 client_factory=self._client_factory,
                 locate=self._locate,
+                llm_online=self._llm_online,
             )
             return self._pipeline_factory(
                 config, files, dependencies=dependencies

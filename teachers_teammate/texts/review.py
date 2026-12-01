@@ -20,6 +20,7 @@ from ..domain.data_location import (
 )
 from ..domain.proofreading.review import CHANGE_CATEGORIES
 from ..domain.stages import Stage
+from ..messages import Message
 from .app import stage_title
 from .check import FILTER_UNCLEAR
 from .settings import PAGE_AI_MODELS, WHERE_ADDONS, WHERE_AI_MODELS
@@ -101,12 +102,12 @@ NOT_PROOFREAD_WHY = (
 ANSWER_NOT_STRUCTURED = "the answer did not match the required structure"
 
 
-def correction_failed(reason: BaseException) -> str:
+def correction_failed(reason: Message) -> str:
     """Return the warning of a proofreading request that failed in transport."""
     return f"Correction failed ({reason})."
 
 
-def evaluation_failed(reason: BaseException) -> str:
+def evaluation_failed(reason: Message) -> str:
     """Return the warning of a content review request that failed in transport."""
     return f"Evaluation failed ({reason})."
 

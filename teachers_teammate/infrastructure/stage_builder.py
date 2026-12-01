@@ -25,71 +25,62 @@ from typing import TYPE_CHECKING, Protocol
 if TYPE_CHECKING:
     from langchain_core.language_models import BaseChatModel
 
+    from ..application.ports import PageReader
+    from ..domain.engine_specs import ReadSpec
+    from ..domain.page_preparation import PreparedPage
     from .ocr_formats import OcrOutputPostprocessor
 
-from ..config import Config, OcrConfig
-from ..domain import correction_policy
+from ..application.engines import (
+    EngineSinks,
+    PagePorts,
+    ScanPlaces,
+    SpeedSampler,
+    TextEngines,
+    reading_refusal,
+)
+from ..config import Config
 from ..domain.anonymization import AnonymizerConfig, resolve_anonymizer_config
 from ..domain.context_budget import RunWindows
-from ..domain.data_location import (
-    ENGINE_PPOCR,
-    DataLocation,
-    llm_stage_location,
-    online_ocr_reason,
-)
-from ..domain.formatted_text import MARKDOWN, PLAIN
+from ..domain.data_location import ENGINE_PPOCR
 from ..domain.hardware_profile import HardwareDetection
 from ..domain.local_models import READER_MODELS
 from ..domain.ollama_address import ServerLocator
-from ..domain.providers import is_self_hosted, provider_info
-from ..domain.request_profile import RequestProfile
-from ..exceptions import OnlineOcrNotAllowedError, ProviderNotAvailableError
+from ..exceptions import ProviderNotAvailableError
 from ..interfaces import (
     Anonymizer,
-    Corrector,
     DocumentCreator,
-    Evaluator,
-    ImagePreprocessor,
     OCRProcessor,
     Reporter,
 )
 from ..messages import message_of, personal_info_setup_failed
 from ..run_rules import resolve_run_windows
-from ..texts import report as report_text
 from ..texts.addons import anonymizer_notice
 from ..texts.dialogs import cli_warning
 from ..texts.run import personal_info_not_removed
 from .docx_builder import DocxDocumentCreator
-from .evaluation import PortEvaluator
 from .llm_factory import build_llm
+from .model_connections import ModelConnections
 from .ocr_processor import OllamaOCRProcessor
 from .ollama_client import OllamaClient
 from .onnx.store import ModelStore
 from .ppocr.engine import PpOcrProcessor
-from .preprocessing.recipes import steps_for
-from .preprocessing.steps import StepPipeline
-from .proofreading.chunking import ChunkingCorrector
-from .proofreading.corrector import ProofreadingSettings, build_exchange_corrector
-from .proofreading.langchain_port import LangChainPort
-from .proofreading.ollama_port import OllamaPort
-from .proofreading.port import ModelPort
+from .preprocessing.recipes import RecipePreparer
 from .reporting import StdoutReporter
 from .spacy_models import installed_spacy_models
 from .system_locale import system_language
 from .workflow.preprocess_service import PreprocessService
-from .workflow.scan_places import ScanPlaces
 
 # ── Default constructors ───────────────────────────────────────────────────
 
 
-def default_build_preprocessor(
-    *, tmp_dir: Path, save_steps: bool, ocr: OcrConfig, store: ModelStore
-) -> ImagePreprocessor:
-    """Build the preprocessor for *ocr*'s settings; shared by real runs and the GUI preview.
+def default_build_page_preparer(
+    *, tmp_dir: Path, save_steps: bool, store: ModelStore
+) -> RecipePreparer:
+    """Build the preparer a run and the preview hand each page to; one pipeline per recipe.
 
-    *store* is where the page models of the automatic preparation are.
+    *store* is where the page models of the automatic preparation are, loaded once per recipe.
     """
-    return StepPipeline(steps_for(ocr, store), tmp_dir=tmp_dir, save_steps=save_steps)
+    return RecipePreparer(store=store, tmp_dir=tmp_dir, save_steps=save_steps)
 
 
 def _default_build_ppocr_ocr(
@@ -131,24 +122,6 @@ class LlmBuilderWithKeys:
         )
 
 
-def _default_build_corrector(
-    *,
-    port: ModelPort,
-    settings: ProofreadingSettings,
-    profile: RequestProfile,
-    cut_off_tries: int,
-) -> Corrector:
-    return build_exchange_corrector(
-        port, profile=profile, settings=settings, cut_off_tries=cut_off_tries
-    )
-
-
-def _default_build_evaluator(
-    *, port: ModelPort, prompt: str, temperature: float, think: bool | str = False
-) -> Evaluator:
-    return PortEvaluator(port, prompt, temperature=temperature, think=think)
-
-
 def _default_build_doc_creator(*, fmt: str, labels_language: str = "") -> DocumentCreator:
     return DocxDocumentCreator(fmt=fmt, labels_language=labels_language)
 
@@ -170,45 +143,14 @@ def _default_build_ocr_postprocessor() -> OcrOutputPostprocessor:
     return OcrOutputPostprocessor()
 
 
-def _is_self_hosted(provider: str) -> bool:
-    """Return whether *provider* runs on a server the teacher names, not at a vendor."""
-    info = provider_info(provider)
-    return info is not None and info.self_hosted
-
-
-def _strict_json_schema(provider: str) -> bool:
-    """Return whether *provider* answers the review schema only in its strict mode."""
-    info = provider_info(provider)
-    return info is not None and info.strict_json_schema
-
-
-def _chunked(corrector: Corrector, language: str) -> Corrector:
-    """Wrap *corrector* so a text longer than one request is proofread in pieces.
-
-    Only a corrector with a bounded request window is wrapped; an online provider reports
-    ``None`` and keeps handling any length in one request.  The wrapper asks for the budget
-    again on every call, because it depends on the text's notation, so this asks for both
-    notations and wraps when either is bounded.
-    """
-    budgets = (
-        corrector.max_text_chars(language, text_format=PLAIN),
-        corrector.max_text_chars(language, text_format=MARKDOWN),
-    )
-    if all(budget is None for budget in budgets):
-        return corrector
-    return ChunkingCorrector(corrector)
-
-
 # ── Factory ────────────────────────────────────────────────────────────────
 
 
-class PreprocessorBuilder(Protocol):
-    """Builds the image preprocessor of a run."""
+class PagePreparerBuilder(Protocol):
+    """Builds the preparation a page gets before it is read."""
 
-    def __call__(
-        self, *, tmp_dir: Path, save_steps: bool, ocr: OcrConfig, store: ModelStore
-    ) -> ImagePreprocessor:
-        """Return the preprocessor for *ocr*'s settings."""
+    def __call__(self, *, tmp_dir: Path, save_steps: bool, store: ModelStore) -> RecipePreparer:
+        """Return the preparer of a run's pages."""
         ...
 
 
@@ -239,36 +181,6 @@ class LlmBuilder(Protocol):
 
     def __call__(self, *, provider: str, model: str, temperature: float) -> BaseChatModel:
         """Return the chat model of *provider*."""
-        ...
-
-
-class CorrectorBuilder(Protocol):
-    """Builds the corrector of an exchange on a connection."""
-
-    def __call__(
-        self,
-        *,
-        port: ModelPort,
-        settings: ProofreadingSettings,
-        profile: RequestProfile,
-        cut_off_tries: int,
-    ) -> Corrector:
-        """Return the corrector of *profile*'s exchange on *port*."""
-        ...
-
-
-class EvaluatorBuilder(Protocol):
-    """Builds the content review over a connection to a model."""
-
-    def __call__(
-        self,
-        *,
-        port: ModelPort,
-        prompt: str,
-        temperature: float,
-        think: bool | str = False,
-    ) -> Evaluator:
-        """Return the evaluator that asks *port* with *prompt*."""
         ...
 
 
@@ -313,12 +225,10 @@ class PipelineComponentFactory:
     in tests or adapters to inject alternative implementations without subclassing.
     """
 
-    build_preprocessor: PreprocessorBuilder = default_build_preprocessor
+    build_page_preparer: PagePreparerBuilder = default_build_page_preparer
     build_ppocr_ocr: ReaderBuilder = _default_build_ppocr_ocr
     build_ollama_ocr: OllamaOcrBuilder = _default_build_ollama_ocr
     build_llm: LlmBuilder = _default_build_llm
-    build_corrector: CorrectorBuilder = _default_build_corrector
-    build_evaluator: EvaluatorBuilder = _default_build_evaluator
     build_doc_creator: DocCreatorBuilder = _default_build_doc_creator
     build_anonymizer: AnonymizerBuilder = _default_build_anonymizer
     build_ocr_postprocessor: OcrPostprocessorBuilder = _default_build_ocr_postprocessor
@@ -352,98 +262,114 @@ class StageBuilder:
     #: classifies with, so the number of tries and the privacy badge cannot disagree.
     locate: ServerLocator = field(kw_only=True)
 
-    def _model_port(
-        self,
-        provider: str,
-        model: str,
-        *,
-        num_ctx: int,
-        temperature: float,
-        ollama_client: OllamaClient,
-    ) -> ModelPort:
-        """Return the connection to *model* on *provider*: the server's own API, or LangChain.
+    def build_connections(self, ollama_client: OllamaClient) -> ModelConnections:
+        """Return the connections to this run's models, for the text engines to open.
 
-        One place builds it, so a proofreading request and a content review are sent the same way
-        on the same provider.  Building contacts no server: the Ollama client is a thin wrapper
-        and the LangChain model is built from the settings.
-
-        Args:
-            num_ctx: The window a local model is asked for; a LangChain provider brings its own.
-            temperature: The temperature of the requests *this* stage sends; a provider builds
-                its model with it, so a stage with its own temperature needs its own port.
-            ollama_client: The run's client, built by composition.  An Ollama stage without one
-                is a bug, so nothing here builds a second.
+        One place decides how a request is sent — the server's own API for a local model, its
+        LangChain model for an online provider — so a proofreading request and a content review
+        on the same provider go the same way.  *ollama_client* is the run's client, built by
+        composition; opening a connection contacts no server.
         """
-        if is_self_hosted(provider):
-            return OllamaPort(
-                ollama_client,
-                model,
-                timeout=float(self.config.ocr_timeout),
-                num_ctx=num_ctx,
-            )
-        return LangChainPort(
-            self.factory.build_llm(
-                provider=provider,
-                model=model,
-                temperature=temperature,
-            ),
-            strict=_strict_json_schema(provider),
+        return ModelConnections(
+            timeout=float(self.config.ocr_timeout),
+            ollama_client=ollama_client,
+            build_llm=self.factory.build_llm,
         )
 
     def resolved_windows(self) -> RunWindows:
         """Return the context windows of this run (see :func:`~teachers_teammate.run_rules.resolve_run_windows`)."""
         return resolve_run_windows(self.config, self.hardware)
 
-    def build_preprocessor(self, output_dir: Path) -> ImagePreprocessor:
-        return self.factory.build_preprocessor(
-            tmp_dir=output_dir,
-            save_steps=self.config.debug,
-            ocr=self.config.ocr,
-            store=self.model_store,
+    def build_page_preparer(self, tmp_dir: Path) -> RecipePreparer:
+        """Return the preparation of this run's pages, writing into *tmp_dir*."""
+        return self.factory.build_page_preparer(
+            tmp_dir=tmp_dir, save_steps=self.config.debug, store=self.model_store
         )
 
-    def build_preprocessor_service(self, output_dir: Path) -> PreprocessService:
-        """Build the input-loading/preprocessing service."""
+    def build_preprocessor_service(
+        self, output_dir: Path, *, prepare: Callable[[Path], PreparedPage]
+    ) -> PreprocessService:
+        """Build the input-loading service; *prepare* prepares each page image it loads."""
         from .input_provider_factory import InputOptions, get_input_provider  # noqa: PLC0415
 
         options = InputOptions.from_ocr(self.config.ocr)
         return PreprocessService(
             tmp_dir=output_dir,
-            preprocessor=self.build_preprocessor(output_dir),
+            prepare=prepare,
             provider_factory=lambda suffix, tmp_dir: get_input_provider(
                 suffix, tmp_dir=tmp_dir, options=options
             ),
         )
 
-    def build_ocr(
+    def build_reader(
         self,
+        spec: ReadSpec,
         *,
         ollama_client: OllamaClient,
         stop_event: threading.Event | None = None,
     ) -> OCRProcessor:
-        """Build the OCR processor; refuse settings that would read pages online.
+        """Return the reader of *spec*'s engine: the built-in reader, or an Ollama vision model.
 
-        *ollama_client* is the run's client, which the Ollama engine reads with; the built-in
-        reader needs none and is given one all the same.
-
-        Raises:
-            OnlineOcrNotAllowedError: the engine or model would receive the page images
-                on a computer the user does not control.
+        *ollama_client* is the run's client, which the Ollama engine reads with.  The privacy
+        rule is the engines' to meet (:meth:`TextEngines.reader`), before this is asked.
         """
-        cfg = self.config
-        ocr = cfg.ocr
-        factory = self.factory
-        reason = online_ocr_reason(ocr.engine, ocr.model, self.locate(cfg.ollama_url))
-        # With recognition off no page is read, so a model that would read pages online is moot.
-        if reason and cfg.recognition_enabled:
-            raise OnlineOcrNotAllowedError(reason)
-        if ocr.engine == ENGINE_PPOCR:
-            return factory.build_ppocr_ocr(store=self.model_store, stop_event=stop_event)
-        return factory.build_ollama_ocr(
-            model=ocr.model,
+        if spec.engine == ENGINE_PPOCR:
+            return self.factory.build_ppocr_ocr(store=self.model_store, stop_event=stop_event)
+        return self.factory.build_ollama_ocr(
+            model=spec.model,
             client=ollama_client,
-            timeout=cfg.ocr_timeout,
-            temperature=ocr.temperature,
+            timeout=spec.timeout,
+            temperature=spec.temperature,
+        )
+
+    def reading_refusal(self, spec: ReadSpec) -> str:
+        """Return why reading pages with *spec* is refused, ``""`` when allowed or not reading."""
+        return reading_refusal(
+            spec.engine,
+            spec.model,
+            locate=self.locate,
+            ollama_url=self.config.ollama_url,
+            recognition=self.config.recognition_enabled,
+        )
+
+    def build_text_engines(
+        self,
+        ollama_client: OllamaClient,
+        *,
+        online: Callable[[str, str], bool],
+        tmp_dir: Path | None,
+        stop_event: threading.Event | None = None,
+        names: Anonymizer | None = None,
+        sampler: SpeedSampler | None = None,
+        page_reader: PageReader | None = None,
+    ) -> TextEngines:
+        """Return the text engines of this run or comparison, over *ollama_client*.
+
+        The one place the engines are put together, so a run, a comparison and a test get the
+        same connections, windows, ports and sinks.  *online* is Privacy's answer to whether a
+        request leaves this computer.  *tmp_dir* is where prepared pages go; ``None`` builds
+        engines that read no pages (a comparison).  *page_reader* stands in for the engine's
+        reader (a test's).
+        """
+        pages = None
+        if tmp_dir is not None:
+            pages = PagePorts(
+                preparer=self.build_page_preparer(tmp_dir),
+                reader_for=lambda spec: (
+                    page_reader
+                    or self.build_reader(spec, ollama_client=ollama_client, stop_event=stop_event)
+                ),
+                refusal=self.reading_refusal,
+                stop_event=stop_event,
+            )
+        return TextEngines(
+            connections=self.build_connections(ollama_client),
+            online=online,
+            notation=self.build_ocr_postprocessor(),
+            windows=self.resolved_windows(),
+            sinks=EngineSinks(reporter=self.reporter, sampler=sampler),
+            pages=pages,
+            names=names,
         )
 
     def build_scan_places(self, stop_event: threading.Event | None = None) -> ScanPlaces | None:
@@ -463,92 +389,25 @@ class StageBuilder:
         reader = self.factory.build_ppocr_ocr(store=self.model_store, stop_event=stop_event)
         return ScanPlaces(reader, stop_event)
 
-    def build_corrector(self, ollama_client: OllamaClient) -> Corrector | None:
-        """Build the corrector of this run, or ``None`` when proofreading is off.
-
-        The one place that decides which corrector a run uses, so a run and the pieces
-        estimate of the GUI build the same one.  Building is cheap: neither the Ollama client
-        nor the corrector contacts the server, and no anonymizer is built here.
-        *ollama_client* is the run's client, which an Ollama corrector asks.
-
-        The corrector is the exchange over the connection of the chosen provider: a local
-        server is asked through its own API (which knows the window), an online provider
-        through its LangChain model.  Only a connection with a bounded window is wrapped in
-        the chunking corrector, so an online provider keeps handling any length in one request.
-        """
-        cfg = self.config
-        factory = self.factory
-        if not cfg.correction_enabled:
-            return None
-        profile = cfg.correction_profile
-        settings = self._correction_settings()
-        # Step ① is the step whose answer is as long as the text, so its temperature decides
-        # how often a cut-off answer is asked again.
-        tries = correction_policy.cut_off_tries(
-            online=self._correction_is_online(), temperature=profile.temperature
-        )
-        port = self._model_port(
-            cfg.correction_provider,
-            cfg.effective_correction_model,
-            num_ctx=self.resolved_windows().proofreading,
-            temperature=cfg.correction_temperature,
-            ollama_client=ollama_client,
-        )
-        return _chunked(
-            factory.build_corrector(
-                port=port, settings=settings, profile=profile, cut_off_tries=tries
-            ),
-            cfg.language,
-        )
-
-    def build_correction_and_anonymizer(
-        self, ollama_client: OllamaClient
-    ) -> tuple[Corrector | None, Anonymizer | None]:
-        """Build the corrector and the anonymizer, each only when it is enabled.
+    def build_anonymizer_for_run(self) -> Anonymizer | None:
+        """Return the anonymizer of this run, or ``None`` when nothing is removed.
 
         Anonymization does not depend on proofreading: with "Remove personal info" ticked the
         anonymizer is built even when nothing is sent anywhere, so the run can fill the
-        session cache and the anonymized text file has something to write.
+        session cache and the anonymized text file has something to write.  A missing add-on
+        ends a run that sends text, and only costs the preview cache of one that sends none.
         """
         cfg = self.config
-        correction = self.build_corrector(ollama_client)
-        anonymizer: Anonymizer | None = None
-
-        if cfg.anonymization_enabled:
-            try:
-                anonymizer = self.build_anonymizer()
-            except ProviderNotAvailableError as exc:
-                if cfg.correction_enabled:
-                    raise  # text would be sent unprotected: the run must not start
-                # Nothing is sent anywhere, so the missing add-on only costs the preview cache.
-                self.reporter.warn(cli_warning(personal_info_not_removed(exc)))
-
-        return correction, anonymizer
-
-    def _correction_settings(self) -> ProofreadingSettings:
-        """Collect what the teacher set for the proofreading of this run."""
-        cfg = self.config
-        return ProofreadingSettings(
-            level=cfg.correction_level,
-            explanation_language=cfg.explanation_language,
-            teacher_notes=cfg.correction_notes,
-            corrections_only=cfg.correction_output == correction_policy.CorrectionOutput.TEXT,
-        )
-
-    def _correction_is_online(self) -> bool:
-        """Return whether proofreading is processed by an online service.
-
-        The same rule the privacy badge uses (:func:`llm_stage_location`), so a self-hosted
-        provider is shown as local and also gets the local number of tries.  An Ollama server on
-        the internet is online: it is not one of the teacher's own computers.
-        """
-        cfg = self.config
-        where = llm_stage_location(
-            self_hosted=_is_self_hosted(cfg.correction_provider),
-            model=cfg.effective_correction_model,
-            server=self.locate(cfg.ollama_url),
-        )
-        return where is DataLocation.ONLINE
+        if not cfg.anonymization_enabled:
+            return None
+        try:
+            return self.build_anonymizer()
+        except ProviderNotAvailableError as exc:
+            if cfg.correction_enabled:
+                raise  # text would be sent unprotected: the run must not start
+            # Nothing is sent anywhere, so the missing add-on only costs the preview cache.
+            self.reporter.warn(cli_warning(personal_info_not_removed(exc)))
+            return None
 
     def build_anonymizer(self) -> Anonymizer:
         """Return the anonymizer of this config's language and settings.
@@ -578,30 +437,6 @@ class StageBuilder:
         if not self.config.text_anonymized_enabled:
             return None
         return shared or self.build_anonymizer()
-
-    def build_evaluation(
-        self,
-        correction: Corrector | None,
-        ollama_client: OllamaClient,
-    ) -> Evaluator | None:
-        cfg = self.config
-        if not cfg.evaluation_enabled:
-            return None
-        if correction is None:
-            self.reporter.warn(report_text.EVALUATION_NEEDS_CORRECTION)
-            return None
-        return self.factory.build_evaluator(
-            port=self._model_port(
-                cfg.evaluate_provider,
-                cfg.effective_evaluate_model,
-                num_ctx=self.resolved_windows().evaluation,
-                temperature=cfg.evaluate_temperature,
-                ollama_client=ollama_client,
-            ),
-            prompt=cfg.evaluate_prompt,
-            temperature=cfg.evaluate_temperature,
-            think=cfg.evaluate_think,
-        )
 
     def build_ocr_postprocessor(self) -> OcrOutputPostprocessor:
         """Build the notation detector/parser applied to every page of OCR output."""

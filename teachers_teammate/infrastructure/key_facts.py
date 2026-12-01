@@ -1,18 +1,23 @@
 """The facts of this computer that a cache key is made of.
 
-The machine reads its own model folder, asks the operating system for its language and hashes the
-proofreading exchange's prompts, so :mod:`teachers_teammate.cache_keys` stays a pure function.
+The machine reads its own model folder and asks the operating system for its language, so
+:mod:`teachers_teammate.cache_keys` stays a pure function.  What the proofreading exchange's
+requests hash to is the text engines' answer, handed in by the composition root.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
+from ..domain.proofreading.result import StepName
 from ..domain.request_profile import RequestProfile
 from .onnx.store import ModelStore
 from .preprocessing.identity import available_page_steps
-from .proofreading.corrector import exchange_identity
 from .system_locale import system_language
+
+ExchangeIdentity = Callable[..., str]
+"""``(profile, *, steps) -> str``: the engines' cache-key part of an exchange's requests."""
 
 
 @dataclass(frozen=True)
@@ -21,6 +26,8 @@ class MachineKeyFacts:
 
     model_store: ModelStore
     """Where the page models are."""
+    identity: ExchangeIdentity
+    """The text engines' ``exchange_identity``."""
 
     def page_steps(self) -> tuple[str, ...]:
         return available_page_steps(self.model_store)
@@ -30,5 +37,5 @@ class MachineKeyFacts:
         # out, and the key says so.
         return system_language() or ""
 
-    def exchange_identity(self, profile: RequestProfile, *, corrections_only: bool) -> str:
-        return exchange_identity(profile, corrections_only=corrections_only)
+    def exchange_identity(self, profile: RequestProfile, *, steps: tuple[StepName, ...]) -> str:
+        return self.identity(profile, steps=steps)

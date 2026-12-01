@@ -1,0 +1,212 @@
+"""The text engines of one run or one comparison, in one place.
+
+The run, the comparison, the speed test and the evaluation tools ask this class, so the same work
+sends the same requests.  It is built once per run — with the run's connections, its page ports,
+its context windows and its sinks — and asked for the job at
+hand: a proofreading, a content review, a reading.  Building sends nothing: the model is asked
+when the answer is called for, and what a caller can know without a model (the steps' prompts,
+the exchange's part of a cache key, what an exchange costs) is answered from the spec.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+import threading
+from typing import TYPE_CHECKING
+
+from ...domain.correction_policy import cut_off_tries
+from ...domain.engine_specs import ProofreadSpec, ReadSpec, ReviewSpec
+from ...domain.formatted_text import MARKDOWN, PLAIN
+from ...domain.proofreading.result import ExchangeCost, StepName
+from ...exceptions import OnlineOcrNotAllowedError
+from ...interfaces import Evaluator
+from ._chunking import ChunkingCorrector
+from ._content_review import PortEvaluator
+from ._corrector import (
+    build_exchange_corrector,
+    exchange_cost,
+    exchange_identity,
+    exchange_prompts,
+)
+from ._page_reading import PageReadingService
+from ._proofread_text import ProofreadText, SpeedSampler
+from ._specs import proofread_spec, read_spec, review_spec
+
+if TYPE_CHECKING:
+    from ...config import Config
+    from ...domain.context_budget import RunWindows
+    from ...interfaces import Corrector, Reporter
+    from ..ports import ModelConnections, NameHider, NotationReader, PagePreparer, PageReader
+
+
+@dataclass(frozen=True)
+class EngineSinks:
+    """What the engines tell the run: its status lines and warnings, and its speed samples."""
+
+    reporter: Reporter
+    sampler: SpeedSampler | None = None
+    """Turns a proofreading's requests into a speed sample; ``None`` keeps no sample."""
+
+
+@dataclass(frozen=True)
+class PagePorts:
+    """What reading a page needs from outside: the preparation, the readers, the privacy rule."""
+
+    preparer: PagePreparer
+    reader_for: Callable[[ReadSpec], PageReader]
+    """Returns the reader of a spec's engine and model; building one sends nothing."""
+    refusal: Callable[[ReadSpec], str]
+    """Returns why reading with a spec is refused, ``""`` when it is allowed: Privacy's rule."""
+    stop_event: threading.Event | None = None
+    """The run's *stop now*, which abandons the page being read."""
+
+
+class TextEngines:
+    """The text engines of one run or one comparison: the one place a caller asks."""
+
+    def __init__(
+        self,
+        *,
+        connections: ModelConnections,
+        online: Callable[[str, str], bool],
+        notation: NotationReader,
+        windows: RunWindows,
+        sinks: EngineSinks,
+        pages: PagePorts | None,
+        names: NameHider | None = None,
+    ) -> None:
+        """Hold what the engines of one run share.
+
+        Args:
+            connections: Opens the connection to a model, per model and stage.
+            online: ``online(provider, model)``: whether a request leaves this computer, as
+                Privacy classifies it; it sets how often a cut-off answer is asked again.
+            notation: Reads a model's answer into the app's notation.
+            windows: The context windows of this run.
+            sinks: Where the status lines, the warnings and the speed samples go.
+            pages: What reading a page needs; ``None`` for engines that read no pages (the
+                evaluation tools'), whose :meth:`reader` refuses.
+            names: Hides and restores the names of a text; ``None`` when hiding is off.
+        """
+        self._connections = connections
+        self._online = online
+        self._notation = notation
+        self._windows = windows
+        self._sinks = sinks
+        self._pages = pages
+        self._names = names
+
+    # ── the specs of this run ────────────────────────────────────────────────
+
+    def proofread_spec(self, config: Config) -> ProofreadSpec:
+        """Return the proofreading spec of *config*, as a run with these settings builds it."""
+        return proofread_spec(
+            config,
+            self._windows,
+            online=self._online(config.correction_provider, config.effective_correction_model),
+        )
+
+    def review_spec(self, config: Config) -> ReviewSpec:
+        """Return the content-review spec of *config*."""
+        return review_spec(config, self._windows)
+
+    def read_spec(self, config: Config) -> ReadSpec:
+        """Return the reading spec of *config*."""
+        return read_spec(config)
+
+    # ── the engines ──────────────────────────────────────────────────────────
+
+    def proofreader(self, spec: ProofreadSpec) -> ProofreadText:
+        """Return the unit that proofreads one text as *spec* asks.
+
+        The unit hides the names, leaves the printed text out, splits a text longer than one
+        request, and puts the names back; the requests are the exchange's own, sent over the
+        connection this spec opens.
+        """
+        port = self._connections.open(
+            spec.provider,
+            spec.model,
+            window=spec.window,
+            temperature=spec.profile.review_temperature,
+        )
+        corrector = build_exchange_corrector(
+            port,
+            notation=self._notation,
+            spec=spec,
+            cut_off_tries=cut_off_tries(online=spec.online, temperature=spec.profile.temperature),
+        )
+        return ProofreadText(
+            _chunked(corrector, spec.language),
+            self._names,
+            spec.language,
+            reporter=self._sinks.reporter,
+            sampler=self._sinks.sampler,
+        )
+
+    def reviewer(self, spec: ReviewSpec) -> Evaluator:
+        """Return the content review of *spec*: one request about a corrected text."""
+        return PortEvaluator(
+            self._connections.open(
+                spec.provider, spec.model, window=spec.window, temperature=spec.temperature
+            ),
+            spec.prompt,
+            temperature=spec.temperature,
+            think=spec.think,
+        )
+
+    def reader(self, spec: ReadSpec) -> PageReadingService:
+        """Return what prepares and reads the pages of a document as *spec* asks.
+
+        The privacy rule is met here, before any reader is built, so no caller reaches a page
+        reader without it.
+
+        Raises:
+            OnlineOcrNotAllowedError: the engine or model would receive the page images on a
+                computer the teacher does not control.
+            RuntimeError: these engines were built without page ports.
+        """
+        if self._pages is None:
+            raise RuntimeError("these text engines read no pages: they have no page ports")
+        reason = self._pages.refusal(spec)
+        if reason:
+            raise OnlineOcrNotAllowedError(reason)
+        return PageReadingService(
+            preparer=self._pages.preparer,
+            recipe=spec.recipe,
+            reader=self._pages.reader_for(spec),
+            notation=self._notation,
+            language=spec.language,
+            stop_event=self._pages.stop_event,
+        )
+
+    # ── what a job sends, without sending it ─────────────────────────────────
+
+    def prompts(self, spec: ProofreadSpec) -> tuple[tuple[StepName, str], ...]:
+        """Return the system prompts of the steps *spec* runs, in step order."""
+        return exchange_prompts(spec.profile, steps=spec.steps, exchange=spec.exchange_id)
+
+    def cache_part(self, spec: ProofreadSpec) -> str:
+        """Return what names *spec*'s requests in a cache key."""
+        return exchange_identity(spec.profile, steps=spec.steps, exchange=spec.exchange_id)
+
+    def cost(self, spec: ProofreadSpec) -> ExchangeCost:
+        """Return what *spec*'s exchange costs per page and per 100 words."""
+        return exchange_cost(spec.exchange_id)
+
+
+def _chunked(corrector: Corrector, language: str) -> Corrector:
+    """Wrap *corrector* so a text longer than one request is proofread in pieces.
+
+    Only a corrector with a bounded request window is wrapped; an online provider reports
+    ``None`` and keeps handling any length in one request.  The wrapper asks for the budget
+    again on every call, because it depends on the text's notation, so this asks for both
+    notations and wraps when either is bounded.
+    """
+    budgets = (
+        corrector.max_text_chars(language, text_format=PLAIN),
+        corrector.max_text_chars(language, text_format=MARKDOWN),
+    )
+    if all(budget is None for budget in budgets):
+        return corrector
+    return ChunkingCorrector(corrector)

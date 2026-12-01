@@ -96,9 +96,7 @@ WIDE_FUNCTIONS: dict[str, int] = {
     "teachers_teammate/interfaces.py::DocumentCreator.create": 9,
     "teachers_teammate/infrastructure/ollama_client.py::OllamaClient.chat": 11,
     "teachers_teammate/infrastructure/ollama_client.py::OllamaClient.chat_with_stats": 10,
-    "teachers_teammate/infrastructure/workflow/proofread_unit.py::proofread_unit_for": 9,
-    "teachers_teammate/infrastructure/proofreading/corrector.py::ollama_exchange_corrector": 12,
-    "teachers_teammate/infrastructure/proofreading/exchanges/text_first.py::TextFirstExchange._ask_explain": 9,
+    "teachers_teammate/application/engines/_text_first.py::TextFirstExchange._ask_explain": 9,
     "teachers_teammate/infrastructure/state_repository.py"
     "::StateRepository.record_preview_artifact": 9,
     "teachers_teammate/infrastructure/state_repository.py"

@@ -46,10 +46,9 @@ from teachers_teammate.infrastructure.ollama_client import OllamaClient
 from teachers_teammate.infrastructure.ollama_server_client import OllamaServerClient
 from teachers_teammate.infrastructure.speed_store import SampleStore
 from teachers_teammate.infrastructure.stage_builder import PipelineComponentFactory
-from teachers_teammate.infrastructure.workflow.proofread_text import ProofreadOutcome
-from teachers_teammate.infrastructure.workflow.proofread_unit import proofread_unit_for
+from teachers_teammate.application.engines import ProofreadOutcome
 from teachers_teammate.messages import MessageKey
-from tests.conftest import make_config, make_key_facts
+from tests.conftest import make_config, make_key_facts, proofreading_unit
 from tests.fakes.fake_ollama import FakeOllama
 from tests.fakes.fake_ollama_program import FakeOllamaProgram
 from tests.fakes.fake_server_discovery import FakeServerDiscovery
@@ -945,7 +944,7 @@ def test_a_missing_provider_package_is_a_runtime_error(tmp_path: Path) -> None:
         ComparisonParts(
             store=_Results(),
             option_marks=_Marks(),
-            unit_for=lambda config, *, reporter, stop_event=None: proofread_unit_for(
+            unit_for=lambda config, *, reporter, stop_event=None: proofreading_unit(
                 config,
                 # The factory a run gets: it builds the provider's own chat model, which is where
                 # a package that is not installed shows up.
@@ -985,7 +984,7 @@ def test_proofreading_switched_off_is_a_rows_words(tmp_path: Path) -> None:
             store=results,
             option_marks=_Marks(),
             # The unit as a run builds it, so the build itself is what refuses here.
-            unit_for=lambda config, *, reporter, stop_event=None: proofread_unit_for(
+            unit_for=lambda config, *, reporter, stop_event=None: proofreading_unit(
                 config,
                 factory=PipelineComponentFactory(),
                 model_store=MagicMock(),
@@ -1224,7 +1223,7 @@ def test_a_stop_event_that_is_set_ends_the_request_of_a_local_model(tmp_path: Pa
             correction_model="qwen3:8b",
             anonymization_enabled=False,
         )
-        unit = proofread_unit_for(
+        unit = proofreading_unit(
             config,
             factory=PipelineComponentFactory(),
             model_store=MagicMock(),

@@ -27,8 +27,17 @@ from tests.fakes.memory_settings import MemorySettings
 
 if TYPE_CHECKING:
     from teachers_teammate.application.api_keys import ApiKeys
+    from teachers_teammate.application.engines import ProofreadText, TextEngines
     from teachers_teammate.application.ports import SecretStore
+    from teachers_teammate.config import Config
+    from teachers_teammate.domain.hardware_profile import HardwareDetection
+    from teachers_teammate.domain.ollama_address import ServerLocator
+    from teachers_teammate.infrastructure.ollama_client import ClientFactory
+    from teachers_teammate.infrastructure.onnx.store import ModelStore
+    from teachers_teammate.infrastructure.speed_store import SampleStore
+    from teachers_teammate.infrastructure.stage_builder import PipelineComponentFactory
     from teachers_teammate.infrastructure.teacher_work_store import TeacherWorkStore
+    from teachers_teammate.interfaces import Reporter
 
 # Use headless Qt in CI/local Bazel test runs unless explicitly overridden.
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -309,10 +318,11 @@ def make_key_facts():
     The cache keys a document gets are worked out from these; a test never reads the models of
     the machine it runs on.
     """
+    from teachers_teammate.application.engines import exchange_identity  # noqa: PLC0415
     from teachers_teammate.infrastructure.key_facts import MachineKeyFacts  # noqa: PLC0415
     from teachers_teammate.infrastructure.onnx.store import ModelStore  # noqa: PLC0415
 
-    return MachineKeyFacts(ModelStore())
+    return MachineKeyFacts(ModelStore(), exchange_identity)
 
 
 def pipeline_dependencies(tmp_path: Path, **fields: object):
@@ -321,6 +331,7 @@ def pipeline_dependencies(tmp_path: Path, **fields: object):
     The teacher's work and the model folder are the app's own stores, which the autouse fixtures
     point at empty temporary folders: a run and the test that set the work up see one folder.
     """
+    from teachers_teammate.application.engines import exchange_identity  # noqa: PLC0415
     from teachers_teammate.infrastructure.key_facts import MachineKeyFacts  # noqa: PLC0415
     from teachers_teammate.infrastructure.ollama_client import OllamaClient  # noqa: PLC0415
     from teachers_teammate.infrastructure.onnx.store import ModelStore  # noqa: PLC0415
@@ -338,8 +349,94 @@ def pipeline_dependencies(tmp_path: Path, **fields: object):
         "locate": locate,
     }
     values.update(fields)
-    values.setdefault("key_facts", MachineKeyFacts(values["model_store"]))
+    values.setdefault("key_facts", MachineKeyFacts(values["model_store"], exchange_identity))
+    values.setdefault("llm_online", llm_online)
     return PipelineDependencies(**values)  # ty: ignore[invalid-argument-type]
+
+
+def llm_online(
+    provider: str, model: str, ollama_url: str, *, locate: ServerLocator = locate
+) -> bool:
+    """Return whether a request to *model* on *provider* leaves this computer, as Privacy says.
+
+    The privacy rule over the provider modules, with the tests' :func:`locate` unless a test places
+    its server elsewhere.
+    """
+    from teachers_teammate.domain.data_location import (  # noqa: PLC0415
+        DataLocation,
+        llm_stage_location,
+    )
+    from teachers_teammate.domain.providers import provider_info  # noqa: PLC0415
+
+    # The domain rule Privacy's ``data_flow.llm_online`` applies; an infrastructure test cannot
+    # import the application layer.  ``test_text_engines`` holds the two to the same answers.
+    info = provider_info(provider)
+    where = llm_stage_location(
+        self_hosted=info is not None and info.self_hosted, model=model, server=locate(ollama_url)
+    )
+    return where is DataLocation.ONLINE
+
+
+def text_engines(  # noqa: PLR0913  # one keyword per part a run hands the engines
+    config: Config,
+    *,
+    reporter: Reporter,
+    samples: SampleStore,
+    stop_event: threading.Event | None = None,
+    factory: PipelineComponentFactory | None = None,
+    model_store: ModelStore | None = None,
+    client_factory: ClientFactory | None = None,
+    hardware: HardwareDetection | None = None,
+    locate: ServerLocator = locate,
+) -> TextEngines:
+    """Return the text engines of *config*, built as a comparison builds them.
+
+    One client carries the stop event and the sample sink, and the engines are put together by
+    the one place a run and a comparison use (``StageBuilder.build_text_engines``).  Building
+    contacts no server.
+    """
+    from teachers_teammate.infrastructure.ollama_client import OllamaClient  # noqa: PLC0415
+    from teachers_teammate.infrastructure.onnx.store import ModelStore  # noqa: PLC0415
+    from teachers_teammate.infrastructure.run_stats import (  # noqa: PLC0415
+        RunStatsCollector,
+        StepSampler,
+    )
+    from teachers_teammate.infrastructure.stage_builder import (  # noqa: PLC0415
+        PipelineComponentFactory,
+        StageBuilder,
+    )
+
+    collector = RunStatsCollector(config.ollama_url, samples.add)
+    client = (client_factory or OllamaClient)(
+        config.ollama_url, cancel_event=stop_event, stats_sink=collector.record
+    )
+    builder = StageBuilder(
+        config=config,
+        factory=factory or PipelineComponentFactory(),
+        model_store=model_store or ModelStore(),
+        reporter=reporter,
+        hardware=hardware,
+        locate=locate,
+    )
+    return builder.build_text_engines(
+        client,
+        online=lambda provider, model: llm_online(
+            provider, model, config.ollama_url, locate=locate
+        ),
+        tmp_dir=None,
+        names=builder.build_anonymizer() if config.anonymization_enabled else None,
+        sampler=StepSampler(collector),
+    )
+
+
+def proofreading_unit(config: Config, **engines: Any) -> ProofreadText:
+    """Return the unit that proofreads one text with *config*, built as a comparison builds it.
+
+    A test that needs the real unit behind a comparison's ``unit_for`` gets it here, from the
+    same engines (:func:`text_engines`) and the same spec a run uses.
+    """
+    built = text_engines(config, **engines)
+    return built.proofreader(built.proofread_spec(config))
 
 
 # ── Network isolation ──────────────────────────────────────────────────────

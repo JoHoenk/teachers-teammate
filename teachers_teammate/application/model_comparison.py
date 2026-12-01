@@ -43,7 +43,6 @@ from typing import TYPE_CHECKING
 from .. import __version__
 from ..cache_keys import sent_record, with_task_text
 from ..config import Config
-from ..domain.correction_policy import CorrectionOutput
 from ..domain.data_location import StageLocation
 from ..domain.formatted_text import TextFormat, normalize_text_format
 from ..domain.model_fit import Suitability
@@ -59,7 +58,15 @@ from ..domain.teacher_work import text_identity
 from ..domain.text import Text
 from ..exceptions import RunStoppedError, StageError
 from ..interfaces import LoggingReporter, Reporter
-from ..messages import Message, detail, kind_of, log_failure, message_of, model_not_compared
+from ..messages import (
+    Message,
+    detail,
+    kind_of,
+    log_failure,
+    message_of,
+    model_not_compared,
+    proofreading_not_compared,
+)
 from .document_view import DocumentStateView
 from .ollama_server import OllamaServerService
 from .ports import (
@@ -374,6 +381,13 @@ class ModelComparisonService:
         The model it loaded is unloaded afterwards, whether the answer came, failed or was
         stopped.
         """
+        if not config.correction_enabled:
+            # Proofreading is switched off, so there is no request to make and nothing to say
+            # about the model's answer: the row says what is missing instead of asking.
+            return ComparedRun(
+                candidate=candidate,
+                failure=model_not_compared(candidate.model, proofreading_not_compared()),
+            )
         variant = self.variant(config, candidate)
         key = with_task_text(variant, self._key(variant), source.task_text)
         if source.own(key):
@@ -444,8 +458,7 @@ class ModelComparisonService:
             ),
             digest=self._digest(candidate, config.ollama_url),
             exchange=self._facts.exchange_identity(
-                config.correction_profile,
-                corrections_only=config.correction_output == CorrectionOutput.TEXT,
+                config.correction_profile, steps=config.correction_steps
             ),
             app_version=__version__,
             created=time.time(),

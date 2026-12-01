@@ -80,7 +80,7 @@ class ReaderService:
             ocr,
             tmp_dir,
             self._model_store,
-            self._component_factory.build_preprocessor,
+            self._component_factory.build_page_preparer,
         )
 
     def resolve_preview_tmp_dir(self) -> Path:

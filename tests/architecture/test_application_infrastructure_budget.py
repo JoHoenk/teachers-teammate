@@ -27,36 +27,39 @@ PREFIX = "teachers_teammate.infrastructure"
 PINNED = {
     "addons.py": 6,
     "anonymization.py": 6,
-    "correction_options.py": 1,
     "export.py": 1,
     "reader.py": 4,
     "run.py": 13,
     "run_checks.py": 1,
     "setup_plan.py": 3,
-    "speed_estimates.py": 6,
+    "speed_estimates.py": 5,
     "stored_results.py": 2,
 }
 """The ratchet: a module's imported names from ``infrastructure``.  Only ever lowered."""
 
-#: The composition root names the concrete classes on purpose: it is the one place that wires them.
-COMPOSITION_ROOT = "composition.py"
+#: The composition roots name the concrete classes on purpose: they are the places that wire them.
+COMPOSITION_ROOTS = frozenset({"composition.py", "tool_composition.py"})
 
 
-def _resolved(node: ast.ImportFrom) -> str:
-    """Return the module an ``ImportFrom`` names, as a dotted path from the package."""
+def _resolved(node: ast.ImportFrom, folders: tuple[str, ...]) -> str:
+    """Return the module an ``ImportFrom`` names, as a dotted path from the package.
+
+    *folders* are the folders of the importing module below the package, so ``..`` from
+    ``application/x.py`` is the package and ``...`` from ``application/engines/x.py`` is too.
+    """
     module = node.module or ""
-    if node.level == 1:
+    if not node.level:
         return module
-    # Every module of this layer sits one folder below the package, so level 2 is the package.
-    return f"{PACKAGE}.{module}" if module else PACKAGE
+    base = list(folders[: len(folders) - (node.level - 1)])
+    return ".".join([PACKAGE, *base, *([module] if module else [])])
 
 
-def _names(path: Path) -> int:
+def _names(path: Path, folders: tuple[str, ...]) -> int:
     """Return how many names *path* imports from an ``infrastructure`` module."""
     count = 0
     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
         if isinstance(node, ast.ImportFrom):
-            module = _resolved(node)
+            module = _resolved(node, folders)
             if module == PACKAGE:  # from .. import infrastructure
                 count += sum(alias.name == "infrastructure" for alias in node.names)
             elif module == PREFIX or module.startswith(f"{PREFIX}."):
@@ -69,12 +72,14 @@ def _names(path: Path) -> int:
 def _reach() -> dict[str, int]:
     """Return ``{module: count}`` of the names imported from ``infrastructure``, biggest first."""
     found: dict[str, int] = {}
-    for path in sorted(layer_dir(LAYER).glob("*.py")):
-        if path.name == COMPOSITION_ROOT:
+    layer = layer_dir(LAYER)
+    for path in sorted(layer.rglob("*.py")):
+        relative = path.relative_to(layer).as_posix()
+        if relative in COMPOSITION_ROOTS:
             continue
-        count = _names(path)
+        count = _names(path, tuple(path.relative_to(layer).parts[:-1]))
         if count:
-            found[path.name] = count
+            found[relative] = count
     return dict(sorted(found.items(), key=lambda item: (-item[1], item[0])))
 
 

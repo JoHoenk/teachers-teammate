@@ -19,7 +19,6 @@ from pathlib import Path
 from .config import Config, OcrConfig
 from .domain.anonymization import resolve_anonymizer_config
 from .domain.context_budget import RunWindows, window_from_setting
-from .domain.correction_policy import CorrectionOutput
 from .domain.data_location import ENGINE_PPOCR, SentRecord
 from .domain.freshness import ExpectedHashes, compute_config_hash
 from .domain.key_facts import KeyFacts
@@ -211,9 +210,7 @@ def correction_key(config: Config, windows: RunWindows | None, facts: KeyFacts) 
         config.correction_provider,
         config.effective_correction_model,
         config.language,
-        facts.exchange_identity(
-            profile, corrections_only=config.correction_output == CorrectionOutput.TEXT
-        ),
+        facts.exchange_identity(profile, steps=config.correction_steps),
         # What the teacher set changes the answer itself, so it belongs in the key.
         config.correction_level,
         config.explanation_language,

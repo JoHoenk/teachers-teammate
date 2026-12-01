@@ -9,8 +9,13 @@ import pytest
 from teachers_teammate.exceptions import TRUNCATED_MESSAGE, RunStoppedError
 from teachers_teammate.infrastructure.ollama_client import OllamaClient
 from teachers_teammate.infrastructure.proofreading.ollama_port import OllamaPort
-from teachers_teammate.infrastructure.proofreading.port import StepRequest
-from tests.fakes.fake_ollama import CHAT_ANSWER, ChatReport, FakeOllama
+from teachers_teammate.application.ports import StepRequest
+from tests.fakes.fake_ollama import (
+    CHAT_ANSWER,
+    UNREACHABLE_URL,
+    ChatReport,
+    FakeOllama,
+)
 
 
 def _request() -> StepRequest:
@@ -36,10 +41,10 @@ def test_a_cut_off_answer_reports_no_figures_of_the_request_before_it() -> None:
         cut_off = port.ask_text(_request())
 
     assert (whole.raw, whole.failure) == (CHAT_ANSWER, "")
-    assert (whole.prompt_tokens, whole.answer_tokens) == (810, 92)
+    assert (whole.figures.prompt_tokens, whole.figures.answer_tokens) == (810, 92)
     assert cut_off.failure == "truncated"
     assert cut_off.error == TRUNCATED_MESSAGE
-    assert (cut_off.prompt_tokens, cut_off.answer_tokens) == (None, None)
+    assert (cut_off.figures.prompt_tokens, cut_off.figures.answer_tokens) == (None, None)
 
 
 def test_a_request_too_long_for_the_window_carries_no_figures() -> None:
@@ -59,10 +64,10 @@ def test_a_request_too_long_for_the_window_carries_no_figures() -> None:
             StepRequest(step="correct", system="Correct the text.", user="Hund " * 100_000)
         )
 
-    assert (whole.prompt_tokens, whole.answer_tokens) == (810, 92)
+    assert (whole.figures.prompt_tokens, whole.figures.answer_tokens) == (810, 92)
     assert too_long.failure == "truncated"
     assert too_long.error == TRUNCATED_MESSAGE
-    assert (too_long.prompt_tokens, too_long.answer_tokens) == (None, None)
+    assert (too_long.figures.prompt_tokens, too_long.figures.answer_tokens) == (None, None)
 
 
 def test_a_stopped_request_is_not_a_failed_one() -> None:
@@ -80,3 +85,47 @@ def test_a_stopped_request_is_not_a_failed_one() -> None:
 
         with pytest.raises(RunStoppedError):
             port.ask_text(_request())
+
+
+def test_a_finished_answer_carries_the_figures_of_its_request() -> None:
+    """
+    Given  a server that reports why it stopped, its counts, its durations and its load time
+    When   the port sends a request
+    Then   the answer carries them all in seconds, apart from the number other requests read as
+           this one's
+    """
+    with FakeOllama() as fake:
+        fake.install("m:1b")
+        fake.report(ChatReport(prompt_eval_count=810, eval_count=92))
+        port = OllamaPort(OllamaClient(fake.url), "m:1b")
+
+        whole = port.ask_text(_request())
+
+    assert (
+        whole.figures.done_reason,
+        whole.figures.prompt_tokens,
+        whole.figures.answer_tokens,
+    ) == ("stop", 810, 92)
+    assert (
+        whole.figures.prompt_seconds,
+        whole.figures.answer_seconds,
+        whole.figures.load_seconds,
+    ) == (0.3, 0.2, 1.5)
+    assert whole.figures.total_seconds > 0.0
+
+
+def test_a_request_that_never_reaches_the_server_carries_the_message_not_a_sentence() -> None:
+    """
+    Given  a server that is not listening
+    When   the port sends a request
+    Then   the answer fails as transport with the message the error was raised with, and no
+           sentence of its own: the step that sent the request words the failure
+    """
+    port = OllamaPort(OllamaClient(UNREACHABLE_URL), "m:1b")
+
+    answer_ = port.ask_text(_request())
+
+    assert answer_.failure == "transport"
+    assert answer_.cause is not None
+    assert answer_.error == ""
+    assert str(answer_.cause) != ""

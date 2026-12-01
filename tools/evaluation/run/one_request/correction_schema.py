@@ -7,7 +7,7 @@ language and names no language, because it addresses the model, not the teacher.
 
 ``pydantic`` arrives with ``ollama`` and ``langchain-core``, so importing this module adds no
 dependency.  It belongs to the evaluation baseline: the app's own steps carry their schemas in
-``teachers_teammate/infrastructure/proofreading/schemas.py``.
+``teachers_teammate/application/engines/_schemas.py``.
 """
 
 from __future__ import annotations

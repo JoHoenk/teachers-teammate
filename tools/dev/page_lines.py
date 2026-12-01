@@ -224,7 +224,7 @@ def _report(pages: Sequence[Page]) -> str:
 
 def _prepared(image: Path, tmp_dir: Path, ocr: OcrConfig, store: ModelStore) -> Path:
     """Return *image* prepared the way a run prepares it: the preset ``R``."""
-    preprocessor = StepPipeline(steps_for(ocr, store), tmp_dir=tmp_dir)
+    preprocessor = StepPipeline(steps_for(ocr.recipe, store), tmp_dir=tmp_dir)
     prepared, _steps = preprocessor.preprocess(image)
     return prepared
 
@@ -271,7 +271,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                         return 1
                 source = rendered[case.image][case.page]
             try:
-                reading = reader.read_page(_prepared(source, Path(tmp), ocr, store), args.language)
+                reading = reader.read(
+                    _prepared(source, Path(tmp), ocr, store), language=args.language
+                )
             except (ModelMissingError, OCRError) as error:
                 print(str(error), file=sys.stderr)
                 return 1

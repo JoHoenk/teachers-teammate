@@ -350,7 +350,7 @@ def _check_reader_runtime() -> str | None:
 
 def _check_scan_places() -> str | None:
     """Align two short texts by their characters, as the scan's marks are made."""
-    from teachers_teammate.infrastructure.text_alignment import opcodes  # noqa: PLC0415
+    from teachers_teammate.application.engines import opcodes  # noqa: PLC0415
 
     found = opcodes("Die Katze", "Die Kotze")
     if [tag for tag, *_ in found] != ["equal", "replace", "equal"]:

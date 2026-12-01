@@ -47,9 +47,9 @@ class _FakeFacts:
         self.asked += 1
         return self.language
 
-    def exchange_identity(self, profile: RequestProfile, *, corrections_only: bool) -> str:
+    def exchange_identity(self, profile: RequestProfile, *, steps: tuple[str, ...]) -> str:
         self.asked += 1
-        return f"exchange|{profile.fingerprint()}|{'text' if corrections_only else 'review'}"
+        return f"exchange|{profile.fingerprint()}|{'-'.join(steps)}"
 
 
 def test_the_keys_need_nothing_from_the_computer_but_the_facts(tmp_path: Path) -> None:

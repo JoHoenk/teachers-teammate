@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
+from .proofreading.result import StepName
 from .request_profile import RequestProfile
 
 
@@ -28,6 +29,6 @@ class KeyFacts(Protocol):
         """Return the language this computer is set to, for the automatic extra model."""
         ...
 
-    def exchange_identity(self, profile: RequestProfile, *, corrections_only: bool) -> str:
-        """Return what names the proofreading exchange's requests for *profile* in a key."""
+    def exchange_identity(self, profile: RequestProfile, *, steps: tuple[StepName, ...]) -> str:
+        """Return what names the requests of *steps*, as *profile* asks them, in a key."""
         ...

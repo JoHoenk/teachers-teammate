@@ -33,6 +33,8 @@ from dataclasses import dataclass
 import json
 from typing import Any
 
+from teachers_teammate.application.ports import ModelPort, PortAnswer, StepRequest
+from teachers_teammate.application.tool_composition import engines_over, tool_engines
 from teachers_teammate.domain.context_budget import (
     BASE_NUM_CTX,
     ContextBudget,
@@ -48,8 +50,6 @@ from teachers_teammate.domain.request_profile import (
 )
 from teachers_teammate.infrastructure.ollama_client import OllamaClient
 from teachers_teammate.infrastructure.ollama_request import ChatStats
-from teachers_teammate.infrastructure.proofreading.corrector import ollama_exchange_corrector
-from teachers_teammate.infrastructure.proofreading.port import PortAnswer, StepRequest
 
 from ..core import protocol_table
 from ..core.hashing import sha256_text
@@ -67,9 +67,7 @@ from ..core.modes import (
 from .app_corrector import (
     ONE_REQUEST_EXCHANGES,
     RUNNABLE_SETUPS,
-    OnlyStepsPort,
-    app_corrector_factory,
-    innermost,
+    proofreader_factory,
     steps_that_run,
 )
 from .one_request.answer_format import ANSWER_FORMAT_VERSION
@@ -290,13 +288,12 @@ def _captured(
             quietly change shape.
     """
     client = _CapturingClient()
-    corrector = app_corrector_factory(
-        client,
-        timeout=60.0,
+    corrector = proofreader_factory(
+        tool_engines(client.base_url, client=client, timeout=60.0, window=NUM_CTX),
         exchange=exchange,
         steps=ALL_STEPS,
-        num_ctx=NUM_CTX,
         profile=profile,
+        num_ctx=NUM_CTX,
     )("fingerprint", 0.0)
     name = LANGUAGE_NAMES[code]
     corrector.correct(_PROBE_TEXT, name, text_format=PLAIN)
@@ -306,7 +303,7 @@ def _captured(
             f"the fingerprint expected {expected} request(s) for {exchange}/{code}, "
             f"the corrector sent {len(client.requests)}"
         )
-    budget = innermost(corrector).max_text_chars(name, text_format=PLAIN)
+    budget = corrector.max_text_chars(name, text_format=PLAIN)
     return client.requests, int(budget or 0)
 
 
@@ -314,21 +311,27 @@ class _CapturingPort:
     """A model port that keeps every request of the exchange and answers each step validly.
 
     The probe text ``Probe.`` is "corrected" to ``Probe!``: one edit, so step ② is asked, and
-    step ③ answers that nothing is unclear.  What each step sends — its system and user message,
-    its answer schema, its thinking and its answer budget — is the request side of the exchange;
-    the temperature belongs to the run and is not kept.
+    step ③ answers that nothing is unclear.  The first answer of step ① is cut off, so the try a
+    measured run makes after a cut-off answer is part of the capture: changing how often a run
+    asks again changes the fingerprint.  What each step sends — its system and user message, its
+    answer schema, its thinking and its answer budget — is the request side of the exchange; the
+    temperature belongs to the run and is not kept.
     """
 
     def __init__(self) -> None:
         self.requests: list[dict[str, Any]] = []
+        self._cut_off = False
 
     def window(self) -> ContextBudget:
         """Return the window the protocol measures at."""
         return ContextBudget(NUM_CTX)
 
     def ask_text(self, req: StepRequest) -> PortAnswer:
-        """Keep *req* and answer a corrected probe text."""
+        """Keep *req*; cut off the first answer of step ①, then answer a corrected probe text."""
         self._keep(req)
+        if req.step == "correct" and not self._cut_off:
+            self._cut_off = True
+            return PortAnswer(failure="truncated", error="cut off by the fingerprint")
         return PortAnswer(raw="Probe!")
 
     def ask_structured(self, req: StepRequest) -> PortAnswer:
@@ -357,35 +360,41 @@ class _CapturingPort:
         )
 
 
+class _CapturingConnections:
+    """The connections of a capture: every model and stage is asked through one recording port."""
+
+    def __init__(self, port: _CapturingPort) -> None:
+        self._port = port
+
+    def open(self, provider: str, model: str, *, window: int, temperature: float) -> ModelPort:
+        """Return the recording port, whatever is asked for."""
+        del provider, model, window, temperature  # one port records every request
+        return self._port
+
+
 def _captured_exchange(
     code: str, profile: RequestProfile, steps: tuple[Step, ...]
 ) -> tuple[list[dict[str, Any]], int]:
     """Return the requests the exchange sends for the probe text, and its text budget.
 
-    *steps* limits the capture to those steps, narrowed by *profile* as a run narrows them; the
-    other steps are refused at the port exactly as a run refuses them, so what is captured is what
-    that run sends.
+    The corrector is the one a measured run builds (:func:`~.app_corrector.proofreader_factory`
+    over the tools' engines), at the temperature *profile* gives step ①: the steps it sends, the
+    text budget it cuts by and how often it asks again after a cut-off answer are the run's.
 
     Raises:
-        RuntimeError: if the exchange sent another number of requests than its steps, so the
-            capture cannot quietly change shape.
+        RuntimeError: if the exchange sent another number of requests than its steps and the one
+            try after the cut-off answer, so the capture cannot quietly change shape.
     """
     port = _CapturingPort()
-    ran = steps_that_run(steps, profile)
-    asked = frozenset(step.value for step in ran)
-    every = frozenset(step.value for step in ALL_STEPS)
-    sent_to = port if asked >= every else OnlyStepsPort(port, asked)
-    corrector = ollama_exchange_corrector(
-        OllamaClient("http://capture.invalid"),
-        "fingerprint",
-        timeout=60.0,
-        num_ctx=NUM_CTX,
-        profile=profile,
-        port=sent_to,
+    engines = engines_over(
+        _CapturingConnections(port), online=lambda _provider, _model: False, window=NUM_CTX
     )
+    corrector = proofreader_factory(
+        engines, exchange=Exchange.TEXT_FIRST, steps=steps, profile=profile, num_ctx=NUM_CTX
+    )("fingerprint", profile.temperature)
     name = LANGUAGE_NAMES[code]
     corrector.correct(_PROBE_TEXT, name, text_format=PLAIN)
-    expected = len(asked)
+    expected = len(steps_that_run(steps, profile)) + 1
     if len(port.requests) != expected:
         raise RuntimeError(
             f"the fingerprint expected {expected} request(s) for exchange/{code}, "
@@ -397,7 +406,7 @@ def _captured_exchange(
 def fingerprint() -> dict:
     """Return the request side of a run: what the fingerprint hashes, as sorted JSON.
 
-    Captured from the correctors a run builds (:func:`~.app_corrector.app_corrector_factory` and
+    Captured from the correctors a run builds (:func:`~.app_corrector.proofreader_factory` and
     the app's exchange): for every answer mode, language and profile variant, a hash of every
     request the probe text produces (system and user message, answer schema, options) and the
     text budget the app splits a long text by; plus the repair message and the answer format

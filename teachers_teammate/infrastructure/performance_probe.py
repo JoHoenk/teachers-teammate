@@ -219,7 +219,7 @@ def sample_page_image(tmp_dir: Path, *, ocr: OcrConfig, store: ModelStore) -> tu
     from .preprocessing.steps import StepPipeline  # noqa: PLC0415
 
     drawn = draw_test_page(tmp_dir / "speed-test-page.png", dpi=ocr.pdf_render_dpi)
-    preprocessor = StepPipeline(steps_for(ocr, store), tmp_dir=tmp_dir)
+    preprocessor = StepPipeline(steps_for(ocr.recipe, store), tmp_dir=tmp_dir)
     processed, _steps = preprocessor.preprocess(drawn)
     return drawn, processed
 

@@ -101,6 +101,11 @@ _PREVIEW_KEYS: dict[str, str] = {
 }
 
 
+def _no_exchange(*_args: object, **_kwargs: object) -> str:
+    """Fail: a reading or preview key names no proofreading exchange."""
+    raise AssertionError("the exchange identity is not part of this key")
+
+
 # ── The matrix ─────────────────────────────────────────────────────────────
 
 
@@ -242,7 +247,7 @@ def _hidden_configs(tmp_path: Path) -> dict[str, Config]:
 def _ocr_keys(tmp_path: Path) -> dict[str, str]:
     """Return the OCR key of every case of the matrix."""
     return {
-        name: ocr_key(config, source, MachineKeyFacts(store))
+        name: ocr_key(config, source, MachineKeyFacts(store, _no_exchange))
         for name, (config, source, store) in _ocr_configs(tmp_path).items()
     }
 
@@ -253,7 +258,7 @@ def _preview_keys(tmp_path: Path) -> dict[str, str]:
     keys: dict[str, str] = {}
     for name in ("ppocr/auto/models/pdf", "ollama/auto/models/pdf-never"):
         config, source, store = configs[name]
-        keys[name] = preview_key(config, source, "6f1c2a", MachineKeyFacts(store))
+        keys[name] = preview_key(config, source, "6f1c2a", MachineKeyFacts(store, _no_exchange))
     return keys
 
 

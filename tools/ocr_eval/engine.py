@@ -169,7 +169,7 @@ class Reader:
     def read(self, image: Path, language: str) -> Answer:
         """Read one page and return its text, the seconds it took and the peak memory."""
         started = time.perf_counter()
-        reading = self._processor().read_page(image, language)
+        reading = self._processor().read(image, language=language)
         seconds = time.perf_counter() - started
         return Answer(text=reading.text, seconds=seconds, memory_mb=_peak_memory_mb())
 

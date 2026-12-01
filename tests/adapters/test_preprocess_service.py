@@ -7,6 +7,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from teachers_teammate.domain.page_preparation import PreparedPage
 from teachers_teammate.exceptions import PipelineInputError, RecognitionSwitchedOffError
 from teachers_teammate.infrastructure.workflow.preprocess_service import PreprocessService
 from teachers_teammate.interfaces import ImageUnit, InputPayload, TextUnit
@@ -36,12 +37,12 @@ def _make_svc(
         provider.load.return_value = payload
 
     if preprocess_return is not None:
-        preprocessor.preprocess.return_value = preprocess_return
+        preprocessor.return_value = PreparedPage(preprocess_return[0], tuple(preprocess_return[1]))
 
     provider_factory = MagicMock(return_value=provider)
     svc = PreprocessService(
         tmp_dir=tmp_path / "tmp",
-        preprocessor=preprocessor,
+        prepare=preprocessor,
         provider_factory=provider_factory,
     )
     return svc, provider, preprocessor
@@ -54,7 +55,7 @@ def test_preprocess_input_image_unit_calls_preprocessor(tmp_path: Path) -> None:
     """
     Given  an InputPayload with one image unit
     When   preprocess_input is called
-    Then   preprocessor.preprocess is called with the image_path and the preprocessed path is returned
+    Then   the page preparation is called with the image_path and the preprocessed path is returned
     """
     img = tmp_path / "raw.png"
     proc_img = tmp_path / "processed.png"
@@ -67,7 +68,7 @@ def test_preprocess_input_image_unit_calls_preprocessor(tmp_path: Path) -> None:
 
     prepared = svc.preprocess_input(tmp_path / "doc.png")
 
-    preprocessor.preprocess.assert_called_once_with(img)
+    preprocessor.assert_called_once_with(img)
     assert proc_img in prepared.ocr_inputs
     assert prepared.steps == ["grayscale"]
     assert prepared.reading_hint is None
@@ -78,7 +79,7 @@ def test_preprocess_input_multiple_image_units_keep_their_own_steps(tmp_path: Pa
     """
     Given  two image units in the payload
     When   preprocess_input is called
-    Then   preprocessor.preprocess is called twice and each page keeps its own steps
+    Then   the page preparation is called twice and each page keeps its own steps
     """
     img1 = tmp_path / "p1.png"
     img2 = tmp_path / "p2.png"
@@ -86,11 +87,11 @@ def test_preprocess_input_multiple_image_units_keep_their_own_steps(tmp_path: Pa
     proc2 = tmp_path / "p2_proc.png"
     payload = InputPayload(units=(_image_unit(img1), _image_unit(img2)), source_image=img1)
     preprocessor = MagicMock()
-    preprocessor.preprocess.side_effect = [(proc1, ["step_a"]), (proc2, ["step_b"])]
+    preprocessor.side_effect = [PreparedPage(proc1, ("step_a",)), PreparedPage(proc2, ("step_b",))]
     provider = MagicMock(return_value=MagicMock(load=MagicMock(return_value=payload)))
     svc = PreprocessService(
         tmp_dir=tmp_path / "tmp",
-        preprocessor=preprocessor,
+        prepare=preprocessor,
         provider_factory=lambda suffix, td: provider(),
     )
 
@@ -118,7 +119,7 @@ def test_preprocess_input_text_unit_returns_reading_hint(tmp_path: Path) -> None
     assert prepared.ocr_inputs == []
     assert prepared.reading_hint == "hello world"
     assert prepared.source_image is None
-    preprocessor.preprocess.assert_not_called()
+    preprocessor.assert_not_called()
 
 
 def test_preprocess_input_multiple_text_units_joined(tmp_path: Path) -> None:
@@ -149,11 +150,11 @@ def test_preprocess_input_keeps_each_page_as_it_was_loaded(tmp_path: Path) -> No
     proc2 = tmp_path / "p2_proc.png"
     payload = InputPayload(units=(_image_unit(img1), _image_unit(img2)), source_image=img1)
     preprocessor = MagicMock()
-    preprocessor.preprocess.side_effect = [(proc1, ["step_a"]), (proc2, ["step_b"])]
+    preprocessor.side_effect = [PreparedPage(proc1, ("step_a",)), PreparedPage(proc2, ("step_b",))]
     provider = MagicMock(return_value=MagicMock(load=MagicMock(return_value=payload)))
     svc = PreprocessService(
         tmp_dir=tmp_path / "tmp",
-        preprocessor=preprocessor,
+        prepare=preprocessor,
         provider_factory=lambda suffix, td: provider(),
     )
 
@@ -250,7 +251,7 @@ def test_preprocess_input_image_unit_with_recognition_off_is_refused_before_prep
     with pytest.raises(RecognitionSwitchedOffError, match="switched off"):
         svc.preprocess_input(tmp_path / "scan.pdf", allow_images=False)
 
-    preprocessor.preprocess.assert_not_called()
+    preprocessor.assert_not_called()
 
 
 def test_preprocess_input_text_unit_passes_with_recognition_off(tmp_path: Path) -> None:

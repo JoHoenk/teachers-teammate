@@ -26,12 +26,12 @@ from ..domain.data_location import (
     anonymization_languages,
     classify_ollama,
     llm_stage_location,
-    online_ocr_reason,
 )
 from ..domain.ollama_address import ServerLocator
 from ..domain.providers import ProviderInfo, display_name_of, provider_info
 from ..domain.stages import Stage
 from ..settings_schema import DEFAULTS, normalize_saved_ollama_url
+from .engines import reading_refusal
 
 #: Answers what a provider is and needs (``None`` for a name that is no provider).
 ProviderLookup = Callable[[str], ProviderInfo | None]
@@ -42,8 +42,11 @@ def _ollama_location(model: str, ollama_url: str, locate: ServerLocator) -> Stag
 
 
 def ocr_refusal(engine: str, model: str, ollama_url: str, locate: ServerLocator) -> str:
-    """Return why text recognition with these settings is refused, or ``""`` when allowed."""
-    return online_ocr_reason(engine, model, locate(ollama_url))
+    """Return why text recognition with these settings is refused, or ``""`` when allowed.
+
+    The rule a run meets before it reads a page (:func:`~.engines.reading_refusal`).
+    """
+    return reading_refusal(engine, model, locate=locate, ollama_url=ollama_url, recognition=True)
 
 
 def ocr_location(engine: str, model: str, ollama_url: str, locate: ServerLocator) -> StageLocation:
@@ -100,6 +103,23 @@ def llm_location(
         # An Ollama cloud model keeps its own, more telling name.
         return replace(location, region=region, vendor_country=country)
     return replace(location, service=name)
+
+
+def llm_online(
+    provider: str,
+    model: str,
+    ollama_url: str,
+    *,
+    provider_info: ProviderLookup,
+    locate: ServerLocator,
+) -> bool:
+    """Return whether a request to *model* on *provider* leaves this computer.
+
+    The privacy badge's classification (:func:`llm_location`), asked by a run and a comparison so
+    the number of tries of a cut-off answer agrees with what the badge shows.
+    """
+    where = llm_location(provider, model, ollama_url, provider_info, locate)
+    return where.location is DataLocation.ONLINE
 
 
 def sent_location(record: SentRecord, locate: ServerLocator) -> StageLocation:

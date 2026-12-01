@@ -4,15 +4,18 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
+from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableLambda
 import pytest
 
+from teachers_teammate.application.ports import StepRequest
 from teachers_teammate.infrastructure.proofreading.langchain_port import (
+    LangChainPort,
     answer_was_cut_off,
     invoke_langchain_structured,
     rejected_request,
 )
-from teachers_teammate.texts.review import correction_failed
 
 
 class _HttpxStyleError(Exception):
@@ -91,7 +94,8 @@ def test_a_rejected_structured_request_is_invalid_not_a_transport_failure(
            HTTP error (Mistral raises its status only on ``response``)
     When   invoke_langchain_structured() sends the request
     Then   a 400 or 422 is an unusable answer, so the caller may fall back to a plain answer,
-           and any other status stays a transport failure; both carry the request's own warning
+           and any other status stays a transport failure; both carry the error's message and
+           no sentence: the step that sent the request words it
     """
     result = invoke_langchain_structured(
         _FailingModel(_HttpxStyleError(status)),  # ty: ignore[invalid-argument-type]
@@ -99,12 +103,12 @@ def test_a_rejected_structured_request_is_invalid_not_a_transport_failure(
         human="{text}",
         variables={"text": "t"},
         schema=dict,
-        failure=correction_failed,
     )
 
     assert result.failure == failure
     assert result.parsed is None
-    assert result.error.startswith("Correction failed (")
+    assert result.error == ""
+    assert result.cause is not None
 
 
 def test_a_model_that_cannot_bind_a_schema_answers_nothing_usable() -> None:
@@ -120,7 +124,6 @@ def test_a_model_that_cannot_bind_a_schema_answers_nothing_usable() -> None:
         human="{text}",
         variables={"text": "t"},
         schema=dict,
-        failure=correction_failed,
     )
 
     assert result.failure == "invalid"
@@ -188,8 +191,30 @@ def test_a_cut_off_structured_answer_is_truncated_not_invalid() -> None:
         human="{text}",
         variables={"text": "t"},
         schema=dict,
-        failure=correction_failed,
     )
 
     assert result.failure == "truncated"
     assert result.parsed is None
+
+
+def test_a_finished_answer_carries_the_figures_the_provider_reports() -> None:
+    """
+    Given  a provider that says how many tokens it read and wrote
+    When   the port sends a plain request
+    Then   the answer carries them, and the seconds this computer measured the wait in
+    """
+    port = LangChainPort(
+        FakeMessagesListChatModel(
+            responses=[
+                AIMessage(
+                    content="ok",
+                    usage_metadata={"input_tokens": 12, "output_tokens": 3, "total_tokens": 15},
+                )
+            ]
+        )
+    )
+
+    answer_ = port.ask_text(StepRequest(step="correct", system="s", user="u"))
+
+    assert (answer_.figures.prompt_tokens, answer_.figures.answer_tokens) == (12, 3)
+    assert answer_.figures.total_seconds > 0.0

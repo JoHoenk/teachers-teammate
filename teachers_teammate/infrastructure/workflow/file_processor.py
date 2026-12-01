@@ -14,6 +14,7 @@ import logging
 from pathlib import Path
 import threading
 
+from ...application.engines import PageReadingService, ProofreadText, ScanPlaces
 from ...domain.formatted_text import TextFormat
 from ...domain.task_text import Segment, locate
 from ...domain.text import Text
@@ -26,7 +27,6 @@ from ...exceptions import (
 )
 from ...interfaces import (
     Anonymizer,
-    Corrector,
     DocumentCreator,
     Evaluator,
     OnOcrDoneFn,
@@ -35,19 +35,16 @@ from ...interfaces import (
 )
 from ...messages import input_read_failed
 from ...texts import report as report_text
-from ..ocr_formats import OcrOutputPostprocessor
 from ..reporting import StdoutReporter
 from ..run_stats import RunStatsCollector, StepSampler
 from .cache_service import CacheContext, CacheReconciliationService
 from .correction_stage import CorrectionStage
 from .hidden_names import NameHiding
-from .ocr_service import OCRStageService
 from .output_writer import OutputTexts, OutputWriter
 from .preprocess_service import PreprocessService
 from .processing_result import ProcessingResult, Stopped
 from .reading_stage import ReadingStage
 from .review_stage import ReviewStage
-from .scan_places import ScanPlaces
 from .stage_shared import StageShared, stage_error
 
 _logger = logging.getLogger(__name__)
@@ -61,8 +58,9 @@ class FileProcessorDeps:
     language: str
     cache_service: CacheReconciliationService
     preprocess_service: PreprocessService
-    ocr_stage_service: OCRStageService
-    correction: Corrector | None
+    page_reading: PageReadingService
+    """Reads the prepared pages of a file: the run's engine, its notation and the lines' places."""
+    correction: ProofreadText | None
     evaluation: Evaluator | None
     doc_creator: DocumentCreator | None
     anonymizer: Anonymizer | None = None
@@ -77,7 +75,6 @@ class FileProcessorDeps:
     """Save the extracted text as ``<name>.txt``."""
     text_anonymizer: Anonymizer | None = None
     """Set to save the extracted text with personal data replaced as ``<name>_anonymized.txt``."""
-    postprocessor: OcrOutputPostprocessor | None = None
     recognize: bool = True
     """Whether scans are read.  Off, a file that needs text recognition is skipped; text files,
     PDFs with a text layer and files whose recognised text is already stored are not."""
@@ -113,9 +110,8 @@ class FileProcessor:
         self._reading = ReadingStage(
             shared,
             preprocess_service=config.preprocess_service,
-            ocr_stage_service=config.ocr_stage_service,
+            page_reading=config.page_reading,
             scan_places=config.scan_places,
-            postprocessor=config.postprocessor,
             recognize=config.recognize,
             on_ocr_done=config.on_ocr_done,
         )

@@ -42,10 +42,15 @@ from ..infrastructure.option_mark_store import OptionMarkStore
 from ..infrastructure.performance_probe import PerformanceProbe
 from ..infrastructure.pipeline import OCRPipeline
 from ..infrastructure.release_feed import GitHubReleaseFeed
+from ..infrastructure.run_stats import RunStatsCollector, StepSampler
 from ..infrastructure.sending_answers_file import SENDING_ANSWERS_FILE_NAME, SendingAnswersFile
 from ..infrastructure.spacy_models import SpacyModels
 from ..infrastructure.speed_store import SampleStore, now_stamp
-from ..infrastructure.stage_builder import LlmBuilderWithKeys, PipelineComponentFactory
+from ..infrastructure.stage_builder import (
+    LlmBuilderWithKeys,
+    PipelineComponentFactory,
+    StageBuilder,
+)
 from ..infrastructure.state_repository import StateRepository
 from ..infrastructure.storage_root import (
     compare_root,
@@ -54,7 +59,6 @@ from ..infrastructure.storage_root import (
     resolve_data_root,
 )
 from ..infrastructure.teacher_work_store import TeacherWorkStore
-from ..infrastructure.workflow.proofread_unit import proofread_unit_for
 from ..interfaces import SleepBlocker
 from ..settings_schema import LogDetail
 from .addons import AddonService
@@ -62,8 +66,9 @@ from .anonymization import AnonymizationService
 from .api_keys import ApiKeys
 from .commands import DocumentCommands
 from .compare_candidates import ComparisonCandidates
-from .data_flow import DataFlowService
+from .data_flow import DataFlowService, llm_online
 from .documents import DocumentQueries, forget_texts
+from .engines import exchange_identity
 from .export import ExportService
 from .model_comparison import ComparisonParts, ModelComparisonService
 from .model_recommendations import ModelRecommendationService
@@ -231,12 +236,12 @@ def build_app_services(  # noqa: PLR0913  # one keyword per part a caller replac
     data_flow = _data_flow(parts, providers, anonymization)
     recommendations = _recommendations(parts, providers, speeds)
     setup = _setup(parts, providers, reader, recommendations, anonymization, addons)
-    key_facts = MachineKeyFacts(parts.model_store)
+    key_facts = MachineKeyFacts(parts.model_store, exchange_identity)
     documents, commands = _documents(parts, recommendations, data_flow, anonymization, key_facts)
     run_checks = _run_checks(
         parts, providers, reader, recommendations, anonymization, addons, documents
     )
-    run = _run(parts, recommendations, anonymization, key_facts)
+    run = _run(parts, providers, recommendations, anonymization, key_facts)
     comparison, compare_candidates = _comparison(
         parts, providers, speeds, recommendations, anonymization, documents, run, key_facts
     )
@@ -476,6 +481,7 @@ def _run_checks(
 
 def _run(
     parts: _Parts,
+    providers: ProviderService,
     recommendations: ModelRecommendationService,
     anonymization: AnonymizationService,
     key_facts: KeyFacts,
@@ -494,6 +500,9 @@ def _run(
             samples=parts.samples,
             client_factory=OllamaClient,
             locate=parts.locate,
+            llm_online=functools.partial(
+                llm_online, provider_info=providers.get_provider_info, locate=parts.locate
+            ),
         ),
         recommendations=recommendations,
         anonymization=anonymization,
@@ -519,25 +528,44 @@ def _comparison(
     factory = replace(
         parts.component_factory, build_anonymizer=anonymization.build_cached_anonymizer
     )
+    online = functools.partial(
+        llm_online, provider_info=providers.get_provider_info, locate=parts.locate
+    )
 
     def unit_for(
         config: Config, *, reporter: Reporter, stop_event: threading.Event | None = None
     ) -> ProofreadingUnit:
-        """Return the unit that proofreads one text with *config*, as a run's does."""
-        return proofread_unit_for(
-            config,
+        """Return the unit that proofreads one text with *config*, as a run's does.
+
+        It is built the way a run builds it: the same connections, the same context windows (the
+        key computed here is the key a run writes) and the same proofreader, so what a comparison
+        measures is what the teacher's run sends.
+        """
+        collector = RunStatsCollector(config.ollama_url, parts.samples.add)
+        # What the server reports about a request becomes a sample of this machine's speed, as a
+        # run's does, so the AI models page learns every model the teacher tried.
+        client = OllamaClient(
+            config.ollama_url, cancel_event=stop_event, stats_sink=collector.record
+        )
+        builder = StageBuilder(
+            config=config,
             factory=factory,
             model_store=parts.model_store,
             reporter=reporter,
-            samples=parts.samples,
-            client_factory=OllamaClient,
-            locate=parts.locate,
-            stop_event=stop_event,
             # The window a run with these settings would use: the key computed here is its key.
             hardware=recommendations.cached_hardware_profile(
                 config.hardware_profile, config.ollama_url
             ),
+            locate=parts.locate,
         )
+        engines = builder.build_text_engines(
+            client,
+            online=lambda provider, model: online(provider, model, config.ollama_url),
+            tmp_dir=None,
+            names=builder.build_anonymizer() if config.anonymization_enabled else None,
+            sampler=StepSampler(collector),
+        )
+        return engines.proofreader(engines.proofread_spec(config))
 
     def key_of(config: Config) -> str:
         """Return the proofreading key a run with *config* would write on this computer."""

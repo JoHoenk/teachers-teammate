@@ -2,7 +2,7 @@
 
 Many vision-language models answer in Markdown, and some embed layout HTML in it.  This is the
 reader for those answers: notation detection (:meth:`MarkdownParser.can_parse`), a fence around the
-whole answer (:func:`unwrap_fenced_page`), and the HTML block a model may write in place of a
+whole answer (:func:`~teachers_teammate.domain.markdown_parse.unwrap_fenced_page`), and the HTML block a model may write in place of a
 Markdown table, which is read with ``lxml`` before the canonical walk of
 :func:`~teachers_teammate.domain.markdown_parse.parse_markdown` turns the rest into the document
 model.  A rendered document goes back out through :func:`~.markdown_render.render_markdown`, so
@@ -16,7 +16,6 @@ import re
 from typing import ClassVar
 
 from lxml import etree
-from markdown_it import MarkdownIt
 
 from ...domain.formatted_text import INLINE_TAG_ALTERNATION, Block, FormattedDocument, Span
 from ...domain.markdown_parse import parse_markdown
@@ -44,23 +43,6 @@ _SIGNAL_RE = re.compile(
     """,
     re.MULTILINE | re.VERBOSE | re.IGNORECASE,
 )
-
-# The top-level tokens of an answer, for the fence around the whole of it.
-_Tokenizer = MarkdownIt("commonmark", {"html": True}).enable(["table", "strikethrough"])
-
-# Info strings of a fence that merely wraps the whole answer (chat models like to write
-# ```markdown ... ```); any other language means the page really is a code block.
-_WRAPPER_INFO = frozenset({"", "markdown", "md", "html"})
-
-
-def unwrap_fenced_page(text: str) -> str:
-    """Return the content of *text* if one code fence wraps all of it, else *text* unchanged."""
-    tokens = _Tokenizer.parse(text)
-    if len(tokens) != 1 or tokens[0].type != "fence":
-        return text
-    if tokens[0].info.strip().lower() not in _WRAPPER_INFO:
-        return text
-    return tokens[0].content
 
 
 def read_html_block(content: str) -> tuple[Block, ...]:

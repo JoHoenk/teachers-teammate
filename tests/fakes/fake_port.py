@@ -12,7 +12,8 @@ import json
 
 from teachers_teammate.domain.context_budget import ContextBudget
 from teachers_teammate.exceptions import TRUNCATED_MESSAGE
-from teachers_teammate.infrastructure.proofreading.port import PortAnswer, StepRequest
+from teachers_teammate.application.ports import PortAnswer, StepRequest
+from teachers_teammate.messages import Message, detail
 
 
 def answer(raw: str) -> PortAnswer:
@@ -37,11 +38,13 @@ def cut_off() -> PortAnswer:
     return PortAnswer(failure="truncated", error=TRUNCATED_MESSAGE)
 
 
-def transport(
-    error: str = "Correction failed (connection refused).",
-) -> PortAnswer:
-    """Return a request that never reached the model."""
-    return PortAnswer(failure="transport", error=error)
+def transport(cause: Message | None = None) -> PortAnswer:
+    """Return a request that never reached the model.
+
+    The port words nothing, as a connection does not: the failure carries the message the error
+    was raised with, and the step that sent the request says what failed.
+    """
+    return PortAnswer(failure="transport", cause=cause or detail("connection refused"))
 
 
 def invalid(raw: str, error: str = "the answer did not match the required structure") -> PortAnswer:

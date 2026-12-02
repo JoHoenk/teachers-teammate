@@ -253,18 +253,19 @@ def test_an_endpoint_that_does_not_answer_fails_the_run_without_leaking_the_key(
     assert KEY not in out.out + out.err
 
 
-def test_an_endpoint_that_did_not_answer_serves_nothing_in_the_report() -> None:
+def test_an_endpoint_that_did_not_answer_is_not_compared() -> None:
     """
     Given  an EU endpoint that refused the key, so the built-in list stands in for its answer
     When   the endpoints are compared and the report is formatted
-    Then   no built-in model counts as served on the EU endpoint, no table row names it, and
-           every model the global endpoint offers is listed as the global endpoint's alone
+    Then   no name counts as served on the EU endpoint, and the report says nothing is compared
+           instead of calling every global model the global endpoint's alone
     """
     comparison = tool.compare({"global": GLOBAL, "EU": REFUSED}, BUILTIN)
     report = tool.format_report(comparison)
 
     assert all(not on_eu for _, _, on_eu in comparison.builtin)
     assert all(not on_eu for _, _, on_eu, _ in comparison.rows)
-    assert comparison.only_global == sorted(GLOBAL.models)
-    assert comparison.only_eu == []
-    assert "Offered on the global endpoint only (3):" in report
+    assert comparison.complete is False
+    assert "Not compared: both endpoints have to answer." in report
+    assert "Offered on the" not in report
+    assert "Built-in list" not in report

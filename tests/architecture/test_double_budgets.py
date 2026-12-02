@@ -16,7 +16,7 @@ import ast
 from collections.abc import Iterator
 from tests._repo import repo_root
 
-SPEC_LESS_DOUBLES = 491
+SPEC_LESS_DOUBLES = 488
 """How many ``Mock()`` and ``MagicMock()`` calls build a double without ``spec`` or ``autospec``."""
 
 FIXED_WAITS = 88

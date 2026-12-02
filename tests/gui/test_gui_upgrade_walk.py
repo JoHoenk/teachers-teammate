@@ -67,7 +67,7 @@ def _upgrade_walk(
     """
     out = tmp_path / "e2e.json"
     env = dict(os.environ)
-    env[MODELS_DIR_ENV] = str(models_store(tmp_path / store).root)
+    env[MODELS_DIR_ENV] = str(models_store(tmp_path / store).root())
     # What Bazel puts on this process's path is what the child imports the app and the tests from.
     env["PYTHONPATH"] = os.pathsep.join(entry for entry in sys.path if entry)
     runner = "import sys; from tests.e2e import walkthrough; raise SystemExit(walkthrough.main(sys.argv[1:]))"

@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 
 from ....application.composition import AppServices
 from ....domain.install_item import SPACY_ITEM, InstallItem
+from ....domain.local_models import PRIVACY_ADDON_ID
 from ..._constants import _SPACY_MODEL_CHOICES as _SPACY_MODEL_DOWNLOAD_CHOICES
 
 
@@ -34,7 +35,7 @@ def detect_installed(svc: AppServices, ollama_url: str, models: list[str]) -> De
         ollama_models=list(models),
         ollama_url=ollama_url,
     )
-    status[SPACY_ITEM] = svc.addons.is_module_importable("spacy")
+    status[SPACY_ITEM] = svc.addons.is_addon_available(PRIVACY_ADDON_ID)
     # Classify models here (the result is cached by the service) so the GUI thread
     # never blocks on show() requests; the dialog reads the cache afterwards.
     svc.recommendations.classify_ollama_models(list(models), ollama_url)

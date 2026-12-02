@@ -259,6 +259,12 @@ py_library(
 )
 
 py_library(
+    name = "fake_addon_packages",
+    srcs = ["fakes/fake_addon_packages.py"],
+    deps = _APPLICATION_LIB,
+)
+
+py_library(
     name = "fake_client_factory",
     srcs = ["fakes/fake_client_factory.py"],
     deps = _INFRASTRUCTURE_LIB,
@@ -870,6 +876,11 @@ app_test(
 )
 
 # The engines of text recognition, their models, and the reader's model files.
+app_test(
+    "services/test_page_preview.py",
+    deps = _PIPELINE_DEPS + _APPLICATION_LIB,
+)
+
 app_test(
     "services/test_reader_service.py",
     deps = _PIPELINE_DEPS + _APPLICATION_LIB,
@@ -1512,6 +1523,7 @@ app_test(
 app_test(
     "services/test_run_checks.py",
     deps = _PIPELINE_DEPS + _APPLICATION_LIB + _TEXTS_LIB + [
+        ":fake_addon_packages",
         ":fake_hardware_probe",
         ":fake_ollama_program",
         ":service_helpers",
@@ -1585,6 +1597,11 @@ app_test(
 )
 
 app_test(
+    "adapters/test_pip_addons.py",
+    deps = _INFRASTRUCTURE_LIB,
+)
+
+app_test(
     "adapters/test_addon_imports.py",
     deps = _INFRASTRUCTURE_LIB + [":addon_helpers"],
 )
@@ -1619,6 +1636,7 @@ app_test(
 app_test(
     "services/test_addons_service.py",
     deps = _PIPELINE_DEPS + _APPLICATION_LIB + ["@ocr_test_dependencies//ollama:pkg"] + [
+        ":fake_addon_packages",
         ":fake_ollama",
     ],
 )

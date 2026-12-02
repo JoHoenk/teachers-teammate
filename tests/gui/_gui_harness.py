@@ -114,10 +114,6 @@ class FakeGuiService(LocalDataFlowStub):
     def invalidate_model_cache(self, provider: str, base_url: str = "") -> None:
         _ = (provider, base_url)
 
-    def is_module_importable(self, module: str) -> bool:
-        _ = module
-        return True
-
     def missing_provider_package(self, provider: str) -> str | None:
         _ = provider
         return None

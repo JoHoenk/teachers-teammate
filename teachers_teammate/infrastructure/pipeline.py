@@ -11,8 +11,6 @@ Responsibilities
   function into a runnable unit.
 - `PipelineDependencies` / `PipelineComponentFactory` — injection seams for
   tests and adapters that need to substitute specific services or constructors.
-- `preprocess_preview` — standalone single-file preprocessing helper used by
-  the GUI preview dialog without running OCR or correction.
 
 What this module does NOT do
 -----------------------------
@@ -26,11 +24,6 @@ Public API
 ----------
 :class:`OCRPipeline`
     Runs the full preprocess → OCR → correction → DOCX pipeline.
-
-:func:`preprocess_preview`
-    Preprocess a single source file (image or PDF) and return the paths to
-    the original image and the preprocessed result.  Used by the GUI preview
-    dialog without spawning a full pipeline run.
 """
 
 from __future__ import annotations
@@ -44,7 +37,7 @@ from typing import NamedTuple
 
 from ..application.engines import ProofreadText, TextEngines
 from ..application.ports import PageReader
-from ..config import Config, OcrConfig
+from ..config import Config
 from ..domain.data_location import ENGINE_OLLAMA
 from ..domain.hardware_profile import HardwareDetection
 from ..domain.key_facts import KeyFacts
@@ -58,29 +51,22 @@ from ..interfaces import (
     Anonymizer,
     Corrector,
     Evaluator,
-    ImageUnit,
-    PreparedPreview,
     ProgressCallbacks,
     Reporter,
     TaskTextMarker,
 )
-from ..messages import kind_of, log_failure, message_of, preview_needs_images
+from ..messages import kind_of, log_failure, message_of
 from ..texts import report as report_text
 from ..texts.dialogs import folder_problem_text
 from . import run_report
-from .input_provider_factory import InputOptions, get_input_provider, supported_suffixes
+from .input_provider_factory import supported_suffixes
 from .ollama_client import ClientFactory, OllamaClient
 from .onnx.store import ModelStore
 from .preview_image_store import PreviewImageStore
 from .reporting import StdoutReporter
 from .run_stats import RunStatsCollector, StepSampler
 from .speed_store import SampleStore
-from .stage_builder import (
-    PagePreparerBuilder,
-    PipelineComponentFactory,
-    StageBuilder,
-    default_build_page_preparer,
-)
+from .stage_builder import PipelineComponentFactory, StageBuilder
 from .state_repository import StateRepository
 from .storage_root import resolve_artifact_dir, resolve_storage_root
 from .teacher_work_store import TeacherWorkStore
@@ -146,55 +132,6 @@ class PipelineDependencies:
     # ``llm_online(provider, model, ollama_url)``: whether a request leaves this computer, as
     # Privacy classifies it.  The badge asks the same, so the cut-off tries agree.
     llm_online: Callable[[str, str, str], bool] = field(kw_only=True)
-
-
-# ── Public helpers ─────────────────────────────────────────────────────────
-
-
-def preprocess_preview(
-    source_path: Path,
-    ocr: OcrConfig,
-    tmp_dir: Path,
-    model_store: ModelStore,
-    build_page_preparer: PagePreparerBuilder = default_build_page_preparer,
-) -> PreparedPreview:
-    """Preprocess *source_path* and return paths for both the original and processed image.
-
-    Does not run OCR, correction, or DOCX generation.
-
-    For PDF inputs the first page is rendered to ``tmp_dir`` (at ``ocr.pdf_render_dpi``)
-    and used as the original image.  For image inputs the file is used directly.
-
-    Prepares the page through a *PagePreparer*, built by *build_page_preparer*, which defaults
-    to the one a real run uses (:func:`stage_builder.default_build_page_preparer`).  Pass a
-    :class:`PipelineComponentFactory`'s ``build_page_preparer`` when the caller was configured
-    with a non-default factory, so the preview matches what that run would actually apply.
-
-    Args:
-        source_path: Path to a supported input file (PDF or image).
-        ocr:         The OCR config slice (method, PDF DPI) to preview.
-        tmp_dir:     Temporary directory for any intermediate and output files.
-        model_store: Where the page models of the automatic preparation are.
-        build_page_preparer: Page preparer constructor; defaults to
-            :func:`stage_builder.default_build_page_preparer`.
-
-    Returns:
-        The original page, the prepared page, and the steps that were applied.
-    """
-    # A preview shows the preprocessed page image, so the PDF is always rendered.
-    options = InputOptions(pdf_dpi=ocr.pdf_render_dpi, pdf_text_layer="never")
-    provider = get_input_provider(source_path.suffix, tmp_dir=tmp_dir, options=options)
-    payload = provider.load(source_path)
-    image_path = next(
-        (unit.path for unit in payload.units if isinstance(unit, ImageUnit)),
-        None,
-    )
-    if image_path is None:
-        raise ValueError(preview_needs_images(source_path.name))
-
-    preparer = build_page_preparer(tmp_dir=tmp_dir, save_steps=False, store=model_store)
-    prepared = preparer.prepare(image_path, ocr.recipe)
-    return PreparedPreview(image_path, prepared.path, list(prepared.steps))
 
 
 # ── Pipeline ───────────────────────────────────────────────────────────────

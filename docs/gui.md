@@ -162,7 +162,7 @@ they cannot open behind it.
   - `for_run=False` is the bare readiness question: no memory check, no wait for Ollama, no output
     folder check.
   - `fresh=True` asks Ollama for its models again ("Check again", a returning window).
-- Engine probes (`AddonService.is_module_importable`, `ReaderService.reader_installed`) are shared
+- Engine probes (`AddonService.is_addon_available`, `ReaderService.reader_installed`) are shared
   with the readiness check, so installs from Add-ons are seen without a restart.
 - **A new requirement** = an `IssueKind`, its check, and **one row in
   `gui/_fix_targets.py:fix_for`**: the readiness-line text and buttons (`FixAction`: a Settings page

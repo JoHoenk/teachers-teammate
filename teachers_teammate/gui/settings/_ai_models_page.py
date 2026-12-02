@@ -495,7 +495,7 @@ class AiModelsPage(SettingsPageBase):
         The application layer answers, from the choices as they are now and the steps the main
         window has switched on (nothing is sent by a proofreading that is off).
         """
-        return self._app_service.providers.sends_text_online(
+        return self._app_service.data_flow.sends_text_online(
             {**self._context.settings, **self._live_settings(), "ollama_url": self._ollama_url}
         )
 

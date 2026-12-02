@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 from ..domain.pdf_text_layer import PdfTextLayerMode
 from ..exceptions import PipelineInputError
-from ..interfaces import INPUT_KINDS, SUPPORTED_SUFFIXES, InputProvider
+from ..interfaces import INPUT_KINDS, SUPPORTED_SUFFIXES, ImageUnit, InputProvider
 from ..messages import unsupported_input_suffix
 
 if TYPE_CHECKING:
@@ -93,3 +93,13 @@ def get_input_provider(
         supported = ", ".join(sorted(_SUFFIX_TO_BUILDER))
         raise PipelineInputError(unsupported_input_suffix(suffix, supported))
     return builder(tmp_dir, options or InputOptions())
+
+
+def first_page_image(source: Path, pdf_dpi: int, tmp_dir: Path) -> Path | None:
+    """Return the first page of *source* as an image, ``None`` for a file that holds only text.
+
+    A PDF's page is always rendered, whatever its text layer holds.
+    """
+    options = InputOptions(pdf_dpi=pdf_dpi, pdf_text_layer="never")
+    payload = get_input_provider(source.suffix, tmp_dir=tmp_dir, options=options).load(source)
+    return next((unit.path for unit in payload.units if isinstance(unit, ImageUnit)), None)

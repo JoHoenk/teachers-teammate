@@ -311,8 +311,9 @@ class OcrModelPicker(QWidget):
         """Say where the chosen engine reads pages (and warn about cloud models)."""
         engine = self.engine()
         model = self._ocr_model.currentText().strip()
-        location = self._app_service.reader.describe_ocr_location(engine, model, self._ollama_url)
-        refusal = self._app_service.reader.describe_ocr_refusal(engine, model, self._ollama_url)
+        data_flow = self._app_service.data_flow
+        location = data_flow.describe_ocr_location(engine, model, self._ollama_url)
+        refusal = data_flow.describe_ocr_refusal(engine, model, self._ollama_url)
         details = ""
         if refusal:
             note = "not allowed"

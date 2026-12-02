@@ -33,11 +33,11 @@ if TYPE_CHECKING:
     from ..domain.anonymization import AnonymizerConfig
     from ..domain.context_budget import ContextBudget
     from ..domain.credentials import KeyLocation
-    from ..domain.data_location import StageLocation
     from ..domain.document_state import StoredDocument
     from ..domain.document_texts import DocumentChange, DocumentTexts
     from ..domain.formatted_text import TextFormat
     from ..domain.hardware_profile import HardwareDetection, HardwareProfileSetting
+    from ..domain.local_models import LocalModel
     from ..domain.model_catalog import ModelCategory, ModelUses
     from ..domain.model_fit import ModelRating
     from ..domain.model_listing import ModelListing
@@ -279,8 +279,48 @@ class RunActivity(Protocol):
         ...
 
 
-class AddonState(Protocol):
-    """The add-on packages folder: what it holds, and what waits for the next start."""
+class ModelFiles(Protocol):
+    """The folder of downloaded model files, and the download into it.
+
+    ``onnx/store.py:ModelStore`` realises it.  What a service asks of the files — are they there,
+    does the app carry them itself, put them there — is the whole of this port.
+    """
+
+    def root(self) -> Path:
+        """Return the folder the downloaded model files live in."""
+        ...
+
+    def missing(self, models: Iterable[LocalModel]) -> list[LocalModel]:
+        """Return the models of *models* that are not installed."""
+        ...
+
+    def is_bundled(self, models: Iterable[LocalModel]) -> bool:
+        """Return whether the app carries *models* itself, so they need no download."""
+        ...
+
+    def download(
+        self,
+        models: Iterable[LocalModel],
+        *,
+        on_progress: Callable[[int, int], None] | None = None,
+        cancel: threading.Event | None = None,
+    ) -> None:
+        """Download what is missing of *models*, checking every file against its pin.
+
+        Raises:
+            ModelDownloadCancelledError: when *cancel* is set (no partial file is kept).
+            ModelDownloadError: for any other failure, with a sentence a teacher can act on.
+        """
+        ...
+
+
+class AddonPackages(Protocol):
+    """The add-on packages folder: what it holds, and the installs into it.
+
+    ``pip_addons.py:PipAddons`` realises it: the folder, the staged installs and the pip that
+    fills them are one adapter, so a service asks about an add-on and installs one through the
+    same object, and never starts a subprocess itself.
+    """
 
     def packages_dir(self) -> Path:
         """Return the folder the add-on packages are installed into."""
@@ -306,8 +346,44 @@ class AddonState(Protocol):
         """Return whether *distribution* is installed but waits for the next start."""
         ...
 
-    def importable(self, addon: str) -> bool:
-        """Return whether the named add-on package can be imported now."""
+    def importable(self, modules: Iterable[str]) -> frozenset[str]:
+        """Return the dotted *modules* that can be imported now.
+
+        The import caches are refreshed first: a package installed while the app runs is
+        otherwise reported missing until the next start.
+        """
+        ...
+
+    def install(self, addon: str, progress_cb: Callable[[str], None]) -> None:
+        """Install *addon* into the packages folder with the bundled pip.
+
+        Raises:
+            AddonInstallError: with the sentence a teacher reads for the failed install.
+        """
+        ...
+
+    def install_packages(self, packages: list[str], progress_cb: Callable[[str], None]) -> None:
+        """Install arbitrary pip *packages* into the packages folder."""
+        ...
+
+    def update(self, progress_cb: Callable[[str], None]) -> None:
+        """Install the add-ons again with the versions this build of the app carries.
+
+        Slow (downloads): the caller runs it on a background thread, and only after the teacher
+        asked for it.
+
+        Raises:
+            OSError: if the packages directory cannot be written.
+            RuntimeError: if pip fails for an add-on, or this is not the installed app.
+        """
+        ...
+
+    def license(self, package: str) -> str | None:
+        """Return the license of an add-on's *package*, or ``None`` when no list knows it."""
+        ...
+
+    def clear_stale(self, addon: str) -> None:
+        """Evict the import caches a failed import of *addon* left behind."""
         ...
 
 
@@ -636,7 +712,7 @@ class PageTimes(Protocol):
 
 
 class ProviderCatalogue(Protocol):
-    """The models to choose from: what is installed or listed, and where each one runs.
+    """The models to choose from: what is installed or listed, and whether a key is there.
 
     ``ProviderService`` implements it.  ``get_cached_models`` is the list the app already holds,
     which a window reads; ``list_provider_models`` may ask the provider, off the GUI thread.
@@ -660,10 +736,6 @@ class ProviderCatalogue(Protocol):
 
     def missing_provider_package(self, provider: str) -> str | None:
         """Return the package *provider* needs but the app cannot import, else ``None``."""
-        ...
-
-    def describe_llm_location(self, provider: str, model: str, ollama_url: str) -> StageLocation:
-        """Return where proofreading with *provider* and *model* runs."""
         ...
 
 

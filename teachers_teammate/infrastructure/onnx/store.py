@@ -101,7 +101,6 @@ class ModelStore:
         # is installed (the cache key does, for every page) must not need the package.
         self._http_get = http_get
 
-    @property
     def root(self) -> Path:
         """Return the folder that holds all model sets."""
         return self._root

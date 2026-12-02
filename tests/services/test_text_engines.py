@@ -340,7 +340,11 @@ def test_the_badge_and_the_run_tries_agree_on_every_place(
     )
     locate_at = _server_at(place)
 
-    badge = DataFlowService(provider_info=provider_info, locate=locate_at)
+    badge = DataFlowService(
+        provider_info=provider_info,
+        locate=locate_at,
+        effective_model=lambda _provider, model: model,
+    )
     correction = badge.describe_data_flow(config).stage(Stage.CORRECTION)
     assert correction is not None
     assert (correction.location.location is DataLocation.ONLINE) is online

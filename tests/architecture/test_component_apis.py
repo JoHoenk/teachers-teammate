@@ -126,6 +126,7 @@ API = frozenset(
         "ExchangeFactory",
         "ExchangeResult",
         "PagePorts",
+        "PagePreview",
         "PageReadingService",
         "PendingPlaces",
         "ProofreadContext",

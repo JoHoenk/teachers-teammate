@@ -19,6 +19,7 @@ from teachers_teammate.infrastructure.ocr_formats import text_of
 from teachers_teammate.run_rules import ollama_models
 from teachers_teammate.texts.issues import issue_text
 from tests.conftest import fake_reader_store, make_config
+from tests.fakes.fake_addon_packages import FakeAddonPackages
 from tests.fakes.fake_hardware_probe import FakeHardwareProbe
 from tests.fakes.fake_ollama_program import FakeOllamaProgram
 from ._service_helpers import (
@@ -691,13 +692,12 @@ def test_stage_requirements_report_a_missing_provider_package_before_asking_the_
     Then   one issue says Mistral support is not installed, is of the package kind, and names
            the provider so the app can open the providers tab with it ticked
     """
-    svc = _make_svc()
+    svc = _make_svc(addons=FakeAddonPackages(installed=False))
     cfg = dataclasses.replace(
         _ollama_config(tmp_path), correction_provider="mistral", correction_model="m"
     )
 
-    with patch.object(svc.addons, "is_module_importable", lambda *_a: False):
-        issues = svc.run_checks.check_stage_requirements(cfg, "correction")
+    issues = svc.run_checks.check_stage_requirements(cfg, "correction")
 
     assert [(issue_text(i), i.kind, i.provider) for i in issues] == [
         ("Mistral support is not installed yet.", IssueKind.PACKAGE_MISSING, "mistral")
@@ -713,27 +713,26 @@ def test_stage_requirements_report_a_missing_api_key_after_the_package_check(
     Then   the first gives a KEY_MISSING issue naming the service, the second only the
            package (installing comes first)
     """
-    svc = _make_svc()
+    installed = _make_svc(addons=FakeAddonPackages())
+    absent = _make_svc(addons=FakeAddonPackages(installed=False))
     cfg = dataclasses.replace(
         _ollama_config(tmp_path), correction_provider="mistral_eu", correction_model="m"
     )
     monkeypatch.delenv("MISTRAL_API_KEY", raising=False)
 
-    with patch.object(svc.providers, "_importable", lambda *_a: True):
-        issues = svc.run_checks.check_stage_requirements(cfg, "correction")
-    with patch.object(svc.providers, "_importable", lambda *_a: False):
-        package_first = svc.run_checks.check_stage_requirements(cfg, "correction")
+    issues = installed.run_checks.check_stage_requirements(cfg, "correction")
+    package_first = absent.run_checks.check_stage_requirements(cfg, "correction")
 
     assert [(i.kind, i.provider) for i in issues] == [(IssueKind.KEY_MISSING, "mistral_eu")]
     assert "Mistral" in issue_text(issues[0])
     assert [i.kind for i in package_first] == [IssueKind.PACKAGE_MISSING]
     monkeypatch.setenv("MISTRAL_API_KEY", "k")
-    with patch.object(svc.providers, "_importable", lambda *_a: True):
-        assert svc.run_checks.check_stage_requirements(cfg, "correction") == []
+    keyed = _make_svc(addons=FakeAddonPackages())
+    assert keyed.run_checks.check_stage_requirements(cfg, "correction") == []
 
 
 def test_stage_requirements_ask_for_the_add_on_update_after_an_app_update(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path,
 ) -> None:
     """
     Given  spaCy and langchain-mistralai in an add-on folder that an app update made outdated
@@ -741,17 +740,15 @@ def test_stage_requirements_ask_for_the_add_on_update_after_an_app_update(
     Then   both report ADDONS_OUTDATED instead of "not installed"; a stage that needs no
            add-on (reading) is unaffected
     """
-    from teachers_teammate.infrastructure import addon_packages  # noqa: PLC0415
-
-    monkeypatch.setattr(addon_packages, "addons_outdated", lambda: True)
-    monkeypatch.setattr(addon_packages, "addon_in_folder", lambda _name: True)
-    svc = _make_svc(model_store=fake_reader_store(tmp_path / "models"))
+    svc = _make_svc(
+        model_store=fake_reader_store(tmp_path / "models"),
+        addons=FakeAddonPackages(imports=(), outdated=True),
+    )
     cfg = dataclasses.replace(
         _ollama_config(tmp_path), correction_provider="mistral", correction_model="m"
     )
 
-    with patch.object(svc.addons, "is_module_importable", lambda *_a: False):
-        correction = svc.run_checks.check_stage_requirements(cfg, "correction")
+    correction = svc.run_checks.check_stage_requirements(cfg, "correction")
     anonymizer = svc.run_checks.check_stage_requirements(cfg, "anonymizer")
 
     assert [i.kind for i in correction] == [IssueKind.ADDONS_OUTDATED]
@@ -760,7 +757,7 @@ def test_stage_requirements_ask_for_the_add_on_update_after_an_app_update(
 
 
 def test_stage_requirements_ask_for_the_install_of_a_failed_add_on_update(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path,
 ) -> None:
     """
     Given  the folder after an add-on update that failed: nothing is outdated any more, and the
@@ -769,35 +766,25 @@ def test_stage_requirements_ask_for_the_install_of_a_failed_add_on_update(
     Then   it asks for the add-on to be installed (PRIVACY_ADDON_MISSING), which is true, instead
            of offering an update that would leave it against the bundle's packages
     """
-    from teachers_teammate.infrastructure import addon_packages  # noqa: PLC0415
-
-    monkeypatch.setattr(addon_packages, "addons_outdated", lambda: False)
-    monkeypatch.setattr(addon_packages, "addon_in_folder", lambda _name: False)
-    monkeypatch.setattr(addon_packages, "addon_waits_for_restart", lambda _name: False)
-    svc = _make_svc()
+    svc = _make_svc(addons=FakeAddonPackages(installed=False))
     cfg = dataclasses.replace(_ollama_config(tmp_path), language="german")
 
-    with (
-        patch.object(svc.anonymization, "list_installed_spacy_models", return_value=[]),
-        patch.object(svc.addons, "is_module_importable", lambda *_a: False),
-    ):
+    with patch.object(svc.anonymization, "list_installed_spacy_models", return_value=[]):
         issues = svc.run_checks.check_stage_requirements(cfg, "anonymizer")
 
     assert [i.kind for i in issues] == [IssueKind.PRIVACY_ADDON_MISSING]
 
 
-def test_stage_requirements_ask_for_a_restart_while_a_package_waits(
-    tmp_path: Path, monkeypatch
-) -> None:
+def test_stage_requirements_ask_for_a_restart_while_a_package_waits(tmp_path: Path) -> None:
     """
     Given  spaCy waiting in packages.pending/ after an install that could not replace a file
     When   removing names is checked
     Then   the issue is ADDON_RESTART_NEEDED and says what a restart finishes
     """
-    from teachers_teammate.infrastructure import addon_packages  # noqa: PLC0415
-
-    monkeypatch.setattr(addon_packages, "addon_waits_for_restart", lambda _name: True)
-    svc = _make_svc(model_store=fake_reader_store(tmp_path / "models"))
+    svc = _make_svc(
+        model_store=fake_reader_store(tmp_path / "models"),
+        addons=FakeAddonPackages(restart_needed=True),
+    )
     cfg = _ollama_config(tmp_path)
 
     issues = svc.run_checks.check_stage_requirements(cfg, "anonymizer")
@@ -806,25 +793,18 @@ def test_stage_requirements_ask_for_a_restart_while_a_package_waits(
     assert issue_text(issues[0]) == "Restart the app to finish installing name detection."
 
 
-def test_an_outdated_folder_without_the_needed_add_on_changes_nothing(
-    tmp_path: Path, monkeypatch
-) -> None:
+def test_an_outdated_folder_without_the_needed_add_on_changes_nothing(tmp_path: Path) -> None:
     """
     Given  an outdated add-on folder that holds no Mistral package
     When   proofreading with Mistral is checked
     Then   the package is reported missing as before (installing it is the fix)
     """
-    from teachers_teammate.infrastructure import addon_packages  # noqa: PLC0415
-
-    monkeypatch.setattr(addon_packages, "addons_outdated", lambda: True)
-    monkeypatch.setattr(addon_packages, "addon_in_folder", lambda _name: False)
-    svc = _make_svc()
+    svc = _make_svc(addons=FakeAddonPackages(installed=False, outdated=True))
     cfg = dataclasses.replace(
         _ollama_config(tmp_path), correction_provider="mistral", correction_model="m"
     )
 
-    with patch.object(svc.addons, "is_module_importable", lambda *_a: False):
-        issues = svc.run_checks.check_stage_requirements(cfg, "correction")
+    issues = svc.run_checks.check_stage_requirements(cfg, "correction")
 
     assert [i.kind for i in issues] == [IssueKind.PACKAGE_MISSING]
 
@@ -1017,19 +997,14 @@ def test_a_missing_spacy_is_told_apart_from_a_missing_model(tmp_path: Path) -> N
     Then   the first asks for the model (NAME_DETECTION_MISSING), the second for spaCy itself
            (PRIVACY_ADDON_MISSING), and both carry the model the fix ticks
     """
-    svc = _make_svc()
+    svc = _make_svc(addons=FakeAddonPackages())
+    without_spacy = _make_svc(addons=FakeAddonPackages(installed=False))
     cfg = dataclasses.replace(_ollama_config(tmp_path), language="german")
 
-    with (
-        patch.object(svc.anonymization, "list_installed_spacy_models", return_value=[]),
-        patch.object(svc.addons, "is_module_importable", lambda *_a: True),
-    ):
+    with patch.object(svc.anonymization, "list_installed_spacy_models", return_value=[]):
         model_missing = svc.run_checks.check_stage_requirements(cfg, "anonymizer")
-    with (
-        patch.object(svc.anonymization, "list_installed_spacy_models", return_value=[]),
-        patch.object(svc.addons, "is_module_importable", lambda *_a: False),
-    ):
-        spacy_missing = svc.run_checks.check_stage_requirements(cfg, "anonymizer")
+    with patch.object(without_spacy.anonymization, "list_installed_spacy_models", return_value=[]):
+        spacy_missing = without_spacy.run_checks.check_stage_requirements(cfg, "anonymizer")
 
     assert [i.kind for i in model_missing] == [IssueKind.NAME_DETECTION_MISSING]
     assert [i.kind for i in spacy_missing] == [IssueKind.PRIVACY_ADDON_MISSING]

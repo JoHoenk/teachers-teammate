@@ -107,8 +107,9 @@ class _Runs:
 
 
 class _Providers:
-    """The model lists: the ones each provider offers, the ones the app holds, and where a model
-    runs.  A provider in *held* has its list held already; asking for a list holds it."""
+    """The model lists: the ones each provider offers, and the ones the app holds.
+
+    A provider in *held* has its list held already; asking for a list holds it."""
 
     def __init__(
         self,
@@ -139,11 +140,6 @@ class _Providers:
 
     def missing_provider_package(self, provider: str) -> str | None:
         return None
-
-    def describe_llm_location(self, provider: str, model: str, ollama_url: str) -> StageLocation:
-        if provider == "ollama":
-            return StageLocation(DataLocation.THIS_COMPUTER, "Ollama", host=ollama_url)
-        return StageLocation(DataLocation.ONLINE, provider.title())
 
 
 class _Advice:
@@ -386,7 +382,15 @@ def _lister(
             {"ollama": ["gemma3:12b", "qwen3:8b"], "mistral": ["mistral-large-latest"]}
         ),
         speeds=speeds if speeds is not None else _Speeds(times),
+        describe_location=_location,
     )
+
+
+def _location(provider: str, model: str, ollama_url: str) -> StageLocation:
+    """Return where *provider* runs: a model on the Ollama server here, anything else online."""
+    if provider == "ollama":
+        return StageLocation(DataLocation.THIS_COMPUTER, "Ollama", host=ollama_url)
+    return StageLocation(DataLocation.ONLINE, provider.title())
 
 
 def _config(tmp_path: Path):

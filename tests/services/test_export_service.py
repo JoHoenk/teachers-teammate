@@ -7,7 +7,7 @@ from unittest.mock import ANY, MagicMock, patch
 
 import pytest
 
-from teachers_teammate.application.composition import AppServices, build_app_services
+from teachers_teammate.application.composition import AppServices, FileParts, build_app_services
 from teachers_teammate.application.export import (
     ExportService,
     NothingToExport,
@@ -29,7 +29,7 @@ def _services(repo: StateRepository | None = None, *, tmp_path: Path | None = No
         discovery=MagicMock(),
         pipeline_factory=MagicMock(),
         state_repository_factory=(lambda _path: repo) if repo else MagicMock(),
-        model_store=fake_reader_store(tmp_path) if tmp_path else None,
+        files=FileParts(models=fake_reader_store(tmp_path) if tmp_path else None),
     )
 
 

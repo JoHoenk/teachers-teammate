@@ -51,14 +51,13 @@ _ADDON_META: dict[str, dict] = {
 class _InstallThread(LongJobThread):
     """Installs one add-on's pip packages and reports the log as it arrives."""
 
-    def __init__(self, service: Any, addon: str, target: Path) -> None:
+    def __init__(self, service: Any, addon: str) -> None:
         super().__init__()
         self._service = service
         self._addon = addon
-        self._target = target
 
     def work(self) -> None:
-        self._service.addons.install_addon(self._addon, self._target, self.log_line.emit)
+        self._service.addons.install_addon(self._addon, self.log_line.emit)
 
     def error_text(self, exc: BaseException) -> str:
         return txt.addon_error_text(exc)
@@ -122,8 +121,7 @@ class AddonInstallerDialog(QDialog):
         self._install_btn.setText(txt.ADDONS_INSTALLING)
         self._log.clear()
 
-        target = self._service.addons.addon_packages_dir()
-        self._thread = _InstallThread(self._service, self._addon, target)
+        self._thread = _InstallThread(self._service, self._addon)
         self._thread.log_line.connect(self._append_log)
         self._thread.finished_ok.connect(self._on_install_ok)
         self._thread.finished_err.connect(self._on_install_err)

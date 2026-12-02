@@ -99,6 +99,7 @@ from teachers_teammate.application.composition import AppServices, build_app_ser
 from teachers_teammate.application.queue import StageState
 from teachers_teammate.application.run import state_store_for
 from teachers_teammate.config import Config, load_config_file, save_settings_file
+from teachers_teammate.domain.local_models import PRIVACY_ADDON_ID
 from teachers_teammate.domain.providers import OLLAMA_PROVIDER
 from teachers_teammate.domain.output_files import DOCX_SUFFIX, output_path
 from teachers_teammate.domain.proofreading.option_marks import Verdict
@@ -2489,7 +2490,7 @@ class Walk:
 
     def _assert_name_detection(self, kinds: set[IssueKind]) -> None:
         """Name detection works after the update, or readiness names the add-on that is missing."""
-        if self._service.addons.is_module_importable("spacy"):
+        if self._service.addons.is_addon_available(PRIVACY_ADDON_ID):
             if IssueKind.PRIVACY_ADDON_MISSING in kinds:
                 raise _Failed(f"spaCy imports and readiness says it is missing: {sorted(kinds)}")
             models = "the language model is there"

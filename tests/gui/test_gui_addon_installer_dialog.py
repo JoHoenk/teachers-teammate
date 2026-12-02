@@ -161,7 +161,7 @@ def _all_label_texts(dlg) -> list[str]:
 def test_install_thread_run_emits_finished_ok() -> None:
     """Given a successful install / When _InstallThread.run executes / Then finished_ok is emitted."""
     service = MagicMock()
-    thread = mod._InstallThread(services_of(service), PRIVACY_ADDON_ID, Path("/tmp/pkg"))
+    thread = mod._InstallThread(services_of(service), PRIVACY_ADDON_ID)
     ok = MagicMock()
     thread.finished_ok.connect(ok)
 
@@ -176,7 +176,7 @@ def test_install_thread_run_emits_finished_err_on_failure() -> None:
     """Given install raises / When _InstallThread.run executes / Then finished_err carries the message."""
     service = MagicMock()
     service.install_addon.side_effect = RuntimeError("pip failed")
-    thread = mod._InstallThread(services_of(service), PRIVACY_ADDON_ID, Path("/tmp/pkg"))
+    thread = mod._InstallThread(services_of(service), PRIVACY_ADDON_ID)
     err: list[str] = []
     thread.finished_err.connect(err.append)
 

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from tests._repo import layer_dir
 
-BUDGET = 19
+BUDGET = 12
 """How many ``# noqa: PLC0415`` suppressions ``teachers_teammate/application/`` may carry, its
 subpackages included."""
 

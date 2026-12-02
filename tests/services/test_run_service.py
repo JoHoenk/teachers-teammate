@@ -12,7 +12,7 @@ from teachers_teammate.domain.anonymization import AnonymizerConfig
 from teachers_teammate.domain.run_summary import RunSummary
 from teachers_teammate.infrastructure.power import KEEP_AWAKE_REASON
 from teachers_teammate.interfaces import ProgressCallbacks, SleepBlocker
-from teachers_teammate.application.composition import build_app_services
+from teachers_teammate.application.composition import FileParts, build_app_services
 from teachers_teammate.domain.proofreading.review import fits
 from tests.conftest import fake_reader_store, make_config
 from tests.fakes.fake_ollama import FakeOllama, ProofreadingAnswers
@@ -307,7 +307,7 @@ def test_a_run_through_the_services_leaves_a_document_the_check_tab_loads(
         )
         source = cfg.input_dir / "essay.txt"
         source.write_text(raw, encoding="utf-8")
-        services = build_app_services(model_store=fake_reader_store(tmp_path))
+        services = build_app_services(files=FileParts(models=fake_reader_store(tmp_path)))
 
         summary = services.run.run_selected(cfg, [source])
         view = services.documents.load_view(cfg, source)

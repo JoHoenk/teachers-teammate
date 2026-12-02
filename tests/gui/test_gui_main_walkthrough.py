@@ -62,7 +62,7 @@ def _walk(tmp_path: Path, fault: str = "plain") -> tuple[int, dict[str, Any], st
     """Walk in a process of its own; return its exit code, what it wrote and what it printed."""
     out = tmp_path / "e2e.json"
     env = dict(os.environ)
-    env[MODELS_DIR_ENV] = str(models_store(tmp_path).root)
+    env[MODELS_DIR_ENV] = str(models_store(tmp_path).root())
     # What Bazel puts on this process's path is what the child imports the app and the tests from.
     env["PYTHONPATH"] = os.pathsep.join(entry for entry in sys.path if entry)
     try:
@@ -364,7 +364,7 @@ def test_saved_config_names_the_same_documents_as_the_window(
     Then   it names the same documents, in the same state, as the window shows
     """
     create_app()
-    monkeypatch.setenv(MODELS_DIR_ENV, str(models_store(tmp_path).root))
+    monkeypatch.setenv(MODELS_DIR_ENV, str(models_store(tmp_path).root()))
     with walkthrough.isolated() as root:
         walkthrough.write_settings(root)
         inputs = root / walkthrough.INPUT_FOLDER

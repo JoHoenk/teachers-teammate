@@ -418,6 +418,17 @@ class _Rows:
             self.on_battery = stored.record.on_battery
 
 
+@dataclass(frozen=True)
+class MeasuringConditions:
+    """What a measurement records about the moment it is taken."""
+
+    now: Callable[[], str]
+    """The clock a measurement is stamped with: an ISO 8601 timestamp in UTC."""
+    on_battery: Callable[[], bool | None]
+    """Whether this computer runs on battery, ``None`` when unknown; a laptop on battery
+    throttles."""
+
+
 class SpeedEstimateService:
     """Runs the speed test and turns stored measurements into estimates."""
 
@@ -430,7 +441,7 @@ class SpeedEstimateService:
         store: SpeedStore | None = None,
         samples: SampleStore,
         probe_factory: Callable[..., PerformanceProbe],
-        now: Callable[[], str],
+        conditions: MeasuringConditions,
     ) -> None:
         """Create the service.
 
@@ -447,8 +458,7 @@ class SpeedEstimateService:
                 estimates read what a run wrote.
             probe_factory: Builds the probe, given the page models it prepares a page with; a
                 test replaces it.
-            now: The clock a stored measurement is stamped with, as an ISO 8601 timestamp in
-                UTC; the composition hands over the process's clock.
+            conditions: The clock and the power source of this computer.
         """
         self._effective_model = effective_model
         self._ollama = ollama
@@ -456,7 +466,7 @@ class SpeedEstimateService:
         self._store = store or SpeedStore()
         self._samples = samples
         self._probe_factory = probe_factory
-        self._now = now
+        self._conditions = conditions
 
     # ── what the page measures ─────────────────────────────────────────────
 
@@ -515,7 +525,7 @@ class SpeedEstimateService:
             self._client_factory(url, cancel_event=cancel_event),
             cancel_event=cancel_event,
             gpu_found=hardware is not None and hardware.gpu_name is not None,
-            on_battery=_on_battery(),
+            on_battery=self._conditions.on_battery(),
             on_progress=on_progress,
         )
         result = probe.run(choices.request())
@@ -547,7 +557,7 @@ class SpeedEstimateService:
             by_model.setdefault(item.model, []).append(
                 StepRecord(item.step, item.outcome, speed=item.speed, message=item.message)
             )
-        stamp = self._now()
+        stamp = self._conditions.now()
         return tuple(
             SpeedRecord(
                 key=SpeedKey(
@@ -1029,10 +1039,3 @@ def _class_set(
         swaps=swaps,
         load_s=load_s,
     )
-
-
-def _on_battery() -> bool | None:
-    """Return whether this computer runs on battery power, or ``None`` when unknown."""
-    from ..infrastructure.power import on_battery  # noqa: PLC0415
-
-    return on_battery()

@@ -51,7 +51,7 @@ def _reading(builder: StageBuilder, *, stop_event: threading.Event | None = None
     engines = builder.build_text_engines(
         MagicMock(),
         online=lambda _provider, _model: False,
-        tmp_dir=builder.model_store.root.parent,
+        tmp_dir=builder.model_store.root().parent,
         stop_event=stop_event,
     )
     return engines.reader(engines.read_spec(builder.config))

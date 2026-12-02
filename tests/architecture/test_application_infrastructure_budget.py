@@ -25,14 +25,12 @@ PREFIX = "teachers_teammate.infrastructure"
 
 #: Which application modules import ``infrastructure``, and how many names they import from it.
 PINNED = {
-    "addons.py": 6,
     "anonymization.py": 6,
     "export.py": 1,
-    "reader.py": 4,
     "run.py": 13,
     "run_checks.py": 1,
-    "setup_plan.py": 3,
-    "speed_estimates.py": 5,
+    "setup_plan.py": 2,
+    "speed_estimates.py": 4,
     "stored_results.py": 2,
 }
 """The ratchet: a module's imported names from ``infrastructure``.  Only ever lowered."""

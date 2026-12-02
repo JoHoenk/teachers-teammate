@@ -251,14 +251,18 @@ def test_old_config_with_none_still_means_no_extra_model(tmp_path: Path) -> None
     When   a Config is built from it
     Then   no extra model is used, so an earlier choice is honoured
     """
-    from teachers_teammate.config import load_config_file  # noqa: PLC0415
+    from teachers_teammate.infrastructure.settings_store import (  # noqa: PLC0415
+        TomlSettingsFile,
+    )
 
     config = make_config(tmp_path, anonymizer_secondary_model=None)
     assert config.anonymizer_secondary_model is None
 
     path = tmp_path / "ocr.toml"
     path.write_text('anonymizer_secondary_model = "none"\n', encoding="utf-8")
-    assert load_config_file(path).values["anonymizer_secondary_model"] == SECONDARY_MODEL_NONE
+    assert (
+        TomlSettingsFile().load(path).values["anonymizer_secondary_model"] == SECONDARY_MODEL_NONE
+    )
 
 
 def test_replacing_a_config_field_keeps_the_resolved_value() -> None:

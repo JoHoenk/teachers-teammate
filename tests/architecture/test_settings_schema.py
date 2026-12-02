@@ -13,7 +13,8 @@ from pathlib import Path
 import pytest
 from teachers_teammate.application.run_checks import RunPreflight
 from teachers_teammate.cli import run_cli
-from teachers_teammate.config import Config, OcrConfig, dump_config_file, load_config_file
+from teachers_teammate.config import Config, OcrConfig
+from teachers_teammate.infrastructure.settings_store import TomlSettingsFile
 from teachers_teammate.domain.data_location import DataFlow
 from teachers_teammate.domain.run_summary import RunSummary
 from teachers_teammate.domain.settings_notice import SettingNoticeKind
@@ -23,6 +24,7 @@ from teachers_teammate.domain.providers import PROVIDERS
 from teachers_teammate.settings_schema import (
     DEFAULTS,
     SETTINGS,
+    LoadedSettings,
     SettingScope,
     normalize_saved_ollama_url,
     normalize_settings,
@@ -97,6 +99,9 @@ class _RecordingService:
     def resolve_config_path(self, explicit: str | None) -> Path | None:
         return Path(explicit) if explicit else None
 
+    def load(self, path: Path) -> LoadedSettings:
+        return TomlSettingsFile().load(path)
+
     def describe_data_flow(self, config: Config) -> DataFlow:
         return DataFlow(())
 
@@ -164,9 +169,9 @@ def test_every_key_round_trips_through_the_file(tmp_path: Path) -> None:
     """
     assert frozenset(_SAMPLES) == _SCHEMA_KEYS, "a new key needs a sample value"
     path = tmp_path / "ocr.toml"
-    path.write_text(dump_config_file(dict(_SAMPLES)), encoding="utf-8")
+    path.write_text(TomlSettingsFile().dump(dict(_SAMPLES)), encoding="utf-8")
 
-    loaded = load_config_file(path)
+    loaded = TomlSettingsFile().load(path)
 
     assert loaded.notices == ()
     for key, value in _SAMPLES.items():
@@ -325,7 +330,7 @@ def test_the_window_and_the_command_line_read_one_file_the_same(
     output_dir.mkdir()
     path = tmp_path / "ocr.toml"
     path.write_text(
-        dump_config_file(
+        TomlSettingsFile().dump(
             {
                 **_SAMPLES,
                 "input": str(input_dir),
@@ -337,7 +342,7 @@ def test_the_window_and_the_command_line_read_one_file_the_same(
         ),
         encoding="utf-8",
     )
-    values = load_config_file(path).values
+    values = TomlSettingsFile().load(path).values
 
     panel = make_config_panel()
     qtbot.addWidget(panel)

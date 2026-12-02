@@ -102,8 +102,10 @@ class MessageKey(StrEnum):
     SPEED_NO_TOKEN_COUNTS_PAGE = "speed_no_token_counts_page"
     SPEED_NO_TOKEN_COUNTS_PARAGRAPH = "speed_no_token_counts_paragraph"
 
-    # ── The command line ──────────────────────────────────────────────────────────
+    # ── The settings file and the command line ────────────────────────────────────
     CONFIG_FILE_MISSING = "config_file_missing"
+    CONFIG_FILE_UNREADABLE = "config_file_unreadable"
+    CONFIG_FILE_NOT_UTF8 = "config_file_not_utf8"
 
     # ── The files of the config root and the keychain ────────────────────────────
     CONFIG_FILE_NOT_WRITTEN = "config_file_not_written"
@@ -598,12 +600,22 @@ def speed_no_token_counts_paragraph() -> Message:
     return Message(MessageKey.SPEED_NO_TOKEN_COUNTS_PARAGRAPH)
 
 
-# ── The command line ───────────────────────────────────────────────────────
+# ── The settings file and the command line ─────────────────────────────────
 
 
 def config_file_missing(path: Path) -> Message:
     """Return what ``--config`` says about a file that is not there."""
     return Message(MessageKey.CONFIG_FILE_MISSING, {"path": str(path)})
+
+
+def config_file_unreadable(path: Path, reason: Message) -> Message:
+    """Return what the app says about a settings file it cannot read, *reason* saying why."""
+    return Message(MessageKey.CONFIG_FILE_UNREADABLE, {"path": str(path), "reason": reason})
+
+
+def config_file_not_utf8(path: Path, position: int) -> Message:
+    """Return what the app says about a settings file that stops being UTF-8 at byte *position*."""
+    return Message(MessageKey.CONFIG_FILE_NOT_UTF8, {"path": str(path), "position": position})
 
 
 # ── The files of the config root and the keychain ──────────────────────────

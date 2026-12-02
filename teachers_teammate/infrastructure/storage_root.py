@@ -2,6 +2,7 @@
 
 Responsibilities
 ----------------
+- `override_root()` — the folder ``TEACHERS_TEAMMATE_TMPDIR`` names, when it names one.
 - `resolve_storage_root()` — pick a writable directory for all persistent
   application data (state JSON files and preview images).  Tries candidates in
   priority order: env-var override → OS user-cache directory.
@@ -59,7 +60,7 @@ import uuid
 import platformdirs
 from platformdirs import user_cache_dir
 
-from ..config import override_root
+from ..config import override_folder
 from ..exceptions import ConfigFileNotFoundError, ConfigFileNotWrittenError, StorageResolutionError
 from ..messages import (
     config_file_missing,
@@ -77,6 +78,7 @@ __all__ = [
     "document_stem",
     "migrate_once",
     "new_preview_folder",
+    "override_root",
     "resolve_artifact_dir",
     "resolve_config_path",
     "resolve_config_root",
@@ -95,6 +97,16 @@ class StorageRoot:
 
     path: Path
     source: str
+
+
+def override_root() -> Path | None:
+    """Return the folder ``TEACHERS_TEAMMATE_TMPDIR`` names, or ``None`` when it is not set.
+
+    Set, that folder holds what the app would otherwise spread over the cache, the config and
+    the data folder: a test, the smoke test and the app walkthrough keep everything of theirs
+    in one temporary folder that way.
+    """
+    return override_folder(os.environ)
 
 
 def compute_cache_key(value: str) -> str:
@@ -339,9 +351,9 @@ def resolve_storage_root() -> StorageRoot:
     read-only home) is never touched when the override already works.
     """
     candidates: list[tuple[Callable[[], Path], str]] = []
-    override = os.environ.get("TEACHERS_TEAMMATE_TMPDIR", "").strip()
-    if override:
-        candidates.append((lambda: Path(override), "override"))
+    override = override_root()
+    if override is not None:
+        candidates.append((lambda path=override: path, "override"))
 
     candidates.append((_get_platform_cache_dir, "platform"))
 

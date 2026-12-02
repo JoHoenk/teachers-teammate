@@ -8,11 +8,12 @@ from typing import Any, ClassVar
 import pytest
 from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QWidget
 
+from teachers_teammate.application.composition import FileParts, build_app_services
+from teachers_teammate.application.ports import SettingsStore
 from teachers_teammate.application.queue import QueueRow, StageState
 from teachers_teammate.application.model_recommendations import ModelRecommendationService
 from teachers_teammate.application.run_checks import RunChecks, RunPreflight
 from teachers_teammate.application.setup_plan import SetupService
-from teachers_teammate.config import broken_settings_copy, load_config_file
 from teachers_teammate.domain.requirements import (
     IssueKind,
     MemoryShortfall,
@@ -360,7 +361,12 @@ def _top_level(name: str) -> list[QWidget]:
 
 
 def _settings_file_window(
-    qtbot, monkeypatch, folder: Path, *, content: bytes = b"this is not toml"
+    qtbot,
+    monkeypatch,
+    folder: Path,
+    *,
+    content: bytes = b"this is not toml",
+    settings: SettingsStore | None = None,
 ) -> MainWindow:
     """Open a MainWindow whose ``ocr.toml`` in *folder* is a file the app cannot read.
 
@@ -374,7 +380,7 @@ def _settings_file_window(
         "teachers_teammate.application.setup_plan.SetupService.resolve_config_path",
         lambda self, _: config_path,
     )
-    win = MainWindow(app_service=real_service())
+    win = MainWindow(app_service=build_app_services(files=FileParts(settings=settings)))
     qtbot.addWidget(win)
     return win
 
@@ -382,28 +388,3 @@ def _settings_file_window(
 def _files_in(folder: Path) -> list[str]:
     """Return the names of the files in *folder*, sorted."""
     return sorted(path.name for path in folder.iterdir())
-
-
-def _refuse_every_copy(monkeypatch) -> None:
-    """Make keeping a copy of the settings file impossible, as a full disk does."""
-
-    def refuse(_path):
-        raise OSError("no room for a copy")
-
-    monkeypatch.setattr("teachers_teammate.gui._settings_file.broken_settings_copy", refuse)
-
-
-def _refuse_the_first_copy(monkeypatch) -> None:
-    """Refuse the first copy and let the next one through, as a file freed in between."""
-    refusals = 1
-
-    def copy_once_refused(path):
-        nonlocal refusals
-        if refusals:
-            refusals -= 1
-            raise OSError("no room for a copy")
-        return broken_settings_copy(path)
-
-    monkeypatch.setattr(
-        "teachers_teammate.gui._settings_file.broken_settings_copy", copy_once_refused
-    )

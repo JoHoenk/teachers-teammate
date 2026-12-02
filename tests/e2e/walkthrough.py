@@ -98,9 +98,10 @@ from teachers_teammate.application.check_items import ItemKind
 from teachers_teammate.application.composition import AppServices, build_app_services
 from teachers_teammate.application.queue import StageState
 from teachers_teammate.application.run import state_store_for
-from teachers_teammate.config import Config, load_config_file, save_settings_file
+from teachers_teammate.config import Config
 from teachers_teammate.domain.local_models import PRIVACY_ADDON_ID
 from teachers_teammate.domain.providers import OLLAMA_PROVIDER
+from teachers_teammate.infrastructure.settings_store import TomlSettingsFile
 from teachers_teammate.domain.output_files import DOCX_SUFFIX, output_path
 from teachers_teammate.domain.proofreading.option_marks import Verdict
 from teachers_teammate.domain.proofreading.review import CorrectionReview
@@ -362,7 +363,7 @@ def write_settings(root: Path, *, proofreading: ProofreadingSetup | None = None)
 
 def saved_config(root: Path) -> Config:
     """Return the configuration the settings file names, built as the window builds it."""
-    values = dict(load_config_file(root / "ocr.toml").values)
+    values = dict(TomlSettingsFile().load(root / "ocr.toml").values)
     input_text = str(values.get("input", ""))
     input_dir = Path(input_text) if input_text else Path(".")
     output_text = str(values.get("output", ""))
@@ -495,7 +496,7 @@ def _reads(text: str, words: str) -> bool:
 def isolated(root: Path | None = None, *, keep: bool = False) -> Iterator[Path]:
     """Run with one folder for the cache, the config root and the data root.
 
-    ``TEACHERS_TEAMMATE_TMPDIR`` is what the app reads (``config.override_root``), and under it
+    ``TEACHERS_TEAMMATE_TMPDIR`` is what the app reads (``storage_root.override_root``), and under it
     the app also keeps its GUI settings in a file instead of the platform's registry or plist.
     ``QT_QPA_PLATFORM`` is left alone — native in a bundle, offscreen under Bazel — and
     ``QT_PLUGIN_PATH`` is never set: a bundle also carries OpenCV's Qt 5 platform plugin, which
@@ -2290,13 +2291,13 @@ class Walk:
         if not path.is_file():
             raise _Failed(f"the old folder holds no {path.name}, so there is no setup to keep")
         self._old_settings = dict(tomllib.loads(path.read_text(encoding="utf-8")))
-        notices = load_config_file(path).notices
+        notices = TomlSettingsFile().load(path).notices
         if notices:
             raise _Failed(
                 f"this version refuses {len(notices)} of the old settings: {[repr(n) for n in notices]}"
             )
         if self._old_settings.get("check_for_updates") is not False:
-            save_settings_file(path, {**self._old_settings, "check_for_updates": False})
+            TomlSettingsFile().save(path, {**self._old_settings, "check_for_updates": False})
             self._changed_settings.add("check_for_updates")
             self._readings["update_check"] = "switched off by the walk"
         self._readings["old_settings"] = f"{len(self._old_settings)} values"

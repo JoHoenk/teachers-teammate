@@ -266,6 +266,10 @@ INVARIANT_MESSAGES: frozenset[tuple[str, str]] = frozenset(
             "teachers_teammate/tool_composition.py",
             "an evaluation tool prepares its own pages before it reads one",
         ),
+        (
+            "teachers_teammate/infrastructure/settings_store.py",
+            "f'{key}: a settings file cannot hold a {type(value).__name__}'",
+        ),
     }
 )
 

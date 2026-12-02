@@ -291,18 +291,17 @@ def _check_setup_assistant() -> str | None:
     temporary folder for the duration of the check.
     """
     from teachers_teammate.application.composition import build_app_services  # noqa: PLC0415
+    from teachers_teammate.config import OVERRIDE_ROOT_VARIABLE  # noqa: PLC0415
     from teachers_teammate.settings_schema import DEFAULTS  # noqa: PLC0415
 
     frozen = bool(getattr(sys, "frozen", False))
-    previous = {
-        name: os.environ.get(name) for name in ("QT_QPA_PLATFORM", "TEACHERS_TEAMMATE_TMPDIR")
-    }
+    previous = {name: os.environ.get(name) for name in ("QT_QPA_PLATFORM", OVERRIDE_ROOT_VARIABLE)}
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     try:
         with tempfile.TemporaryDirectory(
             prefix="teachers-teammate-smoke-", ignore_cleanup_errors=True
         ) as folder:
-            os.environ["TEACHERS_TEAMMATE_TMPDIR"] = folder
+            os.environ[OVERRIDE_ROOT_VARIABLE] = folder
             settings = dict(DEFAULTS)
             settings["ollama_url"] = SETUP_OLLAMA_URL
             # The real detection runs in the frozen process: subprocesses, psutil, the platform's
@@ -647,11 +646,8 @@ def set_update_check(value: str, folder: str = "") -> int:
             runs this.  An install that Windows runs with the rights of another account (an
             administrator's password typed for a teacher) names the teacher's folder here.
     """
-    from teachers_teammate.config import (  # noqa: PLC0415
-        ConfigFileParseError,
-        load_config_file,
-        save_settings_file,
-    )
+    from teachers_teammate.exceptions import ConfigFileParseError  # noqa: PLC0415
+    from teachers_teammate.infrastructure.settings_store import TomlSettingsFile  # noqa: PLC0415
     from teachers_teammate.infrastructure.storage_root import (  # noqa: PLC0415
         default_config_path,
         resolve_config_path,
@@ -659,6 +655,7 @@ def set_update_check(value: str, folder: str = "") -> int:
 
     if value not in ("on", "off"):
         return 2
+    store = TomlSettingsFile()
     try:
         if folder:
             path = Path(folder) / default_config_path().name
@@ -666,9 +663,9 @@ def set_update_check(value: str, folder: str = "") -> int:
             # The settings an earlier version left in the cache folder are moved first, so the
             # new file does not hide them.
             path = resolve_config_path(None) or default_config_path()
-        values = load_config_file(path).values if path.is_file() else {}
+        values = store.load(path).values if path.is_file() else {}
         values["check_for_updates"] = value == "on"
-        save_settings_file(path, values)
+        store.save(path, values)
     except ConfigFileParseError, OSError:
         # The exit code carries this to the installer; the settings file is left as it is.
         return 1

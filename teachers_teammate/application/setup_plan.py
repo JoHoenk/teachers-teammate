@@ -21,7 +21,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from ..config import INSTALLER_SETTING_KEYS, load_config_file
+from ..config import INSTALLER_SETTING_KEYS
 from ..domain.anonymization import SECONDARY_MODEL_AUTO
 from ..domain.data_location import STAGE_ANONYMIZATION
 from ..domain.hardware_profile import HardwareProfile, profile_setting
@@ -51,7 +51,8 @@ from ..domain.ollama_discovery import OllamaState
 from ..domain.performance_estimate import SpeedBand
 from ..domain.providers import OLLAMA_PROVIDER, is_self_hosted
 from ..domain.stages import Stage
-from ..settings_schema import DEFAULTS, normalize_preprocess_method
+from ..exceptions import ConfigFileParseError
+from ..settings_schema import DEFAULTS, LoadedSettings, normalize_preprocess_method
 from .addons import AddonService
 from .anonymization import AnonymizationService
 from .correction_options import review_has_own_model
@@ -715,6 +716,8 @@ class ThisComputer:
     """Says whose computer an Ollama address is."""
     system_language: Callable[[], str | None]
     """Returns the language of the system, ``None`` when the app does not support it."""
+    read_settings: Callable[[Path], LoadedSettings]
+    """Reads a settings file: the settings store's ``load``."""
 
 
 class SetupService:
@@ -900,9 +903,9 @@ class SetupService:
         if path is None or not path.is_file():
             return {}
         try:
-            loaded = load_config_file(path)
-        except Exception:  # noqa: BLE001  # a broken file is the caller's warning, not a first start
-            return None
+            loaded = self._computer.read_settings(path)
+        except ConfigFileParseError:
+            return None  # the caller reads it again and warns about it
         if loaded.keys <= INSTALLER_SETTING_KEYS:
             return loaded.values
         return None

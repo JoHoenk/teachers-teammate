@@ -54,7 +54,7 @@ from teachers_teammate.application.setup_plan import (
     SetupPlan,
     SetupService,
 )
-from teachers_teammate.config import dump_config_file, load_config_file
+from teachers_teammate.infrastructure.settings_store import TomlSettingsFile
 from teachers_teammate.settings_schema import DEFAULTS
 from teachers_teammate.domain.hardware_profile import HardwareProfile
 from teachers_teammate.domain.model_catalog import ModelCategory
@@ -447,12 +447,12 @@ class Walkthrough:
 
     def write_settings(self) -> Path:
         """Write the settings file the window loads, as an earlier session left it."""
-        self.config_path.write_text(dump_config_file(self.settings), encoding="utf-8")
+        self.config_path.write_text(TomlSettingsFile().dump(self.settings), encoding="utf-8")
         return self.config_path
 
     def saved_settings(self) -> dict[str, Any]:
         """Return the settings file as the app reads it back."""
-        return load_config_file(self.config_path).values
+        return TomlSettingsFile().load(self.config_path).values
 
     # ── running the wizard ────────────────────────────────────────────────────
 

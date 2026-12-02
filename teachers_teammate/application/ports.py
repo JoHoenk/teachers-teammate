@@ -16,7 +16,7 @@ below are what the adapters of the text engines implement.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 import threading
@@ -56,6 +56,7 @@ if TYPE_CHECKING:
     from ..domain.text import Text
     from ..interfaces import AnonymizationMap, Anonymizer, Reporter
     from ..messages import Message
+    from ..settings_schema import LoadedSettings
 
 
 class OllamaServer(Protocol):
@@ -244,6 +245,36 @@ class SendingAnswers(Protocol):
 
         Raises:
             OSError: they could not be kept.
+        """
+        ...
+
+
+class SettingsStore(Protocol):
+    """The settings file a teacher saved."""
+
+    def load(self, path: Path) -> LoadedSettings:
+        """Return the settings *path* holds, and what was changed about them.
+
+        Raises:
+            ConfigFileParseError: the file cannot be read, or is not a settings file.
+        """
+        ...
+
+    def save(self, path: Path, values: Mapping[str, object]) -> None:
+        """Write *values* to *path* in one step.
+
+        Raises:
+            OSError: the file cannot be written.
+        """
+        ...
+
+    def keep_broken_copy(self, path: Path) -> Path | None:
+        """Copy the file at *path* beside itself and return the copy; ``None`` without a file.
+
+        An existing copy is never replaced.
+
+        Raises:
+            OSError: the copy cannot be written.
         """
         ...
 

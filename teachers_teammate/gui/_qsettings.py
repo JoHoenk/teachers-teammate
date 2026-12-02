@@ -1,7 +1,8 @@
 """The GUI's own settings store: window geometry, the last page of a window, the preview's eye.
 
-Pipeline settings live in ``ocr.toml`` (see :mod:`teachers_teammate.config`); this is the little
-store Qt keeps for the windows.  One function, so the store a window writes to is decided in one
+Pipeline settings live in ``ocr.toml`` (see
+:class:`~teachers_teammate.infrastructure.settings_store.TomlSettingsFile`); this is the little
+store Qt keeps for the windows.  One module, so the store a window writes to is decided in one
 place: the location comes from ``gui_store_location()``, and a run of the app walkthrough or a test
 sets ``TEACHERS_TEAMMATE_TMPDIR`` and its GUI state lands in that folder as an INI file instead of
 the developer's own settings.
@@ -13,9 +14,16 @@ the same store for that one purpose in ``cli_composition.py``.
 
 from __future__ import annotations
 
+import os
+
 from PySide6.QtCore import QSettings
 
-from ..config import gui_store_location
+from ..config import StoreLocation, override_folder
+
+
+def gui_store_location() -> StoreLocation:
+    """Return where the GUI keeps its settings: an INI file in the override folder, else native."""
+    return StoreLocation.at(override_folder(os.environ))
 
 
 def app_settings() -> QSettings:

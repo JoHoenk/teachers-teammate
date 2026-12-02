@@ -45,6 +45,7 @@ from ..infrastructure.pipeline import OCRPipeline
 from ..infrastructure.release_feed import GitHubReleaseFeed
 from ..infrastructure.run_stats import RunStatsCollector, StepSampler
 from ..infrastructure.sending_answers_file import SENDING_ANSWERS_FILE_NAME, SendingAnswersFile
+from ..infrastructure.settings_store import TomlSettingsFile
 from ..infrastructure.spacy_models import SpacyModels
 from ..infrastructure.speed_store import SampleStore, now_stamp
 from ..infrastructure.stage_builder import (
@@ -86,6 +87,7 @@ from .ports import (
     OllamaServer,
     ReleaseFeed,
     ServerDiscovery,
+    SettingsStore,
 )
 from .providers import ProviderService
 from .reader import ReaderService
@@ -163,6 +165,8 @@ class AppServices:
     sending_answers: SendingAnswersService
     """The "don't ask again" answers before a run that sends content away, on this computer."""
     work_store: TeacherWorkStore
+    settings: SettingsStore
+    """The settings file a teacher saved: what it holds, and writing it back."""
     model_store: ModelStore
     sleep_blocker: SleepBlocker
     key_facts: KeyFacts
@@ -180,6 +184,7 @@ class _Parts:
     keys: ApiKeys
     online: LlmFactoryProviders
     work_store: TeacherWorkStore
+    settings: SettingsStore
     model_store: ModelStore
     sleep_blocker: SleepBlocker
     servers: OllamaServerService
@@ -218,12 +223,13 @@ class OllamaParts:
 class FileParts:
     """The files this installation keeps, for a caller that replaces one: ``None`` is its own.
 
-    The model files a run reads and the folder the add-on packages are installed into: the two
-    halves of what the app carries locally, and the one place a test swaps them for fakes.
+    The model files a run reads, the folder the add-on packages are installed into and the
+    settings file: what the app keeps locally, and the one place a test swaps it for fakes.
     """
 
     models: ModelStore | None = None
     addons: AddonPackages | None = None
+    settings: SettingsStore | None = None
 
 
 def build_app_services(  # noqa: PLR0913  # one keyword per part a caller replaces
@@ -297,6 +303,7 @@ def build_app_services(  # noqa: PLR0913  # one keyword per part a caller replac
         stored=_stored(parts, run, anonymization, run_checks),
         sending_answers=_sending_answers(),
         work_store=parts.work_store,
+        settings=parts.settings,
         model_store=parts.model_store,
         sleep_blocker=parts.sleep_blocker,
         key_facts=key_facts,
@@ -362,6 +369,7 @@ def _parts(  # noqa: PLR0913  # the parts build_app_services passes on
         servers=servers,
         hardware=hardware or SystemHardwareProbe(),
         addons=files.addons or PipAddons(),
+        settings=files.settings or TomlSettingsFile(),
         names=SpacyModels(),
         samples=SampleStore(),
         locate=locate,
@@ -507,7 +515,11 @@ def _setup(
         anonymization=anonymization,
         reader=reader,
         addons=addons,
-        computer=ThisComputer(locate=parts.locate, system_language=system_locale.system_language),
+        computer=ThisComputer(
+            locate=parts.locate,
+            system_language=system_locale.system_language,
+            read_settings=parts.settings.load,
+        ),
     )
 
 

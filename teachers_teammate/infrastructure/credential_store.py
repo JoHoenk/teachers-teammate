@@ -31,11 +31,10 @@ from types import ModuleType
 from typing import Protocol
 
 from ..atomic_file import write_text_atomic
-from ..config import override_root
 from ..domain.credentials import KeyLocation
 from ..exceptions import KeychainRefusedError
 from ..messages import keychain_refused, kind_of, log_failure
-from .storage_root import config_file_written, resolve_config_root
+from .storage_root import config_file_written, override_root, resolve_config_root
 
 LOG = logging.getLogger(__name__)
 

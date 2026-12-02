@@ -9,14 +9,8 @@ from unittest.mock import patch
 
 import pytest
 
-from teachers_teammate.config import (
-    Config,
-    OcrConfig,
-    broken_settings_copy,
-    dump_config_file,
-    load_config_file,
-    save_settings_file,
-)
+from teachers_teammate.config import Config, OcrConfig
+from teachers_teammate.infrastructure.settings_store import TomlSettingsFile
 from teachers_teammate.settings_schema import DEFAULTS
 from teachers_teammate.domain.settings_notice import SettingNoticeKind
 from teachers_teammate.domain.hardware_profile import HardwareProfileSetting
@@ -34,9 +28,13 @@ from tests.conftest import make_config
 # ── Helpers ────────────────────────────────────────────────────────────────
 
 
+#: The adapter the settings file is read and written with; it holds no state.
+_STORE = TomlSettingsFile()
+
+
 def _load(path: Path) -> dict:
     """Return the settings values of *path*; the notices have their own tests."""
-    return load_config_file(path).values
+    return _STORE.load(path).values
 
 
 def _cfg(**overrides: Any) -> Config:
@@ -206,13 +204,13 @@ def test_ocr_timeout_default() -> None:
     assert cfg.ocr_timeout == 180
 
 
-# ── load_config_file ───────────────────────────────────────────────────────
+# ── Reading a settings file ───────────────────────────────────────────────────────
 
 
-def test_load_config_file_returns_recognised_keys(tmp_path: Path) -> None:
+def test_load_returns_recognised_keys(tmp_path: Path) -> None:
     """
     Given  a TOML file with 'language = "German"' and an unrelated key
-    When   load_config_file() is called
+    When   load() is called
     Then   language is returned and the unrelated key is excluded
     """
     cfg_file = tmp_path / "ocr.toml"
@@ -222,10 +220,10 @@ def test_load_config_file_returns_recognised_keys(tmp_path: Path) -> None:
     assert "unknown_key" not in result
 
 
-def test_load_config_file_reads_recognition_enabled(tmp_path: Path) -> None:
+def test_load_reads_recognition_enabled(tmp_path: Path) -> None:
     """
     Given  a TOML file that switches text recognition off
-    When   load_config_file() is called
+    When   load() is called
     Then   the key is returned (and recognition is on in DEFAULTS)
     """
     cfg_file = tmp_path / "ocr.toml"
@@ -237,15 +235,15 @@ def test_load_config_file_reads_recognition_enabled(tmp_path: Path) -> None:
 
 @pytest.mark.rule("Text_Recognition_Is_Local")
 @pytest.mark.parametrize("engine", ["langchain", "openai", "gpt"])
-def test_load_config_file_replaces_online_ocr_engine(tmp_path: Path, engine: str) -> None:
+def test_load_replaces_online_ocr_engine(tmp_path: Path, engine: str) -> None:
     """
     Given  a settings file from an older version naming an online OCR engine
-    When   load_config_file() is called
+    When   load() is called
     Then   the engine falls back to the default and a notice says it was replaced
     """
     cfg_file = tmp_path / "ocr.toml"
     cfg_file.write_text(f'ocr_engine = "{engine}"\nocr_provider = "openai"\n')
-    loaded = load_config_file(cfg_file)
+    loaded = _STORE.load(cfg_file)
 
     assert loaded.values["ocr_engine"] == DEFAULTS["ocr_engine"]
     assert "ocr_provider" not in loaded.values
@@ -267,18 +265,18 @@ def test_load_config_file_replaces_online_ocr_engine(tmp_path: Path, engine: str
         ('language = "German"', None),
     ],
 )
-def test_load_config_file_names_the_engine_it_replaced(
+def test_load_names_the_engine_it_replaced(
     tmp_path: Path, line: str, expected: tuple[str, str, bool] | None
 ) -> None:
     """
     Given  a settings file with an online, a removed local, a current or no OCR engine
-    When   load_config_file() is called
+    When   load() is called
     Then   its notice names the old engine, its replacement and whether it was online
     """
     cfg_file = tmp_path / "ocr.toml"
     cfg_file.write_text(line + "\n")
 
-    notices = load_config_file(cfg_file).notices
+    notices = _STORE.load(cfg_file).notices
 
     assert (
         None if not notices else (notices[0].detail, notices[0].replacement, notices[0].online)
@@ -289,13 +287,13 @@ def test_load_config_file_names_the_engine_it_replaced(
 def test_a_removed_local_engine_becomes_the_built_in_reader(tmp_path: Path, old: str) -> None:
     """
     Given  a settings file naming Tesseract or PaddleOCR and an Ollama model
-    When   load_config_file() is called
+    When   load() is called
     Then   the engine is the built-in reader, the model is kept, and a notice says it was removed
     """
     cfg_file = tmp_path / "ocr.toml"
     cfg_file.write_text(f'ocr_engine = "{old}"\nocr_model = "my-model:7b"\n')
 
-    loaded = load_config_file(cfg_file)
+    loaded = _STORE.load(cfg_file)
 
     assert loaded.values["ocr_engine"] == "ppocr"
     assert loaded.values["ocr_model"] == "my-model:7b"
@@ -308,7 +306,7 @@ def test_a_removed_local_engine_becomes_the_built_in_reader(tmp_path: Path, old:
 def test_a_method_of_the_old_preparation_reads_as_automatic(tmp_path: Path, method: str) -> None:
     """
     Given  a settings file saved before the automatic preparation, naming a method that is gone
-    When   load_config_file() is called and an OcrConfig is built from the result
+    When   load() is called and an OcrConfig is built from the result
     Then   the method is "auto", whatever engine the file names
     """
     cfg_file = tmp_path / "ocr.toml"
@@ -325,7 +323,7 @@ def test_a_method_of_the_old_preparation_reads_as_automatic(tmp_path: Path, meth
 def test_original_page_is_kept_and_nothing_is_invented(tmp_path: Path) -> None:
     """
     Given  a settings file naming "none", and one naming no method at all
-    When   load_config_file() is called
+    When   load() is called
     Then   "none" is kept, and the second gets no value invented
     """
     kept = tmp_path / "kept.toml"
@@ -353,7 +351,7 @@ def test_the_switches_of_the_old_preparation_in_a_settings_file_are_ignored(
 ) -> None:
     """
     Given  a settings file with the five old switch keys
-    When   load_config_file() is called
+    When   load() is called
     Then   none of them is in the result (they are unknown keys, ignored without a word)
     """
     cfg_file = tmp_path / "ocr.toml"
@@ -366,10 +364,10 @@ def test_the_switches_of_the_old_preparation_in_a_settings_file_are_ignored(
 
 
 @pytest.mark.rule("Text_Recognition_Is_Local")
-def test_load_config_file_resets_model_of_replaced_online_engine(tmp_path: Path) -> None:
+def test_load_resets_model_of_replaced_online_engine(tmp_path: Path) -> None:
     """
     Given  a settings file naming an online engine together with its online model
-    When   load_config_file() is called
+    When   load() is called
     Then   the model is reset too, so the replacement engine is not asked for 'gpt-4o'
     """
     cfg_file = tmp_path / "ocr.toml"
@@ -378,10 +376,10 @@ def test_load_config_file_resets_model_of_replaced_online_engine(tmp_path: Path)
     assert _load(cfg_file)["ocr_model"] == DEFAULTS["ocr_model"]
 
 
-def test_load_config_file_keeps_model_of_local_engine(tmp_path: Path) -> None:
+def test_load_keeps_model_of_local_engine(tmp_path: Path) -> None:
     """
     Given  a settings file naming Ollama and a model
-    When   load_config_file() is called
+    When   load() is called
     Then   the model is kept
     """
     cfg_file = tmp_path / "ocr.toml"
@@ -390,10 +388,10 @@ def test_load_config_file_keeps_model_of_local_engine(tmp_path: Path) -> None:
     assert _load(cfg_file)["ocr_model"] == "my-model:7b"
 
 
-def test_load_config_file_keeps_local_ocr_engines(tmp_path: Path) -> None:
+def test_load_keeps_local_ocr_engines(tmp_path: Path) -> None:
     """
     Given  a settings file naming the built-in reader with stray case and spaces
-    When   load_config_file() is called
+    When   load() is called
     Then   the engine is kept (case and spaces folded)
     """
     cfg_file = tmp_path / "ocr.toml"
@@ -413,16 +411,16 @@ def test_ocr_config_from_settings_replaces_online_engine() -> None:
     assert ocr.model == DEFAULTS["ocr_model"]
 
 
-def test_load_config_file_ignores_an_unknown_provider(tmp_path: Path) -> None:
+def test_load_ignores_an_unknown_provider(tmp_path: Path) -> None:
     """
     Given  a TOML file with correction_provider = 'nonexistent_xyz'
-    When   load_config_file() is called
+    When   load() is called
     Then   the value is left out, so the default provider applies, and a notice names the key
     """
     cfg_file = tmp_path / "ocr.toml"
     cfg_file.write_text('correction_provider = "nonexistent_xyz"\n')
 
-    loaded = load_config_file(cfg_file)
+    loaded = _STORE.load(cfg_file)
 
     assert "correction_provider" not in loaded.values
     assert [(notice.key, notice.detail) for notice in loaded.notices] == [
@@ -430,22 +428,10 @@ def test_load_config_file_ignores_an_unknown_provider(tmp_path: Path) -> None:
     ]
 
 
-def test_load_config_file_raises_on_invalid_toml(tmp_path: Path) -> None:
-    """
-    Given  a file with invalid TOML syntax
-    When   load_config_file() is called
-    Then   ConfigFileParseError is raised
-    """
-    cfg_file = tmp_path / "bad.toml"
-    cfg_file.write_text("this = [broken toml")
-    with pytest.raises(ConfigFileParseError):
-        _load(cfg_file)
-
-
-def test_load_config_file_accepts_known_correction_provider(tmp_path: Path) -> None:
+def test_load_accepts_known_correction_provider(tmp_path: Path) -> None:
     """
     Given  a TOML file with correction_provider = 'openai'
-    When   load_config_file() is called
+    When   load() is called
     Then   correction_provider = 'openai' is in the result
     """
     cfg_file = tmp_path / "ocr.toml"
@@ -454,10 +440,10 @@ def test_load_config_file_accepts_known_correction_provider(tmp_path: Path) -> N
     assert result.get("correction_provider") == "openai"
 
 
-def test_load_config_file_accepts_known_evaluate_provider(tmp_path: Path) -> None:
+def test_load_accepts_known_evaluate_provider(tmp_path: Path) -> None:
     """
     Given  a TOML file with evaluate_provider = 'openai'
-    When   load_config_file() is called
+    When   load() is called
     Then   evaluate_provider = 'openai' is in the result
     """
     cfg_file = tmp_path / "ocr.toml"
@@ -578,7 +564,7 @@ def test_the_review_temperature_defaults_to_0_7() -> None:
 def test_temperature_keys_of_an_old_settings_file_are_ignored(tmp_path: Path) -> None:
     """
     Given  a settings file of an older version that still holds the three temperature keys
-    When   load_config_file() reads it
+    When   load() reads it
     Then   none of them is passed on: teachers no longer set a temperature
     """
     cfg_file = tmp_path / "ocr.toml"
@@ -604,10 +590,10 @@ def test_hardware_profile_default_is_auto() -> None:
 
 
 @pytest.mark.use_case("Hardware_Profile_Override")
-def test_load_config_file_keeps_valid_hardware_profile(tmp_path: Path) -> None:
+def test_load_keeps_valid_hardware_profile(tmp_path: Path) -> None:
     """
     Given  an ocr.toml with a valid hardware_profile value
-    When   load_config_file is called
+    When   the store loads it
     Then   the value is returned unchanged
     """
     path = tmp_path / "ocr.toml"
@@ -618,10 +604,10 @@ def test_load_config_file_keeps_valid_hardware_profile(tmp_path: Path) -> None:
 
 
 @pytest.mark.use_case("Hardware_Profile_Override")
-def test_load_config_file_folds_case_and_spaces_of_the_hardware_profile(tmp_path: Path) -> None:
+def test_load_folds_case_and_spaces_of_the_hardware_profile(tmp_path: Path) -> None:
     """
     Given  an ocr.toml whose hardware_profile is spelled " 16GB "
-    When   load_config_file is called
+    When   the store loads it
     Then   the profile setting is the 16 GB tier, as the GUI and the service read it too
     """
     path = tmp_path / "ocr.toml"
@@ -630,15 +616,15 @@ def test_load_config_file_folds_case_and_spaces_of_the_hardware_profile(tmp_path
 
 
 @pytest.mark.use_case("Hardware_Profile_Override")
-def test_load_config_file_drops_invalid_hardware_profile_with_a_notice(tmp_path: Path) -> None:
+def test_load_drops_invalid_hardware_profile_with_a_notice(tmp_path: Path) -> None:
     """
     Given  an ocr.toml with an invalid hardware_profile value
-    When   load_config_file is called
+    When   the store loads it
     Then   the key is dropped and a notice carries the value as it was written (AC11)
     """
     path = tmp_path / "ocr.toml"
     path.write_text('hardware_profile = "supercomputer"\n', encoding="utf-8")
-    loaded = load_config_file(path)
+    loaded = _STORE.load(path)
 
     assert "hardware_profile" not in loaded.values
     assert [(n.kind, n.key) for n in loaded.notices] == [
@@ -648,13 +634,13 @@ def test_load_config_file_drops_invalid_hardware_profile_with_a_notice(tmp_path:
 
 
 @pytest.mark.use_case("Hardware_Profile_Override")
-def test_dump_config_file_round_trips_hardware_profile(tmp_path: Path) -> None:
+def test_dump_round_trips_hardware_profile(tmp_path: Path) -> None:
     """
     Given  a settings dict containing hardware_profile
     When   it is dumped and loaded back
     Then   hardware_profile survives the round trip
     """
-    text = dump_config_file({"hardware_profile": "8gb"})
+    text = _STORE.dump({"hardware_profile": "8gb"})
     path = tmp_path / "ocr.toml"
     path.write_text(text, encoding="utf-8")
     values = _load(path)
@@ -673,10 +659,10 @@ def test_ocr_config_normalizes_pdf_text_layer_case() -> None:
     assert OcrConfig(pdf_text_layer=" Never ").pdf_text_layer == "never"  # ty: ignore[invalid-argument-type]
 
 
-def test_load_config_file_normalizes_pdf_text_layer(tmp_path: Path) -> None:
+def test_load_normalizes_pdf_text_layer(tmp_path: Path) -> None:
     """
     Given  a config file with pdf_text_layer = "Always"
-    When   load_config_file() is called
+    When   load() is called
     Then   the value is returned lowercased
     """
     cfg_file = tmp_path / "ocr.toml"
@@ -685,16 +671,16 @@ def test_load_config_file_normalizes_pdf_text_layer(tmp_path: Path) -> None:
     assert _load(cfg_file)["pdf_text_layer"] == "always"
 
 
-def test_load_config_file_drops_invalid_pdf_text_layer(tmp_path: Path) -> None:
+def test_load_drops_invalid_pdf_text_layer(tmp_path: Path) -> None:
     """
     Given  a config file with an unknown pdf_text_layer mode
-    When   load_config_file() is called
+    When   load() is called
     Then   the key is ignored and a notice carries the value as it was written
     """
     cfg_file = tmp_path / "ocr.toml"
     cfg_file.write_text('pdf_text_layer = "off"\n')
 
-    loaded = load_config_file(cfg_file)
+    loaded = _STORE.load(cfg_file)
 
     assert "pdf_text_layer" not in loaded.values
     assert [(n.kind, n.key) for n in loaded.notices] == [
@@ -719,10 +705,10 @@ def test_ocr_config_from_settings_maps_flat_keys_and_defaults() -> None:
     assert ocr.pdf_render_dpi == DEFAULTS["pdf_render_dpi"]
 
 
-def test_load_config_file_ignores_the_removed_proofreading_keys(tmp_path: Path) -> None:
+def test_load_ignores_the_removed_proofreading_keys(tmp_path: Path) -> None:
     """
     Given  a settings file from a released version, with the instructions and answer formats
-    When   load_config_file() is called
+    When   load() is called
     Then   the four removed keys are not in the result, and the file is not written again
     """
     cfg_file = tmp_path / "ocr.toml"
@@ -740,13 +726,13 @@ def test_load_config_file_ignores_the_removed_proofreading_keys(tmp_path: Path) 
     assert "answer_format_text" not in result
     assert "answer_format_version" not in result
     assert result["correction_notes"] == "Year 9."
-    assert "correction_prompt" not in dump_config_file(result)
+    assert "correction_prompt" not in _STORE.dump(result)
 
 
-def test_load_config_file_keeps_a_custom_evaluation_prompt(tmp_path: Path) -> None:
+def test_load_keeps_a_custom_evaluation_prompt(tmp_path: Path) -> None:
     """
     Given  a settings file with a teacher's own content-review instructions
-    When   load_config_file() is called
+    When   load() is called
     Then   the custom prompt is kept unchanged
     """
     cfg_file = tmp_path / "ocr.toml"
@@ -755,17 +741,17 @@ def test_load_config_file_keeps_a_custom_evaluation_prompt(tmp_path: Path) -> No
     assert result["evaluate_prompt"] == "Report in German."
 
 
-def test_load_config_file_cuts_notes_longer_than_the_limit(tmp_path: Path) -> None:
+def test_load_cuts_notes_longer_than_the_limit(tmp_path: Path) -> None:
     """
     Given  a settings file whose notes for the AI are longer than the limit
-    When   load_config_file() is called
+    When   load() is called
     Then   the notes are cut to the limit and a notice says so
     """
     from teachers_teammate.domain.correction_prompts import NOTES_LIMIT  # noqa: PLC0415
 
     cfg_file = tmp_path / "ocr.toml"
     cfg_file.write_text(f'correction_notes = "{"x" * (NOTES_LIMIT + 20)}"\n')
-    loaded = load_config_file(cfg_file)
+    loaded = _STORE.load(cfg_file)
 
     assert loaded.values["correction_notes"] == "x" * NOTES_LIMIT
     assert [(n.kind, n.key) for n in loaded.notices] == [
@@ -773,12 +759,12 @@ def test_load_config_file_cuts_notes_longer_than_the_limit(tmp_path: Path) -> No
     ]
 
 
-def test_load_config_file_gives_unknown_correction_settings_their_defaults(
+def test_load_gives_unknown_correction_settings_their_defaults(
     tmp_path: Path,
 ) -> None:
     """
     Given  a settings file with a mistyped level and output mode
-    When   load_config_file() is called
+    When   load() is called
     Then   both fall back to the defaults, and valid values (any case) are kept
     """
     bad = tmp_path / "bad.toml"
@@ -790,181 +776,6 @@ def test_load_config_file_gives_unknown_correction_settings_their_defaults(
     assert _load(bad)["correction_output"] == DEFAULTS["correction_output"]
     assert _load(good)["correction_level"] == "C1"
     assert _load(good)["correction_output"] == "text"
-
-
-# ── The settings file round-trips ──────────────────────────────────────────
-
-#: Values a TOML basic string cannot hold as they are.
-HOSTILE_TEXT = [
-    "",
-    "   ",
-    "plain",
-    "two\nlines",
-    "two\nlines\n",
-    "\nleading newline",
-    'a quote " inside',
-    'ends with a quote"',
-    'has """ triple',
-    "a back\\slash",
-    "a carriage\rreturn",
-    "a carriage return\r\npair",
-    "control \x07 here",
-    "nul \x00 here",
-    "delete \x7f here",
-    "tab\there",
-    "emoji 😀 on two\nlines",
-]
-
-
-@pytest.mark.parametrize("text", HOSTILE_TEXT)
-def test_dump_config_file_round_trips_hostile_text(text: str, tmp_path: Path) -> None:
-    """
-    Given  a value with characters a TOML basic string cannot hold as they are
-    When   dump_config_file() writes it and it is read back with tomllib
-    Then   the value is unchanged
-    """
-    path = tmp_path / "ocr.toml"
-    path.write_text(dump_config_file({"evaluate_prompt": text}), encoding="utf-8")
-
-    with path.open("rb") as handle:
-        assert tomllib.load(handle)["evaluate_prompt"] == text
-
-
-def test_dump_config_file_keeps_a_multiline_prompt_readable() -> None:
-    """
-    Given  a prompt of several lines that a block string can carry
-    When   dump_config_file() writes it
-    Then   it uses the block form and adds no newline of its own
-    """
-    text = "First line.\nSecond line."
-
-    written = dump_config_file({"evaluate_prompt": text})
-
-    assert '"""' in written
-    assert tomllib.loads(written)["evaluate_prompt"] == text
-
-
-def test_dump_config_file_writes_switches_inside_a_list() -> None:
-    """
-    Given  a list that holds a switch, a whole number and a fraction
-    When   dump_config_file() serialises it
-    Then   the file reads back as the same list
-    """
-    written = dump_config_file({"k": [True, "a", 2, 1.5]})
-
-    assert tomllib.loads(written)["k"] == [True, "a", 2, 1.5]
-
-
-@pytest.mark.parametrize("value", [Path("/tmp"), {"a": 1}, b"bytes", object()])
-def test_dump_config_file_refuses_a_value_the_file_cannot_hold(value: object) -> None:
-    """
-    Given  a value of a type no key of the schema produces
-    When   dump_config_file() serialises it
-    Then   it raises TypeError naming the key
-    """
-    with pytest.raises(TypeError, match="input"):
-        dump_config_file({"input": value})
-
-
-def test_every_schema_key_survives_a_save_and_load(tmp_path: Path) -> None:
-    """
-    Given  a settings file holding a value for every key of the schema
-    When   it is loaded and written again, twice
-    Then   the file stops changing and no key was lost
-    """
-    values = {setting.key: setting.default for setting in SETTINGS if setting.default is not None}
-    path = tmp_path / "ocr.toml"
-
-    save_settings_file(path, values)
-    save_settings_file(path, dict(load_config_file(path).values))
-    settled = path.read_text(encoding="utf-8")
-    save_settings_file(path, dict(load_config_file(path).values))
-
-    assert path.read_text(encoding="utf-8") == settled
-    assert set(load_config_file(path).values) == set(values)
-
-
-def test_a_prompt_keeps_its_text_across_saves(tmp_path: Path) -> None:
-    """
-    Given  a settings file with a prompt of the teacher's own
-    When   it is saved and read back three times
-    Then   the prompt is the same text every time, so the content review's fingerprint holds
-    """
-    path = tmp_path / "ocr.toml"
-    prompt = "Review this text in two sentences."
-    save_settings_file(path, {"evaluate_prompt": prompt})
-
-    seen = set()
-    for _ in range(3):
-        values = load_config_file(path).values
-        seen.add(values["evaluate_prompt"])
-        save_settings_file(path, dict(values))
-
-    assert seen == {prompt}
-    assert make_config(tmp_path, evaluate_prompt=prompt).evaluate_prompt == prompt
-
-
-def test_a_prompt_that_grew_a_newline_per_save_reads_as_it_was(tmp_path: Path) -> None:
-    """
-    Given  a settings file whose prompt gained a newline on every save
-    When   load_config_file() reads it
-    Then   the trailing whitespace is gone
-    """
-    path = tmp_path / "ocr.toml"
-    path.write_text('evaluate_prompt = """\nReview this text.\n\n"""\n', encoding="utf-8")
-
-    assert load_config_file(path).values["evaluate_prompt"] == "Review this text."
-
-
-def test_a_settings_file_that_is_not_utf8_is_a_parse_error(tmp_path: Path) -> None:
-    """
-    Given  a settings file an older Windows editor saved in a code page rather than UTF-8
-    When   load_config_file() reads it
-    Then   the failure is a ConfigFileParseError, so a caller keeps the file instead of writing
-           over it
-    """
-    path = tmp_path / "ocr.toml"
-    path.write_bytes('language = "Français"\n'.encode("cp1252"))
-
-    with pytest.raises(ConfigFileParseError, match="not UTF-8"):
-        load_config_file(path)
-
-
-def test_broken_settings_copy_keeps_the_first_copy(tmp_path: Path) -> None:
-    """
-    Given  a settings file that cannot be read
-    When   a copy is asked for twice
-    Then   both copies are kept, and the file itself is unchanged
-    """
-    path = tmp_path / "ocr.toml"
-    path.write_text("not toml at all", encoding="utf-8")
-
-    first = broken_settings_copy(path)
-    second = broken_settings_copy(path)
-
-    assert first is not None and second is not None
-    assert (first.name, second.name) == ("ocr.toml.broken", "ocr.toml.broken.1")
-    assert path.read_text(encoding="utf-8") == "not toml at all"
-
-
-def test_broken_settings_copy_of_a_missing_file_is_none(tmp_path: Path) -> None:
-    """
-    Given  no settings file
-    When   a copy is asked for
-    Then   there is nothing to copy
-    """
-    assert broken_settings_copy(tmp_path / "ocr.toml") is None
-
-
-def test_save_settings_file_leaves_no_temporary_file(tmp_path: Path) -> None:
-    """
-    Given  settings written in one step
-    When   the folder is listed afterwards
-    Then   only the settings file is there
-    """
-    save_settings_file(tmp_path / "ocr.toml", {"language": "German"})
-
-    assert [path.name for path in tmp_path.iterdir()] == ["ocr.toml"]
 
 
 def test_a_config_with_both_text_files_writes_only_the_anonymized_one(tmp_path: Path) -> None:

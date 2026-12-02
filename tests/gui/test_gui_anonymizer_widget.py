@@ -802,7 +802,9 @@ def test_primary_model_survives_save_and_reload(qtbot, tmp_path) -> None:
     When   the settings are saved to ocr.toml and loaded into a fresh config panel
     Then   the primary model is restored and reaches both the pipeline Config and the dialog
     """
-    from teachers_teammate.config import dump_config_file, load_config_file  # noqa: PLC0415
+    from teachers_teammate.infrastructure.settings_store import (  # noqa: PLC0415
+        TomlSettingsFile,
+    )
 
     panel = make_config_panel()
     qtbot.addWidget(panel)
@@ -812,11 +814,11 @@ def test_primary_model_survives_save_and_reload(qtbot, tmp_path) -> None:
     panel._settings_dict["output"] = str(tmp_path / "out")
     panel.update_anonymizer_config(AnonymizerConfig(primary_model="de_core_news_sm"))
     config_path = tmp_path / "ocr.toml"
-    config_path.write_text(dump_config_file(panel.to_dict()), encoding="utf-8")
+    config_path.write_text(TomlSettingsFile().dump(panel.to_dict()), encoding="utf-8")
 
     reloaded = make_config_panel()
     qtbot.addWidget(reloaded)
-    reloaded.load_from_dict(load_config_file(config_path).values)
+    reloaded.load_from_dict(TomlSettingsFile().load(config_path).values)
 
     assert reloaded.build_anonymizer_config().primary_model == "de_core_news_sm"
     assert reloaded.to_config().anonymizer_primary_model == "de_core_news_sm"
@@ -895,17 +897,19 @@ def test_empty_pattern_list_survives_save_and_reload(qtbot, tmp_path) -> None:
     When   the settings are saved to ocr.toml and loaded into a fresh config panel
     Then   the list stays empty in the panel, the pipeline Config and the anonymizer config
     """
-    from teachers_teammate.config import dump_config_file, load_config_file  # noqa: PLC0415
+    from teachers_teammate.infrastructure.settings_store import (  # noqa: PLC0415
+        TomlSettingsFile,
+    )
 
     panel = _panel_with_dirs(qtbot, tmp_path)
     panel.update_anonymizer_config(AnonymizerConfig(patterns=()))
     assert panel.to_config().anonymizer_patterns == []
     config_path = tmp_path / "ocr.toml"
-    config_path.write_text(dump_config_file(panel.to_dict()), encoding="utf-8")
+    config_path.write_text(TomlSettingsFile().dump(panel.to_dict()), encoding="utf-8")
 
     reloaded = make_config_panel()
     qtbot.addWidget(reloaded)
-    reloaded.load_from_dict(load_config_file(config_path).values)
+    reloaded.load_from_dict(TomlSettingsFile().load(config_path).values)
 
     assert reloaded.build_anonymizer_config().patterns == ()
     assert reloaded.to_config().anonymizer_patterns == []

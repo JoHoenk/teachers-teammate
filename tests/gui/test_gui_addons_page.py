@@ -108,8 +108,8 @@ class _StubService(RecommendationServiceStub):
             InstallItem(InstallKind.OLLAMA, m): (m in self.installed) for m in (ollama_models or [])
         }
 
-    def is_module_importable(self, module: str) -> bool:
-        _ = module
+    def is_addon_available(self, addon: str) -> bool:
+        _ = addon
         return False
 
     def pending_addon_packages(self) -> list[str]:

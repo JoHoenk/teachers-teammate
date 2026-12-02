@@ -171,7 +171,7 @@ the newest release, the log folder and its detail.
 
 | Port | Operations | Used by | Adapter | Reaches |
 |---|---|---|---|---|
-| InputReader | a file into pages or text; page count | Run | input providers | Input folder |
+| InputReader | a file into pages or text; page count | Run, Text engines (a preview's first page) | input providers | Input folder |
 | PagePreparer | run a preparation recipe's steps | Text engines | OpenCV and ONNX page models | model files |
 | PageReader | page → text, lines, request figures | Text engines | built-in reader; Ollama vision reader | model files; Ollama server |
 | NotationReader | a model's answer → document | Text engines | notation parsers (`markdown-it-py`, `lxml`) | — |
@@ -190,7 +190,7 @@ the newest release, the log folder and its detail.
 | SettingsStore | read and write `ocr.toml`; keep a broken copy | Settings & keys | TOML settings file | Config root |
 | SecretStore | get, set, remove a key | Settings & keys | keychain with fallback | OS keychain; where none is usable, a file in the Config root only the user can read |
 | SendingAnswers | the remembered "don't ask again" answers: read, keep | Privacy | sending answers file | Config root |
-| ModelFiles | missing, verify, download, path | AI resources | model store | app bundle, `models/`, Hugging Face |
+| ModelFiles | folder, missing, bundled, download | AI resources | model store | app bundle, `models/`, Hugging Face |
 | AddonPackages | state, install, update | AI resources | add-on folder and pip | `packages/`, PyPI |
 | NameModels | installed, install | Privacy, AI resources | spaCy models | `packages/`, GitHub |
 | HardwareProbe | cards, memory, usage | AI resources | GPU detector | OS GPU tools |
@@ -255,7 +255,8 @@ sent* and the evaluation tools ask it the same way, so they send the same reques
 content reviewer and a page reader (prepares, reads, turns the answer into a canonical `Text` with
 the lines' places and the request figures); the system prompt of each step as sent; the
 exchange's part of the cache key; the requests and answer length per step, for the time
-estimates. Exchanges register at it.
+estimates. Exchanges register at it. Without a spec it previews what a preparation recipe does to
+the first page of a file (`PagePreview`).
 
 A *spec* is a domain value. For proofreading: provider and model, the request profile the catalog
 gives the model, the steps to run (all of them, step ① alone for *Corrections only*, any subset for
@@ -399,7 +400,7 @@ teacher's request, report progress as events and work on the caller's thread.
   settings through Settings & keys and runs the downloads through *downloads*.
 
 **Not here.** Where a step runs and whether it may is Privacy's one classification. The
-preparation preview of a page is the Text engines' reader. The settings file's path and the
+preparation preview of a page is the Text engines'. The settings file's path and the
 first start's settings are Settings & keys.
 
 ## Data

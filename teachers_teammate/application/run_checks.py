@@ -23,6 +23,7 @@ from ..domain.hardware_profile import (
     HardwareDetection,
     ram_needed_gb,
 )
+from ..domain.local_models import PRIVACY_ADDON_ID
 from ..domain.model_catalog import OllamaModelSpec, find_spec
 from ..domain.ollama_address import ServerLocator, ServerPlace, models_include
 from ..domain.ollama_discovery import WaitDetail
@@ -611,6 +612,6 @@ class RunChecks:
         required = self._anonymization.spacy_model_for_language(language)
         if required in installed_models:
             return []
-        if not installed_models and not self._addons.is_module_importable("spacy"):
+        if not installed_models and not self._addons.is_addon_available(PRIVACY_ADDON_ID):
             return [RequirementIssue(IssueKind.PRIVACY_ADDON_MISSING, models=(required,))]
         return [RequirementIssue(IssueKind.NAME_DETECTION_MISSING, models=(required,))]

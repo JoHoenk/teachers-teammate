@@ -176,7 +176,7 @@ def service_groups(
     for provider in app_service.providers.list_providers():
         info = app_service.providers.get_provider_info(provider)
         name = app_service.providers.display_name(provider)
-        location = app_service.providers.describe_llm_location(provider, "", ollama_url)
+        location = app_service.data_flow.describe_llm_location(provider, "", ollama_url)
         if info is not None and info.self_hosted:
             if not self_hosted:
                 continue
@@ -556,7 +556,7 @@ class AiServiceSection(QWidget):
 
     def _update_where_hint(self) -> None:
         """Say where the chosen AI service runs, so online use is never a surprise."""
-        location = self._app_service.providers.describe_llm_location(
+        location = self._app_service.data_flow.describe_llm_location(
             self.provider(),
             self._model.currentText().strip(),
             self._ollama_url,

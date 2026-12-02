@@ -3,21 +3,22 @@
 from __future__ import annotations
 
 from pathlib import Path
-from unittest.mock import patch
 
 import pytest
 
-from teachers_teammate.application import providers as providers_module
-from teachers_teammate.application.composition import build_app_services
+from teachers_teammate.application.composition import FileParts, build_app_services
+from teachers_teammate.domain.addon_packages import ADDON_LLM_CORE
 from teachers_teammate.domain.install_item import (
     PAGE_MODELS_ITEM,
     READER_ITEM,
     InstallItem,
     InstallKind,
 )
+from teachers_teammate.domain.local_models import PRIVACY_ADDON_ID
 from teachers_teammate.domain.model_listing import ModelListing
 from teachers_teammate.infrastructure.onnx.store import ModelStore
 from tests.conftest import fake_bundle, fake_reader_store
+from tests.fakes.fake_addon_packages import FakeAddonPackages
 from tests.fakes.fake_ollama import FakeOllama
 
 
@@ -35,9 +36,11 @@ def test_get_installation_status_reports_the_built_in_reader(tmp_path: Path) -> 
     When   get_installation_status() is called
     Then   the reader's item is True for the first and False for the second
     """
-    with_models = build_app_services(model_store=fake_reader_store(tmp_path / "a")).addons
+    with_models = build_app_services(
+        files=FileParts(models=fake_reader_store(tmp_path / "a"))
+    ).addons
     without = build_app_services(
-        model_store=fake_reader_store(tmp_path / "b", installed=False)
+        files=FileParts(models=fake_reader_store(tmp_path / "b", installed=False))
     ).addons
 
     assert with_models.get_installation_status()[READER_ITEM] is True
@@ -56,9 +59,9 @@ def test_get_installation_status_says_which_models_the_app_carries_itself(
 
     bundle = fake_bundle(tmp_path / "bundle", (*READER_MODELS, *PAGE_MODELS))
     carried = build_app_services(
-        model_store=ModelStore(tmp_path / "downloads", bundled_root=bundle)
+        files=FileParts(models=ModelStore(tmp_path / "downloads", bundled_root=bundle))
     ).addons
-    plain = build_app_services(model_store=ModelStore(tmp_path / "downloads")).addons
+    plain = build_app_services(files=FileParts(models=ModelStore(tmp_path / "downloads"))).addons
 
     status = carried.get_installation_status()
 
@@ -69,21 +72,17 @@ def test_get_installation_status_says_which_models_the_app_carries_itself(
     assert plain.get_installation_status()[READER_ITEM.bundled] is False
 
 
-def test_get_installation_status_includes_langchain_packages(monkeypatch) -> None:
+def test_get_installation_status_includes_langchain_packages() -> None:
     """
-    Given  get_installation_status() is called with a langchain_packages dict
-    When   importlib.util.find_spec returns a spec for one module and None for another
-    Then   the result contains 'langchain:{key}' entries matching the spec outcomes
+    Given  an add-on folder where langchain_core can be imported and langchain_openai cannot
+    When   get_installation_status() is called with a langchain_packages dict
+    Then   the result contains 'langchain:{key}' entries matching what the folder says
     """
-    import importlib.util  # noqa: PLC0415
+    addons = build_app_services(
+        files=FileParts(addons=FakeAddonPackages(imports={"langchain_core"}))
+    ).addons
 
-    present_modules = {"langchain_core"}
-    monkeypatch.setattr(
-        importlib.util,
-        "find_spec",
-        lambda name: object() if name in present_modules else None,
-    )
-    status = build_app_services().addons.get_installation_status(
+    status = addons.get_installation_status(
         langchain_packages={"core": "langchain_core", "openai": "langchain_openai"},
     )
 
@@ -108,72 +107,74 @@ def test_installation_status_compares_normalised_tags() -> None:
     assert status[InstallItem(InstallKind.OLLAMA, "other:1b")] is False
 
 
-def test_is_module_importable_returns_true_when_spec_found(monkeypatch) -> None:
+def test_installation_status_asks_the_add_on_folder_once_for_all_packages() -> None:
     """
-    Given  importlib.util.find_spec returns a non-None spec for a module name
-    When   is_module_importable() is called with that module name
-    Then   True is returned
+    Given  provider and LangChain packages to check
+    When   get_installation_status() is called
+    Then   the folder is asked about all of them in one go, so its import caches are refreshed
+           once per status
     """
-    import importlib.util  # noqa: PLC0415
+    packages = FakeAddonPackages(imports={"langchain_core"})
 
-    monkeypatch.setattr(importlib.util, "find_spec", lambda _name: object())
-    assert build_app_services().addons.is_module_importable("some_package") is True
+    status = build_app_services(files=FileParts(addons=packages)).addons.get_installation_status(
+        provider_modules={"mistral": "langchain_mistralai"},
+        langchain_packages={"core": "langchain_core"},
+    )
+
+    assert packages.import_checks == [frozenset({"langchain_mistralai", "langchain_core"})]
+    assert status[InstallItem(InstallKind.PROVIDER, "mistral")] is False
+    assert status[InstallItem(InstallKind.LANGCHAIN, "core")] is True
 
 
-def test_is_module_importable_returns_false_when_spec_missing(monkeypatch) -> None:
+def test_is_addon_available_asks_for_the_module_of_the_add_on() -> None:
     """
-    Given  importlib.util.find_spec returns None (module not installed)
-    When   is_module_importable() is called
-    Then   False is returned
+    Given  an add-on folder in which spaCy can be imported and LangChain's core cannot
+    When   is_addon_available() is asked for the two add-ons
+    Then   each answer is the folder's about the module the add-on provides
     """
-    import importlib.util  # noqa: PLC0415
+    addons = build_app_services(files=FileParts(addons=FakeAddonPackages(imports={"spacy"}))).addons
 
-    monkeypatch.setattr(importlib.util, "find_spec", lambda _name: None)
-    assert build_app_services().addons.is_module_importable("missing_package") is False
-
-
-def test_is_module_importable_refreshes_the_import_caches() -> None:
-    """
-    Given  a package installed while the app is running
-    When   is_module_importable() is asked
-    Then   the import caches are invalidated first, so the new package is found at once
-    """
-    with patch("teachers_teammate.application.addons.importlib.invalidate_caches") as refresh:
-        build_app_services().addons.is_module_importable("json")
-
-    refresh.assert_called_once()
+    assert addons.is_addon_available(PRIVACY_ADDON_ID) is True
+    assert addons.is_addon_available(ADDON_LLM_CORE) is False
 
 
 # ── Installing ────────────────────────────────────────────────────────────────
 
 
-def test_addon_packages_dir_delegates(tmp_path: Path) -> None:
+def test_addon_packages_dir_asks_the_add_on_folder(tmp_path: Path) -> None:
     """
-    Given  the add-on service
+    Given  an add-on folder inside a temporary directory
     When   addon_packages_dir() is called
-    Then   it answers with the add-on packages folder under the app data folder
+    Then   it answers with the folder's own answer, so no window builds the path itself
     """
-    with patch(
-        "teachers_teammate.infrastructure.addon_folder.app_data_folder",
-        return_value=tmp_path,
-    ):
-        result = build_app_services().addons.addon_packages_dir()
+    addons = build_app_services(files=FileParts(addons=FakeAddonPackages(packages_dir=tmp_path)))
 
-    assert result == tmp_path / "packages"
+    assert addons.addons.addon_packages_dir() == tmp_path
 
 
-def test_update_addons_hands_the_log_to_the_add_on_manager(monkeypatch) -> None:
+def test_install_addon_hands_the_add_on_to_the_add_on_folder() -> None:
     """
-    Given  the add-on service
-    When   the add-ons are updated
-    Then   the add-on manager does it, with the caller's log callback
+    Given  the add-on folder
+    When   an add-on is installed
+    Then   the install runs there, with the caller's log callback
     """
-    from teachers_teammate.infrastructure import addon_pip  # noqa: PLC0415
-
-    seen: list[object] = []
-    monkeypatch.setattr(addon_pip, "update_installed_addons", seen.append)
+    packages = FakeAddonPackages()
     log = lambda _line: None  # noqa: E731
 
-    build_app_services().addons.update_addons(log)
+    build_app_services(files=FileParts(addons=packages)).addons.install_addon("llm_core", log)
 
-    assert seen == [log]
+    assert packages.installs == [("llm_core", log)]
+
+
+def test_update_addons_hands_the_log_to_the_add_on_folder() -> None:
+    """
+    Given  the add-on folder
+    When   the add-ons are updated
+    Then   the install runs there, with the caller's log callback
+    """
+    packages = FakeAddonPackages()
+    log = lambda _line: None  # noqa: E731
+
+    build_app_services(files=FileParts(addons=packages)).addons.update_addons(log)
+
+    assert packages.updates == [log]

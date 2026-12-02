@@ -1006,7 +1006,7 @@ def test_main_window_on_preprocess_preview_preprocess_error(
     main_window, monkeypatch, tmp_path, qtbot
 ) -> None:
     """
-    Given  preprocess_preview raises an exception
+    Given  the preview raises an exception
     When   PreprocessPreview.request runs its background task to completion
     Then   a warning dialog is shown and no crash occurs
 
@@ -1019,8 +1019,8 @@ def test_main_window_on_preprocess_preview_preprocess_error(
     img_file.write_bytes(b"fake")
     monkeypatch.setattr(main_window._config_panel, "get_input_dir", lambda: str(tmp_path))
     monkeypatch.setattr(
-        main_window._app_service.reader,
-        "preprocess_preview",
+        main_window._app_service.page_preview,
+        "prepare",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(ValueError("bad file")),
     )
     shown = record_notices(monkeypatch)
@@ -1057,9 +1057,7 @@ def test_main_window_on_preprocess_preview_ignores_concurrent_click(
         time.sleep(0.3)
         raise ValueError("bad file")
 
-    monkeypatch.setattr(
-        main_window._app_service.reader, "preprocess_preview", _slow_failing_preview
-    )
+    monkeypatch.setattr(main_window._app_service.page_preview, "prepare", _slow_failing_preview)
 
     shown = record_notices(monkeypatch)
     main_window._preprocess_preview.request(OcrConfig(preprocess_method=PreprocessMethod.NONE))

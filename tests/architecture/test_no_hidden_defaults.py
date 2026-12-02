@@ -50,8 +50,6 @@ STORES = (
 #: Where one of them is still built, or handed itself as a default: module -> what it builds there.
 #: Only shrinks, to empty: the composition root hands each of them in.
 BUILT_ELSEWHERE: dict[str, frozenset[str]] = {
-    # The reader's preview, built to stay in step with a factory a test swaps in.
-    "teachers_teammate/application/reader.py": frozenset({"PipelineComponentFactory"}),
     # The client's own progress lines, and the reporter a run without one writes through.
     "teachers_teammate/infrastructure/ollama_client.py": frozenset({"StdoutReporter"}),
     "teachers_teammate/infrastructure/stage_builder.py": frozenset({"StdoutReporter"}),

@@ -8,9 +8,9 @@ run in a background thread and only after the teacher asked for them.
 from __future__ import annotations
 
 from collections.abc import Callable
-import importlib.util
 from pathlib import Path
 
+from ..domain.addon_packages import addon_module
 from ..domain.install_item import (
     PAGE_MODELS_ITEM,
     READER_ITEM,
@@ -20,10 +20,9 @@ from ..domain.install_item import (
 from ..domain.local_models import PAGE_MODELS, READER_MODELS
 from ..domain.model_tags import normalize_tag
 from ..domain.providers import OLLAMA_PROVIDER
-from ..infrastructure.onnx.store import ModelStore
 from .anonymization import AnonymizationService
-from .ports import AddonState
-from .providers import ProviderService, importable
+from .ports import AddonPackages, ModelFiles
+from .providers import ProviderService
 from .reader import ReaderService
 
 
@@ -33,16 +32,14 @@ class AddonService:
     def __init__(
         self,
         *,
-        model_store: ModelStore,
+        model_files: ModelFiles,
         providers: ProviderService,
         reader: ReaderService,
         anonymization: AnonymizationService,
-        state: AddonState,
+        packages: AddonPackages,
     ) -> None:
-        self._model_store = model_store
-        # What the packages folder holds: the installs below are this service's own, the
-        # questions about them come from there.
-        self._state = state
+        self._model_files = model_files
+        self._packages = packages
         self._providers = providers
         self._reader = reader
         self._anonymization = anonymization
@@ -75,14 +72,8 @@ class AddonService:
         result: dict[InstallItem, bool] = {}
         result[READER_ITEM] = self._reader.reader_installed()
         result[PAGE_MODELS_ITEM] = self._reader.page_models_installed()
-        result[READER_ITEM.bundled] = self._model_store.is_bundled(READER_MODELS)
-        result[PAGE_MODELS_ITEM.bundled] = self._model_store.is_bundled(PAGE_MODELS)
-
-        if provider_modules:
-            for name, module_name in provider_modules.items():
-                result[InstallItem(InstallKind.PROVIDER, name)] = (
-                    importlib.util.find_spec(module_name) is not None
-                )
+        result[READER_ITEM.bundled] = self._model_files.is_bundled(READER_MODELS)
+        result[PAGE_MODELS_ITEM.bundled] = self._model_files.is_bundled(PAGE_MODELS)
 
         if spacy_models:
             installed_spacy = set(self._anonymization.list_installed_spacy_models())
@@ -104,35 +95,36 @@ class AddonService:
             for model in ollama_models:
                 result[InstallItem(InstallKind.OLLAMA, model)] = normalize_tag(model) in pulled
 
-        if langchain_packages:
-            for key, module_name in langchain_packages.items():
-                result[InstallItem(InstallKind.LANGCHAIN, key)] = (
-                    importlib.util.find_spec(module_name) is not None
-                )
-
+        result.update(self._module_status(provider_modules or {}, langchain_packages or {}))
         return result
 
+    def _module_status(
+        self, providers: dict[str, str], langchain: dict[str, str]
+    ) -> dict[InstallItem, bool]:
+        """Return the status of every provider and LangChain package, asked in one go."""
+        modules = {
+            InstallItem(kind, key): module
+            for kind, named in (
+                (InstallKind.PROVIDER, providers),
+                (InstallKind.LANGCHAIN, langchain),
+            )
+            for key, module in named.items()
+        }
+        found = self._packages.importable(modules.values()) if modules else frozenset()
+        return {item: module in found for item, module in modules.items()}
+
     def is_addon_available(self, addon: str) -> bool:
-        """Return whether the named addon package is importable."""
-        return self._state.importable(addon)
-
-    def is_module_importable(self, module: str) -> bool:
-        """Return True if *module* can be imported (the package is installed).
-
-        The import caches are refreshed first: a package installed while the app runs
-        (Add-ons) is otherwise reported missing until the next start.
-        """
-        return importable(module)
+        """Return whether the named add-on can be imported now, one just installed included."""
+        module = addon_module(addon)
+        return module in self._packages.importable((module,))
 
     def addon_license(self, package: str) -> str | None:
         """Return the license of an add-on's package, or ``None`` when the list does not know it."""
-        from ..infrastructure.addon_licenses import addon_license  # noqa: PLC0415
-
-        return addon_license(package)
+        return self._packages.license(package)
 
     def pending_addon_packages(self) -> list[str]:
         """Return the normalised names of the packages that wait for the next start."""
-        return self._state.pending()
+        return self._packages.pending()
 
     def addons_outdated(self) -> bool:
         """Return whether an app update left add-ons that wait for *Update add-ons*.
@@ -141,32 +133,25 @@ class AddonService:
         folder names and one small ``WHEEL`` file per package; ``False`` outside the installed
         app.
         """
-        return self._state.outdated()
+        return self._packages.outdated()
 
     def addon_in_folder(self, distribution: str) -> bool:
         """Return whether *distribution* is installed as an add-on in the packages folder."""
-        return self._state.in_folder(distribution)
+        return self._packages.in_folder(distribution)
 
     def addon_waits_for_restart(self, distribution: str) -> bool:
         """Return whether *distribution* is installed but waits for the next start."""
-        return self._state.waits_for_restart(distribution)
+        return self._packages.waits_for_restart(distribution)
 
     # ── Installing ────────────────────────────────────────────────────────
 
     def addon_packages_dir(self) -> Path:
         """Return the persistent user-writable directory for addon packages."""
-        return self._state.packages_dir()
+        return self._packages.packages_dir()
 
-    def install_addon(
-        self,
-        addon: str,
-        target: Path,
-        progress_cb: Callable[[str], None],
-    ) -> None:
-        """Install *addon* packages into *target* using the bundled pip."""
-        from ..infrastructure.addon_pip import install_addon_subprocess  # noqa: PLC0415
-
-        install_addon_subprocess(addon, target, progress_cb)
+    def install_addon(self, addon: str, progress_cb: Callable[[str], None]) -> None:
+        """Install *addon* into the packages folder using the bundled pip."""
+        self._packages.install(addon, progress_cb)
 
     def install_packages(
         self,
@@ -174,9 +159,7 @@ class AddonService:
         progress_cb: Callable[[str], None],
     ) -> None:
         """Install arbitrary pip *packages* into the addon packages directory."""
-        from ..infrastructure.addon_pip import install_packages_subprocess  # noqa: PLC0415
-
-        install_packages_subprocess(packages, self._state.packages_dir(), progress_cb)
+        self._packages.install_packages(packages, progress_cb)
 
     def update_addons(self, progress_cb: Callable[[str], None]) -> None:
         """Install the add-ons in the packages directory again with the app's package versions.
@@ -187,12 +170,8 @@ class AddonService:
             OSError: if the packages directory cannot be written.
             RuntimeError: if pip fails for an add-on, or this is not the installed app.
         """
-        from ..infrastructure.addon_pip import update_installed_addons  # noqa: PLC0415
-
-        update_installed_addons(progress_cb)
+        self._packages.update(progress_cb)
 
     def clear_stale_addon_modules(self, addon: str) -> None:
         """Evict cached sys.modules entries left over from a failed addon import."""
-        from ..infrastructure.addon_imports import clear_stale_modules  # noqa: PLC0415
-
-        clear_stale_modules(addon)
+        self._packages.clear_stale(addon)

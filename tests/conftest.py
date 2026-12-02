@@ -941,7 +941,7 @@ def models_store(tmp_path: Path):
 
     One store, because the app reads both from ``TEACHERS_TEAMMATE_MODELS_DIR``: a test that
     runs the app as it is built (``tests/e2e/walkthrough.py``) points that variable at
-    ``store.root``.  A set Bazel fetched no files for is left out, which is what the callers skip on.
+    ``store.root()``.  A set Bazel fetched no files for is left out, which is what the callers skip on.
     """
     from teachers_teammate.domain.local_models import PAGE_MODELS, READER_MODELS  # noqa: PLC0415
     from teachers_teammate.infrastructure.onnx.store import ModelStore  # noqa: PLC0415

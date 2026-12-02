@@ -1,21 +1,17 @@
 """The LLM providers: what each one is, what it needs, and the models it offers.
 
-One place answers "which providers are there, has this one its package and its key, which
-models does it offer, and where does it process the text".  The model lists are cached here,
-per provider and address, so the pickers of the whole process see one answer.
+One place answers "which providers are there, has this one its package and its key, and which
+models does it offer".  The model lists are cached here, per provider and address, so the pickers
+of the whole process see one answer.  Where a provider processes the text is Privacy's answer.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
-import importlib
-import importlib.util
+from collections.abc import Callable, Iterable
 import threading
 import time
 
-from ..domain.data_location import StageLocation
 from ..domain.model_listing import ModelListing
-from ..domain.ollama_address import ServerLocator
 from ..domain.ollama_snapshot import SNAPSHOT_TTL_S
 from ..domain.providers import (
     PROVIDERS,
@@ -26,19 +22,8 @@ from ..domain.providers import (
     provider_info,
 )
 from ..messages import detail
-from .data_flow import data_region_of, llm_location, text_goes_online
 from .ollama_server import OllamaServerService
 from .ports import Credentials, ProviderPlugins
-
-
-def importable(module: str) -> bool:
-    """Return whether *module* can be imported (its package is installed).
-
-    The import caches are refreshed first: a package installed while the app runs (Add-ons) is
-    otherwise reported missing until the next start.
-    """
-    importlib.invalidate_caches()
-    return importlib.util.find_spec(module) is not None
 
 
 class ProviderService:
@@ -53,16 +38,16 @@ class ProviderService:
         ollama: OllamaServerService,
         credentials: Credentials,
         online: ProviderPlugins,
-        locate: ServerLocator,
-        importable_module: Callable[[str], bool] | None = None,
+        importable: Callable[[Iterable[str]], frozenset[str]],
     ) -> None:
         # The servers' own service, not the port: a provider's models are the answer it holds,
         # and a pull or a restart has to change what the pickers list.
         self._ollama = ollama
-        self._locate = locate
         self._credentials = credentials
         self._online = online
-        self._importable = importable_module or importable
+        # Which of these modules can be imported: the add-ons folder answers, so a package
+        # installed while the app runs is found at once.
+        self._importable = importable
         # The lists are read from a background thread and written from the window's; one lock
         # covers the dict.
         self._cache_lock = threading.RLock()
@@ -127,24 +112,6 @@ class ProviderService:
         """Return the model a run uses: an empty *model* means the provider's default."""
         return model.strip() or self.default_model(provider)
 
-    def get_provider_data_region(self, provider: str) -> str:
-        """Return where *provider* processes the data: ``"eu"``, ``"non_eu"`` or ``"unknown"``."""
-        return data_region_of(self.get_provider_info(provider)).value
-
-    def describe_llm_location(self, provider: str, model: str, ollama_url: str) -> StageLocation:
-        """Return where proofreading / content review with *provider* and *model* runs."""
-        return llm_location(provider, model, ollama_url, self.get_provider_info, self._locate)
-
-    def sends_text_online(self, settings: Mapping[str, object]) -> bool:
-        """Return whether a run with *settings* sends text to an online service.
-
-        Only the steps that run count (proofreading on, and the content review on top of it),
-        each with the model it really uses; the same steps and the same classification as the
-        data-flow box (:meth:`~teachers_teammate.application.data_flow.describe_data_flow`),
-        but from settings, so a page can ask before anything is saved.
-        """
-        return text_goes_online(settings, self.describe_llm_location, self.effective_model)
-
     def list_provider_packages(self) -> dict[str, tuple[str, str]]:
         """Return ``{provider: (importable module, pip name)}`` for every provider package.
 
@@ -166,7 +133,7 @@ class ProviderService:
         info = self.get_provider_info(provider)
         if info is None or info.package is None:
             return None
-        if self._importable(info.package.module):
+        if info.package.module in self._importable((info.package.module,)):
             return None
         return info.package.pip
 

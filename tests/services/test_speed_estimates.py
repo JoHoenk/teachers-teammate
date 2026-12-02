@@ -16,6 +16,7 @@ from teachers_teammate.application.ollama_server import OllamaServerService
 from teachers_teammate.application.speed_estimates import (
     CLASS_SET_FILES,
     CLASS_SET_PAGES,
+    MeasuringConditions,
     SpeedChoices,
     SpeedEstimateService,
     SpeedSource,
@@ -96,6 +97,11 @@ def _hardware(*, gpu: str | None = "AMD Radeon RX 9070 XT") -> HardwareDetection
 def _effective_model(provider: str, model: str) -> str:
     """Resolve a model the way the provider service does when nothing is left to fill in."""
     return model or f"{provider}-default"
+
+
+def _plugged_in() -> bool | None:
+    """Report the computer as plugged in, so a measured record is not marked as throttled."""
+    return False
 
 
 def _choices(
@@ -285,7 +291,7 @@ def _service(
             if probe is not None
             else _no_probe_built
         ),
-        now=_clock,
+        conditions=MeasuringConditions(now=_clock, on_battery=_plugged_in),
     )
     return service, store, servers
 
@@ -310,7 +316,7 @@ def _real_probe_service(tmp_path: Path) -> SpeedEstimateService:
         probe_factory=lambda client, **kwargs: PerformanceProbe(
             client, model_store=MagicMock(), **kwargs
         ),
-        now=_clock,
+        conditions=MeasuringConditions(now=_clock, on_battery=_plugged_in),
     )
 
 
@@ -606,7 +612,7 @@ def test_a_stopped_test_stores_nothing(tmp_path: Path) -> None:
         store=store,
         samples=SampleStore(tmp_path / "samples.json"),
         probe_factory=lambda *_a, **_k: cast(PerformanceProbe, _StoppingProbe()),
-        now=_clock,
+        conditions=MeasuringConditions(now=_clock, on_battery=_plugged_in),
     )
     event = threading.Event()
     event.set()
@@ -643,7 +649,7 @@ def test_the_client_of_the_test_gets_the_stop_event(tmp_path: Path) -> None:
         store=SpeedStore(tmp_path / "measurements.json"),
         samples=SampleStore(tmp_path / "samples.json"),
         probe_factory=lambda *_a, **_k: cast(PerformanceProbe, _FakeProbe(ProbeResult())),
-        now=_clock,
+        conditions=MeasuringConditions(now=_clock, on_battery=_plugged_in),
     )
     event = threading.Event()
 
@@ -1545,7 +1551,7 @@ def test_the_probe_is_told_whether_a_card_was_found(tmp_path: Path) -> None:
         store=store,
         samples=SampleStore(tmp_path / "samples.json"),
         probe_factory=factory,
-        now=_clock,
+        conditions=MeasuringConditions(now=_clock, on_battery=_plugged_in),
     )
 
     service.test_speed(_choices(), hardware=_hardware())

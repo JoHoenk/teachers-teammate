@@ -9,12 +9,13 @@ The same frame holds the evaluation tools, the second driving app beside the pre
 call the application's Engine and AI-resources APIs and read domain values, and ``TOOL_CROSSINGS``
 names the tool that still reaches the infrastructure.  A build or licence tool reads domain values,
 and a file the app ships through the adapter that reads it: ``BUILD_TOOL_ADAPTERS`` names each
-such adapter with its reason.  A name is passed on nowhere, in the package or in the tools.
+such adapter class or function with its reason.  A name is passed on nowhere, in the package or in the tools.
 """
 
 from __future__ import annotations
 
 import ast
+from collections.abc import Container
 import sys
 from pathlib import Path
 
@@ -453,7 +454,6 @@ _FILE_CALLS = frozenset(
 REACHES_OUT: dict[str, frozenset[str]] = {
     "application/api_keys.py": frozenset({"os"}),
     "application/export.py": frozenset({"files"}),
-    "application/reader.py": frozenset({"files"}),
     "application/run_checks.py": frozenset({"files"}),
     "application/setup_plan.py": frozenset({"files"}),
     "application/stored_results.py": frozenset({"files", "shutil"}),
@@ -672,13 +672,13 @@ TOOL_CROSSINGS: dict[str, frozenset[str]] = {
 #: The folders of the build and licence tools: docs/architecture.md → "Layers", the build tools' row.
 BUILD_TOOL_FOLDERS = ("tools/build/", "tools/licenses/")
 
-#: The app adapters a build or licence tool reaches, and why: it runs in the build, not in the app,
+#: The adapter names a build or licence tool imports, and why: it runs in the build, not in the app,
 #: so there is no service to ask, and a file the app ships is written or read through the adapter
 #: the app reads it with, so the two cannot part.  A list the app declares is a domain value, not
 #: an adapter's.  An entry whose import is gone is taken off.
 BUILD_TOOL_ADAPTERS: dict[str, dict[str, str]] = {
     "tools/build/fetch_models.py": {
-        "infrastructure.onnx": (
+        "infrastructure.onnx.store.ModelStore": (
             "it fills the model folder the app reads its bundled models from and downloads into"
         ),
     },
@@ -740,13 +740,16 @@ def _app_imported(path: Path) -> list[tuple[str, ast.alias]]:
     return found
 
 
-def _crossings_of(path: Path) -> set[str]:
-    """Return the app modules *path* imports that the tools' row may not name."""
+def _crossings_of(path: Path, stated: Container[str] = ()) -> set[str]:
+    """Return the app modules *path* imports that the tools' row may not name.
+
+    A name in *stated* (``module.name`` below the package) is no crossing.
+    """
     found: set[str] = set()
     for module, alias in _app_imported(path):
         name = f"{module}.{alias.name}" if module else alias.name
         target = name.split(".")[1:]
-        if ".".join(target[:2]) in TOOL_ROOTS:
+        if ".".join(target[:2]) in TOOL_ROOTS or ".".join(target) in stated:
             continue
         if target and _target_of(target) not in _TOOLS_LAYERS:
             found.add(".".join(target[:2]))
@@ -761,8 +764,7 @@ def _tool_crossings() -> dict[str, set[str]]:
     """
     found: dict[str, set[str]] = {}
     for relative, path in _tool_modules():
-        stated = BUILD_TOOL_ADAPTERS.get(relative, {})
-        crossing = _crossings_of(path) - set(stated)
+        crossing = _crossings_of(path, BUILD_TOOL_ADAPTERS.get(relative, {}))
         if crossing:
             found[relative] = crossing
     return found
@@ -779,13 +781,13 @@ def test_the_tools_reach_the_apps_apis_only_or_are_listed_crossings() -> None:
 
 
 def _beyond_the_domain(path: Path) -> set[str]:
-    """Return the app modules *path* imports that are not domain values."""
+    """Return every ``module.name`` below the package that *path* imports and is no domain value."""
     found: set[str] = set()
     for module, alias in _app_imported(path):
         name = f"{module}.{alias.name}" if module else alias.name
         target = name.split(".")[1:]
         if target and _target_of(target) != "domain":
-            found.add(".".join(target[:2]))
+            found.add(".".join(target))
     return found
 
 

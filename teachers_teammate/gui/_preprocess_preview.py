@@ -101,10 +101,10 @@ class PreprocessPreview(QObject):
                 return
             source_path = chosen
 
-        tmp_dir = self._services.reader.resolve_preview_tmp_dir()
+        tmp_dir = self._services.page_preview.new_folder()
 
         def prepare() -> PreparedPreview:
-            return self._services.reader.preprocess_preview(source_path, ocr_config, tmp_dir)
+            return self._services.page_preview.prepare(source_path, ocr_config, tmp_dir)
 
         def arrived(result: object, error: BaseException | None) -> None:
             preview = cast("PreparedPreview", result) if error is None else None

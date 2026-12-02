@@ -8,11 +8,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from teachers_teammate.application.composition import build_app_services
-from teachers_teammate.config import OcrConfig
+from teachers_teammate.application.composition import FileParts, build_app_services
 from teachers_teammate.domain.local_models import PAGE_MODELS
-from teachers_teammate.domain.page_preparation import PreparedPage
-from teachers_teammate.domain.setting_values import PreprocessMethod
 from tests.conftest import fake_page_models_store, fake_reader_store
 
 
@@ -48,52 +45,6 @@ def test_list_ocr_models_leaves_out_ollama_cloud_models(
     assert listed == ["qwen3-vl:8b"]
 
 
-def test_describe_ocr_refusal_names_the_reason_for_cloud_models_only() -> None:
-    """
-    Given  a cloud model and a downloaded model on the local Ollama server
-    When   the refusal for each is asked for
-    Then   only the cloud model has a reason, which says it runs on Ollama's servers
-    """
-    reader = build_app_services().reader
-    url = "http://127.0.0.1:11434"
-
-    assert "Ollama's servers" in reader.describe_ocr_refusal("ollama", "qwen3-vl:235b-cloud", url)
-    assert reader.describe_ocr_refusal("ollama", "qwen3-vl:8b", url) == ""
-    assert reader.describe_ocr_refusal("ppocr", "", url) == ""
-
-
-def test_preprocess_preview_uses_injected_component_factory(
-    tmp_path: Path, sample_png: Path
-) -> None:
-    """
-    Given  a ReaderService constructed with a custom component_factory
-    When   preprocess_preview() is called
-    Then   the factory's build_page_preparer is used instead of the module default
-
-    Regression guard: preprocess_preview() used to call the default constructor
-    directly, so the preview silently diverged from a pipeline configured with a
-    non-default factory.
-    """
-    from teachers_teammate.infrastructure.stage_builder import (  # noqa: PLC0415
-        PipelineComponentFactory,
-    )
-
-    class _StubPreparer:
-        def prepare(self, image, recipe):
-            return PreparedPage(image, ("stub_step",))
-
-    build_page_preparer = MagicMock(return_value=_StubPreparer())
-    factory = PipelineComponentFactory(build_page_preparer=build_page_preparer)
-    store = MagicMock()
-    reader = build_app_services(model_store=store, component_factory=factory).reader
-    ocr = OcrConfig(preprocess_method=PreprocessMethod.AUTO)
-
-    _original, _processed, steps = reader.preprocess_preview(sample_png, ocr, tmp_path)
-
-    assert steps == ["stub_step"]
-    build_page_preparer.assert_called_once_with(tmp_dir=tmp_path, save_steps=False, store=store)
-
-
 def test_the_page_models_are_installed_when_the_store_has_them(tmp_path: Path) -> None:
     """
     Given  a model store without the page models, and one that holds them
@@ -101,9 +52,9 @@ def test_the_page_models_are_installed_when_the_store_has_them(tmp_path: Path) -
     Then   it is False for the first and True for the second
     """
     empty = build_app_services(
-        model_store=fake_page_models_store(tmp_path / "a", installed=False)
+        files=FileParts(models=fake_page_models_store(tmp_path / "a", installed=False))
     ).reader
-    full = build_app_services(model_store=fake_page_models_store(tmp_path / "b")).reader
+    full = build_app_services(files=FileParts(models=fake_page_models_store(tmp_path / "b"))).reader
 
     assert not empty.page_models_installed()
     assert full.page_models_installed()
@@ -116,7 +67,7 @@ def test_download_page_models_downloads_the_page_model_sets() -> None:
     Then   the store is asked to download exactly the two page models, with the callbacks
     """
     store = MagicMock()
-    reader = build_app_services(model_store=store).reader
+    reader = build_app_services(files=FileParts(models=store)).reader
     progress = MagicMock()
 
     reader.download_page_models(progress, None)
@@ -132,8 +83,8 @@ def test_reader_downloads_through_the_store(tmp_path: Path) -> None:
     """
     store = MagicMock()
     store.missing.return_value = [1]
-    store.root = tmp_path
-    reader = build_app_services(model_store=store).reader
+    store.root.return_value = tmp_path
+    reader = build_app_services(files=FileParts(models=store)).reader
     cancel = threading.Event()
 
     reader.download_reader(None, cancel)

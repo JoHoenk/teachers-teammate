@@ -821,7 +821,7 @@ and **Original page** (`"none"`).  `infrastructure/preprocessing/` holds all of 
   `auto_steps(recipe.engine, store)`, for the `PreparationRecipe` an `OcrConfig.recipe` gives.
   `RecipePreparer` is the *PagePreparer*: one `StepPipeline` per recipe, so the page models load
   once.  The run prepares each page through the engines' reader (`PageReadingService.prepare`), the
-  preview through `preprocess_preview`; both get it from
+  preview through the engines' `PagePreview`; both get it from
   `stage_builder.default_build_page_preparer`.  The speed probe and
   `tools/dev/ocr_page_tokens.py` pass the model store through too.
 

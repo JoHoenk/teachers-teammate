@@ -32,6 +32,7 @@ from ..domain.hardware_profile import HardwareProfile, profile_setting
 from ..domain.local_models import (
     PAGE_MODELS_ADDON_ID,
     PAGE_MODELS_SIZE_GB,
+    PRIVACY_ADDON_ID,
     READER_MODEL_NAME,
     READER_SIZE_GB,
 )
@@ -705,6 +706,16 @@ def build_setup_plan(
     )
 
 
+@dataclass(frozen=True)
+class ThisComputer:
+    """What the setup asks this computer directly, where no service answers."""
+
+    locate: ServerLocator
+    """Says whose computer an Ollama address is."""
+    system_language: Callable[[], str | None]
+    """Returns the language of the system, ``None`` when the app does not support it."""
+
+
 class SetupService:
     """What the Setup Assistant asks about this computer, and the setup plan it makes from it.
 
@@ -722,10 +733,10 @@ class SetupService:
         anonymization: AnonymizationService,
         reader: ReaderService,
         addons: AddonService,
-        locate: ServerLocator,
+        computer: ThisComputer,
     ) -> None:
         self._ollama = ollama
-        self._locate = locate
+        self._computer = computer
         self._providers = providers
         self._recommendations = recommendations
         self._anonymization = anonymization
@@ -746,7 +757,7 @@ class SetupService:
         hardware = self._recommendations.resolve_hardware_profile(
             profile_setting(answers.hardware_profile), url
         )
-        local = self._locate(url).is_this_computer
+        local = self._computer.locate(url).is_this_computer
         return SetupFacts(
             profile=hardware.profile,
             system_memory_gb=hardware.system_memory_gb,
@@ -761,7 +772,7 @@ class SetupService:
             free_disk_gb=self._ollama.free_disk_gb() if local else None,
             removal_on=bool(current.get("anonymization_enabled")),
             name_detection=self._anonymization.anonymizer_available(answers.language),
-            spacy_installed=self._addons.is_module_importable("spacy"),
+            spacy_installed=self._addons.is_addon_available(PRIVACY_ADDON_ID),
             spacy_model=self._anonymization.spacy_model_for_language(answers.language),
             installed_spacy_models=frozenset(self._anonymization.list_installed_spacy_models()),
             system_spacy_model=self._anonymization.system_spacy_model() or "",
@@ -776,9 +787,7 @@ class SetupService:
 
     def system_language(self) -> str | None:
         """Return the language of this computer's system, or ``None`` when it is not supported."""
-        from ..infrastructure.system_locale import system_language  # noqa: PLC0415
-
-        return system_language()
+        return self._computer.system_language()
 
     def privacy_case(self, answers: SetupAnswers) -> PrivacyCase:
         """Return where the text goes for *answers*: the rule the setup plan follows as well.
@@ -788,7 +797,7 @@ class SetupService:
         """
         here = (
             answers.proofreading is not ProofreadingPlace.LOCAL
-            or self._locate(answers.ollama_url).is_this_computer
+            or self._computer.locate(answers.ollama_url).is_this_computer
         )
         return answers.privacy_case(ollama_here=here)
 

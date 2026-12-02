@@ -148,9 +148,9 @@ class DummyAppService(RecommendationServiceStub):
             locate,
         )
 
-    def get_provider_data_region(self, provider: str) -> str:
+    def describe_data_region(self, provider: str) -> DataRegion:
         """Answer with the region the provider info names, as the real service does."""
-        return self.get_provider_info(provider).data_region.value
+        return self.get_provider_info(provider).data_region
 
     def list_provider_models(self, provider: str, *, base_url: str = "") -> list[str]:
         _ = base_url
@@ -165,7 +165,7 @@ class DummyAppService(RecommendationServiceStub):
     def invalidate_model_cache(self, provider: str, base_url: str = "") -> None:
         pass
 
-    def is_module_importable(self, module: str) -> bool:
+    def is_addon_available(self, addon: str) -> bool:
         return True
 
     def ollama_status(self, url: str) -> OllamaStatus:

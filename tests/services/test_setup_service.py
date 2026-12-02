@@ -126,7 +126,7 @@ def test_the_setup_plan_comes_from_the_facts_and_the_ratings() -> None:
         patch.object(setup._providers, "list_provider_models", return_value=[]),
         patch.object(setup._recommendations, "resolve_hardware_profile", return_value=hardware),
         patch.object(setup._anonymization, "anonymizer_available", return_value=False),
-        patch.object(setup._addons, "is_module_importable", return_value=True),
+        patch.object(setup._addons, "is_addon_available", return_value=True),
         patch.object(
             setup._anonymization, "spacy_model_for_language", return_value="de_core_news_sm"
         ),
@@ -198,7 +198,7 @@ def test_the_plan_and_the_model_choices_are_made_from_one_set_of_facts() -> None
         ) as listing,
         patch.object(setup._recommendations, "resolve_hardware_profile", return_value=hardware),
         patch.object(setup._anonymization, "anonymizer_available", return_value=False),
-        patch.object(setup._addons, "is_module_importable", return_value=True),
+        patch.object(setup._addons, "is_addon_available", return_value=True),
         patch.object(
             setup._anonymization, "spacy_model_for_language", return_value="de_core_news_sm"
         ),

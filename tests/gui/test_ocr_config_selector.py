@@ -51,8 +51,8 @@ class _DummyAppService(RecommendationServiceStub):
     def invalidate_model_cache(self, provider: str, base_url: str = "") -> None:
         _ = (provider, base_url)
 
-    def is_module_importable(self, module: str) -> bool:
-        _ = module
+    def is_addon_available(self, addon: str) -> bool:
+        _ = addon
         return True
 
 

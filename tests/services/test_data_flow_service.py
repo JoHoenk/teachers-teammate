@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import pytest
+from teachers_teammate.domain.data_location import DataLocation, DataRegion
 from teachers_teammate.domain.stages import Stage
 from tests.conftest import make_config
 from ._service_helpers import _make_svc, _ollama_config, reader_models_in_place
@@ -55,6 +56,19 @@ def test_describe_data_flow_reports_the_provider_region(tmp_path: Path) -> None:
     assert flow.stage("correction").location.data_region.value == "eu"
     assert flow.stage("evaluation").location.data_region.value == "non_eu"
     assert flow.level.value == "names_non_eu"
+
+
+def test_describe_data_region_is_the_one_the_provider_declares() -> None:
+    """
+    Given  a provider in the EU, one outside it and a name no provider has
+    When   where each processes the data is asked
+    Then   the answers are the declared regions, and unknown for the unknown name
+    """
+    data_flow = _make_svc().data_flow
+
+    assert data_flow.describe_data_region("mistral_eu") is DataRegion.EU
+    assert data_flow.describe_data_region("openai") is DataRegion.NON_EU
+    assert data_flow.describe_data_region("nobody") is DataRegion.UNKNOWN
 
 
 def test_describe_steps_lists_every_step_although_none_is_ticked(tmp_path: Path) -> None:
@@ -128,3 +142,45 @@ def test_the_data_flow_has_no_recognition_step_while_it_is_off_but_the_steps_vie
 
     assert svc.data_flow.describe_data_flow(cfg).stage(Stage.OCR) is None
     assert svc.data_flow.describe_steps(cfg).stage(Stage.OCR) is not None
+
+
+def test_describe_ocr_refusal_names_the_reason_for_cloud_models_only() -> None:
+    """
+    Given  a cloud model and a downloaded model on the local Ollama server
+    When   the refusal for each is asked for
+    Then   only the cloud model has a reason, which says it runs on Ollama's servers
+    """
+    data_flow = _make_svc().data_flow
+    url = "http://127.0.0.1:11434"
+
+    assert "Ollama's servers" in data_flow.describe_ocr_refusal(
+        "ollama", "qwen3-vl:235b-cloud", url
+    )
+    assert data_flow.describe_ocr_refusal("ollama", "qwen3-vl:8b", url) == ""
+    assert data_flow.describe_ocr_refusal("ppocr", "", url) == ""
+
+
+def test_describe_ocr_location_is_this_computer_for_a_local_engine() -> None:
+    """
+    Given  text recognition with the built-in page reader
+    When   the service says where it runs
+    Then   the answer is this computer, named after the engine
+    """
+    location = _make_svc().data_flow.describe_ocr_location("ppocr", "", "")
+
+    assert location.location is DataLocation.THIS_COMPUTER
+    assert location.service == "Built-in reader"
+
+
+def test_sends_text_online_follows_the_steps_the_settings_switch_on(tmp_path: Path) -> None:
+    """
+    Given  settings that proofread at an online provider, and the same with proofreading off
+    When   the page asks whether a run would send text away
+    Then   only the first sends text, so a proofreading that is off sends nothing
+    """
+    data_flow = _make_svc().data_flow
+    online = {"correction_enabled": True, "correction_provider": "openai"}
+    off = {**online, "correction_enabled": False}
+
+    assert data_flow.sends_text_online(online) is True
+    assert data_flow.sends_text_online(off) is False

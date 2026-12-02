@@ -3,7 +3,9 @@
 Combines the pure rules in :mod:`teachers_teammate.domain.data_location` with the facts
 only the outside world can answer (*locate*: whose computer an Ollama address is; is a
 provider hosted by a vendor, and where does that vendor process the data?).  The GUI and CLI
-render the result; neither decides anything.
+render the result; neither decides anything.  The service also answers the single questions a
+page asks before anything is saved: where a step runs, why recognition is refused, and whether
+a run would send text online.
 """
 
 from __future__ import annotations
@@ -227,10 +229,12 @@ class DataFlowService:
         *,
         provider_info: ProviderLookup,
         locate: ServerLocator,
+        effective_model: Callable[[str, str], str],
         anonymizer_models: Callable[[Config], Sequence[str]] = lambda _config: (),
     ) -> None:
         self._provider_info = provider_info
         self._locate = locate
+        self._effective_model = effective_model
         self._anonymizer_models = anonymizer_models
 
     def describe_data_flow(self, config: Config) -> DataFlow:
@@ -258,6 +262,32 @@ class DataFlowService:
     def sent_location(self, record: SentRecord) -> StageLocation:
         """Return where the stored result *record* describes was made."""
         return sent_location(record, self._locate)
+
+    def describe_data_region(self, provider: str) -> DataRegion:
+        """Return where *provider* processes the data."""
+        return data_region_of(self._provider_info(provider))
+
+    def describe_ocr_location(self, engine: str, model: str, ollama_url: str) -> StageLocation:
+        """Return where text recognition with these settings runs."""
+        return ocr_location(engine, model, ollama_url, self._locate)
+
+    def describe_ocr_refusal(self, engine: str, model: str, ollama_url: str) -> str:
+        """Return why text recognition with these settings is refused, or ``""`` when allowed."""
+        return ocr_refusal(engine, model, ollama_url, self._locate)
+
+    def describe_llm_location(self, provider: str, model: str, ollama_url: str) -> StageLocation:
+        """Return where proofreading / content review with *provider* and *model* runs."""
+        return llm_location(provider, model, ollama_url, self._provider_info, self._locate)
+
+    def sends_text_online(self, settings: Mapping[str, object]) -> bool:
+        """Return whether a run with *settings* sends text to an online service.
+
+        Only the steps that run count (proofreading on, and the content review on top of it),
+        each with the model it really uses -- the same classification as the data-flow box
+        (:meth:`describe_data_flow`), but from settings, so a page can ask before anything is
+        saved.
+        """
+        return text_goes_online(settings, self.describe_llm_location, self._effective_model)
 
 
 def describe_data_flow(

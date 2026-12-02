@@ -2,7 +2,7 @@
 
 Run, Comparison, the speed test and the evaluation tools ask this package, so the same work sends
 the same requests.  What it offers: :class:`TextEngines` — the proofreader, the reviewer and the
-reader of one run, each by spec — the ports and sinks it is built with, the exchange registry a
+reader of one run, each by spec — the preview of a page's preparation, the ports and sinks it is built with, the exchange registry a
 plug-in registers at, the step runner an exchange sends its requests with, the places of a scan's
 lines, and the exchange's part of a cache key.
 
@@ -33,6 +33,7 @@ from ._exchanges import (
     build_exchange,
     register_exchange,
 )
+from ._page_preview import PagePreview
 from ._page_reading import DocumentRead, PageReadingService, reading_refusal
 from ._proofread_text import (
     ProofreadOutcome,
@@ -58,6 +59,7 @@ __all__ = [
     "ExchangeFactory",
     "ExchangeResult",
     "PagePorts",
+    "PagePreview",
     "PageReadingService",
     "PendingPlaces",
     "ProofreadContext",

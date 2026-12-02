@@ -47,7 +47,7 @@ from ...application.setup_plan import (
     SetupPlan,
 )
 from ...domain.anonymization import SECONDARY_MODEL_AUTO
-from ...domain.data_location import DataLocation, DataRegion, StageLocation
+from ...domain.data_location import DataLocation, StageLocation
 from ...domain.hardware_profile import HardwareProfileSetting, profile_setting
 from ...domain.install_item import InstallItem, InstallKind
 from ...domain.language import LANGUAGES
@@ -1039,18 +1039,15 @@ class SummaryPage(SetupPage):
 
     def _place_of(self, provider: str) -> str:
         """Return where *provider* runs in the few words the summary has room for."""
+        data_flow = self._context.app_service.data_flow
         if is_self_hosted(provider):
             url = self.assistant().answers().ollama_url
-            return short_place(
-                self._context.app_service.providers.describe_llm_location(provider, "", url)
-            )
+            return short_place(data_flow.describe_llm_location(provider, "", url))
         return short_place(
             StageLocation(
                 location=DataLocation.ONLINE,
                 service=self._context.app_service.providers.display_name(provider),
-                region=DataRegion(
-                    self._context.app_service.providers.get_provider_data_region(provider)
-                ),
+                region=data_flow.describe_data_region(provider),
             )
         )
 

@@ -1698,30 +1698,6 @@ def test_check_ollama_no_warning_when_model_already_running(
     assert "not currently loaded" not in captured.err
 
 
-# ── preprocess_preview ────────────────────────────────────────────────────
-
-
-def test_preprocess_preview_raises_for_text_only_input(tmp_path: Path) -> None:
-    """
-    Given  a .txt file (text-only input, no image unit)
-    When   preprocess_preview() is called
-    Then   a ValueError is raised indicating preview is unavailable for text inputs
-    """
-    import pytest  # noqa: PLC0415
-    from teachers_teammate.config import OcrConfig  # noqa: PLC0415
-    from teachers_teammate.infrastructure.pipeline import preprocess_preview  # noqa: PLC0415
-
-    txt_file = tmp_path / "notes.txt"
-    txt_file.write_text("some handwriting text")
-    with pytest.raises(ValueError, match="image-based"):
-        preprocess_preview(
-            txt_file,
-            OcrConfig(preprocess_method=PreprocessMethod.NONE),
-            tmp_path,
-            ModelStore(tmp_path / "models"),
-        )
-
-
 # ── _print_banner code paths ──────────────────────────────────────────────
 
 

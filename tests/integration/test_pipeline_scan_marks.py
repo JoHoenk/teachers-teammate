@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from teachers_teammate.application.check_document import CheckDocument, mark_for_cursor
-from teachers_teammate.application.composition import build_app_services
+from teachers_teammate.application.composition import FileParts, build_app_services
 from teachers_teammate.config import Config
 from teachers_teammate.domain.page_layout import Box, PageReading, ReadLine
 from teachers_teammate.infrastructure.file_discovery import FileDiscovery
@@ -83,7 +83,7 @@ def _run(tmp_path: Path, cfg: Config, store: ModelStore) -> int:
 
 def _check_document(cfg: Config, source: Path, store: ModelStore) -> CheckDocument:
     """Return the document as the Check tab loads it."""
-    services = build_app_services(model_store=store, work_store=teacher_work_store())
+    services = build_app_services(files=FileParts(models=store), work_store=teacher_work_store())
     doc = services.documents.check_document(cfg, source)
     assert doc is not None
     return doc

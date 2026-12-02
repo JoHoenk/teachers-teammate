@@ -21,15 +21,15 @@ from typing import TYPE_CHECKING
 import teachers_teammate
 
 from ..cache_keys import correction_key
-from ..infrastructure import logging_setup, power, qt_log
+from ..infrastructure import logging_setup, power, qt_log, system_locale
 from ..infrastructure.addon_imports import inject_packages_dir
-from ..infrastructure.addon_packages import AddonPackages
 from ..infrastructure.addon_staging import prepare_packages_dir_once
 from ..infrastructure.compare_store import CompareStore
 from ..infrastructure.credential_store import CredentialStore
 from ..infrastructure.document_store import FileDocumentStore
 from ..infrastructure.file_discovery import FileDiscovery
 from ..infrastructure.gpu_detector import SystemHardwareProbe
+from ..infrastructure.input_provider_factory import first_page_image
 from ..infrastructure.key_facts import MachineKeyFacts
 from ..infrastructure.llm_factory import LlmFactoryProviders
 from ..infrastructure.ollama_client import OllamaClient
@@ -40,6 +40,7 @@ from ..infrastructure.ollama_server_client import OllamaServerClient
 from ..infrastructure.onnx.store import ModelStore
 from ..infrastructure.option_mark_store import OptionMarkStore
 from ..infrastructure.performance_probe import PerformanceProbe
+from ..infrastructure.pip_addons import PipAddons
 from ..infrastructure.pipeline import OCRPipeline
 from ..infrastructure.release_feed import GitHubReleaseFeed
 from ..infrastructure.run_stats import RunStatsCollector, StepSampler
@@ -54,6 +55,7 @@ from ..infrastructure.stage_builder import (
 from ..infrastructure.state_repository import StateRepository
 from ..infrastructure.storage_root import (
     compare_root,
+    new_preview_folder,
     resolve_config_root,
     resolve_data_folder,
     resolve_data_root,
@@ -68,12 +70,13 @@ from .commands import DocumentCommands
 from .compare_candidates import ComparisonCandidates
 from .data_flow import DataFlowService, llm_online
 from .documents import DocumentQueries, forget_texts
-from .engines import exchange_identity
+from .engines import PagePreview, exchange_identity
 from .export import ExportService
 from .model_comparison import ComparisonParts, ModelComparisonService
 from .model_recommendations import ModelRecommendationService
 from .ollama_server import OllamaServerService
 from .ports import (
+    AddonPackages,
     DocumentStore,
     HardwareProbe,
     OllamaProgram,
@@ -87,8 +90,8 @@ from .releases import ReleaseService
 from .run import RunParts, RunService, state_store_for, windows_for
 from .run_checks import CheckServices, RunChecks
 from .sending_answers import SendingAnswersService
-from .setup_plan import SetupService
-from .speed_estimates import SpeedEstimateService
+from .setup_plan import SetupService, ThisComputer
+from .speed_estimates import MeasuringConditions, SpeedEstimateService
 from .stored_results import StoredResults
 from .task_text import TaskTextService
 
@@ -122,6 +125,8 @@ class AppServices:
     """The LLM providers: what each is, what it needs, and the model lists it offers."""
     reader: ReaderService
     """Text recognition: the engines, their models, and the reader's model files."""
+    page_preview: PagePreview
+    """What the image preparation does to the first page of a file."""
     recommendations: ModelRecommendationService
     """Hardware detection, model classification, ratings and the context choice."""
     speeds: SpeedEstimateService
@@ -179,7 +184,7 @@ class _Parts:
     service below ask it, so one answer about a server is the answer the whole app sees.
     """
     hardware: HardwareProbe
-    addon_state: AddonPackages
+    addons: AddonPackages
     names: SpacyModels
     samples: SampleStore
     locate: ServerLocator
@@ -204,6 +209,18 @@ class OllamaParts:
         )
 
 
+@dataclass(frozen=True)
+class FileParts:
+    """The files this installation keeps, for a caller that replaces one: ``None`` is its own.
+
+    The model files a run reads and the folder the add-on packages are installed into: the two
+    halves of what the app carries locally, and the one place a test swaps them for fakes.
+    """
+
+    models: ModelStore | None = None
+    addons: AddonPackages | None = None
+
+
 def build_app_services(  # noqa: PLR0913  # one keyword per part a caller replaces
     *,
     discovery: FileDiscovery | None = None,
@@ -211,7 +228,7 @@ def build_app_services(  # noqa: PLR0913  # one keyword per part a caller replac
     state_repository_factory: Callable[[Path], StateRepository] | None = None,
     component_factory: PipelineComponentFactory | None = None,
     sleep_blocker: SleepBlocker | None = None,
-    model_store: ModelStore | None = None,
+    files: FileParts | None = None,
     work_store: TeacherWorkStore | None = None,
     hardware: HardwareProbe | None = None,
     ollama: OllamaParts | None = None,
@@ -224,7 +241,7 @@ def build_app_services(  # noqa: PLR0913  # one keyword per part a caller replac
         state_repository_factory=state_repository_factory,
         component_factory=component_factory,
         sleep_blocker=sleep_blocker,
-        model_store=model_store,
+        files=files or FileParts(),
         work_store=work_store,
         hardware=hardware,
         ollama=ollama or OllamaParts(),
@@ -243,7 +260,12 @@ def build_app_services(  # noqa: PLR0913  # one keyword per part a caller replac
     )
     run = _run(parts, providers, recommendations, anonymization, key_facts)
     comparison, compare_candidates = _comparison(
-        parts, providers, speeds, recommendations, anonymization, documents, run, key_facts
+        parts,
+        _ModelServices(providers, speeds, recommendations, data_flow),
+        anonymization,
+        documents,
+        run,
+        key_facts,
     )
     return AppServices(
         run=run,
@@ -252,6 +274,7 @@ def build_app_services(  # noqa: PLR0913  # one keyword per part a caller replac
         providers=providers,
         keys=parts.keys,
         reader=reader,
+        page_preview=_page_preview(parts),
         recommendations=recommendations,
         speeds=speeds,
         anonymization=anonymization,
@@ -266,22 +289,32 @@ def build_app_services(  # noqa: PLR0913  # one keyword per part a caller replac
         compare_candidates=compare_candidates,
         export=ExportService(documents=documents, anonymization=anonymization),
         commands=commands,
-        stored=StoredResults(
-            activity=run,
-            work_store=parts.work_store,
-            forget=(
-                forget_texts,
-                anonymization.forget_results,
-                run_checks.forget_results,
-            ),
-            compare=compare_root,
-            own_work=_own_work_beside_the_store,
-        ),
+        stored=_stored(parts, run, anonymization, run_checks),
         sending_answers=_sending_answers(),
         work_store=parts.work_store,
         model_store=parts.model_store,
         sleep_blocker=parts.sleep_blocker,
         key_facts=key_facts,
+    )
+
+
+def _stored(
+    parts: _Parts,
+    run: RunService,
+    anonymization: AnonymizationService,
+    run_checks: RunChecks,
+) -> StoredResults:
+    """Return the stored results: what they take, and the one place that deletes them.
+
+    *Delete stored results* has to reach every store a run filled, so the three forget
+    functions come in as one list rather than one at a time.
+    """
+    return StoredResults(
+        activity=run,
+        work_store=parts.work_store,
+        forget=(forget_texts, anonymization.forget_results, run_checks.forget_results),
+        compare=compare_root,
+        own_work=_own_work_beside_the_store,
     )
 
 
@@ -299,7 +332,7 @@ def _parts(  # noqa: PLR0913  # the parts build_app_services passes on
     state_repository_factory: Callable[[Path], StateRepository] | None,
     component_factory: PipelineComponentFactory | None,
     sleep_blocker: SleepBlocker | None,
-    model_store: ModelStore | None,
+    files: FileParts,
     work_store: TeacherWorkStore | None,
     hardware: HardwareProbe | None,
     ollama: OllamaParts,
@@ -319,11 +352,11 @@ def _parts(  # noqa: PLR0913  # the parts build_app_services passes on
         component_factory=component_factory
         or PipelineComponentFactory(build_llm=LlmBuilderWithKeys(keys.key_for)),
         work_store=work_store or TeacherWorkStore(resolve_data_folder("work")),
-        model_store=model_store or ModelStore(),
+        model_store=files.models or ModelStore(),
         sleep_blocker=sleep_blocker or power.default_sleep_blocker(),
         servers=servers,
         hardware=hardware or SystemHardwareProbe(),
-        addon_state=AddonPackages(),
+        addons=files.addons or PipAddons(),
         names=SpacyModels(),
         samples=SampleStore(),
         locate=locate,
@@ -336,15 +369,23 @@ def _reading(parts: _Parts) -> tuple[ProviderService, ReaderService]:
         ollama=parts.servers,
         credentials=parts.keys,
         online=parts.online,
-        locate=parts.locate,
+        importable=parts.addons.importable,
     )
-    reader = ReaderService(
-        model_store=parts.model_store,
-        locate=parts.locate,
-        component_factory=parts.component_factory,
-        providers=providers,
-    )
+    reader = ReaderService(model_files=parts.model_store, providers=providers)
     return providers, reader
+
+
+def _page_preview(parts: _Parts) -> PagePreview:
+    """Return the preview of the image preparation, on the preparer a run builds."""
+    return PagePreview(
+        first_page=first_page_image,
+        preparer_for=functools.partial(
+            parts.component_factory.build_page_preparer,
+            save_steps=False,
+            store=parts.model_store,
+        ),
+        new_folder=new_preview_folder,
+    )
 
 
 def _speed_estimates(parts: _Parts, providers: ProviderService) -> SpeedEstimateService:
@@ -358,7 +399,7 @@ def _speed_estimates(parts: _Parts, providers: ProviderService) -> SpeedEstimate
         samples=parts.samples,
         # The reading step prepares its test page with the page models a run reads with.
         probe_factory=functools.partial(PerformanceProbe, model_store=parts.model_store),
-        now=now_stamp,
+        conditions=MeasuringConditions(now=now_stamp, on_battery=power.on_battery),
     )
 
 
@@ -370,11 +411,11 @@ def _addons(
 ) -> AddonService:
     """Return the add-ons: what is installed, and the installs themselves."""
     return AddonService(
-        model_store=parts.model_store,
+        model_files=parts.model_store,
         providers=providers,
         reader=reader,
         anonymization=anonymization,
-        state=parts.addon_state,
+        packages=parts.addons,
     )
 
 
@@ -385,6 +426,7 @@ def _data_flow(
     return DataFlowService(
         provider_info=providers.get_provider_info,
         locate=parts.locate,
+        effective_model=providers.effective_model,
         anonymizer_models=anonymization.describe_anonymizer_models,
     )
 
@@ -418,7 +460,7 @@ def _setup(
         anonymization=anonymization,
         reader=reader,
         addons=addons,
-        locate=parts.locate,
+        computer=ThisComputer(locate=parts.locate, system_language=system_locale.system_language),
     )
 
 
@@ -510,11 +552,19 @@ def _run(
     )
 
 
+@dataclass(frozen=True)
+class _ModelServices:
+    """The services that answer about a writing model: offered, fitting, fast, and where."""
+
+    providers: ProviderService
+    speeds: SpeedEstimateService
+    recommendations: ModelRecommendationService
+    data_flow: DataFlowService
+
+
 def _comparison(
     parts: _Parts,
-    providers: ProviderService,
-    speeds: SpeedEstimateService,
-    recommendations: ModelRecommendationService,
+    models: _ModelServices,
     anonymization: AnonymizationService,
     documents: DocumentQueries,
     run: RunService,
@@ -529,18 +579,58 @@ def _comparison(
         parts.component_factory, build_anonymizer=anonymization.build_cached_anonymizer
     )
     online = functools.partial(
-        llm_online, provider_info=providers.get_provider_info, locate=parts.locate
+        llm_online, provider_info=models.providers.get_provider_info, locate=parts.locate
     )
+
+    unit_for = _proofreading_unit(parts, factory, online, models.recommendations)
+
+    def key_of(config: Config) -> str:
+        """Return the proofreading key a run with *config* would write on this computer."""
+        return correction_key(
+            config, windows_for(config, recommendations=models.recommendations), facts
+        )
+
+    store = CompareStore(compare_root())
+    service = ModelComparisonService(
+        ComparisonParts(
+            store=store,
+            option_marks=OptionMarkStore(_marks_root()),
+            unit_for=unit_for,
+            documents=documents.load_view,
+            key_of=key_of,
+            facts=facts,
+            run=run,
+            ollama=parts.servers,
+        )
+    )
+    candidates = ComparisonCandidates(
+        store=store,
+        key_of=key_of,
+        advice=models.recommendations,
+        providers=models.providers,
+        speeds=models.speeds,
+        describe_location=models.data_flow.describe_llm_location,
+    )
+    return service, candidates
+
+
+def _proofreading_unit(
+    parts: _Parts,
+    factory: PipelineComponentFactory,
+    online: Callable[[str, str, str], bool],
+    recommendations: ModelRecommendationService,
+) -> Callable[..., ProofreadingUnit]:
+    """Return the builder of the unit a comparison proofreads one text with.
+
+    It is built the way a run builds it: the same connections, the same context windows (the key
+    computed here is the key a run writes) and the same proofreader, so what a comparison measures
+    is what the teacher's run sends.
+    """
 
     def unit_for(
         config: Config, *, reporter: Reporter, stop_event: threading.Event | None = None
     ) -> ProofreadingUnit:
-        """Return the unit that proofreads one text with *config*, as a run's does.
-
-        It is built the way a run builds it: the same connections, the same context windows (the
-        key computed here is the key a run writes) and the same proofreader, so what a comparison
-        measures is what the teacher's run sends.
-        """
+        """Return the unit that proofreads one text with *config*, as a run's does."""
         collector = RunStatsCollector(config.ollama_url, parts.samples.add)
         # What the server reports about a request becomes a sample of this machine's speed, as a
         # run's does, so the AI models page learns every model the teacher tried.
@@ -567,27 +657,7 @@ def _comparison(
         )
         return engines.proofreader(engines.proofread_spec(config))
 
-    def key_of(config: Config) -> str:
-        """Return the proofreading key a run with *config* would write on this computer."""
-        return correction_key(config, windows_for(config, recommendations=recommendations), facts)
-
-    store = CompareStore(compare_root())
-    service = ModelComparisonService(
-        ComparisonParts(
-            store=store,
-            option_marks=OptionMarkStore(_marks_root()),
-            unit_for=unit_for,
-            documents=documents.load_view,
-            key_of=key_of,
-            facts=facts,
-            run=run,
-            ollama=parts.servers,
-        )
-    )
-    candidates = ComparisonCandidates(
-        store=store, key_of=key_of, advice=recommendations, providers=providers, speeds=speeds
-    )
-    return service, candidates
+    return unit_for
 
 
 def _marks_root() -> Path:

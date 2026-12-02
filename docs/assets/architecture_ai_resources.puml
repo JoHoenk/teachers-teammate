@@ -73,7 +73,7 @@ rectangle "AI resources — application layer" as Ai #E8F5E9 {
     rectangle "**ServerDiscovery**\naddresses nearby" <<port>> as PDiscovery
     rectangle "**Locality**\nthis computer · WSL" <<port>> as PLocality
     rectangle "**ProviderPlugins**\ndeclarations · models\nkey check" <<port>> as PProviders
-    rectangle "**ModelFiles**\nmissing · verify\ndownload · path" <<port>> as PFiles
+    rectangle "**ModelFiles**\nfolder · missing\nbundled · download" <<port>> as PFiles
     rectangle "**AddonPackages**\nstate · install · update" <<port>> as PAddons
     rectangle "**NameModels**\ninstalled · install" <<port>> as PNames
     rectangle "**HardwareProbe**\ncards · memory · usage" <<port>> as PHardware

@@ -313,7 +313,7 @@ def test_multipage_pdf_ocr_concatenates_pages(
     """
     from teachers_teammate.infrastructure.onnx.store import MODELS_DIR_ENV  # noqa: PLC0415
 
-    monkeypatch.setenv(MODELS_DIR_ENV, str(reader_store(tmp_path).root))
+    monkeypatch.setenv(MODELS_DIR_ENV, str(reader_store(tmp_path).root()))
     from PIL import Image, ImageDraw, ImageFont  # noqa: PLC0415
 
     in_dir = tmp_path / "input"

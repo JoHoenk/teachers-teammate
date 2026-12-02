@@ -316,7 +316,7 @@ def test_env_var_moves_the_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setenv(MODELS_DIR_ENV, str(tmp_path / "elsewhere"))
 
     assert default_models_dir() == tmp_path / "elsewhere"
-    assert ModelStore().root == tmp_path / "elsewhere"
+    assert ModelStore().root() == tmp_path / "elsewhere"
 
 
 # ── the model files the app carries itself ────────────────────────────────

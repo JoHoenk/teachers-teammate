@@ -13,6 +13,7 @@ from collections.abc import Callable
 import dataclasses
 
 from ..config import Config
+from ..domain.data_location import StageLocation
 from ..domain.model_fit import Suitability, suitability_rank
 from ..domain.providers import OLLAMA_PROVIDER, is_self_hosted
 from .model_comparison import Candidate, CompareSource
@@ -32,12 +33,14 @@ class ComparisonCandidates:
         advice: ModelAdvice,
         providers: ProviderCatalogue,
         speeds: PageTimes,
+        describe_location: Callable[[str, str, str], StageLocation],
     ) -> None:
         self._store = store
         self._key = key_of
         self._advice = advice
         self._providers = providers
         self._speeds = speeds
+        self._describe_location = describe_location
 
     def candidates(self, config: Config, source: CompareSource) -> tuple[Candidate, ...]:
         """Return the models that can answer about *source*, the best fitting first."""
@@ -127,7 +130,7 @@ class ComparisonCandidates:
             provider=provider,
             model=model,
             key=key,
-            location=self._providers.describe_llm_location(provider, model, config.ollama_url),
+            location=self._describe_location(provider, model, config.ollama_url),
             suitability=Suitability.UNKNOWN,
             done=own or self._store.load(source.text_sha, key) is not None,
             own=own,

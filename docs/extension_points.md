@@ -200,21 +200,18 @@ against a fake Ollama). See {doc}`gui` → "Setup Assistant"
 
 1. Add the method to a `Protocol` in `application/ports.py` — narrow: only what the caller asks
    (`OllamaServer` carries a server's answers, `ProviderPlugins` what a vendor's service answers,
-   `HardwareProbe` this computer's cards and memory, `AddonState` the packages folder,
+   `HardwareProbe` this computer's cards and memory, `AddonPackages` the packages folder,
    `NameModels` the spaCy models). A provider's facts are no port: they are the domain's table.
 2. Give the service the protocol as a required constructor argument and call it; the method body
    imports nothing.
-3. Build the implementation in `application/composition.py`. An adapter class whose methods call
-   the module's functions by name keeps those functions patchable in a test, and no second
-   construction is needed (see `SystemHardwareProbe`, `LlmFactoryProviders`, `AddonPackages`,
-   `SpacyModels`).
+3. Build the implementation in `application/composition.py`: an adapter class whose methods call
+   its module's functions (see `SystemHardwareProbe`, `LlmFactoryProviders`, `PipAddons`,
+   `SpacyModels`). The adapter's own test replaces those functions where the adapter module
+   imports them; a service test hands a fake of the port to `build_app_services()`.
 4. Lower `BUDGET` in `tests/architecture/test_lazy_import_budget.py` if the change removed a
    `# noqa: PLC0415`, and the count of that module in `PINNED` of
    `tests/architecture/test_application_infrastructure_budget.py` if the module stops importing
    `infrastructure`; both tests fail on a mismatch.
-
-What stays a lazy import: installs with progress and their own errors, the facts of the process
-(`inject_packages_dir()`, `can_install_addons()`), and pure helpers on strings and names.
 
 ## Add-on packages (installed app)
 

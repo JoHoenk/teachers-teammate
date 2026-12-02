@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 import importlib.util
 import logging
 import os
@@ -66,10 +67,14 @@ def inject_packages_dir() -> None:
     importlib.invalidate_caches()
 
 
-def is_addon_importable(addon: str) -> bool:
-    """Return True if the top-level module for *addon* can be found by the importer."""
-    module = ADDON_CHECK_MODULE.get(addon, "")
-    return bool(module) and importlib.util.find_spec(module) is not None
+def importable(modules: Iterable[str]) -> frozenset[str]:
+    """Return the dotted *modules* that can be imported now (their package is installed).
+
+    The import caches are refreshed first, once for all of them: a package installed while the
+    app runs (Add-ons) is otherwise reported missing until the next start.
+    """
+    importlib.invalidate_caches()
+    return frozenset(module for module in modules if importlib.util.find_spec(module) is not None)
 
 
 def can_install_addons() -> bool:

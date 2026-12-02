@@ -12,9 +12,15 @@ import sys
 from unittest.mock import MagicMock
 import pytest
 from teachers_teammate.config import Config
-from teachers_teammate.application.composition import AppServices, OllamaParts, build_app_services
+from teachers_teammate.application.composition import (
+    AppServices,
+    FileParts,
+    OllamaParts,
+    build_app_services,
+)
 from teachers_teammate.application.commands import DocumentCommands
 from teachers_teammate.application.ports import (
+    AddonPackages,
     HardwareProbe,
     OllamaProgram,
     OllamaServer,
@@ -67,7 +73,7 @@ def _build_services(**overrides) -> AppServices:
     return build_app_services(**overrides)
 
 
-def _make_svc(
+def _make_svc(  # noqa: PLR0913  # one keyword per part a test replaces
     *,
     pipeline_factory=None,
     state_repository_factory=None,
@@ -77,6 +83,7 @@ def _make_svc(
     ollama: OllamaServer | None = None,
     program: OllamaProgram | None = None,
     server_discovery: ServerDiscovery | None = None,
+    addons: AddonPackages | None = None,
 ) -> AppServices:
     """Return the services over a computer nothing is probed from unless a test scripts one."""
     mock_pipeline_factory = pipeline_factory or MagicMock(return_value=MagicMock(run=lambda: 0))
@@ -88,7 +95,7 @@ def _make_svc(
         discovery=mock_discovery,
         pipeline_factory=mock_pipeline_factory,
         state_repository_factory=mock_state_factory,
-        model_store=model_store or _DEFAULT_STORE,
+        files=FileParts(models=model_store or _DEFAULT_STORE, addons=addons),
         hardware=hardware if hardware is not None else FakeHardwareProbe(),
         ollama=OllamaParts(
             server=ollama,

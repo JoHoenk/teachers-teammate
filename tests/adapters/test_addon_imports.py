@@ -15,8 +15,8 @@ from teachers_teammate.infrastructure import addon_folder, addon_imports
 from teachers_teammate.infrastructure.addon_imports import (
     can_install_addons,
     clear_stale_modules,
+    importable,
     inject_packages_dir,
-    is_addon_importable,
 )
 from teachers_teammate.infrastructure.storage_root import app_data_folder
 
@@ -82,41 +82,39 @@ def test_inject_packages_dir_does_not_double_insert_if_already_present(tmp_path:
         sys.path[:] = original
 
 
-# ── is_addon_importable ───────────────────────────────────────────────────────
+# ── importable ────────────────────────────────────────────────────────────────
 
 
-def test_is_addon_importable_returns_false_when_spacy_missing() -> None:
+def test_importable_leaves_out_a_module_that_is_not_installed() -> None:
     """
     Given  spacy is not installed (absent from sys.modules)
-    When   is_addon_importable(PRIVACY_ADDON_ID) is called
-    Then   False is returned
+    When   importable() is asked about it and about a module of the standard library
+    Then   only the latter is returned
     """
     with patch.dict(sys.modules, {"spacy": None}):
-        assert is_addon_importable(PRIVACY_ADDON_ID) is False
+        assert importable(("spacy", "json")) == frozenset({"json"})
 
 
-def test_is_addon_importable_returns_true_when_spacy_present() -> None:
+def test_importable_refreshes_the_import_caches_once_before_it_looks() -> None:
     """
-    Given  spacy is importable (find_spec returns a non-None spec)
-    When   is_addon_importable(PRIVACY_ADDON_ID) is called
-    Then   True is returned
+    Given  a package installed while the app runs, which stale import caches do not show
+    When   importable() is asked about two modules
+    Then   the caches are refreshed once, before the first module is looked for
     """
-    # Patch find_spec at the import site: inserting a MagicMock into sys.modules causes
-    # importlib.util.find_spec to raise ValueError because __spec__ is not set on MagicMock.
-    with patch(
-        "importlib.util.find_spec",
-        return_value=MagicMock(),
+    order: list[str] = []
+
+    def _find_spec(module: str) -> object:
+        order.append(module)
+        return object()
+
+    with (
+        patch("importlib.invalidate_caches", lambda: order.append("refresh")),
+        patch("importlib.util.find_spec", _find_spec),
     ):
-        assert is_addon_importable(PRIVACY_ADDON_ID) is True
+        found = importable(("first", "second"))
 
-
-def test_is_addon_importable_unknown_addon_returns_false() -> None:
-    """
-    Given  an unrecognised addon name not in the registry
-    When   is_addon_importable() is called
-    Then   False is returned
-    """
-    assert is_addon_importable("nonexistent") is False
+    assert order == ["refresh", "first", "second"]
+    assert found == frozenset({"first", "second"})
 
 
 # ── clear_stale_modules ───────────────────────────────────────────────────────

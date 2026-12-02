@@ -13,8 +13,8 @@ each provider's model list through the *ProviderPlugins* port.  What the app doe
 ``ModelListing.name_status``, the rule the Settings window asks, so the report agrees with it: the
 models a teacher is offered, the ones retiring, the ones still accepted under another name, which
 endpoint offers a model alone, and, for every model of the built-in list, whether each endpoint
-serves it.  An endpoint that does not answer serves nothing in the report: the built-in list the
-app shows instead is not the endpoint's.
+serves it.  Nothing is compared unless both endpoints answer: the built-in list the app shows
+instead of an answer is not the endpoint's, so the report is then each endpoint's summary line.
 
 The report does not show the entries the app hides (code, audio, embedding, archived models) or
 the fields of a raw entry: the port gives the curated list only.  The key is never printed and
@@ -117,6 +117,11 @@ class Comparison:
     """``(name, served on the global endpoint, served on the EU endpoint)`` per built-in model."""
 
     @property
+    def complete(self) -> bool:
+        """Whether both endpoints answered, so the two can be compared."""
+        return self.global_.answered and self.eu.answered
+
+    @property
     def only_global(self) -> list[str]:
         """Return the names the app would list for the global endpoint only."""
         return sorted(self.global_.offered - self.eu.offered)
@@ -193,9 +198,11 @@ def _all_models(comparison: Comparison) -> list[str]:
 
 def format_report(comparison: Comparison) -> str:
     """Return the report of *comparison* as text."""
+    summaries = [_summary("global", comparison.global_), _summary("EU", comparison.eu)]
+    if not comparison.complete:
+        return "\n".join([*summaries, "", "Not compared: both endpoints have to answer."])
     lines = [
-        _summary("global", comparison.global_),
-        _summary("EU", comparison.eu),
+        *summaries,
         "",
         *_all_models(comparison),
         "",
@@ -246,7 +253,7 @@ def main(argv: Sequence[str] | None = None, *, providers: ProviderPlugins | None
     declared = [PROVIDERS[provider] for provider in ENDPOINTS.values()]
     comparison = compare(answers, builtin_models(declared))
     print(format_report(comparison))
-    return 0 if comparison.global_.answered and comparison.eu.answered else 1
+    return 0 if comparison.complete else 1
 
 
 if __name__ == "__main__":

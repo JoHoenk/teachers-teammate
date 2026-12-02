@@ -54,6 +54,7 @@ from pathlib import Path
 import shutil
 import sys
 import threading
+import uuid
 
 import platformdirs
 from platformdirs import user_cache_dir
@@ -75,6 +76,7 @@ __all__ = [
     "default_config_path",
     "document_stem",
     "migrate_once",
+    "new_preview_folder",
     "resolve_artifact_dir",
     "resolve_config_path",
     "resolve_config_root",
@@ -321,6 +323,13 @@ def resolve_artifact_dir(output_dir: Path) -> Path:
         ``<storage_root>/artifacts/<key>`` as a :class:`~pathlib.Path`.
     """
     return artifacts_root() / compute_cache_key(document_identity(output_dir))
+
+
+def new_preview_folder() -> Path:
+    """Return a fresh folder for the pages of one preparation preview, below the storage root."""
+    folder = resolve_storage_root().path / "preview_tmp" / f"pp_preview_{uuid.uuid4().hex}"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
 
 
 def resolve_storage_root() -> StorageRoot:

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import pytest
 
-from .._places import locate
 from teachers_teammate.application.composition import build_app_services
 from teachers_teammate.application.ports import ProviderPlugins
 from teachers_teammate.application.providers import ProviderService
@@ -38,7 +37,7 @@ def _service(online: ProviderPlugins | None = None, **kwargs) -> ProviderService
         ollama=service_over(_NoServer()),
         credentials=make_api_keys(FakeSecretStore()),
         online=online or FakeProviderPlugins(),
-        locate=locate,
+        importable=kwargs.pop("importable", frozenset),
         **kwargs,
     )
 
@@ -49,7 +48,7 @@ def _service_with(server: FakeOllamaServer) -> ProviderService:
         ollama=service_over(server),
         credentials=make_api_keys(FakeSecretStore()),
         online=FakeProviderPlugins(),
-        locate=locate,
+        importable=frozenset,
     )
 
 
@@ -131,7 +130,7 @@ def test_an_ollama_list_comes_from_the_service_that_owns_the_server() -> None:
         ollama=servers,
         credentials=make_api_keys(FakeSecretStore()),
         online=FakeProviderPlugins(),
-        locate=locate,
+        importable=frozenset,
     )
 
     first = providers.list_provider_models("ollama", base_url="http://host:11434/")
@@ -203,7 +202,7 @@ def test_missing_provider_package_names_the_pip_package_only_when_absent() -> No
            (which needs no package at all) name none
     """
     absent = {"langchain_mistralai"}
-    providers = _service(importable_module=lambda module: module not in absent)
+    providers = _service(importable=lambda modules: frozenset(modules) - absent)
 
     assert providers.missing_provider_package("mistral") == "langchain-mistralai"
     assert providers.missing_provider_package("mistral_eu") == "langchain-mistralai"
@@ -253,7 +252,7 @@ def test_provider_key_missing_follows_the_provider_and_environment(
         ollama=service_over(_NoServer()),
         credentials=keys,
         online=FakeProviderPlugins(),
-        locate=locate,
+        importable=frozenset,
     )
 
     assert service.provider_key_missing(provider) is missing

@@ -29,7 +29,7 @@ from __future__ import annotations
 
 from bisect import bisect_left, bisect_right
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 import re
 from typing import Any
@@ -37,6 +37,7 @@ from typing import Any
 from .formatted_text import PAGE_LABEL
 from .offset_map import OffsetMap
 from .proofreading.sentences import sentence_index, sentence_spans
+from .request_figures import RequestFigures
 
 Corner = tuple[float, float]
 """One corner of a box, as fractions of the page's width and height."""
@@ -142,7 +143,7 @@ class ReadLine:
 
 @dataclass(frozen=True)
 class PageReading:
-    """What reading one page gave: the text, and the lines it stands on.
+    """What reading one page gave: the text, the lines it stands on, and what the read cost.
 
     ``lines`` is empty for an engine that has no layout to give: an Ollama reader and a PDF's
     text layer return the text alone.
@@ -150,6 +151,10 @@ class PageReading:
 
     text: str
     lines: tuple[ReadLine, ...] = ()
+    figures: RequestFigures = field(default_factory=RequestFigures)
+    """What the engine's request cost, when it reports it: the speed test measures a page with it.
+
+    Empty for a reader that reads on this computer: there is no request to report."""
 
 
 @dataclass(frozen=True)

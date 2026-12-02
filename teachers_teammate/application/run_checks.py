@@ -16,7 +16,6 @@ from pathlib import Path
 
 from ..config import Config
 from ..domain.context_budget import memory_at_context_gb
-from ..domain.data_location import ENGINE_PPOCR
 from ..domain.hardware_profile import (
     RUN_MEMORY_MARGIN_GB,
     DetectionReason,
@@ -25,6 +24,7 @@ from ..domain.hardware_profile import (
 )
 from ..domain.local_models import PRIVACY_ADDON_ID
 from ..domain.model_catalog import OllamaModelSpec, find_spec
+from ..domain.ocr_engines import engine_info
 from ..domain.ollama_address import ServerLocator, ServerPlace, models_include
 from ..domain.ollama_discovery import WaitDetail
 from ..domain.output_files import TEXT_SUFFIX, FolderProblem, output_folder_problem
@@ -548,9 +548,11 @@ class RunChecks:
     def _ocr_engine_issues(self, engine: str) -> list[RequirementIssue]:
         """Return an issue when the text-recognition *engine* is not ready.
 
-        Ollama is checked by the preflight before the stages.
+        An engine that brings its own model files needs them downloaded; the one that reads with
+        a model on the Ollama server is checked by the preflight before the stages.
         """
-        if engine == ENGINE_PPOCR and not self._reader.reader_installed():
+        info = engine_info(engine)
+        if info is not None and info.models and not self._reader.reader_installed():
             return [RequirementIssue(IssueKind.READER_MODEL_MISSING)]
         return []
 

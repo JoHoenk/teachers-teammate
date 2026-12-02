@@ -47,12 +47,10 @@ import math
 from pathlib import Path
 import shlex
 import sys
-from typing import cast
 
-from teachers_teammate.application.tool_composition import tool_engines
 from teachers_teammate.domain.correction_prompts import CORRECT_VARIANTS
 from teachers_teammate.domain.request_profile import SAMPLING_OPTIONS, RequestProfile
-from teachers_teammate.infrastructure.ollama_client import OllamaClient
+from teachers_teammate.tool_composition import tool_engines, tool_ports
 from tools.evaluation.checks.smoke import (
     SMOKE_TIMEOUT,
     STEP_ONE_SMOKE_FIXTURES,
@@ -83,8 +81,9 @@ from tools.evaluation.run.app_corrector import (
     CorrectorFactory,
     proofreader_factory,
 )
-from tools.evaluation.run.ports import OllamaChatPort, RecordingPort
+from tools.evaluation.run.ports import SessionRecorder
 from tools.evaluation.run.progress import STYLES, Progress
+from tools.evaluation.run.recording import Recorder
 from tools.evaluation.store import layout, reader
 
 
@@ -195,29 +194,27 @@ def _seams(args: argparse.Namespace) -> runner.Seams:
         return measure.GpuSampler(args.gpu_sampler, shlex.split(args.gpu_ssh))
 
     def new_factory(
-        client: RecordingPort,
+        recorder: SessionRecorder,
         exchange: Exchange,
         steps: tuple[Step, ...],
         profile: RequestProfile,
     ) -> CorrectorFactory:
-        # The seam promises a recording client; the app's factory wants the app's client type,
-        # which is what the recording client is.
+        # Every connection the session opens goes through the recorder, so what is measured is
+        # the request the app sends — there is no second way to send one.
+        engines = tool_engines(
+            args.ollama_url,
+            timeout=args.timeout,
+            window=protocol.NUM_CTX,
+            wrap=recorder.wrap,
+        )
         if args.replay_source is not None:
             return replay.replay_factory(
-                cast(OllamaClient, client),
-                timeout=args.timeout,
-                num_ctx=protocol.NUM_CTX,
+                tool_ports(engines, window=protocol.NUM_CTX),
                 profile=profile,
                 steps=steps,
                 source=args.replay_source,
                 records=args.replay_records,
             )
-        engines = tool_engines(
-            args.ollama_url,
-            client=cast(OllamaClient, client),
-            timeout=args.timeout,
-            window=protocol.NUM_CTX,
-        )
         return proofreader_factory(
             engines,
             exchange=exchange,
@@ -233,7 +230,10 @@ def _seams(args: argparse.Namespace) -> runner.Seams:
         # a one-request answer is one request whatever steps it carries.
         variant = defaults.request_profile_for(model, prompt=args.prompt).correct.prompt
         # The setup, not the session: one pass covers every repeat and every language of it.
-        port = OllamaChatPort(args.ollama_url, num_ctx=protocol.NUM_CTX)
+        ports = tool_ports(
+            tool_engines(args.ollama_url, timeout=args.timeout, window=protocol.NUM_CTX),
+            window=protocol.NUM_CTX,
+        )
         if exchange is Exchange.ONE_REQUEST_REVIEW:
             # Gate 1 judges the app's text-first exchange and no check judges a one-request
             # review answer, so a comparison of that format runs unscreened and says so.
@@ -243,20 +243,18 @@ def _seams(args: argparse.Namespace) -> runner.Seams:
             # never do), so it is screened with its own request on the plain fixtures the run
             # sends, not with text mode's prompt and its Markdown fixture.
             return TextSmokeCheck(
-                port,
+                ports,
                 timeout=SMOKE_TIMEOUT,
                 request=lambda language, text_format, text: step_one_request(
                     language, text_format, text, variant
                 ),
                 fixtures=STEP_ONE_SMOKE_FIXTURES,
             ).run(model, temperature)
-        return TextSmokeCheck(port, timeout=SMOKE_TIMEOUT).run(model, temperature)
+        return TextSmokeCheck(ports, timeout=SMOKE_TIMEOUT).run(model, temperature)
 
     return runner.Seams(
         probe=measure.ServerProbe(args.ollama_url),
-        new_client=lambda seed: measure.RecordingClient(
-            args.ollama_url, seed=seed, cpu_only=args.cpu_only
-        ),
+        new_recorder=lambda seed: Recorder(seed=seed, cpu_only=args.cpu_only),
         new_factory=new_factory,
         new_sampler=new_sampler,
         smoke=None if args.no_smoke else smoke,

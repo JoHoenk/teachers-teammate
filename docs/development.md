@@ -173,7 +173,7 @@ Three questions, three answers, one owner each:
 
 | Question | Answered by | Where |
 | --- | --- | --- |
-| How fast is this computer? | the speed test, when the teacher asks for it | `infrastructure/performance_probe.py` |
+| How fast is this computer? | the speed test, when the teacher asks for it | `application/speed_test.py` |
 | How long will a run take? | the estimate from the store | `application/speed_estimates.py` |
 | How long is left? | the pace of the run so far | `gui/_run_status.py` |
 
@@ -229,11 +229,14 @@ The proofreading step measures step ① because it is the request every run send
 measures rates, not answer lengths: a plain rewrite of the paragraph, at that step's temperature
 and thinking, with no answer schema.
 
-`MEASURE_ANSWER_TOKENS` caps the two writing steps: enough for a steady rate, short enough
-that the whole test stays under a minute and a half on a card.  `MEASURE_TIMEOUT_S` is the
-limit per request; a step that hits it is `TOO_SLOW`, and its figure is a lower bound at best.  A
+No answer cap is sent: the request is exactly a run's, so what the test measures is what a run
+pays for that step.  The rates come from what the server reported of the request
+(`RequestFigures`), never from a count of the test's own.  A step whose request was cut off by
+its window or by its time is `TOO_SLOW`, and a model the server does not hold is `SKIPPED`.  A
 warm-up request (`WARMUP_PROMPT`, one token) loads the model first, so the load time is reported
-separately instead of being counted as speed.
+separately instead of being counted as speed; it is asked through *OllamaServer*, which is also
+where the server's facts come from — is it reachable, which models are loaded, what share of each
+sits on the card.
 
 The test page is drawn (`draw_test_page`, `TEST_PAGE_WORDS`) and then preprocessed exactly as
 a run preprocesses a scan, because the image the model sees decides the image token count.
@@ -638,10 +641,13 @@ typed by hand.  Such a reference is no truth, only what one other model read.
 
 ### Comparing reading models, and where the defaults come from
 
-`tools/ocr_eval/` reads one page set with the app's own preparation, the app's own reader
-(`PpOcrProcessor(store, settings=…)`), the app's own Ollama request (`ocr_options`,
-`encode_image`) and the app's own OCR answer handling (`clean_ocr_text`, `OcrOutputPostprocessor`,
-`Text.parse`), and keeps the numbers in the store:
+`tools/ocr_eval/` reads one page set with the app's own preparation and the app's own text
+engines. Every page is read through `TextEngines.reader(spec)` with a `ReadSpec` built the way a
+run builds one — the engine, the model, no recipe (the tool prepared the page itself), the page's
+language, the app's timeout, temperature and prompt — so the request a measurement sends and the
+text it keeps are a run's own: `clean_ocr_text`, then `OcrOutputPostprocessor` making the app's
+`Text`. A reading is that text's plain form (`Text.plain`), the one a teacher reads and a score is
+taken of. The numbers are kept in the store:
 
 ```bash
 bazel run //tools/ocr_eval:cli -- screen --url http://127.0.0.1:11434
@@ -673,7 +679,12 @@ enters the store, which takes one numbers-only record per run (`ocr/runs/`, chec
 `validate`).
 
 A model's run is measured with the proofreading tool's protocol (`run/measure.py`'s
-`MeasuredRun`): the header records the server's version and the model's quantisation; `--isolate`
+`MeasuredRun`): `tool_engines(url, wrap=recorder.wrap)` hands every connection of the engines the
+tools' own `Recorder` (`run/recording.py`), so what a measured run accounts for is what the engines
+sent, and a page's own figures — its seconds, the answer's tokens, the reason it stopped and the
+memory the model took — come from the app's client, which reports each answer as
+`RequestFigures` (`RequestStats.from_figures`). The header records the server's version and the
+model's quantisation; `--isolate`
 unloads every other model first; `--gpu-sampler` or `--gpu-agent` reads the card's memory around
 each page, as for `tools/evaluate.py`; a `--cpu-only` model that shows up on the card ends the run.
 A page read while another model was loaded keeps its numbers, but its seconds are left out.
@@ -704,9 +715,9 @@ once, whole writers held out (`pages.TUNE_SHARE` to choose on, the rest to confi
 only catches a large reversal.
 
 A measured result changes the app in its own commit: a threshold in `auto.py` and an
-`AUTO_VERSION` bump, a `DetectorSettings` number and a `READER_VERSION` bump, `auto_output`, the
-catalog's notes and `RECOMMENDED` order, or a per-model OCR prompt. A candidate tag enters
-`OLLAMA_CATALOG` only through `tools/verify_model_catalog.py`.
+`AUTO_VERSION` bump, a `DetectorSettings` number and a `READER_VERSION` bump, an engine's
+`page_output`, the catalog's notes and `RECOMMENDED` order, or a per-model OCR prompt. A candidate
+tag enters `OLLAMA_CATALOG` only through `tools/verify_model_catalog.py`.
 
 **Adding an engine** is in {doc}`extension_points` ("New OCR engine").  A settings file that names a
 retired engine (`RETIRED_OCR_ENGINES`: `tesseract`, `paddleocr`) is read as `ppocr` by
@@ -816,7 +827,8 @@ and **Original page** (`"none"`).  `infrastructure/preprocessing/` holds all of 
   page: the step declines and the failure is logged.
 - `identity.py` — `available_page_steps(store)`: which page models a store can run, without
   importing OpenCV (the cache key needs it for every page).  The identity itself is
-  `domain/local_models.py` (`AUTO_VERSION`, `auto_output`, `auto_identity`).
+  `domain/ocr_engines.py` (`auto_identity`, `page_output`), over `AUTO_VERSION` in
+  `domain/local_models.py`.
 - `recipes.py` — `steps_for(recipe, store)`: `none` → `[]`, anything else →
   `auto_steps(recipe.engine, store)`, for the `PreparationRecipe` an `OcrConfig.recipe` gives.
   `RecipePreparer` is the *PagePreparer*: one `StepPipeline` per recipe, so the page models load
@@ -842,7 +854,7 @@ them; the CLI prints one notice line (`texts/addons.py:PAGE_MODELS_SKIPPED_NOTIC
 answers an image at
 the size it was given, so the page goes to it scaled to at most `FLATTEN_MAX_SIDE`.
 
-**Identity.**  `domain/local_models.auto_identity(engine, page_steps)` is the identity; for
+**Identity.**  `domain/ocr_engines.auto_identity(engine, page_steps)` is the identity; for
 `auto` it adds `v<AUTO_VERSION>`, `colour` / `gray`, and `+turn` / `+flatten` for the page models
 that are downloaded, and `cache_keys.preprocess_fingerprint(ocr, source, facts)` puts the
 method in front of it, then the PDF DPI and text-layer entries.  Downloading the page models, a
@@ -1505,7 +1517,7 @@ stores and every reader reads.
 | `domain/proofreading/paragraph_gaps.py` | `collapse()` / `restore_gaps()`: narrow a long run of blank lines before the request, put the student's gaps back after it |
 | `domain/proofreading/text_loss.py` | `measure()` / `dropped_text()`: what an answer kept of the text it was sent, for the guard of step ① |
 | `domain/correction_prompts.py` | the fixed English system prompts of the three steps, the parameter and notes blocks, the batch body of step ②, the repair message, `PROMPT_VERSION` |
-| `application/ports.py` | the ports of the text engines, `ModelPort` among them, with `StepRequest`, `PortAnswer` and `RequestFigures`: what a step asks and what came back (`ports_lib`) |
+| `application/ports.py` | the ports of the text engines, `ModelPort` among them, with `StepRequest` (the messages, the schema, its options, its first-token timeout and its deadline), `PortAnswer` and `RequestFigures`: what a step asks and what came back (`ports_lib`) |
 | `infrastructure/proofreading/ollama_port.py` | `OllamaPort`: a local or school server, over the app's own client; the one port that knows its window |
 | `infrastructure/proofreading/langchain_port.py` | `LangChainPort` and the LangChain calls behind it: the provider binds the schema and owns the window |
 | `application/engines/_runner.py` | `StepRunner`: cut-off tries, one repair, window check, timeout |

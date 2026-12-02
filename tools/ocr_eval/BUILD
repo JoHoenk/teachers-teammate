@@ -36,6 +36,7 @@ py_library(
     deps = [
         "//teachers_teammate:domain_lib",
         "//tools/evaluation:core",
+        "//tools/evaluation:store",
     ],
 )
 
@@ -53,7 +54,8 @@ py_library(
 
 # What the rest needs at start-up: the ocr_formats parsers (lxml, markdown_it), the server client
 # (ollama), the preparation and the readings (numpy, opencv, pillow), where the readings sit
-# (platformdirs), and the character distance a page is scored with (rapidfuzz).
+# (platformdirs), the character distance a page is scored with (rapidfuzz), and python-docx, which
+# the app's composition imports for a run's document.
 _RUNTIME = [
     "@ocr_test_dependencies//lxml:pkg",
     "@ocr_test_dependencies//markdown_it_py:pkg",
@@ -65,6 +67,7 @@ _RUNTIME = [
     "@ocr_test_dependencies//pydantic:pkg",
     "@ocr_test_dependencies//pypdfium2:pkg",
     "@ocr_test_dependencies//psutil:pkg",
+    "@ocr_test_dependencies//python_docx:pkg",
     "@ocr_test_dependencies//pyyaml:pkg",
     "@ocr_test_dependencies//rapidfuzz:pkg",
 ]
@@ -81,6 +84,7 @@ py_library(
         ":records",
         "//tools/evaluation:core",
         "//tools/evaluation:run",
+        "//tools/evaluation:store",
     ] + _RUNTIME,
 )
 

@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Literal
 
+from ..request_figures import RequestFigures
 from .review import CorrectionReview
 
 StepName = Literal["correct", "explain", "unclear", "review"]
@@ -116,15 +117,26 @@ class StepReport:
     """One request of one step: what it cost, how it ended, and what it counted."""
 
     step: StepName
-    prompt_tokens: int | None = None
-    """Tokens of the request, when the server reported them."""
-    answer_tokens: int | None = None
-    """Tokens of the answer, when the server reported them."""
-    seconds: float = 0.0
-    """Wall-clock time of the request, including the wait for the server."""
+    figures: RequestFigures = field(default_factory=RequestFigures)
+    """What the request cost, as the connection reported it: what the speed test measures."""
     failure: FailureKind = ""
     counters: dict[str, int] = field(default_factory=dict)
     """What the step counted while reading this answer (unknown ids, dropped quotes, ...)."""
+
+    @property
+    def prompt_tokens(self) -> int | None:
+        """Tokens of the request, when the server reported them."""
+        return self.figures.prompt_tokens
+
+    @property
+    def answer_tokens(self) -> int | None:
+        """Tokens of the answer, when the server reported them."""
+        return self.figures.answer_tokens
+
+    @property
+    def seconds(self) -> float:
+        """Wall-clock time of the request, including the wait for the server."""
+        return self.figures.total_seconds
 
 
 @dataclass(frozen=True)

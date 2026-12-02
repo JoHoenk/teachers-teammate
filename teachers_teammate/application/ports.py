@@ -98,6 +98,18 @@ class OllamaServer(Protocol):
         """Drop *model* out of the server's memory."""
         ...
 
+    def warm_up(self, url: str, model: str, *, stop: threading.Event | None = None) -> float | None:
+        """Load *model* at *url* with one tiny request and return how long loading took.
+
+        ``None`` when the model was already in memory: its load time is then unknown, and a
+        stored ``0`` would claim the model loads instantly.  Blocking network call.
+
+        Raises:
+            :exc:`~teachers_teammate.exceptions.OCRError`: the request failed.
+            :exc:`~teachers_teammate.exceptions.RunStoppedError`: *stop* was set.
+        """
+        ...
+
 
 class OllamaProgram(Protocol):
     """The Ollama program on this computer: whether it is there, and starting it.
@@ -760,6 +772,15 @@ class StepRequest:
     answer_tokens: int | None = None
     """How many tokens the answer may take; ``None`` — as many as the request, which is the
     proofreading shape.  A content review passes a short fixed allowance."""
+    deadline: float | None = None
+    """How long the whole answer may take, in seconds; ``None`` lets it take the timeout's time.
+
+    A run sends none: a model that keeps writing is bounded by the step's own timeout and the
+    teacher's *stop now*.  An evaluation tool sets one, so a model that does not stop costs
+    seconds instead of a wait.
+    """
+    timeout: float | None = None
+    """How long to wait for the first token, in seconds; ``None`` takes the connection's own."""
     repairable: bool = True
     """Whether an answer that does not match the schema is worth one repair request."""
 
@@ -785,8 +806,9 @@ class PortAnswer:
     parsed: object | None = None
     """The answer the provider already validated, when it did; the runner uses it as it is."""
     figures: RequestFigures = field(default_factory=RequestFigures)
-    """What the request cost, as the server reported it; an answer that was cut off or never
-    sent carries the seconds it waited and no token counts."""
+    """What the request cost, as the server reported it.  An answer the server cut off at its
+    limit carries that request's own counts — the server reported them.  One that never came
+    back carries the seconds it waited and no counts."""
 
 
 class ModelPort(Protocol):

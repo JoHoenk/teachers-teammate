@@ -29,14 +29,14 @@ from .domain.correction_policy import (
     normalize_output_mode,
 )
 from .domain.correction_prompts import NOTES_LIMIT
-from .domain.data_location import (
-    ENGINE_OLLAMA,
-    LOCAL_OCR_ENGINES,
+from .domain.hardware_profile import HardwareProfileSetting, parse_profile_setting
+from .domain.model_catalog import DEFAULT_OCR_MODEL
+from .domain.ocr_engines import (
+    DEFAULT_OCR_ENGINE,
+    ENGINES,
     RETIRED_OCR_ENGINES,
     OcrEngine,
 )
-from .domain.hardware_profile import HardwareProfileSetting, parse_profile_setting
-from .domain.model_catalog import DEFAULT_OCR_MODEL
 from .domain.ollama_address import normalize_ollama_url
 from .domain.ollama_discovery import DEFAULT_SERVER_URL
 from .domain.output_files import DocxFormat
@@ -280,7 +280,7 @@ def normalize_ocr_engine(value: object) -> str:
     by :func:`normalize_settings`, not here.
     """
     engine = str(value).strip().lower()
-    if engine in LOCAL_OCR_ENGINES:
+    if engine in ENGINES:
         return OcrEngine(engine)
     if engine in RETIRED_OCR_ENGINES:
         return RETIRED_OCR_ENGINES[engine]
@@ -293,7 +293,7 @@ def normalize_ocr_model(value: object, model: object) -> str:
     A model name saved next to an online engine (``gpt-4o``) means nothing to the engine that
     replaces it, so it is reset together with the engine.
     """
-    if str(value).strip().lower() in (*LOCAL_OCR_ENGINES, *RETIRED_OCR_ENGINES):
+    if str(value).strip().lower() in (*ENGINES, *RETIRED_OCR_ENGINES):
         return str(model)
     return DEFAULTS["ocr_model"]
 
@@ -337,7 +337,7 @@ SETTINGS: tuple[Setting, ...] = (
     Setting("output", "", SettingScope.FILE, _folder),
     Setting("recursive", False, SettingScope.FILE, _flag),
     # ── OCR ──────────────────────────────────────────────────────────────────
-    Setting("ocr_engine", ENGINE_OLLAMA, SettingScope.RUN, normalize_ocr_engine),
+    Setting("ocr_engine", DEFAULT_OCR_ENGINE, SettingScope.RUN, normalize_ocr_engine),
     Setting("ocr_model", DEFAULT_OCR_MODEL, SettingScope.RUN),
     Setting("language", _DEFAULT_LANGUAGE, SettingScope.RUN, _language),
     Setting(
@@ -461,7 +461,7 @@ class LoadedSettings:
 def _engine_replaced(value: object, replacement: str) -> SettingNotice | None:
     """Return what was replaced about *value*, or ``None`` when the engine is still available."""
     engine = str(value).strip().lower()
-    if engine in LOCAL_OCR_ENGINES:
+    if engine in ENGINES:
         return None
     return SettingNotice(
         SettingNoticeKind.ENGINE_REPLACED,

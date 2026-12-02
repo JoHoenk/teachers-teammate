@@ -11,11 +11,17 @@ models are intentionally not supported: a page cannot be anonymised before it is
 from __future__ import annotations
 
 import base64
+from collections.abc import Mapping
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from ..domain.ocr_prompt import get_ocr_prompt
+from ..domain.page_layout import PageReading
 from ..interfaces import OCRProcessor
 from .ollama_client import OllamaClient
+
+if TYPE_CHECKING:
+    from .ollama_request import ChatStats
 
 OCR_ANSWER_TOKENS = 2048
 """Tokens a page's answer may take.  A page of handwriting needs more than a short answer, and a
@@ -23,7 +29,13 @@ page that runs into the limit keeps the text read so far."""
 
 
 class OllamaOCRProcessor(OCRProcessor):
-    """Calls an Ollama vision model to extract text from a single image via streaming."""
+    """Calls an Ollama vision model to extract text from a single image via streaming.
+
+    The request is the app's own: its prompt in the page's language and its options.  A caller
+    that measures a page adds what a run does not send — *prompt* is the one a model's card
+    transcribes, *options* the ones a measurement's device asks for, *total_timeout* the bound on
+    a whole answer — and a run leaves all three out.
+    """
 
     def __init__(
         self,
@@ -31,26 +43,53 @@ class OllamaOCRProcessor(OCRProcessor):
         client: OllamaClient,
         timeout: int = 300,
         temperature: float = 0.0,
+        total_timeout: float | None = None,
+        options: Mapping[str, float | int] | None = None,
+        prompt: str = "",
     ) -> None:
         self._model = model_name
         self._client = client
         self._timeout = timeout
         self._temperature = temperature
+        self._total_timeout = total_timeout
+        self._options = dict(options or {})
+        self._prompt = prompt
 
     def process_image(self, image_path: Path, language: str = "English") -> str:
         """Extract text from a single preprocessed image.
 
+        The page's token limit is deliberate, so an answer the limit cut off is kept: the text
+        read so far is the best the page has.  An answer without a word of it is nothing, and
+        raising keeps it from being read as an empty page.
+
         Raises:
             :exc:`~teachers_teammate.exceptions.OCRError`: on failure.
         """
-        return self._client.chat(
+        text, _stats = self.read_page(image_path, language)
+        return text
+
+    def read(self, image: Path, *, language: str) -> PageReading:
+        """Read *image* and report what the request cost, a page the limit cut off included.
+
+        The figures are what the speed test measures a page with: the tokens of one page image
+        are the reading rate's own unit, and no caller has to count them a second time.
+        """
+        text, stats = self.read_page(image, language)
+        prompt = self._prompt or get_ocr_prompt(language)
+        return PageReading(
+            text=text,
+            figures=stats.figures(prompt_chars=len(prompt)),
+        )
+
+    def read_page(self, image: Path, language: str = "English") -> tuple[str, ChatStats]:
+        """Send the page at *image* and return its text with what the request cost."""
+        return self._client.read_page(
             self._model,
-            get_ocr_prompt(language),
-            images=[encode_image(image_path)],
-            options=ocr_options(self._temperature),
+            self._prompt or get_ocr_prompt(language),
+            images=[encode_image(image)],
+            options={**ocr_options(self._temperature), **self._options},
             timeout=self._timeout,
-            # The page limit is deliberate: a page that runs into it keeps the text read so far.
-            allow_truncated=True,
+            total_timeout=self._total_timeout,
         )
 
 

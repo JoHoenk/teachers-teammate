@@ -32,7 +32,8 @@ from typing import Any
 import cv2
 import numpy as np
 
-from ...domain.local_models import PAGE_MODELS_NOT_DOWNLOADED, auto_output
+from ...domain.local_models import PAGE_MODELS_NOT_DOWNLOADED
+from ...domain.ocr_engines import page_output
 from ...messages import kind_of
 from ..onnx.store import ModelStore
 from .page_models import NetFactory, PageModels
@@ -494,5 +495,5 @@ def auto_steps(engine: str, store: ModelStore, net_factory: NetFactory | None = 
         SizeCap(),
         EvenLight(),
         Deskew(),
-        Output(gray=auto_output(engine) == "gray"),
+        Output(gray=page_output(engine) == "gray"),
     ]

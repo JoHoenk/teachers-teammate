@@ -20,7 +20,7 @@ class PreparationRecipe:
     method: PreprocessMethod
     """``auto`` looks at the page and acts only where it needs it; ``none`` lets it stand."""
     engine: str
-    """An :class:`~.data_location.OcrEngine`, whose page models the automatic method uses."""
+    """An :class:`~.ocr_engines.OcrEngine`, whose page models the automatic method uses."""
 
 
 @dataclass(frozen=True)

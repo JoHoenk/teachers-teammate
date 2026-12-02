@@ -11,39 +11,35 @@ from typing import TYPE_CHECKING
 
 from ...application.ports import PortAnswer, StepRequest
 from ...domain.context_budget import BASE_NUM_CTX, ContextBudget
-from ...domain.request_figures import RequestFigures
-from ...exceptions import TRUNCATED_MESSAGE, ResponseTruncatedError, RunStoppedError
+from ...domain.request_figures import RequestFigures, fault_of
+from ...domain.request_profile import proofreading_options
+from ...exceptions import (
+    TRUNCATED_MESSAGE,
+    OCRDeadlineError,
+    OCRError,
+    ResponseTruncatedError,
+    RunStoppedError,
+)
 from ...messages import message_of
-from ..ollama_request import ensure_prompt_fits, proofreading_options
+from ..ollama_request import ensure_prompt_fits
 from .langchain_port import rejected_request
 
 if TYPE_CHECKING:
+    from ...messages import Message
     from ..ollama_client import OllamaClient
     from ..ollama_request import ChatStats
 
 REVIEW_TIMEOUT_CAP = 600.0
 """Upper bound in seconds for a request whose answer is long, whatever the text length is."""
 
-_NANOSECONDS = 1e9
-"""What one second is in the durations the server reports: Ollama counts them in nanoseconds."""
 
+def _figures_of(req: StepRequest, stats: ChatStats, *, seconds: float) -> RequestFigures:
+    """Return what the server reported of *req*'s answer, and this computer's clock.
 
-def _figures_of(stats: ChatStats, *, seconds: float) -> RequestFigures:
-    """Return what the server reported of one answer, in seconds, and this computer's clock.
-
-    The server's own durations are kept apart — reading the request, writing the answer, loading
-    the model — because each measures something different; *seconds* is what the whole request
-    took from here, the wait included.
+    The characters of the request are counted here, where the request is: they are what turns
+    the server's tokens back into the length of a text a run sent.
     """
-    return RequestFigures(
-        done_reason=stats.done_reason,
-        prompt_tokens=stats.prompt_eval_count,
-        answer_tokens=stats.eval_count,
-        prompt_seconds=stats.prompt_eval_duration / _NANOSECONDS,
-        answer_seconds=stats.eval_duration / _NANOSECONDS,
-        load_seconds=stats.load_duration / _NANOSECONDS,
-        total_seconds=seconds,
-    )
+    return stats.figures(prompt_chars=len(req.system) + len(req.user), seconds=seconds)
 
 
 def _review_timeout(base_timeout: float, text: str) -> float:
@@ -100,39 +96,67 @@ class OllamaPort:
                 timeout=self._timeout_of(req),
                 format=schema,
                 system=req.system,
+                total_timeout=req.deadline,
             )
         except RunStoppedError:
             raise  # a stop is not a failed request: the caller leaves the stage
         except ResponseTruncatedError:
             return self._cut_off(started)
-        except Exception as exc:  # noqa: BLE001  # the client may raise any transport error
+        except OCRDeadlineError as exc:
+            # The request was still writing when its deadline came: a cut-off answer, and the
+            # caller can tell from the cause that time, not the window, ended it.
+            return self._cut_off(started, cause=message_of(exc))
+        except OCRError as exc:
+            # The client words its own failures; anything else it raises is a bug, which the
+            # process's nets report rather than this port dressing it as a failed request.
             if schema is not None and rejected_request(exc):
                 # An older server or a model that refuses ``format``: a plain answer may still
                 # work, so this is an unusable answer, not an unreachable server.
                 return PortAnswer(failure="invalid", cause=message_of(exc))
-            return PortAnswer(failure="transport", cause=message_of(exc))
+            return PortAnswer(
+                failure="transport",
+                cause=message_of(exc),
+                figures=RequestFigures(
+                    total_seconds=time.perf_counter() - started, fault=fault_of(exc)
+                ),
+            )
         if stats.truncated:
-            return self._cut_off(started)
+            # The window filled: what came back is the beginning of an answer and is not one, but
+            # what the server reports of this request — how long it wrote, how many tokens it
+            # took — is this request's own.
+            return PortAnswer(
+                failure="truncated",
+                error=TRUNCATED_MESSAGE,
+                figures=_figures_of(req, stats, seconds=time.perf_counter() - started),
+            )
         return PortAnswer(
-            raw=text, figures=_figures_of(stats, seconds=time.perf_counter() - started)
+            raw=text, figures=_figures_of(req, stats, seconds=time.perf_counter() - started)
         )
 
     @staticmethod
-    def _cut_off(started: float) -> PortAnswer:
-        """Return the answer of a request the window cut off: no answer, and no token counts.
+    def _cut_off(started: float, *, cause: Message | None = None) -> PortAnswer:
+        """Return the answer of a request the window or the deadline cut off: no answer at all.
 
         Half an answer is no answer, and what a partial one cost says nothing about the request:
         the figures of the request before it must not be read as this one's.  The seconds the
-        server spent on it are the only number that is this request's own.
+        server spent on it are the only number that is this request's own.  *cause* is the
+        deadline's message, for a caller that tells the two apart.
         """
         return PortAnswer(
             failure="truncated",
+            cause=cause,
             error=TRUNCATED_MESSAGE,
             figures=RequestFigures(total_seconds=time.perf_counter() - started),
         )
 
     def _timeout_of(self, req: StepRequest) -> float:
-        """Return the timeout of *req*: a long answer needs longer than the OCR timeout."""
+        """Return the timeout of *req*: a long answer needs longer than the OCR timeout.
+
+        A request that names its own wait keeps it: an evaluation tool asks with the wait it
+        measured against, which a text's length must not move.
+        """
+        if req.timeout is not None:
+            return req.timeout
         if req.answer_factor <= 0:
             return self._timeout
         return _review_timeout(self._timeout, req.user)

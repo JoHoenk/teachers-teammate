@@ -263,7 +263,9 @@ def test_a_model_the_machine_has_not_downloaded_ends_the_run(
     Then   it refuses with the message's key on stderr, and writes no record
     """
     store = _store(tmp_path / "evals")
-    monkeypatch.setattr(runner, "engine_of", lambda plan, *, store=None: _MissingEngine())
+    monkeypatch.setattr(
+        runner, "engine_of", lambda plan, *, store=None, probe=None, wrap=None: _MissingEngine()
+    )
 
     code = cli.main(
         [
@@ -362,7 +364,9 @@ def test_a_second_run_of_one_name_is_refused_until_replace_is_asked(
     Then   the second is refused with exit 2, and only --replace writes over the first
     """
     store = _store(tmp_path / "evals")
-    monkeypatch.setattr(runner, "engine_of", lambda plan, *, store=None: _AnswersEngine())
+    monkeypatch.setattr(
+        runner, "engine_of", lambda plan, *, store=None, probe=None, wrap=None: _AnswersEngine()
+    )
     command = [
         "run",
         "--store",

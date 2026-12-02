@@ -49,6 +49,11 @@ class FakeOllamaServer:
         self.activity_calls = 0
         #: A pull that fails with this, as a stopped or a broken download does.
         self.pull_error = pull_error
+        #: What ``warm_up`` answers per model: how long loading took, and ``None`` for one that
+        #: was already in memory.
+        self.warm_up_answers: dict[str, float | None] = {}
+        #: The models the app warmed up, in order.
+        self.warmed: list[str] = []
 
     def snapshot(self, url: str, *, timeout: float | None = None) -> ServerSnapshot:
         """Return the scripted answer, counting the ask."""
@@ -92,6 +97,12 @@ class FakeOllamaServer:
         """Record that *model* was dropped out of the server's memory."""
         _ = url
         self.unloaded.append(model)
+
+    def warm_up(self, url: str, model: str, *, stop: threading.Event | None = None) -> float | None:
+        """Record the warm-up and return what loading *model* was scripted to take."""
+        _ = url, stop
+        self.warmed.append(model)
+        return self.warm_up_answers.get(model)
 
 
 def as_ollama_server(server: FakeOllamaServer) -> OllamaServer:

@@ -1,17 +1,20 @@
-"""The seams between the writing-model checks and a real Ollama server.
+"""The seams between the checks and a real Ollama server, and the ones a measured run has.
 
-Everything above this module talks to a :class:`ChatPort`, so the rule that decides a model's
-verdict can be tested with scripted answers instead of against a live server.
+A check of one model sends the app's own exchange over a
+:class:`~teachers_teammate.application.ports.ModelPort`, so what it judges is what a run sends; a
+recording wrapper (:mod:`.recording`) keeps what each request cost, and that is the whole seam.  A
+run's protocol needs three more of the outside world: the server's own facts, the requests it has
+made so far, and what the client was seeded with.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
 import time
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
-    from teachers_teammate.infrastructure.ollama_request import ChatStats
+    from teachers_teammate.application.ports import ModelPort
 
     from ..core.performance import LoadedModel, RequestStats
 
@@ -22,79 +25,6 @@ class ServerUnavailableError(RuntimeError):
     Raised instead of recording a failed request: a run that met an outage would otherwise write
     "the model failed" for every text it sent, and gate 1 would fail the model for good.
     """
-
-
-@runtime_checkable
-class ChatPort(Protocol):
-    """A chat endpoint that also reports how the answer ended."""
-
-    def chat_with_stats(
-        self,
-        model: str,
-        prompt: str,
-        *,
-        system: str = "",
-        options: dict | None = None,
-        think: bool | str = False,
-        timeout: float = 120.0,
-        format: dict | str | None = None,
-        total_timeout: float | None = None,
-    ) -> tuple[str, ChatStats]:
-        """Send one chat request and return ``(text, stats)``; a cut-off answer is returned.
-
-        *timeout* bounds the wait for the first token; *total_timeout*, when given, bounds the
-        whole answer and raises ``OCRDeadlineError`` when it is still running.
-        """
-
-
-class OllamaChatPort:
-    """Adapt :class:`~teachers_teammate.infrastructure.ollama_client.OllamaClient` to ``ChatPort``.
-
-    The size of a request is not checked here: the structured-output check asks the app's own
-    exchange how much text one request carries (:func:`~.app_corrector.exchange_budget`), so the
-    tool and the app cannot disagree.
-    """
-
-    def __init__(self, url: str, *, num_ctx: int | None = None) -> None:
-        from teachers_teammate.domain.context_budget import BASE_NUM_CTX  # noqa: PLC0415
-        from teachers_teammate.infrastructure.ollama_client import OllamaClient  # noqa: PLC0415
-
-        self._client = OllamaClient(url)
-        self._num_ctx = BASE_NUM_CTX if num_ctx is None else num_ctx
-
-    @property
-    def num_ctx(self) -> int:
-        """Return the context window this port sends its requests at."""
-        return self._num_ctx
-
-    @property
-    def client(self):
-        """Return the wrapped :class:`OllamaClient` (for ``model_capabilities`` and the like)."""
-        return self._client
-
-    def chat_with_stats(
-        self,
-        model: str,
-        prompt: str,
-        *,
-        system: str = "",
-        options: dict | None = None,
-        think: bool | str = False,
-        timeout: float = 120.0,
-        format: dict | str | None = None,
-        total_timeout: float | None = None,
-    ) -> tuple[str, ChatStats]:
-        """Send one chat request through the app's client."""
-        return self._client.chat_with_stats(
-            model,
-            prompt,
-            options=options,
-            think=think,
-            timeout=timeout,
-            format=format,
-            system=system,
-            total_timeout=total_timeout,
-        )
 
 
 # ── the seams of a measured run ───────────────────────────────────────────────
@@ -122,7 +52,7 @@ class ProbePort(Protocol):
 
 
 class RequestRecorder(Protocol):
-    """What :class:`MeasuredRun` needs from the client: the seed and the recorded requests."""
+    """What :class:`MeasuredRun` needs of a recorded session: the seed and its requests."""
 
     @property
     def seed(self) -> int | None:
@@ -132,9 +62,8 @@ class RequestRecorder(Protocol):
         """Return the requests recorded so far and forget them."""
 
 
-class RecordingPort(RequestRecorder, Protocol):
-    """What a run needs from the client: the seed and the recorded requests.
+class SessionRecorder(RequestRecorder, Protocol):
+    """A recorded session that also watches the connections it is handed to."""
 
-    The factory seam receives the same object and knows the rest of it: the app's client, which
-    the corrector sends its requests through.
-    """
+    def wrap(self, model: str, port: ModelPort) -> ModelPort:
+        """Return *port* recording what it sends to *model* here."""

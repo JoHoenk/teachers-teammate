@@ -3,9 +3,8 @@
 Two questions, one service:
 
 * **How fast is this computer?**  :meth:`SpeedEstimateService.test_speed` runs the speed test
-  (:mod:`~teachers_teammate.infrastructure.performance_probe`) and stores what it found.  It
-  occupies the graphics card, so it runs only when the teacher asks for it, on a background
-  thread.
+  (:mod:`~teachers_teammate.application.speed_test`) and stores what it found.  It occupies the
+  graphics card, so it runs only when the teacher asks for it, on a background thread.
 * **How long will a run take?**  :meth:`SpeedEstimateService.speed_summary` turns a stored
   measurement into seconds per page per step, a band, and the time a class set takes.
 
@@ -32,11 +31,11 @@ import threading
 from ..config import Config, OcrConfig
 from ..domain.context_budget import BASE_NUM_CTX
 from ..domain.correction_policy import CorrectionOutput, normalize_output_mode
-from ..domain.data_location import ENGINE_OLLAMA
 from ..domain.engine_specs import steps_of
 from ..domain.hardware_profile import HardwareDetection
 from ..domain.model_catalog import AnswerLength, ModelCategory, find_spec, request_profile
 from ..domain.model_fit import rate_model
+from ..domain.ocr_engines import reads_with_model
 from ..domain.ollama_address import normalize_ollama_url
 from ..domain.performance_estimate import (
     TYPICAL_PAGE_WORDS,
@@ -73,12 +72,11 @@ from ..domain.speed_records import (
     StoredSpeed,
 )
 from ..domain.system_facts import ServerFacts
-from ..infrastructure.performance_probe import PerformanceProbe, SpeedTestRequest
 from ..infrastructure.speed_store import SampleStore, SpeedStore
 from ..settings_schema import DEFAULTS, normalize_saved_ollama_url
 from .engines import exchange_cost
 from .ollama_server import OllamaServerService
-from .ports import OllamaClientFactory
+from .speed_test import SpeedTest
 
 _logger = logging.getLogger(__name__)
 
@@ -207,7 +205,7 @@ class SpeedChoices:
 
         return cls(
             ollama_url=ollama_url,
-            reading_model=ocr.model if reading and ocr.engine == ENGINE_OLLAMA else "",
+            reading_model=ocr.model if reading and reads_with_model(ocr.engine) else "",
             writing_model=ollama_model(correction),
             review_model=ollama_model(evaluation),
             correction_output=normalize_output_mode(correction_output),
@@ -223,17 +221,6 @@ class SpeedChoices:
             if tag and tag not in seen:
                 seen.append(tag)
         return tuple(seen)
-
-    def request(self) -> SpeedTestRequest:
-        """Return the request the speed test sends for these choices."""
-        return SpeedTestRequest(
-            reading_model=self.reading_model,
-            writing_model=self.writing_model,
-            review_model=self.review_model,
-            language=self.language,
-            num_ctx=self.num_ctx,
-            ocr=self.ocr,
-        )
 
 
 @dataclass(frozen=True)
@@ -437,10 +424,9 @@ class SpeedEstimateService:
         *,
         effective_model: Callable[[str, str], str],
         ollama: OllamaServerService,
-        client_factory: OllamaClientFactory[object],
         store: SpeedStore | None = None,
         samples: SampleStore,
-        probe_factory: Callable[..., PerformanceProbe],
+        speed_test: SpeedTest,
         conditions: MeasuringConditions,
     ) -> None:
         """Create the service.
@@ -450,22 +436,18 @@ class SpeedEstimateService:
                 :meth:`choices` and :meth:`choices_for_config` need it, so the page tests what a
                 run would use rather than what an empty field happens to mean.
             ollama: The server whose facts decide whether a stored measurement is out of date.
-            client_factory: Builds the Ollama client of a URL and a cancel event.  The probe
-                drives that client, so building one is one of the few things this layer cannot
-                do itself.
             store: Where measurements live; the default store under the storage root.
             samples: Where the samples of real runs live: the one store of the process, so the
                 estimates read what a run wrote.
-            probe_factory: Builds the probe, given the page models it prepares a page with; a
-                test replaces it.
+            speed_test: Measures the chosen models through a run's own text engines; a test
+                replaces it.
             conditions: The clock and the power source of this computer.
         """
         self._effective_model = effective_model
         self._ollama = ollama
-        self._client_factory = client_factory
         self._store = store or SpeedStore()
         self._samples = samples
-        self._probe_factory = probe_factory
+        self._speed_test = speed_test
         self._conditions = conditions
 
     # ── what the page measures ─────────────────────────────────────────────
@@ -518,17 +500,15 @@ class SpeedEstimateService:
             :exc:`~teachers_teammate.exceptions.RunStoppedError`: the teacher stopped the test.
         """
         url = normalize_ollama_url(choices.ollama_url)
-        # Read before the probe asks anything: a pull or a restart while the test runs wins.
+        # Read before the test asks anything: a pull or a restart while the test runs wins.
         generation = self._ollama.generation(url)
-        probe = self._probe_factory(
-            # The client gets the event too: it is what abandons a request that is waiting.
-            self._client_factory(url, cancel_event=cancel_event),
-            cancel_event=cancel_event,
-            gpu_found=hardware is not None and hardware.gpu_name is not None,
+        result = self._speed_test.run(
+            choices,
+            hardware=hardware,
             on_battery=self._conditions.on_battery(),
+            cancel_event=cancel_event,
             on_progress=on_progress,
         )
-        result = probe.run(choices.request())
         if result.error:
             # A server that could not be reached says nothing: nothing to store.
             return result
@@ -555,7 +535,13 @@ class SpeedEstimateService:
         by_model: dict[str, list[StepRecord]] = {}
         for item in result.steps:
             by_model.setdefault(item.model, []).append(
-                StepRecord(item.step, item.outcome, speed=item.speed, message=item.message)
+                StepRecord(
+                    item.step,
+                    item.outcome,
+                    speed=item.speed,
+                    # A stored record holds the sentence a teacher reads, worded by ``texts``.
+                    message="" if item.message is None else str(item.message),
+                )
             )
         stamp = self._conditions.now()
         return tuple(

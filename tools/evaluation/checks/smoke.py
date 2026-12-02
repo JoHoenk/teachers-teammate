@@ -47,7 +47,7 @@ import time
 from typing import TYPE_CHECKING
 
 from ..run.app_corrector import exchange_systems, text_mode_request
-from ..run.ports import ServerUnavailableError
+from ..run.recording import PortFor, RecordedPort, Recorder, abandoned
 from .check_rule import CheckRule, CheckRun, Verdict
 from .structured_check import (
     Fixture,
@@ -56,7 +56,6 @@ from .structured_check import (
     fixture_named,
     judge,
     text_of,
-    window_of,
 )
 
 if TYPE_CHECKING:
@@ -64,7 +63,7 @@ if TYPE_CHECKING:
     from teachers_teammate.domain.request_profile import RequestProfile
 
     from ..core.performance import LoadedModel
-    from ..run.ports import ChatPort, ProbePort
+    from ..run.ports import ProbePort
 
 SMOKE_FIXTURES: tuple[str, ...] = ("plain DE", "Markdown", "plain EN", "plain FR", "full page DE")
 """The fixtures the smoke check sends, cheap to expensive.
@@ -589,7 +588,7 @@ class TextSmokeCheck:
     screen of the request they send.
 
     Args:
-        chat: The server.
+        ports: How to reach the server: the app's connection to a model by its tag.
         timeout: Seconds one request may wait for its first token.
         on_run: Called with every answer as it comes back, for the record.
         deadline: Seconds a whole answer may take; ``None`` for no limit.
@@ -599,7 +598,7 @@ class TextSmokeCheck:
 
     def __init__(
         self,
-        chat: ChatPort,
+        ports: PortFor,
         *,
         timeout: float = SMOKE_TIMEOUT,
         on_run: Callable[[TextAnswer], None] | None = None,
@@ -607,7 +606,7 @@ class TextSmokeCheck:
         request: Callable[[str, TextFormat, str], tuple[str, str]] = text_mode_request,
         fixtures: Sequence[str] = TEXT_SMOKE_FIXTURES,
     ) -> None:
-        self._chat = chat
+        self._ports = ports
         self._timeout = timeout
         self._deadline = deadline
         self._on_run = on_run
@@ -629,62 +628,68 @@ class TextSmokeCheck:
 
     def _ask(self, tag: str, fixture: Fixture, temperature: float) -> TextAnswer:
         """Send the text-mode request for *fixture* once and return what came back."""
+        from teachers_teammate.application.ports import StepRequest  # noqa: PLC0415
         from teachers_teammate.domain.model_catalog import request_profile  # noqa: PLC0415
         from teachers_teammate.domain.providers import OLLAMA_PROVIDER  # noqa: PLC0415
-        from teachers_teammate.exceptions import (  # noqa: PLC0415
-            OCRDeadlineError,
-            OCRError,
-            OllamaUnreachableError,
-        )
-        from teachers_teammate.infrastructure.ollama_request import (  # noqa: PLC0415
-            proofreading_options,
-        )
 
         source = text_of(fixture).text
         system, user = self._request(fixture.language, fixture.text_format, source)
-        started = time.monotonic()
-        try:
-            raw, stats = self._chat.chat_with_stats(
-                tag,
-                user,
+        answer = RecordedPort(
+            self._ports(tag),
+            recorder=Recorder(),
+            model=tag,
+            timeout=self._timeout,
+            deadline=self._deadline,
+        ).ask_text(
+            StepRequest(
+                step="correct",
                 system=system,
-                options=proofreading_options(temperature, window_of(self._chat)),
+                user=user,
+                temperature=temperature,
                 think=request_profile(tag, OLLAMA_PROVIDER).think,
-                timeout=self._timeout,
-                total_timeout=self._deadline,
             )
-        except OCRDeadlineError:
-            answer = TextAnswer(
+        )
+        seconds = answer.figures.total_seconds
+        if abandoned(answer):
+            judged = TextAnswer(
                 fixture.name,
                 source,
                 "",
                 deadline_hit=True,
-                seconds=time.monotonic() - started,
+                seconds=seconds,
                 text_format=fixture.text_format,
             )
-        except OllamaUnreachableError as error:
-            raise ServerUnavailableError(str(error)) from error
-        except OCRError:  # the model or the server failed this request; judge it
-            answer = TextAnswer(
+        elif answer.failure == "truncated":
+            # The window filled, which the port reports as a cut-off answer without its cause.
+            judged = TextAnswer(
+                fixture.name,
+                source,
+                "",
+                answer.figures.done_reason or "length",
+                seconds,
+                text_format=fixture.text_format,
+            )
+        elif answer.failure:
+            judged = TextAnswer(
                 fixture.name,
                 source,
                 "",
                 request_failed=True,
-                seconds=time.monotonic() - started,
+                seconds=seconds,
                 text_format=fixture.text_format,
             )
         else:
-            answer = TextAnswer(
+            judged = TextAnswer(
                 fixture.name,
                 source,
-                raw,
-                stats.done_reason,
-                time.monotonic() - started,
+                answer.raw,
+                answer.figures.done_reason,
+                seconds,
                 text_format=fixture.text_format,
             )
         if self._on_run is not None:
-            self._on_run(answer)
-        return answer
+            self._on_run(judged)
+        return judged
 
 
 __all__ = [

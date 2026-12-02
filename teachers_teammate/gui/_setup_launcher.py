@@ -16,8 +16,8 @@ from PySide6.QtCore import QObject
 from PySide6.QtWidgets import QWidget
 
 from ..application.composition import AppServices
-from ..domain.data_location import ENGINE_OLLAMA
 from ..domain.hardware_profile import HardwareDetection
+from ..domain.ocr_engines import reads_with_model
 from ..domain.providers import is_self_hosted
 from ..settings_schema import DEFAULTS, normalize_saved_ollama_url
 from ..texts import dialogs as dlg
@@ -175,7 +175,7 @@ class SetupLauncher(QObject):
         )
         apply: dict[str, str] = {}
         if (
-            settings.get("ocr_engine") == ENGINE_OLLAMA
+            reads_with_model(settings.get("ocr_engine"))
             and settings.get("ocr_model") == DEFAULTS["ocr_model"]
         ):
             apply["ocr_model"] = best["ocr_model"]

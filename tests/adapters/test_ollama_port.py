@@ -23,12 +23,12 @@ def _request() -> StepRequest:
     return StepRequest(step="correct", system="Correct the text.", user="Ich habe ein Hund.")
 
 
-def test_a_cut_off_answer_reports_no_figures_of_the_request_before_it() -> None:
+def test_a_cut_off_answer_reports_its_own_figures_and_no_text() -> None:
     """
     Given  a server that answered one request whole and then cut the next answer off at its
-           output limit
+           output limit, reporting what it wrote
     When   the port sends both
-    Then   the whole answer carries the server's figures and the cut-off one carries none, so a
+    Then   each answer carries the figures of its own request and the cut-off one no text, so a
            partial answer is never measured with the numbers of an earlier request
     """
     with FakeOllama() as fake:
@@ -42,9 +42,10 @@ def test_a_cut_off_answer_reports_no_figures_of_the_request_before_it() -> None:
 
     assert (whole.raw, whole.failure) == (CHAT_ANSWER, "")
     assert (whole.figures.prompt_tokens, whole.figures.answer_tokens) == (810, 92)
+    assert cut_off.raw == ""
     assert cut_off.failure == "truncated"
     assert cut_off.error == TRUNCATED_MESSAGE
-    assert (cut_off.figures.prompt_tokens, cut_off.figures.answer_tokens) == (None, None)
+    assert (cut_off.figures.prompt_tokens, cut_off.figures.answer_tokens) == (4000, 7)
 
 
 def test_a_request_too_long_for_the_window_carries_no_figures() -> None:

@@ -24,6 +24,7 @@ from ...domain.data_location import online_ocr_reason
 from ...domain.ocr_text import clean_ocr_text
 from ...domain.page_layout import PageReading, ScanBox
 from ...domain.page_preparation import PreparedPage
+from ...domain.request_figures import RequestFigures
 from ...domain.stages import Stage
 from ...domain.text import Text
 from ...exceptions import (
@@ -81,6 +82,7 @@ class PageReadingService:
         notation: NotationReader,
         language: str,
         stop_event: threading.Event | None = None,
+        on_figures: Callable[[RequestFigures], None] | None = None,
     ) -> None:
         self._preparer = preparer
         self._recipe = recipe
@@ -88,6 +90,7 @@ class PageReadingService:
         self._notation = notation
         self._language = language
         self._stop_event = stop_event
+        self._on_figures = on_figures
 
     def prepare(self, image: Path) -> PreparedPage:
         """Return *image* prepared as the spec's recipe asks, with the steps that ran.
@@ -160,8 +163,12 @@ class PageReadingService:
                 raise StageError(
                     ocr_failed(number, message_of(exc)), kind=exc.kind, stage=Stage.OCR
                 ) from exc
-            reading = PageReading(text=clean_ocr_text(result.text), lines=result.lines)
+            reading = PageReading(
+                text=clean_ocr_text(result.text), lines=result.lines, figures=result.figures
+            )
             readings.append(reading)
+            if self._on_figures is not None:
+                self._on_figures(reading.figures)
             if on_page_done is not None:
                 on_page_done(reading.text)
         return readings

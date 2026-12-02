@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from teachers_teammate.domain.teacher_work import text_identity
 from tools.evaluation.checks import gate1_answers, gate_one
 from tools.evaluation.checks.check_rule import Verdict
 from tools.evaluation.checks.structured_check import fixture_named, sent_for
@@ -185,7 +186,7 @@ def test_the_saved_requests_of_a_run_are_replayed_through_the_exchange() -> None
     Then   the run is replayed as the exchange made it and counted as cut off once
     """
     sent = sent_for(fixture_named("plain DE"), num_ctx=8192, temperature=0.2)
-    sha = gate1_answers.text_sha256(sent.sent_text.text)
+    sha = text_identity(sent.sent_text.text)
     note = {"id": 1, "category": "punctuation", "explanation": "Das Zeichen fehlt."}
     saved = [
         _saved("correct", "", sha=sha, failure="truncated"),

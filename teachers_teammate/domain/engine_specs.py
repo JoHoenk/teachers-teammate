@@ -111,7 +111,7 @@ class ReadSpec:
     """One reading of pages: the engine, the model files, and how a page is read as text."""
 
     engine: str = ""
-    """The OCR engine's id, as :data:`~.data_location.ENGINE_PPOCR` names one."""
+    """The OCR engine's id, as :data:`~.ocr_engines.ENGINES` names one."""
     model: str = ""
     """The vision model an engine that asks one reads with; empty for the built-in reader."""
     recipe: PreparationRecipe | None = None
@@ -122,3 +122,15 @@ class ReadSpec:
     """How long one request may wait for the server, in seconds."""
     temperature: float = 0.0
     """The temperature of the reading requests: recognition is deterministic."""
+    prompt: str = ""
+    """The text a page is sent with; empty takes the app's own prompt in :attr:`language`.
+
+    A measurement may ask a model with the prompt its model card transcribes, which is how it
+    compares one model's own instructions with the app's.
+    """
+    deadline: float | None = None
+    """How long one page's whole answer may take, in seconds; ``None`` lets it take its time.
+
+    A run sends none: the teacher's *stop now* ends a page that does not stop.  An evaluation
+    tool sets one, so a model that loops costs seconds instead of a wait.
+    """

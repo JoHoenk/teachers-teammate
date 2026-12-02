@@ -32,9 +32,10 @@ sends. Every option and its default: `bazel run //tools:<tool> -- <command> --he
 | `ocr-eval` | `screen`, `run`, `report`, `validate`, `suspects` | compare reading models and the reader on a page set; store `ocr/runs/` |
 
 The command-line files only parse arguments and print; the work is in `tools/evaluation/`. The
-reading models are elsewhere: `tools/ocr_eval/` reads pages with the app's own preparation, reader
-and Ollama request and keeps numbers only — its records are not this store's proofreading records,
-and its readings never leave the machine. Method: `docs/development.md`, *Comparing reading models*.
+reading models are elsewhere: `tools/ocr_eval/` reads pages with the app's own preparation and the
+app's own text engines — the reader of `TextEngines.reader(spec)`, which sends the request a run
+sends — and keeps numbers only: its records are not this store's proofreading records, and its
+readings never leave the machine. Method: `docs/development.md`, *Comparing reading models*.
 
 ## Evaluating a candidate
 
@@ -306,7 +307,7 @@ convert -> store, input, core, metrics
 
 | Package | Holds |
 | --- | --- |
-| `core/` | records and formats, axes and keys (`axis_table`, `axes`), machines, modes, labels, languages, performance, size record (`sizes`), protocol table |
+| `core/` | records and formats, axes and keys (`axis_table`, `axes`), machines, modes, labels, languages, performance, size record (`sizes`), protocol table; the store writes with the app's atomic write (`teachers_teammate/tool_files.py`) |
 | `metrics/` | scores of one text: word diff and edit matching (`quality`), GLEU, text loss |
 | `store/` | layout, reader and writer, validation, marks and accepted alternatives |
 | `input/` | test sets (`testset`), one module per corpus (`corpora/`) and per test set (`recipes/`) |
@@ -314,6 +315,26 @@ convert -> store, input, core, metrics
 | `report/` | scoring (`score`, `SCORER_VERSION`), loading, summaries, groups, statistics, comparison, gates, spot check, selection, tables, the page (`viewer/`) |
 | `checks/` | checks that run a model: gate 1, smoke, fit, download sizes |
 | `convert/` | the one-off converter from format 1 |
+
+## How a model is asked
+
+A tool sends what a run sends. `tool_engines(ollama_url, *, client, timeout, window, wrap, pages,
+figures)` (the composition root, `teachers_teammate/tool_composition.py`) hands it a
+`TextEngines`; a
+proofreader comes from a `ProofreadSpec`, a page from a `ReadSpec` and the page ports
+`tool_page_ports(...)` builds (the app's readers, met through the app's privacy rule), and a check
+asks one model through `tool_ports(engines, window=...)`. Nothing builds a request of its own.
+
+What a measurement adds is one wrapper around the `ModelPort`: `run/recording.py`'s `Recorder`,
+whose `wrap(model, port)` goes in as `wrap=`, so every connection a run opens keeps its answer
+(`StepSent`) and its figures (`RequestStats`). How a request ended reaches the tool as
+`PortAnswer.cause`, a `Message`: that is where "the server is gone" is told from "the model did not
+answer", without reading the answer's failure.
+
+A page read through the engines goes through the app's client, not a model port, so its figures
+come from that client's own sink: `tool_reading_client(url, figures)` reports every answer as the
+domain's `RequestFigures`, and `RequestStats.from_figures` turns one into the request a run
+accounts for. Nothing subclasses an adapter to record what it sends.
 
 ## Extending
 

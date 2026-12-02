@@ -2,16 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 import dataclasses
 import threading
 from pathlib import Path
-from typing import cast
-from unittest.mock import MagicMock
+from typing import Any, cast
 
 import pytest
 
-from .._places import locate
 from teachers_teammate.application.ollama_server import OllamaServerService
 from teachers_teammate.application.speed_estimates import (
     CLASS_SET_FILES,
@@ -21,9 +19,8 @@ from teachers_teammate.application.speed_estimates import (
     SpeedEstimateService,
     SpeedSource,
 )
-from teachers_teammate.application.ports import OllamaServer
 from teachers_teammate.domain.context_budget import BASE_NUM_CTX
-from teachers_teammate.domain.ollama_snapshot import InstalledModel, ServerSnapshot
+from teachers_teammate.domain.ollama_snapshot import ServerSnapshot
 from teachers_teammate.domain.hardware_profile import (
     HardwareDetection,
     DetectionReason,
@@ -45,11 +42,8 @@ from teachers_teammate.domain.performance_estimate import (
     proofreading_time,
 )
 from teachers_teammate.domain.proofreading.result import StepName
-from teachers_teammate.infrastructure.ollama_client import OllamaClient
-from teachers_teammate.infrastructure.ollama_server_client import OllamaServerClient
-from teachers_teammate.infrastructure.ollama_request import ChatStats
 from teachers_teammate.application.engines import exchange_cost
-from teachers_teammate.infrastructure.performance_probe import PerformanceProbe
+from teachers_teammate.application.speed_test import SpeedTest
 from teachers_teammate.domain.speed_records import (
     RunSample,
     SampleKey,
@@ -59,10 +53,7 @@ from teachers_teammate.domain.speed_records import (
 )
 from teachers_teammate.infrastructure.speed_store import SampleStore, SpeedStore
 
-from tests.fakes.fake_ollama import FakeOllama
-from tests.fakes.fake_ollama_program import FakeOllamaProgram
 from tests.fakes.fake_ollama_server import FakeOllamaServer, service_over, snapshot_of
-from tests.fakes.fake_server_discovery import FakeServerDiscovery
 
 _URL = "http://127.0.0.1:11434"
 
@@ -228,37 +219,44 @@ def _server(facts: ServerFacts | None = None) -> FakeOllamaServer:
     return FakeOllamaServer(answer=snapshot_of(facts.version, facts.digests))
 
 
-class _FakeClient:
-    """A stand-in for the client the probe drives; a fake probe never uses it."""
+class _NoSpeedTest:
+    """Fails a test that measures the machine without a speed test of its own."""
+
+    def run(self, *_args: object, **_kwargs: object) -> ProbeResult:
+        """Refuse to measure: the test that did this forgot to hand over a speed test."""
+        raise AssertionError("this test measures nothing")
 
 
-def _client_factory(
-    url: str,
-    *,
-    cancel_event: threading.Event | None = None,
-    timeout: float | None = None,
-    stats_sink: Callable[[str, ChatStats], None] | None = None,
-) -> object:
-    """Return the client the probe of a speed test drives; a fake probe never reads it."""
-    _ = url, cancel_event, timeout, stats_sink
-    return _FakeClient()
+class _StubSpeedTest:
+    """A stand-in for :class:`~teachers_teammate.application.speed_test.SpeedTest`.
 
+    It answers with one scripted result and records what it was asked, so a test of the service
+    needs no server, no engine and no drawn page.
+    """
 
-def _no_probe_built(*_args: object, **_kwargs: object) -> PerformanceProbe:
-    """Fail a test that measures the machine without a probe of its own."""
-    raise AssertionError("this test uses no probe")
+    def __init__(self, result: ProbeResult | None = None) -> None:
+        self.result = result if result is not None else ProbeResult()
+        self.choices: list[SpeedChoices] = []
+        self.hardware: list[HardwareDetection | None] = []
+        self.on_battery: list[bool | None] = []
+        self.cancel_events: list[threading.Event | None] = []
+        self.progress: list[object] = []
 
-
-class _FakeProbe:
-    """A stand-in for :class:`PerformanceProbe` that returns a scripted result."""
-
-    def __init__(self, result: ProbeResult) -> None:
-        self.result = result
-        self.requests: list[object] = []
-
-    def run(self, request: object) -> ProbeResult:
-        """Record the request and return the scripted result."""
-        self.requests.append(request)
+    def run(
+        self,
+        choices: SpeedChoices,
+        *,
+        hardware: HardwareDetection | None = None,
+        on_battery: bool | None = None,
+        cancel_event: threading.Event | None = None,
+        on_progress: object = None,
+    ) -> ProbeResult:
+        """Record the ask and return the scripted result."""
+        self.choices.append(choices)
+        self.hardware.append(hardware)
+        self.on_battery.append(on_battery)
+        self.cancel_events.append(cancel_event)
+        self.progress.append(on_progress)
         return self.result
 
 
@@ -266,7 +264,7 @@ def _service(
     tmp_path: Path,
     *,
     facts: ServerFacts | None = None,
-    probe: _FakeProbe | None = None,
+    speed_test: _StubSpeedTest | None = None,
     samples: SampleStore | None = None,
     server: FakeOllamaServer | None = None,
 ) -> tuple[SpeedEstimateService, SpeedStore, OllamaServerService]:
@@ -283,41 +281,12 @@ def _service(
     service = SpeedEstimateService(
         effective_model=_effective_model,
         ollama=servers,
-        client_factory=_client_factory,
         store=store,
         samples=samples if samples is not None else SampleStore(tmp_path / "samples.json"),
-        probe_factory=(
-            (lambda *_a, **_k: cast(PerformanceProbe, probe))
-            if probe is not None
-            else _no_probe_built
-        ),
+        speed_test=cast(SpeedTest, speed_test if speed_test is not None else _NoSpeedTest()),
         conditions=MeasuringConditions(now=_clock, on_battery=_plugged_in),
     )
     return service, store, servers
-
-
-def _real_probe_service(tmp_path: Path) -> SpeedEstimateService:
-    """Return a service that measures with the app's own probe and client.
-
-    Only the stores live under *tmp_path*: the requests are the ones the app really sends, so a
-    test sees what the server is asked.
-    """
-    return SpeedEstimateService(
-        effective_model=_effective_model,
-        ollama=OllamaServerService(
-            server=OllamaServerClient(OllamaClient),
-            program=FakeOllamaProgram(found=False),
-            discovery=FakeServerDiscovery(),
-            locate=locate,
-        ),
-        client_factory=OllamaClient,
-        store=SpeedStore(tmp_path / "measurements.json"),
-        samples=SampleStore(tmp_path / "samples.json"),
-        probe_factory=lambda client, **kwargs: PerformanceProbe(
-            client, model_store=MagicMock(), **kwargs
-        ),
-        conditions=MeasuringConditions(now=_clock, on_battery=_plugged_in),
-    )
 
 
 # ── the choices ────────────────────────────────────────────────────────────
@@ -452,7 +421,7 @@ def test_choices_carry_the_proofreading_output_mode() -> None:
 
 def test_the_test_stores_one_record_per_model(tmp_path: Path) -> None:
     """
-    Given  a probe that measured a reading and a writing model
+    Given  a speed test that measured a reading and a writing model
     When   the speed test runs
     Then   each model has its own record, keyed by its digest and the card
     """
@@ -460,7 +429,7 @@ def test_the_test_stores_one_record_per_model(tmp_path: Path) -> None:
         version="0.40.15",
         digests={"glm-ocr:q8_0": "sha256:ocr", "gemma4:e4b": "sha256:write"},
     )
-    probe = _FakeProbe(
+    speed_test = _StubSpeedTest(
         ProbeResult(
             steps=(
                 StepResult(SpeedStep.READING, "glm-ocr:q8_0", StepOutcome.MEASURED, _speed()),
@@ -469,7 +438,7 @@ def test_the_test_stores_one_record_per_model(tmp_path: Path) -> None:
             facts=facts,
         )
     )
-    service, store, _server = _service(tmp_path, probe=probe)
+    service, store, _server = _service(tmp_path, speed_test=speed_test)
 
     service.test_speed(_choices(), hardware=_hardware())
 
@@ -481,32 +450,47 @@ def test_the_test_stores_one_record_per_model(tmp_path: Path) -> None:
     assert records["gemma4:e4b"].measured(SpeedStep.PROOFREADING) == _speed()
 
 
-def test_the_test_sends_the_choices_to_the_probe(tmp_path: Path) -> None:
+def test_the_test_sends_the_choices_to_the_speed_test(tmp_path: Path) -> None:
     """
     Given  choices with a language and a window
     When   the speed test runs
-    Then   the probe is asked for exactly those models, that language and that window
+    Then   the speed test is asked for exactly those models, that language and that window
     """
-    probe = _FakeProbe(ProbeResult())
-    service, _store, _server = _service(tmp_path, probe=probe)
+    speed_test = _StubSpeedTest()
+    service, _store, _server = _service(tmp_path, speed_test=speed_test)
 
     service.test_speed(_choices(language="French", num_ctx=4096))
 
-    request = probe.requests[0]
-    assert request.reading_model == "glm-ocr:q8_0"
-    assert request.writing_model == "gemma4:e4b"
-    assert request.language == "French"
-    assert request.num_ctx == 4096
+    choices = speed_test.choices[0]
+    assert choices.reading_model == "glm-ocr:q8_0"
+    assert choices.writing_model == "gemma4:e4b"
+    assert choices.language == "French"
+    assert choices.num_ctx == 4096
+
+
+def test_the_hardware_detection_reaches_the_speed_test(tmp_path: Path) -> None:
+    """
+    Given  a detected graphics card
+    When   the speed test runs
+    Then   the speed test is told about it, so a share of 0 can be reported as the card unused
+    """
+    speed_test = _StubSpeedTest()
+    service, _store, _server = _service(tmp_path, speed_test=speed_test)
+
+    service.test_speed(_choices(), hardware=_hardware())
+
+    assert speed_test.hardware[0] is not None
+    assert speed_test.hardware[0].gpu_name == "AMD Radeon RX 9070 XT"
 
 
 def test_a_test_that_measured_nothing_stores_nothing(tmp_path: Path) -> None:
     """
-    Given  a probe that could not reach the server
+    Given  a speed test that could not reach the server
     When   the speed test runs
     Then   the store stays empty
     """
-    probe = _FakeProbe(ProbeResult(error="cannot connect to Ollama"))
-    service, store, _server = _service(tmp_path, probe=probe)
+    speed_test = _StubSpeedTest(ProbeResult(error="cannot connect to Ollama"))
+    service, store, _server = _service(tmp_path, speed_test=speed_test)
 
     service.test_speed(_choices())
 
@@ -515,33 +499,40 @@ def test_a_test_that_measured_nothing_stores_nothing(tmp_path: Path) -> None:
 
 def test_the_test_holds_the_answer_it_measured(tmp_path: Path) -> None:
     """
-    Given  the app's own probe and client, over a server that answers
+    Given  a speed test whose last answer of the server is the one it measured
     When   the speed test runs
-    Then   the server was asked for its models once before and once after the measuring, and
-           the panel finds the records current, because both came from the last answer
+    Then   the app holds that answer, so the panel finds the records current
     """
-    with FakeOllama() as fake:
-        fake.install("gemma4:e4b")
-        choices = _choices(reading_model="", ollama_url=fake.url)
-        service = _real_probe_service(tmp_path)
+    facts = ServerFacts(version="0.40.15", digests={"gemma4:e4b": "sha256:aaa"})
+    speed_test = _StubSpeedTest(
+        ProbeResult(
+            steps=(
+                StepResult(SpeedStep.PROOFREADING, "gemma4:e4b", StepOutcome.MEASURED, _speed()),
+            ),
+            facts=facts,
+            snapshot=snapshot_of(facts.version, facts.digests),
+        )
+    )
+    service, _store, servers = _service(tmp_path, speed_test=speed_test)
+    choices = _choices(reading_model="")
 
-        service.test_speed(choices, hardware=_hardware())
+    service.test_speed(choices, hardware=_hardware())
 
-        assert fake.paths().count("/api/tags") == 2
-        summary = service.speed_summary(choices, hardware=_hardware())
-        assert summary.out_of_date is False
-        assert summary.step(SpeedStep.PROOFREADING) is not None
+    assert servers.cached_snapshot(_URL) is not None
+    summary = service.speed_summary(choices, hardware=_hardware())
+    assert summary.out_of_date is False
+    assert summary.step(SpeedStep.PROOFREADING) is not None
 
 
 def test_a_last_answer_that_is_unreachable_keeps_the_one_held_before(tmp_path: Path) -> None:
     """
-    Given  an answer the app holds, and a probe whose last request to the server failed
+    Given  an answer the app holds, and a speed test whose last request to the server failed
     When   the speed test runs
     Then   the answer held before is kept, so a failed look does not make every record stale
     """
     facts = ServerFacts(version="0.40.15", digests={"gemma4:e4b": "sha256:aaa"})
     before = ServerSnapshot(version="0.39.0")
-    probe = _FakeProbe(
+    speed_test = _StubSpeedTest(
         ProbeResult(
             steps=(
                 StepResult(SpeedStep.PROOFREADING, "gemma4:e4b", StepOutcome.MEASURED, _speed()),
@@ -550,7 +541,7 @@ def test_a_last_answer_that_is_unreachable_keeps_the_one_held_before(tmp_path: P
             snapshot=ServerSnapshot(unreachable="✗ Cannot reach Ollama"),
         )
     )
-    service, _store, servers = _service(tmp_path, facts=facts, probe=probe)
+    service, _store, servers = _service(tmp_path, facts=facts, speed_test=speed_test)
     servers.hold(_URL, before, generation=servers.generation(_URL))
 
     service.test_speed(_choices(reading_model=""))
@@ -561,7 +552,7 @@ def test_a_last_answer_that_is_unreachable_keeps_the_one_held_before(tmp_path: P
 
 def test_a_forget_while_the_test_runs_holds_nothing(tmp_path: Path) -> None:
     """
-    Given  a pull that forgets the server while the probe is measuring
+    Given  a pull that forgets the server while the speed test is measuring
     When   the speed test comes back with the answer it measured
     Then   nothing is held, because that answer is older than the pull
     """
@@ -570,21 +561,21 @@ def test_a_forget_while_the_test_runs_holds_nothing(tmp_path: Path) -> None:
         snapshot=ServerSnapshot(version="0.40.15"),
     )
 
-    class _ForgettingProbe(_FakeProbe):
-        """A probe during which the server is pulled: what it measured is old news."""
+    class _ForgettingSpeedTest(_StubSpeedTest):
+        """A speed test during which the server is pulled: what it measured is old news."""
 
         def __init__(self, scripted: ProbeResult) -> None:
             super().__init__(scripted)
             self.servers: OllamaServerService | None = None
 
-        def run(self, request: object) -> ProbeResult:
+        def run(self, choices: SpeedChoices, **kwargs: Any) -> ProbeResult:
             assert self.servers is not None
             self.servers.forget(_URL)
-            return super().run(request)
+            return super().run(choices, **kwargs)
 
-    probe = _ForgettingProbe(result)
-    service, _store, servers = _service(tmp_path, probe=probe)
-    probe.servers = servers
+    speed_test = _ForgettingSpeedTest(result)
+    service, _store, servers = _service(tmp_path, speed_test=speed_test)
+    speed_test.servers = servers
 
     service.test_speed(_choices(reading_model=""))
 
@@ -596,22 +587,23 @@ def test_a_stopped_test_stores_nothing(tmp_path: Path) -> None:
     """
     Given  a stop that was already requested
     When   the speed test runs
-    Then   RunStoppedError comes out of the probe and the store stays empty
+    Then   RunStoppedError comes out of the speed test and the store stays empty
     """
     from teachers_teammate.exceptions import RunStoppedError  # noqa: PLC0415
 
-    class _StoppingProbe:
-        def run(self, _request: object) -> ProbeResult:
+    class _StoppingSpeedTest:
+        """A speed test that finds the teacher's stop before it measured anything."""
+
+        def run(self, *_args: object, **_kwargs: object) -> ProbeResult:
             raise RunStoppedError
 
     store = SpeedStore(tmp_path / "measurements.json")
     service = SpeedEstimateService(
         effective_model=_effective_model,
         ollama=service_over(_server()),
-        client_factory=_client_factory,
         store=store,
         samples=SampleStore(tmp_path / "samples.json"),
-        probe_factory=lambda *_a, **_k: cast(PerformanceProbe, _StoppingProbe()),
+        speed_test=cast(SpeedTest, _StoppingSpeedTest()),
         conditions=MeasuringConditions(now=_clock, on_battery=_plugged_in),
     )
     event = threading.Event()
@@ -623,49 +615,14 @@ def test_a_stopped_test_stores_nothing(tmp_path: Path) -> None:
     assert store.records() == ()
 
 
-def test_the_client_of_the_test_gets_the_stop_event(tmp_path: Path) -> None:
-    """
-    Given  a speed test started with a cancel event
-    When   the service builds the client for the server
-    Then   the client gets the same event, so a stop reaches a request that is waiting
-    """
-    seen: list[threading.Event | None] = []
-
-    def client_factory(
-        url: str,
-        *,
-        cancel_event: threading.Event | None = None,
-        timeout: float | None = None,
-        stats_sink: Callable[[str, ChatStats], None] | None = None,
-    ) -> object:
-        _ = url, timeout, stats_sink
-        seen.append(cancel_event)
-        return _FakeClient()
-
-    service = SpeedEstimateService(
-        effective_model=_effective_model,
-        ollama=service_over(_server()),
-        client_factory=client_factory,
-        store=SpeedStore(tmp_path / "measurements.json"),
-        samples=SampleStore(tmp_path / "samples.json"),
-        probe_factory=lambda *_a, **_k: cast(PerformanceProbe, _FakeProbe(ProbeResult())),
-        conditions=MeasuringConditions(now=_clock, on_battery=_plugged_in),
-    )
-    event = threading.Event()
-
-    service.test_speed(_choices(), cancel_event=event)
-
-    assert seen == [event]
-
-
 def test_a_test_that_could_not_reach_the_server_stores_nothing(tmp_path: Path) -> None:
     """
     Given  a stored measurement and a test whose result carries an error
     When   the speed test runs
     Then   the stored measurement is unchanged and the empty server facts are not cached
     """
-    probe = _FakeProbe(ProbeResult(error="Cannot connect to Ollama"))
-    service, store, _server = _service(tmp_path, probe=probe)
+    speed_test = _StubSpeedTest(ProbeResult(error="Cannot connect to Ollama"))
+    service, store, _server = _service(tmp_path, speed_test=speed_test)
     store.save(_record())
 
     result = service.test_speed(_choices())
@@ -992,9 +949,9 @@ def test_a_share_of_zero_without_a_card_is_not_reported(tmp_path: Path) -> None:
     assert summary.card_not_used is False
 
 
-def test_a_step_that_hit_the_time_limit_is_reported(tmp_path: Path) -> None:
+def test_a_step_whose_answer_never_came_back_is_reported(tmp_path: Path) -> None:
     """
-    Given  a measurement whose reading step hit the test's time limit
+    Given  a measurement whose reading step's request was cut off before it answered
     When   the summary is asked for
     Then   it says a step was too slow, and the row carries the server's message
     """
@@ -1529,34 +1486,6 @@ def test_page_times_use_the_reading_step_for_a_reading_model(tmp_path: Path) -> 
     times = service.page_times(["glm-ocr:q8_0"], "ocr", _URL, hardware=_hardware())
 
     assert times["glm-ocr:q8_0"].low_s > 0
-
-
-def test_the_probe_is_told_whether_a_card_was_found(tmp_path: Path) -> None:
-    """
-    Given  a computer with a graphics card
-    When   the speed test builds its probe
-    Then   the probe knows a card was found, so a share of 0 can be reported
-    """
-    seen: dict[str, object] = {}
-
-    def factory(_client: object, **kwargs: object) -> PerformanceProbe:
-        seen.update(kwargs)
-        return cast(PerformanceProbe, _FakeProbe(ProbeResult()))
-
-    store = SpeedStore(tmp_path / "measurements.json")
-    service = SpeedEstimateService(
-        effective_model=_effective_model,
-        ollama=service_over(_server()),
-        client_factory=_client_factory,
-        store=store,
-        samples=SampleStore(tmp_path / "samples.json"),
-        probe_factory=factory,
-        conditions=MeasuringConditions(now=_clock, on_battery=_plugged_in),
-    )
-
-    service.test_speed(_choices(), hardware=_hardware())
-
-    assert seen["gpu_found"] is True
 
 
 def test_page_times_of_a_long_list_read_the_samples_once(tmp_path: Path, monkeypatch) -> None:

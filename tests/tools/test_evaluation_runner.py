@@ -16,6 +16,7 @@ from typing import Any, cast
 import pytest
 
 from teachers_teammate.domain.request_profile import RequestProfile
+from teachers_teammate.application.ports import ModelPort
 from teachers_teammate.domain.proofreading.result import CorrectionOutcome
 from teachers_teammate.exceptions import StageError, StageErrorKind
 from teachers_teammate.interfaces import Corrector
@@ -30,7 +31,7 @@ from tools.evaluation.core.performance import LoadedModel, RequestStats
 from tools.evaluation.core.records import Answer, RunFile, RunHeader, Session, TestRecord
 from tools.evaluation.run import protocol, runner
 from tools.evaluation.run.measure import VramSampler
-from tools.evaluation.run.ports import RecordingPort
+from tools.evaluation.run.ports import SessionRecorder
 from tools.evaluation.store import reader, writer
 
 MODEL = "gemma4:e2b"
@@ -192,6 +193,10 @@ class _Client:
         taken, self.requests = tuple(self.requests), []
         return taken
 
+    def wrap(self, model: str, port: ModelPort) -> ModelPort:
+        """Return *port*: this double records no request, the corrector is scripted."""
+        return port
+
 
 class _Scripted(Corrector):
     """A corrector that answers with the source text and notes the call on the client."""
@@ -243,15 +248,15 @@ class _Harness:
         self.profiles: list[RequestProfile] = []
         self._fail_on = fail_on
 
-    def new_client(self, seed: int) -> _Client:
-        """Return a recording client for *seed*."""
+    def new_recorder(self, seed: int) -> SessionRecorder:
+        """Return the recorder of one session: a client that keeps the requests here."""
         client = _Client(seed)
         self.clients.append(client)
         return client
 
     def new_factory(
         self,
-        client: RecordingPort,
+        recorder: SessionRecorder,
         exchange: Exchange,
         steps: tuple[Step, ...],
         profile: RequestProfile,
@@ -260,7 +265,7 @@ class _Harness:
         self.profiles.append(profile)
 
         def build(model: str, temperature: float) -> Corrector:
-            corrector = _Scripted(cast(_Client, client), self.log, fail_on=self._fail_on)
+            corrector = _Scripted(cast(_Client, recorder), self.log, fail_on=self._fail_on)
             self.correctors.append(corrector)
             return corrector
 
@@ -274,7 +279,7 @@ class _Harness:
         """Return the seams of this run."""
         return runner.Seams(
             probe=self.probe,
-            new_client=self.new_client,
+            new_recorder=self.new_recorder,
             new_factory=self.new_factory,
             new_sampler=self.new_sampler,
             now=lambda: f"{DATE}T18:00:00+00:00",

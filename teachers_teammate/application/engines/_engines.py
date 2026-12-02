@@ -10,7 +10,7 @@ the exchange's part of a cache key, what an exchange costs) is answered from the
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 import threading
 from typing import TYPE_CHECKING
@@ -19,6 +19,7 @@ from ...domain.correction_policy import cut_off_tries
 from ...domain.engine_specs import ProofreadSpec, ReadSpec, ReviewSpec
 from ...domain.formatted_text import MARKDOWN, PLAIN
 from ...domain.proofreading.result import ExchangeCost, StepName
+from ...domain.request_figures import RequestFigures
 from ...exceptions import OnlineOcrNotAllowedError
 from ...interfaces import Evaluator
 from ._chunking import ChunkingCorrector
@@ -37,16 +38,29 @@ if TYPE_CHECKING:
     from ...config import Config
     from ...domain.context_budget import RunWindows
     from ...interfaces import Corrector, Reporter
-    from ..ports import ModelConnections, NameHider, NotationReader, PagePreparer, PageReader
+    from ..ports import (
+        ModelConnections,
+        ModelPort,
+        NameHider,
+        NotationReader,
+        PagePreparer,
+        PageReader,
+    )
 
 
 @dataclass(frozen=True)
 class EngineSinks:
-    """What the engines tell the run: its status lines and warnings, and its speed samples."""
+    """What the engines tell the run: its status lines and warnings, and what their requests cost."""
 
     reporter: Reporter
     sampler: SpeedSampler | None = None
     """Turns a proofreading's requests into a speed sample; ``None`` keeps no sample."""
+    figures: Callable[[RequestFigures], None] | None = None
+    """Told what every request of these engines cost; ``None`` reports nothing.
+
+    A run's samples come from the client it shares (:attr:`sampler`); a caller that measures one
+    request — the speed test — reads it here instead, so what a request cost never has to be
+    counted a second time by rebuilding it."""
 
 
 @dataclass(frozen=True)
@@ -54,8 +68,9 @@ class PagePorts:
     """What reading a page needs from outside: the preparation, the readers, the privacy rule."""
 
     preparer: PagePreparer
-    reader_for: Callable[[ReadSpec], PageReader]
-    """Returns the reader of a spec's engine and model; building one sends nothing."""
+    readers: Mapping[str, Callable[[ReadSpec], PageReader]]
+    """Returns the reader of one engine id, for a spec: building one sends nothing.  The
+    composition root enters one adapter per engine (:data:`~...domain.ocr_engines.ENGINES`)."""
     refusal: Callable[[ReadSpec], str]
     """Returns why reading with a spec is refused, ``""`` when it is allowed: Privacy's rule."""
     stop_event: threading.Event | None = None
@@ -117,6 +132,23 @@ class TextEngines:
 
     # ── the engines ──────────────────────────────────────────────────────────
 
+    def connection(
+        self, *, provider: str, model: str, window: int, temperature: float = 0.0
+    ) -> ModelPort:
+        """Return the connection to *model* on *provider*, opened the way this run opens one.
+
+        The one way to a model: :meth:`proofreader` and :meth:`reviewer` open theirs through it,
+        and a caller that drives the exchange itself — a check of one model — gets the same
+        connection instead of building one of its own.
+
+        Args:
+            provider: The provider the connection is opened for.
+            model: The model's id or tag.
+            window: The context window a local model is asked for and checked against.
+            temperature: The temperature this stage's requests use.
+        """
+        return self._connections.open(provider, model, window=window, temperature=temperature)
+
     def proofreader(self, spec: ProofreadSpec) -> ProofreadText:
         """Return the unit that proofreads one text as *spec* asks.
 
@@ -124,9 +156,9 @@ class TextEngines:
         request, and puts the names back; the requests are the exchange's own, sent over the
         connection this spec opens.
         """
-        port = self._connections.open(
-            spec.provider,
-            spec.model,
+        port = self.connection(
+            provider=spec.provider,
+            model=spec.model,
             window=spec.window,
             temperature=spec.profile.review_temperature,
         )
@@ -135,6 +167,7 @@ class TextEngines:
             notation=self._notation,
             spec=spec,
             cut_off_tries=cut_off_tries(online=spec.online, temperature=spec.profile.temperature),
+            on_figures=self._sinks.figures,
         )
         return ProofreadText(
             _chunked(corrector, spec.language),
@@ -147,37 +180,46 @@ class TextEngines:
     def reviewer(self, spec: ReviewSpec) -> Evaluator:
         """Return the content review of *spec*: one request about a corrected text."""
         return PortEvaluator(
-            self._connections.open(
-                spec.provider, spec.model, window=spec.window, temperature=spec.temperature
+            self.connection(
+                provider=spec.provider,
+                model=spec.model,
+                window=spec.window,
+                temperature=spec.temperature,
             ),
             spec.prompt,
             temperature=spec.temperature,
             think=spec.think,
+            on_figures=self._sinks.figures,
         )
 
     def reader(self, spec: ReadSpec) -> PageReadingService:
         """Return what prepares and reads the pages of a document as *spec* asks.
 
         The privacy rule is met here, before any reader is built, so no caller reaches a page
-        reader without it.
+        reader without it; the spec's engine then picks the adapter that reads its pages.
 
         Raises:
             OnlineOcrNotAllowedError: the engine or model would receive the page images on a
                 computer the teacher does not control.
-            RuntimeError: these engines were built without page ports.
+            RuntimeError: these engines were built without page ports, or without a reader for
+                the spec's engine.
         """
         if self._pages is None:
             raise RuntimeError("these text engines read no pages: they have no page ports")
         reason = self._pages.refusal(spec)
         if reason:
             raise OnlineOcrNotAllowedError(reason)
+        build = self._pages.readers.get(spec.engine)
+        if build is None:
+            raise RuntimeError(f"no page reader for the engine {spec.engine!r}")
         return PageReadingService(
             preparer=self._pages.preparer,
             recipe=spec.recipe,
-            reader=self._pages.reader_for(spec),
+            reader=build(spec),
             notation=self._notation,
             language=spec.language,
             stop_event=self._pages.stop_event,
+            on_figures=self._sinks.figures,
         )
 
     # ── what a job sends, without sending it ─────────────────────────────────

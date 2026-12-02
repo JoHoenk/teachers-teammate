@@ -9,8 +9,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from ..domain.correction_prompts import NOTES_LIMIT
-from ..domain.data_location import OCR_ENGINE_NAMES, RETIRED_ENGINE_NAMES
 from ..domain.local_models import READER_SIZE_LABEL
+from ..domain.ocr_engines import ENGINES
 from ..domain.output_files import FolderProblem
 from ..domain.requirements import MemoryShortfall
 from ..domain.settings_notice import SettingNotice, SettingNoticeKind
@@ -62,6 +62,9 @@ INSTALLATION_RUNNING = (
 
 # ── Notices: what the app tells a teacher ─────────────────────────────────────
 
+#: How a teacher knew each retired engine, for the notice that replaced it.
+RETIRED_ENGINE_NAMES: dict[str, str] = {"tesseract": "Tesseract", "paddleocr": "PaddleOCR"}
+
 
 def text_recognition_changed_online(old: str, engine: str, available: Sequence[str]) -> Notice:
     """Tell the teacher that a saved online engine was replaced by one on this computer."""
@@ -91,7 +94,7 @@ def setting_notice(notice: SettingNotice) -> Notice:
     if notice.kind is SettingNoticeKind.ENGINE_REPLACED:
         if notice.online:
             return text_recognition_changed_online(
-                notice.detail, notice.replacement, list(OCR_ENGINE_NAMES.values())
+                notice.detail, notice.replacement, [info.name for info in ENGINES.values()]
             )
         name = RETIRED_ENGINE_NAMES.get(notice.detail.strip().lower(), notice.detail)
         return text_recognition_changed_retired(name)

@@ -29,6 +29,7 @@ from enum import StrEnum
 import math
 from statistics import median
 
+from ..messages import Message
 from .model_catalog import OLLAMA_CATALOG, AnswerLength, ModelCategory, OllamaModelSpec
 from .ollama_snapshot import ServerSnapshot
 from .proofreading.result import DEFAULT_EXCHANGE_COST, AnswerCurve, ExchangeCost, StepName
@@ -490,7 +491,8 @@ class StepResult:
     model: str
     outcome: StepOutcome
     speed: ModelSpeed | None = None
-    message: str = ""
+    message: Message | None = None
+    """Why the step has no figure, when it has none; ``None`` when there is nothing to explain."""
 
 
 @dataclass(frozen=True)

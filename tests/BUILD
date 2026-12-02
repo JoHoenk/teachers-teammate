@@ -394,6 +394,18 @@ py_library(
     deps = ["//tools/evaluation:run"],
 )
 
+# The app's connections over a scripted client, so a tool check sends the app's request to a
+# scripted answer instead of a server.
+py_library(
+    name = "scripted_ports",
+    srcs = ["tools/_scripted_ports.py"],
+    deps = [
+        "//teachers_teammate:application_lib",
+        "//teachers_teammate:domain_lib",
+        "//teachers_teammate:infrastructure_lib",
+    ],
+)
+
 # The request bodies every evaluation setup sends, one digest per request: they must stay what a
 # saved run measured.
 py_library(
@@ -454,6 +466,11 @@ app_test(
 
 app_test(
     "domain/test_page_layout.py",
+    deps = _DOMAIN_LIB,
+)
+
+app_test(
+    "domain/test_request_options.py",
     deps = _DOMAIN_LIB,
 )
 
@@ -826,13 +843,8 @@ app_test(
 )
 
 app_test(
-    "adapters/test_ollama_request.py",
-    deps = _REQUESTS_DEPS + _INFRASTRUCTURE_LIB,
-)
-
-app_test(
     "adapters/test_ollama_stream.py",
-    deps = _REQUESTS_DEPS + _INFRASTRUCTURE_LIB,
+    deps = _REQUESTS_DEPS + _INFRASTRUCTURE_LIB + ["@ocr_test_dependencies//ollama:pkg"],
 )
 
 # The fake Ollama server, checked against the ``ollama`` client the app is locked to: a bump
@@ -1271,6 +1283,12 @@ app_test(
     data = ["//teachers_teammate:all_sources"],
 )
 
+# An OCR engine is named in the factory and in the labels only: the count only falls.
+app_test(
+    "architecture/test_plugin_id_branches.py",
+    data = ["//teachers_teammate:all_sources"],
+)
+
 app_test(
     "architecture/test_user_text_centralised.py",
     data = ["//teachers_teammate:app_sources"],
@@ -1566,6 +1584,12 @@ app_test(
     deps = _PIPELINE_DEPS + _APPLICATION_LIB + [":service_helpers"],
 )
 
+# Every engine declares its own facts, and each answer the branches gave reads them back.
+app_test(
+    "services/test_ocr_engines_properties.py",
+    deps = _PIPELINE_DEPS + _APPLICATION_LIB + ["//tests:properties"],
+)
+
 app_test(
     "services/test_setup_plan.py",
     # ``application.setup_plan`` also holds ``SetupService``, which asks the reader service and
@@ -1673,6 +1697,17 @@ app_test(
     deps = _INFRASTRUCTURE_LIB,
 )
 
+# The speed test: one run's request per step, over a fake server.
+app_test(
+    "services/test_speed_test.py",
+    deps = _PIPELINE_DEPS + _APPLICATION_LIB + [
+        ":fake_ollama",
+        ":fake_ollama_program",
+        ":fake_server_discovery",
+        "@ocr_test_dependencies//ollama:pkg",
+    ],
+)
+
 app_test(
     "services/test_speed_estimates.py",
     deps = _FORMAT_DEPS + _APPLICATION_LIB + ["@ocr_test_dependencies//ollama:pkg"] + [
@@ -1694,12 +1729,17 @@ app_test(
 )
 
 app_test(
-    "adapters/test_performance_probe.py",
-    deps = _IMAGE_DEPS + _CV_DEPS + _INFRASTRUCTURE_LIB,
+    "adapters/test_test_page.py",
+    deps = _IMAGE_DEPS + _INFRASTRUCTURE_LIB,
 )
 
 app_test(
     "domain/test_performance_estimate.py",
+    deps = _DOMAIN_LIB,
+)
+
+app_test(
+    "domain/test_speed_test_texts.py",
     deps = _DOMAIN_LIB,
 )
 
@@ -1747,11 +1787,13 @@ app_test(
 # The core layer of the new evaluation tooling: the formats round-trip, an unknown field survives a
 # read and a write, a changed reference moves the key hash and not the question hash, character
 # offsets round-trip through the tokenizer, and the axes build the compare key and the file name.
+# The store's writer is here for the round trips: the format layer reads, the store writes.
 app_test(
     "tools/test_evaluation_core.py",
     deps = [
         "//tools/evaluation:core",
         "//tools/evaluation:metrics",
+        "//tools/evaluation:store",
     ],
 )
 
@@ -2113,6 +2155,7 @@ app_test(
     "tools/test_evaluation_smoke.py",
     size = "medium",
     deps = _FORMAT_DEPS + [
+        ":scripted_ports",
         "//tools:verify_model_catalog",
         "//tools/evaluation:checks",
         "//tools/evaluation:core",
@@ -2124,6 +2167,7 @@ app_test(
 app_test(
     "tools/test_evaluation_structured_check.py",
     deps = _FORMAT_DEPS + [
+        ":scripted_ports",
         "//tools/evaluation:checks",
         "//tools/evaluation:core",
         "//tools/evaluation:run",
@@ -2137,6 +2181,7 @@ app_test(
     data = ["//evaluations:records"],
     deps = _FORMAT_DEPS + [
         ":fake_ollama",
+        ":scripted_ports",
         "//tools:verify_model_catalog",
         "//tools/evaluation:checks",
         "//tools/evaluation:core",
@@ -2261,7 +2306,10 @@ app_test(
 
 app_test(
     "tools/test_ocr_eval_engine.py",
-    deps = ["//tools/ocr_eval:lib"] + [":fake_ollama"],
+    deps = ["//tools/ocr_eval:lib"] + [
+        ":fake_ollama",
+        ":fake_page_reader",
+    ],
 )
 
 app_test(
@@ -2403,7 +2451,7 @@ app_test(
 
 app_test(
     "services/test_stage_builder.py",
-    deps = _PIPELINE_DEPS + _APPLICATION_LIB,
+    deps = _PIPELINE_DEPS + _APPLICATION_LIB + [":fake_page_reader"],
 )
 
 app_test(
@@ -2898,6 +2946,19 @@ app_test(
     deps = _PIPELINE_DEPS + _INFRASTRUCTURE_LIB + ["@ocr_test_dependencies//ollama:pkg"] + [
         ":fake_ollama",
     ] + [":docx_text"],
+)
+
+# One request shape: a run, a comparison, the speed test and a tool send the same bytes.
+app_test(
+    "integration/test_one_request_shape.py",
+    deps = _PIPELINE_DEPS + _APPLICATION_LIB + [
+        ":fake_ollama",
+        ":fake_ollama_program",
+        ":fake_server_discovery",
+        "//tools/evaluation:core",
+        "//tools/evaluation:run",
+        "@ocr_test_dependencies//ollama:pkg",
+    ],
 )
 
 app_test(

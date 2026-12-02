@@ -12,8 +12,9 @@ from collections.abc import Callable
 from pathlib import Path
 import threading
 
-from ..domain.data_location import LOCAL_OCR_ENGINES, is_ollama_cloud_model
+from ..domain.data_location import is_ollama_cloud_model
 from ..domain.local_models import PAGE_MODELS, READER_MODELS
+from ..domain.ocr_engines import LOCAL_OCR_ENGINES
 from ..domain.providers import OLLAMA_PROVIDER
 from .ports import ModelFiles
 from .providers import ProviderService

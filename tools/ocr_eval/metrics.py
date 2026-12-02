@@ -1,7 +1,8 @@
 """What one reading is worth against the transcription beside its page.
 
-The answer goes through the app's own OCR answer handling — the cleaning every page gets, the
-post-processor a run stores a document's text with, then the plain text a teacher reads — so a model whose answer format the app
+The answer arrives as the plain text of the app's own reading of the page — every page cleaned,
+and the engine's notation made into the text a run stores
+(:attr:`~teachers_teammate.domain.text.Text.plain`) — so a model whose answer format the app
 mangles scores badly here: that is a finding, not a fault of this module.  Both texts are then cut
 into the same tokens, a word or one punctuation mark, so ``Fehler,`` is the word and the comma on
 either side.  Spaces and line breaks do not count — Ollama models join written lines into
@@ -24,10 +25,6 @@ import re
 import unicodedata
 
 from rapidfuzz.distance import Levenshtein
-
-from teachers_teammate.domain.ocr_text import clean_ocr_text
-from teachers_teammate.domain.text import Text
-from teachers_teammate.infrastructure.ocr_formats import OcrOutputPostprocessor
 
 from .records import Flags
 
@@ -86,17 +83,6 @@ class Score:
 def tokens(text: str) -> list[str]:
     """Return *text*'s tokens, in Unicode's composed form so ``ü`` is one letter either way."""
     return _TOKEN.findall(unicodedata.normalize("NFC", text))
-
-
-def plain_answer(answer: str) -> str:
-    """Return *answer* as a run stores it and a teacher reads it, as one line of text.
-
-    The app strips reasoning and control tokens from every page; its post-processor then takes
-    off a fence around the whole answer, reads Markdown or layout HTML and drops page numbers;
-    what it stores is shown without markup.
-    """
-    processed = OcrOutputPostprocessor().process_pages([clean_ocr_text(answer)], label_pages=False)
-    return " ".join(Text.parse(processed.text, processed.text_format).plain.split())
 
 
 def reference_of(text: str) -> Reference:
@@ -202,11 +188,14 @@ def _loops(words: Sequence[str]) -> bool:
 def score(answer: str, reference: str, *, cut_off: bool = False) -> Score:
     """Return what *answer* is worth against *reference*, a transcription of one page.
 
+    *answer* is the plain text of the page as the app read it: no markup, and no further
+    post-processing here, so what is scored is what a teacher would be shown.
+
     *cut_off* says the model stopped before the end of the page — at its token cap, or at the
     run's deadline — which the answer alone cannot tell.
     """
     transcription = reference_of(reference)
-    words = tokens(plain_answer(answer))
+    words = tokens(answer)
 
     def matches(index: int, other: int) -> bool:
         return index in transcription.illegible or transcription.words[index] == words[other]

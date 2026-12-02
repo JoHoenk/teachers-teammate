@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 from teachers_teammate.application.engines import (
     ExchangeResult,
     ProofreadContext,
-    StepOutcome,
+    StepAnswer,
     StepRunner,
     register_exchange,
 )
@@ -31,13 +31,8 @@ from teachers_teammate.domain.proofreading.review import CorrectionReview
 from teachers_teammate.domain.request_profile import RequestProfile
 
 from ...core.modes import Step
-from .correction import (
-    CorrectionAnswer,
-    clean_answer,
-    request_messages,
-    to_review,
-    validate_answer,
-)
+from .correction import request_messages
+from .correction_schema import CorrectionAnswer, clean_answer, to_review, validate_answer
 from .edit_review import edit_review
 from .sentence_review import splice
 
@@ -67,11 +62,13 @@ class OneRequestExchange:
         port: ModelPort,
         *,
         exchange: str,
+        notation: NotationReader,
         cut_off_tries: int = 1,
         clause_check: Callable[[str, str], bool] | None = None,
     ) -> None:
         self.id = exchange
         self._port = port
+        self._notation = notation
         self._mode = "review" if exchange == ONE_REQUEST_REVIEW else "text"
         # The baseline's own retry rule, from the versions already recorded: a cut-off review
         # answer is asked once more (it is usually a runaway, and a second try answers), a cut-off
@@ -158,7 +155,7 @@ class OneRequestExchange:
         the length of the text, so it often fits where the review did not.  A provider error
         does fail the file — text mode would meet the same unreachable server.
         """
-        outcome: StepOutcome[CorrectionAnswer] = self._runner.run(
+        outcome: StepAnswer[CorrectionAnswer] = self._runner.run(
             self._request(source, ctx, mode="review"), validate_answer
         )
         if outcome.failure == "transport":
@@ -170,11 +167,11 @@ class OneRequestExchange:
             )
         if outcome.value is None:
             return None
-        return _placed(outcome.value, source, ctx.text_format, outcome.reports)
+        return _placed(outcome.value, source, ctx.text_format, outcome.reports, self._notation)
 
     def _text(self, source: str, ctx: ProofreadContext) -> ExchangeResult:
         """Return the answer of a text-mode request, worded as this exchange's mode needs."""
-        outcome: StepOutcome[str] = self._runner.run(
+        outcome: StepAnswer[str] = self._runner.run(
             self._request(source, ctx, mode="text"), _plain_answer
         )
         if outcome.value is None:
@@ -185,14 +182,14 @@ class OneRequestExchange:
                 fell_back=self._mode == "review",
             )
         return _text_result(
-            _tidied(outcome.value, source, ctx.text_format),
+            _tidied(outcome.value, source, ctx.text_format, self._notation),
             None,
             reports=outcome.reports,
             fell_back=self._mode == "review",
         )
 
 
-def _failure(outcome: StepOutcome) -> str:
+def _failure(outcome: StepAnswer) -> str:
     """Return what a file says whose request gave no answer: the reason, worded as it was."""
     if outcome.error:
         return outcome.error
@@ -206,11 +203,9 @@ def _plain_answer(text: str) -> tuple[str, str]:
     return text, ""
 
 
-def _tidied(answer: str, source: str, text_format: TextFormat) -> str:
+def _tidied(answer: str, source: str, text_format: TextFormat, notation: NotationReader) -> str:
     """Return a proofreading answer brought into the notation of *source*."""
-    from .correction import _tidy_answer  # noqa: PLC0415  the baseline's own reading of an answer
-
-    return _tidy_answer(source, text_format)(answer)
+    return notation.normalize(answer, text_format=text_format, source=source)
 
 
 def _placed(
@@ -218,13 +213,14 @@ def _placed(
     source: str,
     text_format: TextFormat,
     reports: tuple[StepReport, ...],
+    notation: NotationReader,
 ) -> ExchangeResult | None:
     """Return *answer* spliced into *source*, or ``None`` when not one sentence could be placed.
 
     The answer is cleaned first: markup a model added to a plain text, a ``corrected`` that is not
     the sentence and a change that changes nothing would otherwise reach the teacher's text.
     """
-    answer, _repairs = clean_answer(answer, text_format)
+    answer, _repairs = clean_answer(answer, text_format, notation)
     sentences = to_review(answer)
     corrected, unplaced = splice(source, sentences.sentences)
     if sentences.sentences and len(unplaced) == len(sentences.sentences):
@@ -270,10 +266,12 @@ def _review_baseline(
     clause_check: Callable | None = None,
 ) -> OneRequestExchange:
     """Return the review-asking baseline on *port*."""
-    # The baseline asks no clause and reads its answer its own way: it is the version 5 answer,
-    # kept as it was.
-    del clause_check, notation
-    return OneRequestExchange(port, exchange=ONE_REQUEST_REVIEW, cut_off_tries=cut_off_tries)
+    # The baseline asks no clause: it measures one request, and the clause rules belong to the
+    # exchange the app runs today.
+    del clause_check
+    return OneRequestExchange(
+        port, exchange=ONE_REQUEST_REVIEW, notation=notation, cut_off_tries=cut_off_tries
+    )
 
 
 def _text_baseline(
@@ -284,8 +282,10 @@ def _text_baseline(
     clause_check: Callable | None = None,
 ) -> OneRequestExchange:
     """Return the text-asking baseline on *port*."""
-    del clause_check, notation  # see _review_baseline
-    return OneRequestExchange(port, exchange=ONE_REQUEST_TEXT, cut_off_tries=cut_off_tries)
+    del clause_check  # see _review_baseline
+    return OneRequestExchange(
+        port, exchange=ONE_REQUEST_TEXT, notation=notation, cut_off_tries=cut_off_tries
+    )
 
 
 register_exchange(ONE_REQUEST_REVIEW, _review_baseline)

@@ -19,10 +19,11 @@ from pathlib import Path
 from .config import Config, OcrConfig
 from .domain.anonymization import resolve_anonymizer_config
 from .domain.context_budget import RunWindows, window_from_setting
-from .domain.data_location import ENGINE_PPOCR, SentRecord
+from .domain.data_location import SentRecord
 from .domain.freshness import ExpectedHashes, compute_config_hash
 from .domain.key_facts import KeyFacts
-from .domain.local_models import auto_identity, reader_fingerprint
+from .domain.local_models import reader_fingerprint
+from .domain.ocr_engines import auto_identity, engine_info
 from .domain.ocr_prompt import get_ocr_prompt
 from .domain.ollama_address import ollama_host
 from .domain.pdf_text_layer import input_fingerprint
@@ -57,7 +58,8 @@ def preprocess_fingerprint(ocr: OcrConfig, source: Path, facts: KeyFacts) -> tup
 def ocr_key(config: Config, source: Path, facts: KeyFacts) -> str:
     """Return the OCR stage key for *config* when it reads *source*."""
     ocr = config.ocr
-    if ocr.engine == ENGINE_PPOCR:
+    info = engine_info(ocr.engine)
+    if info is not None and info.own_models:
         # The reader has no model tag, language or prompt of its own: a new model revision or
         # reader version re-reads the pages, a changed language or Ollama model does not.
         return compute_config_hash(

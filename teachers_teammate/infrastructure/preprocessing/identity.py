@@ -1,6 +1,6 @@
 """Which page models a store can run, without importing OpenCV.
 
-The cache key of a stored page (``domain.local_models.auto_identity``) needs this; the steps
+The cache key of a stored page (``domain.ocr_engines.auto_identity``) needs this; the steps
 themselves are in :mod:`.auto`.  Kept apart so that computing a key never loads OpenCV.
 """
 

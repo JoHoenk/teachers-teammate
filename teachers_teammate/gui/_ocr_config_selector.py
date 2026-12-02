@@ -39,13 +39,10 @@ from PySide6.QtWidgets import (
 
 from ..application.composition import AppServices
 from ..config import OcrConfig
-from ..domain.data_location import (
-    ENGINE_OLLAMA,
-    ENGINE_PPOCR,
-    DataLocation,
-)
+from ..domain.data_location import DataLocation
 from ..domain.hardware_profile import HardwareProfileSetting
 from ..domain.local_models import PAGE_MODELS_ADDON_ID, READER_ADDON_ID
+from ..domain.ocr_engines import engine_info, reads_with_model
 from ..domain.ollama_address import normalize_ollama_url
 from ..domain.pdf_text_layer import (
     PDF_TEXT_LAYER_MODES,
@@ -242,7 +239,7 @@ class OcrModelPicker(QWidget):
             self._hw_selector.set_ollama_url(self._ollama_url)
         self._guidance.set_ollama_url(self._ollama_url)
         self._update_where_hint()
-        if changed and self.engine() == ENGINE_OLLAMA:
+        if changed and reads_with_model(self.engine()):
             self._auto_fetch()
 
     def refresh(self) -> None:
@@ -251,7 +248,7 @@ class OcrModelPicker(QWidget):
 
     def on_packages_changed(self) -> None:
         """An add-on or model was installed: check the engine's package and the list again."""
-        if self.engine() == ENGINE_OLLAMA:
+        if reads_with_model(self.engine()):
             self._app_service.providers.invalidate_model_cache(
                 OLLAMA_PROVIDER, base_url=self._ollama_url
             )
@@ -291,15 +288,17 @@ class OcrModelPicker(QWidget):
     def _on_engine_changed(self, engine: str) -> None:
         self.engine_changed.emit(engine)
 
-        reads_with_model = engine == ENGINE_OLLAMA
-        self._ocr_model_label.setVisible(reads_with_model)
-        self._ocr_model_row.setVisible(reads_with_model)
-        # Hint line and "Use best choice" button exist only for Ollama.
-        self._guidance.setVisible(reads_with_model)
+        picks_model = reads_with_model(engine)
+        self._ocr_model_label.setVisible(picks_model)
+        self._ocr_model_row.setVisible(picks_model)
+        # Hint line and "Use best choice" button exist only for the engine that picks a model.
+        self._guidance.setVisible(picks_model)
         self._engine_hint.setText(addons.OCR_ENGINE_HINTS.get(engine, ""))
 
-        # The built-in reader has to be downloaded once; say so and offer the download here.
-        reader_missing = engine == ENGINE_PPOCR and not self._app_service.reader.reader_installed()
+        # A reader that brings its model files has to be downloaded once; say so, and offer it.
+        info = engine_info(engine)
+        files_missing = info is not None and info.own_models
+        reader_missing = files_missing and not self._app_service.reader.reader_installed()
         self._extra_warn.setText(addons.READER_NOT_DOWNLOADED if reader_missing else "")
         self._extra_warn.setVisible(reader_missing)
         self._install_btn.setVisible(reader_missing)
@@ -328,7 +327,7 @@ class OcrModelPicker(QWidget):
         engine = self.engine()
         # A fetch still running belongs to an engine that may no longer be the chosen one.
         self._fetcher.cancel()
-        if engine == ENGINE_OLLAMA:
+        if reads_with_model(engine):
             # Always fetch in the thread (a cache hit there is instant): the
             # classification of custom models must not run on the GUI thread.
             url = self._ollama_url
@@ -364,7 +363,7 @@ class OcrModelPicker(QWidget):
         self._set_busy(True, text)
 
     def _on_models_fetched(self, models: list) -> None:
-        if self.engine() != ENGINE_OLLAMA:
+        if not reads_with_model(self.engine()):
             return  # an answer for an engine the user has already left
         self._set_busy(False)
         # Waiting hid the hint; show it again even when Ollama did not answer, so the

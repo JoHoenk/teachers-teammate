@@ -34,7 +34,6 @@ import json
 from typing import Any
 
 from teachers_teammate.application.ports import ModelPort, PortAnswer, StepRequest
-from teachers_teammate.application.tool_composition import engines_over, tool_engines
 from teachers_teammate.domain.context_budget import (
     BASE_NUM_CTX,
     ContextBudget,
@@ -50,6 +49,7 @@ from teachers_teammate.domain.request_profile import (
 )
 from teachers_teammate.infrastructure.ollama_client import OllamaClient
 from teachers_teammate.infrastructure.ollama_request import ChatStats
+from teachers_teammate.tool_composition import engines_over, tool_engines
 
 from ..core import protocol_table
 from ..core.hashing import sha256_text

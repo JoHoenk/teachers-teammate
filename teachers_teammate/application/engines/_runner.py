@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True)
-class StepOutcome[T]:
+class StepAnswer[T]:
     """What a step produced: the answer, how it ended, and the reports of its requests."""
 
     value: T | None = None
@@ -54,7 +54,7 @@ class StepRunner:
 
     def run[T](
         self, req: StepRequest, parse: Callable[[str], tuple[T | None, str]]
-    ) -> StepOutcome[T]:
+    ) -> StepAnswer[T]:
         """Send *req* and return its answer, repairing and retrying as the rules say.
 
         *parse* validates the answer text and returns ``(value, error)``; it is not called when
@@ -73,7 +73,7 @@ class StepRunner:
         value, error = self._value(answer, parse)
         if value is None and req.repairable and answer.raw.strip():
             if not self._repair_fits(req, error):
-                return StepOutcome(failure="invalid", error=error, reports=tuple(reports))
+                return StepAnswer(failure="invalid", error=error, reports=tuple(reports))
             answer = self._ask(req, reports, repair=error)
             if answer.failure == "truncated":
                 return self._failed(answer, reports)
@@ -81,8 +81,8 @@ class StepRunner:
                 return self._failed(answer, reports)
             value, error = self._value(answer, parse)
         if value is None:
-            return StepOutcome(failure="invalid", error=error, reports=tuple(reports))
-        return StepOutcome(value=value, reports=tuple(reports))
+            return StepAnswer(failure="invalid", error=error, reports=tuple(reports))
+        return StepAnswer(value=value, reports=tuple(reports))
 
     @staticmethod
     def _value[T](
@@ -113,13 +113,7 @@ class StepRunner:
         else:
             answer = self._port.ask_structured(request)
         reports.append(
-            StepReport(
-                step=request.step,
-                prompt_tokens=answer.figures.prompt_tokens,
-                answer_tokens=answer.figures.answer_tokens,
-                seconds=answer.figures.total_seconds,
-                failure=answer.failure,
-            )
+            StepReport(step=request.step, figures=answer.figures, failure=answer.failure)
         )
         return answer
 
@@ -142,9 +136,9 @@ class StepRunner:
         )
 
     @staticmethod
-    def _failed[T](answer: PortAnswer, reports: list[StepReport]) -> StepOutcome[T]:
+    def _failed[T](answer: PortAnswer, reports: list[StepReport]) -> StepAnswer[T]:
         """Return the outcome of a step whose last request failed."""
-        return StepOutcome(
+        return StepAnswer(
             failure=answer.failure,
             error=answer.error,
             cause=answer.cause,

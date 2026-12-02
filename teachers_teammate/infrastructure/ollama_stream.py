@@ -44,6 +44,10 @@ def mapped_stream[T](stream: Iterator[T], base_url: str) -> Iterator[T]:
     :exc:`~teachers_teammate.exceptions.OCRError`: a server that dies in the middle of an answer
     can be the model's doing (a CUDA crash), and the evaluation tools ask the server afterwards
     and decide there.
+
+    A read the client gives up on before the first chunk is an
+    :exc:`~teachers_teammate.exceptions.OCRTimeoutError`: the client waits as long as the first
+    token may take, so either of the two can end the wait.
     """
     import httpx  # noqa: PLC0415  # comes with ollama, a core dependency
     import ollama  # noqa: PLC0415
@@ -61,6 +65,10 @@ def mapped_stream[T](stream: Iterator[T], base_url: str) -> Iterator[T]:
         if started:
             raise OCRError(message_of(exc)) from exc
         raise OllamaUnreachableError(unreachable(base_url, message_of(exc))) from exc
+    except httpx.ReadTimeout as exc:
+        if started:
+            raise OCRError(message_of(exc)) from exc
+        raise OCRTimeoutError(message_of(exc)) from exc
     finally:
         # The reader thread closes the outer generator to stop the server generating; without
         # this the inner HTTP response would stay open until garbage collection.

@@ -34,10 +34,10 @@ import os
 import sys
 
 from teachers_teammate.application.ports import ProviderPlugins
-from teachers_teammate.application.tool_composition import tool_providers
 from teachers_teammate.domain.model_listing import ModelListing, NameStatus
 from teachers_teammate.domain.providers import PROVIDERS, ProviderInfo
 from teachers_teammate.messages import plain_text
+from teachers_teammate.tool_composition import tool_providers
 
 ENDPOINTS: dict[str, str] = {"global": "mistral", "EU": "mistral_eu"}
 """The endpoints compared, by the name the report calls them, and the provider each one is."""

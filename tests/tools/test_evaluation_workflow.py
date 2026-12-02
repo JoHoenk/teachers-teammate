@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
+from teachers_teammate.application.ports import ModelPort
 from teachers_teammate.domain.proofreading.edits import EditPart
 from teachers_teammate.domain.proofreading.result import CorrectionOutcome
 from teachers_teammate.domain.proofreading.review import CorrectionReview, EditNote
@@ -27,6 +28,7 @@ from teachers_teammate.domain.proofreading.word_diff import text_offsets
 from teachers_teammate.domain.proofreading.edit_agreement import ordered_edits
 from tools.evaluation.report import compare, gates, groups, load
 from tools.evaluation.run import protocol, runner
+from tools.evaluation.run.ports import SessionRecorder
 from tools.evaluation.store import validate, writer
 from ._eval_store import _spans
 
@@ -157,6 +159,10 @@ class _Client:
         taken, self.requests = tuple(self.requests), []
         return taken
 
+    def wrap(self, model: str, port: ModelPort) -> ModelPort:
+        """Return *port*: this double records no request, the corrector is scripted."""
+        return port
+
 
 def _review(source: str, reference: str) -> CorrectionReview:
     """Return the review of one text: its one edit, explained."""
@@ -208,8 +214,8 @@ class _Harness:
         self._references = references
         self.probe = _Probe()
 
-    def new_client(self, seed: int) -> _Client:
-        """Return a recording client for *seed*."""
+    def new_recorder(self, seed: int) -> SessionRecorder:
+        """Return the recorder of one session: a client that keeps the requests here."""
         return _Client(seed)
 
     def new_factory(self, client, exchange, steps, profile) -> Callable[[str, float], Corrector]:
@@ -224,7 +230,7 @@ class _Harness:
         """Return the seams of this run."""
         return runner.Seams(
             probe=self.probe,
-            new_client=self.new_client,
+            new_recorder=self.new_recorder,
             new_factory=self.new_factory,
             new_sampler=lambda: None,
             now=lambda: f"{DATE}T18:00:00+00:00",

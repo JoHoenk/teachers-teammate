@@ -7,6 +7,9 @@ space, and a pair of a raw text and a corrected one that differs from it by whol
 
 ``markdown_documents`` draws the documents the canonical notation holds, so rendering one and
 reading the notation back is a round trip.
+
+``OCR_ENGINES`` draws an engine the app offers, with the model and the server address a run would
+read it with, so a property holds over every engine's declared facts.
 """
 
 from __future__ import annotations
@@ -14,6 +17,7 @@ from __future__ import annotations
 import hypothesis.strategies as st
 
 from teachers_teammate.domain.formatted_text import Block, FormattedDocument, Span, Style
+from teachers_teammate.domain.ocr_engines import ENGINES
 
 #: One word of a plain text: letters, optionally followed by one mark of punctuation.
 WORD = st.from_regex(r"[A-Za-zÄÖÜäöüß]{1,8}[.,!?]?", fullmatch=True)
@@ -172,3 +176,17 @@ def markdown_documents(draw: st.DrawFn) -> FormattedDocument:
             )
             blocks.append(Block("table", rows=rows))
     return FormattedDocument(tuple(blocks))
+
+
+# ── The OCR engines the app offers ───────────────────────────────────────────
+
+#: An engine the app offers, by id (``domain/ocr_engines.py``).
+OCR_ENGINES = st.sampled_from(sorted(ENGINES))
+
+#: The model a run reads pages with: none, one on the teacher's server, one on Ollama's.
+OCR_MODELS = st.sampled_from(["", "llava:11b", "gpt-oss:120b-cloud"])
+
+#: The server a run asks: this computer, one on the school's network, and Ollama's own.
+OLLAMA_ADDRESSES = st.sampled_from(
+    ["http://127.0.0.1:11434", "http://192.168.1.5:11434", "https://ollama.com"]
+)

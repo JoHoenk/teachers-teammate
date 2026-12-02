@@ -23,11 +23,7 @@ from typing import Any
 
 from ..config import INSTALLER_SETTING_KEYS, load_config_file
 from ..domain.anonymization import SECONDARY_MODEL_AUTO
-from ..domain.data_location import (
-    ENGINE_PPOCR,
-    RETIRED_OCR_ENGINES,
-    STAGE_ANONYMIZATION,
-)
+from ..domain.data_location import STAGE_ANONYMIZATION
 from ..domain.hardware_profile import HardwareProfile, profile_setting
 from ..domain.local_models import (
     PAGE_MODELS_ADDON_ID,
@@ -49,6 +45,7 @@ from ..domain.model_fit import (
     writing_picks,
 )
 from ..domain.model_tags import normalize_tag
+from ..domain.ocr_engines import EngineInfo, engine_info, replacement_of
 from ..domain.ollama_address import ServerLocator
 from ..domain.ollama_discovery import OllamaState
 from ..domain.performance_estimate import SpeedBand
@@ -385,13 +382,18 @@ def _current(values: Mapping[str, Any], key: str) -> str:
 
 
 def _reading_engine(current: Mapping[str, Any]) -> str:
-    """Return the saved reading engine; a removed one counts as the built-in reader.
+    """Return the saved reading engine; a removed one counts as the engine that replaced it.
 
-    The settings window turns a removed engine into the reader when it loads, but this has to
-    answer the same before it has: only ``ollama`` and ``ppocr`` are known from here on.
+    The settings window turns a removed engine into its replacement when it loads, but this has
+    to answer the same before it has.
     """
-    engine = _current(current, "ocr_engine").strip().lower()
-    return RETIRED_OCR_ENGINES.get(engine, engine)
+    return replacement_of(_current(current, "ocr_engine").strip().lower())
+
+
+def _engine_with_files(current: Mapping[str, Any]) -> EngineInfo | None:
+    """Return the chosen reading engine when it reads with its own model files, else ``None``."""
+    info = engine_info(_reading_engine(current))
+    return info if info is not None and info.own_models else None
 
 
 def _reading_plan(
@@ -404,12 +406,13 @@ def _reading_plan(
     """Return the reading settings, its summary row and the model it proposes."""
     if answers.hand_in is not HandIn.HANDWRITTEN:
         return {}, [], ""
-    if _reading_engine(current) == ENGINE_PPOCR:
+    reader = _engine_with_files(current)
+    if reader is not None:
         # A reader that is chosen is kept like any working choice (its files are downloaded
         # when they are missing); the assistant never proposes to switch to the reader.
         row = PlannedStep(
             stage=Stage.OCR,
-            provider=ENGINE_PPOCR,
+            provider=reader.id,
             model=READER_MODEL_NAME,
             installed=facts.reader_installed,
             kept=True,
@@ -547,7 +550,7 @@ def _downloads_plan(
     names_wanted: bool,
     extra_models: Sequence[str] = (),
     reading_tag: str,
-    reader_needed: bool,
+    reader: EngineInfo | None,
     page_models_needed: bool,
     correction_model: str,
     place: ProofreadingPlace,
@@ -585,11 +588,11 @@ def _downloads_plan(
                 extra=model != facts.spacy_model,
             )
         )
-    if reader_needed and not facts.reader_installed:
+    if reader is not None and not facts.reader_installed:
         downloads.append(
             PlannedDownload(
                 kind=DownloadKind.READER_MODEL,
-                name=ENGINE_PPOCR,
+                name=reader.id,
                 stage=Stage.OCR,
                 size_gb=READER_SIZE_GB,
             )
@@ -678,9 +681,7 @@ def build_setup_plan(
         names_wanted=names_wanted,
         extra_models=[extra_names_model(answers, facts)] if names_settings else [],
         reading_tag=reading_tag,
-        reader_needed=(
-            answers.hand_in is HandIn.HANDWRITTEN and _reading_engine(current) == ENGINE_PPOCR
-        ),
+        reader=(_engine_with_files(current) if answers.hand_in is HandIn.HANDWRITTEN else None),
         page_models_needed=(
             answers.hand_in is HandIn.HANDWRITTEN
             and normalize_preprocess_method(_current(current, "preprocess_method")) == "auto"

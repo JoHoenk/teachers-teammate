@@ -30,33 +30,43 @@ readings of one model differ; a sample reads a fixed draw of the pages, so a rep
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 import time
 
+from teachers_teammate.application.ports import ModelPort
 from teachers_teammate.config import DEFAULTS
-from teachers_teammate.domain.data_location import ENGINE_OLLAMA
-from teachers_teammate.domain.local_models import auto_identity
+from teachers_teammate.domain.ocr_engines import ENGINE_OLLAMA, auto_identity
 from teachers_teammate.exceptions import (
     ModelMissingError,
     OCRDeadlineError,
     OCRError,
     OllamaUnreachableError,
 )
-from teachers_teammate.infrastructure.ollama_client import OllamaClient
 from teachers_teammate.infrastructure.onnx.store import ModelStore
 from teachers_teammate.infrastructure.preprocessing.identity import available_page_steps
 from teachers_teammate.messages import message_of
 from tools.evaluation.core.hashing import file_sha256
 from tools.evaluation.core.revision import tool_revision
-from tools.evaluation.run.measure import MeasuredRun, RecordingClient, ServerProbe, VramSampler
+from tools.evaluation.run.measure import MeasuredRun, ServerProbe, VramSampler
 from tools.evaluation.run.ports import ProbePort
+from tools.evaluation.run.recording import Recorder
 
 from . import candidates, metrics, pages, runs
-from .engine import DEADLINE, READER, Answer, Ask, Engine, Model, Reader, detector_settings
+from .engine import (
+    DEADLINE,
+    READER,
+    Answer,
+    Ask,
+    Engine,
+    Model,
+    Reader,
+    detector_settings,
+    readings_for,
+)
 from .prepare import Preparation, Prepared
 from .presets import Preset
 from .readings import ReadingCache, key_of
@@ -125,36 +135,50 @@ def instruments(
 ) -> tuple[Engine, Gauge | None]:
     """Return the engine *plan* names and, for a model, how its run is measured.
 
-    The model's requests go through the proofreading tool's recording client, which sends them
-    as the app's client does (no seed is added), so the measured run can account for them.
+    A model's requests are watched by the tools' own port wrapper, so what the measured run
+    accounts for is what the engines sent; a page's own figures come from the app's client, which
+    reports every answer as it sends it.
     """
-    if plan.model == READER:
-        return engine_of(plan, store=store), None
-    client = RecordingClient(_url(plan))
+    reader_store = store or ModelStore()
     probe = ServerProbe(_url(plan))
+    if plan.model == READER:
+        return engine_of(plan, store=reader_store, probe=probe), None
+    recorder = Recorder()
     measured = MeasuredRun(
-        client=client,
+        client=recorder,
         probe=probe,
         model=plan.model,
         sampler=sampling.sampler if sampling else None,
         cpu_only=plan.cpu_only,
     )
     gauge = Gauge(measured, probe, sampling.name if sampling else "", plan.isolate)
-    return engine_of(plan, store=store, client=client), gauge
+    return engine_of(plan, store=reader_store, probe=probe, wrap=recorder.wrap), gauge
 
 
 def engine_of(
-    plan: Plan, *, store: ModelStore | None = None, client: OllamaClient | None = None
+    plan: Plan,
+    *,
+    store: ModelStore | None = None,
+    probe: ProbePort | None = None,
+    wrap: Callable[[str, ModelPort], ModelPort] | None = None,
 ) -> Engine:
-    """Return the engine *plan* names: the reader, or a model through *client*.
+    """Return the engine *plan* names: the reader, or a model, read through the app's engines.
 
     Raises:
         ValueError: for a card prompt no card of the model names.
     """
+    readings = readings_for(
+        _url(plan),
+        store=store or ModelStore(),
+        settings=detector_settings(plan.detector),
+        keep_off_card=plan.cpu_only,
+        probe=probe,
+        wrap=wrap,
+    )
     if plan.model == READER:
-        return Reader(store or ModelStore(), settings=detector_settings(plan.detector))
+        return Reader(readings)
     return Model(
-        client or OllamaClient(_url(plan)),
+        readings,
         plan.model,
         prompt=plan.prompt,
         cpu_only=plan.cpu_only,

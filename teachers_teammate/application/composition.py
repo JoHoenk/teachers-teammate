@@ -16,6 +16,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 import functools
 from pathlib import Path
+import tempfile
 from typing import TYPE_CHECKING
 
 import teachers_teammate
@@ -39,7 +40,6 @@ from ..infrastructure.ollama_install import OllamaProgramOnDisk
 from ..infrastructure.ollama_server_client import OllamaServerClient
 from ..infrastructure.onnx.store import ModelStore
 from ..infrastructure.option_mark_store import OptionMarkStore
-from ..infrastructure.performance_probe import PerformanceProbe
 from ..infrastructure.pip_addons import PipAddons
 from ..infrastructure.pipeline import OCRPipeline
 from ..infrastructure.release_feed import GitHubReleaseFeed
@@ -48,6 +48,8 @@ from ..infrastructure.sending_answers_file import SENDING_ANSWERS_FILE_NAME, Sen
 from ..infrastructure.spacy_models import SpacyModels
 from ..infrastructure.speed_store import SampleStore, now_stamp
 from ..infrastructure.stage_builder import (
+    EngineBuild,
+    JobAdditions,
     LlmBuilderWithKeys,
     PipelineComponentFactory,
     StageBuilder,
@@ -61,8 +63,9 @@ from ..infrastructure.storage_root import (
     resolve_data_root,
 )
 from ..infrastructure.teacher_work_store import TeacherWorkStore
-from ..interfaces import SleepBlocker
-from ..settings_schema import LogDetail
+from ..infrastructure.test_page import draw_test_page
+from ..interfaces import LoggingReporter, SleepBlocker
+from ..settings_schema import DEFAULTS, LogDetail
 from .addons import AddonService
 from .anonymization import AnonymizationService
 from .api_keys import ApiKeys
@@ -70,7 +73,7 @@ from .commands import DocumentCommands
 from .compare_candidates import ComparisonCandidates
 from .data_flow import DataFlowService, llm_online
 from .documents import DocumentQueries, forget_texts
-from .engines import PagePreview, exchange_identity
+from .engines import PagePreview, TextEngines, exchange_identity
 from .export import ExportService
 from .model_comparison import ComparisonParts, ModelComparisonService
 from .model_recommendations import ModelRecommendationService
@@ -91,7 +94,8 @@ from .run import RunParts, RunService, state_store_for, windows_for
 from .run_checks import CheckServices, RunChecks
 from .sending_answers import SendingAnswersService
 from .setup_plan import SetupService, ThisComputer
-from .speed_estimates import MeasuringConditions, SpeedEstimateService
+from .speed_estimates import MeasuringConditions, SpeedChoices, SpeedEstimateService
+from .speed_test import SpeedTest, SpeedTestParts, windows_of
 from .stored_results import StoredResults
 from .task_text import TaskTextService
 
@@ -101,6 +105,7 @@ if TYPE_CHECKING:
     from ..config import Config
     from ..domain.key_facts import KeyFacts
     from ..domain.ollama_address import ServerLocator
+    from ..domain.request_figures import RequestFigures
     from ..infrastructure.diagnostics import Diagnostics
     from ..interfaces import Reporter
     from .ports import ProofreadingUnit
@@ -395,11 +400,53 @@ def _speed_estimates(parts: _Parts, providers: ProviderService) -> SpeedEstimate
     return SpeedEstimateService(
         effective_model=providers.effective_model,
         ollama=parts.servers,
-        client_factory=OllamaClient,
         samples=parts.samples,
-        # The reading step prepares its test page with the page models a run reads with.
-        probe_factory=functools.partial(PerformanceProbe, model_store=parts.model_store),
+        speed_test=SpeedTest(_speed_test_parts(parts, providers)),
         conditions=MeasuringConditions(now=now_stamp, on_battery=power.on_battery),
+    )
+
+
+def _speed_test_parts(parts: _Parts, providers: ProviderService) -> SpeedTestParts:
+    """Return what the speed test measures through: a run's engines, and a drawn page.
+
+    The test is handed a way to build the engines of the choices it measures — the same
+    connections, context windows and page ports a run builds — so its requests are a run's
+    requests.  Only the drawing of the test page is the test's own; keeping it here is what makes
+    the page and the folder it lives in the composition's business.
+    """
+    online = functools.partial(
+        llm_online, provider_info=providers.get_provider_info, locate=parts.locate
+    )
+
+    def engines_for(
+        choices: SpeedChoices,
+        *,
+        stop_event: threading.Event | None,
+        figures: Callable[[RequestFigures], None],
+        tmp_dir: Path,
+    ) -> TextEngines:
+        """Return the engines a run with *choices* would use, over a client *stop_event* ends."""
+        build = EngineBuild(
+            factory=parts.component_factory,
+            model_store=parts.model_store,
+            reporter=LoggingReporter(),
+            locate=parts.locate,
+            windows=windows_of(choices),
+            ollama_url=choices.ollama_url,
+            timeout=float(DEFAULTS["ocr_timeout"]),
+        )
+        return build.text_engines(
+            OllamaClient(choices.ollama_url, cancel_event=stop_event),
+            online=lambda provider, model: online(provider, model, choices.ollama_url),
+            tmp_dir=tmp_dir,
+            added=JobAdditions(stop_event=stop_event, figures=figures),
+        )
+
+    return SpeedTestParts(
+        ollama=parts.servers,
+        engines_for=engines_for,
+        draw_page=draw_test_page,
+        scratch=tempfile.TemporaryDirectory,
     )
 
 
@@ -652,8 +699,10 @@ def _proofreading_unit(
             client,
             online=lambda provider, model: online(provider, model, config.ollama_url),
             tmp_dir=None,
-            names=builder.build_anonymizer() if config.anonymization_enabled else None,
-            sampler=StepSampler(collector),
+            added=JobAdditions(
+                names=builder.build_anonymizer() if config.anonymization_enabled else None,
+                sampler=StepSampler(collector),
+            ),
         )
         return engines.proofreader(engines.proofread_spec(config))
 

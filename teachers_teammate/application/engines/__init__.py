@@ -43,7 +43,7 @@ from ._proofread_text import (
     names_left_hidden,
     restore_personal_info,
 )
-from ._runner import StepOutcome, StepRunner
+from ._runner import StepAnswer, StepRunner
 from ._scan_places import PendingPlaces, ScanPlaces, opcodes
 from ._text_first import TextFirstExchange
 
@@ -67,7 +67,7 @@ __all__ = [
     "ProofreadText",
     "ScanPlaces",
     "SpeedSampler",
-    "StepOutcome",
+    "StepAnswer",
     "StepRunner",
     "TextEngines",
     "TextFirstExchange",

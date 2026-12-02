@@ -3,8 +3,8 @@
 This is what decides ``OllamaModelSpec.structured_output`` in the catalog.  It asks the model the
 app's own questions: the run is
 :class:`~teachers_teammate.application.engines.TextFirstExchange` — ① the corrected text, ② the explanation of every change, ③ the
-unclear wording — on the app's ``OllamaPort`` with every request recorded
-(``run/app_corrector.ExchangePort``).  No request is rebuilt here, so the check cannot drift from
+unclear wording — on the app's own connection to the model, with every request recorded
+(``run/recording.RecordedPort``).  No request is rebuilt here, so the check cannot drift from
 the app: the prompt, the answers' shapes, the window check, the timeouts, the cut-off retry, the
 text budget and what a failed step means are the app's.
 
@@ -30,9 +30,8 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Sequence, Set
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING
 
-from teachers_teammate.domain.context_budget import ContextBudget
+from teachers_teammate.domain.context_budget import BASE_NUM_CTX, ContextBudget
 from teachers_teammate.domain.correction_policy import cut_off_tries
 from teachers_teammate.domain.formatted_text import TextFormat
 from teachers_teammate.domain.proofreading.edit_agreement import count_explained
@@ -44,18 +43,14 @@ from ..core.modes import Step
 from ..metrics.offsets import char_spans_to_tokens
 from ..metrics.quality import untouched_spans
 from ..run.app_corrector import (
-    ExchangePort,
     ScriptedPort,
-    StepSent,
     exchange_budget,
     exchange_systems,
     run_exchange,
 )
+from ..run.recording import PortFor, RecordedPort, Recorder, StepSent
 from .check_rule import CheckRule, CheckRun, Decision, FirstTry, Verdict
 from .gate1_fixtures import FIXTURES, Fixture
-
-if TYPE_CHECKING:
-    from ..run.ports import ChatPort
 
 RUNS_AT_TEMPERATURE = 3
 """How often each fixture runs at a temperature above 0: a check that passes once says little."""
@@ -318,7 +313,7 @@ def _coverage(sent_text: SentText, source_plain: str, corrected_plain: str) -> t
     return covered, late
 
 
-def seed_settings(port: ChatPort, tag: str) -> str:
+def seed_settings(url: str, tag: str) -> str:
     """Return the sampling settings *tag* ships with, as one line for the report.
 
     ``temperature`` and ``num_ctx`` are left out: the app overrides both on every request.
@@ -326,8 +321,6 @@ def seed_settings(port: ChatPort, tag: str) -> str:
     import json  # noqa: PLC0415
     import urllib.request  # noqa: PLC0415
 
-    client = getattr(port, "client", None)
-    url = getattr(client, "base_url", None) or "http://127.0.0.1:11434"
     request = urllib.request.Request(
         f"{str(url).rstrip('/')}/api/show",
         data=json.dumps({"model": tag}).encode(),
@@ -393,13 +386,21 @@ class StructuredOutputCheck:
 
     def __init__(
         self,
-        chat: ChatPort,
+        ports: PortFor,
+        *,
+        window: int = BASE_NUM_CTX,
         rule: CheckRule | None = None,
         timeout: float = 300.0,
         compact_json: str = "catalog",
         deadline: float | None = None,
     ):
-        self._chat = chat
+        """Check every fixture over *ports*, the app's connection to a model by its tag.
+
+        *window* is the context window those connections are opened at; the budgets a text is cut
+        by and the memory checks are read from it.
+        """
+        self._ports = ports
+        self._window = window
         self._rule = rule or CheckRule()
         self._timeout = timeout
         self._compact_json = compact_json
@@ -422,7 +423,7 @@ class StructuredOutputCheck:
     @property
     def window(self) -> int:
         """Return the context window the check sends at."""
-        return window_of(self._chat)
+        return self._window
 
     @property
     def compact_json(self) -> str:
@@ -586,11 +587,12 @@ class StructuredOutputCheck:
             return [sent]
         if on_request is not None:
             on_request(tag, fixture.name, run_number, 1)
-        port = ExchangePort(
-            self._chat,
-            tag,
-            num_ctx=self.window,
-            timeout=self._timeout if timeout is None else timeout,
+        recorder = Recorder()
+        port = RecordedPort(
+            self._ports(tag),
+            recorder=recorder,
+            model=tag,
+            timeout=timeout,
             deadline=self.deadline_of(fixture),
         )
         run_exchange(
@@ -601,14 +603,7 @@ class StructuredOutputCheck:
             port=port,
             cut_off_tries=cut_off_tries(online=False, temperature=temperature),
         )
-        return [replace(sent, steps=port.sent)]
-
-
-def window_of(chat: ChatPort) -> int:
-    """Return the context window *chat* sends at (the app's default when it does not say)."""
-    from teachers_teammate.domain.context_budget import BASE_NUM_CTX  # noqa: PLC0415
-
-    return int(getattr(chat, "num_ctx", BASE_NUM_CTX))
+        return [replace(sent, steps=recorder.sent)]
 
 
 def report_lines(runs: Iterator[CheckRun] | list[CheckRun], rule: CheckRule) -> list[str]:

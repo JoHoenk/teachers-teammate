@@ -12,7 +12,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from ...domain.formatted_text import TextFormat
+    from ...domain.request_figures import RequestFigures
     from ...messages import Message
     from ..ports import ModelPort
 
@@ -37,11 +40,13 @@ class PortEvaluator(Evaluator):
         *,
         temperature: float = 0.0,
         think: bool | str = False,
+        on_figures: Callable[[RequestFigures], None] | None = None,
     ) -> None:
         self._port = port
         self._prompt = prompt or DEFAULTS["evaluate_prompt"]
         self._temperature = temperature
         self._think = think
+        self._on_figures = on_figures
 
     def evaluate(
         self, corrected: str, language: str, *, text_format: TextFormat
@@ -59,6 +64,8 @@ class PortEvaluator(Evaluator):
                 answer_tokens=EVALUATION_ANSWER_TOKENS,
             )
         )
+        if self._on_figures is not None:
+            self._on_figures(answer.figures)
         if answer.failure:
             # A review is optional: one that could not be written is a warning on the file, and
             # the proofreading it was asked about is stored all the same.

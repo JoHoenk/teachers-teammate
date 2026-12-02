@@ -13,7 +13,7 @@ dependency.  It belongs to the evaluation baseline: the app's own steps carry th
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, Field
 
@@ -31,6 +31,9 @@ from .sentence_review import (
     SentenceNote,
     UnclearNote,
 )
+
+if TYPE_CHECKING:
+    from teachers_teammate.application.ports import NotationReader
 
 CONTRACT_VERSION = ANSWER_FORMAT_VERSION
 """Bumped (in ``answer_format.py``) whenever the answer format or the schema changes: it is
@@ -113,7 +116,7 @@ class Repairs:
 
 
 def clean_answer(
-    answer: CorrectionAnswer, text_format: TextFormat
+    answer: CorrectionAnswer, text_format: TextFormat, notation: NotationReader
 ) -> tuple[CorrectionAnswer, Repairs]:
     """Return *answer* with the three things removed that are not proofreading.
 
@@ -122,27 +125,23 @@ def clean_answer(
     cheap to recognise and none of them a judgement about the correction itself:
 
     * Markup in a plain text (``**went**``): removed, as the corrections-only path already
-      does with :func:`~teachers_teammate.infrastructure.ocr_formats.normalize_llm_answer`.
-      A Markdown text is left alone: there the marks are the student's.
+      does when it reads the answer (:meth:`~teachers_teammate.application.ports.NotationReader.
+      normalize`).  A Markdown text is left alone: there the marks are the student's.
     * A ``corrected`` that is not the sentence (:data:`UNRELATED_RATIO`): the sentence stays
       as it was, because a placeholder must never replace the student's words, and so do not
       its changes, which would explain corrections the text does not carry.
     * A change whose ``original`` and ``corrected`` are the same words: dropped, because it
       explains nothing.
     """
-    from teachers_teammate.domain.text import Text  # noqa: PLC0415
-    from teachers_teammate.infrastructure.ocr_formats import looks_like_markup  # noqa: PLC0415
-
     marks = noop = junk = 0
     sentences: list[SentenceReview] = []
     for sentence in answer.sentences:
         corrected = sentence.corrected
         changes = sentence.changes
         if text_format != "markdown" and corrected.strip():
-            if looks_like_markup(corrected) and not looks_like_markup(sentence.original):
-                cleaned = Text.parse(corrected, "markdown").plain
-                marks += cleaned != corrected
-                corrected = cleaned
+            cleaned = notation.normalize(corrected, text_format="plain", source=sentence.original)
+            marks += cleaned != corrected
+            corrected = cleaned
         if corrected.strip() and sentence.original.strip():
             if similarity(_normal(sentence.original), _normal(corrected)) < UNRELATED_RATIO:
                 junk += 1

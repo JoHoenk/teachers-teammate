@@ -288,11 +288,12 @@ go back to the caller as run events; the engines keep no reporter. Every answer 
 seconds and how it ended; the caller turns them into speed samples.
 
 **The evaluation tools** call the Engine API as the app does: a proofreader with the steps they
-measure, a reader for a page, and the one-request baseline registered as their own exchange. A
-recording wraps the `ModelPort` they are given; where a check measures the request body itself
-(the request goldens, the protocol fingerprint, the gate's chat port), it records beneath the
-app's own `OllamaPort` instead, so what it hashes is what the server receives. Nothing subclasses
-an adapter.
+measure, a reader for a page, and the one-request baseline registered as their own exchange. What
+they keep is one wrapper around the `ModelPort`: `Recorder` (`tools/evaluation/run/recording.py`),
+whose `wrap(model, port)` the composition root hands to `tool_engines`, so every connection a
+measured run opens records its answer, its figures and how it ended. Where a check measures the
+request body itself (the request goldens, the protocol fingerprint), it sends through that same
+wrapper, so what it hashes is what the server receives. Nothing subclasses an adapter.
 
 ## Run
 
@@ -538,11 +539,11 @@ Where the code differs, a test holds the difference and it only shrinks:
 | Housekeeping | `application/stored_results.py`, `releases.py`; the logging helpers of `application/composition.py` |
 | Ports | `interfaces.py` (stages), `application/ports.py` (a library of its own, so an adapter can name a port) |
 | `ModelPort` adapters | `infrastructure/proofreading/ollama_port.py`, `langchain_port.py`; `infrastructure/model_connections.py` opens them |
-| Composition root | `application/composition.py`, `gui/composition.py`, `gui/__main__.py`, `cli_composition.py`, `__main__.py`, `frozen_entry.py`, `frozen_modes.py` |
+| Composition root | `application/composition.py`, `gui/composition.py`, `gui/__main__.py`, `cli_composition.py`, `tool_composition.py` and `tool_files.py` (the evaluation tools'), `__main__.py`, `frozen_entry.py`, `frozen_modes.py` |
 | One-request baseline | `tools/evaluation/run/one_request/exchange.py`, an exchange the tools register |
 | Ollama ports | `OllamaServer`, `OllamaProgram` and `ServerDiscovery` in `application/ports.py`, each keeping nothing, over `infrastructure/ollama_server_client.py`, `ollama_install.py` and `ollama_discovery.py`; the memory and the policy are `OllamaServerService`'s, which names no infrastructure module |
 | Provider contract | `ProviderPlugin` in `infrastructure/llm_factory.py` (`PROVIDER`, `create`, `models`), which `LlmFactoryProviders` answers for *ProviderPlugins*; the Mistral plug-ins still take their list's labels from `texts/models.py` |
-| Speed test | `infrastructure/performance_probe.py`, its own requests through the Ollama client, whose last snapshot it hands to `OllamaServerService.hold`; in the GUI a query task, without a stop |
+| Speed test | `application/speed_test.py`, a run's spec per step asked of the Text engines with the rates read off `RequestFigures`, whose `fault` says why a request got no answer; the page drawn by `infrastructure/test_page.py`; the server's facts and the warm-up asked through *OllamaServer* |
 | Send acknowledgements | `sending_answers.json` in the config root, through `infrastructure/sending_answers_file.py` and `application/sending_answers.py`; `gui/_privacy_settings.py` words them |
 | Key fallback | `keys.json` in the config root, through `infrastructure/credential_store.py` |
 

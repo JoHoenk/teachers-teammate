@@ -18,13 +18,15 @@ from pathlib import Path
 
 from platformdirs import user_cache_dir
 
-from tools.evaluation.core.formats import FormatError, check_format, write_text_atomic
+from tools.evaluation.core.formats import FormatError, check_format
 from tools.evaluation.core.hashing import sha256_json
+from tools.evaluation.store.files import write_text_atomic
 
 from .engine import Answer, Ask
 
-FORMAT = 3
-"""The version of a cached reading; another version is read again, not guessed at."""
+FORMAT = 4
+"""The version of a cached reading, whose text is the app's plain text of the page; another
+version is read again, not guessed at."""
 
 APP_NAME = "teachers-teammate"
 """The app whose cache folder this sits under, spelled the way the app spells it."""

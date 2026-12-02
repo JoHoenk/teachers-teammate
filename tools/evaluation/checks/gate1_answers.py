@@ -25,7 +25,6 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -221,11 +220,6 @@ class Answer:
             deadline_hit=bool(data.get("deadline_hit", False)),
             request_profile=recorded,
         )
-
-
-def text_sha256(text: str) -> str:
-    """Return the hash of *text*, so a changed fixture is recognised."""
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def answers_path(directory: Path, num_ctx: int, temperature: float | None, now: datetime) -> Path:

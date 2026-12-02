@@ -13,11 +13,11 @@ from typing import Any
 
 import pytest
 
-from teachers_teammate.application.tool_composition import tool_engines
 from teachers_teammate.domain.formatted_text import TextFormat
 from teachers_teammate.domain.request_profile import DEFAULT_REQUEST_PROFILE
 from teachers_teammate.infrastructure.ollama_client import OllamaClient
 from teachers_teammate.infrastructure.ollama_request import ChatStats
+from teachers_teammate.tool_composition import tool_engines
 from tools.evaluation.core.modes import ALL_STEPS, Exchange, Step
 from tools.evaluation.run.app_corrector import proofreader_factory
 

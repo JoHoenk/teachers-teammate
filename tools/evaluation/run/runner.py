@@ -37,7 +37,7 @@ from . import session as sessions
 from .app_corrector import CorrectorFactory
 from .comparison import WritingModelComparison, text_of
 from .measure import VramSampler
-from .ports import ProbePort, RecordingPort, ServerUnavailableError
+from .ports import ProbePort, ServerUnavailableError, SessionRecorder
 from .progress import Progress
 
 if TYPE_CHECKING:
@@ -160,9 +160,10 @@ class Seams:
     """Everything that reaches a server, a card or the clock; a test replaces each."""
 
     probe: ProbePort
-    new_client: Callable[[int], RecordingPort]
+    new_recorder: Callable[[int], SessionRecorder]
+    """``(seed) -> the recorder of one session``: what watches and times its requests."""
     new_factory: Callable[
-        [RecordingPort, Exchange, tuple[Step, ...], RequestProfile], CorrectorFactory
+        [SessionRecorder, Exchange, tuple[Step, ...], RequestProfile], CorrectorFactory
     ]
     new_sampler: Callable[[], VramSampler | None]
     now: Callable[[], str]
@@ -519,12 +520,12 @@ def _run_session(
         ServerUnavailableError: a text failed and the server no longer answers.  That answer is
             not written: an outage is not the model's failure.
     """
-    client = seams.new_client(item.seed)
+    recorder = seams.new_recorder(item.seed)
     factory = seams.new_factory(
-        client, item.exchange, item.steps, matrix.profile_of(item.model, item.temperature)
+        recorder, item.exchange, item.steps, matrix.profile_of(item.model, item.temperature)
     )
     measured = measure.MeasuredRun(
-        client=client,
+        client=recorder,
         probe=seams.probe,
         model=item.model,
         sampler=seams.new_sampler(),

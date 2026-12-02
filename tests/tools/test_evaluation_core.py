@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import os
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -46,6 +47,7 @@ from tools.evaluation.core.records import (
 )
 from tools.evaluation.core.performance import RequestStats
 from tools.evaluation.metrics import offsets
+from tools.evaluation.store import files
 
 SOURCE = "Gestern hat sie ins Kino gegangen mit sein Freundin."
 REFERENCE = "Gestern ist sie mit ihrer Freundin ins Kino gegangen."
@@ -1152,7 +1154,7 @@ def test_a_written_file_has_sorted_keys_and_one_record_per_line(tmp_path: Path) 
     """
     path = tmp_path / "records.jsonl"
 
-    formats.write_jsonl(path, [{"b": 1, "a": 2}, {"c": 3}])
+    files.write_jsonl(path, [{"b": 1, "a": 2}, {"c": 3}])
 
     lines = path.read_text(encoding="utf-8").splitlines()
     assert lines == ['{"a": 2, "b": 1}', '{"c": 3}']
@@ -1165,7 +1167,7 @@ def test_appending_keeps_what_was_there(tmp_path: Path) -> None:
     Then   both are there, in order
     """
     path = tmp_path / "records.jsonl"
-    formats.write_jsonl(path, [{"a": 1}])
+    files.write_jsonl(path, [{"a": 1}])
 
     formats.append_jsonl(path, [{"a": 2}])
 
@@ -1211,8 +1213,8 @@ def test_a_written_run_file_is_byte_identical_when_written_twice(tmp_path: Path)
 
     first = tmp_path / "first.run.jsonl"
     second = tmp_path / "second.run.jsonl"
-    formats.write_jsonl(first, run.lines())
-    formats.write_jsonl(second, run.lines())
+    files.write_jsonl(first, run.lines())
+    files.write_jsonl(second, run.lines())
 
     assert first.read_bytes() == second.read_bytes()
 
@@ -1229,7 +1231,7 @@ def test_a_run_file_read_from_disk_is_the_one_written(tmp_path: Path) -> None:
         answers=(Answer(text="de/de-01", text_sha256=_record().text_sha256, output=REFERENCE),),
     )
     path = tmp_path / "run.run.jsonl"
-    formats.write_jsonl(path, run.lines())
+    files.write_jsonl(path, run.lines())
 
     back = read_run_file(formats.read_jsonl(path))
 
@@ -1256,18 +1258,18 @@ def test_the_header_line_says_what_it_is() -> None:
 def test_a_write_that_fails_leaves_the_old_file_intact(tmp_path: Path, monkeypatch) -> None:
     """
     Given  a file with one record
-    When   a rewrite fails while it replaces the file
+    When   a rewrite fails while the app's writer swaps the file in
     Then   the old file is still there, unchanged
     """
     path = tmp_path / "records.jsonl"
-    formats.write_jsonl(path, [{"a": 1}])
+    files.write_jsonl(path, [{"a": 1}])
 
-    def refuse(self: Path, target: Path) -> None:
+    def refuse(source: str, target: str) -> None:
         raise OSError("disk full")
 
-    monkeypatch.setattr(Path, "replace", refuse)
+    monkeypatch.setattr(os, "replace", refuse)
     with pytest.raises(OSError, match="disk full"):
-        formats.write_jsonl(path, [{"a": 2}])
+        files.write_jsonl(path, [{"a": 2}])
 
     assert formats.read_jsonl(path) == [{"a": 1}]
 
@@ -1279,7 +1281,7 @@ def test_a_torn_last_line_is_left_out_and_reported(tmp_path: Path) -> None:
     Then   the complete records come back and the torn line is named
     """
     path = tmp_path / "run.run.jsonl"
-    formats.write_jsonl(path, [{"a": 1}, {"b": 2}])
+    files.write_jsonl(path, [{"a": 1}, {"b": 2}])
     with path.open("a", encoding="utf-8") as handle:
         handle.write('{"c": 3')
 
@@ -1328,7 +1330,7 @@ def test_a_run_file_cut_mid_answer_reads_with_the_torn_line_noted(tmp_path: Path
         answers=(Answer(text="de/de-01", text_sha256=_record().text_sha256, output=REFERENCE),),
     )
     path = tmp_path / "run.run.jsonl"
-    formats.write_jsonl(path, run.lines())
+    files.write_jsonl(path, run.lines())
     with path.open("a", encoding="utf-8") as handle:
         handle.write('{"format": 2, "type": "answer", "text": "de/de-02"')
 

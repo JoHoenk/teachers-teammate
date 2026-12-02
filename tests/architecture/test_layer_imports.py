@@ -47,6 +47,8 @@ _COMPOSITION_MODULES: frozenset[str] = frozenset(
         "frozen_modes.py",
         "gui/__main__.py",
         "gui/composition.py",
+        "tool_composition.py",
+        "tool_files.py",
     }
 )
 
@@ -62,6 +64,8 @@ _CORE_MODULES = {
     "settings_schema",
 }
 _CLI_MODULES = {"cli", "cli_composition", "__main__"}
+#: Roots in the package folder that ``application_lib`` builds.
+_APPLICATION_ROOTS = {"tool_composition", "tool_files"}
 
 
 def _own_parts(relative: Path) -> list[str]:
@@ -88,6 +92,8 @@ def _layer_of(parts: list[str], package: Path) -> str:
         return "core"
     if first in _CLI_MODULES:
         return "cli"
+    if first in _APPLICATION_ROOTS:
+        return "application"
     if first in {"frozen_entry", "frozen_modes"}:
         return "gui"
     raise AssertionError(f"{first} is in no layer: add it to teachers_teammate/BUILD and here")
@@ -256,10 +262,7 @@ TARGET_ALLOWED: dict[str, frozenset[str]] = {
 }
 
 #: The modules that build the concrete classes, one per entry point, and the shared ones.
-_TARGET_COMPOSITION = _COMPOSITION_MODULES | {
-    "application/composition.py",
-    "application/tool_composition.py",
-}
+_TARGET_COMPOSITION = _COMPOSITION_MODULES | {"application/composition.py"}
 
 #: Today's core and package modules by the target layer they belong to.  ``config.py`` saves the
 #: settings itself; that part becomes the *SettingsStore* adapter.
@@ -318,7 +321,6 @@ CROSSINGS: dict[tuple[str, str], frozenset[str]] = {
             "infrastructure/input_providers.py",
             "infrastructure/ollama_client.py",
             "infrastructure/onnx/store.py",
-            "infrastructure/performance_probe.py",
             "infrastructure/pipeline.py",
             "infrastructure/ppocr/engine.py",
             "infrastructure/proofreading/langchain_port.py",
@@ -598,20 +600,16 @@ def test_the_inner_layers_reach_outside_the_process_only_where_listed() -> None:
 #: AI-resources APIs and read domain values.  Their own modules are theirs.
 _TOOLS_LAYERS = frozenset({"domain", "application", "ports"})
 
-#: The one root the tools may name: it wires the engines and the adapters a measured run asks, the
-#: way an entry point names its composition.  Naming it crosses no layer, so it is not a crossing.
-TOOL_ROOTS: frozenset[str] = frozenset({"application.tool_composition"})
+#: The tools' composition roots, which they name as an entry point names its own: no crossing.
+TOOL_ROOTS: frozenset[str] = frozenset({"tool_composition", "tool_files"})
 
 #: The app modules each tool still imports besides those: tool module -> the modules it names.  Only
 #: shrinks; the tools take the APIs they use, and this is empty once they do.
 TOOL_CROSSINGS: dict[str, frozenset[str]] = {
     "tools/dev/ocr_page_tokens.py": frozenset(
         {
-            "infrastructure.ocr_processor",
             "infrastructure.ollama_client",
-            "infrastructure.ollama_request",
             "infrastructure.onnx",
-            "infrastructure.performance_probe",
             "infrastructure.preprocessing",
         }
     ),
@@ -623,49 +621,16 @@ TOOL_CROSSINGS: dict[str, frozenset[str]] = {
             "texts.install",
         }
     ),
-    "tools/evaluate.py": frozenset({"infrastructure.ollama_client"}),
-    "tools/evaluation/checks/model_fit.py": frozenset({"infrastructure.ollama_request"}),
-    "tools/evaluation/checks/smoke.py": frozenset({"infrastructure.ollama_request"}),
-    "tools/evaluation/core/performance.py": frozenset({"infrastructure.ollama_request"}),
-    "tools/evaluation/run/app_corrector.py": frozenset(
-        {"infrastructure.ollama_client", "infrastructure.proofreading"}
-    ),
-    "tools/evaluation/run/measure.py": frozenset(
-        {"infrastructure.ollama_client", "infrastructure.ollama_request"}
-    ),
-    "tools/evaluation/run/one_request/correction.py": frozenset(
-        {
-            "infrastructure.ocr_formats",
-            "infrastructure.ollama_client",
-            "infrastructure.proofreading",
-        }
-    ),
-    "tools/evaluation/run/one_request/correction_schema.py": frozenset(
-        {"infrastructure.ocr_formats"}
-    ),
-    "tools/evaluation/run/ports.py": frozenset(
-        {"infrastructure.ollama_client", "infrastructure.ollama_request"}
-    ),
     "tools/evaluation/run/protocol.py": frozenset(
         {"infrastructure.ollama_client", "infrastructure.ollama_request"}
     ),
-    "tools/evaluation/run/replay.py": frozenset({"infrastructure.ollama_client"}),
-    "tools/ocr_eval/cli.py": frozenset({"infrastructure.ollama_client", "infrastructure.onnx"}),
+    "tools/ocr_eval/cli.py": frozenset({"infrastructure.onnx"}),
     "tools/ocr_eval/engine.py": frozenset(
-        {
-            "infrastructure.ocr_processor",
-            "infrastructure.ollama_client",
-            "infrastructure.onnx",
-            "infrastructure.performance_probe",
-            "infrastructure.ppocr",
-        }
+        {"infrastructure.ollama_client", "infrastructure.onnx", "infrastructure.ppocr"}
     ),
-    "tools/ocr_eval/metrics.py": frozenset({"infrastructure.ocr_formats"}),
     "tools/ocr_eval/pages.py": frozenset({"infrastructure.input_providers"}),
     "tools/ocr_eval/prepare.py": frozenset({"infrastructure.onnx", "infrastructure.preprocessing"}),
-    "tools/ocr_eval/runner.py": frozenset(
-        {"infrastructure.ollama_client", "infrastructure.onnx", "infrastructure.preprocessing"}
-    ),
+    "tools/ocr_eval/runner.py": frozenset({"infrastructure.onnx", "infrastructure.preprocessing"}),
     "tools/verify_model_catalog.py": frozenset({"infrastructure.ollama_client"}),
 }
 
@@ -749,7 +714,7 @@ def _crossings_of(path: Path, stated: Container[str] = ()) -> set[str]:
     for module, alias in _app_imported(path):
         name = f"{module}.{alias.name}" if module else alias.name
         target = name.split(".")[1:]
-        if ".".join(target[:2]) in TOOL_ROOTS or ".".join(target) in stated:
+        if (target and target[0] in TOOL_ROOTS) or ".".join(target) in stated:
             continue
         if target and _target_of(target) not in _TOOLS_LAYERS:
             found.add(".".join(target[:2]))

@@ -12,6 +12,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from teachers_teammate.domain.context_budget import BASE_NUM_CTX
+from teachers_teammate.domain.request_profile import proofreading_options
 from teachers_teammate.exceptions import (
     OCRError,
     OCRTimeoutError,
@@ -19,9 +21,9 @@ from teachers_teammate.exceptions import (
     ResponseTruncatedError,
     RunStoppedError,
 )
-from teachers_teammate.infrastructure import ollama_client, ollama_request
-from teachers_teammate.infrastructure.ollama_request import ChatStats
+from teachers_teammate.infrastructure import ollama_client
 from teachers_teammate.infrastructure.ollama_client import OllamaClient
+from teachers_teammate.infrastructure.ollama_request import ChatStats
 from teachers_teammate.messages import MessageKey
 
 
@@ -1009,7 +1011,7 @@ def test_chat_refuses_a_request_that_cannot_fit_the_context_window(monkeypatch) 
 
     with pytest.raises(ResponseTruncatedError, match="too long for the model's working memory"):
         OllamaClient("http://127.0.0.1:11434").chat(
-            "m", too_long, options=ollama_request.proofreading_options(0.7)
+            "m", too_long, options=proofreading_options(0.7, BASE_NUM_CTX)
         )
 
     mock_ollama.Client.return_value.chat.assert_not_called()
@@ -1026,7 +1028,7 @@ def test_chat_sends_a_request_that_fits_the_context_window(monkeypatch) -> None:
     page = "Ein Satz mit vielen Wörtern. " * 80  # ~2.3k characters
 
     result = OllamaClient("http://127.0.0.1:11434").chat(
-        "m", page, options=ollama_request.proofreading_options(0.7), system="Korrigiere."
+        "m", page, options=proofreading_options(0.7, BASE_NUM_CTX), system="Korrigiere."
     )
 
     assert result == "Fertig."

@@ -196,6 +196,8 @@ class Request:
     method: str
     path: str
     body: dict[str, Any]
+    raw: bytes = b""
+    """The body exactly as it came over the wire, which is what "one request shape" compares."""
 
 
 @dataclass(frozen=True)
@@ -439,10 +441,10 @@ class FakeOllama:
 
     # ── what a test reads back ────────────────────────────────────────────────
 
-    def record(self, method: str, path: str, body: dict[str, Any]) -> None:
-        """Remember one request the app made."""
+    def record(self, method: str, path: str, body: dict[str, Any], *, raw: bytes = b"") -> None:
+        """Remember one request the app made, with its body as it came over the wire."""
         with self._lock:
-            self.requests.append(Request(method, path, body))
+            self.requests.append(Request(method, path, body, raw))
 
     def record_pull(self, tag: str) -> None:
         """Remember that *tag* was pulled, and install it as a real server would."""
@@ -467,6 +469,15 @@ class FakeOllama:
         """Return the bodies of the chat requests the app made, in order."""
         with self._lock:
             return [request.body for request in self.requests if request.path == "/api/chat"]
+
+    def chat_raws(self) -> list[bytes]:
+        """Return the bodies of the chat requests exactly as they came, in order.
+
+        Two places that send one request must send the same bytes; a test compares these instead
+        of the parsed bodies, which would forgive a changed key order or a dropped whitespace.
+        """
+        with self._lock:
+            return [request.raw for request in self.requests if request.path == "/api/chat"]
 
     # ── life cycle ────────────────────────────────────────────────────────────
 
@@ -529,8 +540,8 @@ def _handler_for(fake: FakeOllama) -> type[BaseHTTPRequestHandler]:
 
         def _dispatch(self, method: str) -> None:
             """Answer the one request this handler was built for."""
-            body = self._read_body()
-            fake.record(method, self.path, body)
+            body, raw = self._read_body()
+            fake.record(method, self.path, body, raw=raw)
             if method == "GET" and self.path == "/api/version":
                 self._json({"version": fake.version})
             elif method == "GET" and self.path == "/api/tags":
@@ -555,16 +566,17 @@ def _handler_for(fake: FakeOllama) -> type[BaseHTTPRequestHandler]:
             fake.drop(model)
             self._json({"model": model, "created_at": MODIFIED_AT, "response": "", "done": True})
 
-        def _read_body(self) -> dict[str, Any]:
-            """Return the JSON body of the request, or ``{}`` when it has none."""
+        def _read_body(self) -> tuple[dict[str, Any], bytes]:
+            """Return the JSON body of the request and its bytes, ``{}`` when it has none."""
             length = int(self.headers.get("Content-Length") or 0)
             if not length:
-                return {}
+                return {}, b""
+            raw = self.rfile.read(length)
             try:
-                parsed = json.loads(self.rfile.read(length))
+                parsed = json.loads(raw)
             except ValueError:
-                return {}
-            return parsed if isinstance(parsed, dict) else {}
+                return {}, raw
+            return (parsed, raw) if isinstance(parsed, dict) else ({}, raw)
 
         def _json(self, payload: dict[str, Any], *, status: int = 200) -> None:
             """Answer with *payload* as JSON."""

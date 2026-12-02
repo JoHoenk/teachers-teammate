@@ -16,15 +16,16 @@ from typing import cast
 import pytest
 
 from teachers_teammate.application.engines import ChunkingCorrector
-from teachers_teammate.application.tool_composition import tool_connections, tool_engines
 from teachers_teammate.domain.context_budget import BASE_NUM_CTX
 from teachers_teammate.domain.request_profile import DEFAULT_REQUEST_PROFILE, RequestProfile
-from teachers_teammate.exceptions import StageError, StageErrorKind
+from teachers_teammate.exceptions import OllamaUnreachableError, StageError, StageErrorKind
+from teachers_teammate.messages import cannot_connect
 from teachers_teammate.infrastructure.ollama_client import OllamaClient
 from teachers_teammate.infrastructure.ollama_request import ChatStats
 from teachers_teammate.infrastructure.onnx.store import ModelStore
 from teachers_teammate.infrastructure.speed_store import SampleStore
 from teachers_teammate.interfaces import Corrector
+from teachers_teammate.tool_composition import tool_connections, tool_engines
 from tests.conftest import make_config, text_engines
 from tools.evaluation.core.modes import ALL_STEPS, Exchange, Step
 from tools.evaluation.run.app_corrector import (
@@ -325,7 +326,7 @@ class _OneStepClient:
         """Record the system prompt of the request, and answer it."""
         self.systems.append(system)
         if self.fail:
-            raise ConnectionError("no server")
+            raise OllamaUnreachableError(cannot_connect("http://x"))
         return self.corrected, ChatStats()
 
     @property
@@ -381,7 +382,7 @@ def test_a_correct_only_file_whose_step_one_failed_keeps_its_failure() -> None:
 
     assert raised.value.kind == StageErrorKind.PROVIDER
     assert raised.value.stage == "correction"
-    assert "no server" in str(raised.value)
+    assert str(cannot_connect("http://x")) in str(raised.value)
 
 
 @pytest.mark.use_case("Model_Eval_Comparison")

@@ -11,8 +11,8 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from ..config import Config
-from ..domain.data_location import ENGINE_OLLAMA, ENGINE_PPOCR, OCR_ENGINE_NAMES
 from ..domain.local_models import READER_MODEL_NAME
+from ..domain.ocr_engines import engine_info, engine_name
 from ..domain.run_summary import KeepAwakeState, RunSummary
 from ..interfaces import Reporter
 from ..run_rules import uses_ollama
@@ -41,14 +41,12 @@ def banner(
     if not cfg.recognition_enabled:
         row(txt.RECOGNITION, txt.RECOGNITION_DISABLED)
     else:
-        if cfg.ocr.engine == ENGINE_PPOCR:
-            row(
-                txt.OCR_ENGINE,
-                txt.reader_engine(OCR_ENGINE_NAMES[ENGINE_PPOCR], READER_MODEL_NAME),
-            )
+        info = engine_info(cfg.ocr.engine)
+        if info is not None and info.own_models:
+            row(txt.OCR_ENGINE, txt.reader_engine(engine_name(cfg.ocr.engine), READER_MODEL_NAME))
         else:
             row(txt.OCR_ENGINE, cfg.ocr.engine)
-        if cfg.ocr.engine == ENGINE_OLLAMA:
+        if info is not None and info.reads_with_model:
             row(txt.OCR_MODEL, cfg.ocr.model)
     row(txt.PREPROCESS, cfg.ocr.preprocess_method)
     row(txt.LANGUAGE, cfg.language)

@@ -25,10 +25,7 @@ from teachers_teammate.domain.performance_estimate import percentile
 from .formats import extra_fields
 
 if TYPE_CHECKING:
-    from teachers_teammate.infrastructure.ollama_request import ChatStats
-
-_NS = 1e9
-"""Nanoseconds per second: Ollama reports its durations in nanoseconds."""
+    from teachers_teammate.domain.request_figures import RequestFigures
 
 
 class Measured(Protocol):
@@ -98,28 +95,40 @@ class RequestStats:
     )
 
     @classmethod
-    def from_stats(
-        cls, model: str, stats: ChatStats, wall_s: float, step: str = "", answer: str = ""
-    ) -> RequestStats:
-        """Build the record of a finished request from Ollama's statistics and its *answer*."""
-        return cls(
-            model=model,
-            prompt_tokens=stats.prompt_eval_count,
-            answer_tokens=stats.eval_count,
-            load_s=stats.load_duration / _NS,
-            prompt_eval_s=stats.prompt_eval_duration / _NS,
-            generation_s=stats.eval_duration / _NS,
-            total_s=stats.total_duration / _NS,
-            wall_s=wall_s,
-            done_reason=stats.done_reason,
-            step=step,
-            answer=answer,
-        )
-
-    @classmethod
     def failure(cls, model: str, wall_s: float, step: str = "") -> RequestStats:
         """Build the record of a request that raised: only the waiting time is known."""
         return cls(model, 0, 0, 0.0, 0.0, 0.0, 0.0, wall_s, failed=True, step=step)
+
+    @classmethod
+    def from_figures(
+        cls,
+        model: str,
+        figures: RequestFigures,
+        *,
+        wall_s: float,
+        step: str = "",
+        answer: str = "",
+        failed: bool = False,
+    ) -> RequestStats:
+        """Build the record of one request from what the model port reported of it.
+
+        The server's own count of the request is its three parts added up, because a port reports
+        them apart: reading the request, writing the answer, loading the model.
+        """
+        return cls(
+            model=model,
+            prompt_tokens=figures.prompt_tokens or 0,
+            answer_tokens=figures.answer_tokens or 0,
+            load_s=figures.load_seconds,
+            prompt_eval_s=figures.prompt_seconds,
+            generation_s=figures.answer_seconds,
+            total_s=figures.load_seconds + figures.prompt_seconds + figures.answer_seconds,
+            wall_s=wall_s,
+            done_reason=figures.done_reason,
+            failed=failed,
+            step=step,
+            answer=answer,
+        )
 
     def to_dict(self) -> dict:
         """Return a JSON-serialisable record (a request without a step tag does not list one)."""

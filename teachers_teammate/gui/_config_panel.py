@@ -40,13 +40,10 @@ from ..config import Config
 from ..domain.anonymization import SECONDARY_MODEL_NONE, AnonymizerConfig
 from ..domain.correction_policy import LEVELS, CorrectionOutput
 from ..domain.correction_prompts import NOTES_LIMIT
-from ..domain.data_location import (
-    ENGINE_OLLAMA,
-    STAGE_ANONYMIZATION,
-    DataFlow,
-)
+from ..domain.data_location import STAGE_ANONYMIZATION, DataFlow
 from ..domain.install_item import InstallItem
 from ..domain.language import LANGUAGES
+from ..domain.ocr_engines import reads_with_model
 from ..domain.output_files import FolderProblem, folder_problem
 from ..domain.stages import Stage
 from ..settings_schema import DEFAULTS, normalize_notes, normalize_settings
@@ -697,7 +694,7 @@ class ConfigPanel(QScrollArea):
         """
         ocr = steps.stage(Stage.OCR)
         # Only Ollama has a model; the built-in reader is named by the engine itself.
-        ocr_model = config.ocr.model if config.ocr.engine == ENGINE_OLLAMA else ""
+        ocr_model = config.ocr.model if reads_with_model(config.ocr.engine) else ""
         self._ocr_uses.set_line(
             uses_line(ocr, ocr_model, enabled=config.recognition_enabled) if ocr else "",
             uses_tooltip(ocr) if ocr else "",

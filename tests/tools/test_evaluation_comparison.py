@@ -24,7 +24,7 @@ from teachers_teammate.texts.review import EXPLANATIONS_MISSING
 from tools.evaluation.core.performance import Performance, RequestStats
 from tools.evaluation.core.records import Answer, TestRecord
 from tools.evaluation.run.comparison import WritingModelComparison
-from tools.evaluation.run.one_request.correction import FALLBACK_WARNING
+from tools.evaluation.run.one_request.exchange import FALLBACK_WARNING
 
 
 def _single(answers: Iterable[Answer]) -> Answer:

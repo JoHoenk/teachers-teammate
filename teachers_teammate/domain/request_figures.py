@@ -12,6 +12,24 @@ wants one does not have to guess which figures it may divide.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
+
+from ..exceptions import OCRDeadlineError, OCRTimeoutError, OllamaUnreachableError
+
+RequestFault = Literal["", "timeout", "unreachable", "error"]
+"""Why no answer came back: it was not in time, the server could not be used, or the request
+failed otherwise; ``""`` when one came back, or the connection does not say."""
+
+
+def fault_of(error: BaseException | None) -> RequestFault:
+    """Return why the request that raised *error* got no answer; ``""`` without an error."""
+    if error is None:
+        return ""
+    if isinstance(error, (OCRTimeoutError, OCRDeadlineError)):
+        return "timeout"
+    if isinstance(error, OllamaUnreachableError):
+        return "unreachable"
+    return "error"
 
 
 @dataclass(frozen=True)
@@ -29,7 +47,13 @@ class RequestFigures:
     """Seconds the server spent reading the request."""
     answer_seconds: float = 0.0
     """Seconds the server spent writing the answer: ``answer_tokens`` over this is the speed."""
+    prompt_chars: int = 0
+    """Characters the request carried — its system instructions and its text — when it said so.
+
+    ``prompt_chars`` over :attr:`prompt_tokens` is what one token of this model stands for, which
+    is what turns tokens into the length of a text; ``0`` when the request was not measured."""
     load_seconds: float = 0.0
     """Seconds spent loading the model; near zero when it was already in memory."""
     total_seconds: float = 0.0
     """Seconds the request took as this computer measured them, the wait for the server included."""
+    fault: RequestFault = ""

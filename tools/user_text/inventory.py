@@ -28,6 +28,7 @@ import sys
 SCANNED: tuple[str, ...] = (
     "teachers_teammate/gui",
     "teachers_teammate/cli.py",
+    "teachers_teammate/tool_composition.py",
     "teachers_teammate/application",
     "teachers_teammate/infrastructure",
     "teachers_teammate/domain",
@@ -223,6 +224,10 @@ INVARIANT_MESSAGES: frozenset[tuple[str, str]] = frozenset(
             "these text engines read no pages: they have no page ports",
         ),
         (
+            "teachers_teammate/application/engines/_engines.py",
+            "f'no page reader for the engine {spec.engine!r}'",
+        ),
+        (
             "teachers_teammate/application/engines/_exchanges.py",
             "f'unknown exchange {exchange!r} (known: {known})'",
         ),
@@ -256,6 +261,10 @@ INVARIANT_MESSAGES: frozenset[tuple[str, str]] = frozenset(
         (
             "teachers_teammate/application/engines/_schemas.py",
             "Category names other categories than CHANGE_CATEGORIES does",
+        ),
+        (
+            "teachers_teammate/tool_composition.py",
+            "an evaluation tool prepares its own pages before it reads one",
         ),
     }
 )

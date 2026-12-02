@@ -44,7 +44,7 @@ import tempfile
 from typing import Literal
 
 from teachers_teammate.config import OcrConfig
-from teachers_teammate.domain.data_location import ENGINE_PPOCR
+from teachers_teammate.domain.ocr_engines import ENGINE_PPOCR
 from teachers_teammate.domain.page_layout import ReadLine
 from teachers_teammate.domain.proofreading.word_diff import diff_opcodes, tokenize
 from teachers_teammate.exceptions import ModelMissingError, OCRError

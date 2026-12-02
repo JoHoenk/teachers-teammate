@@ -27,12 +27,12 @@ from teachers_teammate.application.engines import (
     TextFirstExchange,
     build_exchange,
 )
-from teachers_teammate.application.tool_composition import tool_connections, tool_notation
 from teachers_teammate.domain.engine_specs import ProofreadSpec, steps_of
 from teachers_teammate.domain.formatted_text import PLAIN
 from teachers_teammate.domain.offset_map import OffsetMap
 from teachers_teammate.domain.proofreading.result import ExchangeKind
 from teachers_teammate.domain.providers import OLLAMA_PROVIDER
+from teachers_teammate.tool_composition import tool_connections, tool_notation
 
 from ..core import axes
 from ..core.axis_table import axis_label, axis_values, plain
@@ -45,10 +45,12 @@ from .runner import WARM_UP_TEXT
 
 if TYPE_CHECKING:
     from teachers_teammate.application.engines import ProofreadContext
+    from teachers_teammate.application.ports import ModelPort
     from teachers_teammate.domain.proofreading.result import ExchangeCost, StepName
     from teachers_teammate.domain.request_profile import RequestProfile
     from teachers_teammate.domain.text_chunks import Chunk
-    from teachers_teammate.infrastructure.ollama_client import OllamaClient
+
+    from .recording import PortFor
 
 REPLAY_STEPS: tuple[Step, ...] = (Step.EXPLAIN, Step.UNCLEAR)
 """The steps a replay can send; step ① is the stored run's."""
@@ -288,21 +290,19 @@ _OFFLINE_URL = "http://replay.invalid"
 """The server of a replay that only cuts texts: its port is built, never asked."""
 
 
-def _text_first(
-    client: OllamaClient | None, model: str, timeout: float, num_ctx: int
-) -> TextFirstExchange:
-    """Return the app's text-first exchange on *client*; ``None`` only cuts texts, it sends nothing.
-
-    The port is opened through the app's own connections, as a run opens it.
-    """
-    url = client.base_url if client is not None else _OFFLINE_URL
-    port = tool_connections(url, client=client, timeout=timeout).open(
-        OLLAMA_PROVIDER, model, window=num_ctx, temperature=0.0
-    )
+def _text_first(port: ModelPort) -> TextFirstExchange:
+    """Return the app's text-first exchange on *port*, the connection to the model."""
     exchange = build_exchange(ExchangeKind.TEXT_FIRST.value, port, notation=tool_notation())
     if not isinstance(exchange, TextFirstExchange):
         raise TypeError(f"the text-first exchange is a {type(exchange).__name__}")
     return exchange
+
+
+def _cut_only_port(model: str, *, num_ctx: int) -> ModelPort:
+    """Return the connection of a replay that only cuts texts: its server is never reached."""
+    return tool_connections(_OFFLINE_URL, timeout=1.0).open(
+        OLLAMA_PROVIDER, model, window=num_ctx, temperature=0.0
+    )
 
 
 def check_source(
@@ -317,7 +317,7 @@ def check_source(
 
     Builds the table a session builds, without a server: the budget a text is cut by is local.
     """
-    exchange = _text_first(None, source.header.protocol.model, 1.0, num_ctx)
+    exchange = _text_first(_cut_only_port(source.header.protocol.model, num_ctx=num_ctx))
     splitter = ChunkingCorrector(
         ExchangeCorrector(exchange, spec=_replay_spec(replay_profile(profile, steps)))
     )
@@ -329,16 +329,14 @@ def check_source(
 
 
 def replay_factory(
-    client: OllamaClient,
+    ports: PortFor,
     *,
-    timeout: float,
-    num_ctx: int,
     profile: RequestProfile,
     steps: Sequence[Step],
     source: ReplaySource,
     records: Sequence[TestRecord],
 ) -> CorrectorFactory:
-    """Return a factory building the replay chain of *source* on *client*.
+    """Return a factory building the replay chain of *source* on *ports*.
 
     The temperature the factory is asked for is not used: steps ② and ③ are asked at the
     profile's own.
@@ -346,7 +344,7 @@ def replay_factory(
     chosen = replay_profile(profile, steps)
 
     def build(model: str, temperature: float) -> ChunkingCorrector:  # noqa: ARG001  # see above
-        exchange = _text_first(client, model, timeout, num_ctx)
+        exchange = _text_first(ports(model))
         spec = _replay_spec(chosen)
         splitter = ChunkingCorrector(ExchangeCorrector(exchange, spec=spec))
         table = stored_table(source.run, records, splitter)

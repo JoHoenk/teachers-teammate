@@ -1,7 +1,7 @@
 """Tests of the per-setup smoke check: the rule and the runner.
 
-Everything here runs offline: the server is a scripted :class:`~tools.evaluation.run.ports.ChatPort`
-that answers the exchange's steps, so what is checked is the rule and the wiring, not a model.  The
+Everything here runs offline: the server is a scripted client, and the check sends through the
+app's own connection to it, so what is checked is the rule and the wiring, not a model.  The
 one test that reads real answers (``test_the_smoke_rule_on_saved_answers``) skips when the local
 gate-1 answers are absent.  The last section drives the command line that uses the check
 (``verify_model_catalog smoke``), so the wiring is tested and not only the rule.
@@ -30,6 +30,7 @@ from teachers_teammate.exceptions import (
     OllamaUnreachableError,
 )
 from teachers_teammate.infrastructure.ollama_request import ChatStats
+from teachers_teammate.messages import answer_abandoned, cannot_connect, no_first_token
 
 from tools import verify_model_catalog
 from tools.evaluation.checks import gate1_answers, gate_one, structured_check
@@ -62,6 +63,7 @@ from tools.evaluation.checks.structured_check import (
 from tools.evaluation.core.performance import LoadedModel
 from tools.evaluation.run import defaults, protocol
 from tools.evaluation.run.app_corrector import exchange_systems
+from tests.tools._scripted_ports import ports_over
 from tools.evaluation.run.ports import ServerUnavailableError
 
 CANDIDATE = "invented:1b"
@@ -143,17 +145,17 @@ def _failing(_prompt: str) -> tuple[str, ChatStats]:
 
 def _unreachable(_prompt: str) -> tuple[str, ChatStats]:
     """Fail the request as an Ollama server that is not running does."""
-    raise OllamaUnreachableError("cannot connect to Ollama at http://127.0.0.1:11434")
+    raise OllamaUnreachableError(cannot_connect("http://127.0.0.1:11434"))
 
 
 def _timed_out(_prompt: str) -> tuple[str, ChatStats]:
     """Fail the request as a model that never produced a first token does."""
-    raise OCRTimeoutError("No output within 120.0s — the model may still be loading")
+    raise OCRTimeoutError(no_first_token(120.0))
 
 
 def _runaway(_prompt: str) -> tuple[str, ChatStats]:
     """Fail the request as the deadline does for a model that is still writing."""
-    raise OCRDeadlineError("the answer was still being written after 240s")
+    raise OCRDeadlineError(answer_abandoned(240.0))
 
 
 @dataclass(frozen=True)
@@ -288,9 +290,15 @@ class _Probe:
         return self._loaded
 
 
+def _check(chat: _ScriptedChat, **kwargs) -> StructuredOutputCheck:
+    """Return gate 1's check over the scripted chat, as the command line builds it."""
+    ports = ports_over(chat, window=chat.num_ctx, timeout=kwargs.get("timeout", 300.0))
+    return StructuredOutputCheck(ports, window=chat.num_ctx, **kwargs)
+
+
 def _smoke_of(chat: _ScriptedChat, *, compact_json: str = "catalog", probe=None) -> Smoke:
     """Run the smoke check of one setup against *chat* and return its result."""
-    check = StructuredOutputCheck(chat, compact_json=compact_json)
+    check = _check(chat, compact_json=compact_json)
     return SmokeCheck(check, probe=probe).run(CANDIDATE, 0.2)
 
 
@@ -372,7 +380,7 @@ def test_a_runaway_fails_after_the_second_try() -> None:
     """
     chat = _ScriptedChat({"plain DE": [_runaway]})
 
-    smoke = SmokeCheck(StructuredOutputCheck(chat, deadline=SMOKE_DEADLINE)).run(CANDIDATE, 0.2)
+    smoke = SmokeCheck(_check(chat, deadline=SMOKE_DEADLINE)).run(CANDIDATE, 0.2)
 
     assert not smoke.passed
     assert smoke.reason == "plain DE: still writing at the deadline, twice (a runaway)"
@@ -458,7 +466,7 @@ def test_a_runaway_is_abandoned_at_the_deadline_and_fails_after_the_second_try()
            a runaway, in four requests and not in an hour of waiting
     """
     chat = _ScriptedChat({"plain DE": [_runaway]})
-    check = StructuredOutputCheck(chat, deadline=SMOKE_DEADLINE)
+    check = _check(chat, deadline=SMOKE_DEADLINE)
 
     smoke = SmokeCheck(check).run(CANDIDATE, 0.2)
 
@@ -476,7 +484,7 @@ def test_a_runaway_that_the_second_try_answers_passes_with_a_warning() -> None:
     """
     chat = _ScriptedChat({"plain DE": [_runaway, _answered]})
 
-    smoke = SmokeCheck(StructuredOutputCheck(chat, deadline=SMOKE_DEADLINE)).run(CANDIDATE, 0.2)
+    smoke = SmokeCheck(_check(chat, deadline=SMOKE_DEADLINE)).run(CANDIDATE, 0.2)
 
     assert smoke.passed
     assert "plain DE: the first answer was cut off, the second one answered" in smoke.warnings
@@ -490,7 +498,7 @@ def test_the_long_fixtures_get_two_and_a_half_times_the_deadline() -> None:
            and with no deadline none is sent as limited
     """
     chat = _ScriptedChat()
-    check = StructuredOutputCheck(chat, deadline=SMOKE_DEADLINE)
+    check = _check(chat, deadline=SMOKE_DEADLINE)
 
     check.send(CANDIDATE, fixture_named("plain DE"), 0.2)
     assert set(chat.deadlines) == {SMOKE_DEADLINE}
@@ -500,7 +508,7 @@ def test_the_long_fixtures_get_two_and_a_half_times_the_deadline() -> None:
     assert set(chat.deadlines) == {SMOKE_DEADLINE * 2.5}
 
     unlimited = _ScriptedChat()
-    StructuredOutputCheck(unlimited).send(CANDIDATE, fixture_named("plain DE"), 0.2)
+    _check(unlimited).send(CANDIDATE, fixture_named("plain DE"), 0.2)
     assert set(unlimited.deadlines) == {None}
 
 
@@ -586,7 +594,7 @@ def test_one_run_is_one_sent_that_carries_the_exchanges_second_try() -> None:
     """
     chat = _ScriptedChat({"plain DE": [_cut_off, _answered]})
 
-    sent = StructuredOutputCheck(chat).send(CANDIDATE, fixture_named("plain DE"), 0.2)
+    sent = _check(chat).send(CANDIDATE, fixture_named("plain DE"), 0.2)
 
     assert len(sent) == 1
     assert [step.step for step in sent[0].steps] == ["correct", "correct", "explain", "unclear"]
@@ -636,7 +644,7 @@ def test_the_wire_carries_the_profiles_own_system_prompt() -> None:
            sent is the profile's request and not a copy of it
     """
     chat = _ScriptedChat()
-    check = StructuredOutputCheck(chat, compact_json="on")
+    check = _check(chat, compact_json="on")
 
     smoke = SmokeCheck(check).run(CANDIDATE, 0.2)
 
@@ -731,7 +739,7 @@ def test_the_text_smoke_fails_a_runaway_at_the_deadline() -> None:
     """
     chat = _ScriptedChat({"plain DE": [_runaway]})
 
-    smoke = TextSmokeCheck(chat).run(CANDIDATE, 0.2)
+    smoke = TextSmokeCheck(ports_over(chat)).run(CANDIDATE, 0.2)
 
     assert not smoke.passed
     assert smoke.reason == "plain DE: still writing at the deadline (a runaway), twice"
@@ -792,7 +800,7 @@ def test_the_text_smoke_sends_the_apps_text_request() -> None:
     """
     chat = _ScriptedChat({name: [_text_ok(name)] for name in TEXT_SMOKE_FIXTURES})
 
-    smoke = TextSmokeCheck(chat).run(CANDIDATE, 0.2)
+    smoke = TextSmokeCheck(ports_over(chat)).run(CANDIDATE, 0.2)
 
     assert smoke.passed
     assert len(chat.requests) == 3
@@ -810,9 +818,9 @@ def test_the_step_one_smoke_sends_the_exchanges_request_on_the_plain_fixtures() 
     """
     chat = _ScriptedChat({name: [_text_ok(name)] for name in STEP_ONE_SMOKE_FIXTURES})
 
-    smoke = TextSmokeCheck(chat, request=step_one_request, fixtures=STEP_ONE_SMOKE_FIXTURES).run(
-        CANDIDATE, 0.2
-    )
+    smoke = TextSmokeCheck(
+        ports_over(chat), request=step_one_request, fixtures=STEP_ONE_SMOKE_FIXTURES
+    ).run(CANDIDATE, 0.2)
 
     assert smoke.passed
     assert STEP_ONE_SMOKE_FIXTURES == ("plain DE", "plain EN", "plain FR")
@@ -830,9 +838,9 @@ def test_the_step_one_smoke_fails_a_setup_whose_plain_answer_is_not_the_text() -
         {"plain DE": [lambda _prompt: ("Sure, here is your text! " * 20, _stats())]}
     )
 
-    smoke = TextSmokeCheck(chat, request=step_one_request, fixtures=STEP_ONE_SMOKE_FIXTURES).run(
-        CANDIDATE, 0.2
-    )
+    smoke = TextSmokeCheck(
+        ports_over(chat), request=step_one_request, fixtures=STEP_ONE_SMOKE_FIXTURES
+    ).run(CANDIDATE, 0.2)
 
     assert not smoke.passed
     assert smoke.reason.startswith("plain DE:")
@@ -916,7 +924,7 @@ def test_an_unreachable_server_stops_the_text_smoke_check_too() -> None:
     chat = _ScriptedChat({"plain DE": [_unreachable]})
 
     with pytest.raises(ServerUnavailableError):
-        TextSmokeCheck(chat).run(CANDIDATE, 0.2)
+        TextSmokeCheck(ports_over(chat)).run(CANDIDATE, 0.2)
 
 
 def test_a_tool_bug_is_not_a_failed_model() -> None:
@@ -929,7 +937,7 @@ def test_a_tool_bug_is_not_a_failed_model() -> None:
     def broken(_prompt: str) -> tuple[str, ChatStats]:
         raise TypeError("a bug in the tool")
 
-    with pytest.raises(TypeError):
+    with pytest.raises(TypeError, match="a bug in the tool"):
         _smoke_of(_ScriptedChat({"plain DE": [broken]}))
 
 
@@ -961,9 +969,13 @@ def test_next_step_is_the_one_rule_for_the_live_check_and_the_replay() -> None:
 
 
 def _install(monkeypatch: pytest.MonkeyPatch, chat: _ScriptedChat, probe=None) -> _ScriptedChat:
-    """Make the command talk to a scripted port and probe, and return the port."""
+    """Make the command talk to a scripted port and probe, and return the client."""
+    monkeypatch.setattr(
+        gate_one,
+        "model_ports",
+        lambda _url, *, window, timeout: ports_over(chat, window=window, timeout=timeout),
+    )
     for module in (verify_model_catalog, gate_one):
-        monkeypatch.setattr(module, "OllamaChatPort", lambda url, num_ctx: chat)
         monkeypatch.setattr(module, "ServerProbe", lambda url: probe or _Probe(url))
     return chat
 

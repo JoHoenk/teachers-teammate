@@ -42,6 +42,10 @@ section "Product Rules" {
         description = "With text recognition switched off, a scan the app cannot read is skipped and not counted as a failure."
     }
 
+    Rule One_Request_Shape {
+        description = "A run, a comparison, the speed test and an evaluation tool send a model the same request for the same settings: one place builds the spec and one place sends it, so what a measurement reports is what a teacher's run sends."
+    }
+
     Rule A_Review_That_Does_Not_Fit_Is_Dropped {
         description = "A stored review that no longer fits the text it was made for is dropped with a warning, so no correction points into words that are no longer there."
     }

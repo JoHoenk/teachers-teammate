@@ -98,6 +98,10 @@ class MessageKey(StrEnum):
     PROOFREADING_NOT_COMPARED = "proofreading_not_compared"
     MARKS_NOT_REPLACED = "marks_not_replaced"
 
+    # ── The speed test ───────────────────────────────────────────────────────────
+    SPEED_NO_TOKEN_COUNTS_PAGE = "speed_no_token_counts_page"
+    SPEED_NO_TOKEN_COUNTS_PARAGRAPH = "speed_no_token_counts_paragraph"
+
     # ── The command line ──────────────────────────────────────────────────────────
     CONFIG_FILE_MISSING = "config_file_missing"
 
@@ -579,6 +583,19 @@ def marks_not_replaced(*, locked: bool) -> Message:
     *locked* says the file cannot be read now; otherwise a newer version of the app wrote it.
     """
     return Message(MessageKey.MARKS_NOT_REPLACED, {"locked": locked})
+
+
+# ── The speed test ─────────────────────────────────────────────────────────
+
+
+def speed_no_token_counts_page() -> Message:
+    """Return why a reading step found no figure: the answer reported no token counts."""
+    return Message(MessageKey.SPEED_NO_TOKEN_COUNTS_PAGE)
+
+
+def speed_no_token_counts_paragraph() -> Message:
+    """Return why a writing step found no figure: the answer reported no token counts."""
+    return Message(MessageKey.SPEED_NO_TOKEN_COUNTS_PARAGRAPH)
 
 
 # ── The command line ───────────────────────────────────────────────────────

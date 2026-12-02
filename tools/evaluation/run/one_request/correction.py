@@ -1,87 +1,31 @@
-"""The one-request correctors: the evaluation baseline of the proofreading stage.
+"""The request the one-request baseline sends, and the instructions it carries.
 
-:class:`LangChainCorrector` — accepts any LangChain ``BaseChatModel``; provider-agnostic.
-:class:`NativeOllamaCorrector` — uses :class:`~teachers_teammate.infrastructure.ollama_client.
-OllamaClient` directly; no LangChain.
-
-Both implement :class:`~teachers_teammate.interfaces.Corrector` and return a
-:class:`~teachers_teammate.domain.proofreading.result.CorrectionOutcome`, which carries the
-corrected text and, in *review* mode, the explanations and the unclear expressions.
+The baseline proofreads in one request: the corrected text, or a structured review with the
+corrections and their explanations.  :func:`request_messages` builds that request, so the
+corrector of :mod:`.exchange`, the fingerprint of :mod:`~..protocol` and gate 1 all ask here and
+cannot drift from what was measured.
 
 Two output modes exist (:data:`~.correction_schema.OUTPUT_MODES`). ``review`` asks for the
 structured answer of :mod:`.correction_schema`; ``text`` is the older behaviour and returns the
-corrected text only.  When a review answer cannot be produced, the corrector falls back to
-``text`` mode for that file and says so in the warning.
+corrected text only.
 
 The **instructions** (the *policy*, the presets of :mod:`.presets`) say what to correct; the
 **answer format** (:mod:`.answer_format`) says how to fill in the reply.  The message that
 carries the text names the text language and the explanation language, so neither instructions
 nor answer format contain a language placeholder.
 
-The app no longer runs this path: it proofreads through the exchange
-(:class:`~teachers_teammate.application.engines.ExchangeCorrector`).  These
-correctors are what the evaluation tools measure, so a saved run stays comparable.
+The app does not run this path: it proofreads through the exchange
+(:class:`~teachers_teammate.application.engines.ExchangeCorrector`).  The baseline is what the
+evaluation tools measure, so a saved run stays comparable.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
-
-    from langchain_core.language_models import BaseChatModel
-
-    from teachers_teammate.infrastructure.ollama_client import OllamaClient
-
-from teachers_teammate.application.engines import StepRunner
-from teachers_teammate.application.ports import ModelPort, StepRequest
-from teachers_teammate.domain.context_budget import (
-    BASE_NUM_CTX,
-    REVIEW_ANSWER_FACTOR,
-    ContextBudget,
-)
-from teachers_teammate.domain.correction_policy import CUT_OFF_TRIES, normalize_output_mode
 from teachers_teammate.domain.formatted_text import TextFormat
-from teachers_teammate.domain.proofreading.result import CorrectionOutcome
-from teachers_teammate.domain.request_profile import DEFAULT_REQUEST_PROFILE, RequestProfile
-from teachers_teammate.infrastructure.proofreading.langchain_port import LangChainPort
-from teachers_teammate.infrastructure.proofreading.ollama_port import OllamaPort
-from teachers_teammate.interfaces import Corrector
 
 from .answer_format import resolve_format
-from .correction_schema import (
-    DEFAULT_LEVEL,
-    CorrectionAnswer,
-    clean_answer,
-    fill_placeholders,
-    to_review,
-    validate_answer,
-)
-from .edit_review import edit_review
-from .presets import (  # noqa: F401  # re-exported for callers and tests
-    DUTCH_PROMPT,
-    ENGLISH_PROMPT,
-    FRENCH_PROMPT,
-    GERMAN_PROMPT,
-    ITALIAN_PROMPT,
-    LEGACY_PRESET_PROMPTS,
-    PORTUGUESE_PROMPT,
-    PRESET_PROMPTS,
-    PROMPTS,
-    SPANISH_PROMPT,
-    is_preset_prompt_text,
-    migrate_saved_prompt,
-)
-from .sentence_review import splice
-
-FALLBACK_WARNING = (
-    "Explanations could not be produced for this file; only the corrections are shown."
-)
-"""Warning shown when a review answer failed and the file was corrected in text mode."""
-
-_PROVIDER_ERROR = "Correction failed; keeping original text."
+from .correction_schema import DEFAULT_LEVEL, fill_placeholders
+from .presets import ENGLISH_PROMPT, PROMPTS
 
 _NOTATION_HINT = (
     "The text is written in Markdown. ~~text~~ marks words the writer crossed out; "
@@ -126,45 +70,6 @@ def _human_message(raw_text: str, language: str, explanation_language: str, mode
     return template
 
 
-@dataclass(frozen=True)
-class CorrectionSettings:
-    """Everything a corrector needs besides the model and the client."""
-
-    prompt: str = ""
-    level: str = DEFAULT_LEVEL
-    explanation_language: str = ""
-    output_mode: str = "review"
-    answer_format_review: str = ""
-    """The teacher's own answer format for explanations ("" = built-in)."""
-    answer_format_text: str = ""
-    """The teacher's own answer format for corrections only ("" = built-in)."""
-    strict_schema: bool = False
-    """OpenAI's strict JSON-schema mode; the other providers pick their own mechanism."""
-    num_ctx: int = BASE_NUM_CTX
-    """Context window this corrector asks Ollama for, resolved once per run from the hardware."""
-    cut_off_tries: int = CUT_OFF_TRIES
-    """How often a review request is sent when its answer is cut off (see
-    :func:`~teachers_teammate.domain.correction_policy.cut_off_tries`)."""
-
-
-def _tidy_answer(raw_text: str, text_format: TextFormat) -> Callable[[str], str]:
-    """Return the function that brings a proofreading answer into the notation of *raw_text*."""
-
-    def tidy(answer: str) -> str:
-        from teachers_teammate.infrastructure.ocr_formats import (  # noqa: PLC0415
-            normalize_llm_answer,
-        )
-
-        return normalize_llm_answer(answer, text_format, source=raw_text)
-
-    return tidy
-
-
-def _plain_answer(text: str) -> tuple[str, str]:
-    """Return a plain-text answer as it is: text mode has no schema to validate."""
-    return text, ""
-
-
 # ── Policy presets ────────────────────────────────────────────────────────────
 # The preset texts live in ``presets.py`` (imported above).
 
@@ -175,14 +80,6 @@ def _resolve_prompt(prompt: str, language: str = "") -> str:
         return PROMPTS.get(prompt, prompt)
     # Auto-match to a language-specific preset when no custom prompt is set.
     return PROMPTS.get(language.lower(), ENGLISH_PROMPT)
-
-
-def prompt_ignores_level(prompt: str) -> bool:
-    """Whether *prompt* is a custom instruction text that does not use the ``{level}`` setting.
-
-    Empty prompts and preset names resolve to a built-in preset, which always uses the level.
-    """
-    return bool(prompt.strip()) and prompt not in PROMPTS and "{level}" not in prompt
 
 
 # ── Request building ──────────────────────────────────────────────────────────
@@ -266,7 +163,7 @@ def request_messages(  # noqa: PLR0913  # a request is many independent facts, a
     *,
     prompt: str = "",
     level: str = DEFAULT_LEVEL,
-    text_format: TextFormat = "plain",
+    text_format: TextFormat,
     mode: str = "review",
     answer_format: str = "",
     compact_json: bool = False,
@@ -298,228 +195,3 @@ def request_messages(  # noqa: PLR0913  # a request is many independent facts, a
         compact_json=compact_json,
     )
     return system, _human_message(text, language, explanation_language, mode)
-
-
-def _review_outcome(
-    answer: CorrectionAnswer, source: str, text_format: TextFormat
-) -> CorrectionOutcome | None:
-    """Splice *answer* into *source*; return ``None`` when not a single sentence could be placed.
-
-    The answer is cleaned first (:func:`~.correction_schema.clean_answer`): markup the model
-    added to a plain text, a ``corrected`` that is not the sentence, and a change that changes
-    nothing would otherwise reach the teacher's text through the splice.
-    """
-    answer, _repairs = clean_answer(answer, text_format)
-    sentences = to_review(answer)
-    corrected, unplaced = splice(source, sentences.sentences)
-    if sentences.sentences and len(unplaced) == len(sentences.sentences):
-        return None
-    warning = None
-    if unplaced:
-        count = len(unplaced)
-        noun = "suggestion" if count == 1 else "suggestions"
-        warning = f"{count} {noun} could not be placed in the text."
-    return CorrectionOutcome(
-        text=corrected,
-        review=edit_review(source, corrected, sentences, text_format),
-        warning=warning,
-    )
-
-
-def _with_fallback_warning(text: str, warning: str | None) -> CorrectionOutcome:
-    """Return a text-mode outcome that carries the fallback warning as well.
-
-    A *warning* from the text-mode call itself means that call failed too.
-    """
-    merged = FALLBACK_WARNING if warning is None else f"{FALLBACK_WARNING} {warning}"
-    return CorrectionOutcome(
-        text=text, review=None, warning=merged, failed=warning is not None, fell_back=True
-    )
-
-
-class _ReviewCorrector(Corrector):
-    """Shared review/text-mode plumbing; subclasses supply the connection (a port)."""
-
-    _level: str
-    _explanation_language: str
-    _output_mode: str
-    _prompt: str
-    _answer_formats: dict[str, str]
-    _num_ctx: int
-    _profile: RequestProfile
-    _cut_off_tries: int
-    _temperature: float
-    _port: ModelPort
-
-    def _configure(self, prompt: str, settings: CorrectionSettings | None) -> None:
-        """Store the prompt and apply *settings* (the defaults when none are given)."""
-        cfg = settings or CorrectionSettings()
-        self._prompt = prompt or cfg.prompt
-        self._level = cfg.level
-        self._explanation_language = cfg.explanation_language
-        self._output_mode = normalize_output_mode(cfg.output_mode)
-        self._answer_formats = {
-            "review": cfg.answer_format_review,
-            "text": cfg.answer_format_text,
-        }
-        self._num_ctx = cfg.num_ctx
-        self._cut_off_tries = max(1, cfg.cut_off_tries)
-        self._profile = DEFAULT_REQUEST_PROFILE
-
-    #: Mode actually used: ``review`` unless corrections-only was chosen or is unsupported.
-    @property
-    def output_mode(self) -> str:
-        """Return the mode this corrector uses for its requests."""
-        return self._output_mode
-
-    @property
-    def profile(self) -> RequestProfile:
-        """Return how this corrector asks its model to proofread."""
-        return self._profile
-
-    def _messages(
-        self, raw_text: str, language: str, text_format: TextFormat, *, mode: str
-    ) -> tuple[str, str]:
-        """Return ``(system, user)``: the messages a request of *mode* carries."""
-        return request_messages(
-            raw_text,
-            language,
-            prompt=self._prompt,
-            level=self._level,
-            text_format=text_format,
-            mode=mode,
-            answer_format=self._answer_formats.get(mode, ""),
-            compact_json=self._profile.compact_json,
-            explanation_language=self._explanation_language,
-        )
-
-    def _request(
-        self, raw_text: str, language: str, text_format: TextFormat, *, mode: str
-    ) -> StepRequest:
-        """Return the request of *mode* for *raw_text*."""
-        system, user = self._messages(raw_text, language, text_format, mode=mode)
-        review = mode == "review"
-        return StepRequest(
-            step="review" if review else "correct",
-            system=system,
-            user=user,
-            schema=CorrectionAnswer if review else None,
-            temperature=self._temperature,
-            think=self._profile.think,
-            answer_factor=REVIEW_ANSWER_FACTOR if review else 1.0,
-        )
-
-    def correct(
-        self, raw_text: str, language: str, *, text_format: TextFormat = "plain"
-    ) -> CorrectionOutcome:
-        """Return the proofread text, its review (review mode only) and an optional warning."""
-        if self.output_mode == "review":
-            outcome = self._correct_review(raw_text, language, text_format)
-            if outcome is not None:
-                return outcome
-            text, warning = self._correct_text(raw_text, language, text_format)
-            return _with_fallback_warning(text, warning)
-        text, warning = self._correct_text(raw_text, language, text_format)
-        return CorrectionOutcome(
-            text=text, review=None, warning=warning, failed=warning is not None
-        )
-
-    def _correct_text(
-        self, raw_text: str, language: str, text_format: TextFormat
-    ) -> tuple[str, str | None]:
-        """Correct in text mode: corrected text and an optional warning, never a review."""
-        outcome = StepRunner(self._port).run(
-            self._request(raw_text, language, text_format, mode="text"), _plain_answer
-        )
-        if outcome.value is None:
-            return raw_text, outcome.error or _PROVIDER_ERROR
-        return _tidy_answer(raw_text, text_format)(outcome.value), None
-
-    def _correct_review(
-        self, raw_text: str, language: str, text_format: TextFormat
-    ) -> CorrectionOutcome | None:
-        """Correct in review mode; ``None`` means the answer was unusable (-> text mode).
-
-        The rules of the requests themselves live in
-        :class:`~teachers_teammate.application.engines.StepRunner`: a cut-off
-        answer is asked again, an answer that does not match the schema gets one repair request,
-        a repair that cannot fit the window is skipped, and a transport error ends the step.
-
-        What is left here is what a failure means for the file.  A cut-off or unusable review
-        answer does not fail the file: text mode answers with about the text's length and has the
-        shorter system prompt, so it often fits where the review did not, and the caller falls
-        back to it.  A provider error (``transport``) keeps the source text and reports the
-        error: text mode would meet the same unreachable server.
-        """
-        outcome = StepRunner(self._port, cut_off_tries=self._cut_off_tries).run(
-            self._request(raw_text, language, text_format, mode="review"), validate_answer
-        )
-        if outcome.failure == "transport":
-            return CorrectionOutcome(
-                text=raw_text, review=None, warning=outcome.error or _PROVIDER_ERROR, failed=True
-            )
-        if outcome.value is None:
-            return None
-        return _review_outcome(outcome.value, raw_text, text_format)
-
-
-class LangChainCorrector(_ReviewCorrector):
-    """LangChain-backed proofreading service (grammar & spelling correction).
-
-    Accepts any :class:`~langchain_core.language_models.BaseChatModel`, making
-    the underlying LLM trivially swappable.  Build the model first with
-    :func:`~teachers_teammate.infrastructure.llm_factory.build_llm`.
-    """
-
-    def __init__(
-        self,
-        llm: BaseChatModel,
-        prompt: str = "",
-        *,
-        settings: CorrectionSettings | None = None,
-        profile: RequestProfile = DEFAULT_REQUEST_PROFILE,
-    ) -> None:
-        self._configure(prompt, settings)
-        self._profile = profile
-        self._temperature = 0.0  # the model carries its own temperature
-        self._port = LangChainPort(llm, strict=(settings or CorrectionSettings()).strict_schema)
-
-
-class NativeOllamaCorrector(_ReviewCorrector):
-    """Ollama-backed proofreading using the native HTTP API (no LangChain).
-
-    Accepts an :class:`~.ollama_client.OllamaClient` injected by the stage
-    builder — the client is shared across pipeline stages and must not be
-    constructed here.
-    """
-
-    def __init__(
-        self,
-        model: str,
-        client: OllamaClient,
-        prompt: str = "",
-        timeout: float = 120.0,
-        temperature: float = 0.7,
-        *,
-        settings: CorrectionSettings | None = None,
-        profile: RequestProfile = DEFAULT_REQUEST_PROFILE,
-    ) -> None:
-        self._configure(prompt, settings)
-        self._profile = profile
-        self._temperature = temperature
-        self._port = OllamaPort(client, model, timeout=timeout, num_ctx=self._num_ctx)
-
-    def max_text_chars(self, language: str, *, text_format: TextFormat = "plain") -> int:
-        """Return how many characters of text one review request can carry.
-
-        Computed from this corrector's own system prompt and the fixed part of the message that
-        carries the text, so the figure cannot drift from what is really sent.  Review mode uses
-        the review prompt, which is longer than the text-mode one, and its answer is longer than
-        the text (:data:`~teachers_teammate.domain.context_budget.REVIEW_ANSWER_FACTOR`), so the
-        text takes a smaller share of the window than it would in text mode.
-        """
-        system, user = self._messages("", language, text_format, mode="review")
-        overhead = len(system) + len(user)
-        return ContextBudget(self._num_ctx).max_text_chars(
-            overhead, answer_factor=REVIEW_ANSWER_FACTOR
-        )

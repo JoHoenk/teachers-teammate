@@ -7,26 +7,24 @@ from pathlib import Path
 import pytest
 
 from tools.dev.ocr_page_tokens import Reading, _catalog_lines, _pages, _reading, _report, _spread
-from teachers_teammate.infrastructure.ollama_request import ChatStats
+from teachers_teammate.domain.request_figures import RequestFigures
 
 
-def _stats(answer_tokens: int, words: int, *, done_reason: str = "stop") -> ChatStats:
-    """Return what Ollama reports for a page read in 2 s and answered in 4 s."""
-    return ChatStats(
+def _figures(answer_tokens: int, *, done_reason: str = "stop") -> RequestFigures:
+    """Return what the server reports for a page read in 2 s and answered in 4 s."""
+    return RequestFigures(
         done_reason=done_reason,
-        prompt_eval_count=1200,
-        eval_count=answer_tokens,
-        total_duration=6_000_000_000,
-        load_duration=0,
-        prompt_eval_duration=2_000_000_000,
-        eval_duration=4_000_000_000,
+        prompt_tokens=1200,
+        answer_tokens=answer_tokens,
+        prompt_seconds=2.0,
+        answer_seconds=4.0,
     )
 
 
 def _reading_of(answer_tokens: int, words: int, *, page: str = "page-1.png") -> Reading:
     """Return the record of one page of *words* words answered with *answer_tokens* tokens."""
     text = " ".join(["Wort"] * words)
-    return _reading("glm-ocr:q8_0", page, text, _stats(answer_tokens, words))
+    return _reading("glm-ocr:q8_0", page, text, _figures(answer_tokens))
 
 
 @pytest.mark.use_case("Model_Eval_Report")
@@ -53,7 +51,7 @@ def test_an_answer_that_stopped_at_the_token_cap_is_marked_as_cut_off() -> None:
     When   the record is built
     Then   it is marked as cut off, so the figure is read as a lower bound
     """
-    reading = _reading("glm-ocr:q8_0", "page-1.png", "Wort", _stats(2048, 1, done_reason="length"))
+    reading = _reading("glm-ocr:q8_0", "page-1.png", "Wort", _figures(2048, done_reason="length"))
 
     assert reading.truncated is True
 

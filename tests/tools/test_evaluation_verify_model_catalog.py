@@ -22,6 +22,7 @@ from teachers_teammate.domain.correction_prompts import EXPLAIN_SYSTEM, UNCLEAR_
 from teachers_teammate.domain.model_catalog import request_profile
 from teachers_teammate.domain.providers import OLLAMA_PROVIDER
 from teachers_teammate.exceptions import OCRDeadlineError, OCRError
+from teachers_teammate.messages import answer_abandoned
 from teachers_teammate.infrastructure.ollama_request import ChatStats
 from tools import verify_model_catalog
 from tools.evaluation.checks import gate1_answers, gate_one
@@ -34,6 +35,7 @@ from tools.evaluation.core.sizes import (
     spilled,
 )
 from tools.evaluation.core.machines import MACHINES_DIR
+from tests.tools._scripted_ports import ports_over
 from tools.evaluation.run import defaults, measure, protocol
 from tools.evaluation.run.agent_client import AgentCard, AgentError, AgentInfo, WindowStats
 from tools.evaluation.run.measure import ServerProbe
@@ -147,8 +149,12 @@ class _Probe:
 def _install(monkeypatch: pytest.MonkeyPatch, answer: Answer = _answer_exchange) -> _ScriptedChat:
     """Make the command talk to a scripted port and probe, and return the port."""
     chat = _ScriptedChat(answer)
+    monkeypatch.setattr(
+        gate_one,
+        "model_ports",
+        lambda _url, *, window, timeout: ports_over(chat, window=window, timeout=timeout),
+    )
     for module in (verify_model_catalog, gate_one):
-        monkeypatch.setattr(module, "OllamaChatPort", lambda url, num_ctx: chat)
         monkeypatch.setattr(module, "ServerProbe", _Probe)
     return chat
 
@@ -399,7 +405,7 @@ def test_recheck_judges_both_requests_of_a_cut_off_run(
     def answer(system: str, prompt: str) -> tuple[str, ChatStats]:
         calls["n"] += 1
         if calls["n"] == 1:
-            raise OCRDeadlineError("the answer was still being written")
+            raise OCRDeadlineError(answer_abandoned(240.0))
         return _answer_exchange(system, prompt)
 
     _install(monkeypatch, answer)
@@ -410,7 +416,7 @@ def test_recheck_judges_both_requests_of_a_cut_off_run(
     path = next(tmp_path.glob("*.jsonl"))
     _, answers = gate1_answers.read_answers(path)
     assert [saved.step for saved in answers[:2]] == ["correct", "correct"]
-    assert (answers[0].failure, answers[0].done_reason) == ("truncated", "length")
+    assert answers[0].failure == "truncated"
     assert answers[0].deadline_hit is True
 
     code, again = _run(capsys, "recheck", str(path))
@@ -1324,8 +1330,13 @@ def _install_screen(
     """Make the screen talk to a scripted port, probe and agent."""
     chat = _ScriptedChat(_answers_everything)
     probe = _ScreenProbe("http://127.0.0.1:1", loaded=loaded, busy=busy)
+    monkeypatch.setattr(
+        gate_one,
+        "model_ports",
+        lambda _url, *, window, timeout: ports_over(chat, window=window, timeout=timeout),
+    )
+    monkeypatch.setattr(verify_model_catalog, "server_client", lambda _url: chat)
     for module in (verify_model_catalog, gate_one):
-        monkeypatch.setattr(module, "OllamaChatPort", lambda url, num_ctx: chat)
         monkeypatch.setattr(module, "ServerProbe", lambda url: probe)
     if agent is not None:
         monkeypatch.setattr(verify_model_catalog, "AgentClient", lambda url, token=None: agent)

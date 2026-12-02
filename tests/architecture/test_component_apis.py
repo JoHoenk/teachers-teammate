@@ -132,9 +132,8 @@ API = frozenset(
         "ProofreadContext",
         "ProofreadOutcome",
         "ProofreadText",
-        "ScanPlaces",
         "SpeedSampler",
-        "StepOutcome",
+        "StepAnswer",
         "StepRunner",
         "TextEngines",
         "exchange_identity",
@@ -149,6 +148,7 @@ TRANSITIONAL = frozenset(
     {
         "ChunkingCorrector",
         "ExchangeCorrector",
+        "ScanPlaces",
         "TextFirstExchange",
         "build_exchange",
         "exchange_cost",

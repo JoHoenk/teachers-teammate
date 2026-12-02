@@ -7,7 +7,7 @@ import importlib.util
 import ipaddress
 import logging
 import os
-from collections.abc import Iterator, MutableMapping
+from collections.abc import Callable, Iterator, MutableMapping
 from pathlib import Path
 import shutil
 import socket
@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from teachers_teammate.config import Config
     from teachers_teammate.domain.hardware_profile import HardwareDetection
     from teachers_teammate.domain.ollama_address import ServerLocator
+    from teachers_teammate.domain.request_figures import RequestFigures
     from teachers_teammate.infrastructure.ollama_client import ClientFactory
     from teachers_teammate.infrastructure.onnx.store import ModelStore
     from teachers_teammate.infrastructure.speed_store import SampleStore
@@ -388,12 +389,15 @@ def text_engines(  # noqa: PLR0913  # one keyword per part a run hands the engin
     client_factory: ClientFactory | None = None,
     hardware: HardwareDetection | None = None,
     locate: ServerLocator = locate,
+    tmp_dir: Path | None = None,
+    figures: Callable[[RequestFigures], None] | None = None,
 ) -> TextEngines:
     """Return the text engines of *config*, built as a comparison builds them.
 
     One client carries the stop event and the sample sink, and the engines are put together by
     the one place a run and a comparison use (``StageBuilder.build_text_engines``).  Building
-    contacts no server.
+    contacts no server.  *tmp_dir* gives the engines page ports (a comparison passes ``None``),
+    and *figures* is told what every request cost, as the speed test asks.
     """
     from teachers_teammate.infrastructure.ollama_client import OllamaClient  # noqa: PLC0415
     from teachers_teammate.infrastructure.onnx.store import ModelStore  # noqa: PLC0415
@@ -402,6 +406,7 @@ def text_engines(  # noqa: PLR0913  # one keyword per part a run hands the engin
         StepSampler,
     )
     from teachers_teammate.infrastructure.stage_builder import (  # noqa: PLC0415
+        JobAdditions,
         PipelineComponentFactory,
         StageBuilder,
     )
@@ -423,9 +428,13 @@ def text_engines(  # noqa: PLR0913  # one keyword per part a run hands the engin
         online=lambda provider, model: llm_online(
             provider, model, config.ollama_url, locate=locate
         ),
-        tmp_dir=None,
-        names=builder.build_anonymizer() if config.anonymization_enabled else None,
-        sampler=StepSampler(collector),
+        tmp_dir=tmp_dir,
+        added=JobAdditions(
+            stop_event=stop_event,
+            names=builder.build_anonymizer() if config.anonymization_enabled else None,
+            sampler=StepSampler(collector),
+            figures=figures,
+        ),
     )
 
 

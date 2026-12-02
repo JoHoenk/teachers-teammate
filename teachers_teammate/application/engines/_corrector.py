@@ -27,6 +27,7 @@ from ...domain.proofreading.result import (
     StepName,
     stored_exchange_id,
 )
+from ...domain.request_figures import RequestFigures
 from ...domain.request_profile import RequestProfile
 from ...domain.stages import Stage
 from ...exceptions import StageError, StageErrorKind
@@ -50,9 +51,16 @@ _PARTIAL_WARNINGS: frozenset[str] = frozenset({EXPLANATIONS_MISSING, UNCLEAR_FAI
 class ExchangeCorrector(Corrector):
     """A :class:`~teachers_teammate.interfaces.Corrector` that proofreads through an exchange."""
 
-    def __init__(self, exchange: Exchange, *, spec: ProofreadSpec | None = None) -> None:
+    def __init__(
+        self,
+        exchange: Exchange,
+        *,
+        spec: ProofreadSpec | None = None,
+        on_figures: Callable[[RequestFigures], None] | None = None,
+    ) -> None:
         self._exchange = exchange
         self._spec = spec or ProofreadSpec()
+        self._on_figures = on_figures
 
     @property
     def exchange(self) -> Exchange:
@@ -84,6 +92,9 @@ class ExchangeCorrector(Corrector):
                 model, so there was no answer to judge.
         """
         result = self._exchange.proofread(transcription, self._context(language, text_format))
+        if self._on_figures is not None:
+            for report in result.reports:
+                self._on_figures(report.figures)
         warning = "\n".join(result.warnings) or None
         if result.failed:
             if any(report.failure == "transport" for report in result.reports):
@@ -204,6 +215,7 @@ def build_exchange_corrector(
     spec: ProofreadSpec | None = None,
     cut_off_tries: int = 1,
     clause_check: Callable[[str, str], bool] | None = None,
+    on_figures: Callable[[RequestFigures], None] | None = None,
 ) -> ExchangeCorrector:
     """Return the corrector of the exchange *spec* names, on *port*.
 
@@ -218,4 +230,4 @@ def build_exchange_corrector(
         cut_off_tries=cut_off_tries,
         clause_check=clause_check,
     )
-    return ExchangeCorrector(exchange, spec=the_spec)
+    return ExchangeCorrector(exchange, spec=the_spec, on_figures=on_figures)

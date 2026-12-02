@@ -30,7 +30,8 @@ from .application.composition import (
 )
 from .application.run_checks import RunPreflight
 from .config import Config, load_config_file
-from .domain.data_location import LOCAL_OCR_ENGINES, DataFlow
+from .domain.data_location import DataFlow
+from .domain.ocr_engines import LOCAL_OCR_ENGINES
 from .domain.output_files import folder_problem
 from .domain.pdf_text_layer import PDF_TEXT_LAYER_MODES
 from .domain.providers import OLLAMA_PROVIDER, default_model

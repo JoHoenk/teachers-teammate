@@ -30,13 +30,13 @@ PINNED = {
     "run.py": 13,
     "run_checks.py": 1,
     "setup_plan.py": 2,
-    "speed_estimates.py": 4,
+    "speed_estimates.py": 2,
     "stored_results.py": 2,
 }
 """The ratchet: a module's imported names from ``infrastructure``.  Only ever lowered."""
 
-#: The composition roots name the concrete classes on purpose: they are the places that wire them.
-COMPOSITION_ROOTS = frozenset({"composition.py", "tool_composition.py"})
+#: The composition root names the concrete classes on purpose: it is the place that wires them.
+COMPOSITION_ROOTS = frozenset({"composition.py"})
 
 
 def _resolved(node: ast.ImportFrom, folders: tuple[str, ...]) -> str:

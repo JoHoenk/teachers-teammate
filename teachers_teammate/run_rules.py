@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from .config import Config
 from .domain.context_budget import BASE_NUM_CTX, RunWindows, stage_windows
-from .domain.data_location import ENGINE_OLLAMA
 from .domain.hardware_profile import HardwareDetection
+from .domain.ocr_engines import reads_with_model
 from .domain.providers import is_self_hosted
 
 
@@ -59,7 +59,7 @@ def window_of_model(config: Config, windows: RunWindows, tag: str) -> int:
 def uses_ollama(config: Config) -> bool:
     """Return whether any enabled stage of *config* talks to an Ollama server."""
     return (
-        (config.recognition_enabled and config.ocr.engine == ENGINE_OLLAMA)
+        (config.recognition_enabled and reads_with_model(config.ocr.engine))
         or (config.correction_enabled and is_self_hosted(config.correction_provider))
         or (config.evaluation_enabled and is_self_hosted(config.evaluate_provider))
     )
@@ -68,7 +68,7 @@ def uses_ollama(config: Config) -> bool:
 def ollama_models(config: Config) -> tuple[str, ...]:
     """Return the Ollama models the enabled stages of *config* read and write with."""
     models: list[str] = []
-    if config.recognition_enabled and config.ocr.engine == ENGINE_OLLAMA and config.ocr.model:
+    if config.recognition_enabled and reads_with_model(config.ocr.engine) and config.ocr.model:
         models.append(config.ocr.model)
     if config.correction_enabled and is_self_hosted(config.correction_provider):
         model = config.effective_correction_model or ""

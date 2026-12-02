@@ -42,9 +42,8 @@ import shlex
 import sys
 
 from teachers_teammate.config import DEFAULTS
-from teachers_teammate.domain.data_location import ENGINE_PPOCR
+from teachers_teammate.domain.ocr_engines import ENGINE_PPOCR
 from teachers_teammate.exceptions import ModelMissingError, OCRError, OllamaUnreachableError
-from teachers_teammate.infrastructure.ollama_client import OllamaClient
 from teachers_teammate.infrastructure.onnx.store import ModelStore
 from teachers_teammate.messages import message_of
 from tools.evaluation.core.formats import FormatError, read_jsonl
@@ -64,7 +63,14 @@ from tools.ocr_eval import (
     screen,
     suspects,
 )
-from tools.ocr_eval.engine import DETECTOR, READER, Model, Reader
+from tools.ocr_eval.engine import (
+    DETECTOR,
+    READER,
+    Model,
+    Reader,
+    Readings,
+    readings_for,
+)
 from tools.ocr_eval.readings import cache_root
 from tools.ocr_eval.records import Totals, validate
 
@@ -539,11 +545,15 @@ def _screen(args: argparse.Namespace) -> int:
     failed: list[str] = []
     try:
         images = screen.drawn_pages(lines, folder)
-        client = OllamaClient(args.url or str(DEFAULTS["ollama_url"]))
+        readings = readings_for(
+            args.url or str(DEFAULTS["ollama_url"]),
+            store=ModelStore(),
+            keep_off_card=args.cpu_only,
+        )
         wanted = tags
         if tags:
             try:
-                found = screen.presences(client, tags)
+                found = screen.presences(readings.client, tags)
             except OllamaUnreachableError as error:
                 return _refuse(str(error))
             print(screen.presence_table(found))
@@ -552,11 +562,11 @@ def _screen(args: argparse.Namespace) -> int:
             wanted = [row.tag for row in found if row.on_server]
         for tag in wanted:
             try:
-                rows.extend(_timed_model(client, tag, images, args))
+                rows.extend(_timed_model(readings, tag, images, args))
             except (OCRError, ValueError) as error:
                 failed.append(f"{tag}: {error}")
         if READER in args.models:
-            timed = _timed_reader(images, args)
+            timed = _timed_reader(readings, images, args)
             if timed is None:
                 failed.append(f"{READER}: its models are not downloaded")
             else:
@@ -580,13 +590,13 @@ def _screen(args: argparse.Namespace) -> int:
 
 
 def _timed_model(
-    client: OllamaClient, tag: str, images: Sequence[Path], args: argparse.Namespace
+    readings: Readings, tag: str, images: Sequence[Path], args: argparse.Namespace
 ) -> list[screen.Timed]:
     """Return what *tag* costs on the drawn pages, asked with the prompts it is asked with."""
     rows: list[screen.Timed] = []
     for prompt in _prompts(tag, args.prompt):
         engine = Model(
-            client,
+            readings,
             tag,
             prompt=prompt,
             cpu_only=args.cpu_only,
@@ -596,10 +606,12 @@ def _timed_model(
     return rows
 
 
-def _timed_reader(images: Sequence[Path], args: argparse.Namespace) -> list[screen.Timed] | None:
+def _timed_reader(
+    readings: Readings, images: Sequence[Path], args: argparse.Namespace
+) -> list[screen.Timed] | None:
     """Return what the reader costs on the drawn pages, or ``None`` when its models are absent."""
     try:
-        return [screen.timed(Reader(ModelStore()), images, prompt="", language=args.language)]
+        return [screen.timed(Reader(readings), images, prompt="", language=args.language)]
     except ModelMissingError:
         return None
 

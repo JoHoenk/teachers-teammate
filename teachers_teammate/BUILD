@@ -52,6 +52,7 @@ _DOMAIN_SRCS = [
     "domain/model_listing.py",
     "domain/model_tags.py",
     "domain/name_models.py",
+    "domain/ocr_engines.py",
     "domain/ocr_prompt.py",
     "domain/ocr_text.py",
     "domain/offset_map.py",
@@ -92,6 +93,7 @@ _DOMAIN_SRCS = [
     "domain/setting_values.py",
     "domain/settings_notice.py",
     "domain/speed_records.py",
+    "domain/speed_test_texts.py",
     "domain/stages.py",
     "domain/system_facts.py",
     "domain/task_text.py",
@@ -179,7 +181,6 @@ _INFRASTRUCTURE_SRCS = [
     "infrastructure/onnx/runner.py",
     "infrastructure/onnx/store.py",
     "infrastructure/option_mark_store.py",
-    "infrastructure/performance_probe.py",
     "infrastructure/pip_addons.py",
     "infrastructure/pipeline.py",
     "infrastructure/power.py",
@@ -212,6 +213,7 @@ _INFRASTRUCTURE_SRCS = [
     "infrastructure/subprocess_utils.py",
     "infrastructure/system_locale.py",
     "infrastructure/teacher_work_store.py",
+    "infrastructure/test_page.py",
     "infrastructure/wsl.py",
     "infrastructure/workflow/__init__.py",
     "infrastructure/workflow/cache_service.py",
@@ -283,10 +285,13 @@ _APPLICATION_SRCS = [
     "application/sending_answers.py",
     "application/sent_text.py",
     "application/speed_estimates.py",
+    "application/speed_test.py",
     "application/stored_results.py",
     "application/setup_plan.py",
     "application/task_text.py",
-    "application/tool_composition.py",
+    # The composition roots of the evaluation tools.
+    "tool_composition.py",
+    "tool_files.py",
 ]
 
 # The command-line adapter and the module entry point.

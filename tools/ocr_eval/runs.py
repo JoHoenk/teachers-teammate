@@ -16,8 +16,9 @@ from dataclasses import dataclass
 from pathlib import Path
 import re
 
-from tools.evaluation.core.formats import FormatError, read_jsonl, write_jsonl
+from tools.evaluation.core.formats import FormatError, read_jsonl
 from tools.evaluation.core.hashing import sha256_json
+from tools.evaluation.store.files import write_jsonl
 
 from .records import Header, RunRecord, validate
 

@@ -96,6 +96,9 @@ _RENDERERS: dict[MessageKey, Callable[..., str]] = {
     MessageKey.MODEL_NOT_COMPARED: compare.model_not_compared,
     MessageKey.PROOFREADING_NOT_COMPARED: _constant(compare.PROOFREADING_NOT_COMPARED),
     MessageKey.MARKS_NOT_REPLACED: compare.marks_not_replaced,
+    # ── The speed test ───────────────────────────────────────────────────────
+    MessageKey.SPEED_NO_TOKEN_COUNTS_PAGE: _constant(review.SPEED_NO_TOKEN_COUNTS_PAGE),
+    MessageKey.SPEED_NO_TOKEN_COUNTS_PARAGRAPH: _constant(review.SPEED_NO_TOKEN_COUNTS_PARAGRAPH),
     # ── The command line ─────────────────────────────────────────────────────
     MessageKey.CONFIG_FILE_MISSING: run.config_file_missing,
     # ── The files of the config root and the keychain ────────────────────────

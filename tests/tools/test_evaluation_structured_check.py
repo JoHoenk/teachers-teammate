@@ -1,8 +1,7 @@
 """Tests of gate 1: the fixtures, the size, the requests the exchange sends and the judging.
 
-Everything here runs offline: the server is a scripted
-:class:`~tools.evaluation.run.ports.ChatPort`, so what is checked is the check's own logic and the
-app's own exchange, not a model.
+Everything here runs offline: the server is a scripted client behind the app's own connection, so
+what is checked is the check's own logic and the app's own exchange, not a model.
 """
 
 from __future__ import annotations
@@ -26,6 +25,7 @@ from teachers_teammate.exceptions import (
 )
 from teachers_teammate.infrastructure.ollama_client import OllamaClient
 from teachers_teammate.infrastructure.ollama_request import ChatStats
+from teachers_teammate.messages import answer_abandoned, detail, no_first_token, unreachable
 
 from tools.evaluation.checks.check_rule import CheckRun, Verdict
 from tools.evaluation.checks.gate1_fixtures import FIXTURES, Fixture
@@ -39,15 +39,16 @@ from tools.evaluation.checks.structured_check import (
     text_of,
 )
 from tools.evaluation.core.modes import ALL_STEPS, Exchange
-from teachers_teammate.application.tool_composition import tool_engines
+from teachers_teammate.tool_composition import tool_engines
+from tests.tools._scripted_ports import ports_over
 from tools.evaluation.run.app_corrector import (
-    ExchangePort,
     exchange_budget,
     exchange_systems,
     proofreader_factory,
     run_exchange,
 )
 from tools.evaluation.run.ports import ServerUnavailableError
+from tools.evaluation.run.recording import RecordedPort, Recorder
 
 Answer = Callable[[str, dict | None], "str | tuple[str, ChatStats]"]
 """What a model answers: the user message of the request and the shape it asks for, if any.
@@ -144,7 +145,7 @@ class _ProofreadingAnswers:
 
 def _runaway(_prompt: str, _schema: dict | None) -> str:
     """Fail a request as the check's deadline does for a model that will not stop writing."""
-    raise OCRDeadlineError("the answer was still being written after 240s")
+    raise OCRDeadlineError(answer_abandoned(240.0))
 
 
 @dataclass(frozen=True)
@@ -202,6 +203,12 @@ class _ScriptedChat:
         self.timeouts.append(timeout)
         self.asked.append(_asked(model, system, prompt, options, format, think))
         return _answered(self._answer(prompt, cast("dict | None", format)))
+
+
+def _check(chat: _ScriptedChat, **kwargs) -> StructuredOutputCheck:
+    """Return gate 1's check over the scripted chat, as the command line builds it."""
+    ports = ports_over(chat, window=chat.num_ctx, timeout=kwargs.get("timeout", 300.0))
+    return StructuredOutputCheck(ports, window=chat.num_ctx, **kwargs)
 
 
 def _as_client(stand_in: _RecordingClient) -> OllamaClient:
@@ -266,7 +273,7 @@ def test_a_runaway_request_is_truncated_and_not_judged() -> None:
     Then   the verdict is TRUNCATED — neither an unusable answer nor a failed server — with the
            counts left empty, because a cut-off answer is never replayed as a correction
     """
-    runs = StructuredOutputCheck(_ScriptedChat(_runaway)).run("m", 0.0)
+    runs = _check(_ScriptedChat(_runaway)).run("m", 0.0)
 
     assert {run.verdict for run in runs} == {Verdict.TRUNCATED}
     assert all((run.explained, run.needed) == (0, 0) for run in runs)
@@ -275,17 +282,17 @@ def test_a_runaway_request_is_truncated_and_not_judged() -> None:
 
 def test_a_server_reported_cut_off_is_truncated() -> None:
     """
-    Given  a model whose step ① answer the window cut off, as a server reports it: the text so
-           far and ``done_reason="length"``, with no exception and no deadline
+    Given  a model whose step ① answer the window cut off, as a server reports it: the beginning
+           of an answer and ``done_reason="length"``, with no exception and no deadline
     When   the check sends the fixture at temperature 0, where the exchange does not ask again,
            and the run is judged
-    Then   the verdict is TRUNCATED with the answer kept as it came and the server's counts in the
-           record, so a real cut-off reaches the gate the way the app's own port sees it
+    Then   the verdict is TRUNCATED, with the server's counts of the cut-off request in the record
+           and no answer, which is what the app's own port makes of it
     """
     answers = _ProofreadingAnswers()
     chat = _ScriptedChat(lambda prompt, schema: _cut_off(answers(prompt, schema)))
 
-    sent = StructuredOutputCheck(chat).send("m", fixture_named("plain DE"), 0.0)[0]
+    sent = _check(chat).send("m", fixture_named("plain DE"), 0.0)[0]
 
     run = judge(sent)
 
@@ -295,7 +302,7 @@ def test_a_server_reported_cut_off_is_truncated() -> None:
     assert (run.prompt_eval_count, run.eval_count) == (100, 100)
     assert (run.explained, run.needed) == (0, 0)
     assert [step.failure for step in sent.steps] == ["truncated"]
-    assert sent.steps[0].raw == _corrected(_text_of(chat.asked[0].prompt))
+    assert sent.steps[0].raw == ""
 
 
 def test_a_server_reported_cut_off_that_a_second_try_answers_is_cut_off_once() -> None:
@@ -314,7 +321,7 @@ def test_a_server_reported_cut_off_that_a_second_try_answers_is_cut_off_once() -
         answered = answers(prompt, schema)
         return _cut_off(answered) if asked["count"] == 1 else answered
 
-    check = StructuredOutputCheck(_ScriptedChat(cut_off_once))
+    check = _check(_ScriptedChat(cut_off_once))
 
     runs = check.run("m", 0.2)
 
@@ -346,7 +353,7 @@ def test_a_second_try_after_a_framing_problem_is_ok() -> None:
         asked["text"] += 1
         return f"Here is the corrected text:\n\n{answered}" if asked["text"] % 2 else answered
 
-    runs = StructuredOutputCheck(_ScriptedChat(framed)).run("m", 0.0)
+    runs = _check(_ScriptedChat(framed)).run("m", 0.0)
 
     assert asked["text"] == 2 * len(FIXTURES)
     assert {run.verdict for run in runs} == {Verdict.OK}
@@ -363,9 +370,9 @@ def test_a_request_without_a_first_token_is_a_failed_request() -> None:
 
     def timed_out(_prompt: str, _schema: dict | None) -> str:
         """Fail a request as a model that is still loading does."""
-        raise OCRTimeoutError("No output within 120.0s — the model may still be loading")
+        raise OCRTimeoutError(no_first_token(120.0))
 
-    runs = StructuredOutputCheck(_ScriptedChat(timed_out)).run("m", 0.0)
+    runs = _check(_ScriptedChat(timed_out)).run("m", 0.0)
 
     assert {run.verdict for run in runs} == {Verdict.REQUEST_FAILED}
     assert all(run.timed_out and not run.deadline_hit for run in runs)
@@ -387,14 +394,14 @@ def test_a_first_answer_cut_off_once_is_soft_and_always_cut_off_is_hard() -> Non
         calls["asked"] += 1
         return _runaway(prompt, schema) if calls["asked"] == 1 else answers(prompt, schema)
 
-    retried = StructuredOutputCheck(_ScriptedChat(once))
+    retried = _check(_ScriptedChat(once))
 
     runs = retried.run("m", 0.2)
 
     assert [run.verdict for run in runs].count(Verdict.CUT_OFF_ONCE) == 1
     assert retried.passes(runs)
 
-    always = StructuredOutputCheck(_ScriptedChat(_runaway))
+    always = _check(_ScriptedChat(_runaway))
 
     cut_off = always.run("m", 0.2)
 
@@ -412,7 +419,7 @@ def test_the_check_runs_every_fixture(temperature: float) -> None:
     """
     chat = _ScriptedChat(_ProofreadingAnswers())
 
-    runs = StructuredOutputCheck(chat).run("m", temperature)
+    runs = _check(chat).run("m", temperature)
 
     assert len(runs) == len(FIXTURES) * (3 if temperature > 0 else 1)
     assert {run.fixture for run in runs} == {fixture.name for fixture in FIXTURES}
@@ -440,7 +447,7 @@ def test_a_model_with_two_soft_failures_gets_a_second_round() -> None:
         return answers(prompt, schema)
 
     chat = _ScriptedChat(answer)
-    check = StructuredOutputCheck(chat)
+    check = _check(chat)
 
     runs = check.run("m", 0.2)
 
@@ -592,7 +599,7 @@ def test_the_gate_sends_the_exchanges_requests() -> None:
     fixture = fixture_named("plain DE")
     answers = _ProofreadingAnswers()
     chat = _ScriptedChat(answers)
-    check = StructuredOutputCheck(chat, timeout=5.0)
+    check = _check(chat, timeout=5.0)
     profile = check.profile_of("m", 0.2)
 
     sent = check.send("m", fixture, 0.2)[0]
@@ -629,9 +636,7 @@ def test_a_server_that_refuses_the_answer_format_fails_the_step_as_in_the_app() 
     Then   the run goes on, and steps ② and ③ are recorded as invalid answers, which is what the
            app's port makes of them, not as an outage or a failed transport
     """
-    sent = StructuredOutputCheck(_ScriptedChat(_refusing_the_format)).send(
-        "m", fixture_named("plain DE"), 0.0
-    )[0]
+    sent = _check(_ScriptedChat(_refusing_the_format)).send("m", fixture_named("plain DE"), 0.0)[0]
 
     assert [(step.step, step.failure) for step in sent.steps] == [
         ("correct", ""),
@@ -642,7 +647,7 @@ def test_a_server_that_refuses_the_answer_format_fails_the_step_as_in_the_app() 
 
 def _unreachable(_prompt: str, _schema: dict | None) -> str:
     """Fail every request as a server that cannot be reached."""
-    raise OllamaUnreachableError("cannot reach the server")
+    raise OllamaUnreachableError(unreachable("http://scripted.invalid", detail("down")))
 
 
 def test_an_outage_stops_the_gate_instead_of_failing_the_model() -> None:
@@ -652,7 +657,7 @@ def test_an_outage_stops_the_gate_instead_of_failing_the_model() -> None:
     Then   it stops with ServerUnavailableError, so no request is recorded as the model's failure
     """
     with pytest.raises(ServerUnavailableError):
-        StructuredOutputCheck(_ScriptedChat(_unreachable)).send("m", fixture_named("plain DE"), 0.0)
+        _check(_ScriptedChat(_unreachable)).send("m", fixture_named("plain DE"), 0.0)
 
 
 def test_a_request_over_the_window_is_refused_before_it_is_sent() -> None:
@@ -662,8 +667,11 @@ def test_a_request_over_the_window_is_refused_before_it_is_sent() -> None:
     Then   nothing reaches the server and step ① counts as cut off, as the app's port makes it
     """
     chat = _ScriptedChat(_ProofreadingAnswers(), num_ctx=256)
-    port = ExchangePort(chat, "m", num_ctx=256, timeout=5.0)
-    profile = StructuredOutputCheck(chat).profile_of("m", 0.0)
+    recorder = Recorder()
+    port = RecordedPort(
+        ports_over(chat, window=256, timeout=5.0)("m"), recorder=recorder, model="m"
+    )
+    profile = _check(chat).profile_of("m", 0.0)
     fixture = fixture_named("plain DE")
 
     run = run_exchange(
@@ -676,7 +684,7 @@ def test_a_request_over_the_window_is_refused_before_it_is_sent() -> None:
 
     assert chat.asked == []
     assert run.failed
-    assert [(step.step, step.failure) for step in run.steps] == [("correct", "truncated")]
+    assert [(step.step, step.failure) for step in recorder.sent] == [("correct", "truncated")]
 
 
 def test_the_gate_sends_the_exchanges_system_prompts() -> None:
@@ -687,7 +695,7 @@ def test_the_gate_sends_the_exchanges_system_prompts() -> None:
            step ① system text is that first prompt — nothing is rebuilt by the check
     """
     chat = _ScriptedChat(_ProofreadingAnswers())
-    check = StructuredOutputCheck(chat)
+    check = _check(chat)
     profile = check.profile_of("m", 0.0)
 
     sent = check.send("m", fixture_named("plain DE"), 0.0)[0]
@@ -705,8 +713,8 @@ def test_the_check_asks_with_the_compact_json_choice_it_was_given() -> None:
     """
     chat = _ScriptedChat(_ProofreadingAnswers())
 
-    asking = StructuredOutputCheck(chat, compact_json="on").profile_of("m", 0.2)
-    plain = StructuredOutputCheck(chat, compact_json="off").profile_of("m", 0.2)
+    asking = _check(chat, compact_json="on").profile_of("m", 0.2)
+    plain = _check(chat, compact_json="off").profile_of("m", 0.2)
 
     assert asking.compact_json
     assert not plain.compact_json
@@ -765,7 +773,7 @@ def test_a_cut_off_once_line_shows_the_first_attempt() -> None:
         calls["asked"] += 1
         return _runaway(prompt, schema) if calls["asked"] == 1 else answers(prompt, schema)
 
-    check = StructuredOutputCheck(_ScriptedChat(once))
+    check = _check(_ScriptedChat(once))
 
     sent = check.send("m", fixture_named("plain DE"), 0.2)[0]
     first = replace(sent.steps[0], prompt_tokens=956, answer_tokens=6258, seconds=61.5)
@@ -802,13 +810,13 @@ def test_an_answer_that_stops_halfway_is_partial() -> None:
 
     chat = _ScriptedChat(halfway)
 
-    runs = StructuredOutputCheck(chat).run("m", 0.0)
+    runs = _check(chat).run("m", 0.0)
 
     run = next(run for run in runs if run.fixture == "full page DE")
     assert run.verdict is Verdict.OK
     assert (run.covered, run.cover_of) == (5, 10)
     assert (run.late_covered, run.late_of) == (0, 2)
-    assert StructuredOutputCheck(chat).rule.verdict(run) is Verdict.PARTIAL
+    assert _check(chat).rule.verdict(run) is Verdict.PARTIAL
 
 
 def test_the_margin_is_what_the_window_has_left() -> None:
@@ -866,7 +874,7 @@ def test_a_cut_off_at_temperature_0_is_not_asked_again() -> None:
         calls["asked"] += 1
         return _runaway(prompt, schema) if calls["asked"] == 1 else answers(prompt, schema)
 
-    check = StructuredOutputCheck(_ScriptedChat(once))
+    check = _check(_ScriptedChat(once))
 
     sent = check.send("m", FIXTURES[0], 0.0)[0]
 

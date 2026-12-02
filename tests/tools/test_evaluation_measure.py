@@ -11,7 +11,9 @@ from unittest.mock import patch
 
 import pytest
 
-from teachers_teammate.exceptions import OCRError
+from teachers_teammate.application.ports import StepRequest
+from teachers_teammate.domain.context_budget import BASE_NUM_CTX
+from teachers_teammate.tool_composition import tool_engines, tool_ports
 from tools.evaluation.core.modes import ALL_STEPS, Exchange, Step
 from tools.evaluation.core.performance import LoadedModel, Performance, RequestStats
 from tools.evaluation.core.records import RunFile, RunHeader, Session
@@ -23,14 +25,13 @@ from tools.evaluation.run.measure import (
     GpuSampler,
     MeasuredRun,
     Preparation,
-    RecordingClient,
     SampleParser,
     ServerBusyError,
     ServerProbe,
     VramSeries,
     same_model,
-    step_of,
 )
+from tools.evaluation.run.recording import RecordedPort, Recorder, step_of
 from tests.fakes.fake_ollama import ChatReport, FakeOllama
 from tests.fakes.fake_process import FakeProcess
 from tools.evaluation.store import reader, writer
@@ -56,23 +57,33 @@ def server() -> Iterator[FakeOllama]:
         yield fake
 
 
-def _recorded(server: FakeOllama, client: RecordingClient, **kwargs) -> list[dict | None]:
-    """Send one request through *client*; return the options the server was sent."""
+def _port(server: FakeOllama, recorder: Recorder) -> RecordedPort:
+    """Return the app's connection to ``m`` on *server*, with *recorder* watching what it sends."""
+    engines = tool_engines(server.url, timeout=120.0, window=BASE_NUM_CTX)
+    return RecordedPort(tool_ports(engines, window=BASE_NUM_CTX)("m"), recorder=recorder, model="m")
+
+
+def _recorded(
+    server: FakeOllama, recorder: Recorder, *, temperature: float = 0.2, system: str = ""
+) -> list[dict | None]:
+    """Send one request through *recorder*'s port; return the options the server was sent."""
     seen = len(server.requests)
-    client.chat_with_stats("m", "hi", **kwargs)
+    _port(server, recorder).ask_text(
+        StepRequest(step="correct", system=system, user="hi", temperature=temperature)
+    )
     return [request.body.get("options") for request in server.requests[seen:]]
 
 
 @pytest.mark.use_case("Model_Eval_Measure")
 def test_the_client_adds_its_seed_to_the_options_of_the_app(server: FakeOllama) -> None:
     """
-    Given  a recording client with a seed and a request that carries the app's options
+    Given  a recorder with a seed and a request that carries the app's options
     When   the request is sent
     Then   the options keep the temperature and window and gain the seed
     """
-    client = RecordingClient(server.url, seed=42)
+    recorder = Recorder(seed=42)
 
-    options = _recorded(server, client, options={"temperature": 0.2, "num_ctx": 8192})[0]
+    options = _recorded(server, recorder)[0]
 
     assert options == {"temperature": 0.2, "num_ctx": 8192, "seed": 42}
 
@@ -82,48 +93,46 @@ def test_a_processor_only_client_keeps_the_model_off_the_card_with_every_request
     server: FakeOllama,
 ) -> None:
     """
-    Given  a recording client for a processor-only run, with a seed
+    Given  a recorder for a processor-only run, with a seed
     When   a request is sent
     Then   the options keep the app's values and gain the seed and ``num_gpu`` 0
     """
-    client = RecordingClient(server.url, seed=42, cpu_only=True)
+    recorder = Recorder(seed=42, cpu_only=True)
 
-    options = _recorded(server, client, options={"temperature": 0.2})[0]
+    options = _recorded(server, recorder)[0]
 
-    assert options == {"temperature": 0.2, "num_gpu": 0, "seed": 42}
+    assert options == {"temperature": 0.2, "num_ctx": 8192, "num_gpu": 0, "seed": 42}
 
 
 @pytest.mark.use_case("Model_Eval_Measure")
 def test_an_identical_repeat_gets_the_next_seed(server: FakeOllama) -> None:
     """
-    Given  a recording client with a seed
+    Given  a recorder with a seed
     When   the same request is sent twice, and another request once
     Then   the first send keeps the seed and the repeat gets the next one, because the app's
            second try after a cut-off answer samples afresh; the other request keeps the seed
     """
-    client = RecordingClient(server.url, seed=42)
+    recorder = Recorder(seed=42)
 
-    first = _recorded(server, client, options={"temperature": 0.2})[0]
-    again = _recorded(server, client, options={"temperature": 0.2})[0]
-    other = _recorded(server, client, options={"temperature": 0.2}, system="another prompt")[0]
+    first = _recorded(server, recorder)[0]
+    again = _recorded(server, recorder)[0]
+    other = _recorded(server, recorder, system="another prompt")[0]
 
-    assert first == {"temperature": 0.2, "seed": 42}
-    assert again == {"temperature": 0.2, "seed": 43}
-    assert other == {"temperature": 0.2, "seed": 42}
+    assert first == {"temperature": 0.2, "num_ctx": 8192, "seed": 42}
+    assert again == {"temperature": 0.2, "num_ctx": 8192, "seed": 43}
+    assert other == {"temperature": 0.2, "num_ctx": 8192, "seed": 42}
 
 
 @pytest.mark.use_case("Model_Eval_Measure")
 def test_a_client_without_a_seed_sends_the_options_unchanged(server: FakeOllama) -> None:
     """
-    Given  a recording client without a seed (as the app is)
+    Given  a recorder without a seed (as the app is)
     When   a request is sent
     Then   the options are exactly the app's
     """
-    client = RecordingClient(server.url)
+    options = _recorded(server, Recorder())[0]
 
-    options = _recorded(server, client, options={"temperature": 0.2})[0]
-
-    assert options == {"temperature": 0.2}
+    assert options == {"temperature": 0.2, "num_ctx": 8192}
 
 
 @pytest.mark.use_case("Model_Eval_Measure")
@@ -137,10 +146,10 @@ def test_every_request_is_recorded_with_the_durations_the_server_reported(
            the answer, which the run keeps only for a text that failed or lost text
     """
     ticks = iter([10.0, 14.5])
-    client = RecordingClient(server.url, clock=lambda: next(ticks))
-    _recorded(server, client)
+    recorder = Recorder(clock=lambda: next(ticks))
+    _recorded(server, recorder)
 
-    request = client.drain()[0]
+    request = recorder.drain()[0]
 
     assert (request.prompt_tokens, request.answer_tokens) == (500, 300)
     assert (request.load_s, request.prompt_eval_s, request.generation_s) == (1.0, 0.5, 3.0)
@@ -152,35 +161,36 @@ def test_every_request_is_recorded_with_the_durations_the_server_reported(
 @pytest.mark.use_case("Model_Eval_Measure")
 def test_draining_forgets_what_it_returned(server: FakeOllama) -> None:
     """
-    Given  a client that recorded one request
+    Given  a recorder that kept one request
     When   it is drained twice
     Then   the second call returns nothing, so one text never sees another's requests
     """
-    client = RecordingClient(server.url)
-    _recorded(server, client)
+    recorder = Recorder()
+    _recorded(server, recorder)
 
-    assert len(client.drain()) == 1
-    assert client.drain() == ()
+    assert len(recorder.drain()) == 1
+    assert recorder.drain() == ()
 
 
 @pytest.mark.use_case("Model_Eval_Measure")
-def test_a_failed_request_is_recorded_and_raised_again(server: FakeOllama) -> None:
+def test_a_failed_request_is_an_answer_and_is_on_record(server: FakeOllama) -> None:
     """
-    Given  a request the server refuses
-    When   it is sent through the recording client
-    Then   the error still reaches the corrector, and the waiting time is on record as a failure
+    Given  a request the server answers with an error the app does not word
+    When   it is sent through the recorder
+    Then   the failure is the answer, as the app's port reports it, and the waiting time is on
+           record as a failure, so the check judges it as a text the model could not answer
     """
 
     def refuse(_body: dict) -> str:
         raise RuntimeError("too slow")
 
     server.answer_chats(refuse)
-    client = RecordingClient(server.url)
+    recorder = Recorder()
 
-    with pytest.raises(OCRError):
-        client.chat_with_stats("m", "hi")
+    answer = _port(server, recorder).ask_text(StepRequest(step="correct", system="", user="hi"))
 
-    request = client.drain()[0]
+    request = recorder.drain()[0]
+    assert answer.failure == "transport"
     assert request.failed
     assert request.answer_tokens == 0
 
@@ -1022,11 +1032,11 @@ def test_a_request_is_tagged_with_the_exchange_step_its_system_prompt_names(
         UNCLEAR_SYSTEM,
     )
 
-    client = RecordingClient(server.url)
+    recorder = Recorder()
     for system in (CORRECT_SYSTEM, EXPLAIN_SYSTEM, UNCLEAR_SYSTEM, "a review prompt"):
-        _recorded(server, client, system=system)
+        _recorded(server, recorder, system=system)
 
-    assert [request.step for request in client.drain()] == ["correct", "explain", "unclear", ""]
+    assert [request.step for request in recorder.drain()] == ["correct", "explain", "unclear", ""]
     assert step_of("") == ""
 
 

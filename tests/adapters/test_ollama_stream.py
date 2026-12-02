@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 import threading
 import time
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+import httpx
 import pytest
 
 from teachers_teammate.exceptions import (
@@ -348,3 +350,24 @@ def test_cut_connection_falls_back_to_the_http_client_of_an_older_client() -> No
     ollama_stream.cut_connection(older_client)
 
     http.close.assert_called_once_with()
+
+
+@pytest.mark.parametrize(("chunks", "expected"), [((), OCRTimeoutError), (("a",), OCRError)])
+def test_a_read_the_client_gives_up_on_is_a_timeout_before_the_first_chunk(
+    chunks: tuple[str, ...], expected: type[OCRError]
+) -> None:
+    """
+    Given  a stream whose read the HTTP client gives up on, before or after the first chunk
+    When   it is read
+    Then   before the first chunk it is a timeout, as the first-token wait is; after it, a
+           failed answer
+    """
+
+    def stream() -> Iterator[str]:
+        yield from chunks
+        raise httpx.ReadTimeout("timed out")
+
+    with pytest.raises(OCRError) as raised:
+        list(ollama_stream.mapped_stream(stream(), "http://localhost:11434"))
+
+    assert type(raised.value) is expected

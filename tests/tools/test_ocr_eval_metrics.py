@@ -7,14 +7,6 @@ import time
 from tools.ocr_eval import metrics
 
 
-def test_plain_answer_collapses_whitespace() -> None:
-    """Given an answer that joins its lines into paragraphs
-    When   plain_answer() handles it
-    Then   it is one line of words, as the comparison needs it
-    """
-    assert metrics.plain_answer("Hallo\n\nWelt   du\n") == "Hallo Welt du"
-
-
 def test_reference_takes_the_braces_off_and_marks_the_illegible() -> None:
     """Given a transcription with one misspelt word and one illegible mark
     When   reference_of() reads it
@@ -197,15 +189,15 @@ def test_an_umlaut_in_either_form_is_the_same_letter() -> None:
     assert metrics.score("Mu\u0308ll", "M\u00fcll").cer == 0.0
 
 
-def test_an_answer_is_handled_by_the_app_s_ocr_post_processor() -> None:
-    """Given a model that answers in layout HTML, as the Chandra models do
-    When   the answer is scored
-    Then   the tags are gone, as they are from the text a run stores, and the words are right
+def test_a_score_is_taken_of_the_words_the_answer_arrives_with() -> None:
     """
-    answer = '<div data-label="Text"><p>Der Hund bellt</p></div>'
-
-    assert metrics.plain_answer(answer) == "Der Hund bellt"
-    assert metrics.score(answer, "Der Hund bellt").cer == 0.0
+    Given  the plain text an engine hands over, and an answer still carrying layout markup
+    When   both are scored against the same page
+    Then   the plain one is right and the markup counts against the other: the post-processing is
+           the engines' now, so nothing here strips it a second time
+    """
+    assert metrics.score("Der Hund bellt", "Der Hund bellt").cer == 0.0
+    assert metrics.score("<p>Der Hund bellt</p>", "Der Hund bellt").cer > 0.0
 
 
 def test_a_long_answer_without_a_repeated_sequence_is_no_loop() -> None:

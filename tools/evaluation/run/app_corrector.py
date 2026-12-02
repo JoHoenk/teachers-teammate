@@ -14,17 +14,16 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-import time
 from typing import TYPE_CHECKING, cast
 
 from teachers_teammate.application.engines import ProofreadText, TextEngines
-from teachers_teammate.application.tool_composition import tool_notation
 from teachers_teammate.domain.context_budget import BASE_NUM_CTX, ContextBudget
 from teachers_teammate.domain.engine_specs import ProofreadSpec, steps_of
 from teachers_teammate.domain.formatted_text import PLAIN
 from teachers_teammate.domain.proofreading.result import CorrectionOutcome
 from teachers_teammate.domain.providers import OLLAMA_PROVIDER
 from teachers_teammate.interfaces import Corrector
+from teachers_teammate.tool_composition import tool_notation
 
 from ..core.modes import ALL_STEPS, Exchange, Setup, Step
 from .one_request import exchange as _one_request  # noqa: F401  registers the baseline exchanges
@@ -36,9 +35,8 @@ if TYPE_CHECKING:
     from teachers_teammate.domain.proofreading.result import FailureKind
     from teachers_teammate.domain.proofreading.review import CorrectionReview
     from teachers_teammate.domain.request_profile import RequestProfile
-    from teachers_teammate.infrastructure.ollama_client import OllamaClient
 
-    from .ports import ChatPort
+    from .recording import StepSent
 
 
 CorrectorFactory = Callable[[str, float], "Corrector"]
@@ -200,39 +198,6 @@ def pieces_of(corrector: Corrector, source: str, language: str) -> int:
 # ── the exchange itself, for a check that asks the app's questions ────────────
 
 
-@dataclass(frozen=True)
-class StepSent:
-    """One request of an exchange: the step, what came back, and what it cost."""
-
-    step: str
-    raw: str = ""
-    """The answer text, as the model wrote it."""
-    failure: str = ""
-    """How the request ended: ``""`` answered, ``transport``, ``truncated``, ``invalid``."""
-    done_reason: str = ""
-    prompt_tokens: int | None = None
-    answer_tokens: int | None = None
-    seconds: float = 0.0
-    valid: bool | None = None
-    """Whether a structured answer validated against the shape the exchange asked for."""
-    timed_out: bool = False
-    """Whether the request failed because no first token arrived in time."""
-    deadline_hit: bool = False
-    """Whether the answer was still being written when the deadline abandoned it."""
-
-
-class RecordedPort:
-    """A port that keeps what it was asked, so the steps of a run can be judged and saved."""
-
-    def __init__(self) -> None:
-        self._sent: list[StepSent] = []
-
-    @property
-    def sent(self) -> tuple[StepSent, ...]:
-        """Return every request so far, in the order the exchange asked them."""
-        return tuple(self._sent)
-
-
 def text_first_exchange(port: ModelPort, *, cut_off_tries: int = 1) -> TextFirstExchange:
     """Return the app's text-first exchange on *port*."""
     from teachers_teammate.application.engines import (  # noqa: PLC0415
@@ -302,8 +267,6 @@ class ExchangeRun:
 
     text: str
     """The corrected text, in the notation of the source."""
-    steps: tuple[StepSent, ...]
-    """Every request the exchange made, in order, with its answer."""
     failed: bool = False
     """``True``: step ① did not produce a usable text, so the source is kept."""
     review: CorrectionReview | None = None
@@ -320,16 +283,20 @@ def run_exchange(
     language: str,
     text_format: TextFormat,
     profile: RequestProfile,
-    port: ExchangePort | ScriptedPort,
+    port: ModelPort,
     cut_off_tries: int = 1,
 ) -> ExchangeRun:
-    """Proofread *source* with the app's text-first exchange on *port*."""
+    """Proofread *source* with the app's text-first exchange on *port*.
+
+    What the exchange sent is the caller's record, not this one's: a :class:`~.recording.Recorder`
+    behind *port* keeps every request for a gate to judge, and a :class:`ScriptedPort` is handed the
+    saved answers a replay judges.
+    """
     result = text_first_exchange(port, cut_off_tries=cut_off_tries).proofread(
         source, _context(language, text_format, profile)
     )
     return ExchangeRun(
         text=result.text,
-        steps=port.sent,
         failed=result.failed,
         review=result.review,
         warnings=result.warnings,
@@ -337,179 +304,7 @@ def run_exchange(
     )
 
 
-@dataclass(frozen=True)
-class _Facts:
-    """What the check's chat port said about one request, beside the answer the app reads."""
-
-    raw: str = ""
-    done_reason: str = ""
-    prompt_tokens: int | None = None
-    answer_tokens: int | None = None
-    timed_out: bool = False
-    deadline_hit: bool = False
-    outage: BaseException | None = None
-    """The error of a server that could not be used, which stops the check."""
-    bug: BaseException | None = None
-    """An error no server or model can cause: the tool's own, which reaches the developer."""
-
-
-class _GateClient:
-    """The check's chat port, in the shape the app's ``OllamaPort`` asks its client in.
-
-    It adds what the check needs and the app does not: the deadline for a whole answer, and the
-    facts of each request, which :class:`ExchangePort` records.  A runaway past the deadline is a
-    cut-off answer, as far as a teacher is concerned.
-    """
-
-    def __init__(self, chat: ChatPort, *, deadline: float | None) -> None:
-        self._chat = chat
-        self._deadline = deadline
-        self.last = _Facts()
-
-    def chat_with_stats(
-        self,
-        model: str,
-        prompt: str,
-        *,
-        options: dict | None = None,
-        think: bool | str = False,
-        timeout: float = 120.0,
-        format: dict | str | None = None,
-        system: str = "",
-    ) -> tuple[str, object]:
-        """Send one request through the check's chat port and keep its facts."""
-        from teachers_teammate.exceptions import (  # noqa: PLC0415
-            OCRDeadlineError,
-            OCRError,
-            OCRTimeoutError,
-            OllamaUnreachableError,
-            ResponseTruncatedError,
-            RunStoppedError,
-        )
-        from teachers_teammate.infrastructure.proofreading.langchain_port import (  # noqa: PLC0415
-            rejected_request,
-        )
-
-        try:
-            raw, stats = self._chat.chat_with_stats(
-                model,
-                prompt,
-                system=system,
-                options=options,
-                think=think,
-                timeout=timeout,
-                format=format,
-                total_timeout=self._deadline,
-            )
-        except OCRDeadlineError as error:
-            self.last = _Facts(done_reason="length", deadline_hit=True)
-            raise ResponseTruncatedError from error
-        except OCRTimeoutError:
-            self.last = _Facts(timed_out=True)
-            raise
-        except OllamaUnreachableError as error:
-            # A server that refuses the answer format failed this model, as in the app; any other
-            # outage says nothing about the model.
-            self.last = _Facts() if rejected_request(error) else _Facts(outage=error)
-            raise
-        except OCRError, RunStoppedError:
-            raise
-        except Exception as error:
-            # The app's port takes any error for a failed request; here it is the tool's bug.
-            self.last = _Facts(bug=error)
-            raise
-        self.last = _Facts(
-            raw=raw,
-            done_reason=stats.done_reason,
-            prompt_tokens=stats.prompt_eval_count,
-            answer_tokens=stats.eval_count,
-        )
-        return raw, stats
-
-
-class ExchangePort(RecordedPort):
-    """The app's own ``OllamaPort`` over a check's chat port, with every request recorded.
-
-    The request, its window check, its timeout and what a failure means are the app's: the port is
-    the one a teacher's run proofreads through.  Beneath it the check's :class:`~.ports.ChatPort`
-    adds the deadline for a whole answer; above it each request is recorded, so a gate can judge
-    each step and save each answer.  An outage stops the check instead of failing the model.
-    """
-
-    def __init__(  # one keyword shape, as the chat port's own
-        self,
-        chat: ChatPort,
-        model: str,
-        *,
-        num_ctx: int,
-        timeout: float,
-        deadline: float | None = None,
-    ) -> None:
-        from teachers_teammate.infrastructure.proofreading.ollama_port import (  # noqa: PLC0415
-            OllamaPort,
-        )
-
-        super().__init__()
-        self._client = _GateClient(chat, deadline=deadline)
-        self._port = OllamaPort(
-            cast("OllamaClient", self._client), model, timeout=timeout, num_ctx=num_ctx
-        )
-
-    def window(self) -> ContextBudget:
-        """Return the window the requests are sent at."""
-        return self._port.window()
-
-    def ask_text(self, req: StepRequest) -> PortAnswer:
-        """Send *req* as the app sends a plain request."""
-        return self._ask(req, self._port.ask_text)
-
-    def ask_structured(self, req: StepRequest) -> PortAnswer:
-        """Send *req* as the app sends a structured request, and see whether it validates."""
-        return self._ask(req, self._port.ask_structured)
-
-    def _ask(self, req: StepRequest, ask: Callable[[StepRequest], PortAnswer]) -> PortAnswer:
-        """Send *req* through the app's port and record what came back."""
-        from .ports import ServerUnavailableError  # noqa: PLC0415
-
-        self._client.last = _Facts()
-        started = time.monotonic()
-        answer = ask(req)
-        facts = self._client.last
-        if facts.bug is not None:
-            raise facts.bug
-        if facts.outage is not None:
-            raise ServerUnavailableError(str(facts.outage)) from facts.outage
-        self._sent.append(
-            StepSent(
-                step=str(req.step),
-                raw=answer.raw or facts.raw,
-                failure=answer.failure,
-                done_reason=facts.done_reason,
-                prompt_tokens=facts.prompt_tokens,
-                answer_tokens=facts.answer_tokens,
-                seconds=answer.figures.total_seconds or (time.monotonic() - started),
-                valid=_validates(req, answer),
-                timed_out=facts.timed_out,
-                deadline_hit=facts.deadline_hit,
-            )
-        )
-        return answer
-
-
-def _validates(req: StepRequest, answer: PortAnswer) -> bool | None:
-    """Return whether *answer* validates against the shape *req* asked for, ``None`` for plain."""
-    if req.schema is None:
-        return None
-    if answer.failure:
-        return False
-    try:
-        req.schema.model_validate_json(answer.raw)
-    except ValueError:
-        return False
-    return True
-
-
-class ScriptedPort(RecordedPort):
+class ScriptedPort:
     """The steps of an exchange as they were saved: each request is answered in turn.
 
     An answer file holds what the model wrote, step by step.  Replaying them through the exchange
@@ -517,7 +312,6 @@ class ScriptedPort(RecordedPort):
     """
 
     def __init__(self, steps: Sequence[StepSent], *, window: ContextBudget | None = None) -> None:
-        super().__init__()
         self._steps = list(steps)
         self._window = window
 
@@ -544,7 +338,6 @@ class ScriptedPort(RecordedPort):
                 "the answers were made by another version of the exchange"
             )
         saved = self._steps.pop(0)
-        self._sent.append(saved)
         if saved.step != str(req.step):
             raise ValueError(
                 f"the saved answers hold a {saved.step!r} request where the exchange asks "

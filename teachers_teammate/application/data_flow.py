@@ -15,8 +15,6 @@ from dataclasses import replace
 
 from ..config import Config
 from ..domain.data_location import (
-    ENGINE_OLLAMA,
-    OCR_ENGINE_NAMES,
     STAGE_ANONYMIZATION,
     DataFlow,
     DataFlowStage,
@@ -29,6 +27,7 @@ from ..domain.data_location import (
     classify_ollama,
     llm_stage_location,
 )
+from ..domain.ocr_engines import engine_info
 from ..domain.ollama_address import ServerLocator
 from ..domain.providers import ProviderInfo, display_name_of, provider_info
 from ..domain.stages import Stage
@@ -53,12 +52,13 @@ def ocr_refusal(engine: str, model: str, ollama_url: str, locate: ServerLocator)
 
 def ocr_location(engine: str, model: str, ollama_url: str, locate: ServerLocator) -> StageLocation:
     """Classify text recognition with *engine*; only engines the user controls are supported."""
-    if engine == ENGINE_OLLAMA:
+    info = engine_info(engine)
+    if info is None:
+        # Not a supported engine: a run is refused, so assume the worst for display.
+        return StageLocation(DataLocation.ONLINE, engine)
+    if info.reads_with_model:
         return _ollama_location(model, ollama_url, locate)
-    if engine in OCR_ENGINE_NAMES:
-        return StageLocation(DataLocation.THIS_COMPUTER, OCR_ENGINE_NAMES[engine])
-    # Not a supported engine: a run is refused, so assume the worst for display.
-    return StageLocation(DataLocation.ONLINE, engine)
+    return StageLocation(DataLocation.THIS_COMPUTER, info.name)
 
 
 def data_region_of(info: ProviderInfo | None) -> DataRegion:

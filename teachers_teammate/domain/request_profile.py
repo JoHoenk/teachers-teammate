@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
 from .correction_prompts import correct_system, prompt_identity
@@ -326,3 +327,19 @@ def profile_for(base: RequestProfile, tag: str, provider: str) -> RequestProfile
 def review_temperature(tag: str, provider: str) -> float:
     """Return the temperature the content review is sent at for *tag*."""
     return _temperature(tag, provider, DEFAULT_REVIEW_TEMPERATURE)
+
+
+def proofreading_options(
+    temperature: float,
+    num_ctx: int,
+    sampling: Mapping[str, float] | None = None,
+) -> dict[str, float | int]:
+    """Return the options a proofreading or content-review request carries.
+
+    The one place that decides what such a request sends, so a run, a comparison, the model check
+    and the tools that measure a model exercise the same options.  *num_ctx* is the window the
+    connection asks for; *sampling* is the step's extra sampling values
+    (:attr:`StepProfile.options`).  Without sampling the request carries nothing but the
+    temperature and the window, and the model's own tag decides the rest.
+    """
+    return {**(sampling or {}), "temperature": temperature, "num_ctx": num_ctx}

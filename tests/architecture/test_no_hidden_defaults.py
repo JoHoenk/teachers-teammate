@@ -71,8 +71,6 @@ BUILT_ELSEWHERE: dict[str, frozenset[str]] = {
 #: module: a count that only falls.  Each one words a failure for a teacher, a file's row or a
 #: page's record; a log line holds the kind, through ``messages.kind_of``.
 STR_ERRORS_LEFT: dict[str, int] = {
-    # The speed test's own wording, until the test hands back a Message.
-    "teachers_teammate/infrastructure/performance_probe.py": 3,
     # The run summary's error line, until the reporter takes a Message, never an error.
     "teachers_teammate/infrastructure/pipeline.py": 2,
     # A step's reason, kept in the page's record.
@@ -95,7 +93,8 @@ STR_ERRORS_JUSTIFIED: dict[str, int] = {
 #: The modules, besides the composition root, that wire concrete classes for an entry point.
 WIRING = (
     COMPOSITION,
-    f"{PACKAGE}/application/tool_composition.py",
+    f"{PACKAGE}/tool_composition.py",
+    f"{PACKAGE}/tool_files.py",
     f"{PACKAGE}/gui/composition.py",
     f"{PACKAGE}/gui/__main__.py",
     f"{PACKAGE}/cli_composition.py",
@@ -112,9 +111,6 @@ MODEL_BUILDERS = (f"{PACKAGE}/infrastructure/llm_factory.py",)
 #: The functions of the tools that still guess a notation: module -> the functions.  Only shrinks;
 #: the tools read a text's notation from the caller like the app does.
 TOOL_NOTATION_DEFAULTS: dict[str, frozenset[str]] = {
-    "tools/evaluation/run/one_request/correction.py": frozenset(
-        {"correct", "max_text_chars", "request_messages"}
-    ),
     "tools/evaluation/run/one_request/edit_review.py": frozenset({"edit_review"}),
     "tools/evaluation/run/protocol.py": frozenset({"instructions_sha256"}),
 }

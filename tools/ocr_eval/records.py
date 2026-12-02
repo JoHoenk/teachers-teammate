@@ -21,7 +21,7 @@ import re
 from types import NoneType, UnionType
 from typing import Any, get_args, get_origin, get_type_hints
 
-from teachers_teammate.domain.data_location import LOCAL_OCR_ENGINES
+from teachers_teammate.domain.ocr_engines import LOCAL_OCR_ENGINES
 from tools.evaluation.core.formats import FormatError, check_format
 
 from . import presets

@@ -16,6 +16,9 @@ from ..domain.ollama_snapshot import ServerSnapshot
 from ..domain.system_facts import ServerActivity
 from .ollama_client import ClientFactory
 
+NANOSECONDS = 1e9
+"""What one second is in the durations the server reports: it counts nanoseconds."""
+
 
 class OllamaServerClient:
     """Every ask of one Ollama server, answered by a client built for that one ask."""
@@ -66,3 +69,15 @@ class OllamaServerClient:
     def unload(self, url: str, model: str) -> None:
         """Drop *model* out of the server's memory at *url*; never raises."""
         self._client(url).unload(model)
+
+    def warm_up(self, url: str, model: str, *, stop: threading.Event | None = None) -> float | None:
+        """Load *model* at *url* and return how long loading took, ``None`` when it was loaded.
+
+        A model already in memory costs no load, and its ``load_duration`` would report the
+        moment of the request rather than the loading: a second look is what tells a model that
+        was loaded for this test from one that was already there.
+        """
+        client = self._client(url, cancel_event=stop)
+        if client.activity().has(model):
+            return None
+        return client.warm_up(model).load_duration / NANOSECONDS

@@ -15,10 +15,16 @@ import json
 from pathlib import Path
 from typing import Any
 
+from teachers_teammate.domain.teacher_work import text_identity
+
 
 def sha256_text(text: str) -> str:
-    """Return the SHA-256 of *text* as UTF-8, which is how every hash in a stored file is made."""
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+    """Return the SHA-256 of *text* as UTF-8, which is how every hash in a stored file is made.
+
+    The rule is the domain's (``teacher_work.text_identity``): one text, one hash, whichever side
+    of the tools makes it.
+    """
+    return text_identity(text)
 
 
 def file_sha256(path: Path) -> str:

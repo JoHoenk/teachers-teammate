@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from teachers_teammate.domain.data_location import ENGINE_PPOCR
+from teachers_teammate.domain.ocr_engines import ENGINE_PPOCR
 from teachers_teammate.infrastructure.onnx.store import ModelStore
 from teachers_teammate.infrastructure.preprocessing.auto import Measure, Output, auto_steps
 from teachers_teammate.infrastructure.preprocessing.steps import (

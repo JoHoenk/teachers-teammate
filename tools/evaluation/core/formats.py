@@ -18,9 +18,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 import json
-import os
 from pathlib import Path
-import tempfile
 from typing import Any, Literal, overload
 
 RUN_FORMAT = 2
@@ -81,26 +79,6 @@ class TornTail:
     def __str__(self) -> str:
         """Return the message a command prints when it drops the line."""
         return f"{self.path}:{self.line}: a torn last line of {self.bytes} bytes"
-
-
-def write_text_atomic(path: Path, text: str) -> None:
-    """Write *text* to *path* so a reader sees the old file or the new one, never half of either.
-
-    The marks, the accepted alternatives, the manifests and the index hold the only human data in
-    the store, so they are written to a temporary file beside the target and renamed over it.  A
-    write that fails leaves the old file as it was.
-    """
-    path.parent.mkdir(parents=True, exist_ok=True)
-    handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-    try:
-        with os.fdopen(handle, "w", encoding="utf-8", newline="") as stream:
-            stream.write(text)
-            stream.flush()
-            os.fsync(stream.fileno())
-        Path(temporary).replace(path)
-    except BaseException:
-        Path(temporary).unlink(missing_ok=True)
-        raise
 
 
 @overload
@@ -174,17 +152,6 @@ def read_first_json(path: Path) -> dict[str, Any]:
     raise FormatError(f"{path}: an empty file")
 
 
-def write_jsonl(path: Path, records: Iterable[Mapping[str, Any]]) -> None:
-    """Write *records* to *path*, one JSON object per line, sorted keys, replacing the file.
-
-    Sorted keys and one record per line keep ``git diff`` readable: a new run is one file, and a
-    corrected one shows the lines that changed.  The file is written atomically, so a reader never
-    sees half of it.
-    """
-    lines = [json.dumps(record, ensure_ascii=False, sort_keys=True) for record in records]
-    write_text_atomic(path, "\n".join(lines) + "\n")
-
-
 def append_jsonl(path: Path, records: Iterable[Mapping[str, Any]]) -> None:
     """Append *records* to *path*, one JSON object per line, so an interrupted run resumes."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -236,6 +203,4 @@ __all__ = [
     "merge_unknown",
     "read_first_json",
     "read_jsonl",
-    "write_jsonl",
-    "write_text_atomic",
 ]

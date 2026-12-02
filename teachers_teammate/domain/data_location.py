@@ -11,37 +11,9 @@ from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from enum import StrEnum
 
+from .ocr_engines import ENGINES, engine_info
 from .ollama_address import ServerAddress
 from .stages import Stage
-
-
-class OcrEngine(StrEnum):
-    """The engines that read pages on a computer the user controls.
-
-    Reading a page needs the whole page (names, grades, handwriting), so personal information
-    cannot be hidden first: online services are deliberately not offered here.
-    """
-
-    OLLAMA = "ollama"
-    PPOCR = "ppocr"
-
-
-ENGINE_OLLAMA = OcrEngine.OLLAMA
-ENGINE_PPOCR = OcrEngine.PPOCR
-
-#: The name shown for each engine.
-OCR_ENGINE_NAMES: dict[str, str] = {
-    ENGINE_OLLAMA: "Ollama",
-    ENGINE_PPOCR: "Built-in reader",
-}
-LOCAL_OCR_ENGINES: tuple[str, ...] = tuple(OCR_ENGINE_NAMES)
-
-#: Engines of older versions that were removed, and what replaces them.  Both were local, so the
-#: replacement is local too: the built-in reader also reads pages on this computer.
-RETIRED_OCR_ENGINES: dict[str, str] = {"tesseract": ENGINE_PPOCR, "paddleocr": ENGINE_PPOCR}
-
-#: How a teacher knew each retired engine (for the notice that it was replaced).
-RETIRED_ENGINE_NAMES: dict[str, str] = {"tesseract": "Tesseract", "paddleocr": "PaddleOCR"}
 
 #: Not a pipeline stage: the box lists personal-info removal to show whether it is on.
 STAGE_ANONYMIZATION = "anonymization"
@@ -236,17 +208,18 @@ def online_ocr_reason(engine: str, model: str, server: ServerAddress) -> str:
     """Return why OCR with these settings is not allowed, or ``""`` when it is.
 
     OCR must stay on a computer the user controls: a page cannot be anonymised before
-    it is read.  That rules out every engine outside :data:`LOCAL_OCR_ENGINES`, Ollama cloud
+    it is read.  That rules out every engine outside :data:`~.ocr_engines.ENGINES`, Ollama cloud
     models / Ollama's hosted API, and a server that is neither this computer nor on a local
     network — page images would cross the internet.
     """
-    if engine not in LOCAL_OCR_ENGINES:
+    info = engine_info(engine)
+    if info is None:
         return (
             f"Text recognition with '{engine}' is not available: online services would "
             "receive the whole page, including names and grades. Use "
-            f"{' or '.join(OCR_ENGINE_NAMES.values())} instead."
+            f"{' or '.join(other.name for other in ENGINES.values())} instead."
         )
-    if engine != ENGINE_OLLAMA:
+    if not info.reads_with_model:
         return ""
     if is_ollama_cloud_model(model) or is_ollama_cloud_host(server.host):
         return (

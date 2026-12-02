@@ -29,8 +29,9 @@ from pathlib import Path
 from typing import Any
 
 from ..core import protocol_table
-from ..core.formats import FormatError, TornTail, read_jsonl, write_text_atomic
+from ..core.formats import FormatError, TornTail, read_jsonl
 from ..core.records import RunHeader, read_run_file
+from ..store.files import write_text_atomic
 
 _NESTED: tuple[str, ...] = ("input", "protocol", "run", "model_info", "environment")
 """The blocks of a header that are compared field by field, so a refusal names the one that moved."""

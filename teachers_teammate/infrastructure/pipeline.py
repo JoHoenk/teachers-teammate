@@ -38,9 +38,9 @@ from typing import NamedTuple
 from ..application.engines import ProofreadText, TextEngines
 from ..application.ports import PageReader
 from ..config import Config
-from ..domain.data_location import ENGINE_OLLAMA
 from ..domain.hardware_profile import HardwareDetection
 from ..domain.key_facts import KeyFacts
+from ..domain.ocr_engines import reads_with_model
 from ..domain.ollama_address import ServerLocator
 from ..domain.ollama_discovery import WaitDetail
 from ..domain.output_files import output_folder_problem
@@ -66,7 +66,7 @@ from .preview_image_store import PreviewImageStore
 from .reporting import StdoutReporter
 from .run_stats import RunStatsCollector, StepSampler
 from .speed_store import SampleStore
-from .stage_builder import PipelineComponentFactory, StageBuilder
+from .stage_builder import JobAdditions, PipelineComponentFactory, StageBuilder
 from .state_repository import StateRepository
 from .storage_root import resolve_artifact_dir, resolve_storage_root
 from .teacher_work_store import TeacherWorkStore
@@ -295,7 +295,7 @@ class OCRPipeline:
         "Stop now" abandons it.
         """
         cfg = self._config
-        if not (cfg.recognition_enabled and cfg.ocr.engine == ENGINE_OLLAMA):
+        if not (cfg.recognition_enabled and reads_with_model(cfg.ocr.engine)):
             return ""
         try:
             self._component_factory.check_ocr_model(
@@ -532,10 +532,12 @@ class OCRPipeline:
             ollama_client,
             online=lambda provider, model: self._llm_online(provider, model, cfg.ollama_url),
             tmp_dir=tmp_dir,
-            stop_event=self._stop_event,
-            names=anonymizer,
-            sampler=sampler,
-            page_reader=self._page_reader,
+            added=JobAdditions(
+                stop_event=self._stop_event,
+                names=anonymizer,
+                sampler=sampler,
+                page_reader=self._page_reader,
+            ),
         )
         page_reading = engines.reader(engines.read_spec(cfg))
 

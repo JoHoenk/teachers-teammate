@@ -1,9 +1,9 @@
 """Measuring a run: the requests it makes, the state of the server, the graphics memory.
 
-Everything that touches a machine lives here, behind seams a test can replace: a recording client
-(the app's own :class:`~teachers_teammate.infrastructure.ollama_client.OllamaClient`, so the request
-the app sends is the request that is measured), a probe of the server's HTTP interface, and a
-sampler of the graphics card that runs a command on this machine or over SSH.
+Everything that touches a machine lives here, behind seams a test can replace: the recorder of the
+requests a run sends (:class:`~.recording.Recorder`, wrapped around the app's own model port, so the
+request the app sends is the request that is measured), a probe of the server's HTTP interface, and
+a sampler of the graphics card that runs a command on this machine or over SSH.
 
 Protocol of one measured run (see ``evaluations/FORMAT.md``):
 
@@ -35,11 +35,10 @@ from typing import TYPE_CHECKING, Any
 import urllib.request
 
 from teachers_teammate.domain.model_tags import normalize_tag
-from teachers_teammate.infrastructure.ollama_client import OllamaClient
 
-from ..core.constants import CARD_USED_TOLERANCE_BYTES, CPU_ONLY_OPTIONS, OLLAMA
+from ..core.constants import CARD_USED_TOLERANCE_BYTES, OLLAMA
 from ..core.modes import Exchange, Step
-from ..core.performance import LoadedModel, Performance, RequestStats
+from ..core.performance import LoadedModel, Performance
 from ..core.records import Environment, Input, Protocol, RunHeader, RunSettings, Session
 from . import defaults, protocol
 from .agent_client import MIB, SETTLE_TOLERANCE_BYTES, AgentClient, AgentError
@@ -49,7 +48,6 @@ from .ports import ProbePort, RequestRecorder
 
 if TYPE_CHECKING:
     from teachers_teammate.domain.request_profile import RequestProfile
-    from teachers_teammate.infrastructure.ollama_request import ChatStats
 
 Clock = Callable[[], float]
 Fetch = Callable[[str, str, dict | None], dict]
@@ -71,136 +69,6 @@ class ServerBusyError(RuntimeError):
 
 class CardUsedError(RuntimeError):
     """A processor-only run found the model on the card, so its speed would be the card's."""
-
-
-# ── the app's client, recording ───────────────────────────────────────────────
-
-
-def step_of(system: str) -> str:
-    """Return the exchange step a request with this system prompt belongs to, or ``""``.
-
-    The three prompts of the exchange are fixed, so the system message says which step a request
-    is; a request of the review or of text mode carries another prompt and has no step.  The
-    client does not need to be told by the exchange, which would change the app for the tool.
-    """
-    from teachers_teammate.domain.correction_prompts import (  # noqa: PLC0415
-        CORRECT_SYSTEM,
-        CORRECT_VARIANTS,
-        EXPLAIN_SYSTEM,
-        UNCLEAR_SYSTEM,
-    )
-
-    steps = {CORRECT_SYSTEM: "correct", EXPLAIN_SYSTEM: "explain", UNCLEAR_SYSTEM: "unclear"}
-    steps.update(dict.fromkeys(CORRECT_VARIANTS.values(), "correct"))
-    return steps.get(system, "")
-
-
-class RecordingClient(OllamaClient):
-    """The app's Ollama client that keeps the statistics of every request it sends.
-
-    Subclassing keeps the request path of the app untouched: the correctors call
-    :meth:`chat_with_stats`, directly or through ``chat``, and this adds the seed to the options,
-    times the call and notes the statistics.  A seed makes sampling repeatable on the same
-    machine and software, which the app does not ask for (it sends none).
-
-    An *identical* request sent again within one client gets the next seed, because the app's
-    second try after a cut-off answer samples afresh: with the same seed the retry would repeat
-    the runaway it is meant to escape.  The first send
-    keeps the seed, so a run stays repeatable.
-    """
-
-    def __init__(
-        self,
-        url: str,
-        *,
-        seed: int | None = None,
-        cpu_only: bool = False,
-        clock: Clock = time.monotonic,
-    ) -> None:
-        super().__init__(url)
-        self._seed = seed
-        self._cpu_only = cpu_only
-        self._clock = clock
-        self._requests: list[RequestStats] = []
-        self._sent: dict[str, int] = {}
-
-    @property
-    def seed(self) -> int | None:
-        """Return the seed sent with every request, or ``None`` when none is sent."""
-        return self._seed
-
-    def chat_with_stats(  # noqa: PLR0913  # same keyword shape as the client it extends
-        self,
-        model: str,
-        prompt: str,
-        *,
-        images: list[str] | None = None,
-        options: dict | None = None,
-        think: bool | str = False,
-        timeout: float = 120.0,
-        format: dict | str | None = None,
-        system: str = "",
-        total_timeout: float | None = None,
-    ) -> tuple[str, ChatStats]:
-        """Send the request as the app does, with the seed added, and record how it went.
-
-        With *cpu_only* every request also carries ``num_gpu`` 0 (the model stays off the card).
-        """
-        if self._cpu_only:
-            options = {**(options or {}), **CPU_ONLY_OPTIONS}
-        if self._seed is not None:
-            repeat = self._repeat_of(model, prompt, system, format, options)
-            options = {**(options or {}), "seed": self._seed + repeat}
-        step = step_of(system)
-        started = self._clock()
-        try:
-            content, stats = super().chat_with_stats(
-                model,
-                prompt,
-                images=images,
-                options=options,
-                think=think,
-                timeout=timeout,
-                format=format,
-                system=system,
-                total_timeout=total_timeout,
-            )
-        except Exception:
-            self._requests.append(RequestStats.failure(model, self._clock() - started, step))
-            raise
-        self._requests.append(
-            RequestStats.from_stats(model, stats, self._clock() - started, step, content)
-        )
-        return content, stats
-
-    def _repeat_of(
-        self,
-        model: str,
-        prompt: str,
-        system: str,
-        answer_format: dict | str | None,
-        options: dict | None,
-    ) -> int:
-        """Return how often this exact request was sent before, and count this send.
-
-        "Exact" is the model, both messages, the answer schema and the options without the seed:
-        the seed is what this varies.  The first send of a request returns 0, so it keeps the
-        run's seed.
-        """
-        key = json.dumps(
-            [model, system, prompt, answer_format, sorted((options or {}).items())],
-            sort_keys=True,
-            ensure_ascii=False,
-            default=str,
-        )
-        seen = self._sent.get(key, 0)
-        self._sent[key] = seen + 1
-        return seen
-
-    def drain(self) -> tuple[RequestStats, ...]:
-        """Return the requests recorded since the last call and forget them."""
-        taken, self._requests = tuple(self._requests), []
-        return taken
 
 
 # ── the server ────────────────────────────────────────────────────────────────

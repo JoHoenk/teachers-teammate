@@ -75,6 +75,10 @@ _KNOWN_VISION_FAMILIES = frozenset({"clip", "vision", "deepseekocr"})
 #: loaded answers well within this, so it never shows a note.
 WAIT_DETAIL_AFTER_S = 3.0
 
+#: The warm-up request: one token, so it only loads the model and reports ``load_duration``.
+WARMUP_PROMPT = "Reply with OK."
+WARMUP_ANSWER_TOKENS = 1
+
 
 def _is_transport_error(exc: BaseException) -> bool:
     """Return whether *exc* means "server unreachable or timed out".
@@ -423,15 +427,62 @@ class OllamaClient:
             format=format,
             system=system,
         )
-        if stats.truncated:
-            if not allow_truncated:
-                raise ResponseTruncatedError()
-            logger.warning("ollama chat %s: answer cut off at its output limit", model)
-            if not content.strip():
-                # A cut-off answer without any text is no partial page: it is nothing, and
-                # returning "" would silently drop the page from the document.
-                raise OCRError(empty_answer_cut_off())
+        if stats.truncated and not allow_truncated:
+            raise ResponseTruncatedError()
+        return self._kept_cut_off(model, content, stats)
+
+    def read_page(
+        self,
+        model: str,
+        prompt: str,
+        *,
+        images: list[str],
+        options: dict | None = None,
+        timeout: float = 120.0,
+        total_timeout: float | None = None,
+    ) -> tuple[str, ChatStats]:
+        """Send a page and return its text with what the request cost, a cut-off page kept.
+
+        The page limit is deliberate (:data:`~.ocr_processor.OCR_ANSWER_TOKENS`): a page that runs
+        into it keeps the text read so far, and a cut-off answer without any text is refused
+        rather than returned as an empty page.  The statistics come back with it, so a caller
+        can say what reading one page costs.  *total_timeout* bounds a whole answer, for a caller
+        that measures a page and sets its own deadline.
+        """
+        content, stats = self.chat_with_stats(
+            model,
+            prompt,
+            images=images,
+            options=options,
+            timeout=timeout,
+            total_timeout=total_timeout,
+        )
+        return self._kept_cut_off(model, content, stats), stats
+
+    @staticmethod
+    def _kept_cut_off(model: str, content: str, stats: ChatStats) -> str:
+        """Return an answer the output limit cut off, or an untruncated one as it is.
+
+        A cut-off page is kept — a warning says so — but one without any text is no partial
+        page: it is nothing, and returning "" would silently drop the page from the document.
+        """
+        if not stats.truncated:
+            return content
+        logger.warning("ollama chat %s: answer cut off at its output limit", model)
+        if not content.strip():
+            raise OCRError(empty_answer_cut_off())
         return content
+
+    def warm_up(self, model: str) -> ChatStats:
+        """Load *model* with one tiny request and return what the server reported of it.
+
+        Its ``load_duration`` is how long loading the model took; an answer that was already in
+        memory reports a share of a second.  Raises like any other request.
+        """
+        _text, stats = self.chat_with_stats(
+            model, WARMUP_PROMPT, options={"num_predict": WARMUP_ANSWER_TOKENS}
+        )
+        return stats
 
     def chat_with_stats(  # noqa: PLR0913  # one keyword shape, shared with chat()
         self,

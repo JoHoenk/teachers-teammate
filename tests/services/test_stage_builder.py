@@ -17,6 +17,7 @@ from teachers_teammate.domain.hardware_profile import (
     HardwareDetection,
     HardwareProfile,
 )
+from teachers_teammate.domain.engine_specs import ReadSpec
 from teachers_teammate.domain.ollama_address import (
     ServerAddress,
     ServerLocator,
@@ -24,15 +25,20 @@ from teachers_teammate.domain.ollama_address import (
     ollama_host,
 )
 from teachers_teammate.domain.providers import OLLAMA_PROVIDER
+from teachers_teammate.infrastructure.ollama_client import OllamaClient
 from teachers_teammate.infrastructure.onnx.store import ModelStore
+from teachers_teammate.infrastructure.ppocr.detect import DetectorSettings
 from teachers_teammate.exceptions import OnlineOcrNotAllowedError
+from teachers_teammate.interfaces import OCRProcessor
 from teachers_teammate.infrastructure.preprocessing.recipes import RecipePreparer, steps_for
 from teachers_teammate.infrastructure.stage_builder import (
+    JobAdditions,
     PipelineComponentFactory,
     StageBuilder,
 )
 from tests._places import locate
 from tests.conftest import fake_reader_store, make_config
+from tests.fakes.fake_page_reader import FakePageReader
 
 
 def _stage_builder(tmp_path: Path, *args: Any, **kwargs: Any) -> StageBuilder:
@@ -52,7 +58,7 @@ def _reading(builder: StageBuilder, *, stop_event: threading.Event | None = None
         MagicMock(),
         online=lambda _provider, _model: False,
         tmp_dir=builder.model_store.root().parent,
-        stop_event=stop_event,
+        added=JobAdditions(stop_event=stop_event),
     )
     return engines.reader(engines.read_spec(builder.config))
 
@@ -297,11 +303,77 @@ def test_the_run_reading_builds_the_built_in_reader_with_the_stop_event(tmp_path
     build_ollama_ocr.assert_not_called()
 
 
+class _Recording:
+    """A reader builder that answers with the processor it was given and keeps what it was asked.
+
+    A tool's measurement hands its own detector numbers and its own device options to the app's
+    readers, so what the builder was called with is what the test has to read.
+    """
+
+    def __init__(self, processor: OCRProcessor) -> None:
+        self.processor = processor
+        self.calls: list[dict[str, object]] = []
+
+    def __call__(self, **kwargs: object) -> OCRProcessor:
+        """Return the processor, keeping the arguments a call carries."""
+        self.calls.append(kwargs)
+        return self.processor
+
+
+def test_a_tool_s_reader_carries_its_detector_and_its_device(tmp_path: Path) -> None:
+    """
+    Given  a measurement's own detector numbers and request options, and a scripted reader
+    When   the factory's readers are built for it
+    Then   the built-in reader is built with those numbers and the vision reader with those
+           options, and both answer with the scripted reader instead
+    """
+    scripted = FakePageReader()
+    build_ppocr = _Recording(MagicMock(spec=OCRProcessor))
+    build_ollama_ocr = _Recording(MagicMock(spec=OCRProcessor))
+    factory = PipelineComponentFactory(
+        build_ppocr_ocr=build_ppocr, build_ollama_ocr=build_ollama_ocr
+    )
+    store = ModelStore(tmp_path / "models")
+    settings = DetectorSettings(max_side=960)
+    spec = ReadSpec(
+        engine="ollama",
+        model="qwen3-vl:8b",
+        recipe=None,
+        language="German",
+        timeout=300,
+        temperature=0.0,
+        prompt="Read the page.",
+        deadline=900.0,
+    )
+
+    readers = factory.build_readers(
+        MagicMock(spec=OllamaClient),
+        store=store,
+        settings=settings,
+        options={"num_gpu": 0},
+        page_reader=scripted,
+    )
+
+    for engine, build in (("ppocr", build_ppocr), ("ollama", build_ollama_ocr)):
+        assert readers[engine](spec) is scripted
+        assert build.calls == []
+    without_stand_in = factory.build_readers(
+        MagicMock(spec=OllamaClient), store=store, settings=settings, options={"num_gpu": 0}
+    )
+    without_stand_in["ppocr"](spec)
+    without_stand_in["ollama"](spec)
+    assert build_ppocr.calls == [{"store": store, "stop_event": None, "settings": settings}]
+    assert build_ollama_ocr.calls[0]["options"] == {"num_gpu": 0}
+    assert build_ollama_ocr.calls[0]["prompt"] == "Read the page."
+    assert build_ollama_ocr.calls[0]["deadline"] == 900.0
+
+
 def test_the_default_reader_builder_constructs_the_processor(tmp_path: Path) -> None:
     """
     Given  the default factory and the built-in reader chosen
     When   the run's page reading is built (the processor class patched at the import site)
-    Then   PpOcrProcessor is constructed with the store and the stop event
+    Then   PpOcrProcessor is constructed with the store and the stop event, and with the app's
+           own detector numbers, because a run names none
     """
     with patch("teachers_teammate.infrastructure.stage_builder.PpOcrProcessor") as processor:
         builder = _stage_builder(
@@ -312,7 +384,7 @@ def test_the_default_reader_builder_constructs_the_processor(tmp_path: Path) -> 
         _reading(builder)
 
     processor.assert_called_once()
-    assert processor.call_args.kwargs == {"stop_event": None}
+    assert processor.call_args.kwargs == {"stop_event": None, "settings": None}
 
 
 def test_the_built_in_reader_is_not_built_alongside_itself(tmp_path: Path) -> None:

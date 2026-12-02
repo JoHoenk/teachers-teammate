@@ -191,7 +191,23 @@ def test_the_value_of_a_key_only_grows() -> None:
         "CONFIG_FILE_MISSING": "config_file_missing",
         "CONFIG_FILE_NOT_WRITTEN": "config_file_not_written",
         "KEYCHAIN_REFUSED": "keychain_refused",
+        "SPEED_NO_TOKEN_COUNTS_PAGE": "speed_no_token_counts_page",
+        "SPEED_NO_TOKEN_COUNTS_PARAGRAPH": "speed_no_token_counts_paragraph",
     }
+
+
+def test_the_speed_test_says_why_a_step_has_no_figure() -> None:
+    """
+    Given  a step of the speed test whose request reported no token counts
+    When   the sentence of the page and the one of the paragraph are shown
+    Then   each reads as it was released, because a stored record keeps it
+    """
+    assert str(messages.speed_no_token_counts_page()) == (
+        "the server reported no token counts for the page"
+    )
+    assert str(messages.speed_no_token_counts_paragraph()) == (
+        "the server reported no token counts for the paragraph"
+    )
 
 
 def test_a_message_without_a_language_prints_its_key_and_data() -> None:

@@ -58,7 +58,7 @@ class OcrConfig:
     """
 
     engine: str = DEFAULTS["ocr_engine"]
-    """An :class:`~teachers_teammate.domain.data_location.OcrEngine` for a run."""
+    """An :class:`~teachers_teammate.domain.ocr_engines.OcrEngine` for a run."""
     model: str = DEFAULTS["ocr_model"]
     preprocess_method: PreprocessMethod = DEFAULTS["preprocess_method"]
     temperature: float = OCR_TEMPERATURE

@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 
-from ..domain.context_budget import BASE_NUM_CTX, ContextBudget, answers_with_the_same_text
+from ..domain.context_budget import ContextBudget, answers_with_the_same_text
+from ..domain.request_figures import RequestFigures
 from ..exceptions import OCRError, ResponseTruncatedError
+
+NANOSECONDS = 1e9
+"""What one second is in the durations the server reports: it counts nanoseconds."""
 
 
 def ensure_prompt_fits(
@@ -33,22 +37,6 @@ def ensure_prompt_fits(
     allowance = answers_with_the_same_text(num_ctx) if answer_tokens is None else answer_tokens
     if not budget.request_fits(len(system) + len(prompt), answer_tokens=allowance):
         raise ResponseTruncatedError()
-
-
-def proofreading_options(
-    temperature: float,
-    num_ctx: int = BASE_NUM_CTX,
-    sampling: Mapping[str, float] | None = None,
-) -> dict:
-    """Return the Ollama options of a proofreading or content-review request.
-
-    The one place that decides what such a request sends, so the model check
-    (``tools/verify_model_catalog.py``) exercises the same options as the app.  *sampling* is the
-    step's extra sampling values (:attr:`~teachers_teammate.domain.request_profile.StepProfile.
-    options`); without it the request carries nothing but the temperature and the window, and
-    the model's own tag decides the rest.
-    """
-    return {**(sampling or {}), "temperature": temperature, "num_ctx": num_ctx}
 
 
 def rejects_think(exc: OCRError) -> bool:
@@ -122,6 +110,27 @@ class ChatStats:
     def truncated(self) -> bool:
         """Whether the model stopped because it ran out of context, not because it was done."""
         return self.done_reason == "length"
+
+    def figures(self, *, prompt_chars: int = 0, seconds: float | None = None) -> RequestFigures:
+        """Return what this answer cost, as a request port reports it.
+
+        The server's own durations are kept apart — reading the request, writing the answer,
+        loading the model — because each measures something different.  *seconds* is what the
+        whole request took on this computer, the wait for the server included; ``None`` takes
+        the server's own total, which is what a caller without a clock has.  *prompt_chars* is
+        the size of the request that was sent, in characters: tokens over it is one token's worth
+        of text.
+        """
+        return RequestFigures(
+            done_reason=self.done_reason,
+            prompt_tokens=self.prompt_eval_count,
+            answer_tokens=self.eval_count,
+            prompt_chars=prompt_chars,
+            prompt_seconds=self.prompt_eval_duration / NANOSECONDS,
+            answer_seconds=self.eval_duration / NANOSECONDS,
+            load_seconds=self.load_duration / NANOSECONDS,
+            total_seconds=self.total_duration / NANOSECONDS if seconds is None else seconds,
+        )
 
 
 def chunk_stats(chunk: object) -> ChatStats:

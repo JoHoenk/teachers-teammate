@@ -16,12 +16,10 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QCheckBox, QGridLayout, QLabel, QWidget
 
 from ...application.setup_plan import DownloadKind, PlannedDownload, PlannedStep, SetupPlan
-from ...domain.data_location import (
-    OCR_ENGINE_NAMES,
-    STAGE_ANONYMIZATION,
-)
+from ...domain.data_location import STAGE_ANONYMIZATION
 from ...domain.model_catalog import licence_note
 from ...domain.model_tags import short_model_name
+from ...domain.ocr_engines import engine_name
 from ...domain.stages import Stage
 from ...texts import setup as words
 from ...texts.setup import name_model_label
@@ -146,7 +144,7 @@ def _step_row(
         return SummaryRow(name=name, detail=words.row_names_on(language), downloads=downloads)
     if step.kept:
         if step.stage == Stage.OCR:
-            engine = OCR_ENGINE_NAMES.get(step.provider, step.provider)
+            engine = engine_name(step.provider)
             detail = words.row_kept(engine)
         else:
             detail = words.ROW_KEEPS_OWN

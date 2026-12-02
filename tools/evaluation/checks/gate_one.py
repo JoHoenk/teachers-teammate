@@ -20,12 +20,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from teachers_teammate.domain.teacher_work import text_identity
+
 from ..core.modes import Exchange, Step
 from ..core.revision import tool_revision
 from ..run import defaults, protocol
-from ..run.app_corrector import StepSent
 from ..run.measure import ServerProbe
-from ..run.ports import OllamaChatPort
+from ..run.recording import PortFor, StepSent
 from . import gate1_answers
 from .check_rule import CheckRule, CheckRun
 from .smoke import SMOKE_FIXTURES, smoke_decision, smoke_label
@@ -47,6 +48,16 @@ class StaleAnswersError(ValueError):
     """Saved answers cannot be judged: they were made on another text, request or weights."""
 
 
+def model_ports(url: str, *, window: int, timeout: float) -> PortFor:
+    """Return how a check asks one model on *url*: the app's own connection, by its tag."""
+    from teachers_teammate.tool_composition import (  # noqa: PLC0415
+        tool_engines,
+        tool_ports,
+    )
+
+    return tool_ports(tool_engines(url, timeout=timeout, window=window), window=window)
+
+
 def open_check(
     url: str,
     *,
@@ -54,21 +65,24 @@ def open_check(
     timeout: float,
     compact_json: str,
     deadline: float | None,
-) -> tuple[OllamaChatPort, ServerProbe, StructuredOutputCheck]:
-    """Return the port, the probe and the check every gate-1 command is built from.
+) -> tuple[PortFor, ServerProbe, StructuredOutputCheck]:
+    """Return the ports, the probe and the check every gate-1 command is built from.
 
     One place, so ``structured-output``, ``smoke`` and ``--continue`` cannot be set up differently.
+    The ports are the app's own connection, opened through the engines the app composes, so a
+    check sends the request a run sends.
     """
-    port = OllamaChatPort(url, num_ctx=num_ctx)
+    ports = model_ports(url, window=num_ctx, timeout=timeout)
     probe = ServerProbe(url)
     check = StructuredOutputCheck(
-        port,
+        ports,
+        window=num_ctx,
         rule=CheckRule(),
         timeout=timeout,
         compact_json=compact_json,
         deadline=deadline,
     )
-    return port, probe, check
+    return ports, probe, check
 
 
 def model_info(probe: ServerProbe, tag: str) -> dict:
@@ -101,7 +115,7 @@ def answer_saver(
     def save(sent: Sent, run: CheckRun, number: int) -> None:
         if path is None:
             return
-        sha = gate1_answers.text_sha256(sent.sent_text.text)
+        sha = text_identity(sent.sent_text.text)
         steps: tuple[StepSent | None, ...] = sent.steps or (None,)
         for step in steps:
             gate1_answers.append_answer(
@@ -379,7 +393,7 @@ def judge_saved(
             round_number=answer.round,
             profile=profile,
         )
-        if gate1_answers.text_sha256(sent.sent_text.text) != answer.text_sha256:
+        if text_identity(sent.sent_text.text) != answer.text_sha256:
             raise StaleAnswersError(
                 f"{tag}: the text of {answer.fixture!r} changed since the answers were saved, "
                 "so they were made on a text the model never saw: run the check again"

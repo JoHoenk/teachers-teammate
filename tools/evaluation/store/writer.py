@@ -15,10 +15,11 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..core.formats import append_jsonl, read_jsonl, write_jsonl
+from ..core.formats import append_jsonl, read_jsonl
 from ..core.manifest import Manifest, write_manifest
 from ..core.records import AcceptedEdit, Answer, Mark, RunFile, Session, TestRecord
 from . import layout
+from .files import write_jsonl
 from .marks import identity
 
 

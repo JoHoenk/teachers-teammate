@@ -54,7 +54,7 @@ _PROVIDER_HOME = "domain/providers.py"
 #: The provider id still spelled elsewhere, per module: it names something that is not the
 #: provider — an engine, a package to import or the program on disk.
 _PROVIDER_ID_LEFT: dict[str, int] = {
-    "domain/data_location.py": 1,  # the OCR engine of that name, not the provider
+    "domain/ocr_engines.py": 1,  # the OCR engine of that name, not the provider
     "frozen_modes.py": 2,  # the ``ollama`` package: imported for the check, read for its version
     "infrastructure/ollama_install.py": 3,  # the program looked for, and started as ``serve``
 }

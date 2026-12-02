@@ -28,7 +28,7 @@ Dependencies point inward: domain ← application ← infrastructure, presentati
 | application | `application/`; its ports in `application/ports.py` and `interfaces.py` | domain, `pydantic`, `rapidfuzz`; no files, environment, Qt or `texts` |
 | infrastructure | `infrastructure/`, `atomic_file.py`: one adapter per outside thing | domain, the ports; no policy, no wording |
 | presentation | `gui/`, `cli.py`, `texts/` | domain values, application services |
-| composition root | `application/composition.py`, `gui/composition.py`, `gui/__main__.py`, `cli_composition.py`, `__main__.py`, `frozen_entry.py`, `frozen_modes.py` | everything; the only modules that build concrete classes |
+| composition root | `application/composition.py`, `gui/composition.py`, `gui/__main__.py`, `cli_composition.py`, `tool_composition.py`, `tool_files.py`, `__main__.py`, `frozen_entry.py`, `frozen_modes.py` | everything; the only modules that build concrete classes |
 
 - Where today's code crosses this table, `tests/architecture/test_layer_imports.py` lists the module
   (`CROSSINGS`, `REACHES_OUT`, `UNAPPROVED_LIBRARIES`), and the application's two budgets count

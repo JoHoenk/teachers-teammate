@@ -34,6 +34,7 @@ from teachers_teammate.domain.hardware_profile import (
     HardwareProfile,
 )
 from teachers_teammate.domain.model_catalog import request_profile
+from teachers_teammate.domain.ocr_engines import ENGINE_OLLAMA, ENGINE_PPOCR
 from teachers_teammate.domain.ollama_address import (
     ServerAddress,
     ServerLocator,
@@ -597,7 +598,7 @@ def _reading_engines(refusal: str, reader: FakePageReader, preparer: FakePagePre
     """Return engines whose page ports are fakes, and whose privacy rule answers *refusal*."""
     built: list[ReadSpec] = []
 
-    def reader_for(spec: ReadSpec) -> FakePageReader:
+    def build(spec: ReadSpec) -> FakePageReader:
         built.append(spec)
         return reader
 
@@ -607,7 +608,11 @@ def _reading_engines(refusal: str, reader: FakePageReader, preparer: FakePagePre
         notation=OcrOutputPostprocessor(),
         windows=RunWindows(proofreading=4096, evaluation=4096),
         sinks=EngineSinks(reporter=MagicMock()),
-        pages=PagePorts(preparer=preparer, reader_for=reader_for, refusal=lambda _spec: refusal),
+        pages=PagePorts(
+            preparer=preparer,
+            readers={ENGINE_OLLAMA: build, ENGINE_PPOCR: build},
+            refusal=lambda _spec: refusal,
+        ),
     )
     return engines, built
 

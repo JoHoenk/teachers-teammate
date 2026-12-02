@@ -53,11 +53,14 @@ py_binary(
     deps = [
         "//teachers_teammate:application_lib",
         "//tools/evaluation:core",
+        "@ocr_test_dependencies//lxml:pkg",
         "@ocr_test_dependencies//numpy:pkg",
         "@ocr_test_dependencies//ollama:pkg",
         "@ocr_test_dependencies//opencv_python_headless:pkg",
         "@ocr_test_dependencies//pillow:pkg",
         "@ocr_test_dependencies//platformdirs:pkg",
+        "@ocr_test_dependencies//pydantic:pkg",
+        "@ocr_test_dependencies//rapidfuzz:pkg",
     ] + _APP_RUNFILES,
 )
 

@@ -131,17 +131,26 @@ over them are their work (`TeacherWork.not_task`), hold for that document alone,
 
 ## New OCR engine
 
-Id in `OCR_ENGINE_NAMES` (`domain/data_location.py`); a `build_<engine>_ocr` field and branch in
-`PipelineComponentFactory` / `StageBuilder.build_reader` (`infrastructure/stage_builder.py`); its
-cache identity in `ocr_key` (`cache_keys.py`); a check in
-`_ocr_engine_issues`, an `IssueKind` and its row in
-`gui/_fix_targets.py:fix_for`; its label in `texts/addons.py:OCR_ENGINE_LABELS`. The built-in
-reader is `ppocr` (`infrastructure/ppocr/`), its version `READER_VERSION` in
-`domain/local_models.py`. An engine that knows where its words sit on the page is a *PageReader*
-(`application/ports.py`): `read(image, *, language)` returns a `PageReading(text, lines)`
-(`domain/page_layout.py`); one that does not answers the text alone, and the built-in reader reads
-its pages alongside for the Check tab's marks (`StageBuilder.build_scan_places`). See
-{doc}`development`
+One `EngineInfo` in `ENGINES` (`domain/ocr_engines.py`): the id (the `ocr_engine` setting's value),
+the `name`, where it reads (`EnginePlace`: this computer, the Ollama server), the `LocalModel`s it
+downloads, whether it marks where a line of the page sits, what the automatic preparation hands it
+(`page_output`: `"colour"` or `"gray"`), and the retired ids it takes over. Its name and the
+constants of its id stay in that module: a rule reads the field, never compares an id.
+
+One adapter — a *PageReader* (`application/ports.py`): `read(image, *, language)` returns a
+`PageReading(text, lines)` (`domain/page_layout.py`); an engine that gives no line places answers
+the text alone, and the built-in reader reads its pages alongside for the Check tab's marks
+(`StageBuilder.build_scan_places`). One entry in `StageBuilder.build_readers`
+(`infrastructure/stage_builder.py`), where the id meets the adapter that builds it — the one place
+a run's engines are put together. One label in `texts/addons.py:OCR_ENGINE_LABELS`, and a hint in
+`OCR_ENGINE_HINTS` beside it.
+
+`cache_keys.ocr_key` reads the declaration: an engine with model files of its own is keyed by the
+reader's fingerprint (`domain/local_models.py:READER_VERSION`), one that reads with a vision model
+on the Ollama server by that model and the document language. A retired id is declared on the
+engine that reads its pages, so `RETIRED_OCR_ENGINES` and the notice are read off the table. The
+built-in reader is `ppocr` (`infrastructure/ppocr/`). Its model files are the reader row the run
+checks (`application/run_checks.py:_ocr_engine_issues`). See {doc}`development`
 → "Text recognition engines"
 
 ## A model file the app runs itself

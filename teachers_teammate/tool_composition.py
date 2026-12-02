@@ -1,0 +1,279 @@
+"""The composition root of the tools: the app's engines, readers and online services.
+
+A tool asks a model the way a teacher's run asks it, so what it measures is what the teacher's run
+sends: the engines are the app's own, built here instead of in ``application/composition.py``
+because a measurement needs the text engines alone.  Importing the run's services would load the
+document writers and the GUI parts a tool never touches; the readers are imported only where a tool
+builds them (:func:`tool_page_ports`), so a tool that reads no page starts without them.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+import functools
+from typing import TYPE_CHECKING
+
+from .application import ports
+from .application.data_flow import llm_online
+from .application.engines import EngineSinks, PagePorts, TextEngines, reading_refusal
+from .application.ports import ModelPort, NotationReader, PagePreparer, PageReader
+from .domain.context_budget import BASE_NUM_CTX, RunWindows
+from .domain.providers import OLLAMA_PROVIDER, provider_info
+from .domain.request_figures import RequestFigures
+from .infrastructure import llm_factory
+from .infrastructure.model_connections import ModelConnections
+from .infrastructure.ocr_formats import OcrOutputPostprocessor
+from .infrastructure.ollama_client import OllamaClient
+from .infrastructure.ollama_host import ollama_server
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from .domain.engine_specs import ReadSpec
+    from .domain.page_preparation import PreparationRecipe, PreparedPage
+    from .infrastructure.ollama_request import ChatStats
+    from .infrastructure.onnx.store import ModelStore
+    from .infrastructure.ppocr.detect import DetectorSettings
+
+WrapPort = Callable[[str, ModelPort], ModelPort]
+"""``wrap(model, port) -> port``: what a tool puts around every connection of its run."""
+
+PortFor = Callable[[str], ModelPort]
+"""``(model) -> the connection to it``: how a check asks one model."""
+
+Figures = Callable[[RequestFigures], None]
+"""``(figures)``: what one answer of the model a tool measures cost, as the server reported it."""
+
+
+def tool_connections(
+    ollama_url: str, *, client: OllamaClient | None = None, timeout: float = 120.0
+) -> ModelConnections:
+    """Return the connections a tool opens its model ports with: the app's own adapter.
+
+    Args:
+        ollama_url: The server the tool measures.
+        client: The tool's own client, when it records what it sends; ``None`` builds the app's.
+        timeout: Seconds one request may take.
+    """
+    return ModelConnections(
+        timeout=timeout,
+        ollama_client=client or OllamaClient(ollama_url),
+        # A tool holds no keys: an online model is built with none.
+        build_llm=functools.partial(llm_factory.build_llm, api_key=""),
+    )
+
+
+def tool_reading_client(ollama_url: str, figures: Figures) -> OllamaClient:
+    """Return the client a tool reads pages with: the app's, reporting what every answer cost.
+
+    A page is read through the app's own client, not a model port, so this is where a tool hears
+    of the answer: the sink hands it the domain's ``RequestFigures``, never the adapter's own
+    statistics.  Opening a client contacts no server.
+    """
+    return OllamaClient(ollama_url, stats_sink=_figures_sink(figures))
+
+
+def tool_page_ports(
+    ollama_url: str,
+    *,
+    client: OllamaClient,
+    store: ModelStore,
+    settings: DetectorSettings | None = None,
+    options: Mapping[str, float | int] | None = None,
+    page_reader: PageReader | None = None,
+) -> PagePorts:
+    """Return how a tool reads a page: the app's readers, met through the app's privacy rule.
+
+    A measured run knows its pages' preparation itself (``ocr_eval``'s presets prepare a page
+    before it is read), so its specs name no recipe; a spec that names one is refused rather
+    than prepared twice.
+
+    Args:
+        ollama_url: The server the tool measures, for the privacy rule.
+        client: The client the vision model is read through.
+        store: Where the built-in reader's model files are.
+        settings: The built-in reader's detector, for a tool that measures other numbers than
+            the app's; ``None`` reads with the app's own.
+        options: The options a page's request carries besides the app's; ``None`` sends what a
+            run sends.
+        page_reader: Stands in for every engine's reader (a test's); ``None`` builds the app's.
+    """
+    return PagePorts(
+        preparer=_prepared_by_the_tool(),
+        readers=_app_readers(
+            client=client, store=store, settings=settings, options=options, page_reader=page_reader
+        ),
+        refusal=lambda spec: reading_refusal(
+            spec.engine,
+            spec.model,
+            locate=ollama_server,
+            ollama_url=ollama_url,
+            recognition=True,
+        ),
+    )
+
+
+def tool_providers() -> ports.ProviderPlugins:
+    """Return the online services as the app asks them for their models: its own plug-ins."""
+    return llm_factory.LlmFactoryProviders()
+
+
+def _app_readers(
+    *,
+    client: OllamaClient,
+    store: ModelStore,
+    settings: DetectorSettings | None,
+    options: Mapping[str, float | int] | None,
+    page_reader: PageReader | None,
+) -> dict[str, Callable[[ReadSpec], PageReader]]:
+    """Return the app's reader of each engine, over the tool's setup."""
+    # The recogniser's OpenCV and the document writer's python-docx take seconds to load.
+    from .infrastructure.stage_builder import PipelineComponentFactory  # noqa: PLC0415
+
+    return PipelineComponentFactory().build_readers(
+        client, store=store, settings=settings, options=options, page_reader=page_reader
+    )
+
+
+def tool_notation() -> NotationReader:
+    """Return the notation reader a run reads a model's answer with."""
+    return OcrOutputPostprocessor()
+
+
+def tool_engines(
+    ollama_url: str,
+    *,
+    client: OllamaClient | None = None,
+    timeout: float = 120.0,
+    window: int = BASE_NUM_CTX,
+    wrap: WrapPort | None = None,
+    pages: PagePorts | None = None,
+    figures: Figures | None = None,
+) -> TextEngines:
+    """Return the text engines an evaluation tool measures with.
+
+    The window is one number: a tool measures one setup at a time, and a window picked from this
+    computer's hardware would make two measurements incomparable.  The engines read no pages.
+
+    Args:
+        ollama_url: The server the tool measures.
+        client: The tool's own client, when it records what it sends; ``None`` builds the app's.
+        timeout: Seconds one request may wait for its first token.
+        window: The context window a local model is asked for, in tokens.
+        wrap: ``wrap(model, port) -> port``; every connection a run opens goes through it, which is
+            how a tool keeps what its requests cost without a second way to send one.
+        pages: How a tool reads a page (:func:`tool_page_ports`); ``None`` for engines that read
+            no pages, whose :meth:`~.application.engines.TextEngines.reader` refuses.
+        figures: What every page read cost, for a tool that measures a reading; ``None`` drops
+            the figures.
+    """
+    return engines_over(
+        _wrapped(tool_connections(ollama_url, client=client, timeout=timeout), wrap),
+        pages=pages,
+        figures=figures,
+        online=functools.partial(
+            llm_online,
+            ollama_url=ollama_url,
+            provider_info=provider_info,
+            locate=ollama_server,
+        ),
+        window=window,
+    )
+
+
+def tool_ports(engines: TextEngines, *, window: int) -> PortFor:
+    """Return how a tool asks one model: the engines' connection to it, opened by its tag.
+
+    A check of one model sends the app's own exchange over this, so the connection, its window and
+    its timeouts are the ones a run uses.
+    """
+
+    def port_for(model: str) -> ModelPort:
+        return engines.connection(provider=OLLAMA_PROVIDER, model=model, window=window)
+
+    return port_for
+
+
+def _wrapped(connections: ports.ModelConnections, wrap: WrapPort | None) -> ports.ModelConnections:
+    """Return *connections* with *wrap* around every port it opens, or *connections* itself."""
+    if wrap is None:
+        return connections
+    return _WrappedConnections(connections, wrap)
+
+
+@dataclass(frozen=True)
+class _WrappedConnections:
+    """One run's connections, with the tool's wrapper around each port they open."""
+
+    inner: ports.ModelConnections
+    wrap: WrapPort
+
+    def open(self, provider: str, model: str, *, window: int, temperature: float) -> ModelPort:
+        """Return the connection to *model*, wrapped."""
+        return self.wrap(
+            model, self.inner.open(provider, model, window=window, temperature=temperature)
+        )
+
+
+def _figures_sink(figures: Figures) -> Callable[[str, ChatStats], None]:
+    """Return the client's sink that reports every answer as the domain's figures."""
+
+    def sink(model: str, stats: ChatStats) -> None:
+        del model  # a measured run reads one model at a time
+        figures(stats.figures())
+
+    return sink
+
+
+class _PreparedByTheTool:
+    """The tools' own preparation: a page arrives here already prepared, or as the app gives it."""
+
+    def prepare(self, image: Path, recipe: PreparationRecipe) -> PreparedPage:  # noqa: ARG002  # the shape of the port
+        """Refuse a spec that names a preparation: a measured run prepares its pages itself.
+
+        Raises:
+            RuntimeError: always; the tools read the image their presets prepared.
+        """
+        raise RuntimeError("an evaluation tool prepares its own pages before it reads one")
+
+
+def _prepared_by_the_tool() -> PagePreparer:
+    """Return the preparer of a tool's page ports: the tools prepare their pages themselves."""
+    return _PreparedByTheTool()
+
+
+def engines_over(
+    connections: ports.ModelConnections,
+    *,
+    online: Callable[[str, str], bool],
+    window: int,
+    pages: PagePorts | None = None,
+    figures: Figures | None = None,
+) -> TextEngines:
+    """Return the tools' text engines over *connections*: the ones a capture hands in, too.
+
+    The protocol fingerprint opens its recording port through here, so what it captures is built
+    exactly as a measured run builds it.
+    """
+    return TextEngines(
+        connections=connections,
+        online=online,
+        notation=tool_notation(),
+        windows=RunWindows(proofreading=window, evaluation=window),
+        sinks=EngineSinks(reporter=_SilentReporter(), figures=figures),
+        pages=pages,
+    )
+
+
+class _SilentReporter:
+    """A reporter that says nothing: a tool prints its own progress."""
+
+    def status(self, line: str) -> None:
+        """Drop a progress line."""
+
+    def warn(self, line: str) -> None:
+        """Drop a warning line."""
+
+    def error(self, line: str) -> None:
+        """Drop an error line."""

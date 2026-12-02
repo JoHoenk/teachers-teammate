@@ -4,10 +4,10 @@ NOT run in CI - it needs a running Ollama server and the developer's own test pa
 
     bazel run //tools/dev:ocr_page_tokens -- --pages ~/handwriting
 
-Every catalogued reading model is sent the app's own OCR request - the same prompt, the same
-preprocessing, the same options - once per page, after a warm-up request so the model's load time
-is not counted.  The report prints, per model and page, the tokens of the image, the tokens of the
-answer, the words the model read, and the two rates.  The figures the catalog needs are the answer
+Every catalogued reading model reads the pages through the app's own reader - the same prompt,
+the same options, the page prepared the same way - once per page, after a warm-up request so the
+model's load time is not counted.  The report prints, per model and page, the tokens of the image,
+the tokens of the answer, the words the model read, and the two rates.  The figures the catalog needs are the answer
 tokens per page (``answer_length``) and the words per page (``TYPICAL_PAGE_WORDS``); the last lines
 of the report are those, ready to paste.
 
@@ -21,7 +21,6 @@ measured too, so a candidate can be compared before it is entered.
 from __future__ import annotations
 
 import argparse
-import base64
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,24 +28,30 @@ from statistics import median
 import sys
 import tempfile
 
+from teachers_teammate.application.engines import TextEngines
 from teachers_teammate.config import OcrConfig
+from teachers_teammate.domain.engine_specs import ReadSpec
 from teachers_teammate.domain.model_catalog import OLLAMA_CATALOG
-from teachers_teammate.domain.ocr_prompt import get_ocr_prompt
-from teachers_teammate.exceptions import OCRError
-from teachers_teammate.infrastructure.ocr_processor import OCR_ANSWER_TOKENS
-from teachers_teammate.infrastructure.ollama_client import OllamaClient
-from teachers_teammate.infrastructure.ollama_request import ChatStats
-from teachers_teammate.infrastructure.onnx.store import ModelStore
-from teachers_teammate.infrastructure.performance_probe import (
+from teachers_teammate.domain.ocr_engines import ENGINE_OLLAMA
+from teachers_teammate.domain.request_figures import RequestFigures
+from teachers_teammate.exceptions import OCRError, StageError
+from teachers_teammate.infrastructure.ollama_client import (
     WARMUP_ANSWER_TOKENS,
     WARMUP_PROMPT,
+    OllamaClient,
 )
+from teachers_teammate.infrastructure.onnx.store import ModelStore
 from teachers_teammate.infrastructure.preprocessing.recipes import steps_for
 from teachers_teammate.infrastructure.preprocessing.steps import StepPipeline
+from teachers_teammate.tool_composition import (
+    tool_engines,
+    tool_page_ports,
+    tool_reading_client,
+)
 from tools.evaluation.core.performance import Spread
 
-_NS = 1e9
-"""Nanoseconds per second: Ollama reports its durations in nanoseconds."""
+TIMEOUT = 120
+"""How long one page's request may wait for the server, in seconds."""
 
 _IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff"})
 
@@ -76,9 +81,9 @@ class Reading:
         return self.done_reason == "length"
 
 
-def _rate(tokens: int, duration_ns: int) -> float:
-    """Return tokens per second of *tokens* over *duration_ns* nanoseconds (0 when unknown)."""
-    return tokens / (duration_ns / _NS) if duration_ns > 0 else 0.0
+def _rate(tokens: int, seconds: float) -> float:
+    """Return tokens per second of *tokens* over *seconds* (0 when the server said nothing)."""
+    return tokens / seconds if seconds > 0 else 0.0
 
 
 def _pages(paths: Sequence[Path]) -> list[Path]:
@@ -107,35 +112,62 @@ def _warm_up(client: OllamaClient, model: str) -> None:
         print(f"{model}: the warm-up failed: {error}", file=sys.stderr)
 
 
+class _Figures:
+    """What the answers read since the last page cost, as the server reported them."""
+
+    def __init__(self) -> None:
+        self._answers: list[RequestFigures] = []
+
+    def add(self, figures: RequestFigures) -> None:
+        """Keep the figures of one answer."""
+        self._answers.append(figures)
+
+    def clear(self) -> None:
+        """Forget every answer: the next one is the next page's."""
+        self._answers.clear()
+
+    def take(self) -> RequestFigures:
+        """Return the last answer's figures and forget every one of them."""
+        taken = self._answers[-1] if self._answers else RequestFigures()
+        self._answers.clear()
+        return taken
+
+
 def _read(
-    client: OllamaClient, model: str, page: Path, image: Path, language: str
+    engines: TextEngines, figures: _Figures, model: str, page: Path, image: Path, language: str
 ) -> Reading | None:
-    """Send the app's OCR request for *image* and return what it cost, or ``None`` on a failure."""
-    encoded = base64.b64encode(image.read_bytes()).decode("utf-8")
-    try:
-        text, stats = client.chat_with_stats(
-            model,
-            get_ocr_prompt(language),
-            images=[encoded],
-            options={"temperature": OcrConfig().temperature, "num_predict": OCR_ANSWER_TOKENS},
+    """Read *image* as the app reads a page and return what it cost, or ``None`` on a failure."""
+    read = engines.reader(
+        ReadSpec(
+            engine=ENGINE_OLLAMA,
+            model=model,
+            language=language,
+            timeout=TIMEOUT,
+            temperature=OcrConfig().temperature,
         )
-    except OCRError as error:
+    )
+    figures.clear()
+    try:
+        document = read.read_pages([read.prepare(image).path])
+    except (StageError, OCRError) as error:
         print(f"{model} on {page.name}: {error}", file=sys.stderr)
         return None
-    return _reading(model, page.name, text, stats)
+    return _reading(model, page.name, document.page_texts[0], figures.take())
 
 
-def _reading(model: str, page: str, text: str, stats: ChatStats) -> Reading:
-    """Build the record of one page from the answer and Ollama's statistics."""
+def _reading(model: str, page: str, text: str, figures: RequestFigures) -> Reading:
+    """Build the record of one page from the text read and the figures the server reported."""
+    image_tokens = figures.prompt_tokens or 0
+    answer_tokens = figures.answer_tokens or 0
     return Reading(
         model=model,
         page=page,
-        image_tokens=stats.prompt_eval_count,
-        answer_tokens=stats.eval_count,
+        image_tokens=image_tokens,
+        answer_tokens=answer_tokens,
         words=len(text.split()),
-        read_tps=_rate(stats.prompt_eval_count, stats.prompt_eval_duration),
-        write_tps=_rate(stats.eval_count, stats.eval_duration),
-        done_reason=stats.done_reason,
+        read_tps=_rate(image_tokens, figures.prompt_seconds),
+        write_tps=_rate(answer_tokens, figures.answer_seconds),
+        done_reason=figures.done_reason,
     )
 
 
@@ -229,7 +261,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     models = args.models or [spec.tag for spec in OLLAMA_CATALOG if spec.category == "ocr"]
     ocr = OcrConfig()
-    client = OllamaClient(args.url)
+    figures = _Figures()
+    client = tool_reading_client(args.url, figures.add)
+    engines = tool_engines(
+        args.url,
+        client=client,
+        pages=tool_page_ports(args.url, client=client, store=ModelStore()),
+        figures=figures.add,
+    )
     readings: list[Reading] = []
     with tempfile.TemporaryDirectory(prefix="ocr-page-tokens-") as tmp:
         tmp_dir = Path(tmp)
@@ -237,7 +276,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         for model in models:
             _warm_up(client, model)
             for page, image in prepared:
-                if (reading := _read(client, model, page, image, args.language)) is not None:
+                reading = _read(engines, figures, model, page, image, args.language)
+                if reading is not None:
                     readings.append(reading)
     print(_report(readings))
     print(_catalog_lines(readings))

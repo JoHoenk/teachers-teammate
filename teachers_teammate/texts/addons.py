@@ -10,13 +10,13 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from ..domain.anonymization import AnonymizerNotice, AnonymizerNoticeKind
-from ..domain.data_location import ENGINE_OLLAMA, ENGINE_PPOCR
 from ..domain.local_models import (
     HUGGING_FACE_HOST,
     PAGE_MODELS_NOT_DOWNLOADED,
     PAGE_MODELS_SIZE_LABEL,
     READER_SIZE_LABEL,
 )
+from ..domain.ocr_engines import ENGINE_OLLAMA, ENGINE_PPOCR
 from ..exceptions import (
     AddonInstallError,
     AddonUpdateError,
@@ -46,12 +46,12 @@ OCR_ENGINE_LABELS = {
     ENGINE_OLLAMA: "Ollama (AI model)",
     ENGINE_PPOCR: "Built-in reader (PP-OCR)",
 }
+_READER_HINT = (
+    "Works on any computer without a server. Best for printed pages; reads handwriting less well."
+)
 OCR_ENGINE_HINTS = {
     ENGINE_OLLAMA: "Best for handwriting. Fast with a graphics card.",
-    ENGINE_PPOCR: (
-        "Works on any computer without a server. Best for printed pages; reads handwriting "
-        "less well."
-    ),
+    ENGINE_PPOCR: _READER_HINT,
 }
 READER_DOWNLOAD_LABEL = f"Download built-in reader ({READER_SIZE_LABEL})"
 READER_NOT_DOWNLOADED = "Not downloaded yet."
@@ -325,7 +325,7 @@ SPACY_DOWNLOAD_INTRO = (
 #: The Add-ons page's tabs and the fields of the models tab.
 READING_MODELS_INTRO = (
     "The built-in reader reads pages on this computer, without a server. "
-    f"{OCR_ENGINE_HINTS[ENGINE_PPOCR]} Its model files, and the page models of the "
+    f"{_READER_HINT} Its model files, and the page models of the "
     "automatic image preparation, come from PaddlePaddle (Apache-2.0)."
 )
 READER_ITEM_LABEL = f"Built-in reader (PP-OCR) — {READER_SIZE_LABEL}"

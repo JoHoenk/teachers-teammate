@@ -407,7 +407,7 @@ of whole texts in bands share `input/recipes/_bands.py` (`select_texts`); each r
 ## Third-party licenses
 
 `third_party_licenses/inventory.csv` is written by `tools/licenses/inventory.py`. The tool reads
-the app's own lists (`[project] dependencies`, `addon_list.addon_package_names()`, the
+the app's own lists (`[project] dependencies`, `addon_packages.addon_package_names()`, the
 `LocalModel`s, `SPACY_MODEL_PINS`) and the two locks, so a new dependency, add-on, model or spaCy
 language is a red test until the tool runs. `tools/licenses/policy.toml` holds the allow list —
 the ids and `WITH` exceptions a component may state — the deny rules that explain a refusal, and

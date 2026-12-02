@@ -26,7 +26,7 @@ from PySide6.QtWidgets import QComboBox, QFormLayout, QHBoxLayout, QLabel, QWidg
 from ...application.composition import AppServices
 from ...domain.data_location import DataLocation, DataRegion
 from ...domain.hardware_profile import HardwareProfile, HardwareProfileSetting
-from ...domain.model_listing import ListedModel, ModelListing
+from ...domain.model_listing import ListedModel, ModelListing, NameStatus
 from ...domain.ollama_address import normalize_ollama_url
 from ...domain.providers import ProviderInfo, is_self_hosted
 from ...domain.stages import Stage
@@ -736,17 +736,15 @@ class AiServiceSection(QWidget):
         self._update_where_hint()
         self._update_same_model_tip()
         self._emit_choice()
-        retiring = next((m for m in listing.retiring if m.id == previous), None)
+        retiring = listing.retiring_model(previous)
         if retiring is not None:
             self._status_lbl.setText(
                 f"{_listing_status(listing, service)} {self._retiring_note(retiring, service)}"
             )
         elif (
             previous
-            and previous not in listing.models
-            and previous not in listing.also_served
+            and listing.name_status(previous) is NameStatus.NOT_SERVED
             and self._is_saved_model(previous)
-            and listing.source == "live"
         ):
             note = _status_note(saved_model_not_offered_text(previous, service))
             self._status_lbl.setText(f"{_listing_status(listing, service)} {note}")

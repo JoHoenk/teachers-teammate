@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
+from enum import StrEnum
 from typing import Literal
 
 from ..messages import Message
@@ -26,6 +27,18 @@ ListingSource = Literal["live", "builtin", "failed"]
 ModelGroup = Literal["current", "pinned", "own", "other"]
 """Where a model belongs in the list: the one entry per model, a dated version of it, a
 fine-tuned model of the user's own, or anything else (shown last)."""
+
+
+class NameStatus(StrEnum):
+    """What a list says about one model name."""
+
+    OFFERED = "offered"
+    RETIRING = "retiring"
+    ALSO_SERVED = "also served"
+    """An alias or older version of an offered model: accepted, but not shown."""
+    NOT_SERVED = "not served"
+    UNKNOWN = "unknown"
+    """The list is not the service's own, so it cannot say the name is not served."""
 
 
 @dataclass(frozen=True)
@@ -90,3 +103,21 @@ class ModelListing:
         moment later must be noticed on the next look.
         """
         return bool(self.models) and self.source != "failed"
+
+    def retiring_model(self, name: str) -> ListedModel | None:
+        """Return the retiring model called *name*, or ``None`` when it is not retiring."""
+        return next((model for model in self.retiring if model.id == name), None)
+
+    def name_status(self, name: str) -> NameStatus:
+        """Return what this list says about *name*.
+
+        Only a live list can say a name is not served: a built-in list standing in does not know
+        what the service accepts.
+        """
+        if name in self.models:
+            return NameStatus.OFFERED
+        if self.retiring_model(name) is not None:
+            return NameStatus.RETIRING
+        if name in self.also_served:
+            return NameStatus.ALSO_SERVED
+        return NameStatus.NOT_SERVED if self.source == "live" else NameStatus.UNKNOWN

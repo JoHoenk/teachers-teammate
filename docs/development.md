@@ -372,7 +372,7 @@ the step.  What it relies on:
 - **Each provider module declares its package** in `PROVIDER.package`
   (`AddonPackage(module="langchain_mistralai", pip="langchain-mistralai")`); Ollama declares none,
   because the app talks to it directly.  The Add-ons tables in
-  `addon_list.py` are built from these declarations.  `ProviderService`
+  `domain/addon_packages.py` are built from these declarations.  `ProviderService`
   (`application/providers.py`) answers `missing_provider_package()` and
   `list_provider_packages()` (providers sharing a package appear once), so the pages,
   Add-ons and the run preflight need no list of their own.
@@ -2011,11 +2011,11 @@ The constraints file says what an add-on may **not** change.  What it *gets* is 
   (`tools/build/addon_pins.py`) — so nothing installs unpinned there either; a dry run that
   fails fails the build.  The smoke test
   (`addon lock`, frozen only) proves the file is in the bundle and pins every package
-  `addon_list.addon_package_names()` lists.
+  `addon_packages.addon_package_names()` lists.
 - **`third_party_licenses/inventory.csv`.** One list for everything the app ships or installs —
   the bundle's packages, the add-ons', the models, the build tools.  `tools/licenses/inventory.py`
   writes it: it reads the app's own lists (`[project] dependencies`,
-  `addon_list.addon_package_names()`, the `LocalModel`s, `SPACY_MODEL_PINS`), takes every
+  `addon_packages.addon_package_names()`, the `LocalModel`s, `SPACY_MODEL_PINS`), takes every
   version from the two locks, and downloads each locked wheel for its license text.  The same run
   compiles the one license list, `teachers_teammate/assets/third_party_licenses.txt`, which the
   GUI shows and every download carries as `third_party_license.txt`.  `tools/licenses/policy.toml`

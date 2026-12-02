@@ -10,14 +10,9 @@ import shutil
 import sys
 import time
 
+from ..domain.addon_packages import ADDON_PACKAGES, normalise, requirement_name
 from ..messages import kind_of
-from .addon_list import (
-    ADDON_PACKAGES,
-    addon_constraints_path,
-    normalise,
-    read_constraints,
-    requirement_name,
-)
+from .addon_list import addon_constraints_path, read_constraints
 from .storage_root import app_data_folder
 
 _logger = logging.getLogger(__name__)

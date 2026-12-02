@@ -497,10 +497,10 @@ def _check_addon_lock() -> str | None:
     The installed app gives this file to pip as a second ``-c``; a bundle without it would
     install whatever version of spaCy or langchain-openai is newest that day.
     """
+    from teachers_teammate.domain.addon_packages import addon_package_names  # noqa: PLC0415
     from teachers_teammate.infrastructure.addon_list import (  # noqa: PLC0415
         ADDON_LOCK_RELATIVE,
         addon_lock_path,
-        addon_package_names,
         read_constraints,
     )
 
@@ -685,8 +685,8 @@ _ADDON_LOG_TAIL = 200
 
 def _install_addons(target: Path, log: list[str]) -> list[str]:
     """Install every add-on and the check language's spaCy model into *target*; return failures."""
+    from teachers_teammate.domain.addon_packages import addon_requirements  # noqa: PLC0415
     from teachers_teammate.domain.name_models import spacy_model_for  # noqa: PLC0415
-    from teachers_teammate.infrastructure.addon_list import addon_requirements  # noqa: PLC0415
     from teachers_teammate.infrastructure.addon_pip import (  # noqa: PLC0415
         download_spacy_model_subprocess,
         install_addon_subprocess,
@@ -716,7 +716,7 @@ def _use_addons(target: Path) -> None:
 
 def _check_addon_imports() -> list[str]:
     """Import the module of every add-on; name the ones that fail."""
-    from teachers_teammate.infrastructure.addon_list import (  # noqa: PLC0415
+    from teachers_teammate.domain.addon_packages import (  # noqa: PLC0415
         addon_module,
         addon_requirements,
     )

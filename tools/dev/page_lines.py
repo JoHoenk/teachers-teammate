@@ -43,16 +43,17 @@ import sys
 import tempfile
 from typing import Literal
 
+from teachers_teammate.application.ports import InstalledModelFiles
 from teachers_teammate.config import OcrConfig
 from teachers_teammate.domain.ocr_engines import ENGINE_PPOCR
 from teachers_teammate.domain.page_layout import ReadLine
 from teachers_teammate.domain.proofreading.word_diff import diff_opcodes, tokenize
 from teachers_teammate.exceptions import ModelMissingError, OCRError
-from teachers_teammate.infrastructure.onnx.store import ModelStore
 from teachers_teammate.infrastructure.ppocr.engine import PpOcrProcessor
 from teachers_teammate.infrastructure.preprocessing.recipes import steps_for
 from teachers_teammate.infrastructure.preprocessing.steps import StepPipeline
 from teachers_teammate.texts import install
+from teachers_teammate.tool_files import tool_model_store
 from tools.ocr_eval.pages import REFERENCE_SUFFIX
 from tools.ocr_eval.pages import cases as page_set
 from tools.ocr_eval.pages import rendered as rendered_pages
@@ -222,7 +223,7 @@ def _report(pages: Sequence[Page]) -> str:
     return "\n".join(report)
 
 
-def _prepared(image: Path, tmp_dir: Path, ocr: OcrConfig, store: ModelStore) -> Path:
+def _prepared(image: Path, tmp_dir: Path, ocr: OcrConfig, store: InstalledModelFiles) -> Path:
     """Return *image* prepared the way a run prepares it: the preset ``R``."""
     preprocessor = StepPipeline(steps_for(ocr.recipe, store), tmp_dir=tmp_dir)
     prepared, _steps = preprocessor.preprocess(image)
@@ -253,7 +254,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"no page with a {REFERENCE_SUFFIX} below {named}", file=sys.stderr)
         return 1
     ocr = OcrConfig(engine=ENGINE_PPOCR)
-    store = ModelStore()
+    store = tool_model_store()
     reader = PpOcrProcessor(store)
     pages: list[Page] = []
     rendered: dict[Path, tuple[Path, ...]] = {}

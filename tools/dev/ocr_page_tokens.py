@@ -29,25 +29,23 @@ import sys
 import tempfile
 
 from teachers_teammate.application.engines import TextEngines
+from teachers_teammate.application.ports import InstalledModelFiles
 from teachers_teammate.config import OcrConfig
 from teachers_teammate.domain.engine_specs import ReadSpec
 from teachers_teammate.domain.model_catalog import OLLAMA_CATALOG
 from teachers_teammate.domain.ocr_engines import ENGINE_OLLAMA
 from teachers_teammate.domain.request_figures import RequestFigures
 from teachers_teammate.exceptions import OCRError, StageError
-from teachers_teammate.infrastructure.ollama_client import (
-    WARMUP_ANSWER_TOKENS,
-    WARMUP_PROMPT,
-    OllamaClient,
-)
-from teachers_teammate.infrastructure.onnx.store import ModelStore
 from teachers_teammate.infrastructure.preprocessing.recipes import steps_for
 from teachers_teammate.infrastructure.preprocessing.steps import StepPipeline
 from teachers_teammate.tool_composition import (
+    ToolRequests,
     tool_engines,
     tool_page_ports,
     tool_reading_client,
+    tool_requests,
 )
+from teachers_teammate.tool_files import tool_model_store
 from tools.evaluation.core.performance import Spread
 
 TIMEOUT = 120
@@ -97,17 +95,17 @@ def _pages(paths: Sequence[Path]) -> list[Path]:
     return found
 
 
-def _prepared(page: Path, tmp_dir: Path, ocr: OcrConfig) -> Path:
+def _prepared(page: Path, tmp_dir: Path, ocr: OcrConfig, store: InstalledModelFiles) -> Path:
     """Return *page* preprocessed the way a run preprocesses it."""
-    preprocessor = StepPipeline(steps_for(ocr.recipe, ModelStore()), tmp_dir=tmp_dir)
+    preprocessor = StepPipeline(steps_for(ocr.recipe, store), tmp_dir=tmp_dir)
     processed, _steps = preprocessor.preprocess(page)
     return processed
 
 
-def _warm_up(client: OllamaClient, model: str) -> None:
+def _warm_up(requests: ToolRequests, model: str) -> None:
     """Load *model* with a one-token request, so the page's timing carries no load."""
     try:
-        client.chat_with_stats(model, WARMUP_PROMPT, options={"num_predict": WARMUP_ANSWER_TOKENS})
+        requests.warm_up(model, timeout=float(TIMEOUT))
     except OCRError as error:
         print(f"{model}: the warm-up failed: {error}", file=sys.stderr)
 
@@ -263,18 +261,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     ocr = OcrConfig()
     figures = _Figures()
     client = tool_reading_client(args.url, figures.add)
+    requests = tool_requests(args.url)
+    store = tool_model_store()
     engines = tool_engines(
         args.url,
         client=client,
-        pages=tool_page_ports(args.url, client=client, store=ModelStore()),
+        pages=tool_page_ports(args.url, client=client, store=store),
         figures=figures.add,
     )
     readings: list[Reading] = []
     with tempfile.TemporaryDirectory(prefix="ocr-page-tokens-") as tmp:
         tmp_dir = Path(tmp)
-        prepared = [(page, _prepared(page, tmp_dir, ocr)) for page in pages]
+        prepared = [(page, _prepared(page, tmp_dir, ocr, store)) for page in pages]
         for model in models:
-            _warm_up(client, model)
+            _warm_up(requests, model)
             for page, image in prepared:
                 reading = _read(engines, figures, model, page, image, args.language)
                 if reading is not None:

@@ -6,25 +6,27 @@ from pathlib import Path
 
 import pytest
 
-from teachers_teammate.domain.system_facts import ServerFacts
+from teachers_teammate.application.ollama_server import OllamaServerService
+from teachers_teammate.domain.ollama_snapshot import ServerSnapshot
+from teachers_teammate.exceptions import OllamaUnreachableError
 from tools.ocr_eval import candidates, cli, screen
 from tools.ocr_eval.engine import Answer, Ask
 
+from ..fakes.fake_ollama_server import FakeOllamaServer, service_over, snapshot_of
 
-class FakeFacts:
-    """A server that holds one model, reads images, and has never heard of another."""
+URL = "http://127.0.0.1:11434"
 
-    def __init__(self, held: dict[str, frozenset[str] | None]) -> None:
-        self._held = held
 
-    def server_facts(self) -> ServerFacts:
-        return ServerFacts(
-            version="0.12.0",
-            digests={tag: f"sha256:{index}" for index, tag in enumerate(self._held)},
+def _serving(held: dict[str, frozenset[str] | None]) -> OllamaServerService:
+    """Return the app's server service over a server that holds *held* and nothing else."""
+    return service_over(
+        FakeOllamaServer(
+            answer=snapshot_of(
+                "0.12.0", {tag: f"sha256:{index}" for index, tag in enumerate(held)}
+            ),
+            capabilities=held.get,
         )
-
-    def model_capabilities(self, tag: str) -> frozenset[str] | None:
-        return self._held.get(tag)
+    )
 
 
 class FakeEngine:
@@ -90,9 +92,9 @@ def test_a_model_the_server_does_not_hold_is_marked_and_one_that_sees_images_is_
     When   the candidates are checked
     Then   only the held ones are reported as there, and vision is read from the server
     """
-    client = FakeFacts({"held:ocr": frozenset({"completion", "vision"}), "held:blind": frozenset()})
+    servers = _serving({"held:ocr": frozenset({"completion", "vision"}), "held:blind": frozenset()})
 
-    found = screen.presences(client, ["held:ocr", "held:blind", "absent:ocr"])
+    found = screen.presences(servers, URL, ["held:ocr", "held:blind", "absent:ocr"])
 
     assert [row.on_server for row in found] == [True, True, False]
     assert [row.vision for row in found] == [True, False, None]
@@ -105,12 +107,25 @@ def test_the_claimed_licence_of_a_catalogued_model_comes_from_the_catalog():
     Then   its row carries the licence the catalog states, and a model nobody knows carries none
     """
     tag = candidates.catalogued()[0].tag
-    client = FakeFacts({tag: frozenset({"vision"})})
+    servers = _serving({tag: frozenset({"vision"})})
 
-    found = {row.tag: row for row in screen.presences(client, [tag, "nobody/knows-this"])}
+    found = {row.tag: row for row in screen.presences(servers, URL, [tag, "nobody/knows-this"])}
 
     assert found[tag].licence
     assert found["nobody/knows-this"].licence == ""
+
+
+def test_a_server_that_cannot_be_asked_is_refused_with_its_own_line():
+    """
+    Given  a server that cannot be reached
+    When   the candidates are checked
+    Then   the check is refused with the line the server's own answer gave, not an empty table
+    """
+    unreachable = ServerSnapshot(unreachable="✗ Cannot connect to Ollama at http://127.0.0.1:11434")
+    servers = service_over(FakeOllamaServer(answer=unreachable))
+
+    with pytest.raises(OllamaUnreachableError, match="Cannot connect to Ollama"):
+        screen.presences(servers, URL, ["qwen3-vl:8b"])
 
 
 def test_the_presence_table_says_in_words_what_a_missing_model_is():

@@ -322,6 +322,21 @@ class RunActivity(Protocol):
         ...
 
 
+class InstalledModelFiles(Protocol):
+    """What a reader and a page preparation ask of the model files: is a model there, and where.
+
+    ``onnx/store.py:ModelStore`` realises it.
+    """
+
+    def is_installed(self, model: LocalModel) -> bool:
+        """Return whether every file of *model* is there."""
+        ...
+
+    def file(self, model: LocalModel, name: str) -> Path:
+        """Return the file *name* of *model*."""
+        ...
+
+
 class ModelFiles(Protocol):
     """The folder of downloaded model files, and the download into it.
 

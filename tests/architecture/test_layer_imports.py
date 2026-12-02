@@ -602,32 +602,18 @@ TOOL_ROOTS: frozenset[str] = frozenset({"tool_composition", "tool_files"})
 #: The app modules each tool still imports besides those: tool module -> the modules it names.  Only
 #: shrinks; the tools take the APIs they use, and this is empty once they do.
 TOOL_CROSSINGS: dict[str, frozenset[str]] = {
-    "tools/dev/ocr_page_tokens.py": frozenset(
-        {
-            "infrastructure.ollama_client",
-            "infrastructure.onnx",
-            "infrastructure.preprocessing",
-        }
-    ),
+    "tools/dev/ocr_page_tokens.py": frozenset({"infrastructure.preprocessing"}),
     "tools/dev/page_lines.py": frozenset(
         {
-            "infrastructure.onnx",
             "infrastructure.ppocr",
             "infrastructure.preprocessing",
             "texts.install",
         }
     ),
-    "tools/evaluation/run/protocol.py": frozenset(
-        {"infrastructure.ollama_client", "infrastructure.ollama_request"}
-    ),
-    "tools/ocr_eval/cli.py": frozenset({"infrastructure.onnx"}),
-    "tools/ocr_eval/engine.py": frozenset(
-        {"infrastructure.ollama_client", "infrastructure.onnx", "infrastructure.ppocr"}
-    ),
+    "tools/ocr_eval/engine.py": frozenset({"infrastructure.ppocr"}),
     "tools/ocr_eval/pages.py": frozenset({"infrastructure.input_providers"}),
-    "tools/ocr_eval/prepare.py": frozenset({"infrastructure.onnx", "infrastructure.preprocessing"}),
-    "tools/ocr_eval/runner.py": frozenset({"infrastructure.onnx", "infrastructure.preprocessing"}),
-    "tools/verify_model_catalog.py": frozenset({"infrastructure.ollama_client"}),
+    "tools/ocr_eval/prepare.py": frozenset({"infrastructure.preprocessing"}),
+    "tools/ocr_eval/runner.py": frozenset({"infrastructure.preprocessing"}),
 }
 
 #: The folders of the build and licence tools: docs/architecture.md → "Layers", the build tools' row.

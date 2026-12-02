@@ -22,7 +22,7 @@ import time
 from typing import Protocol
 
 from teachers_teammate.application.engines import TextEngines
-from teachers_teammate.application.ports import ModelPort, PageReader
+from teachers_teammate.application.ports import InstalledModelFiles, ModelPort, PageReader
 from teachers_teammate.config import DEFAULTS
 from teachers_teammate.domain.engine_specs import ReadSpec
 from teachers_teammate.domain.local_models import reader_fingerprint
@@ -32,13 +32,13 @@ from teachers_teammate.domain.ocr_prompt import get_ocr_prompt
 from teachers_teammate.domain.request_figures import RequestFigures
 from teachers_teammate.domain.request_profile import OCR_TEMPERATURE
 from teachers_teammate.exceptions import OCRError, StageError
-from teachers_teammate.infrastructure.ollama_client import OllamaClient
-from teachers_teammate.infrastructure.onnx.store import ModelStore
 from teachers_teammate.infrastructure.ppocr.detect import DetectorSettings
 from teachers_teammate.tool_composition import (
+    ToolRequests,
     tool_engines,
     tool_page_ports,
     tool_reading_client,
+    tool_requests,
 )
 from tools.evaluation.core.constants import CPU_ONLY_OPTIONS
 from tools.evaluation.run.measure import ServerProbe
@@ -62,15 +62,6 @@ DETECTOR = tuple(field.name for field in fields(DetectorSettings))
 
 DEADLINE = "deadline"
 """The ``done_reason`` of an answer the run's deadline ended: the tool's own, Ollama has none."""
-
-WARM_UP = "Reply with OK."
-"""The warm-up's prompt: a one-token request whose only work is to load the model.
-
-The measurement's own question, not a run's: what a speed test asks before it measures anything.
-"""
-
-WARM_UP_ANSWER_TOKENS = 1
-"""The warm-up's answer, one token: none of it is read, it only makes the server load the model."""
 
 TIMEOUT = int(DEFAULTS["ocr_timeout"])
 """Seconds one page's request may wait for the server: the app's own reading timeout."""
@@ -169,12 +160,12 @@ class Figures:
 
 @dataclass(frozen=True)
 class Readings:
-    """How one measured session reads a page: the app's engines, its client, its server."""
+    """How one measured session reads a page: the app's engines, what it asks, its server."""
 
     engines: TextEngines
     """The app's engines, over the page ports a measurement could build for them."""
-    client: OllamaClient
-    """The app's client, which reports every answer's figures to :attr:`figures`."""
+    requests: ToolRequests
+    """The requests a measurement sends of its own: the warm-up that keeps a load out of a time."""
     probe: ProbePort
     """What the server says of itself: a tag's digest, the models it holds."""
     figures: Figures
@@ -186,7 +177,7 @@ class Readings:
 def readings_for(
     url: str,
     *,
-    store: ModelStore,
+    store: InstalledModelFiles,
     settings: DetectorSettings | None = None,
     keep_off_card: bool = False,
     probe: ProbePort | None = None,
@@ -217,7 +208,7 @@ def readings_for(
     )
     return Readings(
         engines=tool_engines(url, client=client, wrap=wrap, pages=pages),
-        client=client,
+        requests=tool_requests(url),
         probe=probe or ServerProbe(url),
         figures=figures,
         settings=detector,
@@ -365,16 +356,13 @@ class Model:
 
         A CPU-only run warms up on the processor too: warming up on the card would load the
         weights where the pages are then not read.  The answer is not a page, so its figures are
-        forgotten: only a page's numbers are the page's.
+        not kept: only a page's numbers are the page's.
         """
-        self._readings.client.chat(
+        self._readings.requests.warm_up(
             self.tag,
-            WARM_UP,
-            options=_on_device({"num_predict": WARM_UP_ANSWER_TOKENS}, cpu_only=self.cpu_only),
+            options=CPU_ONLY_OPTIONS if self.cpu_only else None,
             timeout=float(TIMEOUT),
-            allow_truncated=True,
         )
-        self._readings.figures.clear()
 
     def read(self, image: Path, language: str) -> Answer:
         """Read one page and return its text, the seconds it took and the answer's tokens."""

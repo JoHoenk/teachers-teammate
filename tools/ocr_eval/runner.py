@@ -37,7 +37,7 @@ import sys
 from tempfile import TemporaryDirectory
 import time
 
-from teachers_teammate.application.ports import ModelPort
+from teachers_teammate.application.ports import InstalledModelFiles, ModelPort
 from teachers_teammate.config import DEFAULTS
 from teachers_teammate.domain.ocr_engines import ENGINE_OLLAMA, auto_identity
 from teachers_teammate.exceptions import (
@@ -46,9 +46,9 @@ from teachers_teammate.exceptions import (
     OCRError,
     OllamaUnreachableError,
 )
-from teachers_teammate.infrastructure.onnx.store import ModelStore
 from teachers_teammate.infrastructure.preprocessing.identity import available_page_steps
 from teachers_teammate.messages import message_of
+from teachers_teammate.tool_files import tool_model_store
 from tools.evaluation.core.hashing import file_sha256
 from tools.evaluation.core.revision import tool_revision
 from tools.evaluation.run.measure import MeasuredRun, ServerProbe, VramSampler
@@ -131,7 +131,7 @@ class Gauge:
 
 
 def instruments(
-    plan: Plan, *, store: ModelStore | None = None, sampling: Sampling | None = None
+    plan: Plan, *, store: InstalledModelFiles | None = None, sampling: Sampling | None = None
 ) -> tuple[Engine, Gauge | None]:
     """Return the engine *plan* names and, for a model, how its run is measured.
 
@@ -139,7 +139,7 @@ def instruments(
     accounts for is what the engines sent; a page's own figures come from the app's client, which
     reports every answer as it sends it.
     """
-    reader_store = store or ModelStore()
+    reader_store = store or tool_model_store()
     probe = ServerProbe(_url(plan))
     if plan.model == READER:
         return engine_of(plan, store=reader_store, probe=probe), None
@@ -158,7 +158,7 @@ def instruments(
 def engine_of(
     plan: Plan,
     *,
-    store: ModelStore | None = None,
+    store: InstalledModelFiles | None = None,
     probe: ProbePort | None = None,
     wrap: Callable[[str, ModelPort], ModelPort] | None = None,
 ) -> Engine:
@@ -169,7 +169,7 @@ def engine_of(
     """
     readings = readings_for(
         _url(plan),
-        store=store or ModelStore(),
+        store=store or tool_model_store(),
         settings=detector_settings(plan.detector),
         keep_off_card=plan.cpu_only,
         probe=probe,
@@ -190,7 +190,7 @@ def execute(
     plan: Plan,
     *,
     engine: Engine | None = None,
-    store: ModelStore | None = None,
+    store: InstalledModelFiles | None = None,
     gauge: Gauge | None = None,
     sampling: Sampling | None = None,
 ) -> RunRecord:
@@ -207,7 +207,7 @@ def execute(
     """
     page_set = pages.load(plan.pages)
     wanted = pages.sampled(page_set.side(plan.split), plan.sample)
-    reader_store = store or ModelStore()
+    reader_store = store or tool_model_store()
     if engine is None:
         engine, gauge = instruments(plan, store=reader_store, sampling=sampling)
     session = _Session(plan, engine, reader_store, gauge)
@@ -254,7 +254,7 @@ def run(
     plan: Plan,
     *,
     engine: Engine | None = None,
-    store: ModelStore | None = None,
+    store: InstalledModelFiles | None = None,
     gauge: Gauge | None = None,
     sampling: Sampling | None = None,
     replace: bool = False,
@@ -281,7 +281,7 @@ class _Session:
     """
 
     def __init__(
-        self, plan: Plan, engine: Engine, store: ModelStore, gauge: Gauge | None = None
+        self, plan: Plan, engine: Engine, store: InstalledModelFiles, gauge: Gauge | None = None
     ) -> None:
         """Ask the engine what it is and build the preparation, before any page is read.
 

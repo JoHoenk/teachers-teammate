@@ -12,6 +12,7 @@ import logging
 from pathlib import Path
 import threading
 import time
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -23,10 +24,12 @@ from ...messages import image_unreadable, kind_of, message_of, reader_model_mism
 from ...texts.run import READER_PAGE_FAILED
 from ..image_io import read_image
 from ..onnx.runner import CvDnnNet, OnnxNet
-from ..onnx.store import ModelStore
 from .detect import DetectorSettings, detect
 from .reading_order import reading_order
 from .recognise import crop_line, ctc_decode, load_characters, recogniser_input
+
+if TYPE_CHECKING:
+    from ...application.ports import InstalledModelFiles
 
 _logger = logging.getLogger(__name__)
 
@@ -38,7 +41,7 @@ class PpOcrProcessor(OCRProcessor):
 
     def __init__(
         self,
-        store: ModelStore,
+        store: InstalledModelFiles,
         *,
         stop_event: threading.Event | None = None,
         net_factory: NetFactory = CvDnnNet,

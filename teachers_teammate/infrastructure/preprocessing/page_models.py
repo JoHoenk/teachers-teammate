@@ -15,15 +15,17 @@ from __future__ import annotations
 from collections.abc import Callable
 import logging
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import cv2
 import numpy as np
 
 from ...domain.local_models import DOC_ORI, PAGE_MODELS_NOT_DOWNLOADED, UVDOC
 from ..onnx.runner import CvDnnNet, OnnxNet
-from ..onnx.store import ModelStore
 from .identity import available_page_steps
+
+if TYPE_CHECKING:
+    from ...application.ports import InstalledModelFiles
 
 _ORI_SHORT_SIDE = 256
 _ORI_CROP = 224
@@ -64,7 +66,7 @@ class PageModels:
     finishes during a run takes effect on the next one.
     """
 
-    def __init__(self, store: ModelStore, net_factory: NetFactory = CvDnnNet) -> None:
+    def __init__(self, store: InstalledModelFiles, net_factory: NetFactory = CvDnnNet) -> None:
         self._store = store
         self._net_factory = net_factory
         steps = available_page_steps(store)

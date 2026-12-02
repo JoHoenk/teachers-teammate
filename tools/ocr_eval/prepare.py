@@ -18,8 +18,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from teachers_teammate.application.ports import InstalledModelFiles
 from teachers_teammate.domain.ocr_engines import ENGINE_PPOCR
-from teachers_teammate.infrastructure.onnx.store import ModelStore
 from teachers_teammate.infrastructure.preprocessing.auto import Measure, Output, auto_steps
 from teachers_teammate.infrastructure.preprocessing.steps import (
     Step,
@@ -66,7 +66,7 @@ class Prepared:
     steps: tuple[StepTrace, ...]
 
 
-def leave_outs(store: ModelStore) -> tuple[str, ...]:
+def leave_outs(store: InstalledModelFiles) -> tuple[str, ...]:
     """Return the steps a ``R-<step>`` preset may leave out, by their name, in the app's order.
 
     Every step of the automatic preparation but the one that only measures the page and the one
@@ -79,7 +79,7 @@ def leave_outs(store: ModelStore) -> tuple[str, ...]:
     )
 
 
-def steps_of(preset: Preset, *, engine: str, store: ModelStore) -> list[Step]:
+def steps_of(preset: Preset, *, engine: str, store: InstalledModelFiles) -> list[Step]:
     """Return the app's steps for *preset*: its own list, one step taken out, or no step at all.
 
     Raises:
@@ -106,7 +106,7 @@ class Preparation:
         self._steps = [_Traced(step) for step in steps]
 
     @classmethod
-    def of(cls, preset: Preset, *, engine: str, store: ModelStore) -> Preparation:
+    def of(cls, preset: Preset, *, engine: str, store: InstalledModelFiles) -> Preparation:
         """Return the preparation of *preset* for *engine*.
 
         Raises:

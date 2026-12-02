@@ -92,7 +92,7 @@ from teachers_teammate.domain.hardware_profile import (
 from teachers_teammate.domain.model_catalog import OLLAMA_CATALOG, OllamaModelSpec
 from teachers_teammate.domain.request_profile import RequestProfile
 from teachers_teammate.exceptions import OCRError, OllamaUnreachableError
-from teachers_teammate.infrastructure.ollama_client import OllamaClient
+from teachers_teammate.tool_composition import tool_requests, tool_servers
 from tools.evaluation.checks import gate1_answers, gate_one
 from tools.evaluation.checks.check_rule import CheckRule, CheckRun, Decision
 from tools.evaluation.checks.download_sizes import check_size, report_real_size
@@ -100,6 +100,7 @@ from tools.evaluation.checks.model_fit import (
     DEFAULT_LIMITS,
     FitLimit,
     FitMeasureError,
+    SendRequest,
     catalog_lines,
     compare_lines,
     fit_failure,
@@ -185,24 +186,19 @@ def _sizes(tags: list[str]) -> int:
     return 1 if failures else 0
 
 
-def server_client(url: str) -> OllamaClient:
-    """Return the client a screen reads the server through.
-
-    The one place the command builds it, so a test hands in a scripted client here instead of
-    replacing the app's.
-    """
-    return OllamaClient(url)
+_CAPABILITIES_TIMEOUT_S = 10.0
+"""Seconds one question of a model's capabilities may wait: the server answers at once or not."""
 
 
 def _capabilities(tags: list[str], url: str) -> int:
     """Print each model's capabilities and whether it reads images; return the exit code."""
-    client = server_client(url)
+    servers = tool_servers()
     catalog = {spec.tag for spec in OLLAMA_CATALOG}
     failures = 0
     for tag in [spec.tag for spec in OLLAMA_CATALOG if not tags or spec.tag in tags] + [
         tag for tag in tags if tag not in catalog
     ]:
-        capabilities = client.model_capabilities(tag)
+        capabilities = servers.capabilities(url, tag, timeout=_CAPABILITIES_TIMEOUT_S)
         if capabilities is None:
             print(f"{tag}: capabilities could not be read (model not pulled?)")
             failures += 1
@@ -332,7 +328,8 @@ class _FitGate:
     """The size measurements; ``None`` only when the limit is off, which never reads them."""
     limit: FitLimit
     probe: ServerProbe
-    client: OllamaClient
+    requests: SendRequest
+    """How the gate sends its one measuring request and hears what it cost."""
     machine: str
     agent_url: str | None = None
     token_file: Path | None = None
@@ -382,7 +379,7 @@ class _FitGate:
         try:
             made = measure_tag(
                 probe=self.probe,
-                client=self.client,
+                requests=self.requests,
                 agent=agent,
                 agent_info=info,
                 store=self.store,
@@ -420,15 +417,13 @@ class _FitGate:
         return self._agent, self._info, None
 
 
-def _fit_gate(
-    args: argparse.Namespace, client: OllamaClient, probe: ServerProbe, limit: FitLimit
-) -> _FitGate:
+def _fit_gate(args: argparse.Namespace, probe: ServerProbe, limit: FitLimit) -> _FitGate:
     """Return the size gate of this invocation: the store, the limit and the agent to ask."""
     return _FitGate(
         store=FitStore(args.fit_store) if args.fit_store is not None else None,
         limit=limit,
         probe=probe,
-        client=client,
+        requests=tool_requests(args.ollama_url),
         machine=args.machine or "",
         agent_url=args.gpu_agent,
         token_file=args.gpu_token_file,
@@ -526,11 +521,7 @@ def _structured_output(args: argparse.Namespace) -> int:
         answers_file=answers_file,
         progress=Progress(0, style=args.progress),
         smoke=not args.no_smoke,
-        fit=(
-            _fit_gate(args, server_client(args.ollama_url), probe, limit)
-            if not args.no_smoke
-            else None
-        ),
+        fit=_fit_gate(args, probe, limit) if not args.no_smoke else None,
     )
     session.progress.grow(
         gate_one.expected_requests(
@@ -583,7 +574,7 @@ def _smoke(args: argparse.Namespace) -> int:
     _ports, probe, check = _open_check(args, window)
     print("\n".join(_header_lines(args, stamp, probe, window, limit)))
     answers_file = _open_answers_file(args, stamp, probe, window)
-    gate = _fit_gate(args, server_client(args.ollama_url), probe, limit)
+    gate = _fit_gate(args, probe, limit)
     progress = Progress(0, style=args.progress)
     progress.grow(len(SMOKE_FIXTURES) * len(tags))
     rows: list[tuple[str, Smoke]] = []
@@ -694,7 +685,7 @@ def _fit_measure(args: argparse.Namespace, store: FitStore) -> int:
             print(f"the memory agent at {args.gpu_agent} cannot be used ({error})")
             return 2
     probe = ServerProbe(args.ollama_url)
-    client = server_client(args.ollama_url)
+    requests = tool_requests(args.ollama_url)
     catalog = {spec.tag: spec for spec in OLLAMA_CATALOG}
     _fit_header(args, store, probe, info)
     flagged = 0
@@ -703,7 +694,7 @@ def _fit_measure(args: argparse.Namespace, store: FitStore) -> int:
         try:
             made = measure_tag(
                 probe=probe,
-                client=client,
+                requests=requests,
                 agent=agent,
                 agent_info=info,
                 store=store,

@@ -6,11 +6,15 @@ themselves are in :mod:`.auto`.  Kept apart so that computing a key never loads 
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from ...domain.local_models import DOC_ORI, UVDOC
-from ..onnx.store import ModelStore
+
+if TYPE_CHECKING:
+    from ...application.ports import InstalledModelFiles
 
 
-def available_page_steps(store: ModelStore) -> tuple[str, ...]:
+def available_page_steps(store: InstalledModelFiles) -> tuple[str, ...]:
     """Return which model steps *store* can run: ``"turn"`` and/or ``"flatten"``.
 
     The names are part of the cache identity of a prepared page: downloading the page models

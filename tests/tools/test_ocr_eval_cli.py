@@ -519,7 +519,7 @@ def test_a_tag_the_server_does_not_hold_is_no_failed_screen(monkeypatch, capsys)
     """
     absent = screen.Presence(tag="qwen3-vl:8b", on_server=False, vision=None, licence="")
     monkeypatch.setattr(screen, "drawn_pages", lambda lines, folder: ())
-    monkeypatch.setattr(screen, "presences", lambda client, tags: (absent,))
+    monkeypatch.setattr(screen, "presences", lambda servers, url, tags: (absent,))
 
     code = cli.main(["screen", "--models", "qwen3-vl:8b"])
 

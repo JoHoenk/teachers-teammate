@@ -264,8 +264,7 @@ TARGET_ALLOWED: dict[str, frozenset[str]] = {
 #: The modules that build the concrete classes, one per entry point, and the shared ones.
 _TARGET_COMPOSITION = _COMPOSITION_MODULES | {"application/composition.py"}
 
-#: Today's core and package modules by the target layer they belong to.  ``config.py`` saves the
-#: settings itself; that part becomes the *SettingsStore* adapter.
+#: Today's core and package modules by the target layer they belong to.
 _TARGET_OF_MODULE = {
     "exceptions": "domain",
     "messages": "domain",
@@ -290,8 +289,6 @@ _TARGET_OF_FOLDER = {
 #: set only shrinks.  ``application`` -> ``infrastructure`` is not here: it is counted name by name
 #: in ``test_application_infrastructure_budget.py``.
 CROSSINGS: dict[tuple[str, str], frozenset[str]] = {
-    # Saving the settings: the SettingsStore adapter.
-    ("domain", "infrastructure"): frozenset({"config.py"}),
     # Warnings and the step reports worded by the engines: Message keys (phase 4).
     ("application", "presentation"): frozenset(
         {
@@ -459,7 +456,6 @@ REACHES_OUT: dict[str, frozenset[str]] = {
     "application/run_checks.py": frozenset({"files"}),
     "application/setup_plan.py": frozenset({"files"}),
     "application/stored_results.py": frozenset({"files", "shutil"}),
-    "config.py": frozenset({"files", "os", "shutil"}),
 }
 
 

@@ -180,7 +180,8 @@ class ConfigFileNotFoundError(FileNotFoundError):
 
 
 class ConfigFileParseError(ValueError):
-    """Raised by :func:`~teachers_teammate.config.load_config_file` when the TOML
+    """Raised by
+    :meth:`~teachers_teammate.infrastructure.settings_store.TomlSettingsFile.load` when the TOML
     file cannot be parsed or read."""
 
 

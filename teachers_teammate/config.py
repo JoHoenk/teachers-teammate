@@ -1,24 +1,21 @@
-"""Pipeline configuration: the :class:`Config` dataclass and TOML file helpers.
+"""Pipeline configuration: the :class:`Config` dataclass and the values of the settings.
 
 This module is the single place a :class:`Config` is assembled.  Both the CLI (argument
 parsing → :meth:`Config.from_settings`) and the GUI
 (:class:`~teachers_teammate.gui._config_panel.ConfigPanel` → :meth:`Config.from_settings`)
 build one and hand it to :class:`~teachers_teammate.infrastructure.pipeline.OCRPipeline`.
 Which keys exist, what they default to and what they accept is
-:mod:`teachers_teammate.settings_schema`.
+:mod:`teachers_teammate.settings_schema`; reading and writing the settings file is
+:class:`~teachers_teammate.infrastructure.settings_store.TomlSettingsFile`.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-import os
 from pathlib import Path
-import shutil
-import tomllib
 from typing import Any
 
-from .atomic_file import write_text_atomic
 from .domain.anonymization import (
     SECONDARY_MODEL_AUTO,
     AnonymizerConfig,
@@ -35,10 +32,8 @@ from .domain.proofreading.result import StepName
 from .domain.providers import default_model
 from .domain.request_profile import OCR_TEMPERATURE, RequestProfile, review_temperature
 from .domain.setting_values import ContextSetting, PreprocessMethod
-from .exceptions import ConfigFileParseError
 from .settings_schema import (
     DEFAULTS,
-    LoadedSettings,
     LogDetail,
     normalize_ocr_engine,
     normalize_ocr_model,
@@ -346,14 +341,18 @@ class Config:
         )
 
 
-def override_root() -> Path | None:
-    """Return the folder ``TEACHERS_TEAMMATE_TMPDIR`` names, or ``None`` when it is not set.
+#: The settings the installer may write before the app has ever started.  A settings file that
+#: holds nothing else is not a teacher's saved setup: the first start (the Setup Assistant) still
+#: runs, and carries these values over.
+INSTALLER_SETTING_KEYS: frozenset[str] = frozenset({"check_for_updates"})
 
-    Set, that folder holds what the app would otherwise spread over the cache, the config and
-    the data folder: a test, the smoke test and the app walkthrough keep everything of theirs
-    in one temporary folder that way.
-    """
-    override = os.environ.get("TEACHERS_TEAMMATE_TMPDIR", "").strip()
+#: The environment variable that names one folder for everything the app writes.
+OVERRIDE_ROOT_VARIABLE = "TEACHERS_TEAMMATE_TMPDIR"
+
+
+def override_folder(environment: Mapping[str, str]) -> Path | None:
+    """Return the folder ``OVERRIDE_ROOT_VARIABLE`` names in *environment*, or ``None``."""
+    override = environment.get(OVERRIDE_ROOT_VARIABLE, "").strip()
     return Path(override) if override else None
 
 
@@ -378,173 +377,15 @@ class StoreLocation:
     ini_file: Path | None = None
     """The INI file to use instead of the native store; ``None`` names the native store."""
 
+    @classmethod
+    def at(cls, override: Path | None) -> StoreLocation:
+        """Return where the GUI keeps its settings: an INI file in *override*, else native.
 
-def gui_store_location() -> StoreLocation:
-    """Return where the GUI keeps its settings: an INI file in the override folder, else native.
-
-    An INI file there, because the native store writes where the platform says (the registry on
-    Windows), which no folder of a walkthrough could hold.
-    """
-    root = override_root()
-    return StoreLocation(
-        organization=GUI_STORE_ORGANIZATION,
-        application=GUI_STORE_APPLICATION,
-        ini_file=None if root is None else root / GUI_STORE_FILE_NAME,
-    )
-
-
-def _read_toml(path: Path) -> dict[str, Any]:
-    """Return the parsed TOML of *path*, raising :exc:`ConfigFileParseError` on failure."""
-    try:
-        with path.open("rb") as fh:
-            return tomllib.load(fh)
-    except OSError as exc:
-        raise ConfigFileParseError(f"Cannot read config file '{path}': {exc}") from exc
-    except UnicodeDecodeError as exc:
-        raise ConfigFileParseError(
-            f"Could not read config file {path}: it is not UTF-8 ({exc.reason} at byte {exc.start})"
-        ) from exc
-    except tomllib.TOMLDecodeError as exc:
-        raise ConfigFileParseError(f"Could not parse config file {path}: {exc}") from exc
-
-
-#: The settings the installer may write before the app has ever started.  A settings file that
-#: holds nothing else is not a teacher's saved setup: the first start (the Setup Assistant) still
-#: runs, and carries these values over.
-INSTALLER_SETTING_KEYS: frozenset[str] = frozenset({"check_for_updates"})
-
-
-def load_config_file(path: Path) -> LoadedSettings:
-    """Parse *path* as TOML and return the settings it holds, and what was changed about them.
-
-    Keys the schema does not know are dropped; a value a key does not accept is left out (the
-    default applies) and reported in ``notices``, so a caller can say so instead of changing a
-    teacher's setting silently.
-
-    Args:
-        path: Path to a TOML file.
-
-    Returns:
-        The recognised values, suitable for :meth:`Config.from_settings` and for
-        :meth:`argparse.ArgumentParser.set_defaults`.
-    """
-    return normalize_settings(_read_toml(path))
-
-
-_TOML_ESCAPES = {
-    "\\": "\\\\",
-    '"': '\\"',
-    "\n": "\\n",
-    "\r": "\\r",
-    "\t": "\\t",
-    "\b": "\\b",
-    "\f": "\\f",
-}
-
-
-def _toml_escape(value: str) -> str:
-    """Return *value* escaped for a single-line TOML basic string."""
-    out: list[str] = []
-    for char in value:
-        escape = _TOML_ESCAPES.get(char)
-        if escape is not None:
-            out.append(escape)
-        elif ord(char) < 0x20 or ord(char) == 0x7F:
-            out.append(f"\\u{ord(char):04X}")
-        else:
-            out.append(char)
-    return "".join(out)
-
-
-def _survives_block_string(value: str) -> bool:
-    """Return whether *value* reads back unchanged from a multi-line basic string.
-
-    A block string trims the newline after its opening delimiter and takes the one before its
-    closing delimiter as content, so only a value of several lines without a backslash, a
-    carriage return, a control character or a trailing quote can use it.
-    """
-    if "\n" not in value or value.endswith('"') or '"""' in value:
-        return False
-    for char in value:
-        if char in "\n\t":
-            continue
-        if char in "\\\r" or ord(char) < 0x20 or ord(char) == 0x7F:
-            return False
-    return True
-
-
-def _toml_string(value: str) -> str:
-    """Return *value* as a TOML string that reads back as *value*.
-
-    A value of several lines keeps the block form, so a prompt stays readable in ``ocr.toml``;
-    anything a block cannot carry is written as one escaped line.
-    """
-    if _survives_block_string(value):
-        return f'"""\n{value}"""'
-    return f'"{_toml_escape(value)}"'
-
-
-def _toml_value(value: object) -> str:
-    """Return *value* as a TOML value.
-
-    Raises:
-        TypeError: the value is of a type a settings file cannot hold.
-    """
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, str):
-        return _toml_string(value)
-    if isinstance(value, int):
-        return str(value)
-    if isinstance(value, float):
-        return repr(value)
-    if isinstance(value, (list, tuple)):
-        return "[" + ", ".join(_toml_value(item) for item in value) + "]"
-    raise TypeError(f"a settings file cannot hold a {type(value).__name__}")
-
-
-def dump_config_file(values: dict) -> str:
-    """Serialize a settings *values* dict to ``ocr.toml`` text.
-
-    Inverse of :func:`load_config_file`: the output round-trips back through it.  ``None`` values
-    are skipped.  Keys are written in iteration order.
-
-    Raises:
-        TypeError: a value is of a type a settings file cannot hold (the schema produces none).
-    """
-    lines = ["# ocr.toml — Teacher's Teammate configuration\n"]
-    for key, val in values.items():
-        if val is None:
-            continue
-        try:
-            lines.append(f"{key} = {_toml_value(val)}\n")
-        except TypeError as exc:
-            raise TypeError(f"{key}: {exc}") from exc
-    return "".join(lines)
-
-
-def save_settings_file(path: Path, values: dict) -> None:
-    """Write *values* to *path* in one step, so a crash never leaves half a file behind.
-
-    Raises:
-        OSError: the file cannot be written at all.
-    """
-    write_text_atomic(path, dump_config_file(values))
-
-
-def broken_settings_copy(path: Path) -> Path | None:
-    """Copy the settings file at *path* that cannot be read, and return the copy.
-
-    The copy is ``<name>.broken``, or the next free ``<name>.broken.<n>``: an existing copy is
-    never overwritten, because the first broken file is the one worth keeping.  ``None`` when
-    there is no file to copy.
-    """
-    if not path.is_file():
-        return None
-    target = path.with_name(f"{path.name}.broken")
-    counter = 1
-    while target.exists():
-        target = path.with_name(f"{path.name}.broken.{counter}")
-        counter += 1
-    shutil.copy2(path, target)
-    return target
+        An INI file there, because the native store writes where the platform says (the registry
+        on Windows), which no folder of a walkthrough could hold.
+        """
+        return cls(
+            organization=GUI_STORE_ORGANIZATION,
+            application=GUI_STORE_APPLICATION,
+            ini_file=None if override is None else override / GUI_STORE_FILE_NAME,
+        )

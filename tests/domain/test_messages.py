@@ -193,6 +193,8 @@ def test_the_value_of_a_key_only_grows() -> None:
         "KEYCHAIN_REFUSED": "keychain_refused",
         "SPEED_NO_TOKEN_COUNTS_PAGE": "speed_no_token_counts_page",
         "SPEED_NO_TOKEN_COUNTS_PARAGRAPH": "speed_no_token_counts_paragraph",
+        "CONFIG_FILE_UNREADABLE": "config_file_unreadable",
+        "CONFIG_FILE_NOT_UTF8": "config_file_not_utf8",
     }
 
 

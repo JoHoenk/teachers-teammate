@@ -99,8 +99,10 @@ _RENDERERS: dict[MessageKey, Callable[..., str]] = {
     # ── The speed test ───────────────────────────────────────────────────────
     MessageKey.SPEED_NO_TOKEN_COUNTS_PAGE: _constant(review.SPEED_NO_TOKEN_COUNTS_PAGE),
     MessageKey.SPEED_NO_TOKEN_COUNTS_PARAGRAPH: _constant(review.SPEED_NO_TOKEN_COUNTS_PARAGRAPH),
-    # ── The command line ─────────────────────────────────────────────────────
+    # ── The settings file and the command line ───────────────────────────────
     MessageKey.CONFIG_FILE_MISSING: run.config_file_missing,
+    MessageKey.CONFIG_FILE_UNREADABLE: run.config_file_unreadable,
+    MessageKey.CONFIG_FILE_NOT_UTF8: run.config_file_not_utf8,
     # ── The files of the config root and the keychain ────────────────────────
     MessageKey.CONFIG_FILE_NOT_WRITTEN: credentials.config_file_not_written,
     MessageKey.KEYCHAIN_REFUSED: _constant(credentials.KEYCHAIN_REFUSED),

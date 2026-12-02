@@ -20,7 +20,7 @@ import pytest
 import teachers_teammate
 from teachers_teammate.application.composition import build_app_services
 from teachers_teammate.application.ollama_server import OllamaServerService
-from teachers_teammate.config import save_settings_file
+from teachers_teammate.infrastructure.settings_store import TomlSettingsFile
 from teachers_teammate.domain.local_models import LocalModel
 from teachers_teammate.domain.ollama_discovery import DiscoveryScope
 from teachers_teammate.gui import _settings_file
@@ -183,7 +183,7 @@ def _start(
     """Write the teacher's folder and settings, then build the window the entry point builds."""
     (folder / "in").mkdir()
     (folder / "in" / "page.txt").write_text("a page of an essay\n", encoding="utf-8")
-    save_settings_file(
+    TomlSettingsFile().save(
         folder / "ocr.toml",
         {
             **SETTINGS,

@@ -120,6 +120,16 @@ def config_file_missing(path: Path) -> str:
     return f"Config file not found: {path}"
 
 
+def config_file_unreadable(path: Path, reason: str) -> str:
+    """Return what a run says about a settings file it cannot read, *reason* saying why."""
+    return f"Cannot read the config file: {path} ({reason})"
+
+
+def config_file_not_utf8(path: Path, position: int) -> str:
+    """Return what a run says about a settings file that is not saved as UTF-8."""
+    return f"The config file is not saved as UTF-8: {path} (byte {position})"
+
+
 def storage_root_unresolved(reasons: str) -> str:
     """Return what the app says when it found no folder it may write to, *reasons* one per line."""
     return f"Could not resolve writable storage root:\n{reasons}"

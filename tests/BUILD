@@ -350,6 +350,12 @@ py_library(
 )
 
 py_library(
+    name = "fake_settings_store",
+    srcs = ["fakes/fake_settings_store.py"],
+    deps = _INFRASTRUCTURE_LIB,
+)
+
+py_library(
     name = "fake_secret_store",
     srcs = ["fakes/fake_secret_store.py"],
     deps = _DOMAIN_LIB,
@@ -429,6 +435,11 @@ app_test(
 
 app_test(
     "adapters/test_config.py",
+    deps = _INFRASTRUCTURE_LIB,
+)
+
+app_test(
+    "adapters/test_settings_store.py",
     deps = _INFRASTRUCTURE_LIB,
 )
 
@@ -2502,6 +2513,7 @@ py_library(
     name = "gui_main_window_helpers",
     srcs = ["gui/_main_window_helpers.py"],
     deps = _GUI_DEPS + _PIPELINE_DEPS + [
+        ":fake_settings_store",
         "//teachers_teammate:gui_layer_lib",
         "@ocr_test_dependencies//pytest:pkg",
     ],
@@ -2510,6 +2522,7 @@ py_library(
 # The main window's tests by topic: one file per part of the window, so each runs on its own.
 _MAIN_WINDOW_DEPS = _GUI_DEPS + _PIPELINE_DEPS + [
     "//teachers_teammate:gui_layer_lib",
+    ":fake_settings_store",
     ":gui_harness",
     ":gui_main_window_helpers",
 ]

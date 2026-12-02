@@ -18,7 +18,6 @@ from PySide6.QtWidgets import QMainWindow, QSplitter
 from .. import __version__
 from ..application.composition import AppServices, set_log_detail
 from ..application.stored_results import RunInProgressError
-from ..config import broken_settings_copy, load_config_file, save_settings_file
 from ..domain.releases import version_tuple
 from ..domain.settings_notice import SettingNotice, SettingNoticeKind
 from ..messages import log_failure, message_of
@@ -120,7 +119,7 @@ class SettingsFile(QObject):
             return
         self._config_path = config_path
         try:
-            loaded = load_config_file(config_path)
+            loaded = self._services.settings.load(config_path)
             values = loaded.values
             base = config_path.parent.resolve()
             for key in ("input", "output"):
@@ -193,7 +192,7 @@ class SettingsFile(QObject):
     def _copy_broken_file(self, path: Path) -> Path | None:
         """Copy a settings file that cannot be read; ``None`` when there is no copy."""
         try:
-            backup = broken_settings_copy(path)
+            backup = self._services.settings.keep_broken_copy(path)
         except OSError as exc:
             log_failure(_logger, "A copy of the unreadable settings file was not kept", exc)
             return None
@@ -239,7 +238,7 @@ class SettingsFile(QObject):
             )
             return
         try:
-            save_settings_file(out, values)
+            self._services.settings.save(out, values)
             self._load_failed = False
             self._backup = None
             self._apply_log_detail()  # the teacher changed it, so it takes effect now

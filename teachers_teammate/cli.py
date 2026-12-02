@@ -29,7 +29,7 @@ from .application.composition import (
     start_logging,
 )
 from .application.run_checks import RunPreflight
-from .config import Config, load_config_file
+from .config import Config
 from .domain.data_location import DataFlow
 from .domain.ocr_engines import LOCAL_OCR_ENGINES
 from .domain.output_files import folder_problem
@@ -37,6 +37,7 @@ from .domain.pdf_text_layer import PDF_TEXT_LAYER_MODES
 from .domain.providers import OLLAMA_PROVIDER, default_model
 from .domain.stages import Stage
 from .exceptions import ConfigFileNotFoundError, ConfigFileParseError, ModelDownloadError
+from .messages import message_of
 from .settings_schema import (
     CONTEXT_SETTINGS,
     DEFAULTS,
@@ -569,7 +570,7 @@ def _download_models(
         download(progress)
     except ModelDownloadError as exc:
         print(file=sys.stderr)
-        print(dlg.cli_error(str(exc)), file=sys.stderr)
+        print(dlg.cli_error(str(message_of(exc))), file=sys.stderr)
         return 1
     print(file=sys.stderr)
     print(ready, file=sys.stderr)
@@ -650,9 +651,9 @@ def run_cli(
 
     try:
         config_path = service.setup.resolve_config_path(pre_args.config)
-        loaded = load_config_file(config_path) if config_path else LoadedSettings({})
+        loaded = service.settings.load(config_path) if config_path else LoadedSettings({})
     except (ConfigFileNotFoundError, ConfigFileParseError) as exc:
-        print(dlg.cli_error(str(exc)), file=sys.stderr)
+        print(dlg.cli_error(str(message_of(exc))), file=sys.stderr)
         return 1
     for notice in loaded.notices:
         print(dlg.cli_warning(dlg.setting_notice(notice).body), file=sys.stderr)
@@ -664,7 +665,7 @@ def run_cli(
     if download_exit is not None:
         return download_exit
 
-    # Provider validation (moved out of load_config_file to keep config.py pure)
+    # Provider validation: argparse does not check a default taken from the settings file.
     valid_providers = frozenset(providers)
     for warning in _validate_providers(args, valid_providers):
         print(warning, file=sys.stderr)

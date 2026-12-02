@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
+import tomllib
 
 import pytest
 
@@ -15,6 +17,9 @@ from teachers_teammate.domain.output_files import FolderProblem
 from teachers_teammate.domain.requirements import IssueKind, MemoryShortfall, RequirementIssue
 from teachers_teammate.domain.run_summary import RunSummary
 from teachers_teammate.domain.stages import Stage
+from teachers_teammate.infrastructure.settings_store import TomlSettingsFile
+from teachers_teammate.messages import Message, config_file_not_utf8, config_file_unreadable, detail
+from teachers_teammate.settings_schema import LoadedSettings
 
 
 class _AppServiceStub:
@@ -29,6 +34,9 @@ class _AppServiceStub:
 
     def resolve_config_path(self, explicit: str | None) -> Path | None:
         return None
+
+    def load(self, path: Path) -> LoadedSettings:
+        return TomlSettingsFile().load(path)
 
     def describe_data_flow(self, config) -> DataFlow:
         return DataFlow(())
@@ -53,6 +61,52 @@ class _AppServiceStub:
 
     def run_preview_only(self, config, files, /) -> RunSummary:
         raise AssertionError("preview-only path should not be used")
+
+
+# ── An unreadable settings file ────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("content", "said"),
+    [
+        pytest.param(
+            'language = "Français"\n'.encode("cp1252"),
+            lambda path: config_file_not_utf8(path, 16),
+            id="not-utf8",
+        ),
+        pytest.param(
+            b"language = ",
+            lambda path: config_file_unreadable(path, detail(_toml_error("language = "))),
+            id="not-toml",
+        ),
+    ],
+)
+@pytest.mark.use_case("Headless_CLI_Batch")
+def test_a_config_file_that_cannot_be_read_stops_the_run(
+    content: bytes, said: Callable[[Path], Message], tmp_path: Path, capsys
+) -> None:
+    """
+    Given  --config naming a file that is not UTF-8, or not TOML
+    When   the command line runs
+    Then   it stops with exit code 1 and one line that names the file and what is wrong
+    """
+    from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.texts import dialogs as dlg  # noqa: PLC0415
+
+    path = tmp_path / "ocr.toml"
+    path.write_bytes(content)
+
+    rc = run_cli(argv=["--config", str(path)], app_service=build_app_services())
+
+    assert rc == 1
+    assert capsys.readouterr().err.strip() == dlg.cli_error(str(said(path)))
+
+
+def _toml_error(text: str) -> str:
+    """Return what the TOML parser says about *text*, which it must refuse."""
+    with pytest.raises(tomllib.TOMLDecodeError) as raised:
+        tomllib.loads(text)
+    return str(raised.value)
 
 
 # ── _parse_args ────────────────────────────────────────────────────────────

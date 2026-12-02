@@ -149,7 +149,7 @@ def _write_settings(root: Path, *, check_for_updates: bool) -> Path:
 def isolated() -> Iterator[Path]:
     """Run with one temporary folder for the settings, the data root and the cache.
 
-    ``TEACHERS_TEAMMATE_TMPDIR`` is what the app reads (``config.override_root``), and under it the
+    ``TEACHERS_TEAMMATE_TMPDIR`` is what the app reads (``storage_root.override_root``), and under it the
     app also keeps its GUI settings in a file instead of the platform's registry or plist.
     """
     previous = os.environ.get("TEACHERS_TEAMMATE_TMPDIR")

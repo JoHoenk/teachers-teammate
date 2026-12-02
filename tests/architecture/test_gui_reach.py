@@ -20,7 +20,7 @@ from tests._repo import repo_root
 #: The names a test holds the main window under.
 WINDOW_NAMES = frozenset({"main_window", "window", "win", "app_window"})
 
-WINDOW_READS = 1106
+WINDOW_READS = 1105
 """How often a GUI test reads a private attribute of the window: ``main_window._worker``."""
 
 SENTENCE_LITERALS = 353

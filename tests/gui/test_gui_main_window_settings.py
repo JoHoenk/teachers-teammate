@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import math
 from pathlib import Path
 from teachers_teammate.domain.install_item import InstallItem, InstallKind
 
@@ -11,12 +13,15 @@ from PySide6.QtGui import QAction, QShortcut
 from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QWidget
 
 from teachers_teammate.domain.setting_values import PreprocessMethod
+from teachers_teammate.application.composition import FileParts, build_app_services
 from teachers_teammate.application.queue import QueueRow, StageState
 from teachers_teammate.application.model_recommendations import ModelRecommendationService
 from teachers_teammate.application.run_checks import RunChecks, RunPreflight
 from teachers_teammate.application.setup_plan import SetupService
-from teachers_teammate.config import broken_settings_copy, load_config_file
+from teachers_teammate.infrastructure.settings_store import TomlSettingsFile
 from teachers_teammate.settings_schema import LoadedSettings
+from teachers_teammate.exceptions import ConfigFileParseError
+from teachers_teammate.messages import config_file_not_utf8
 from teachers_teammate.domain.hardware_profile import (
     DetectionReason,
     HardwareDetection,
@@ -50,6 +55,7 @@ from teachers_teammate.domain.run_summary import (
 from tests.conftest import make_config
 from tests.e2e._drivers import MainWindowDriver
 
+from tests.fakes.fake_settings_store import FakeSettingsStore
 from tests.fakes.memory_settings import MemorySettings, SharedMemorySettings
 
 from ._gui_harness import (
@@ -77,10 +83,15 @@ from tests.gui._main_window_helpers import (
     _files_in,
     _make_first_start_window,
     _menu,
-    _refuse_every_copy,
-    _refuse_the_first_copy,
     _settings_file_window,
 )
+
+
+def _saved_setup() -> FakeSettingsStore:
+    """Return a settings store that answers every read with a setup the teacher saved."""
+    return FakeSettingsStore(
+        loaded=LoadedSettings({"language": "German"}, keys=frozenset({"language"}))
+    )
 
 
 @pytest.mark.gui
@@ -830,11 +841,7 @@ def test_main_window_load_toml_if_present_loads_values(qtbot, monkeypatch, tmp_p
         "teachers_teammate.application.setup_plan.SetupService.resolve_config_path",
         lambda self, _: config_path,
     )
-    monkeypatch.setattr(
-        "teachers_teammate.gui._settings_file.load_config_file",
-        lambda _path: LoadedSettings({"language": "German"}),
-    )
-    win = MainWindow(app_service=real_service())
+    win = MainWindow(app_service=build_app_services(files=FileParts(settings=_saved_setup())))
     qtbot.addWidget(win)
     assert win._settings_file.config_path == config_path
 
@@ -867,26 +874,23 @@ def test_the_setup_assistant_is_offered_once_after_an_update(qtbot, monkeypatch,
         SetupLauncher, "open", lambda self, *, first_start=False: opened.append(True)
     )
     monkeypatch.setattr(SetupService, "resolve_config_path", lambda self, _: config_path)
-    monkeypatch.setattr(
-        "teachers_teammate.gui._settings_file.load_config_file",
-        lambda _path: LoadedSettings({"language": "German"}),
-    )
+    saved = _saved_setup()
 
-    first = MainWindow(app_service=real_service())
+    first = MainWindow(app_service=build_app_services(files=FileParts(settings=saved)))
     qtbot.addWidget(first)
     qtbot.waitUntil(lambda: len(opened) == 1)
-    second = MainWindow(app_service=real_service())
+    second = MainWindow(app_service=build_app_services(files=FileParts(settings=saved)))
     qtbot.addWidget(second)
     qtbot.wait(50)
     assert len(opened) == 1
 
     monkeypatch.setattr("teachers_teammate.gui._settings_file.__version__", "999.0")
-    third = MainWindow(app_service=real_service())
+    third = MainWindow(app_service=build_app_services(files=FileParts(settings=saved)))
     qtbot.addWidget(third)
     qtbot.waitUntil(lambda: len(opened) == 2)
 
     monkeypatch.setattr("teachers_teammate.gui._settings_file.__version__", "1.0")
-    fourth = MainWindow(app_service=real_service())
+    fourth = MainWindow(app_service=build_app_services(files=FileParts(settings=saved)))
     qtbot.addWidget(fourth)
     qtbot.wait(50)
     assert len(opened) == 2
@@ -914,33 +918,26 @@ def test_main_window_load_toml_if_present_no_path(qtbot, monkeypatch) -> None:
 
 
 @pytest.mark.gui
-def test_main_window_load_toml_if_present_exception_logged(qtbot, monkeypatch, tmp_path) -> None:
+def test_main_window_load_toml_if_present_exception_logged(
+    qtbot, monkeypatch, tmp_path, caplog
+) -> None:
     """
-    Given  load_config_file raises an exception
-    When   _load_toml_if_present is called
-    Then   the warning is logged and no crash occurs
+    Given  reading the settings file fails
+    When   the window opens
+    Then   the failure is logged and the file is copied
     """
-    config_path = tmp_path / "bad.toml"
-    config_path.write_text("bad content", encoding="utf-8")
+    record_notices(monkeypatch)
+    failure = ConfigFileParseError(config_file_not_utf8(tmp_path / "ocr.toml", 0))
 
-    monkeypatch.setattr(ReadinessController, "start_check", lambda self, **_kw: None)
-    monkeypatch.setattr(MainWindow, "_load_toml_if_present", lambda self: None)
-    win = MainWindow(app_service=real_service())
-    qtbot.addWidget(win)
-
-    monkeypatch.setattr(
-        "teachers_teammate.application.setup_plan.SetupService.resolve_config_path",
-        lambda self, _: config_path,
+    _settings_file_window(
+        qtbot, monkeypatch, tmp_path, settings=FakeSettingsStore(load_error=failure)
     )
 
-    def _raise(_):
-        raise ValueError("parse error")
-
-    monkeypatch.setattr(
-        "teachers_teammate.gui._settings_file.load_config_file",
-        _raise,
+    assert any(
+        record.levelno == logging.WARNING and record.name.endswith("_settings_file")
+        for record in caplog.records
     )
-    win._load_toml_if_present()  # should not raise
+    assert _files_in(tmp_path) == ["ocr.toml", "ocr.toml.broken"]
 
 
 @pytest.mark.gui
@@ -1662,7 +1659,7 @@ def test_an_unreadable_settings_file_is_kept_and_copied(qtbot, monkeypatch, tmp_
 
     win._settings_file.save(notify=False)
 
-    assert load_config_file(tmp_path / "ocr.toml").values
+    assert TomlSettingsFile().load(tmp_path / "ocr.toml").values
     assert _files_in(tmp_path) == ["ocr.toml", "ocr.toml.broken"]
 
 
@@ -1682,7 +1679,7 @@ def test_a_settings_file_that_is_not_utf8_is_kept_and_copied(qtbot, monkeypatch,
 
     win._settings_file.save(notify=False)
 
-    assert load_config_file(tmp_path / "ocr.toml").values
+    assert TomlSettingsFile().load(tmp_path / "ocr.toml").values
 
 
 @pytest.mark.gui
@@ -1694,9 +1691,9 @@ def test_settings_are_not_written_over_a_file_whose_copy_failed(
     When   the window opens and the teacher then saves
     Then   the file keeps its bytes
     """
-    _refuse_every_copy(monkeypatch)
     record_notices(monkeypatch)
-    win = _settings_file_window(qtbot, monkeypatch, tmp_path)
+    refusing = FakeSettingsStore(copies_refused=math.inf)
+    win = _settings_file_window(qtbot, monkeypatch, tmp_path, settings=refusing)
 
     win._settings_file.save(notify=False)
 
@@ -1713,15 +1710,15 @@ def test_a_save_copies_the_file_that_could_not_be_copied_at_start(
     When   the teacher saves once the file can be copied
     Then   the copy is made and the save goes ahead, so the session is not lost to the refusal
     """
-    _refuse_the_first_copy(monkeypatch)
     record_notices(monkeypatch)
-    win = _settings_file_window(qtbot, monkeypatch, tmp_path)
+    refusing = FakeSettingsStore(copies_refused=1)
+    win = _settings_file_window(qtbot, monkeypatch, tmp_path, settings=refusing)
     assert not (tmp_path / "ocr.toml.broken").exists()
 
     win._settings_file.save(notify=False)
 
     assert (tmp_path / "ocr.toml.broken").read_text(encoding="utf-8") == "this is not toml"
-    assert load_config_file(tmp_path / "ocr.toml").values
+    assert TomlSettingsFile().load(tmp_path / "ocr.toml").values
 
 
 @pytest.mark.gui
@@ -1731,14 +1728,14 @@ def test_a_save_goes_ahead_when_the_unreadable_file_is_gone(qtbot, monkeypatch, 
     When   the teacher saves
     Then   the settings are written: a file that is gone takes nothing with it
     """
-    _refuse_every_copy(monkeypatch)
     record_notices(monkeypatch)
-    win = _settings_file_window(qtbot, monkeypatch, tmp_path)
+    refusing = FakeSettingsStore(copies_refused=math.inf)
+    win = _settings_file_window(qtbot, monkeypatch, tmp_path, settings=refusing)
     (tmp_path / "ocr.toml").unlink()
 
     win._settings_file.save(notify=False)
 
-    assert load_config_file(tmp_path / "ocr.toml").values
+    assert TomlSettingsFile().load(tmp_path / "ocr.toml").values
 
 
 @pytest.mark.gui
@@ -1755,7 +1752,7 @@ def test_a_save_keeps_the_copy_again_when_the_copy_is_gone(qtbot, monkeypatch, t
     win._settings_file.save(notify=False)
 
     assert (tmp_path / "ocr.toml.broken").read_text(encoding="utf-8") == "this is not toml"
-    assert load_config_file(tmp_path / "ocr.toml").values
+    assert TomlSettingsFile().load(tmp_path / "ocr.toml").values
 
 
 @pytest.mark.gui
@@ -1765,9 +1762,9 @@ def test_the_unreadable_settings_file_is_announced_once(qtbot, monkeypatch, tmp_
     When   the teacher changes three settings
     Then   one box tells them, instead of a box per save that they can only dismiss
     """
-    _refuse_every_copy(monkeypatch)
     shown = record_notices(monkeypatch)
-    win = _settings_file_window(qtbot, monkeypatch, tmp_path)
+    refusing = FakeSettingsStore(copies_refused=math.inf)
+    win = _settings_file_window(qtbot, monkeypatch, tmp_path, settings=refusing)
 
     for _ in range(3):
         win._settings_file.save(notify=False)

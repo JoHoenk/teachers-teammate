@@ -8,7 +8,8 @@ import sys
 from .application.composition import AppServices, build_app_services
 from .application.ports import LegacyKeyStore
 from .cli import exit_on_version, main
-from .config import gui_store_location
+from .config import StoreLocation
+from .infrastructure.storage_root import override_root
 
 
 def build_cli_app_service() -> AppServices:
@@ -35,7 +36,7 @@ def old_key_store() -> LegacyKeyStore | None:
         from PySide6.QtCore import QSettings  # noqa: PLC0415
     except ImportError:
         return None  # no Qt: no window ever kept a key on this computer
-    location = gui_store_location()
+    location = StoreLocation.at(override_root())
     if location.ini_file is not None:
         return QSettings(str(location.ini_file), QSettings.Format.IniFormat)
     return QSettings(location.organization, location.application)

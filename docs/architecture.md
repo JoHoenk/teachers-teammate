@@ -535,7 +535,7 @@ Where the code differs, a test holds the difference and it only shrinks:
 | Comparison | `application/model_comparison.py`, `compare_candidates.py` |
 | AI resources | `application/ollama_server.py`, `providers.py`, `reader.py`, `addons.py`, `model_recommendations.py`, `context_choice.py`, `speed_estimates.py`, `setup_plan.py` |
 | Privacy | `application/data_flow.py`, `anonymization.py`, `sending_answers.py`; the privacy decisions of `stage_builder.py` |
-| Settings & keys | `config.py`, `application/api_keys.py`, the settings-file part of `setup_plan.py` and `gui/_settings_file.py` |
+| Settings & keys | `infrastructure/settings_store.py` (the file itself), `config.py` (values), `settings_schema.py` (keys), `application/api_keys.py`, the settings-file part of `setup_plan.py` and `gui/_settings_file.py` |
 | Housekeeping | `application/stored_results.py`, `releases.py`; the logging helpers of `application/composition.py` |
 | Ports | `interfaces.py` (stages), `application/ports.py` (a library of its own, so an adapter can name a port) |
 | `ModelPort` adapters | `infrastructure/proofreading/ollama_port.py`, `langchain_port.py`; `infrastructure/model_connections.py` opens them |

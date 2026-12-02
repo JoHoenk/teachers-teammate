@@ -205,6 +205,7 @@ _INFRASTRUCTURE_SRCS = [
     "infrastructure/proofreading/ollama_port.py",
     "infrastructure/run_stats.py",
     "infrastructure/sending_answers_file.py",
+    "infrastructure/settings_store.py",
     "infrastructure/spacy_models.py",
     "infrastructure/speed_store.py",
     "infrastructure/stage_builder.py",

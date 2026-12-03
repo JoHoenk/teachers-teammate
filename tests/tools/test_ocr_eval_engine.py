@@ -13,7 +13,11 @@ from teachers_teammate.domain.ocr_prompt import get_ocr_prompt
 from teachers_teammate.exceptions import OCRError
 from teachers_teammate.infrastructure import stage_builder
 from teachers_teammate.infrastructure.ocr_processor import OllamaOCRProcessor
-from teachers_teammate.infrastructure.ollama_client import OllamaClient
+from teachers_teammate.infrastructure.ollama_client import (
+    WARMUP_ANSWER_TOKENS,
+    WARMUP_PROMPT,
+    OllamaClient,
+)
 from teachers_teammate.infrastructure.onnx.store import ModelStore
 from teachers_teammate.infrastructure.ppocr.detect import DetectorSettings
 from teachers_teammate.messages import MessageKey, message_of
@@ -152,7 +156,7 @@ def test_a_cpu_only_model_asks_the_processor_for_both_requests(
     model.read(_page(tmp_path), "German")
 
     warm_up, read = _chats(fake)
-    assert warm_up["options"] == {"num_predict": engine.WARM_UP_ANSWER_TOKENS, "num_gpu": 0}
+    assert warm_up["options"] == {"num_predict": WARMUP_ANSWER_TOKENS, "num_gpu": 0}
     assert read["options"] == {**dict(engine.LIMITS), "num_gpu": 0}
 
 
@@ -182,7 +186,7 @@ def test_the_warm_up_is_not_a_page(fake: FakeOllama) -> None:
     engine.Model(readings, TAG).warm_up()
 
     assert readings.figures.take().answer_tokens is None
-    assert [body["messages"][-1]["content"] for body in _chats(fake)] == [engine.WARM_UP]
+    assert [body["messages"][-1]["content"] for body in _chats(fake)] == [WARMUP_PROMPT]
 
 
 def test_the_reader_s_answer_is_the_text_a_teacher_reads(tmp_path: Path, fake: FakeOllama) -> None:

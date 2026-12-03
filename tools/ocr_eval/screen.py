@@ -26,11 +26,13 @@ from dataclasses import dataclass
 from pathlib import Path
 import platform
 import tempfile
-from typing import Protocol
 
 from PIL import Image, ImageDraw, ImageFont
 
-from teachers_teammate.domain.system_facts import ServerFacts
+from teachers_teammate.application.ollama_server import OllamaServerService
+from teachers_teammate.domain.ollama_snapshot import ServerSnapshot
+from teachers_teammate.exceptions import OllamaUnreachableError
+from teachers_teammate.messages import cannot_reach, detail
 
 from . import candidates
 from .engine import Engine
@@ -69,6 +71,12 @@ WORDS = (
 
 INK = (25, 25, 25)
 RULE = (205, 205, 205)
+
+_SNAPSHOT_TIMEOUT_S = 10.0
+"""Seconds the question of what the server holds may wait: one request or none."""
+
+_CAPABILITIES_TIMEOUT_S = 10.0
+"""Seconds one question of what a model can do may wait: the server answers at once or not."""
 
 
 @dataclass(frozen=True)
@@ -139,29 +147,28 @@ def drawn_pages(lines: Sequence[int], folder: Path) -> tuple[Path, ...]:
     return tuple(paths)
 
 
-class Facts(Protocol):
-    """What the check asks the server: the digests it holds, and what one model can do."""
-
-    def server_facts(self) -> ServerFacts:
-        """Return the server's version, its model digests and what it holds in memory."""
-
-    def model_capabilities(self, tag: str) -> frozenset[str] | None:
-        """Return what *tag* can do, or ``None`` when the server did not say."""
-
-
-def presences(client: Facts, tags: Sequence[str]) -> tuple[Presence, ...]:
+def presences(servers: OllamaServerService, url: str, tags: Sequence[str]) -> tuple[Presence, ...]:
     """Return, for every tag, whether the server has it and whether it reads a page.
 
-    The server's facts are asked once for all the tags: they list every digest the server holds.
+    The server is asked once for all the tags: one answer lists every digest it holds.
+
+    Raises:
+        OllamaUnreachableError: the server cannot be asked, so no row would say anything.
     """
-    facts = client.server_facts()
-    return tuple(_presence(client, facts, tag) for tag in tags)
+    snapshot = servers.snapshot(url, timeout=_SNAPSHOT_TIMEOUT_S)
+    if snapshot.unreachable:
+        raise OllamaUnreachableError(cannot_reach(url, detail(snapshot.reason)))
+    return tuple(_presence(servers, url, snapshot, tag) for tag in tags)
 
 
-def _presence(client: Facts, facts: ServerFacts, tag: str) -> Presence:
-    """Return what the server says about *tag*, asked with *facts* already in hand."""
-    on_server = bool(facts.digest_of(tag))
-    capabilities = client.model_capabilities(tag) if on_server else None
+def _presence(
+    servers: OllamaServerService, url: str, snapshot: ServerSnapshot, tag: str
+) -> Presence:
+    """Return what the server says about *tag*, asked with its *snapshot* already in hand."""
+    on_server = bool(snapshot.digest_of(tag))
+    capabilities = (
+        servers.capabilities(url, tag, timeout=_CAPABILITIES_TIMEOUT_S) if on_server else None
+    )
     return Presence(
         tag=tag,
         on_server=on_server,

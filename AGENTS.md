@@ -69,9 +69,9 @@ Dependencies point inward: domain ← application ← infrastructure, presentati
 - An `infrastructure` failure carries a `Message` (key + data), worded in `texts/messages.py`. Pass a
   caught error as `message_of(exc)`, never `str(exc)`. A new key: enum value, factory, renderer,
   golden line in `tests/domain/test_messages.py`; a released key's value never changes.
-- A service is built once per entry point (`application/composition.py`) and passed in, never built
-  or looked up elsewhere. A window or command takes the services it uses, typed, never
-  `AppServices`.
+- A service is built once per entry point (`application/composition.py`; the tools:
+  `tool_composition.py`) and passed in, never built or looked up elsewhere. A window or command
+  takes the services it uses, typed, never `AppServices`.
 - What the application needs from outside `domain/` and `application/` is passed through the
   constructor: a `Protocol` in `application/ports.py` when policy is tested against a fake of it or
   more than one adapter stands behind it, otherwise a plain callable (the clock, keeping awake). The

@@ -8,16 +8,17 @@ words what a model needs for a limit and for the catalog.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 import math
-from typing import Any
+from typing import Any, Protocol
 
 from teachers_teammate.domain.context_budget import BASE_NUM_CTX, CONTEXT_STEPS
 from teachers_teammate.domain.hardware_profile import HardwareProfile, comfortable_model_gb
 from teachers_teammate.domain.model_catalog import request_profile
 from teachers_teammate.domain.providers import OLLAMA_PROVIDER
+from teachers_teammate.domain.request_figures import RequestFigures
 from teachers_teammate.domain.request_profile import proofreading_options
 
 from ..core.constants import CARD_USED_TOLERANCE_BYTES, CPU_ONLY_OPTIONS
@@ -516,10 +517,26 @@ def fit_failure(record: FitRecord, limit: FitLimit) -> str:
 # ── measuring ────────────────────────────────────────────────────────────────
 
 
+class SendRequest(Protocol):
+    """How a measurement sends one request of its own and hears what it cost."""
+
+    def __call__(
+        self,
+        model: str,
+        prompt: str,
+        *,
+        options: Mapping[str, float | int] | None = None,
+        think: bool | str | None = False,
+        timeout: float,
+    ) -> RequestFigures:
+        """Send *prompt* to *model*, waiting *timeout* seconds."""
+        ...
+
+
 def measure_tag(  # noqa: PLR0913  # one keyword per thing a measurement needs
     *,
     probe: Any,
-    client: Any,
+    requests: SendRequest,
     agent: Any,
     store: FitStore,
     machine: str,
@@ -536,7 +553,8 @@ def measure_tag(  # noqa: PLR0913  # one keyword per thing a measurement needs
 
     Each step starts from an idle server, so the model is loaded at exactly the window asked for
     and nothing else is in memory.  The request is the app's own proofreading request, so the
-    window measured is the window the app would use.
+    window measured is the window the app would use; *requests* sends it and reports what the
+    server said of the answer.
 
     Returns the records this call made.  A step that is already stored is skipped, unless *again*.
     With *cpu_only* the request carries ``num_gpu`` 0, so the model runs on the processor alone
@@ -578,7 +596,7 @@ def measure_tag(  # noqa: PLR0913  # one keyword per thing a measurement needs
         measured = False
         try:
             try:
-                _answer, stats = client.chat_with_stats(
+                figures = requests(
                     tag,
                     PROMPT,
                     options=options,
@@ -611,10 +629,10 @@ def measure_tag(  # noqa: PLR0913  # one keyword per thing a measurement needs
             tag=tag,
             digest=digest,
             num_ctx=num_ctx,
-            answer_tokens=int(getattr(stats, "eval_count", 0)),
-            generation_seconds=getattr(stats, "eval_duration", 0) / 1e9,
+            answer_tokens=int(figures.answer_tokens or 0),
+            generation_seconds=figures.answer_seconds,
             options=options,
-            load_seconds=getattr(stats, "load_duration", 0) / 1e9,
+            load_seconds=figures.load_seconds,
             ollama=OllamaReading(
                 context_length=loaded.context_length,
                 size_bytes=loaded.size_bytes,

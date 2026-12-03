@@ -555,8 +555,8 @@ Where the code differs, a test holds the difference and it only shrinks:
 :width: 100%
 ```
 
-`application/composition.py` builds `AppServices` once per entry point; every other class is
-given the service it uses. `OCRPipeline` is the composition root of one run and holds no stage
+`application/composition.py` builds `AppServices` once per entry point (the tools build theirs in
+`tool_composition.py`); every other class is given the service it uses. `OCRPipeline` is the composition root of one run and holds no stage
 logic: `run_files()` iterates over the files and `FileProcessor` runs all stages for one file.
 Two stores keep two kinds of fact apart: the cache (`StateRepository`) holds what the models
 produced and no edit writes to it; `TeacherWorkStore` holds what the teacher changed and decided,

@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import cv2
 import numpy as np
@@ -35,9 +35,11 @@ import numpy as np
 from ...domain.local_models import PAGE_MODELS_NOT_DOWNLOADED
 from ...domain.ocr_engines import page_output
 from ...messages import kind_of
-from ..onnx.store import ModelStore
 from .page_models import NetFactory, PageModels
 from .steps import Step, StepContext, StepResult
+
+if TYPE_CHECKING:
+    from ...application.ports import InstalledModelFiles
 
 _logger = logging.getLogger(__name__)
 
@@ -481,7 +483,9 @@ class Output:
         return StepResult(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), acted=True)
 
 
-def auto_steps(engine: str, store: ModelStore, net_factory: NetFactory | None = None) -> list[Step]:
+def auto_steps(
+    engine: str, store: InstalledModelFiles, net_factory: NetFactory | None = None
+) -> list[Step]:
     """Return the automatic preparation for *engine*, with the page models in *store*.
 
     The model steps are always in the list; without their files they leave the page alone.

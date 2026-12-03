@@ -2325,7 +2325,10 @@ app_test(
 
 app_test(
     "tools/test_ocr_eval_screen.py",
-    deps = ["//tools/ocr_eval:lib"],
+    deps = [
+        ":fake_ollama_server",
+        "//tools/ocr_eval:lib",
+    ],
 )
 
 app_test(

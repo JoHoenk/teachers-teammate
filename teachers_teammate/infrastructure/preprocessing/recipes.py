@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from ...domain.page_preparation import PreparationRecipe, PreparedPage
 from ...domain.setting_values import PreprocessMethod
@@ -22,8 +23,11 @@ from ..onnx.store import ModelStore
 from .auto import auto_steps
 from .steps import Step, StepPipeline
 
+if TYPE_CHECKING:
+    from ...application.ports import InstalledModelFiles
 
-def steps_for(recipe: PreparationRecipe, store: ModelStore) -> list[Step]:
+
+def steps_for(recipe: PreparationRecipe, store: InstalledModelFiles) -> list[Step]:
     """Return the steps of *recipe*, in the order they run.
 
     *store* is where the page models are; the model steps of ``auto`` leave a page alone when

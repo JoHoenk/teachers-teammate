@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Protocol
 if TYPE_CHECKING:
     from langchain_core.language_models import BaseChatModel
 
-    from ..application.ports import PageReader
+    from ..application.ports import InstalledModelFiles, PageReader
     from ..domain.engine_specs import ReadSpec
     from ..domain.page_preparation import PreparedPage
     from ..domain.request_figures import RequestFigures
@@ -87,7 +87,7 @@ def default_build_page_preparer(
 
 def _default_build_ppocr_ocr(
     *,
-    store: ModelStore,
+    store: InstalledModelFiles,
     stop_event: threading.Event | None,
     settings: DetectorSettings | None = None,
 ) -> OCRProcessor:
@@ -178,7 +178,7 @@ class ReaderBuilder(Protocol):
     def __call__(
         self,
         *,
-        store: ModelStore,
+        store: InstalledModelFiles,
         stop_event: threading.Event | None,
         settings: DetectorSettings | None = None,
     ) -> OCRProcessor:
@@ -280,7 +280,7 @@ class PipelineComponentFactory:
         self,
         client: OllamaClient,
         *,
-        store: ModelStore,
+        store: InstalledModelFiles,
         stop_event: threading.Event | None = None,
         settings: DetectorSettings | None = None,
         options: Mapping[str, float | int] | None = None,

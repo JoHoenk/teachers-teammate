@@ -22,7 +22,16 @@ PACKAGE = "teachers_teammate"
 """The package the rule applies to."""
 
 COMPOSITION = "teachers_teammate/application/composition.py"
-"""The one module that may construct a service."""
+"""The module that builds the process's services."""
+
+ROOTS = frozenset(
+    {
+        COMPOSITION,
+        # The tools' root: a measurement asks its own server service, over the same adapter.
+        "teachers_teammate/tool_composition.py",
+    }
+)
+"""The composition roots that may construct a service, one per kind of entry point."""
 
 CONSTRUCTED = {
     "AddonService",
@@ -70,14 +79,13 @@ def test_a_service_is_built_only_in_the_composition_module() -> None:
     """
     Given  every module of the package
     When   the calls that build a service are collected
-    Then   only ``application/composition.py`` builds one, so every adapter shares the same
-           caches
+    Then   only a composition root builds one, so every adapter shares the same caches
     """
     root = repo_root()
     offenders = [
         f"{path.relative_to(root).as_posix()}: {name}"
         for path in _modules()
-        if path.relative_to(root).as_posix() != COMPOSITION
+        if path.relative_to(root).as_posix() not in ROOTS
         for name in _constructions(path)
     ]
 

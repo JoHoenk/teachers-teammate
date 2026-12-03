@@ -21,6 +21,7 @@ from teachers_teammate.domain.context_budget import BASE_NUM_CTX
 from teachers_teammate.domain.correction_prompts import EXPLAIN_SYSTEM, UNCLEAR_SYSTEM
 from teachers_teammate.domain.model_catalog import request_profile
 from teachers_teammate.domain.providers import OLLAMA_PROVIDER
+from teachers_teammate.domain.request_figures import RequestFigures
 from teachers_teammate.exceptions import OCRDeadlineError, OCRError
 from teachers_teammate.messages import answer_abandoned
 from teachers_teammate.infrastructure.ollama_request import ChatStats
@@ -120,6 +121,21 @@ class _ScriptedChat:
         """Return the scripted answer for this request."""
         self.requests.append(model)
         return self._answer(system, prompt)
+
+    def __call__(
+        self,
+        model: str,
+        prompt: str,
+        *,
+        options: dict | None = None,
+        think: bool | str = False,
+        timeout: float,
+    ) -> RequestFigures:
+        """Send a request the tool makes of its own — a fit measurement — and report its figures."""
+        _text, stats = self.chat_with_stats(
+            model, prompt, options=options, think=think, timeout=timeout
+        )
+        return stats.figures()
 
 
 class _Probe:
@@ -1335,7 +1351,7 @@ def _install_screen(
         "model_ports",
         lambda _url, *, window, timeout: ports_over(chat, window=window, timeout=timeout),
     )
-    monkeypatch.setattr(verify_model_catalog, "server_client", lambda _url: chat)
+    monkeypatch.setattr(verify_model_catalog, "tool_requests", lambda _url: chat)
     for module in (verify_model_catalog, gate_one):
         monkeypatch.setattr(module, "ServerProbe", lambda url: probe)
     if agent is not None:

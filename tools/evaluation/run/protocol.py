@@ -47,9 +47,8 @@ from teachers_teammate.domain.request_profile import (
     RequestProfile,
     StepProfile,
 )
-from teachers_teammate.infrastructure.ollama_client import OllamaClient
-from teachers_teammate.infrastructure.ollama_request import ChatStats
-from teachers_teammate.tool_composition import engines_over, tool_engines
+from teachers_teammate.exceptions import ResponseTruncatedError
+from teachers_teammate.tool_composition import SentChat, engines_over, tool_capture_engines
 
 from ..core import protocol_table
 from ..core.hashing import sha256_text
@@ -223,56 +222,40 @@ _RUN_SETTINGS = ("temperature", "seed")
 """Options of a request that belong to the run (its header), not to the request side."""
 
 
-class _CapturingClient(OllamaClient):
-    """Answers every request at once and keeps what would have been sent.
+class _OneRequestCapture:
+    """Keeps the one-request baseline's requests and answers them validly.
 
-    Constructing an :class:`OllamaClient` connects to nothing, so the fingerprint needs no
-    server.  A request with a ``format`` is a review request: the *first* one is cut off, so the
-    corrector asks its second try, and that one gets a valid empty review.  The retry is
-    therefore part of the capture: removing it changes the fingerprint.
+    The baseline asks one thing: the review, or the corrected text.  A request with a ``format``
+    is a review request: the *first* one is cut off, so the corrector asks its second try, and
+    that one gets a valid empty review.  The retry is therefore part of the capture: removing it
+    changes the fingerprint.
     """
 
     def __init__(self) -> None:
-        super().__init__("http://capture.invalid")
         self.requests: list[dict[str, Any]] = []
         self._cut_off = False
 
-    def chat_with_stats(  # noqa: PLR0913  # the signature of the client it replaces
-        self,
-        model: str,
-        prompt: str,
-        *,
-        images: list[str] | None = None,
-        options: dict | None = None,
-        think: bool | str = False,
-        timeout: float = 120.0,
-        format: dict | str | None = None,
-        system: str = "",
-        total_timeout: float | None = None,
-    ) -> tuple[str, ChatStats]:
-        """Keep the request and return a valid answer to it."""
-        del model, images, timeout, total_timeout  # the signature of the client, not kept
-        kept = {k: v for k, v in (options or {}).items() if k not in _RUN_SETTINGS}
+    def __call__(self, sent: SentChat) -> str:
+        """Keep *sent* and answer it."""
+        kept = {k: v for k, v in sent.options.items() if k not in _RUN_SETTINGS}
         self.requests.append(
             {
-                "system": system,
-                "prompt": prompt,
-                "format": format,
-                "think": think,
+                "system": sent.system,
+                "prompt": sent.prompt,
+                "format": sent.format,
+                "think": sent.think,
                 # The one-request corrector sends no answer allowance: its answer repeats the
                 # text, so the fitting rule is the half-window one.
                 "answer_tokens": None,
                 "options": kept,
             }
         )
-        if format is None:
-            return _PROBE_TEXT, ChatStats()
+        if sent.format is None:
+            return _PROBE_TEXT
         if not self._cut_off:
-            from teachers_teammate.exceptions import ResponseTruncatedError  # noqa: PLC0415
-
             self._cut_off = True
             raise ResponseTruncatedError()
-        return _PROBE_REVIEW_ANSWER, ChatStats()
+        return _PROBE_REVIEW_ANSWER
 
 
 def _captured(
@@ -287,9 +270,9 @@ def _captured(
         RuntimeError: if the corrector sent another number of requests, so the capture cannot
             quietly change shape.
     """
-    client = _CapturingClient()
+    capture = _OneRequestCapture()
     corrector = proofreader_factory(
-        tool_engines(client.base_url, client=client, timeout=60.0, window=NUM_CTX),
+        tool_capture_engines(capture, window=NUM_CTX, timeout=60.0),
         exchange=exchange,
         steps=ALL_STEPS,
         profile=profile,
@@ -298,13 +281,13 @@ def _captured(
     name = LANGUAGE_NAMES[code]
     corrector.correct(_PROBE_TEXT, name, text_format=PLAIN)
     expected = 2 if exchange is Exchange.ONE_REQUEST_REVIEW else 1
-    if len(client.requests) != expected:
+    if len(capture.requests) != expected:
         raise RuntimeError(
             f"the fingerprint expected {expected} request(s) for {exchange}/{code}, "
-            f"the corrector sent {len(client.requests)}"
+            f"the corrector sent {len(capture.requests)}"
         )
     budget = corrector.max_text_chars(name, text_format=PLAIN)
-    return client.requests, int(budget or 0)
+    return capture.requests, int(budget or 0)
 
 
 class _CapturingPort:

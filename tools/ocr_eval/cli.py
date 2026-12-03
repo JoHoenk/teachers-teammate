@@ -37,15 +37,18 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from collections.abc import Sequence
+import functools
 from pathlib import Path
 import shlex
 import sys
 
+from teachers_teammate.application.ports import InstalledModelFiles
 from teachers_teammate.config import DEFAULTS
 from teachers_teammate.domain.ocr_engines import ENGINE_PPOCR
 from teachers_teammate.exceptions import ModelMissingError, OCRError, OllamaUnreachableError
-from teachers_teammate.infrastructure.onnx.store import ModelStore
 from teachers_teammate.messages import message_of
+from teachers_teammate.tool_composition import tool_servers
+from teachers_teammate.tool_files import tool_model_store
 from tools.evaluation.core.formats import FormatError, read_jsonl
 from tools.evaluation.core.machines import require_machine
 from tools.evaluation.core.paths import store_argument, workspace_path
@@ -83,22 +86,22 @@ STORE_HELP = (
 )
 
 
-def build_parser() -> argparse.ArgumentParser:
-    """Return the argument parser of the tool."""
+def build_parser(models: InstalledModelFiles) -> argparse.ArgumentParser:
+    """Return the argument parser of the tool, whose commands find their models in *models*."""
     parser = argparse.ArgumentParser(
         prog="ocr-eval",
         description="Read a page set with one reading engine, and compare runs of it.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
-    _run_command(sub)
+    _run_command(sub, models)
     _report_command(sub)
     _validate_command(sub)
-    _screen_command(sub)
+    _screen_command(sub, models)
     _suspects_command(sub)
     return parser
 
 
-def _run_command(sub) -> None:
+def _run_command(sub, models: InstalledModelFiles) -> None:
     """Add the subcommand that reads a page set with one engine."""
     run = sub.add_parser("run", help="read the page set with one engine and record the numbers")
     run.add_argument("--store", type=store_argument, required=True, help=STORE_HELP)
@@ -124,7 +127,7 @@ def _run_command(sub) -> None:
     )
     run.add_argument(
         "--preset",
-        type=_preset,
+        type=functools.partial(_preset, models=models),
         default=presets.AUTO,
         metavar="NAME",
         help=f"what the page is prepared as: {presets.RAW}, {presets.AUTO}, {presets.COLOUR}, or "
@@ -206,7 +209,7 @@ def _run_command(sub) -> None:
         "(default: every page)",
     )
     _measure_arguments(run)
-    run.set_defaults(handler=_run)
+    run.set_defaults(handler=functools.partial(_run, models=models))
 
 
 def _measure_arguments(run) -> None:
@@ -305,11 +308,11 @@ def _counted(least: int):
     return parse
 
 
-def _preset(text: str) -> presets.Preset:
+def _preset(text: str, *, models: InstalledModelFiles) -> presets.Preset:
     """Return the preset *text* names, as :mod:`argparse` wants it, once the app can build it."""
     try:
         preset = presets.parse(text)
-        prepare.steps_of(preset, engine=ENGINE_PPOCR, store=ModelStore())
+        prepare.steps_of(preset, engine=ENGINE_PPOCR, store=models)
     except ValueError as error:
         raise argparse.ArgumentTypeError(str(error)) from None
     return preset
@@ -332,7 +335,7 @@ def _refuse(message: str) -> int:
     return 2
 
 
-def _run(args: argparse.Namespace) -> int:
+def _run(args: argparse.Namespace, *, models: InstalledModelFiles) -> int:
     """Read the page set with one engine and write the run's record."""
     try:
         machine = require_machine(args.store, args.machine)
@@ -374,7 +377,7 @@ def _run(args: argparse.Namespace) -> int:
         isolate=args.isolate,
     )
     try:
-        path, record = runner.run(plan, sampling=sampling, replace=args.replace)
+        path, record = runner.run(plan, store=models, sampling=sampling, replace=args.replace)
     except OCRError as error:
         return _refuse(message_of(error).key)
     except (ValueError, FormatError, OSError, RuntimeError) as error:
@@ -480,7 +483,7 @@ def _validate(args: argparse.Namespace) -> int:
     return 1 if broken else 0
 
 
-def _screen_command(sub) -> None:
+def _screen_command(sub, models: InstalledModelFiles) -> None:
     """Add the subcommand that checks the candidates and times a drawn page."""
     probe = sub.add_parser(
         "screen",
@@ -530,10 +533,10 @@ def _screen_command(sub) -> None:
         default=runner.TIMEOUT,
         help="how long one page's whole answer may take (default %(default)s s)",
     )
-    probe.set_defaults(handler=_screen)
+    probe.set_defaults(handler=functools.partial(_screen, models=models))
 
 
-def _screen(args: argparse.Namespace) -> int:
+def _screen(args: argparse.Namespace, *, models: InstalledModelFiles) -> int:
     """Check every engine on a drawn page, time it, and print the two tables."""
     lines = sorted(set(args.lines))
     if not lines or any(count < 1 for count in lines):
@@ -545,15 +548,12 @@ def _screen(args: argparse.Namespace) -> int:
     failed: list[str] = []
     try:
         images = screen.drawn_pages(lines, folder)
-        readings = readings_for(
-            args.url or str(DEFAULTS["ollama_url"]),
-            store=ModelStore(),
-            keep_off_card=args.cpu_only,
-        )
+        url = args.url or str(DEFAULTS["ollama_url"])
+        readings = readings_for(url, store=models, keep_off_card=args.cpu_only)
         wanted = tags
         if tags:
             try:
-                found = screen.presences(readings.client, tags)
+                found = screen.presences(tool_servers(), url, tags)
             except OllamaUnreachableError as error:
                 return _refuse(str(error))
             print(screen.presence_table(found))
@@ -679,7 +679,7 @@ def _suspects(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     """Run the tool; return the exit code."""
-    args = build_parser().parse_args(argv)
+    args = build_parser(tool_model_store()).parse_args(argv)
     return args.handler(args)
 
 

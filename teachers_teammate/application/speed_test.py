@@ -38,7 +38,6 @@ from ..domain.correction_policy import DEFAULT_LEVEL
 from ..domain.engine_specs import CORRECTIONS_ONLY, ProofreadSpec, ReadSpec, ReviewSpec
 from ..domain.formatted_text import PLAIN
 from ..domain.hardware_profile import HardwareDetection
-from ..domain.model_catalog import request_profile
 from ..domain.model_tags import normalize_tag
 from ..domain.ollama_address import normalize_ollama_url
 from ..domain.performance_estimate import (
@@ -51,7 +50,7 @@ from ..domain.performance_estimate import (
 )
 from ..domain.providers import OLLAMA_PROVIDER
 from ..domain.request_figures import RequestFault, RequestFigures, fault_of
-from ..domain.request_profile import review_temperature
+from ..domain.request_profile import request_profile, review_temperature
 from ..domain.speed_test_texts import sample_paragraph
 from ..domain.stages import Stage
 from ..domain.system_facts import ServerFacts

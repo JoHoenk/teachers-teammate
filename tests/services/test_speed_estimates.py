@@ -26,7 +26,7 @@ from teachers_teammate.domain.hardware_profile import (
     DetectionReason,
     HardwareProfile,
 )
-from teachers_teammate.domain.model_catalog import request_profile
+from teachers_teammate.domain.request_profile import request_profile
 from teachers_teammate.domain.providers import OLLAMA_PROVIDER
 from teachers_teammate.domain.system_facts import ServerFacts
 from teachers_teammate.domain.performance_estimate import (

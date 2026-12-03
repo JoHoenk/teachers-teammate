@@ -258,11 +258,11 @@ exchange's part of the cache key; the requests and answer length per step, for t
 estimates. Exchanges register at it. Without a spec it previews what a preparation recipe does to
 the first page of a file (`PagePreview`).
 
-A *spec* is a domain value. For proofreading: provider and model, the request profile the catalog
-gives the model, the steps to run (all of them, step ① alone for *Corrections only*, any subset for
-the tools), level, explanation language, the teacher's notes, the window, and whether the
-connection is online (it sets the cut-off tries). For reading: the engine, its model, the
-preparation recipe, the language.
+A *spec* is a domain value. For proofreading: provider and model, the model's request profile
+(`request_profile()`, from the catalog's facts), the steps to run (all of them, step ① alone for
+*Corrections only*, any subset for the tools), level, explanation language, the teacher's notes,
+the window, and whether the connection is online (it sets the cut-off tries). For reading: the
+engine, its model, the preparation recipe, the language.
 
 **Inside.**
 - *Proofread unit* — cuts out the task text, hides the names, proofreads, puts the names back and

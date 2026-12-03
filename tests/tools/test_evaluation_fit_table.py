@@ -15,7 +15,7 @@ from teachers_teammate.domain.hardware_profile import (
     HardwareProfile,
     card_budget_gb,
 )
-from teachers_teammate.domain.model_catalog import request_profile
+from teachers_teammate.domain.request_profile import request_profile
 from teachers_teammate.domain.providers import OLLAMA_PROVIDER
 from teachers_teammate.domain.performance_estimate import TYPICAL_PAGE_WORDS
 from tools.evaluation.core.machines import Machine

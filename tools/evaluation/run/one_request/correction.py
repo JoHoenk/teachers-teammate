@@ -121,7 +121,7 @@ def instruction_parts(
     *compact_json* is the model's profile knob
     (:class:`~teachers_teammate.domain.request_profile.RequestProfile`), so the caller resolves it
     from the model tag: the corrector, the dialog and the cache key all ask
-    :func:`~teachers_teammate.domain.model_catalog.request_profile`.
+    :func:`~teachers_teammate.domain.request_profile.request_profile`.
     """
     policy = fill_placeholders(_resolve_prompt(prompt, language), level=level)
     fixed = _with_notation_hint(resolve_format(mode, answer_format), text_format)

@@ -7,12 +7,12 @@ is made of, and the one checked way to get the version a new run records.
 
 from __future__ import annotations
 
-from dataclasses import replace
 import json
 from pathlib import Path
 
 import pytest
 
+from tests._catalog import catalog_patched
 from tools.evaluation.core import protocol_table
 from tools.evaluation.core.languages import LANGUAGE_NAMES
 from tools.evaluation.core.modes import Exchange, Step
@@ -166,31 +166,20 @@ def test_the_run_settings_are_not_part_of_the_fingerprint() -> None:
 
 
 @pytest.mark.use_case("Model_Eval_Measure")
-def test_the_fingerprint_covers_both_compact_settings(monkeypatch) -> None:
+def test_the_fingerprint_covers_the_compact_rule_not_a_models_temperature(monkeypatch) -> None:
     """
     Given  the fingerprint of the request side
-    When   the compact-answer rule changes, and when a catalog model's profile changes
-    Then   the rule changes the fingerprint, because both settings are captured; the catalog's
-           choice per model does not, because it is recorded per run like the temperature
+    When   a catalog model's measured temperature changes, and when the compact-answer rule does
+    Then   only the rule changes the fingerprint, which captures the review with and without it;
+           a temperature is recorded per run
     """
-    from teachers_teammate.domain import model_catalog  # noqa: PLC0415
-    from teachers_teammate.domain.model_catalog import OLLAMA_CATALOG  # noqa: PLC0415
-    from teachers_teammate.domain.request_profile import RequestProfile  # noqa: PLC0415
-
     before = protocol.fingerprint_sha256()
     assert set(protocol.fingerprint()["requests"]["one-request-review"]["de"]) == {
         "plain",
         "compact",
     }
 
-    catalog = tuple(
-        replace(spec, request_profile=RequestProfile(compact_json=True))
-        if spec.tag == "gemma4:e4b"
-        else spec
-        for spec in OLLAMA_CATALOG
-    )
-    with monkeypatch.context() as patch:
-        patch.setattr(model_catalog, "OLLAMA_CATALOG", catalog)
+    with catalog_patched("gemma4:e4b", step_one_temperature=0.9):
         assert protocol.fingerprint_sha256() == before
 
     monkeypatch.setattr(correction, "COMPACT_ANSWER_RULE", "Answer on one line, please.")

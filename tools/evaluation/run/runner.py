@@ -86,8 +86,8 @@ class Matrix:
     cpu_only: bool = False
     """Whether every request keeps the model off the card (``--cpu-only``); a machine without a
     card is the one it is run for."""
-    compact_json: str = "catalog"
-    """``catalog`` (each model's own choice), ``on`` or ``off``; see ``--compact-json``."""
+    compact_json: str = "off"
+    """``on`` or ``off``; see ``--compact-json``."""
     options: tuple[tuple[str, float], ...] = ()
     """Sampling values sent with step ① besides the temperature (``--option``); empty: the tag."""
     prompt: str = ""

@@ -19,7 +19,7 @@ import pytest
 
 from teachers_teammate.domain.context_budget import BASE_NUM_CTX
 from teachers_teammate.domain.correction_prompts import EXPLAIN_SYSTEM, UNCLEAR_SYSTEM
-from teachers_teammate.domain.model_catalog import request_profile
+from teachers_teammate.domain.request_profile import request_profile
 from teachers_teammate.domain.providers import OLLAMA_PROVIDER
 from teachers_teammate.domain.request_figures import RequestFigures
 from teachers_teammate.exceptions import OCRDeadlineError, OCRError

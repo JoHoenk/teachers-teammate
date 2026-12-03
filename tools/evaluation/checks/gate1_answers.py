@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from ..core.modes import Exchange, Step
+from ..run.defaults import COMPACT_JSON_CHOICES
 
 SCHEMA = 2
 """The layout of the file.  A reader refuses a file it does not know."""
@@ -50,10 +51,9 @@ class Header:
     """The temperature every model was asked at, or ``None`` when each got its profile's."""
     tool_commit: str
     ollama_version: str
-    compact_json: str = "catalog"
-    """The ``--compact-json`` choice of the invocation: ``catalog`` (each model's own), ``on`` or
-    ``off``.  A word, where an answer's ``request_profile["compact_json"]`` is the boolean that
-    model was really asked with."""
+    compact_json: str = "off"
+    """The ``--compact-json`` choice of the invocation, ``on`` or ``off``.  A word, where an
+    answer's ``request_profile["compact_json"]`` is the boolean that model was asked with."""
     exchange: str = Exchange.TEXT_FIRST.value
     """The exchange the runs asked: a gate 1 record names it, so an answer of another exchange is
     never judged as a text-first run's."""
@@ -104,20 +104,19 @@ class Header:
         )
 
 
-COMPACT_JSON_CHOICES = ("catalog", "on", "off")
-
-
 def _choice(data: dict[str, Any]) -> str:
     """Return the ``--compact-json`` choice a header records.
 
-    Files written before the key existed kept it inside ``request_profile``; they are read as the
-    word they held.
+    A header may keep it inside ``request_profile``.  ``catalog``, each model's own choice, is
+    ``off``: no model's profile asks for the rule.
 
     Raises:
         ValueError: if the recorded choice is not one of :data:`COMPACT_JSON_CHOICES`.
     """
     legacy = (data.get("request_profile") or {}).get("compact_json")
-    choice = data.get("compact_json", "catalog" if legacy is None else legacy)
+    choice = data.get("compact_json", "off" if legacy is None else legacy)
+    if choice == "catalog":
+        choice = "off"
     if choice not in COMPACT_JSON_CHOICES:
         raise ValueError(
             f"the header's compact_json is {choice!r}, not one of {COMPACT_JSON_CHOICES}"

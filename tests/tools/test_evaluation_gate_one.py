@@ -25,7 +25,7 @@ def _header(**overrides) -> gate1_answers.Header:
         "temperature": None,
         "tool_commit": "abc1234",
         "ollama_version": "0.40.15",
-        "compact_json": "catalog",
+        "compact_json": "off",
         "exchange": Exchange.TEXT_FIRST.value,
     }
     values.update(overrides)
@@ -81,13 +81,13 @@ def _saved(step: str, answer: str, *, sha: str, failure: str = "") -> gate1_answ
 
 def test_a_header_keeps_the_compact_json_choice_as_a_word() -> None:
     """
-    Given  a header made for ``--compact-json off``
+    Given  a header made for ``--compact-json on``
     When   it is written and read back
-    Then   the choice is the word "off", not a boolean
+    Then   the choice is the word "on", not a boolean
     """
-    header = _header(compact_json="off")
+    header = _header(compact_json="on")
 
-    assert gate1_answers.Header.from_json(header.to_json()).compact_json == "off"
+    assert gate1_answers.Header.from_json(header.to_json()).compact_json == "on"
 
 
 def test_a_header_names_the_exchange_its_answers_were_made_by() -> None:
@@ -105,7 +105,7 @@ def test_a_header_of_the_older_layout_is_read_as_the_word_it_held() -> None:
     """
     Given  a header of the older layout, which kept the choice inside ``request_profile``
     When   it is read
-    Then   the choice is that word; a header without any is "catalog"
+    Then   the choice is that word; a header without any is "off"
     """
     data = _header().to_json()
     del data["compact_json"]
@@ -116,12 +116,23 @@ def test_a_header_of_the_older_layout_is_read_as_the_word_it_held() -> None:
         ).compact_json
         == "on"
     )
-    assert gate1_answers.Header.from_json(data).compact_json == "catalog"
+    assert gate1_answers.Header.from_json(data).compact_json == "off"
+
+
+def test_a_header_that_says_catalog_is_read_as_off() -> None:
+    """
+    Given  a header that records "catalog", each model's own choice
+    When   it is read
+    Then   the choice is "off", so its run can be continued
+    """
+    data = {**_header().to_json(), "compact_json": "catalog"}
+
+    assert gate1_answers.Header.from_json(data).compact_json == "off"
 
 
 def test_a_header_with_an_unknown_choice_is_refused() -> None:
     """
-    Given  a header whose compact_json is not catalog, on or off
+    Given  a header whose compact_json is not on or off
     When   it is read
     Then   it is refused, so a word cannot be mistaken for anything else
     """
@@ -174,7 +185,7 @@ def test_the_answers_of_the_current_request_can_be_continued() -> None:
     Then   there is no problem
     """
     assert (
-        gate_one.continue_problem(_header(), num_ctx=None, temperature=None, compact_json="catalog")
+        gate_one.continue_problem(_header(), num_ctx=None, temperature=None, compact_json="off")
         is None
     )
 
@@ -218,7 +229,7 @@ def test_answers_of_another_request_are_not_continued(overrides, asked, reason) 
     When   the continue check runs
     Then   it names that thing and refuses
     """
-    settings = {"num_ctx": None, "temperature": None, "compact_json": "catalog", **asked}
+    settings = {"num_ctx": None, "temperature": None, "compact_json": "off", **asked}
 
     problem = gate_one.continue_problem(_header(**overrides), **settings)
 

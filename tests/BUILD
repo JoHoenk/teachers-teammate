@@ -254,6 +254,11 @@ py_library(
 )
 
 py_library(
+    name = "catalog_patch",
+    srcs = ["_catalog.py"],
+)
+
+py_library(
     name = "test_targets",
     srcs = ["architecture/_test_targets.py"],
 )
@@ -741,7 +746,7 @@ app_test(
 
 app_test(
     "adapters/test_request_profile.py",
-    deps = _FORMAT_DEPS + _INFRASTRUCTURE_LIB,
+    deps = _FORMAT_DEPS + _INFRASTRUCTURE_LIB + ["//tests:catalog_patch"],
 )
 
 app_test(
@@ -2006,7 +2011,7 @@ app_test(
     deps = _FORMAT_DEPS + [
         "//tools/evaluation:core",
         "//tools/evaluation:run",
-    ],
+    ] + ["//tests:catalog_patch"],
 )
 
 # What a run measures: the header, the session line, the sampler record and the performance of an
@@ -2051,7 +2056,7 @@ app_test(
         "//tools/evaluation:core",
         "//tools/evaluation:run",
         "//tools/evaluation:store",
-    ],
+    ] + ["//tests:catalog_patch"],
 )
 
 # The path a run walks, end to end: a scripted corrector writes a run file, the report scores it,
@@ -2099,7 +2104,7 @@ app_test(
         "//tools/evaluation:core",
         "//tools/evaluation:run",
         "//tools/evaluation:store",
-    ],
+    ] + ["//tests:catalog_patch"],
 )
 
 # The app's own corrector as the run layer builds it, and the guard that it stays the app's: the
@@ -2417,7 +2422,7 @@ app_test(
 
 app_test(
     "adapters/test_cache_service.py",
-    deps = _REQUESTS_DEPS + _FORMAT_DEPS + _INFRASTRUCTURE_LIB,
+    deps = _REQUESTS_DEPS + _FORMAT_DEPS + _INFRASTRUCTURE_LIB + ["//tests:catalog_patch"],
 )
 
 app_test(

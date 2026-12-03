@@ -77,14 +77,14 @@ and their detection) and `domain/system_facts.py` (what a server reports).
 - `choose_profile()` — the decision table mapping detected GPUs / Apple unified memory /
   remote Ollama URLs to a hardware profile.
 
-To add a model: add one `OllamaModelSpec` to `OLLAMA_CATALOG` and (when it should be
-recommended) its tag to the matching `RECOMMENDED` entries.  A reading model the catalog does not
-know yet is a candidate in `tools/ocr_eval/candidates.py` — tag, licence, where it came from —
-and enters the catalog only after it has been read against the page set (see *Comparing reading
-models* under *Text recognition engines*). Consistency tests in
-`tests/domain/test_model_catalog.py` and `tests/domain/test_model_fit.py` check that every recommended
-tag exists with the right category and that every best pick runs at full speed on its profile — new
-entries must keep them green.
+To add a model: add one `OllamaModelSpec` to `OLLAMA_CATALOG` and (when it should be recommended)
+its tag to the matching `RECOMMENDED` entries. A model listed in the temperature tables of
+`domain/request_profile.py` moves its values onto the spec. A reading model the catalog does not
+know yet is a candidate in `tools/ocr_eval/candidates.py` — tag, licence, where it came from — and
+enters the catalog only after it has been read against the page set (see *Comparing reading models*
+under *Text recognition engines*). Consistency tests in `tests/domain/test_model_catalog.py` and
+`tests/domain/test_model_fit.py` check that every recommended tag exists with the right category
+and that every best pick runs at full speed on its profile — new entries must keep them green.
 
 The static defaults (`DEFAULTS["ocr_model"]` / `correction_model` / `evaluate_model` and
 the per-provider `default_model` in `domain/providers.py:PROVIDERS`) are
@@ -525,29 +525,31 @@ on macOS, `systemd-inhibit --list` on Linux.
 ## Request profiles: temperatures and prompts per model
 
 What differs per model in the request the app sends is one `RequestProfile`
-(`domain/request_profile.py`); `request_profile(tag, provider)` looks the model up in the catalog
-(`domain/model_catalog.py`) and fills it in, and the evaluation tools
-send the same request (`evaluations/TOOLS.md`). The corrector, the *What is sent for this file*
-dialog and the correction cache key (`RequestProfile.fingerprint()`) read the one object, so the
-dialog shows the request that is sent and a profile change re-runs only that model's corrections.
+(`domain/request_profile.py`). `request_profile(tag, provider)` fills it in from the model's spec
+(`OllamaModelSpec`, `domain/model_catalog.py`; another quantisation of a model has its spec), and
+from the tables for a model the catalog does not list. The evaluation tools send the same request
+(`evaluations/TOOLS.md`). The corrector, the *What is sent for this file* dialog and the correction
+cache key (`RequestProfile.fingerprint()`) read the one object, so the dialog shows the request that
+is sent and a profile change re-runs only that model's corrections.
 
 - **One `StepProfile` per step** (① correct, ② explain, ③ unclear): `temperature`, `think`,
   `options` and, on step ① only, `prompt`.
-- **Temperatures.** Step ① rewrites the text, so its value is measured: `STEP_ONE_TEMPERATURES`,
-  else `STEP_ONE_DEFAULT_TEMPERATURE`. Steps ② and ③ run at the value of the model's card
-  (`MAKER_TEMPERATURES`), else `DEFAULT_CORRECTION_TEMPERATURE`. The content review resolves its own
-  (`review_temperature`, default `DEFAULT_REVIEW_TEMPERATURE`). An online provider gets 0.2 in
-  every step; text recognition is fixed at `OCR_TEMPERATURE`. Teachers set none. Read the tables
-  only through `request_profile()` / `review_temperature()`.
+- **Temperatures.** Step ① rewrites the text, so its value is measured
+  (`OllamaModelSpec.step_one_temperature`, table `STEP_ONE_TEMPERATURES`), else
+  `STEP_ONE_DEFAULT_TEMPERATURE`. Steps ② and ③ run at the value of the model's card
+  (`OllamaModelSpec.maker_temperature`, table `MAKER_TEMPERATURES`), else
+  `DEFAULT_CORRECTION_TEMPERATURE`. The content review resolves its own (`review_temperature`,
+  default `DEFAULT_REVIEW_TEMPERATURE`). An online provider gets 0.2 in every step; text recognition
+  is fixed at `OCR_TEMPERATURE`. Teachers set none. Read them only through `request_profile()` /
+  `review_temperature()` in `domain/request_profile.py`.
 - **Thinking.** `think=False` for every model, except a family in `THINK_LEVELS` that ignores the
   flag.
 - **Sampling values** (`options`, names from `SAMPLING_OPTIONS`) are empty by default: the model's
   own tag (its Modelfile) decides top-k, top-p and the penalties.
-- **Prompt variants.** `STEP_ONE_PROMPTS` names the step-① variant (`CORRECT_VARIANTS` in
-  `domain/correction_prompts.py`) a model is sent; empty until a measurement on both test sets
-  adopts one. A variant a measurement used never changes its text — another text is another id —
-  because the cache key hashes it (`prompt_identity()`). Another quantisation of a listed model is
-  sent the same variant.
+- **Prompt variants.** `OllamaModelSpec.step_one_prompt` names the step-① variant
+  (`CORRECT_VARIANTS` in `domain/correction_prompts.py`) a model is sent; empty on every model until
+  a measurement on both test sets adopts one. A variant a measurement used never changes its text
+  (another text is another id), because the cache key hashes it (`prompt_identity()`).
 - **`compact_json`** (default off) adds `COMPACT_ANSWER_RULE` to a one-request review. The exchange
   does not send that request; the evaluation tools measure it per model.
 - **A cut-off answer is asked once more** (`cut_off_tries`: not for an online service and not at

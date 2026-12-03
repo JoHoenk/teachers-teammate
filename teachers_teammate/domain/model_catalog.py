@@ -1,13 +1,15 @@
-"""The Ollama models the app knows about and the settings the catalog gives them."""
+"""The Ollama models the app knows about and the settings the catalog gives them.
+
+What a model's request depends on lives on its spec (:class:`OllamaModelSpec`);
+``domain/request_profile.py`` makes the profile the app sends from it.
+"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Literal
 
-from .model_tags import normalize_tag
-from .providers import is_self_hosted
-from .request_profile import DEFAULT_REQUEST_PROFILE, RequestProfile, profile_for
+from .model_tags import measured_value, normalize_tag
 
 ModelCategory = Literal["ocr", "general"]
 
@@ -81,7 +83,7 @@ class ModelLicence:
 
 @dataclass(frozen=True)
 class OllamaModelSpec:
-    """One catalogued Ollama model with approximate resource needs."""
+    """One catalogued Ollama model: its resource needs and the measured facts of its request."""
 
     #: Normalised model tag, always including the ``:tag`` suffix.
     tag: str
@@ -112,9 +114,15 @@ class OllamaModelSpec:
     #: on the model's attention design (sliding-window or linear-attention layers grow much
     #: more slowly).
     context_gb_per_8k: float | None = None
-    #: How the app asks this model to proofread (see :class:`RequestProfile`).  Every catalog
-    #: model starts on the default; a gate-1 run decides a value per model.
-    request_profile: RequestProfile = DEFAULT_REQUEST_PROFILE
+    #: The measured temperature of step ①, the step that rewrites the text.  ``None``: the step
+    #: runs at :data:`~.request_profile.STEP_ONE_DEFAULT_TEMPERATURE`.
+    step_one_temperature: float | None = None
+    #: The temperature the maker recommends, for steps ②, ③ and the content review.  ``None``:
+    #: the maker states none, or the app's default.
+    maker_temperature: float | None = None
+    #: The step-① prompt variant (``CORRECT_VARIANTS``), ``""`` for the standard prompt.  A model
+    #: gets one only after a measurement on both test sets.
+    step_one_prompt: str = ""
     #: How long this model's answers are (see :class:`AnswerLength`).  ``None`` — not measured;
     #: the estimate then takes the median of the catalogued models of the same kind.
     answer_length: AnswerLength | None = None
@@ -209,6 +217,7 @@ OLLAMA_CATALOG: tuple[OllamaModelSpec, ...] = (
         context_gb_per_8k=1.23,
         answer_length=AnswerLength(low=791, typical=1086, high=1828),
         reference_speed=ReferenceSpeed(write_tps=131.0),
+        maker_temperature=0.7,
     ),
     OllamaModelSpec(
         tag="qwen3.5:9b",
@@ -220,6 +229,8 @@ OLLAMA_CATALOG: tuple[OllamaModelSpec, ...] = (
         also_uses=frozenset({"ocr"}),
         structured_output=True,
         context_gb_per_8k=0.28,
+        step_one_temperature=0.05,
+        maker_temperature=0.7,
     ),
     OllamaModelSpec(
         tag="gemma4:e2b",
@@ -235,6 +246,7 @@ OLLAMA_CATALOG: tuple[OllamaModelSpec, ...] = (
         structured_output=True,
         context_gb_per_8k=0.08,
         reference_speed=ReferenceSpeed(write_tps=255.0),
+        maker_temperature=1.0,
     ),
     OllamaModelSpec(
         tag="gemma4:e4b",
@@ -249,6 +261,7 @@ OLLAMA_CATALOG: tuple[OllamaModelSpec, ...] = (
         context_gb_per_8k=0.14,
         answer_length=AnswerLength(low=549, typical=1068, high=1824),
         reference_speed=ReferenceSpeed(write_tps=96.0),
+        maker_temperature=1.0,
     ),
     OllamaModelSpec(
         tag="gemma4:12b",
@@ -263,6 +276,7 @@ OLLAMA_CATALOG: tuple[OllamaModelSpec, ...] = (
         context_gb_per_8k=0.17,
         answer_length=AnswerLength(low=380, typical=1017, high=1879),
         reference_speed=ReferenceSpeed(write_tps=118.0),
+        maker_temperature=1.0,
     ),
     OllamaModelSpec(
         tag="mistral:latest",
@@ -283,6 +297,8 @@ OLLAMA_CATALOG: tuple[OllamaModelSpec, ...] = (
         licence=ModelLicence(
             name="Apache-2.0", url="https://huggingface.co/mistralai/Mistral-Nemo-Base-2407"
         ),
+        step_one_temperature=0.05,
+        maker_temperature=0.3,
     ),
     OllamaModelSpec(
         tag="gpt-oss:20b",
@@ -290,7 +306,8 @@ OLLAMA_CATALOG: tuple[OllamaModelSpec, ...] = (
         memory_gb=14.0,
         download_gb=13.8,
         # Passes gate 1 (2026-11-12) since the app asks it for the lowest reasoning level
-        # (``THINK_LEVELS``, read through ``request_profile``); at its default level it reasoned past the window on a full page.
+        # (``THINK_LEVELS`` in ``request_profile.py``); at its default level it reasoned past
+        # the window on a full page.
         note="Large model for a 16 GB graphics card. The app asks it to think as little as "
         "possible, which suits proofreading.",
         licence=ModelLicence(name="Apache-2.0", url="https://huggingface.co/openai/gpt-oss-20b"),
@@ -310,6 +327,15 @@ def find_spec(tag: str) -> OllamaModelSpec | None:
     return None
 
 
+def spec_for_variant(tag: str) -> OllamaModelSpec | None:
+    """Return the entry whose request facts *tag* is asked with: its own, or its model's.
+
+    ``qwen3.5:9b-q8_0`` is ``qwen3.5:9b`` in another quantisation.  :func:`find_spec` stays
+    exact, for the resource needs, which differ between quantisations.
+    """
+    return measured_value({spec.tag: spec for spec in OLLAMA_CATALOG}, tag)
+
+
 def licence_note(tag: str) -> str:
     """Return the sentence a model's licence needs in its row, or ``""`` when it needs none.
 
@@ -318,17 +344,3 @@ def licence_note(tag: str) -> str:
     """
     spec = find_spec(tag)
     return spec.licence.note if spec is not None and spec.licence is not None else ""
-
-
-def request_profile(tag: str, provider: str) -> RequestProfile:
-    """Return how the app asks *tag* to proofread: the exchange, its steps and their settings.
-
-    The one place the app, the instructions dialog, the cache key and the evaluation tools ask,
-    so a profile change reaches all of them and no two can disagree about the request that is
-    sent.  A model the catalog does not know gets the default request.  Step ① runs at its
-    measured temperature (:data:`STEP_ONE_TEMPERATURES`), steps ② and ③ at the maker's
-    (:data:`MAKER_TEMPERATURES`), because no measurement has compared theirs yet.
-    """
-    spec = find_spec(tag) if is_self_hosted(provider) else None
-    base = DEFAULT_REQUEST_PROFILE if spec is None else spec.request_profile
-    return profile_for(base, tag, provider)

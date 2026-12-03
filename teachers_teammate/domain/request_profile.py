@@ -1,4 +1,9 @@
-"""What the app sends a model: the request profile of a proofreading step and its settings."""
+"""What the app sends a model: the request profile of a proofreading step and its settings.
+
+A catalogued model's values live on its spec (``domain/model_catalog.py``); the tables here are
+for models the catalog does not list.  The app, the dialog that shows a request, the cache key and
+the evaluation tools all ask this module.
+"""
 
 from __future__ import annotations
 
@@ -6,7 +11,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
 from .correction_prompts import correct_system, prompt_identity
-from .model_tags import measured_value, tag_value
+from .model_catalog import OllamaModelSpec, spec_for_variant
+from .model_tags import measured_value
 from .proofreading.result import ExchangeKind, StepName, stored_exchange_id
 from .providers import is_self_hosted
 
@@ -26,69 +32,52 @@ OCR_TEMPERATURE = 0.0
 
 
 MAKER_TEMPERATURES: dict[str, float] = {
-    "gemma4:e4b": 1.0,
-    "gemma4:12b": 1.0,
-    "gemma4:e2b": 1.0,
-    "qwen3:4b": 0.7,
-    "qwen3.5:9b": 0.7,
     "qwen3.5:4b": 0.7,
     "ministral-3:14b": 0.05,
     "ministral-3:8b": 0.05,
     "ministral-3:3b": 0.05,
-    "mistral-nemo:12b": 0.3,
     "nemotron-3.5-bolt:e4b": 1.0,
     "lfm2.5:8b": 0.2,
     "lfm2.5:24b": 0.1,
 }
-"""The temperature each model's maker recommends (model cards read on 2026-11-11).
+"""The temperature the maker recommends for models the catalog does not list.
 
-Steps ② and ③ run at this value, and so does the content review: they answer a small JSON
-object, and no measurement has compared their temperatures yet.  Step ① does not — it rewrites
-the text, and its temperature is measured (:data:`STEP_ONE_TEMPERATURES`).
+A catalogued model carries it on its spec (``OllamaModelSpec.maker_temperature``); this table is
+for the candidates the evaluation tools check.  The values are the model cards' (read on
+2026-11-11).  Steps ② and ③ and the content review run at them: they answer a small JSON object,
+and no measurement has compared their temperatures yet.  Step ① rewrites the text, so its
+temperature is measured (:data:`STEP_ONE_TEMPERATURES`).
 
-Teachers cannot set a temperature: the app sends these values, so a model is used the way its
-maker tuned it and the evaluation tools measure exactly what a teacher's run sends.  Qwen's value
-is the card's *non-thinking* row, because the app sends ``think=False``; the tags ship the
-thinking value.  Ministral's card says "below 0.1", so 0.05.  Liquid's cards say 0.2 for
-``lfm2.5:8b`` and 0.1 for ``lfm2.5:24b`` (with a top-k and a repetition penalty the tags carry);
-the 8B entry equals the default and is listed so the table says the card states it.  A model whose
-maker states nothing, or states 0.2, is absent and gets the default: ``gpt-oss:20b``,
-``mistral:latest``, the Granite, Apertus and EuroLLM builds.  The table also covers models the
-catalog does not list, because the evaluation tools check candidates before they are catalogued.
+Teachers cannot set a temperature, so a model is used the way its maker tuned it and the tools
+measure what a teacher's run sends.  Qwen's value is the card's *non-thinking* row, because the app
+sends ``think=False``; the tags ship the thinking value.  Ministral's card says "below 0.1", so
+0.05.  Liquid's cards say 0.2 for ``lfm2.5:8b`` and 0.1 for ``lfm2.5:24b`` (with a top-k and a
+repetition penalty the tags carry); the 8B entry equals the default and is listed so the table says
+the card states it.  A model whose maker states nothing, or states 0.2, is absent and gets the
+default: ``gpt-oss:20b``, ``mistral:latest``, the Granite, Apertus and EuroLLM builds.
 """
 
 
 STEP_ONE_TEMPERATURES: dict[str, float] = {
     "qwen3.5:4b": 0.05,
-    "qwen3.5:9b": 0.05,
     "ministral-3:8b": 0.05,
     "ministral-3:14b": 0.05,
     "ministral-3:3b": 0.05,
-    "mistral-nemo:12b": 0.05,
 }
-"""The measured temperature of step ① for the models that want a low one.
+"""The measured temperature of step ① for models the catalog does not list.
+
+A catalogued model carries it on its spec (``OllamaModelSpec.step_one_temperature``).
 
 Step ① rewrites the text, so its temperature is measured rather than taken from the card: 0.05,
 0.4, 0.7 and 1.0 over twelve models, three repeats each, on the official test set.  No model was
-better above 0.4, and these six fall with every step up, so they keep 0.05.  Every other model is
-tied with its best value and gets :data:`STEP_ONE_DEFAULT_TEMPERATURE`.  ``ministral-3:3b`` was
-not measured itself: its card says "below 0.1" and its family falls with every step up, so it
-keeps the family's value.
-"""
-
-
-STEP_ONE_PROMPTS: dict[str, str] = {}
-"""The step-① prompt variant (``CORRECT_VARIANTS``) a model is sent, by tag.
-
-Empty until a measurement on two test sets shows a variant helps a model: the standard
-``CORRECT_SYSTEM`` goes to every other model.  Adopting one is a line here, a changed cache key
-for that model only, and nothing else.  Another quantisation of a listed model (``…:9b-q8_0`` of
-``…:9b``) is sent the same variant, as it is run at the same temperature.
+better above 0.4.  The families that fall with every step up keep 0.05; every other model is tied
+with its best value and gets :data:`STEP_ONE_DEFAULT_TEMPERATURE`.  ``ministral-3:3b`` was not
+measured itself: its card says "below 0.1" and its family falls with every step up.
 """
 
 
 STEP_ONE_DEFAULT_TEMPERATURE = 0.4
-"""The measured temperature of step ① for every model not in :data:`STEP_ONE_TEMPERATURES`.
+"""The temperature of step ① for a model with no measured value of its own.
 
 0.4 rather than 0.05 although both are tied with the best value: one model lost text at 0.05, and
 the one runaway loop seen so far was at a low temperature.
@@ -102,7 +91,7 @@ THINK_LEVELS: dict[str, str] = {"gpt-oss": "low"}
 2026-11-12: 788 characters of hidden reasoning and 260 answer tokens for one corrected sentence,
 against 76 characters and 41 tokens with ``"low"``), which is what ran a full page past the
 window.  Proofreading needs next to no reasoning, so such a family is asked for the lowest level;
-:func:`request_profile` puts it into the profile, so the cache key, the evaluation tools and the
+:func:`profile_of` puts it into the profile, so the cache key, the evaluation tools and the
 request itself read the same value.
 """
 
@@ -259,74 +248,69 @@ class RequestProfile:
 
 
 DEFAULT_REQUEST_PROFILE = RequestProfile()
-"""What a model the catalog does not know gets: the request that broke nobody."""
+"""What every model's profile is built on: the exchange, its switches and the batch size.
+
+:func:`request_profile` fills in each step's temperature, thinking and prompt per model.
+"""
 
 
-def recommended_temperature(tag: str) -> float | None:
-    """Return the temperature the maker of *tag* recommends, or ``None`` when it states none."""
-    return tag_value(MAKER_TEMPERATURES, tag)
-
-
-def step_one_temperature(tag: str) -> float | None:
-    """Return the measured temperature of step ① for *tag*, ``None`` when it was not measured.
-
-    A variant of a measured tag (``qwen3.5:4b-q8_0``: the same model in another quantisation)
-    has its model's value, because the models in :data:`STEP_ONE_TEMPERATURES` fall with every
-    step up and a variant that fell through to the default would run at 0.4.
-    """
-    return measured_value(STEP_ONE_TEMPERATURES, tag)
-
-
-def _temperature(tag: str, provider: str, default: float) -> float:
+def _maker_temperature(
+    spec: OllamaModelSpec | None, tag: str, provider: str, default: float
+) -> float:
     """Return the maker's recommendation for a local model, else *default*.
 
-    Only the table of Ollama tags applies to Ollama: another provider's model of the same name is
-    a different service with its own defaults.
+    An online provider's model of the same name is a different service with its own defaults.
     """
     if not is_self_hosted(provider):
         return default
-    recommended = recommended_temperature(tag)
+    if spec is None:
+        recommended = measured_value(MAKER_TEMPERATURES, tag)
+    else:
+        recommended = spec.maker_temperature
     return default if recommended is None else recommended
 
 
-def _step_one_temperature(tag: str, provider: str) -> float:
+def _step_one_temperature(spec: OllamaModelSpec | None, tag: str, provider: str) -> float:
     """Return the temperature step ① is sent at: measured for a local model, else the default."""
     if not is_self_hosted(provider):
         return DEFAULT_CORRECTION_TEMPERATURE
-    measured = step_one_temperature(tag)
+    if spec is None:
+        measured = measured_value(STEP_ONE_TEMPERATURES, tag)
+    else:
+        measured = spec.step_one_temperature
     return STEP_ONE_DEFAULT_TEMPERATURE if measured is None else measured
 
 
-def _step_one_prompt(tag: str, provider: str) -> str:
-    """Return the step-① prompt variant of a local model, ``""`` for the standard prompt."""
-    if not is_self_hosted(provider):
-        return ""
-    return measured_value(STEP_ONE_PROMPTS, tag) or ""
+def profile_of(spec: OllamaModelSpec | None, tag: str, provider: str) -> RequestProfile:
+    """Return the profile of *tag*, given the catalog entry that answers for it.
 
-
-def profile_for(base: RequestProfile, tag: str, provider: str) -> RequestProfile:
-    """Return *base* with the settings the app sends for *tag*.
-
-    Step ① runs at its measured temperature (:data:`STEP_ONE_TEMPERATURES`), steps ② and ③ at
-    the maker's (:data:`MAKER_TEMPERATURES`), because no measurement has compared theirs yet.
+    A *spec* answers alone: what it leaves unset is the app's default.  The tables are read only
+    for a tag without one.  Step ① runs at its measured temperature, steps ② and ③ at the
+    maker's, because no measurement has compared theirs yet.
     """
-    level = think_level(tag) if is_self_hosted(provider) else None
-    maker = _temperature(tag, provider, DEFAULT_CORRECTION_TEMPERATURE)
+    local = is_self_hosted(provider)
+    think = (think_level(tag) if local else None) or False
+    maker = _maker_temperature(spec, tag, provider, DEFAULT_CORRECTION_TEMPERATURE)
     return replace(
-        base,
+        DEFAULT_REQUEST_PROFILE,
         correct=StepProfile(
-            temperature=_step_one_temperature(tag, provider),
-            think=level or False,
-            prompt=_step_one_prompt(tag, provider),
+            temperature=_step_one_temperature(spec, tag, provider),
+            think=think,
+            prompt=spec.step_one_prompt if spec is not None and local else "",
         ),
-        explain=StepProfile(temperature=maker, think=level or False),
-        unclear=StepProfile(temperature=maker, think=level or False),
+        explain=StepProfile(temperature=maker, think=think),
+        unclear=StepProfile(temperature=maker, think=think),
     )
+
+
+def request_profile(tag: str, provider: str) -> RequestProfile:
+    """Return how the app asks *tag* to proofread: the exchange, its steps and their settings."""
+    return profile_of(spec_for_variant(tag), tag, provider)
 
 
 def review_temperature(tag: str, provider: str) -> float:
     """Return the temperature the content review is sent at for *tag*."""
-    return _temperature(tag, provider, DEFAULT_REVIEW_TEMPERATURE)
+    return _maker_temperature(spec_for_variant(tag), tag, provider, DEFAULT_REVIEW_TEMPERATURE)
 
 
 def proofreading_options(

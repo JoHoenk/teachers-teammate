@@ -1186,16 +1186,14 @@ def _add_structured(sub, shared) -> None:
         type=float,
         default=None,
         metavar="X",
-        help="Check at temperature X (default: the app's step-① temperature, "
-        "STEP_ONE_TEMPERATURES else STEP_ONE_DEFAULT_TEMPERATURE).",
+        help="Check at temperature X (default: the app's step-① temperature).",
     )
     structured.add_argument(
         "--compact-json",
         choices=defaults.COMPACT_JSON_CHOICES,
-        default="catalog",
-        help="Ask with the compact-answer rule: 'catalog' (each model's profile, default), 'on' "
-        "or 'off' for every model.  The gate-1 run that decides the profiles compares 'off' "
-        "with 'on'.",
+        default="off",
+        help="Ask with the compact-answer rule for every model (default: off, as the app asks). "
+        "The gate-1 run that decides the rule compares 'off' with 'on'.",
     )
     structured.add_argument(
         "--timeout",
@@ -1280,15 +1278,14 @@ def _add_smoke(sub, shared) -> None:
         type=float,
         default=None,
         metavar="X",
-        help="Screen at temperature X (default: the app's step-① temperature, "
-        "STEP_ONE_TEMPERATURES else STEP_ONE_DEFAULT_TEMPERATURE).",
+        help="Screen at temperature X (default: the app's step-① temperature).",
     )
     smoke.add_argument(
         "--compact-json",
         choices=defaults.COMPACT_JSON_CHOICES,
-        default="catalog",
-        help="Ask with the compact-answer rule: 'catalog' (each model's profile, default), 'on' "
-        "or 'off' for every model.  A new profile is a new setup.",
+        default="off",
+        help="Ask with the compact-answer rule for every model (default: off, as the app asks). "
+        "A new profile is a new setup.",
     )
     smoke.add_argument(
         "--timeout",
@@ -1354,8 +1351,7 @@ def _add_fit(sub, shared) -> None:
         type=float,
         default=None,
         metavar="X",
-        help="Measure at temperature X (default: the app's step-① temperature, "
-        "STEP_ONE_TEMPERATURES else STEP_ONE_DEFAULT_TEMPERATURE).",
+        help="Measure at temperature X (default: the app's step-① temperature).",
     )
     fit.add_argument(
         "--machine",

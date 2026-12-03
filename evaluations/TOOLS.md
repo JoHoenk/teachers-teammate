@@ -195,9 +195,9 @@ about the corrections, and `text-first` for explanations, unclear flags and page
   as in the app.
 - `--prompt keep|find|shot`: a step-① prompt variant (`CORRECT_VARIANTS` in
   `domain/correction_prompts.py`); `--prompt standard` sends `CORRECT_SYSTEM` to a model with an
-  adopted variant. `text-first` only. Adopted variants are listed in `STEP_ONE_PROMPTS`
-  (`model_tags.py` tables in `request_profile.py`). A variant's text never changes once measured;
-  another text is another id.
+  adopted variant. `text-first` only. Adopted variants are on the model's spec
+  (`OllamaModelSpec.step_one_prompt`, `domain/model_catalog.py`). A variant's text never changes
+  once measured; another text is another id.
 
 **Measuring.** `--seed` (the app sends none), `--repeat N` (repeat *k* uses seed + k − 1),
 `--isolate` (unload all models first and after; only on your own server), `--gpu-sampler`,

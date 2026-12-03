@@ -7,22 +7,25 @@ from unittest.mock import patch
 
 import pytest
 
-from teachers_teammate.domain import model_catalog
-from teachers_teammate.domain.model_catalog import OLLAMA_CATALOG, find_spec, request_profile
+from teachers_teammate.domain.model_catalog import OLLAMA_CATALOG, find_spec, spec_for_variant
 from teachers_teammate.domain.proofreading.result import ExchangeKind
 from teachers_teammate.domain.providers import OLLAMA_PROVIDER
 from teachers_teammate.domain.request_profile import (
     DEFAULT_REQUEST_PROFILE,
-    STEP_ONE_PROMPTS,
+    MAKER_TEMPERATURES,
+    STEP_ONE_TEMPERATURES,
     RequestProfile,
     StepProfile,
+    profile_of,
+    request_profile,
     review_temperature,
 )
+from tests._catalog import catalog_patched
 
 
 def test_the_default_profile_runs_the_three_step_exchange() -> None:
     """
-    Given  the profile a model the catalog does not know gets
+    Given  the profile every model's is built on
     When   it is read
     Then   it names the text-first exchange, checks the unclear wording and explains in
            batches of 20
@@ -221,36 +224,37 @@ def test_only_step_one_can_carry_a_prompt_variant_and_only_a_known_one() -> None
         RequestProfile(explain=StepProfile(prompt="keep"))
 
 
-def test_no_model_gets_a_prompt_variant_until_one_is_adopted(monkeypatch) -> None:
+def test_no_model_gets_a_prompt_variant_until_one_is_adopted() -> None:
     """
-    Given  the table of adopted variants, empty today
-    When   the profile of a model is asked for, then a variant is adopted for one tag
-    Then   every model has the standard prompt first; afterwards only that tag has the variant
-           (also written with :latest), and an online service never does
+    Given  the catalog, which adopts no step-① variant yet
+    When   the profile of a model is asked for, then of its spec with a variant adopted
+    Then   every model has the standard prompt first; the adopted spec has the variant, in step ①
+           alone, and never through an online provider
     """
-    assert STEP_ONE_PROMPTS == {}
+    assert all(spec.step_one_prompt == "" for spec in OLLAMA_CATALOG)
     assert request_profile("gemma4:12b", OLLAMA_PROVIDER).correct.prompt == ""
+    spec = find_spec("gemma4:12b")
+    assert spec is not None
+    adopted = replace(spec, step_one_prompt="keep")
 
-    monkeypatch.setitem(STEP_ONE_PROMPTS, "qwen3.5:4b", "keep")
+    profile = profile_of(adopted, spec.tag, OLLAMA_PROVIDER)
 
-    assert request_profile("qwen3.5:4b", OLLAMA_PROVIDER).correct.prompt == "keep"
-    assert request_profile("qwen3.5:4b", OLLAMA_PROVIDER).explain.prompt == ""
-    assert request_profile("gemma4:12b", OLLAMA_PROVIDER).correct.prompt == ""
-    assert request_profile("qwen3.5:4b", "openai").correct.prompt == ""
+    assert profile.correct.prompt == "keep"
+    assert profile.explain.prompt == ""
+    assert profile_of(adopted, spec.tag, "openai").correct.prompt == ""
 
 
-def test_a_variant_of_a_model_has_the_prompt_of_the_model(monkeypatch) -> None:
+def test_a_variant_of_a_model_has_the_prompt_of_the_model() -> None:
     """
     Given  a prompt variant adopted for "qwen3.5:9b"
     When   the profile of its other quantisation and of another model is asked for
     Then   the quantisation has the variant, as it has the model's temperature, and the other
            model has the standard prompt
     """
-    monkeypatch.setitem(STEP_ONE_PROMPTS, "qwen3.5:9b", "keep")
-
-    assert request_profile("qwen3.5:9b-q8_0", OLLAMA_PROVIDER).correct.prompt == "keep"
-    assert request_profile("qwen3.5:9b", OLLAMA_PROVIDER).correct.prompt == "keep"
-    assert request_profile("qwen3.5:4b-q8_0", OLLAMA_PROVIDER).correct.prompt == ""
+    with catalog_patched("qwen3.5:9b", step_one_prompt="keep"):
+        assert request_profile("qwen3.5:9b-q8_0", OLLAMA_PROVIDER).correct.prompt == "keep"
+        assert request_profile("qwen3.5:9b", OLLAMA_PROVIDER).correct.prompt == "keep"
+        assert request_profile("qwen3.5:4b-q8_0", OLLAMA_PROVIDER).correct.prompt == ""
 
 
 def test_the_fingerprint_of_a_profile_follows_the_prompt_variant_and_its_text(monkeypatch) -> None:
@@ -283,13 +287,12 @@ def test_every_profile_names_an_exchange_the_app_can_build() -> None:
     Then   each names an exchange of ``EXCHANGES``, so no profile points at nothing
     """
     from teachers_teammate.application.engines import EXCHANGES  # noqa: PLC0415
-    from teachers_teammate.domain.model_catalog import OLLAMA_CATALOG  # noqa: PLC0415
     from teachers_teammate.domain.providers import (  # noqa: PLC0415
         DEFAULT_WRITING_MODEL,
         PROVIDERS,
     )
 
-    profiles = [spec.request_profile for spec in OLLAMA_CATALOG]
+    profiles = [request_profile(spec.tag, OLLAMA_PROVIDER) for spec in OLLAMA_CATALOG]
     profiles += [request_profile(DEFAULT_WRITING_MODEL, provider) for provider in sorted(PROVIDERS)]
 
     assert profiles
@@ -311,43 +314,74 @@ def test_unknown_models_get_the_default_profile_and_the_measured_step_one_temper
     assert profile.temperature == 0.4
 
 
-def test_a_variant_of_a_low_temperature_model_keeps_its_models_step_one_temperature() -> None:
+def test_another_quantisation_of_a_model_has_the_temperatures_of_the_model() -> None:
     """
-    Given  a quantised tag of a model that falls with every step up in temperature
-    When   its request profile is asked for
-    Then   step ① runs at that model's 0.05, not at the default 0.4, and a longer name that only
-           starts like a measured tag does not
+    Given  quantised tags of a catalogued and of an uncatalogued model
+    When   their request profile and review temperature are asked for
+    Then   they have their model's measured and maker's temperatures, and a longer name that only
+           starts like a model's has the defaults
     """
     assert request_profile("qwen3.5:4b-q8_0", OLLAMA_PROVIDER).temperature == 0.05
     assert (
         request_profile("ministral-3:8b-instruct-2512-q4_K_M", OLLAMA_PROVIDER).temperature == 0.05
     )
+    assert request_profile("qwen3.5:9b-q8_0", OLLAMA_PROVIDER).explain.temperature == 0.7
+    assert request_profile("qwen3.5:4b-q8_0", OLLAMA_PROVIDER).explain.temperature == 0.7
+    assert review_temperature("gemma4:e4b-q8_0", OLLAMA_PROVIDER) == 1.0
     assert request_profile("qwen3.5:40b", OLLAMA_PROVIDER).temperature == 0.4
+    assert review_temperature("qwen3.5:90b", OLLAMA_PROVIDER) == 0.7
 
 
-def test_every_catalog_model_starts_on_the_default_profile() -> None:
+def test_every_catalog_model_is_asked_the_default_exchange() -> None:
     """
     Given  the catalog
     When   each model's request profile is read
-    Then   all of them are the default, so no request changes until a gate-1 run decides
+    Then   the exchange, the switches and the batch size are the default ones, so no model is
+           asked another way until a gate-1 run decides one
     """
-    assert {spec.request_profile for spec in OLLAMA_CATALOG} == {DEFAULT_REQUEST_PROFILE}
+    for spec in OLLAMA_CATALOG:
+        profile = request_profile(spec.tag, OLLAMA_PROVIDER)
+        assert profile.exchange is DEFAULT_REQUEST_PROFILE.exchange
+        assert profile.unclear_check is DEFAULT_REQUEST_PROFILE.unclear_check
+        assert profile.explain_batch == DEFAULT_REQUEST_PROFILE.explain_batch
+        assert profile.compact_json is DEFAULT_REQUEST_PROFILE.compact_json
 
 
-def test_a_catalog_profile_is_found_by_its_tag() -> None:
+def test_a_catalog_fact_is_found_by_its_tag() -> None:
     """
-    Given  a catalog model whose profile asks for compact JSON
-    When   the profile is asked for by tag, with and without the ``:latest`` suffix
-    Then   the catalog's profile is the base, not the default
+    Given  a catalog model whose spec carries another measured step-① temperature
+    When   the profile is asked for by its tag, and by a name that only starts like it
+    Then   the model's spec is read for it, and the other name keeps the default
     """
-    spec = replace(
-        find_spec("gemma4:e4b"),  # ty: ignore[invalid-argument-type]  # the tag is in the catalog
-        request_profile=RequestProfile(compact_json=True),
-    )
-    catalog = tuple(spec if other.tag == spec.tag else other for other in OLLAMA_CATALOG)
-    with patch.object(model_catalog, "OLLAMA_CATALOG", catalog):
-        assert request_profile("gemma4:e4b", OLLAMA_PROVIDER).compact_json is True
-        assert request_profile("gemma4", OLLAMA_PROVIDER).compact_json is False
+    with catalog_patched("gemma4:e4b", step_one_temperature=0.9):
+        assert request_profile("gemma4:e4b", OLLAMA_PROVIDER).correct.temperature == 0.9
+        assert request_profile("gemma4", OLLAMA_PROVIDER).correct.temperature == 0.4
+
+
+def test_the_tables_name_no_model_the_catalog_answers_for() -> None:
+    """
+    Given  the temperature tables for models the catalog does not list
+    When   each of their tags is looked up in the catalog, also as another model's variant
+    Then   none is found, so a table entry never competes with a spec
+    """
+    for table in (MAKER_TEMPERATURES, STEP_ONE_TEMPERATURES):
+        assert [tag for tag in table if spec_for_variant(tag) is not None] == []
+
+
+def test_a_spec_answers_alone_for_its_model() -> None:
+    """
+    Given  a spec that leaves its temperatures unset, and a tag both tables name
+    When   the profile is made of that spec for that tag
+    Then   every step gets the app's default, not the tables' value
+    """
+    spec = find_spec("gemma4:e4b")
+    assert spec is not None
+    unset = replace(spec, maker_temperature=None, step_one_temperature=None)
+
+    profile = profile_of(unset, "qwen3.5:4b", OLLAMA_PROVIDER)
+
+    assert profile.correct.temperature == 0.4
+    assert profile.explain.temperature == 0.2
 
 
 def test_step_one_gets_the_measured_temperature_and_the_other_steps_the_makers() -> None:
@@ -393,3 +427,65 @@ def test_the_request_profile_asks_gpt_oss_for_a_level_not_the_flag() -> None:
     )
     assert request_profile("gemma4:e4b", OLLAMA_PROVIDER).think is False
     assert request_profile("gpt-oss:20b", "openai").think is False
+
+
+def _profile_facts(profile: RequestProfile) -> tuple[float, float, bool | str, str]:
+    """Return what a profile sends that differs per model.
+
+    Step ①'s temperature and thinking, steps ② and ③'s temperature, and the step-① prompt.
+    """
+    return (
+        profile.correct.temperature,
+        profile.explain.temperature,
+        profile.correct.think,
+        profile.correct.prompt,
+    )
+
+
+#: What each tag is sent: the catalog's tags, the tags of the tables for the models it does not
+#: list, and other spellings of them.
+#: ``(step ① temperature, steps ② and ③ temperature, step ①'s thinking, its prompt)``
+GOLDEN_PROFILES: dict[str, tuple[float, float, bool | str, str]] = {
+    # The catalog, in its order.
+    "hf.co/prithivMLmods/chandra-ocr-2-GGUF:Q8_0": (0.4, 0.2, False, ""),
+    "glm-ocr:q8_0": (0.4, 0.2, False, ""),
+    "qwen3-vl:8b": (0.4, 0.2, False, ""),
+    "deepseek-ocr:latest": (0.4, 0.2, False, ""),
+    "qwen2.5vl:7b": (0.4, 0.2, False, ""),
+    "qwen3:4b": (0.4, 0.7, False, ""),
+    "qwen3.5:9b": (0.05, 0.7, False, ""),
+    "gemma4:e2b": (0.4, 1.0, False, ""),
+    "gemma4:e4b": (0.4, 1.0, False, ""),
+    "gemma4:12b": (0.4, 1.0, False, ""),
+    "mistral:latest": (0.4, 0.2, False, ""),
+    "mistral-nemo:12b": (0.05, 0.3, False, ""),
+    "gpt-oss:20b": (0.4, 0.2, "low", ""),
+    # Models the catalog does not list, from the tables that are for them alone.
+    "qwen3.5:4b": (0.05, 0.7, False, ""),
+    "ministral-3:3b": (0.05, 0.05, False, ""),
+    "ministral-3:8b": (0.05, 0.05, False, ""),
+    "ministral-3:14b": (0.05, 0.05, False, ""),
+    "lfm2.5:24b": (0.4, 0.1, False, ""),
+    "nemotron-3.5-bolt:e4b": (0.4, 1.0, False, ""),
+    # Other spellings and other quantisations of the models above.
+    "qwen3.5:9b-q8_0": (0.05, 0.7, False, ""),
+    "qwen3.5:4b-q8_0": (0.05, 0.7, False, ""),
+    "ministral-3:8b-instruct-2512-q4_K_M": (0.05, 0.05, False, ""),
+    "gemma4:e4b:latest": (0.4, 1.0, False, ""),
+    "hf.co/unsloth/gpt-oss-20b-GGUF:UD-Q4_K_XL": (0.4, 0.2, "low", ""),
+    # A tag neither the catalog nor a table knows.
+    "some-model:7b": (0.4, 0.2, False, ""),
+}
+
+
+def test_each_tag_gets_the_profile_of_the_golden_table() -> None:
+    """
+    Given  the catalog's tags, the tags of the tables for the models it does not list, and other
+              spellings of them
+    When   each one's request profile is asked for
+    Then   its steps carry the temperatures, the thinking and the prompt recorded here, so no
+           request, and no cache key, changes unnoticed
+    """
+    read = {tag: _profile_facts(request_profile(tag, OLLAMA_PROVIDER)) for tag in GOLDEN_PROFILES}
+
+    assert read == GOLDEN_PROFILES

@@ -70,7 +70,7 @@ from .engine import (
 from .prepare import Preparation, Prepared
 from .presets import Preset
 from .readings import ReadingCache, key_of
-from .records import ALL, APP, Header, PageNumbers, RunRecord
+from .records import ALL, APP, SCORER_VERSION, Header, PageNumbers, RunRecord
 
 LANGUAGE = "German"
 """The language a page is asked in when ``pages.jsonl`` names none for it."""
@@ -245,6 +245,7 @@ def execute(
             isolated=gauge is not None and gauge.isolate,
             gpu_sampler=gauge.sampler if gauge else "",
             vram_baseline_mb=session.baseline,
+            scorer_version=SCORER_VERSION,
         ),
         pages=numbers,
     )

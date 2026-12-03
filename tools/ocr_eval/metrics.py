@@ -4,16 +4,17 @@ The answer arrives as the plain text of the app's own reading of the page — ev
 and the engine's notation made into the text a run stores
 (:attr:`~teachers_teammate.domain.text.Text.plain`) — so a model whose answer format the app
 mangles scores badly here: that is a finding, not a fault of this module.  Both texts are then cut
-into the same tokens, a word or one punctuation mark, so ``Fehler,`` is the word and the comma on
-either side.  Spaces and line breaks do not count — Ollama models join written lines into
-paragraphs, the built-in reader answers one row per line — so reading order is what the
-bag-of-words figure is for.
+into the app's own tokens (:func:`~tools.evaluation.core.text.words`): a word or one punctuation
+mark, so ``Fehler,`` is the word and the comma on either side.  Spaces and line breaks do not
+count — Ollama models join written lines into paragraphs, the built-in reader answers one row per
+line — so reading order is what the bag-of-words figure is for.
 
 A transcription writes the student's mistakes as they are, and marks them: a misspelt word in
 braces as the student wrote it (``{Fehler}``, ``{zu sammen}``), ``[?]`` for a word nobody can
 read.  ``[?]`` makes any one answer word right there.  The share of braced words a model read
 exactly as the student wrote them is its *kept mistakes*: a model that silently corrects the
-student hides what proofreading is there to find.
+student hides what proofreading is there to find.  Each word inside braces counts on its own;
+punctuation beside it does not count, unless the braces hold nothing else.
 """
 
 from __future__ import annotations
@@ -25,6 +26,8 @@ import re
 import unicodedata
 
 from rapidfuzz.distance import Levenshtein
+
+from tools.evaluation.core.text import words
 
 from .records import Flags
 
@@ -40,11 +43,11 @@ LOOP_REPEATS = 5
 LONG_SHARE = 1.5
 """An answer this many times the transcription's length is not a reading of the page."""
 
-_TOKEN = re.compile(r"\w+(?:[-'\u2019]\w+)*|[^\w\s]")
-"""A token of either text: a word (``E-Mail`` and ``don't`` are one) or one punctuation mark."""
-
 _MARK = re.compile(r"\{([^{}]*)\}|\[\?\]")
 """A transcription's mark: a misspelt passage in braces, or a word nobody can read."""
+
+_WORD = re.compile(r"\w")
+"""How a token that is a word starts; any other token is a punctuation mark."""
 
 
 @dataclass(frozen=True)
@@ -53,7 +56,7 @@ class Reference:
 
     words: tuple[str, ...]
     braced: frozenset[int] = frozenset()
-    """The indexes of the words the student misspelt; the word is as the student wrote it."""
+    """The indexes of the tokens the student misspelt, each as the student wrote it."""
     illegible: frozenset[int] = frozenset()
     """The indexes of the ``[?]`` marks: any one answer word is right there."""
 
@@ -80,30 +83,31 @@ class Score:
     at all; a word every model misses may be a slip of the transcription."""
 
 
-def tokens(text: str) -> list[str]:
+def _tokens(text: str) -> list[str]:
     """Return *text*'s tokens, in Unicode's composed form so ``ü`` is one letter either way."""
-    return _TOKEN.findall(unicodedata.normalize("NFC", text))
+    return list(words(unicodedata.normalize("NFC", text)))
 
 
 def reference_of(text: str) -> Reference:
     """Return the transcription's tokens, its braces removed and its illegible marks marked."""
     text = unicodedata.normalize("NFC", text)
-    words: list[str] = []
+    found: list[str] = []
     braced: set[int] = set()
     illegible: set[int] = set()
     position = 0
     for mark in _MARK.finditer(text):
-        words.extend(tokens(text[position : mark.start()]))
+        found.extend(_tokens(text[position : mark.start()]))
         if mark.group(1) is None:
-            illegible.add(len(words))
-            words.append(ILLEGIBLE)
+            illegible.add(len(found))
+            found.append(ILLEGIBLE)
         else:
-            for word in tokens(mark.group(1)):
-                braced.add(len(words))
-                words.append(word)
+            inside = _tokens(mark.group(1))
+            marked = [index for index, token in enumerate(inside) if _WORD.match(token)]
+            braced.update(len(found) + index for index in marked or range(len(inside)))
+            found.extend(inside)
         position = mark.end()
-    words.extend(tokens(text[position:]))
-    return Reference(tuple(words), frozenset(braced), frozenset(illegible))
+    found.extend(_tokens(text[position:]))
+    return Reference(tuple(found), frozenset(braced), frozenset(illegible))
 
 
 def _distance(
@@ -113,6 +117,9 @@ def _distance(
     free: frozenset[int] = frozenset(),
 ) -> tuple[int, list[tuple[int | None, int | None]]]:
     """Return the edit distance between two word lists, and the pairs the best edit makes.
+
+    Not the app's word diff, which compares tokens for equality: here an illegible word matches any
+    word, and costs nothing when the answer skips it.
 
     *matches(reference index, answer index)* says whether an answer word counts as a reading of a
     reference word; a reference word in *free* costs nothing when the answer has no word for it, so
@@ -195,7 +202,7 @@ def score(answer: str, reference: str, *, cut_off: bool = False) -> Score:
     run's deadline — which the answer alone cannot tell.
     """
     transcription = reference_of(reference)
-    words = tokens(answer)
+    words = _tokens(answer)
 
     def matches(index: int, other: int) -> bool:
         return index in transcription.illegible or transcription.words[index] == words[other]

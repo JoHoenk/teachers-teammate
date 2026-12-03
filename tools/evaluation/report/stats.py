@@ -1,4 +1,4 @@
-"""The paired bootstrap of two groups, and the rule that turns it into a verdict.
+"""The proofreading report's statistics: the difference of two groups, and its verdict.
 
 One repeat of a run is noisy, so a difference between two models is only believed when the interval
 of a **paired** bootstrap over the texts excludes zero on the right **and** the gap is at least
@@ -7,24 +7,25 @@ reader's attention.  The pairing is what makes the interval tight: the same text
 models, so a text that is hard for one is hard for the other and the difference is measured within a
 text, not across texts.
 
-The draws are seeded, so every machine gets the same numbers from the same files.  This module is
-pure arithmetic over counts: it reads no file and knows no model.
+The draws themselves are :func:`~..core.stats.paired`: a stream per language, texts drawn with
+replacement, the mean over the deciding languages read off each draw.  What is the report's own is
+what a text counts as (:func:`per_text`), the numbers a comparison reads (:data:`MEASURES`) and
+the verdict (:class:`Verdict`).
+
+The seed is fixed, so every machine gets the same numbers from the same files.  This module is pure
+arithmetic over counts: it reads no file and knows no model.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
 from enum import Enum
-import random
 
 from teachers_teammate.domain.proofreading.edit_agreement import EditScore
 
 from ..core.constants import TextKind
+from ..core.stats import DRAWS, Interval, paired
 from . import groups, pooled, summary
-
-BOOTSTRAP_DRAWS = 2000
-"""How many draws the paired bootstrap makes."""
 
 BOOTSTRAP_SEED = 20261111
 """The seed of the bootstrap, so every machine gets the same answer."""
@@ -53,38 +54,13 @@ class Verdict(Enum):
     WORSE = "worse"
 
 
-@dataclass(frozen=True)
-class Interval:
-    """One measure's difference between two groups, over the drawn texts."""
-
-    delta: float
-    """The difference measured on every text, not on the draws."""
-    low: float
-    """The 2.5 % point of the drawn differences."""
-    high: float
-    """The 97.5 % point of the drawn differences."""
-    p_not_better: float
-    """The share of draws at or below zero."""
-    p_not_worse: float
-    """The share of draws at or above zero."""
-
-    def negated(self) -> Interval:
-        """Return the same difference the other way round, without a second bootstrap."""
-        return Interval(
-            delta=-self.delta,
-            low=-self.high,
-            high=-self.low,
-            p_not_better=self.p_not_worse,
-            p_not_worse=self.p_not_better,
-        )
-
-    def verdict(self, minimum: float = MIN_EFFECT) -> Verdict:
-        """Return what the interval says: better, worse, or a tie by the minimum effect."""
-        if self.low > 0 and self.delta >= minimum:
-            return Verdict.BETTER
-        if self.high < 0 and self.delta <= -minimum:
-            return Verdict.WORSE
-        return Verdict.TIE
+def interval_verdict(interval: Interval, minimum: float = MIN_EFFECT) -> Verdict:
+    """Return what *interval* says: better, worse, or a tie by the minimum effect."""
+    if interval.low > 0 and interval.delta >= minimum:
+        return Verdict.BETTER
+    if interval.high < 0 and interval.delta <= -minimum:
+        return Verdict.WORSE
+    return Verdict.TIE
 
 
 def _score_of(counts: Sequence[Counts]) -> EditScore:
@@ -103,7 +79,7 @@ def _f_beta_of(counts: Sequence[Counts]) -> float | None:
 
 
 def _precision_of(counts: Sequence[Counts]) -> float | None:
-    """Return the precision of the drawn texts, or ``None`` when no change was made."""
+    """Return the precision of the drawn texts, or ``None`` when nothing was scored."""
     return pooled.precision_recall(_score_of(counts))[0]
 
 
@@ -136,21 +112,33 @@ MEASURES: dict[str, Measure] = {
 """The numbers a comparison prints, each with its own interval."""
 
 
+def _difference(measure: Measure) -> Callable[[list[tuple[Counts, Counts]]], float | None]:
+    """Return *measure* of the left side minus the right side of each drawn text, or ``None``."""
+
+    def differ(drawn: list[tuple[Counts, Counts]]) -> float | None:
+        one = measure([pair[0] for pair in drawn])
+        other = measure([pair[1] for pair in drawn])
+        return None if one is None or other is None else one - other
+
+    return differ
+
+
 def paired_bootstrap(
     a: groups.RunGroup,
     b: groups.RunGroup,
     measures: Mapping[str, Measure] | None = None,
     *,
     deciding: tuple[str, ...] = groups.DECIDING_LANGUAGES,
-    draws: int = BOOTSTRAP_DRAWS,
+    draws: int = DRAWS,
     seed: int = BOOTSTRAP_SEED,
 ) -> dict[str, Interval]:
     """Return the interval of each measure of *a* minus *b*, over the drawn texts.
 
     Per text and model the counts are pooled over the repeats; per language as many texts are drawn
     as it has, with replacement, the same draw for both models, and the mean over the deciding
-    languages is taken.  One set of draws serves every measure, so the intervals agree with each
-    other.  The seed is fixed, so every machine gets the same numbers.
+    languages is taken.  Every measure is drawn from the same seed, so all see the same draws and
+    the intervals agree with each other.  The seed is fixed, so every machine gets the same
+    numbers.
 
     A measure counts only where it can be measured in every deciding language, in a draw as in the
     point estimate: a draw in which one language has no sentence to measure it by is left out of
@@ -172,7 +160,22 @@ def paired_bootstrap(
         One interval per measure that could be measured; a measure that cannot be measured in every
         deciding language in any draw is left out.
     """
-    return _bootstrap(a, b, measures, deciding=deciding, draws=draws, seed=seed)[0]
+    chosen = MEASURES if measures is None else measures
+    left = per_text(a, deciding)
+    right = per_text(b, deciding)
+    languages = [code for code in deciding if code in left and code in right]
+    if not languages:
+        return {}
+    strata = {
+        code: {item: (left[code][item], right[code][item]) for item in left[code]}
+        for code in languages
+    }
+    found: dict[str, Interval] = {}
+    for name, measure in chosen.items():
+        interval = paired(strata, _difference(measure), draws=draws, seed=seed)
+        if interval is not None:
+            found[name] = interval
+    return found
 
 
 def verdict_of(
@@ -197,7 +200,7 @@ def verdict_of(
     interval = paired_bootstrap(a, b).get("F0.5")
     if interval is None:
         return None
-    verdict = interval.verdict()
+    verdict = interval_verdict(interval)
     if verdict is Verdict.TIE:
         return Verdict.TIE
     mine, theirs = a.summaries(), b.summaries()
@@ -248,103 +251,12 @@ def _has_page(parts: Sequence[Sequence[summary.ModelSummary]]) -> bool:
     )
 
 
-def _bootstrap(
-    a: groups.RunGroup,
-    b: groups.RunGroup,
-    measures: Mapping[str, Measure] | None = None,
-    *,
-    deciding: tuple[str, ...],
-    draws: int = BOOTSTRAP_DRAWS,
-    seed: int = BOOTSTRAP_SEED,
-) -> tuple[dict[str, Interval], dict[str, float]]:
-    """Return the intervals of the deciding mean and ``P(Δ ≤ 0)`` of F0.5 per language.
-
-    Each language draws from its own stream, seeded by the seed and the language's code, so the
-    draws of one language never move another's.  The per-language chance costs no second bootstrap:
-    it is the same draws the mean is taken over.
-    """
-    measures = MEASURES if measures is None else measures
-    left = per_text(a, deciding)
-    right = per_text(b, deciding)
-    languages = [code for code in deciding if code in left and code in right]
-    if not languages:
-        return {}, {}
-    deltas: dict[str, dict[str, list[float | None]]] = {
-        name: {code: [] for code in languages} for name in measures
-    }
-    for code in languages:
-        rng = random.Random(f"{seed}/{code}")  # a reproducible draw, not a security decision
-        items = sorted(left[code])
-        for _ in range(draws):
-            draw = [items[rng.randrange(len(items))] for _ in items]
-            first = [left[code][item] for item in draw]
-            second = [right[code][item] for item in draw]
-            for name, measure in measures.items():
-                one = measure(first)
-                other = measure(second)
-                deltas[name][code].append(None if one is None or other is None else one - other)
-    intervals: dict[str, Interval] = {}
-    for name, measure in measures.items():
-        found = deltas[name]
-        values: list[float] = []
-        for index in range(draws):
-            drawn = [found[code][index] for code in languages]
-            if any(value is None for value in drawn):
-                continue
-            values.append(sum(value for value in drawn if value is not None) / len(languages))
-        if not values:
-            continue
-        delta = _measured_difference(left, right, languages, measure)
-        if delta is None:
-            continue
-        ordered = sorted(values)
-        intervals[name] = Interval(
-            delta=delta,
-            low=_quantile(ordered, 0.025),
-            high=_quantile(ordered, 0.975),
-            p_not_better=sum(1 for value in values if value <= 0) / len(values),
-            p_not_worse=sum(1 for value in values if value >= 0) / len(values),
-        )
-    chances = {
-        code: sum(1 for value in deltas["F0.5"][code] if value is not None and value <= 0)
-        / len(deltas["F0.5"][code])
-        for code in languages
-        if "F0.5" in deltas and deltas["F0.5"][code]
-    }
-    return intervals, chances
-
-
-def _measured_difference(
-    left: Mapping[str, Mapping[str, Counts]],
-    right: Mapping[str, Mapping[str, Counts]],
-    languages: Sequence[str],
-    measure: Measure,
-) -> float | None:
-    """Return the mean over *languages* of *measure* of *left* minus *right*, or ``None``.
-
-    ``None`` when the measure is undefined in any of *languages*, as in a draw.
-    """
-    deltas = []
-    for code in languages:
-        one = measure(list(left[code].values()))
-        other = measure(list(right[code].values()))
-        if one is None or other is None:
-            return None
-        deltas.append(one - other)
-    return sum(deltas) / len(deltas) if deltas else None
-
-
-def _quantile(ordered: Sequence[float], share: float) -> float:
-    """Return the *share* point of *ordered*, which is sorted, by nearest rank."""
-    return ordered[round(share * (len(ordered) - 1))]
-
-
 def bootstrap(
     a: groups.RunGroup,
     b: groups.RunGroup,
     *,
     deciding: tuple[str, ...] = groups.DECIDING_LANGUAGES,
-    draws: int = BOOTSTRAP_DRAWS,
+    draws: int = DRAWS,
     seed: int = BOOTSTRAP_SEED,
 ) -> float:
     """Return ``P(Δ ≤ 0)`` for the mean F0.5 of *a* minus *b* over the deciding languages.
@@ -387,16 +299,15 @@ def per_text(group: groups.RunGroup, languages: Sequence[str]) -> dict[str, dict
 
 
 __all__ = [
-    "BOOTSTRAP_DRAWS",
     "BOOTSTRAP_SEED",
     "MEASURES",
     "MIN_EFFECT",
     "TIME_TOLERANCE",
     "Counts",
-    "Interval",
     "Measure",
     "Verdict",
     "bootstrap",
+    "interval_verdict",
     "paired_bootstrap",
     "per_text",
     "verdict_of",

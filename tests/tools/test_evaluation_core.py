@@ -1,13 +1,15 @@
-"""Unit tests for the core layer: the formats, the identities, the axes and the protocol table.
+"""Unit tests for the core layer: the formats, the identities, the axes, the table and the draws.
 
 The formats round-trip, an unknown field survives a read and a write, a changed reference moves
 ``key_sha256`` and not ``question_sha256``, added request data moves neither, character spans
-convert to tokens, and changing each record field in turn moves exactly the hash it should.
+convert to tokens, changing each record field in turn moves exactly the hash it should, and the
+paired bootstrap gives the same interval from the same seed.
 """
 
 from __future__ import annotations
 
 import argparse
+from collections.abc import Sequence
 import dataclasses
 import os
 from dataclasses import replace
@@ -27,6 +29,7 @@ from tools.evaluation.core import (
     paths,
     protocol_table,
     records,
+    stats,
 )
 from tools.evaluation.core.records import (
     AcceptedEdit,
@@ -1675,3 +1678,110 @@ def test_the_guard_does_not_depend_on_the_workspace_the_tool_started_in(
         paths.store_path(str(paths.repository_root() / "store"))
     assert paths.store_path(str(other)) == other
     assert paths.store_path(".") == other
+
+
+# ── the paired bootstrap ─────────────────────────────────────────────────────
+
+
+def _mean_of(drawn: Sequence[float]) -> float:
+    """Return the mean of the drawn units, the measure every test below starts from."""
+    return sum(drawn) / len(drawn)
+
+
+def test_the_same_seed_gives_the_same_interval() -> None:
+    """
+    Given  a stream of six units read twice with one seed, and once with another
+    When   the paired bootstrap draws
+    Then   the two draws of the seed are equal, and the other seed moves the interval, so a report
+           is reproducible from the files alone
+    """
+    strata = {"de": {f"text-{index}": index / 10 for index in range(6)}}
+
+    first = stats.paired(strata, _mean_of, seed=20261111)
+    second = stats.paired(strata, _mean_of, seed=20261111)
+    other = stats.paired(strata, _mean_of, seed=20261112)
+
+    assert first == second
+    assert first != other
+
+
+def test_a_stream_of_one_unit_has_nothing_to_resample() -> None:
+    """
+    Given  a stream of one unit
+    When   the interval is drawn
+    Then   it is the measure itself, with no spread, because one unit drawn again is one unit
+    """
+    interval = stats.paired({"de": {"text-01": 0.4}}, _mean_of, seed=1)
+
+    assert interval is not None
+    assert (interval.delta, interval.low, interval.high) == (0.4, 0.4, 0.4)
+
+
+def test_the_drawn_value_is_the_mean_over_the_streams() -> None:
+    """
+    Given  two streams of one unit each, a German at 0.2 and an English at 0.4
+    When   the interval is drawn
+    Then   the difference is their mean, because the deciding mean over the languages is read
+    """
+    interval = stats.paired({"de": {"a": 0.2}, "en": {"b": 0.4}}, _mean_of, seed=1)
+
+    assert interval is not None
+    assert interval.delta == pytest.approx(0.3)
+
+
+def test_a_draw_the_measure_cannot_read_is_left_out() -> None:
+    """
+    Given  a stream of three units that hold nothing and one that holds 0.6
+    When   the interval is drawn, and the measure reads no draw that is all empty
+    Then   the draws of empty units are left out: no chance falls at or below zero, where counting
+           them as no difference would put a third of the draws there
+    """
+
+    def read_something(drawn: Sequence[float]) -> float | None:
+        value = _mean_of(drawn)
+        return None if value < 0.05 else value
+
+    strata = {"de": {"good": 0.6, "empty-1": 0.0, "empty-2": 0.0, "empty-3": 0.0}}
+    interval = stats.paired(strata, read_something, seed=1)
+
+    assert interval is not None
+    assert interval.delta == pytest.approx(0.15)
+    assert interval.low == pytest.approx(0.15)
+    assert interval.p_not_better == 0.0
+
+
+def test_a_stream_without_a_unit_has_no_interval() -> None:
+    """
+    Given  no stream at all, and one stream that holds no unit
+    When   the interval is drawn
+    Then   there is none, because nothing is drawn
+    """
+    assert stats.paired({}, _mean_of, seed=1) is None
+    assert stats.paired({"de": {}}, _mean_of, seed=1) is None
+
+
+def test_the_chances_count_the_draws_on_either_side_of_zero() -> None:
+    """
+    Given  a stream of one unit, which every draw reads alike
+    When   the interval is read
+    Then   no draw is at or below zero, and every draw is at or above it
+    """
+    interval = stats.paired({"de": {"a": 0.5}}, _mean_of, seed=1)
+
+    assert interval is not None
+    assert (interval.p_not_better, interval.p_not_worse) == (0.0, 1.0)
+
+
+def test_the_same_interval_read_the_other_way_round_keeps_its_chances() -> None:
+    """
+    Given  an interval that is better than zero on both ends
+    When   it is negated
+    Then   the bounds swap and change sign, and the two chances swap with them, without a second
+           bootstrap
+    """
+    interval = stats.Interval(delta=0.2, low=0.1, high=0.3, p_not_better=0.0, p_not_worse=1.0)
+
+    other = interval.negated()
+
+    assert (other.delta, other.low, other.high) == (-0.2, -0.3, -0.1)
+    assert (other.p_not_better, other.p_not_worse) == (1.0, 0.0)

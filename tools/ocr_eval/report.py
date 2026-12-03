@@ -35,42 +35,20 @@ seconds cell that left one out is starred.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
-import random
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import replace
+
+from tools.evaluation.core.stats import Interval, paired
 
 from .records import PageNumbers, RunRecord, Totals
 from .runs import CPU, GPU, Stored, ask_name, run_name
 
-DRAWS = 2000
-"""How often a paired bootstrap resamples the writers; 2000 is steady to about a point."""
-
 SEED = 20261128
 """The seed of the draws: the same records give the same interval, run after run."""
 
-LOW = 2.5
-HIGH = 97.5
-"""The percentiles of the interval: a 95 % interval, two-sided."""
-
 SHARED_NOTE = "\\* seconds of pages read while another model was loaded are left out"
 
-
-@dataclass(frozen=True)
-class Interval:
-    """A difference between two runs, and the range the writers put it in."""
-
-    delta: float
-    """The mean difference: positive when the run read better than the baseline."""
-    low: float
-    high: float
-
-
-def _percentile(ordered: Sequence[float], share: float) -> float:
-    """Return the *share* percentile of an ordered list (nearest rank, no interpolation)."""
-    if not ordered:
-        return 0.0
-    index = min(len(ordered) - 1, max(0, round(share / 100 * (len(ordered) - 1))))
-    return ordered[index]
+SCORER_NOTE = "Not scored with version {version}, so left out of the score tables: {names}"
 
 
 def _pages(record: RunRecord, *, group: str, split: str) -> list[PageNumbers]:
@@ -80,53 +58,6 @@ def _pages(record: RunRecord, *, group: str, split: str) -> list[PageNumbers]:
         for page in record.pages
         if (not group or page.group == group) and (not split or page.split == split)
     ]
-
-
-def paired(
-    run: Mapping[str, float],
-    baseline: Mapping[str, float],
-    writers: Mapping[str, str],
-    *,
-    weights: Mapping[str, float] | None = None,
-    higher_is_better: bool = False,
-    draws: int = DRAWS,
-    seed: int = SEED,
-) -> Interval | None:
-    """Return the run's difference to the baseline, with the range the writers give.
-
-    A positive difference always means *run* did better than *baseline*: lower is better for CER,
-    higher for the kept-mistakes share.  Each page counts by its weight (one when *weights* names
-    none), as the rate the column shows is weighted.  The draws take writers with replacement, so
-    a writer whose pages all moved one way counts once, not per page.  ``None`` when the two share
-    no page: two runs of different pages are not compared.
-    """
-    shared = sorted(set(run) & set(baseline))
-    if not shared:
-        return None
-    sign = 1.0 if higher_is_better else -1.0
-    clusters: dict[str, list[tuple[float, float]]] = {}
-    for page in shared:
-        weight = 1.0 if weights is None else weights.get(page, 0.0)
-        clusters.setdefault(writers.get(page, f"unknown:{page}"), []).append(
-            (weight, sign * (run[page] - baseline[page]))
-        )
-    names = sorted(clusters)
-    chosen = random.Random(seed)
-    means = sorted(
-        _mean([one for _ in names for one in clusters[names[chosen.randrange(len(names))]]])
-        for _ in range(draws)
-    )
-    return Interval(
-        delta=_mean([one for name in names for one in clusters[name]]),
-        low=_percentile(means, LOW),
-        high=_percentile(means, HIGH),
-    )
-
-
-def _mean(pairs: Sequence[tuple[float, float]]) -> float:
-    """Return the weighted mean of ``(weight, difference)`` pairs; 0 when they weigh nothing."""
-    whole = sum(weight for weight, _value in pairs)
-    return sum(weight * value for weight, value in pairs) / whole if whole else 0.0
 
 
 def _cell(share: float | None) -> str:
@@ -172,7 +103,7 @@ def rows(
             if not pages:
                 continue
             theirs = _pages(baseline.record, group=one, split=split) if baseline else []
-            cer, kept = _intervals(pages, theirs)
+            cer, kept = intervals(pages, theirs)
             totals = Totals.of(pages)
             lines.append(
                 f"| `{one_run.name}` | `{header.model}` | {header.prompt} | {header.preset} "
@@ -185,7 +116,7 @@ def rows(
     return lines
 
 
-def _intervals(
+def intervals(
     mine: Sequence[PageNumbers], theirs: Sequence[PageNumbers]
 ) -> tuple[Interval | None, Interval | None]:
     """Return the CER and kept-mistakes intervals of *mine* against *theirs*, the baseline's.
@@ -195,21 +126,59 @@ def _intervals(
     """
     if not theirs:
         return None, None
-    writers = {page.page: page.writer or f"unknown:{page.page}" for page in mine}
     return (
-        paired(
-            {page.page: page.cer for page in mine},
-            {page.page: page.cer for page in theirs},
-            writers,
-            weights={page.page: float(page.characters) for page in mine},
-        ),
-        paired(
-            {page.page: page.kept for page in mine if page.kept is not None},
-            {page.page: page.kept for page in theirs if page.kept is not None},
-            writers,
-            higher_is_better=True,
-        ),
+        _difference(mine, theirs, value=lambda page: page.cer, weight=_characters),
+        _difference(mine, theirs, value=lambda page: page.kept, higher_is_better=True),
     )
+
+
+def _characters(page: PageNumbers) -> float:
+    """Return the weight of a page's CER: the characters the rate is a share of."""
+    return float(page.characters)
+
+
+def _difference(
+    mine: Sequence[PageNumbers],
+    theirs: Sequence[PageNumbers],
+    *,
+    value: Callable[[PageNumbers], float | None],
+    weight: Callable[[PageNumbers], float] | None = None,
+    higher_is_better: bool = False,
+) -> Interval | None:
+    """Return the interval of *value*, *mine* against *theirs*, drawn over the writers.
+
+    ``None`` when the two share no page that holds a value: two runs of different pages are not
+    compared.  Each page counts by its weight, or one when *weight* is ``None``, as the rate the
+    column shows is weighted.
+    """
+    weigh = (lambda _page: 1.0) if weight is None else weight
+    baseline = {page.page: value(page) for page in theirs}
+    writers: dict[str, list[tuple[float, float]]] = {}
+    for page in mine:
+        other = baseline.get(page.page)
+        own = value(page)
+        if other is None or own is None:
+            continue
+        writers.setdefault(page.writer or f"unknown:{page.page}", []).append(
+            (weigh(page), own - other)
+        )
+    if not writers:
+        return None
+    sign = 1.0 if higher_is_better else -1.0
+    return paired(
+        {"writers": writers},
+        lambda drawn: _weighted(drawn, sign),
+        seed=SEED,
+    )
+
+
+def _weighted(drawn: Sequence[Sequence[tuple[float, float]]], sign: float) -> float:
+    """Return the weighted mean of the drawn writers' ``(weight, difference)`` pairs, signed."""
+    pairs = [pair for writer in drawn for pair in writer]
+    whole = sum(weight for weight, _value in pairs)
+    if not whole:
+        return 0.0
+    return sign * sum(weight * value for weight, value in pairs) / whole
 
 
 def speed_rows(records: Iterable[Stored], *, group: str = "", split: str = "") -> list[str]:
@@ -286,16 +255,29 @@ def table(
     group: str = "",
     split: str = "",
 ) -> str:
-    """Return the report as one markdown text: the runs, then their seconds and repeats."""
-    parts = ["\n".join(rows(records, baseline=baseline, group=group, split=split))]
+    """Return the report as one markdown text: the runs, then their seconds and repeats.
+
+    Scores stand side by side only when one scorer version made them: the baseline's, or without a
+    baseline the newest the runs hold.  Seconds do not depend on it, so their table keeps all runs.
+    """
+    version = (
+        baseline.header.scorer_version
+        if baseline
+        else max((one.header.scorer_version for one in records), default=0)
+    )
+    scored = [one for one in records if one.header.scorer_version == version]
+    parts = ["\n".join(rows(scored, baseline=baseline, group=group, split=split))]
     speed = speed_rows(records, group=group, split=split)
     if speed:
         parts.append("## Seconds per page\n\n" + "\n".join(speed))
-    spread = spread_rows(records, group=group, split=split)
+    spread = spread_rows(scored, group=group, split=split)
     if spread:
         parts.append("## Repeats\n\n" + "\n".join(spread))
     if any(page.shared for one in records for page in _pages(one.record, group=group, split=split)):
         parts.append(SHARED_NOTE)
+    others = [f"`{one.name}`" for one in records if one.header.scorer_version != version]
+    if others:
+        parts.append(SCORER_NOTE.format(version=version, names=", ".join(others)))
     return "\n\n".join(parts)
 
 

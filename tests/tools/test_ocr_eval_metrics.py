@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import time
 
-from tools.ocr_eval import metrics
+import pytest
+
+from tools.ocr_eval import metrics, records
 
 
 def test_reference_takes_the_braces_off_and_marks_the_illegible() -> None:
@@ -28,6 +30,52 @@ def test_cer_counts_the_letters_read_wrongly() -> None:
 
     assert score.cer == 0.2
     assert score.words == 1
+
+
+def test_a_word_is_the_apps_own_token() -> None:
+    """Given a transcription with a hyphenated word
+    When   it is scored against itself
+    Then   the word is the three tokens the app's word diff reads, so a page is counted as the
+           word diff counts it
+    """
+    score = metrics.score("Die E-Mail kam an", "Die E-Mail kam an")
+
+    assert score.words == 6
+    assert score.cer == 0.0
+
+
+PINNED = (0.23076923076923078, 0.625, 0.875, 0.0, 8, (1, 2, 3, 5, 6))
+"""CER, WER, bag WER, kept mistakes, words and the missed positions of one pinned reading."""
+
+
+@pytest.mark.parametrize(
+    ("transcription", "braced"),
+    [
+        ("die {E-mal} da", {1, 3}),
+        ("ja {Fehler,} nein", {1}),
+        ("ja {,} nein", {1}),
+    ],
+)
+def test_punctuation_beside_a_misspelt_word_is_no_kept_mistake(
+    transcription: str, braced: set[int]
+) -> None:
+    """Given braces around a compound, a word with a comma, or a comma alone
+    When   reference_of() reads them
+    Then   the words are marked, and punctuation only where the braces hold nothing else
+    """
+    assert metrics.reference_of(transcription).braced == braced
+
+
+def test_the_scores_are_pinned_to_the_scorer_version() -> None:
+    """Given a reading with a lost hyphen, a corrected word and an illegible one
+    When   it is scored
+    Then   the figures are the pinned ones of the scorer version, so scoring cannot change while
+           the version stays
+    """
+    found = metrics.score("Die EMail, zusammen heute an", "Die {E-mal}, {zu sammen} [?] an")
+
+    assert records.SCORER_VERSION == 2
+    assert PINNED == (found.cer, found.wer, found.bag_wer, found.kept, found.words, found.missed)
 
 
 def test_an_illegible_word_matches_any_one_word() -> None:

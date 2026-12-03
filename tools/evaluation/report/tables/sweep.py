@@ -19,6 +19,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 from ...core.performance import per_100_words
+from ...core.stats import Interval
 from .. import groups, stats, summary
 
 DECIDING_LANGUAGES: tuple[str, ...] = groups.DECIDING_LANGUAGES
@@ -54,7 +55,7 @@ class SweepRow:
     fixed_per_page: float | None
     wrong_per_page: float | None
     missed_per_page: float | None
-    delta: stats.Interval | None
+    delta: Interval | None
     """The difference of the deciding mean F0.5 against the reference row, with its interval."""
     comparable: bool = True
     """Whether the reference row was measured alike and holds the same texts, so a Δ exists."""
@@ -228,7 +229,7 @@ def _answer_tokens_per_text(group: groups.RunGroup) -> float | None:
 
 def _difference(
     group: groups.RunGroup, reference: groups.RunGroup, corrections: bool
-) -> stats.Interval | None:
+) -> Interval | None:
     """Return the interval of the deciding mean F0.5 of *group* minus *reference*, or ``None``.
 
     ``None`` too for a reference the group cannot be compared with (another machine, window or

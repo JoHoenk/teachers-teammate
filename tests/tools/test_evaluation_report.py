@@ -21,6 +21,7 @@ from teachers_teammate.domain.proofreading.edits import EditPart
 from teachers_teammate.domain.proofreading.review import CorrectionReview, EditNote
 
 from tools.evaluation.core import protocol_table
+from tools.evaluation.core.stats import Interval
 from tools.evaluation.core.labels import ReferenceLabel
 from tools.evaluation.core.manifest import Manifest, ManifestItem
 from tools.evaluation.core.modes import Exchange, Step
@@ -896,8 +897,8 @@ def test_a_model_that_fixes_everything_is_better(tmp_path):
 
     assert interval.delta > 0
     assert interval.low > 0
-    assert interval.verdict() is stats.Verdict.BETTER
-    assert interval.negated().verdict() is stats.Verdict.WORSE
+    assert stats.interval_verdict(interval) is stats.Verdict.BETTER
+    assert stats.interval_verdict(interval.negated()) is stats.Verdict.WORSE
 
 
 def test_a_verdict_without_a_page_band_is_the_intervals(tmp_path):
@@ -910,7 +911,9 @@ def test_a_verdict_without_a_page_band_is_the_intervals(tmp_path):
     one = _group_fixing(tmp_path / "one", records, tuple(record.id for record in records[:11]))
     other = _group_fixing(tmp_path / "other", records, ("de-12",))
 
-    assert stats.paired_bootstrap(one, other)["F0.5"].verdict() is stats.Verdict.BETTER
+    assert (
+        stats.interval_verdict(stats.paired_bootstrap(one, other)["F0.5"]) is stats.Verdict.BETTER
+    )
     assert stats.verdict_of(one, other) is stats.Verdict.BETTER
 
 
@@ -927,7 +930,9 @@ def test_a_loss_on_the_page_band_turns_the_verdict_into_a_tie(tmp_path):
     one = _group_fixing(tmp_path / "one", records, tuple(record.id for record in records[:11]))
     other = _group_fixing(tmp_path / "other", records, ("de-12",))
 
-    assert stats.paired_bootstrap(one, other)["F0.5"].verdict() is stats.Verdict.BETTER
+    assert (
+        stats.interval_verdict(stats.paired_bootstrap(one, other)["F0.5"]) is stats.Verdict.BETTER
+    )
     assert stats.verdict_of(one, other) is stats.Verdict.TIE
 
 
@@ -956,6 +961,39 @@ def test_a_language_that_does_not_decide_does_not_move_the_draws(tmp_path):
     assert alone == shared
 
 
+PINNED = {
+    "F0.5": (0.2362228103253139, -0.02553827954763474, 0.5418023550788763, 0.0385, 0.9655),
+    "recall": (0.27976190476190477, -0.01785714285714285, 0.5773809523809523, 0.0345, 0.9695),
+    "precision": (0.2038461538461539, -0.029120879120879184, 0.5223443223443224, 0.0405, 0.9635),
+    "coverage": (0.0, 0.0, 0.0, 1.0, 1.0),
+}
+"""Per measure: delta, low, high, P(not better), P(not worse)."""
+
+
+def test_the_intervals_of_two_languages_are_pinned(tmp_path):
+    """
+    Given  two groups of German and English texts, each fixing other texts
+    When   the paired bootstrap is drawn with the report's seed
+    Then   every figure is the pinned one, so a change of the draws cannot go unnoticed
+    """
+    records = (
+        *(_record(id=f"de-{number:02d}") for number in range(1, 13)),
+        *(_record(id=f"en-{number:02d}", language="en") for number in range(1, 8)),
+    )
+    names = [record.id for record in records]
+    one = _group_fixing(tmp_path / "one", records, tuple(names[::2] + names[1:6:2]))
+    other = _group_fixing(tmp_path / "other", records, tuple(names[::3]))
+
+    found = {
+        name: (one.delta, one.low, one.high, one.p_not_better, one.p_not_worse)
+        for name, one in stats.paired_bootstrap(one, other).items()
+    }
+
+    assert found.keys() == PINNED.keys()
+    for name, figures in PINNED.items():
+        assert found[name] == pytest.approx(figures, abs=1e-12), name
+
+
 def test_a_verdict_of_a_pair_the_bootstrap_cannot_judge_is_none(tmp_path):
     """
     Given  two groups of one text that were measured at two context windows
@@ -969,27 +1007,27 @@ def test_a_verdict_of_a_pair_the_bootstrap_cannot_judge_is_none(tmp_path):
     assert stats.verdict_of(one, other) is None
 
 
-def test_a_gap_below_the_minimum_effect_is_a_tie():
+def test_a_gap_below_the_minimum_effect_is_a_tie() -> None:
     """
     Given  an interval whose lower bound is above zero but whose gap is below the minimum effect
     When   the verdict is read
     Then   it is a tie, because a gap that small is not worth a reader's attention
     """
-    interval = stats.Interval(delta=0.005, low=0.001, high=0.009, p_not_better=0.0, p_not_worse=1.0)
+    interval = Interval(delta=0.005, low=0.001, high=0.009, p_not_better=0.0, p_not_worse=1.0)
 
-    assert interval.verdict() is stats.Verdict.TIE
-    assert interval.verdict(minimum=0.0) is stats.Verdict.BETTER
+    assert stats.interval_verdict(interval) is stats.Verdict.TIE
+    assert stats.interval_verdict(interval, minimum=0.0) is stats.Verdict.BETTER
 
 
-def test_an_interval_that_straddles_zero_is_a_tie():
+def test_an_interval_that_straddles_zero_is_a_tie() -> None:
     """
     Given  an interval that straddles zero
     When   the verdict is read
     Then   it is a tie, because the sampler could have produced the gap
     """
-    interval = stats.Interval(delta=0.2, low=-0.1, high=0.5, p_not_better=0.2, p_not_worse=0.8)
+    interval = Interval(delta=0.2, low=-0.1, high=0.5, p_not_better=0.2, p_not_worse=0.8)
 
-    assert interval.verdict() is stats.Verdict.TIE
+    assert stats.interval_verdict(interval) is stats.Verdict.TIE
 
 
 def test_two_groups_of_other_languages_have_no_interval(tmp_path):

@@ -104,6 +104,7 @@ def _record(
             set_version=set_version,
             memory_mb=6144,
             licence="Apache-2.0",
+            scorer_version=records.SCORER_VERSION,
         ),
         pages=(
             records.PageNumbers(

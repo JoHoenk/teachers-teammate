@@ -17,10 +17,22 @@ def _set(root: Path, text: str = "Der {Hund} bellt laut") -> pages.PageSet:
     return pages.load(root)
 
 
-def _run(model: str, missed: tuple[int, ...], *, words: int = 4) -> runs.Stored:
+def _run(
+    model: str,
+    missed: tuple[int, ...],
+    *,
+    words: int = 4,
+    scorer_version: int = records.SCORER_VERSION,
+) -> runs.Stored:
     """Return a run of *model* that missed the words at *missed* on page s01."""
     record = records.RunRecord(
-        header=records.Header(model=model, engine="ollama", prompt="app", preset="R"),
+        header=records.Header(
+            model=model,
+            engine="ollama",
+            prompt="app",
+            preset="R",
+            scorer_version=scorer_version,
+        ),
         pages=(
             records.PageNumbers(
                 page="s01",
@@ -66,6 +78,19 @@ def test_a_braced_word_is_named_as_the_student_s_mistake(tmp_path: Path) -> None
     )
 
     assert [(one.word, one.braced) for one in named] == [("Hund", True)]
+
+
+def test_a_run_of_another_scorer_version_is_left_out(tmp_path: Path) -> None:
+    """Given three models that missed one word, one of them scored with an older version
+    When   the suspects are found
+    Then   the older run is left out and said, because its positions count other tokens
+    """
+    found = [_run("a", (2,)), _run("b", (2,)), _run("c", (2,), scorer_version=1)]
+
+    named, notes = suspects.suspects(found, _set(tmp_path))
+
+    assert named == []
+    assert notes == [f"{found[2].name}: scored with another scorer version"]
 
 
 def test_too_few_models_name_nothing(tmp_path: Path) -> None:

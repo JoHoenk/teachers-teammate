@@ -42,7 +42,7 @@ rebuilt from the pointers, so every score can be recomputed from the source.
 | --- | --- | --- | --- |
 | `format` | the layout of a JSON file | every file | whoever changes the format |
 | `eval_version` | which requests a run measured: prompts, answer format, window | `core/protocol.json`, looked up by the header's `protocol.fingerprint` | by hand; `evaluate run` refuses an unknown fingerprint |
-| `scorer_version` | how the numbers are computed | `SCORER_VERSION` in `report/score.py` | by hand; the golden-number tests fail until it is raised |
+| `scorer_version` | how the numbers are computed | `SCORER_VERSION` in `report/score.py`; for an OCR run in `tools/ocr_eval/records.py`, kept in its header | by hand; the golden-number tests fail until it is raised |
 | `tool_revision` | the tools' commit | every session line | git; information only |
 
 `core/protocol.json` lists each protocol version with its date, accepted fingerprints and reason.

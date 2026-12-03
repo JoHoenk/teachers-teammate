@@ -391,7 +391,7 @@ class StructuredOutputCheck:
         window: int = BASE_NUM_CTX,
         rule: CheckRule | None = None,
         timeout: float = 300.0,
-        compact_json: str = "catalog",
+        compact_json: str = "off",
         deadline: float | None = None,
     ):
         """Check every fixture over *ports*, the app's connection to a model by its tag.

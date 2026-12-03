@@ -629,8 +629,8 @@ class TextSmokeCheck:
     def _ask(self, tag: str, fixture: Fixture, temperature: float) -> TextAnswer:
         """Send the text-mode request for *fixture* once and return what came back."""
         from teachers_teammate.application.ports import StepRequest  # noqa: PLC0415
-        from teachers_teammate.domain.model_catalog import request_profile  # noqa: PLC0415
         from teachers_teammate.domain.providers import OLLAMA_PROVIDER  # noqa: PLC0415
+        from teachers_teammate.domain.request_profile import request_profile  # noqa: PLC0415
 
         source = text_of(fixture).text
         system, user = self._request(fixture.language, fixture.text_format, source)

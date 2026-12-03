@@ -6,14 +6,14 @@ from dataclasses import replace
 import os
 from typing import TYPE_CHECKING
 
-from teachers_teammate.domain.model_catalog import request_profile
 from teachers_teammate.domain.providers import OLLAMA_PROVIDER
+from teachers_teammate.domain.request_profile import request_profile
 
 if TYPE_CHECKING:
     from teachers_teammate.domain.request_profile import RequestProfile
 
-COMPACT_JSON_CHOICES: tuple[str, ...] = ("catalog", "on", "off")
-"""What ``--compact-json`` accepts: the catalog's choice per model, or one value for all."""
+COMPACT_JSON_CHOICES: tuple[str, ...] = ("off", "on")
+"""What ``--compact-json`` accepts; the app asks without the rule."""
 
 
 def default_ollama_url() -> str:
@@ -37,21 +37,19 @@ STANDARD_PROMPT = "standard"
 def request_profile_for(
     model: str,
     *,
-    compact_json: str = "catalog",
+    compact_json: str = "off",
     temperature: float | None = None,
     options: tuple[tuple[str, float], ...] = (),
     prompt: str = "",
 ) -> RequestProfile:
-    """Return the profile *model* is asked with, as the app would ask it.
+    """Return the profile *model* is asked with: the app's, with the command line's overrides.
 
-    The catalog's profile is the base: its compact-JSON choice, step ① at its measured
-    temperature (``STEP_ONE_TEMPERATURES``, else ``STEP_ONE_DEFAULT_TEMPERATURE``) and steps ② and
-    ③ at the maker's.  ``--compact-json on``/``off`` overrides the rule for every model, and an
-    explicit ``--temperature`` overrides the temperature of step ① only.
+    ``--compact-json on`` adds the compact rule, and an explicit ``--temperature`` overrides the
+    temperature of step ① only.
 
     Args:
         model: The tag the request goes to.
-        compact_json: ``catalog`` (the model's own choice), ``on`` or ``off``.
+        compact_json: ``on`` or ``off``.
         temperature: The temperature to send, or ``None`` for the model's own.
         options: Sampling values for step ① besides the temperature (``--option``); empty leaves
             the model's tag in charge.
@@ -60,11 +58,7 @@ def request_profile_for(
             the standard prompt to a model that has a variant (to measure the two against each
             other).
     """
-    profile = request_profile(model, OLLAMA_PROVIDER)
-    if compact_json == "on":
-        profile = replace(profile, compact_json=True)
-    elif compact_json == "off":
-        profile = replace(profile, compact_json=False)
+    profile = replace(request_profile(model, OLLAMA_PROVIDER), compact_json=compact_json == "on")
     if temperature is not None:
         # ``--temperature`` is the temperature of step ① (the one that rewrites the text); the
         # JSON-answering steps ② and ③ keep their own.

@@ -33,7 +33,7 @@ from teachers_teammate.domain.hardware_profile import (
     HardwareDetection,
     HardwareProfile,
 )
-from teachers_teammate.domain.model_catalog import request_profile
+from teachers_teammate.domain.request_profile import request_profile
 from teachers_teammate.domain.ocr_engines import ENGINE_OLLAMA, ENGINE_PPOCR
 from teachers_teammate.domain.ollama_address import (
     ServerAddress,

@@ -296,7 +296,7 @@ def _check(chat: _ScriptedChat, **kwargs) -> StructuredOutputCheck:
     return StructuredOutputCheck(ports, window=chat.num_ctx, **kwargs)
 
 
-def _smoke_of(chat: _ScriptedChat, *, compact_json: str = "catalog", probe=None) -> Smoke:
+def _smoke_of(chat: _ScriptedChat, *, compact_json: str = "off", probe=None) -> Smoke:
     """Run the smoke check of one setup against *chat* and return its result."""
     check = _check(chat, compact_json=compact_json)
     return SmokeCheck(check, probe=probe).run(CANDIDATE, 0.2)

@@ -26,7 +26,7 @@ from teachers_teammate.domain.hardware_profile import (
     choose_profile,
     comfortable_model_gb,
 )
-from teachers_teammate.domain.model_catalog import find_spec, request_profile
+from teachers_teammate.domain.model_catalog import find_spec
 from teachers_teammate.domain.performance_estimate import (
     PROOFREADING_STEPS,
     TYPICAL_PAGE_WORDS,
@@ -37,6 +37,7 @@ from teachers_teammate.domain.performance_estimate import (
 )
 from teachers_teammate.domain.proofreading.result import DEFAULT_EXCHANGE_COST
 from teachers_teammate.domain.providers import OLLAMA_PROVIDER
+from teachers_teammate.domain.request_profile import request_profile
 
 from ...core.machines import Machine
 from ...core.modes import ALL_STEPS, DEFAULT_EXCHANGE

@@ -20,6 +20,7 @@ from teachers_teammate.application.ports import ModelPort
 from teachers_teammate.domain.proofreading.result import CorrectionOutcome
 from teachers_teammate.exceptions import StageError, StageErrorKind
 from teachers_teammate.interfaces import Corrector
+from tests._catalog import catalog_patched
 from tools.evaluation.core.modes import (
     ALL_STEPS,
     AnswerMode,
@@ -904,17 +905,17 @@ def test_the_file_of_a_run_is_named_by_the_prompt_its_requests_carry(
            axis default, so it carries no tag — and the third its own, so a file never holds
            answers of two prompts
     """
-    from teachers_teammate.domain.request_profile import STEP_ONE_PROMPTS  # noqa: PLC0415
+    with catalog_patched(MODEL, step_one_prompt="keep"):
+        harness = _Harness()
 
-    monkeypatch.setitem(STEP_ONE_PROMPTS, MODEL, "keep")
-    harness = _Harness()
+        def planned(prompt: str) -> str:
+            matrix = _matrix(
+                tmp_path, setups=((Exchange.TEXT_FIRST, (Step.CORRECT,)),), prompt=prompt
+            )
+            return _planned(matrix, harness.probe).sessions[0].path.name
 
-    def planned(prompt: str) -> str:
-        matrix = _matrix(tmp_path, setups=((Exchange.TEXT_FIRST, (Step.CORRECT,)),), prompt=prompt)
-        return _planned(matrix, harness.probe).sessions[0].path.name
-
-    assert "step_one_prompt-keep" in planned("")
-    assert "step_one_prompt" not in planned("standard")
-    assert "step_one_prompt-find" in planned("find")
-    standard = _matrix(tmp_path, prompt="standard").profile_of(MODEL, 0.2)
-    assert standard.correct.prompt == ""
+        assert "step_one_prompt-keep" in planned("")
+        assert "step_one_prompt" not in planned("standard")
+        assert "step_one_prompt-find" in planned("find")
+        standard = _matrix(tmp_path, prompt="standard").profile_of(MODEL, 0.2)
+        assert standard.correct.prompt == ""

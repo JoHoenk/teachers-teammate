@@ -33,7 +33,7 @@ from ..domain.context_budget import BASE_NUM_CTX
 from ..domain.correction_policy import CorrectionOutput, normalize_output_mode
 from ..domain.engine_specs import steps_of
 from ..domain.hardware_profile import HardwareDetection
-from ..domain.model_catalog import AnswerLength, ModelCategory, find_spec, request_profile
+from ..domain.model_catalog import AnswerLength, ModelCategory, find_spec
 from ..domain.model_fit import rate_model
 from ..domain.ocr_engines import reads_with_model
 from ..domain.ollama_address import normalize_ollama_url
@@ -62,7 +62,7 @@ from ..domain.performance_estimate import (
 )
 from ..domain.proofreading.result import StepName
 from ..domain.providers import OLLAMA_PROVIDER, is_self_hosted
-from ..domain.request_profile import RequestProfile
+from ..domain.request_profile import RequestProfile, request_profile
 from ..domain.speed_records import (
     RunSample,
     SampleKey,

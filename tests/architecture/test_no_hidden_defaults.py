@@ -29,7 +29,7 @@ ENTRY_POINTS = (
 )
 
 #: The functions that decide what is sent to a model: the provider is part of the question.
-REQUEST_PROFILES = frozenset({"request_profile", "profile_for", "review_temperature"})
+REQUEST_PROFILES = frozenset({"request_profile", "review_temperature"})
 
 #: The collaborators a module must be given, never build for itself: a store, the reporter, the
 #: preview images' store, the cache reconciler, the factory of the run's parts, and the client of

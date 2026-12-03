@@ -725,8 +725,8 @@ def _run_command(sub) -> None:
         action="append",
         default=None,
         help="Run step ① at temperature X (repeatable).  Without it a model is asked as the app "
-        "asks it: step ① at its measured temperature (STEP_ONE_TEMPERATURES, else "
-        "STEP_ONE_DEFAULT_TEMPERATURE), steps ② and ③ at the maker's.  X moves step ① only.",
+        "asks it: step ① at its measured temperature, steps ② and ③ at the maker's.  X moves "
+        "step ① only.",
     )
     run.add_argument(
         "--option",
@@ -751,9 +751,9 @@ def _run_command(sub) -> None:
     run.add_argument(
         "--compact-json",
         choices=defaults.COMPACT_JSON_CHOICES,
-        default="catalog",
-        help="Ask with the compact-answer rule: 'catalog' (each model's profile, default), 'on' "
-        "or 'off' for every model.  Runs with different settings never pool.",
+        default="off",
+        help="Ask with the compact-answer rule for every model (default: off, as the app asks). "
+        "Runs with different settings never pool.",
     )
     run.add_argument(
         "--language",

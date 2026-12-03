@@ -106,7 +106,9 @@ Dependencies point inward: domain ← application ← infrastructure, presentati
   a file *skipped*, not an error.
 - Reader output changes → bump `READER_VERSION`; automatic image preparation changes → bump
   `AUTO_VERSION`.
-- Temperatures only through `request_profile()` / `review_temperature()`.
+- Temperatures only through `request_profile()` / `review_temperature()` in
+  `domain/request_profile.py`; a catalogued model's temperatures and prompt variant live on its
+  spec, the tag tables are for models the catalog does not list.
 - The system prompts in `domain/correction_prompts.py` are fixed: not editable, no output-format
   rules. A measured step ① variant's text never changes; another text is another id.
 

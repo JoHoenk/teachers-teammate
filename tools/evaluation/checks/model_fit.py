@@ -16,10 +16,9 @@ from typing import Any, Protocol
 
 from teachers_teammate.domain.context_budget import BASE_NUM_CTX, CONTEXT_STEPS
 from teachers_teammate.domain.hardware_profile import HardwareProfile, comfortable_model_gb
-from teachers_teammate.domain.model_catalog import request_profile
 from teachers_teammate.domain.providers import OLLAMA_PROVIDER
 from teachers_teammate.domain.request_figures import RequestFigures
-from teachers_teammate.domain.request_profile import proofreading_options
+from teachers_teammate.domain.request_profile import proofreading_options, request_profile
 
 from ..core.constants import CARD_USED_TOLERANCE_BYTES, CPU_ONLY_OPTIONS
 from ..core.sizes import (

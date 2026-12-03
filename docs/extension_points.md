@@ -302,13 +302,14 @@ and the Check page"
 
 ## Model temperatures
 
-Teachers set none. `domain/request_profile.py` holds `STEP_ONE_TEMPERATURES` (measured per model,
-else `STEP_ONE_DEFAULT_TEMPERATURE`) for step ①, and `MAKER_TEMPERATURES` (the model
-card) for steps ② and ③ and the content review. A `RequestProfile` carries one `StepProfile`
-(temperature, `think`, `options`) per step; `options` are sampling values besides the
-temperature (`SAMPLING_OPTIONS`), empty = the model's own tag decides. The cache key and the
-evaluation tools use the same `request_profile(tag, provider)` / `review_temperature()`. See
-{doc}`development` → "Request profiles: temperatures and prompts per model"
+Teachers set none. A catalogued model carries them on its spec: `step_one_temperature` (measured,
+step ①) and `maker_temperature` (the model card: steps ②, ③ and the content review).
+`domain/request_profile.py` holds `STEP_ONE_TEMPERATURES` and `MAKER_TEMPERATURES` for models the
+catalog does not list. A `RequestProfile` carries one `StepProfile` (temperature, `think`,
+`options`) per step; `options` are sampling values besides the temperature (`SAMPLING_OPTIONS`),
+empty = the model's own tag decides. The cache key and the evaluation tools use the same
+`request_profile(tag, provider)` / `review_temperature()`. See {doc}`development` → "Request
+profiles: temperatures and prompts per model"
 
 ## New proofreading exchange
 
@@ -330,12 +331,13 @@ its answer against the text it sent, never against the raw text. See {doc}`devel
 
 The three system prompts (`CORRECT_SYSTEM`, `EXPLAIN_SYSTEM`, `UNCLEAR_SYSTEM`,
 `PROMPT_VERSION`) are in `domain/correction_prompts.py`; languages, level and the teacher's notes
-travel in the user message. Step ① variants: `CORRECT_VARIANTS`, adopted per model in
-`STEP_ONE_PROMPTS`, hashed into the cache key by `prompt_identity()`. A step's key is what
-travels; the heading a teacher reads over its prompt is `texts/review.py:PROMPT_STEP_TITLES`.
-Answer schemas of steps ② and ③: `application/engines/_schemas.py`; retry and repair rules:
-`application/engines/_runner.py:StepRunner`. See {doc}`development` → "Request profiles: temperatures and prompts per
-model"
+travel in the user message. Step ① variants: `CORRECT_VARIANTS`, adopted per model on its spec
+(`OllamaModelSpec.step_one_prompt`), hashed into the cache key by `prompt_identity()`. A step's key
+is what travels; the heading a teacher reads over its prompt is
+`texts/review.py:PROMPT_STEP_TITLES`. Answer schemas of steps ② and ③:
+`application/engines/_schemas.py`; retry and repair rules:
+`application/engines/_runner.py:StepRunner`. See {doc}`development` → "Request profiles:
+temperatures and prompts per model"
 
 ## Stored review / Word file explanations
 

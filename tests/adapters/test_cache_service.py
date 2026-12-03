@@ -44,6 +44,7 @@ from teachers_teammate.infrastructure.workflow.cache_service import (
     CacheContext,
     CacheReconciliationService,
 )
+from tests._catalog import catalog_patched
 from tests.conftest import make_config, make_key_facts
 
 _PDF = Path("worksheet.pdf")
@@ -501,8 +502,6 @@ def test_correction_config_hash_changes_with_the_step_one_temperature(tmp_path: 
     When   _correction_config_hash() is called before and after
     Then   the two hashes differ (the temperature is part of what is sent)
     """
-    from teachers_teammate.domain.request_profile import STEP_ONE_TEMPERATURES  # noqa: PLC0415
-
     svc, _, _ = _make_svc(
         tmp_path,
         correction_enabled=True,
@@ -510,7 +509,7 @@ def test_correction_config_hash_changes_with_the_step_one_temperature(tmp_path: 
         correction_model="gemma4:e4b",
     )
     before = svc._correction_config_hash()
-    with patch.dict(STEP_ONE_TEMPERATURES, {"gemma4:e4b": 0.5}):
+    with catalog_patched("gemma4:e4b", step_one_temperature=0.5):
         assert svc._correction_config_hash() != before
 
 
@@ -520,8 +519,6 @@ def test_eval_config_hash_changes_with_the_recommended_temperature(tmp_path: Pat
     When   _eval_config_hash() is called before and after
     Then   the two hashes differ (the temperature affects evaluation cache invalidation)
     """
-    from teachers_teammate.domain.request_profile import MAKER_TEMPERATURES  # noqa: PLC0415
-
     svc, _, _ = _make_svc(
         tmp_path,
         evaluation_enabled=True,
@@ -529,7 +526,7 @@ def test_eval_config_hash_changes_with_the_recommended_temperature(tmp_path: Pat
         evaluate_model="gemma4:e4b",
     )
     before = svc._eval_config_hash()
-    with patch.dict(MAKER_TEMPERATURES, {"gemma4:e4b": 0.5}):
+    with catalog_patched("gemma4:e4b", maker_temperature=0.5):
         assert svc._eval_config_hash() != before
 
 
@@ -1122,23 +1119,15 @@ def test_the_window_setting_does_not_change_the_fingerprint_of_an_online_provide
     assert _correction_key(auto) == _correction_key(pinned)
 
 
-def test_a_profile_change_changes_the_cache_key_of_that_model_only(tmp_path: Path) -> None:
+def test_a_measured_value_changes_the_cache_key_of_that_model_only(tmp_path: Path) -> None:
     """
-    Given  two catalog models, one of which gets a smaller explanation batch
+    Given  two catalog models, one of which gets another measured step-① temperature
     When   the correction fingerprint is computed for each model, before and after
-    Then   only the changed model's key moves, because the profile is resolved per model
+    Then   only the changed model's key moves, because the facts are read from its own spec
     """
-    from teachers_teammate.domain import model_catalog  # noqa: PLC0415
-    from teachers_teammate.domain.model_catalog import OLLAMA_CATALOG  # noqa: PLC0415
 
     changed = "gemma4:e4b"
     untouched = "qwen3:4b"
-    catalog = tuple(
-        replace(spec, request_profile=replace(spec.request_profile, explain_batch=5))
-        if spec.tag == changed
-        else spec
-        for spec in OLLAMA_CATALOG
-    )
     configs = {
         tag: make_config(
             tmp_path, correction_enabled=True, correction_provider="ollama", correction_model=tag
@@ -1147,7 +1136,7 @@ def test_a_profile_change_changes_the_cache_key_of_that_model_only(tmp_path: Pat
     }
     before = {tag: _correction_key(cfg) for tag, cfg in configs.items()}
 
-    with patch.object(model_catalog, "OLLAMA_CATALOG", catalog):
+    with catalog_patched(changed, step_one_temperature=0.9):
         after = {tag: _correction_key(cfg) for tag, cfg in configs.items()}
 
     assert after[changed] != before[changed]
@@ -1321,15 +1310,13 @@ def test_the_cache_service_keys_the_window_it_was_given(tmp_path: Path) -> None:
 
 
 def test_a_changed_temperature_of_steps_two_and_three_changes_the_correction_key(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
     """
     Given  an Ollama config and a release that changes the maker's temperature of its model
     When   the correction fingerprint is computed before and after
     Then   the key differs, though step ①'s measured temperature is the same
     """
-    from teachers_teammate.domain.request_profile import MAKER_TEMPERATURES  # noqa: PLC0415
-
     cfg = make_config(
         tmp_path,
         correction_enabled=True,
@@ -1338,31 +1325,28 @@ def test_a_changed_temperature_of_steps_two_and_three_changes_the_correction_key
     )
     before = _correction_key(cfg)
 
-    monkeypatch.setitem(MAKER_TEMPERATURES, "qwen3.5:9b", 0.5)
-
-    assert _correction_key(cfg) != before
+    with catalog_patched("qwen3.5:9b", maker_temperature=0.5):
+        assert _correction_key(cfg) != before
 
 
 def test_correction_config_hash_changes_with_a_prompt_variant_and_only_then(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path,
 ) -> None:
     """
     Given  a service, then the same service for a model that is sent a step-one prompt variant
     When   the correction hashes are compared
-    Then   they differ, so results made with another prompt are not served as fresh, while a model
-           without a variant keeps the hash it always had
+    Then   they differ, so results made with another prompt are not served as fresh, while the
+           model without a variant keeps the hash it always had
     """
-    from teachers_teammate.domain.request_profile import STEP_ONE_PROMPTS  # noqa: PLC0415
-
     svc, _, _ = _make_svc(
-        tmp_path, correction_enabled=True, correction_provider="ollama", correction_model="x:1"
+        tmp_path,
+        correction_enabled=True,
+        correction_provider="ollama",
+        correction_model="gemma4:e4b",
     )
     plain = svc._correction_config_hash()
-
-    monkeypatch.setitem(STEP_ONE_PROMPTS, "x:1", "keep")
-
-    assert svc._correction_config_hash() != plain
-    monkeypatch.delitem(STEP_ONE_PROMPTS, "x:1")
+    with catalog_patched("gemma4:e4b", step_one_prompt="keep"):
+        assert svc._correction_config_hash() != plain
     assert svc._correction_config_hash() == plain
 
 
@@ -1375,19 +1359,21 @@ def test_correction_config_hash_follows_the_text_of_a_variant_not_only_its_id(
     Then   the correction hash changes, so results made with the old text are not served as fresh
     """
     from teachers_teammate.domain import correction_prompts  # noqa: PLC0415
-    from teachers_teammate.domain.request_profile import STEP_ONE_PROMPTS  # noqa: PLC0415
 
     svc, _, _ = _make_svc(
-        tmp_path, correction_enabled=True, correction_provider="ollama", correction_model="x:1"
+        tmp_path,
+        correction_enabled=True,
+        correction_provider="ollama",
+        correction_model="gemma4:e4b",
     )
-    monkeypatch.setitem(STEP_ONE_PROMPTS, "x:1", "keep")
-    before = svc._correction_config_hash()
+    with catalog_patched("gemma4:e4b", step_one_prompt="keep"):
+        before = svc._correction_config_hash()
 
-    monkeypatch.setitem(
-        correction_prompts.CORRECT_VARIANTS, "keep", correction_prompts.KEEP_SYSTEM + " More."
-    )
+        monkeypatch.setitem(
+            correction_prompts.CORRECT_VARIANTS, "keep", correction_prompts.KEEP_SYSTEM + " More."
+        )
 
-    assert svc._correction_config_hash() != before
+        assert svc._correction_config_hash() != before
 
 
 # ── stage_hashes: what the teacher's work says about the stored stages ─────

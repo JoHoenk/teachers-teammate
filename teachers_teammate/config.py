@@ -24,13 +24,17 @@ from .domain.anonymization import (
 from .domain.correction_policy import CorrectionOutput
 from .domain.engine_specs import steps_of
 from .domain.hardware_profile import HardwareProfileSetting
-from .domain.model_catalog import request_profile
 from .domain.output_files import DocxFormat
 from .domain.page_preparation import PreparationRecipe
 from .domain.pdf_text_layer import PdfTextLayerMode, normalize_pdf_text_layer
 from .domain.proofreading.result import StepName
 from .domain.providers import default_model
-from .domain.request_profile import OCR_TEMPERATURE, RequestProfile, review_temperature
+from .domain.request_profile import (
+    OCR_TEMPERATURE,
+    RequestProfile,
+    request_profile,
+    review_temperature,
+)
 from .domain.setting_values import ContextSetting, PreprocessMethod
 from .settings_schema import (
     DEFAULTS,
@@ -285,9 +289,8 @@ class Config:
         """Return how the proofreading requests are built: the compact rule and the temperatures.
 
         The model's own profile, resolved for the provider.  Teachers set no temperature; step ①
-        runs at the value measured for it and steps ② and ③ at the one the model's maker
-        recommends (see :data:`~.domain.request_profile.STEP_ONE_TEMPERATURES` and
-        :data:`~.domain.request_profile.MAKER_TEMPERATURES`).
+        runs at the value measured for the model and steps ② and ③ at the one its maker
+        recommends (see :func:`~.domain.request_profile.request_profile`).
         """
         return request_profile(self.effective_correction_model, self.correction_provider)
 

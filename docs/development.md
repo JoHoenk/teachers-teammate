@@ -704,6 +704,9 @@ difference whose interval holds zero is none. `--split check` reads the side a c
 on. Where the runs hold them, two tables follow: *Seconds per page*, one row per ask and one column
 per machine, so a model's card and processor times stand side by side; and *Repeats*, how far the
 readings of one ask differ, which is the smallest difference between two models worth reading.
+Scores stand side by side only for runs of one scorer version, the baseline's or else the newest;
+`report` names the runs it leaves out, `suspects` reads only the current version, and
+`run --replace` scores a run again from its cached readings.
 
 `suspects` lines the records up against the local page set and prints the transcription's words
 that every run missed, among pages that runs of `suspects.LEAST_MODELS` models read: a candidate

@@ -307,7 +307,7 @@ convert -> store, input, core, metrics
 
 | Package | Holds |
 | --- | --- |
-| `core/` | records and formats, axes and keys (`axis_table`, `axes`), machines, modes, labels, languages, performance, size record (`sizes`), protocol table; the store writes with the app's atomic write (`teachers_teammate/tool_files.py`) |
+| `core/` | records and formats, axes and keys (`axis_table`, `axes`), machines, modes, labels, languages, performance, size record (`sizes`), protocol table, the paired bootstrap (`stats`); the store writes with the app's atomic write (`teachers_teammate/tool_files.py`) |
 | `metrics/` | scores of one text: word diff and edit matching (`quality`), GLEU, text loss |
 | `store/` | layout, reader and writer, validation, marks and accepted alternatives |
 | `input/` | test sets (`testset`), one module per corpus (`corpora/`) and per test set (`recipes/`) |

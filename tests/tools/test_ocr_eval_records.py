@@ -94,6 +94,20 @@ def test_a_measured_repeat_reads_back_as_it_was_written() -> None:
     records.validate(written.to_dict())
 
 
+def test_a_header_without_a_scorer_version_is_of_the_first() -> None:
+    """Given a stored record whose header names no scorer version
+    When   it is read back
+    Then   it is read, and counts as scored with version 1
+    """
+    stored = _record().to_dict()
+    del stored["header"]["scorer_version"]
+
+    read = records.RunRecord.from_dict(stored)
+
+    assert read.header.scorer_version == 1
+    records.validate(stored)
+
+
 def test_a_page_without_a_field_that_has_no_default_is_refused() -> None:
     """Given a stored page that lacks its character count
     When   the record is read back

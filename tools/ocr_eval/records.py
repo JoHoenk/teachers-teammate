@@ -29,6 +29,10 @@ from . import presets
 FORMAT = 4
 """The version of a record; a field changes with a bump, never silently."""
 
+SCORER_VERSION = 2
+"""How a page's figures are scored: a change of scoring raises it, and the figures of two
+versions are not compared (``evaluations/FORMAT.md``, *Versions*)."""
+
 TYPE = "ocr-run"
 """What a record file holds, so another kind of record in the store is not read as one."""
 
@@ -169,6 +173,8 @@ class Header:
     """What read the card's memory: ``amd`` or ``nvidia`` here, ``agent/<vendor>`` remotely."""
     vram_baseline_mb: int | None = None
     """The card's memory in use before the model was loaded; ``None`` without a sampler."""
+    scorer_version: int = 1
+    """The :data:`SCORER_VERSION` the pages were scored with; a header that names none is 1."""
 
 
 @dataclass(frozen=True)

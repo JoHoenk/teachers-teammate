@@ -21,6 +21,7 @@ from dataclasses import dataclass
 
 from ..core import protocol_table
 from ..core.axes import AXIS_NAMES, SAMPLING_PREFIX
+from ..core.stats import Interval
 from . import groups, stats
 from .tables import sweep
 
@@ -158,7 +159,7 @@ class Comparison:
         return comparison_table(self)
 
 
-def _delta(interval: stats.Interval) -> str:
+def _delta(interval: Interval) -> str:
     """Return a difference with its interval, as the sweep's column prints it."""
     return f"{interval.delta:+.3f} [{interval.low:+.3f}, {interval.high:+.3f}]"
 

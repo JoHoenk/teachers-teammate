@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 from .metrics import reference_of
 from .pages import PageSet
+from .records import SCORER_VERSION
 from .runs import Stored
 
 LEAST_MODELS = 3
@@ -40,15 +41,19 @@ def suspects(
 ) -> tuple[list[Suspect], list[str]]:
     """Return the words every run of a page missed, and what was left out and why.
 
-    A page counts only when runs of at least *least* models read it.  A run whose word count of a
-    page differs from the transcription's was scored against another text, so that page of it is
-    left out, and said.
+    A page counts only when runs of at least *least* models read it.  A run of another scorer
+    version holds positions among other tokens, so it is left out, and said.  A run whose word
+    count of a page differs from the transcription's was scored against another text, so that page
+    of it is left out, and said.
     """
     cases = {case.page_id: case for case in page_set.cases}
     missed: dict[str, list[set[int]]] = {}
     models: dict[str, set[str]] = {}
     notes: list[str] = []
     for one in found:
+        if one.record.header.scorer_version != SCORER_VERSION:
+            notes.append(f"{one.name}: scored with another scorer version")
+            continue
         for page in one.record.pages:
             case = cases.get(page.page)
             if case is None:

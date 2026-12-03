@@ -532,6 +532,7 @@ def test_a_repeat_reads_every_page_again(tmp_path: Path) -> None:
 
     assert len(again.read_pages) == 2
     assert record.header.repeat == 2
+    assert record.header.scorer_version == records.SCORER_VERSION
     assert second.name == first.name.replace(runs.RUN_SUFFIX, f"--r2{runs.RUN_SUFFIX}")
 
 

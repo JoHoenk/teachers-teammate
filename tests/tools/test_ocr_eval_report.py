@@ -17,6 +17,7 @@ def _page(
     kept: float | None = 0.5,
     flags: tuple[str, ...] = (),
     characters: int = 50,
+    writer: str = "w1",
 ) -> records.PageNumbers:
     """Return one page read at *cer*."""
     return records.PageNumbers(
@@ -29,7 +30,7 @@ def _page(
         kept=kept,
         words=10,
         characters=characters,
-        writer="w1",
+        writer=writer,
         flags=flags,
         seconds=1.0,
     )
@@ -50,6 +51,12 @@ def _stored(model: str, *pages: records.PageNumbers) -> runs.Stored:
     return runs.Stored(runs.run_name(record.header), record)
 
 
+def _rescored(one: runs.Stored, version: int) -> runs.Stored:
+    """Return *one* as scored with *version*."""
+    header = replace(one.header, scorer_version=version)
+    return runs.Stored(one.name, replace(one.record, header=header))
+
+
 def _column(text: str, name: str) -> list[str]:
     """Return the cells of the column *name* of a report's table, one per row."""
     header, _rule, *rows = text.splitlines()
@@ -62,11 +69,11 @@ def test_a_run_that_reads_better_than_the_baseline_is_a_gain() -> None:
     When   the two are paired
     Then   the difference is positive, which is better for a character error rate
     """
-    interval = report.paired({"s01": 0.05}, {"s01": 0.1}, {"s01": "w1"})
+    cer, _kept = report.intervals([_page(cer=0.05)], [_page(cer=0.1)])
 
-    assert interval is not None
-    assert interval.delta == pytest.approx(0.05)
-    assert interval.low >= 0
+    assert cer is not None
+    assert cer.delta == pytest.approx(0.05)
+    assert cer.low >= 0
 
 
 def test_a_kept_mistakes_gain_keeps_its_sign() -> None:
@@ -74,10 +81,10 @@ def test_a_kept_mistakes_gain_keeps_its_sign() -> None:
     When   the kept shares are paired, where higher is better
     Then   the difference is positive too, so both columns are read the same way
     """
-    interval = report.paired({"s01": 0.9}, {"s01": 0.4}, {"s01": "w1"}, higher_is_better=True)
+    _cer, kept = report.intervals([_page(kept=0.9)], [_page(kept=0.4)])
 
-    assert interval is not None
-    assert interval.delta == pytest.approx(0.5)
+    assert kept is not None
+    assert kept.delta == pytest.approx(0.5)
 
 
 def test_an_interval_that_holds_zero_is_no_difference() -> None:
@@ -85,10 +92,10 @@ def test_an_interval_that_holds_zero_is_no_difference() -> None:
     When   the two are paired
     Then   the interval is zero on both ends
     """
-    interval = report.paired({"s01": 0.1}, {"s01": 0.1}, {"s01": "w1"})
+    cer, _kept = report.intervals([_page()], [_page()])
 
-    assert interval is not None
-    assert (interval.delta, interval.low, interval.high) == (0.0, 0.0, 0.0)
+    assert cer is not None
+    assert (cer.delta, cer.low, cer.high) == (0.0, 0.0, 0.0)
 
 
 def test_runs_of_different_pages_are_not_compared() -> None:
@@ -96,7 +103,7 @@ def test_runs_of_different_pages_are_not_compared() -> None:
     When   they are paired
     Then   there is no interval, because two pages are not the same pages
     """
-    assert report.paired({"s01": 0.1}, {"s02": 0.2}, {"s01": "w1", "s02": "w1"}) is None
+    assert report.intervals([_page("s01")], [_page("s02")]) == (None, None)
 
 
 def test_the_draws_take_writers_and_not_pages() -> None:
@@ -104,15 +111,13 @@ def test_the_draws_take_writers_and_not_pages() -> None:
     When   the difference is drawn once over the writers and once over the pages
     Then   the writers give the wider interval: ten pages of one hand are one piece of evidence
     """
-    better = tuple(f"w1s{index}" for index in range(1, 6))
-    worse = tuple(f"w2s{index}" for index in range(1, 6))
-    baseline = {**dict.fromkeys(better, 0.1), **dict.fromkeys(worse, 0.1)}
-    run = {**dict.fromkeys(better, 0.9), **dict.fromkeys(worse, 0.2)}
-    writers = {**dict.fromkeys(better, "w1"), **dict.fromkeys(worse, "w2")}
-    per_page: dict[str, str] = {page: page for page in run}
+    mine = [_page(f"w1s{index}", cer=0.9) for index in range(1, 6)]
+    mine += [_page(f"w2s{index}", cer=0.2, writer="w2") for index in range(1, 6)]
+    theirs = [_page(page.page, cer=0.1) for page in mine]
+    per_page = [replace(page, writer=page.page) for page in mine]
 
-    over_writers = report.paired(run, baseline, writers)
-    over_pages = report.paired(run, baseline, per_page)
+    over_writers, _ = report.intervals(mine, theirs)
+    over_pages, _ = report.intervals(per_page, theirs)
 
     assert over_writers is not None
     assert over_pages is not None
@@ -268,3 +273,25 @@ def test_a_sampled_run_shows_what_the_card_took_over_its_idle_use() -> None:
     text = report.table([_run(page, baseline_mb=800)])
 
     assert _column(text, "Memory") == ["6.1 GB (card, sampled)"]
+
+
+@pytest.mark.parametrize(("pick_baseline", "kept"), [(None, "new"), ("old", "old")])
+def test_scores_of_two_scorer_versions_do_not_share_a_table(
+    pick_baseline: str | None, kept: str
+) -> None:
+    """Given a run of an older scorer version beside a current one
+    When   the report is made, without a baseline or against the older run
+    Then   only the runs of the baseline's version, or else the newest, have a score row, and the
+           other is named
+    """
+    found = {
+        "old": _rescored(_stored("older:8b"), 1),
+        "new": _rescored(_stored("newer:8b"), 2),
+    }
+    left_out = found["old" if kept == "new" else "new"]
+    baseline = None if pick_baseline is None else found[pick_baseline]
+
+    scores, note = report.table(list(found.values()), baseline=baseline).split("\n\n")
+
+    assert _column(scores, "Run") == [f"`{found[kept].name}`"]
+    assert note.endswith(f"left out of the score tables: `{left_out.name}`")

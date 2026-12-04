@@ -13,7 +13,7 @@ from teachers_teammate.texts import review as txt
 from teachers_teammate.gui._export_menu import ExportKind
 from teachers_teammate.gui.check import CheckPage, CopyKind, CopyState, RunState
 from teachers_teammate.gui.check._page import _escape_is_for_the_focus
-from teachers_teammate.application.document_view import DocumentStateView
+from teachers_teammate.domain.document_view import DocumentStateView
 
 
 def _document(

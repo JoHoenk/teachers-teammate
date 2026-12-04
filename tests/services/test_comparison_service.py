@@ -19,7 +19,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from teachers_teammate.application.compare_candidates import ComparisonCandidates
-from teachers_teammate.application.document_view import DocumentStateView
+from teachers_teammate.domain.document_view import DocumentStateView
 from teachers_teammate.application.model_comparison import (
     Candidate,
     CompareSource,

@@ -25,7 +25,7 @@ from teachers_teammate.texts import review as txt
 from teachers_teammate.gui.check._masking import Masking
 from teachers_teammate.gui.check._side_panel import _SIDE_BY_SIDE_WIDTH
 from teachers_teammate.gui.check._page import CheckBody, CheckLayout, CheckPage, ViewKind
-from teachers_teammate.application.document_view import DocumentStateView
+from teachers_teammate.domain.document_view import DocumentStateView
 
 RAW = "Der bunte Hund bellt. Die Katze mauzt."
 CORRECTED = "Der braune Hund bellt. Die Katze mauzt."

@@ -1627,6 +1627,12 @@ app_test(
     deps = _DOMAIN_LIB,
 )
 
+# What a reader is given of a stored document.
+app_test(
+    "domain/test_document_view.py",
+    deps = _DOMAIN_LIB,
+)
+
 app_test(
     "domain/test_text.py",
     deps = _DOMAIN_LIB,

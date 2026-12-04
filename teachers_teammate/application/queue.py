@@ -13,9 +13,9 @@ from enum import StrEnum
 from pathlib import Path
 
 from ..domain.data_location import SentStatus
+from ..domain.document_view import DocumentStateView
 from ..domain.formatted_text import PLAIN, TextFormat
 from ..domain.proofreading.review import CorrectionReview
-from .document_view import DocumentStateView
 
 
 class StageState(StrEnum):

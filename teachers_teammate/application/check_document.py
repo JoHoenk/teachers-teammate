@@ -17,6 +17,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from ..domain.data_location import SentStatus
+from ..domain.document_view import DocumentStateView
 from ..domain.formatted_text import Style, TextFormat, normalize_text_format
 from ..domain.offset_map import OffsetMap
 from ..domain.page_layout import Mark, ScanBox, carried, mark_of_line, marks, sentence_at
@@ -26,7 +27,6 @@ from ..domain.task_text import locate
 from ..domain.teacher_work import WorkStatus, looked_at_progress
 from ..domain.text import Text
 from .check_items import CheckItem, check_items, countable_keys
-from .document_view import DocumentStateView
 
 _CACHE_SIZE = 64
 

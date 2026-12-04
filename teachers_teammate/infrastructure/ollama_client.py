@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import replace
 import logging
 import threading
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 from ..application.ports import Reporter
 from ..domain.ollama_address import models_include, normalize_ollama_url
@@ -676,21 +676,3 @@ class OllamaClient:
                     )
         except Exception as exc:
             raise OCRError(model_pull_failed(message_of(exc))) from exc
-
-
-class ClientFactory(Protocol):
-    """Builds the client of one Ollama server: what composition hands to everything that asks.
-
-    ``OllamaClient`` is the app's only implementation, so a run, a speed test and a comparison
-    all build the same client.  The parameters are the ones a caller can add to a client it did
-    not build itself; what it does not pass a value for is the default of the client.
-    """
-
-    def __call__(
-        self,
-        url: str,
-        *,
-        cancel_event: threading.Event | None = None,
-        timeout: float | None = None,
-        stats_sink: Callable[[str, ChatStats], None] | None = None,
-    ) -> OllamaClient: ...

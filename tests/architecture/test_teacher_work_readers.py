@@ -22,8 +22,8 @@ PACKAGE = "teachers_teammate"
 
 ALLOWED = {
     "teachers_teammate/domain/document_state.py",
+    "teachers_teammate/domain/document_view.py",
     "teachers_teammate/domain/freshness.py",
-    "teachers_teammate/application/document_view.py",
     "teachers_teammate/application/documents.py",
     "teachers_teammate/application/merged_view.py",
     # The port a store is reached through names the record it hands back.

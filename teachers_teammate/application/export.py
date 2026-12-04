@@ -15,12 +15,12 @@ from pathlib import Path
 
 from ..config import Config
 from ..domain.anonymization import AnonymizerConfig
+from ..domain.document_view import DocumentStateView
 from ..domain.formatted_text import PLAIN, normalize_text_format
 from ..domain.output_document import TEXT, WORD, OutputDocument
 from ..domain.output_files import feeds_inputs, output_path
 from ..domain.text import Text
 from .anonymization import AnonymizationService
-from .document_view import DocumentStateView
 from .documents import DocumentQueries
 from .ports import DocumentWriter
 

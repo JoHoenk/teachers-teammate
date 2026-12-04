@@ -1,8 +1,8 @@
 """The read-only view of a stored document, as the window and the CLI read it.
 
 The store holds the machine's results; this is what a reader is given: the texts, the review,
-the pages, and how each stored result was sent.  It lives in the application layer because
-``work`` — what the teacher changed and decided — is filled in here, not by the store.
+the pages, and how each stored result was sent.  A view built here from the store has an empty
+``work``; whoever has the teacher's work fills it in.
 """
 
 from __future__ import annotations
@@ -10,13 +10,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..domain.data_location import SentRecord, SentStatus
-from ..domain.document_state import DocumentState, stored_layout
-from ..domain.page_layout import ScanBox
-from ..domain.proofreading.carry import ReadingFix
-from ..domain.proofreading.review import CorrectionReview
-from ..domain.stages import Stage
-from ..domain.teacher_work import WorkStatus
+from .data_location import SentRecord, SentStatus
+from .document_state import DocumentState, stored_layout
+from .page_layout import ScanBox
+from .proofreading.carry import ReadingFix
+from .proofreading.review import CorrectionReview
+from .stages import Stage
+from .teacher_work import WorkStatus
 
 
 @dataclass(frozen=True)
@@ -97,8 +97,7 @@ class DocumentStateView:
     work: WorkStatus = field(default_factory=WorkStatus)
     """What the teacher changed and decided about this document.
 
-    Filled by the application layer, which is the only place that reads the teacher's work; a
-    view built straight from the cache says they did nothing."""
+    Empty in a view built straight from the store; whoever has the teacher's work fills it in."""
 
     correction_config_hash: str = ""
     """The proofreading key the stored answer was made with; empty when there is no answer.
@@ -111,10 +110,13 @@ class DocumentStateView:
     ``NONE`` for a view of anything else."""
 
 
-def to_view(input_file: Path, state: DocumentState) -> DocumentStateView:
-    """Map a validated state object to a read-only UI view."""
+def to_view(input_file: Path, state: DocumentState, *, source_id: str) -> DocumentStateView:
+    """Map a validated state object to a read-only UI view.
+
+    *source_id* is the resolved path of *input_file*: the caller asks the file system.
+    """
     return DocumentStateView(
-        source_id=str(input_file.resolve()),
+        source_id=source_id,
         name=input_file.name,
         preview_img=state.preview_img,
         transcription=state.reading,

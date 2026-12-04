@@ -14,6 +14,7 @@ from collections.abc import Callable, Iterator
 import json
 from pathlib import Path
 import re
+from typing import cast
 
 import pytest
 
@@ -24,9 +25,13 @@ from teachers_teammate.domain.providers import OLLAMA_PROVIDER
 from teachers_teammate.domain.request_figures import RequestFigures
 from teachers_teammate.exceptions import OCRDeadlineError, OCRError
 from teachers_teammate.messages import answer_abandoned
+from teachers_teammate.tool_composition import tool_requests
 from teachers_teammate.infrastructure.ollama_request import ChatStats
 from tools import verify_model_catalog
 from tools.evaluation.checks import gate1_answers, gate_one
+from tools.evaluation.checks.fit_gate import FitGate
+from tools.evaluation.checks.fit_measure import FitRun
+from tools.evaluation.checks.model_fit import DEFAULT_LIMITS, FitLimit
 from tools.evaluation.core.sizes import (
     SIZES_PATH,
     CardReading,
@@ -37,8 +42,15 @@ from tools.evaluation.core.sizes import (
 )
 from tools.evaluation.core.machines import MACHINES_DIR
 from tests.tools._scripted_ports import ports_over
-from tools.evaluation.run import defaults, measure, protocol
-from tools.evaluation.run.agent_client import AgentCard, AgentError, AgentInfo, WindowStats
+from tools.evaluation.run import agent_client, defaults, measure, protocol
+from tools.evaluation.run.agent_client import (
+    AgentCard,
+    AgentClient,
+    AgentConnection,
+    AgentError,
+    AgentInfo,
+    WindowStats,
+)
 from tools.evaluation.run.measure import ServerProbe
 from tests.fakes.fake_ollama import ChatReport, FakeOllama
 
@@ -654,7 +666,7 @@ def _fit(
     probe = _FitProbe(server.url, server, context_length=context_length)
     monkeypatch.setattr(verify_model_catalog, "ServerProbe", lambda url: probe)
     if agent is not None:
-        monkeypatch.setattr(verify_model_catalog, "AgentClient", lambda url, token=None: agent)
+        monkeypatch.setattr(agent_client, "AgentClient", lambda url, token=None: agent)
     return probe
 
 
@@ -873,7 +885,7 @@ def test_an_agent_that_does_not_answer_stops_before_the_first_request(
     def refuse(url: str, token: str | None = None):
         raise AgentError("the memory agent at http://127.0.0.1:1 is not reachable")
 
-    monkeypatch.setattr(verify_model_catalog, "AgentClient", refuse)
+    monkeypatch.setattr(agent_client, "AgentClient", refuse)
 
     code, out = _run(capsys, *_fit_args(_store(tmp_path), server, "--tag", CANDIDATE))
 
@@ -901,6 +913,86 @@ def test_an_agent_that_stops_answering_ends_the_run(
     assert code == 2
     assert "stopped answering" in out
     assert [record.num_ctx for record in FitStore(_sizes(root)).records()] == [8192]
+
+
+def _fit_run(
+    server: FakeOllama, root: Path, said: Callable[[str], None], agent: _FakeAgent
+) -> FitRun:
+    """Return a measuring run on the scripted server and agent, without the command line."""
+    server.answer_chats(_answers(set()))
+    return FitRun(
+        url=server.url,
+        store=FitStore(_sizes(root)),
+        machine="rx9070xt-server",
+        probe=cast(ServerProbe, _FitProbe(server.url, server)),
+        requests=tool_requests(server.url),
+        say=said,
+        agent=AgentConnection(cast(AgentClient, agent), agent.info()),
+    )
+
+
+def test_a_measuring_run_says_a_models_lines_before_it_asks_the_next(
+    tmp_path: Path, server: FakeOllama
+) -> None:
+    """
+    Given  two models
+    When   they are measured
+    Then   the first model's lines are said after its three requests, before the second is asked
+    """
+    asked: list[int] = []
+    run = _fit_run(
+        server, _store(tmp_path), lambda line: asked.append(len(server.chats())), _FakeAgent()
+    )
+
+    run.measure([CANDIDATE, "invented:2b"])
+
+    assert asked[0] == 3
+    assert asked[-1] == 6
+
+
+def test_a_stopped_measuring_run_counts_only_the_models_it_measured(
+    tmp_path: Path, server: FakeOllama
+) -> None:
+    """
+    Given  three models and an agent that stops answering during the second
+    When   they are measured
+    Then   one model counts as measured and the run says it stopped
+    """
+    run = _fit_run(server, _store(tmp_path), lambda line: None, _FakeAgent(fail_at=4))
+
+    outcome = run.measure([CANDIDATE, "invented:2b", "invented:3b"])
+
+    assert (outcome.measured, outcome.failed, outcome.stopped) == (1, (), True)
+
+
+def test_the_size_gate_never_measures_without_the_agent_it_was_given(
+    tmp_path: Path, server: FakeOllama
+) -> None:
+    """
+    Given  a size gate whose agent's token file cannot be read
+    When   it checks two models
+    Then   both are reported as not measured, and nothing is asked or stored
+    """
+    server.answer_chats(_answers(set()))
+    root = _store(tmp_path)
+    said: list[str] = []
+    gate = FitGate(
+        store=FitStore(_sizes(root)),
+        limit=FitLimit.parse(DEFAULT_LIMITS[0]),
+        probe=cast(ServerProbe, _FitProbe(server.url, server)),
+        requests=tool_requests(server.url),
+        machine="rx9070xt-server",
+        say=said.append,
+        agent_url="http://127.0.0.1:1",
+        token_file=tmp_path / "no-token",
+    )
+
+    failures = [gate.check(tag, BASE_NUM_CTX) for tag in (CANDIDATE, "invented:2b")]
+
+    assert failures == [None, None]
+    assert [("cannot be used" in line) for line in said] == [True, True]
+    assert server.chats() == []
+    assert not _sizes(root).exists()
 
 
 def test_without_an_agent_the_records_carry_ollamas_figures_only(
@@ -1355,7 +1447,7 @@ def _install_screen(
     for module in (verify_model_catalog, gate_one):
         monkeypatch.setattr(module, "ServerProbe", lambda url: probe)
     if agent is not None:
-        monkeypatch.setattr(verify_model_catalog, "AgentClient", lambda url, token=None: agent)
+        monkeypatch.setattr(agent_client, "AgentClient", lambda url, token=None: agent)
     return chat, probe
 
 

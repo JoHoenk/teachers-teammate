@@ -17,6 +17,8 @@ import urllib.request
 
 from teachers_teammate.domain.model_catalog import OllamaModelSpec
 
+from .say import Say
+
 REGISTRY = "https://registry.ollama.ai"
 
 TOLERANCE_FACTOR = 0.25
@@ -26,7 +28,7 @@ TOLERANCE_GB = 0.5
 """How far the catalog may be off in absolute terms, for the small models."""
 
 
-def fetch_manifest(tag: str) -> dict | None:
+def fetch_manifest(tag: str, say: Say) -> dict | None:
     """Return the registry manifest for *tag*, or ``None`` on any error."""
     name, _, version = tag.partition(":")
     request = urllib.request.Request(
@@ -42,7 +44,7 @@ def fetch_manifest(tag: str) -> dict | None:
         with urllib.request.urlopen(request, timeout=15) as response:
             return json.load(response)
     except Exception as exc:  # noqa: BLE001  # any network/parse error is reported per tag
-        print(f"  ERROR fetching manifest: {exc}")
+        say(f"  ERROR fetching manifest: {exc}")
         return None
 
 
@@ -79,7 +81,7 @@ def resolve_to_single_manifest(manifest: dict) -> dict | None:
     return None
 
 
-def hf_total_gb(tag: str) -> float | None:
+def hf_total_gb(tag: str, say: Say) -> float | None:
     """Return the download size (decimal GB) of an ``hf.co/<user>/<repo>:<quant>`` tag.
 
     The GGUF file of that quant plus the smallest ``mmproj`` file, if the repository has one:
@@ -92,7 +94,7 @@ def hf_total_gb(tag: str) -> float | None:
         ) as response:
             files = json.load(response).get("siblings", [])
     except Exception as exc:  # noqa: BLE001  # any network/parse error is reported per tag
-        print(f"  ERROR fetching Hugging Face file list: {exc}")
+        say(f"  ERROR fetching Hugging Face file list: {exc}")
         return None
     ggufs = [
         (str(file["rfilename"]).lower(), int(file.get("size") or 0))
@@ -101,22 +103,22 @@ def hf_total_gb(tag: str) -> float | None:
     ]
     model = [size for name, size in ggufs if "mmproj" not in name and quant.lower() in name]
     if not model:
-        print(f"  ERROR: no GGUF file for quant {quant!r}")
+        say(f"  ERROR: no GGUF file for quant {quant!r}")
         return None
     projector = [size for name, size in ggufs if "mmproj" in name]
     return (sum(model) + (min(projector) if projector else 0)) / 1e9
 
 
-def real_download_gb(tag: str) -> float | None:
+def real_download_gb(tag: str, say: Say) -> float | None:
     """Return how much a pull of *tag* really downloads, or ``None`` when it cannot be read."""
     if tag.startswith("hf.co/"):
-        return hf_total_gb(tag)
-    manifest = fetch_manifest(tag)
+        return hf_total_gb(tag, say)
+    manifest = fetch_manifest(tag, say)
     if manifest is None:
         return None
     single = resolve_to_single_manifest(manifest)
     if single is None:
-        print("  ERROR: manifest has no layers (index without a resolvable child?)")
+        say("  ERROR: manifest has no layers (index without a resolvable child?)")
         return None
     return manifest_total_gb(single)
 
@@ -150,14 +152,14 @@ class SizeCheck:
         )
 
 
-def check_size(spec: OllamaModelSpec) -> SizeCheck:
+def check_size(spec: OllamaModelSpec, say: Say) -> SizeCheck:
     """Read the real size of *spec* from its registry or Hugging Face file list."""
-    return SizeCheck(spec, real_download_gb(spec.tag))
+    return SizeCheck(spec, real_download_gb(spec.tag, say))
 
 
-def report_real_size(tag: str) -> str:
+def report_real_size(tag: str, say: Say) -> str:
     """Return one line with how much a pull of *tag* really downloads (no catalog estimate)."""
-    real_gb = real_download_gb(tag)
+    real_gb = real_download_gb(tag, say)
     if real_gb is None:
         return f"{tag}: download size could not be read"
     return f"{tag}: download {real_gb:.2f} GB (not in the catalog, so nothing to compare)"

@@ -71,73 +71,47 @@ invocations (``--ollama``, ``--structured-output``, ``--tag``, ``--temperature``
 from __future__ import annotations
 
 import argparse
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 import sys
 from typing import Any
 
-from teachers_teammate.domain.context_budget import (
-    BASE_NUM_CTX,
-    CONTEXT_STEPS,
-    PROOFREADING_NUM_CTX_CAP,
-    automatic_num_ctx,
-)
-from teachers_teammate.domain.hardware_profile import (
-    FULL_SPEED_SHARE,
-    NOMINAL_CARD_GB,
-    HardwareProfile,
-)
+from teachers_teammate.domain.context_budget import BASE_NUM_CTX, CONTEXT_STEPS
+from teachers_teammate.domain.hardware_profile import HardwareProfile
 from teachers_teammate.domain.model_catalog import OLLAMA_CATALOG, OllamaModelSpec
-from teachers_teammate.domain.request_profile import RequestProfile
-from teachers_teammate.exceptions import OCRError, OllamaUnreachableError
 from teachers_teammate.tool_composition import tool_requests, tool_servers
 from tools.evaluation.checks import gate1_answers, gate_one
 from tools.evaluation.checks.check_rule import CheckRule, CheckRun, Decision
 from tools.evaluation.checks.download_sizes import check_size, report_real_size
+from tools.evaluation.checks.fit_gate import FitGate
+from tools.evaluation.checks.fit_measure import FitRun
 from tools.evaluation.checks.model_fit import (
     DEFAULT_LIMITS,
     FitLimit,
-    FitMeasureError,
-    SendRequest,
     catalog_lines,
     compare_lines,
-    fit_failure,
-    fit_line,
-    measure_tag,
-    record_line,
-    within,
 )
 from tools.evaluation.checks.model_fit import report_lines as fit_report_lines
+from tools.evaluation.checks.session import Session, model_lines
 from tools.evaluation.checks.smoke import (
     SMOKE_DEADLINE,
     SMOKE_FIXTURES,
     SMOKE_TIMEOUT,
     Smoke,
-    SmokeCheck,
-    smoke_label,
 )
-from tools.evaluation.checks.structured_check import (
-    FIXTURES,
-    RUNS_AT_TEMPERATURE,
-    StructuredOutputCheck,
-    margin_lines,
-    report_lines,
-    seed_settings,
-)
+from tools.evaluation.checks.structured_check import margin_lines, report_lines
 from tools.evaluation.core.formats import FormatError
 from tools.evaluation.core.machines import require_machine
 from tools.evaluation.core.modes import Exchange
 from tools.evaluation.core.paths import store_argument, workspace_path
 from tools.evaluation.core.revision import tool_revision
-from tools.evaluation.core.sizes import SIZES_PATH, FitRecord, FitStore, size_for_decision
+from tools.evaluation.core.sizes import SIZES_PATH, FitStore
 from tools.evaluation.run import defaults, protocol
-from tools.evaluation.run.agent_client import AgentClient, AgentError
-from tools.evaluation.run.measure import ServerBusyError, ServerProbe
+from tools.evaluation.run.agent_client import connect_agent
+from tools.evaluation.run.measure import ServerProbe
 from tools.evaluation.run.ports import ServerUnavailableError
 from tools.evaluation.run.progress import STYLES, Progress
-from tools.evaluation.run.recording import PortFor
 
 SUBCOMMANDS = ("sizes", "capabilities", "structured-output", "smoke", "fit", "recheck")
 
@@ -175,13 +149,13 @@ def _sizes(tags: list[str]) -> int:
     specs = [spec for spec in OLLAMA_CATALOG if not tags or spec.tag in tags]
     failures = 0
     for spec in specs:
-        check = check_size(spec)
+        check = check_size(spec, _say)
         print(check.report())
         if not check.matches:
             failures += 1
     for tag in tags:
         if all(spec.tag != tag for spec in OLLAMA_CATALOG):
-            print(report_real_size(tag))
+            print(report_real_size(tag, _say))
     print(f"\n{len(specs) - failures}/{len(specs)} tags verified")
     return 1 if failures else 0
 
@@ -210,221 +184,15 @@ def _capabilities(tags: list[str], url: str) -> int:
     return 1 if failures else 0
 
 
-@dataclass
-class Checked:
-    """What checking one model produced: its runs, or the failed smoke check that kept them back."""
-
-    runs: list[CheckRun]
-    skipped: Smoke | None = None
-    """The failed smoke check, when the eighteen runs were not sent."""
-
-
-@dataclass
-class _Session:
-    """What one invocation of the check needs: the server, the rule and the saved answers."""
-
-    url: str
-    ports: PortFor
-    probe: ServerProbe
-    check: StructuredOutputCheck
-    temperature: float | None
-    """The temperature every model is checked at, or ``None`` for each model's profile value."""
-    answers_file: Path | None
-    progress: Progress
-    smoke: bool = True
-    """Whether the smoke check screens each setup before the eighteen runs."""
-    fit: _FitGate | None = None
-    """The size limit every setup is screened against, or ``None`` when the check is off."""
-
-    def temperature_of(self, tag: str) -> float:
-        """Return the temperature *tag* is checked at."""
-        return defaults.temperature_for(tag, self.temperature)
-
-    def smoke_check(self, tag: str, profile: RequestProfile) -> SmokeCheck:
-        """Return the smoke check of *tag*: gate 1's requests, its rule and its answers file."""
-        return SmokeCheck(
-            self.check,
-            probe=self.probe,
-            on_run=_print_smoke_run(self.check.rule, self.progress),
-            on_sent=gate_one.answer_saver(tag, self.probe, self.answers_file, profile),
-            on_request=_report_request(self.progress),
-        )
-
-    def verdict(self, checked: Checked) -> bool | None:
-        """Return whether *checked* passes, or ``None`` when the smoke check made no verdict.
-
-        A hard smoke failure is a gate-1 FAIL as it stands, because gate 1 fails on any hard
-        failure.  A soft one is not a verdict: gate 1 allows soft failures, so the setup is
-        neither passed nor failed until ``--continue --force`` finishes it.
-        """
-        if checked.skipped is None:
-            return self.check.passes(checked.runs)
-        return False if checked.skipped.hard else None
-
-    def check_model(self, tag: str) -> Checked:
-        """Check *tag*, print its report and return its runs.
-
-        The smoke check runs first, and its requests are gate 1's: a setup that passes it is
-        continued from its own answers, so nothing is asked twice.  A setup that fails it is not
-        sent the eighteen runs — the smoke check is the first stage, not a verdict.
-        """
-        temperature = self.temperature_of(tag)
-        profile = self.check.profile_of(tag, temperature)
-        _print_model_block(self.url, self.probe, tag, profile)
-        note = _window_note(tag, self.check.window)
-        if note:
-            print(note)
-        if self.fit is not None:
-            failure, fit_lines = self.fit.check(tag, self.check.window)
-            _print_lines([f"  {line}" for line in fit_lines])
-            if failure is not None:
-                print(f"  {failure.line(smoke_label(tag, profile, self.check.window))}")
-                self.progress.skip(self._expected(tag))
-                print("  → skipped: the model does not fit the limit, so no request is sent")
-                return Checked([], failure)
-        previous: list[CheckRun] = []
-        done: set[tuple[str, int, int]] = set()
-        if self.smoke:
-            smoke = self.smoke_check(tag, profile).run(tag, temperature)
-            print(f"  {smoke.line(smoke_label(tag, profile, self.check.window))}")
-            _print_lines([f"  WARNING: {warning}" for warning in smoke.warnings])
-            if not smoke.passed:
-                self.progress.skip(self._expected(tag) - smoke.requests)
-                print("  → skipped: the smoke check failed, so the eighteen runs are not sent")
-                if not smoke.hard:
-                    print("  → no verdict: a soft failure; `--continue FILE --force` finishes it")
-                return Checked([], smoke)
-            previous, done = list(smoke.runs), set(smoke.done)
-        runs = self.check.run(
-            tag,
-            temperature,
-            on_run=_print_run(self.check.rule, self.progress),
-            on_retry=_print_retry(self.progress, temperature),
-            on_sent=gate_one.answer_saver(tag, self.probe, self.answers_file, profile),
-            on_request=_report_request(self.progress),
-            previous=previous,
-            done=done,
-        )
-        all_runs = previous + runs
-        _print_lines(margin_lines(all_runs))
-        return Checked(all_runs)
-
-    def _expected(self, tag: str) -> int:
-        """Return how many requests the first round of *tag* is expected to make."""
-        return len(FIXTURES) * (RUNS_AT_TEMPERATURE if self.temperature_of(tag) > 0 else 1)
-
-
-@dataclass
-class _FitGate:
-    """The size limit a screen applies before it sends the first request of a model.
-
-    A model with no record at the checked window is measured now, exactly as ``fit`` does, so the
-    screen never decides on a guess: unload, settle, one short request, ``/api/ps``, close.  The
-    smoke check's first request then finds the model loaded at the same window, so the measurement
-    costs no extra load.
-    """
-
-    store: FitStore | None
-    """The size measurements; ``None`` only when the limit is off, which never reads them."""
-    limit: FitLimit
-    probe: ServerProbe
-    requests: SendRequest
-    """How the gate sends its one measuring request and hears what it cost."""
-    machine: str
-    agent_url: str | None = None
-    token_file: Path | None = None
-    timeout: float = 600.0
-    _agent: Any = None
-    _info: Any = None
-    _connected: bool = False
-
-    def check(self, tag: str, window: int) -> tuple[Smoke | None, list[str]]:
-        """Return the failure that stops a setup, and the lines to print for it.
-
-        A model within the limit gets one line saying what it needs.  A model above it fails the
-        setup before any request, because a screen that cannot fit the card says nothing about the
-        model.  A server that cannot be measured is a warning: the screen is worth more than the
-        figure.
-        """
-        if self.limit.max_size_gb is None or self.store is None:
-            return None, []
-        digest = str(self.probe.model_info(tag).get("digest", ""))
-        record = size_for_decision(self.store.records(), tag=tag, digest=digest, num_ctx=window)
-        if record is None:
-            record, problem = self._measure(tag, window)
-            if problem is not None:
-                return None, [problem]
-        if record is None:
-            return None, []
-        if not within(record, self.limit):
-            reason = fit_failure(record, self.limit)
-            return Smoke(passed=False, hard=True, requests=0, reason=reason), []
-        lines = [fit_line(record, self.limit)]
-        if record.card is None:
-            lines.append("no card reading: Ollama's size only")
-        return None, lines
-
-    def _measure(self, tag: str, window: int) -> tuple[FitRecord | None, str | None]:
-        """Measure *tag* at *window* and append the record; the second value is why it failed."""
-        if self.store is None:
-            return None, "could not measure the fit: pass --fit-store"
-        if not self.machine:
-            return None, (
-                "could not measure the fit: pass --machine ID, from the store's machines/, so the "
-                "record names the machine it was made on"
-            )
-        agent, info, problem = self._memory_agent()
-        if problem is not None:
-            return None, problem
-        try:
-            made = measure_tag(
-                probe=self.probe,
-                requests=self.requests,
-                agent=agent,
-                agent_info=info,
-                store=self.store,
-                machine=self.machine,
-                tag=tag,
-                temperature=defaults.temperature_for(tag, None),
-                steps=(window,),
-                timeout=self.timeout,
-            )
-        except ServerBusyError as error:
-            return None, f"could not measure the fit: the server is busy ({error})"
-        except (OCRError, FitMeasureError) as error:
-            return None, f"could not measure the fit: {error}"
-        except OSError as error:
-            return None, f"could not measure the fit: {error}"
-        return (made[-1] if made else None), None
-
-    def _memory_agent(self) -> tuple[Any, Any, str | None]:
-        """Return the memory agent and its info, connecting once; the third value is a problem."""
-        if self.agent_url is None:
-            return None, None, None
-        if not self._connected:
-            self._connected = True
-            try:
-                token = _read_token(self.token_file)
-                self._agent = AgentClient(self.agent_url, token=token)
-                self._info = self._agent.info()
-            except OSError as error:
-                return (
-                    None,
-                    None,
-                    f"could not measure the fit: the memory agent at {self.agent_url} "
-                    f"cannot be used ({error})",
-                )
-        return self._agent, self._info, None
-
-
-def _fit_gate(args: argparse.Namespace, probe: ServerProbe, limit: FitLimit) -> _FitGate:
+def _fit_gate(args: argparse.Namespace, probe: ServerProbe, limit: FitLimit) -> FitGate:
     """Return the size gate of this invocation: the store, the limit and the agent to ask."""
-    return _FitGate(
+    return FitGate(
         store=FitStore(args.fit_store) if args.fit_store is not None else None,
         limit=limit,
         probe=probe,
         requests=tool_requests(args.ollama_url),
         machine=args.machine or "",
+        say=_say,
         agent_url=args.gpu_agent,
         token_file=args.gpu_token_file,
         timeout=args.timeout,
@@ -466,7 +234,7 @@ def _open_answers_file(
 
 
 def _open_check(args: argparse.Namespace, window: int):
-    """Return the port, the probe and the check of this invocation."""
+    """Return the probe and the check of this invocation."""
     return gate_one.open_check(
         args.ollama_url,
         num_ctx=window,
@@ -474,14 +242,6 @@ def _open_check(args: argparse.Namespace, window: int):
         compact_json=args.compact_json,
         deadline=_deadline_of(args),
     )
-
-
-def _print_model_block(url: str, probe: ServerProbe, tag: str, profile: RequestProfile):
-    """Print what the record says about a model before its requests: settings, weights, profile."""
-    print(f"{tag}:")
-    print(f"  {seed_settings(url, tag)}")
-    print(f"  {_model_line(probe, tag)}")
-    print(f"  {_profile_line(profile)}")
 
 
 def _structured_output(args: argparse.Namespace) -> int:
@@ -509,17 +269,17 @@ def _structured_output(args: argparse.Namespace) -> int:
         return 2
     window = _default_window(args.num_ctx)
     specs, candidates = _split_tags(args.tag)
-    ports, probe, check = _open_check(args, window)
+    probe, check = _open_check(args, window)
     print("\n".join(_header_lines(args, stamp, probe, window, limit)))
     answers_file = _open_answers_file(args, stamp, probe, window)
-    session = _Session(
+    session = Session(
         url=args.ollama_url,
-        ports=ports,
         probe=probe,
         check=check,
         temperature=args.temperature,
         answers_file=answers_file,
         progress=Progress(0, style=args.progress),
+        say=_say,
         smoke=not args.no_smoke,
         fit=_fit_gate(args, probe, limit) if not args.no_smoke else None,
     )
@@ -571,44 +331,30 @@ def _smoke(args: argparse.Namespace) -> int:
     if not tags:
         print("no model named: pass --tag, or a tag the catalog knows")
         return 2
-    _ports, probe, check = _open_check(args, window)
+    probe, check = _open_check(args, window)
     print("\n".join(_header_lines(args, stamp, probe, window, limit)))
     answers_file = _open_answers_file(args, stamp, probe, window)
-    gate = _fit_gate(args, probe, limit)
-    progress = Progress(0, style=args.progress)
-    progress.grow(len(SMOKE_FIXTURES) * len(tags))
-    rows: list[tuple[str, Smoke]] = []
-    for tag in tags:
-        temperature = defaults.temperature_for(tag, args.temperature)
-        profile = check.profile_of(tag, temperature)
-        _print_model_block(args.ollama_url, probe, tag, profile)
-        failure, fit_lines = gate.check(tag, window)
-        _print_lines([f"  {line}" for line in fit_lines])
-        if failure is not None:
-            label = smoke_label(tag, profile, window)
-            print(f"  {failure.line(label)}")
-            rows.append((label, failure))
-            progress.skip(len(SMOKE_FIXTURES))
-            continue
-        smoke = SmokeCheck(
-            check,
-            probe=probe,
-            on_run=_print_smoke_run(check.rule, progress),
-            on_sent=gate_one.answer_saver(tag, probe, answers_file, profile),
-            on_request=_report_request(progress),
-        ).run(tag, temperature)
-        label = smoke_label(tag, profile, window)
-        print(f"  {smoke.line(label)}")
-        _print_lines([f"  WARNING: {warning}" for warning in smoke.warnings])
-        rows.append((label, smoke))
-        if smoke.requests < len(SMOKE_FIXTURES):
-            progress.skip(len(SMOKE_FIXTURES) - smoke.requests)
-        else:
-            progress.grow(smoke.requests - len(SMOKE_FIXTURES))
+    session = Session(
+        url=args.ollama_url,
+        probe=probe,
+        check=check,
+        temperature=args.temperature,
+        answers_file=answers_file,
+        progress=Progress(0, style=args.progress),
+        say=_say,
+        fit=_fit_gate(args, probe, limit),
+    )
+    session.progress.grow(len(SMOKE_FIXTURES) * len(tags))
+    rows = [session.screen(tag) for tag in tags]
     print(_smoke_table(rows))
     if answers_file is not None:
         print(f"\nanswers saved to {answers_file}")
     return 0 if all(smoke.passed for _label, smoke in rows) else 1
+
+
+def _say(line: str) -> None:
+    """Say one line at once, so a live run shows where it is while it runs."""
+    print(line, flush=True)
 
 
 def _deadline_of(args: argparse.Namespace) -> float | None:
@@ -672,76 +418,31 @@ def _fit_measure(args: argparse.Namespace, store: FitStore) -> int:
     if not tags:
         print("no model named: pass --tag, or a tag the catalog knows")
         return 2
-    steps = (BASE_NUM_CTX,) if args.cpu_only else CONTEXT_STEPS
-    device = "cpu" if args.cpu_only else "gpu"
     agent = None
-    info = None
     if args.gpu_agent is not None:
         try:
-            token = _read_token(args.gpu_token_file)
-            agent = AgentClient(args.gpu_agent, token=token)
-            info = agent.info()
-        except (AgentError, OSError) as error:
+            agent = connect_agent(args.gpu_agent, args.gpu_token_file)
+        except OSError as error:
             print(f"the memory agent at {args.gpu_agent} cannot be used ({error})")
             return 2
     probe = ServerProbe(args.ollama_url)
-    requests = tool_requests(args.ollama_url)
-    catalog = {spec.tag: spec for spec in OLLAMA_CATALOG}
-    _fit_header(args, store, probe, info)
-    flagged = 0
-    for tag in tags:
-        temperature = defaults.temperature_for(tag, args.temperature)
-        try:
-            made = measure_tag(
-                probe=probe,
-                requests=requests,
-                agent=agent,
-                agent_info=info,
-                store=store,
-                machine=args.machine,
-                tag=tag,
-                temperature=temperature,
-                steps=steps,
-                again=args.again,
-                cpu_only=args.cpu_only,
-            )
-        except AgentError as error:
-            print(f"{tag}: the memory agent stopped answering ({error}); nothing more measured")
-            return 2
-        except (OllamaUnreachableError, OSError) as error:
-            # An outage says nothing about the remaining models either.
-            print(
-                f"the server at {args.ollama_url} cannot be reached ({error}); "
-                "run again when it is up"
-            )
-            return 2
-        except (OCRError, FitMeasureError) as error:
-            print(f"{tag}: {error}")
-            flagged += 1
-            continue
-        if not made:
-            print(f"{tag}: already measured at every window")
-        for record in made:
-            print(record_line(record))
-        spec = catalog.get(tag)
-        if made and spec is not None:
-            print(
-                "\n".join(
-                    fit_report_lines(
-                        tag,
-                        [
-                            record
-                            for record in store.records()
-                            if record.tag == tag
-                            and record.machine == args.machine
-                            and record.device == device
-                        ],
-                        catalog_memory_gb=spec.memory_gb,
-                    )
-                )
-            )
-    print(f"\n{len(tags) - flagged}/{len(tags)} models measured")
-    return 1 if flagged else 0
+    _fit_header(args, store, probe, None if agent is None else agent.info)
+    outcome = FitRun(
+        url=args.ollama_url,
+        store=store,
+        machine=args.machine,
+        probe=probe,
+        requests=tool_requests(args.ollama_url),
+        say=_say,
+        temperature=args.temperature,
+        agent=agent,
+        again=args.again,
+        cpu_only=args.cpu_only,
+    ).measure(tags)
+    if outcome.stopped:
+        return 2
+    print(f"\n{outcome.measured}/{len(tags)} models measured")
+    return 1 if outcome.failed else 0
 
 
 def _fit_report(args: argparse.Namespace, store: FitStore, limits: Sequence[FitLimit]) -> int:
@@ -801,13 +502,6 @@ def _fit_report(args: argparse.Namespace, store: FitStore, limits: Sequence[FitL
     return 0
 
 
-def _read_token(path: Path | None) -> str | None:
-    """Return the agent's token, read from *path* when one is named."""
-    if path is None:
-        return None
-    return path.read_text(encoding="utf-8").strip()
-
-
 def _smoke_table(rows: Sequence[tuple[str, Smoke]]) -> str:
     """Return the table of the smoke check: setup, result, requests, seconds and reason."""
     width = max((len(label) for label, _smoke in rows), default=len("setup"))
@@ -852,23 +546,31 @@ def _continue(args: argparse.Namespace) -> int:
         print(error)
         return 2
     window = header.num_ctx
-    _ports, probe, check = _open_check(args, window)
+    probe, check = _open_check(args, window)
     print("\n".join(_header_lines(args, stamp, probe, window, limit)))
     print(f"continuing {path.name}: {len(answers)} answers already made")
-    progress = Progress(0, style=args.progress)
+    session = Session(
+        url=args.ollama_url,
+        probe=probe,
+        check=check,
+        temperature=args.temperature,
+        answers_file=path,
+        progress=Progress(0, style=args.progress),
+        say=_say,
+    )
     failures = 0
     for tag, saved in gate1_answers.by_tag(answers).items():
         temperature = gate_one.temperature_of(saved[0], header)
         profile = check.profile_of(tag, temperature)
-        _print_model_block(args.ollama_url, probe, tag, profile)
+        _print_lines(model_lines(args.ollama_url, probe, tag, profile))
         if (why := gate_one.other_weights(saved, probe, tag)) is not None:
-            print(f"  → refused: {why}")
+            _say(f"  → refused: {why}")
             failures += 1
             continue
         try:
             previous = gate_one.judge_saved(tag, saved, header)
         except gate_one.StaleAnswersError as error:
-            print(error)
+            _say(str(error))
             failures += 1
             continue
         decided = gate_one.smoke_gate(
@@ -879,25 +581,15 @@ def _continue(args: argparse.Namespace) -> int:
             failures += 1
             continue
         done = {(answer.fixture, answer.round, answer.run) for answer in saved}
-        progress.grow(gate_one.missing_requests(temperature, done))
-        runs = check.run(
-            tag,
-            temperature,
-            on_run=_print_run(check.rule, progress),
-            on_retry=_print_retry(progress, temperature),
-            on_sent=gate_one.answer_saver(tag, probe, path, profile),
-            on_request=_report_request(progress),
-            previous=previous,
-            done=done,
-        )
-        all_runs = previous + runs
+        session.progress.grow(gate_one.missing_requests(temperature, done))
+        all_runs = session.run_gate(tag, temperature, profile, previous=previous, done=done)
         _print_lines(report_lines(all_runs, check.rule))
         _print_lines(margin_lines(all_runs))
         failures += 0 if _print_decision(all_runs, check.rule) else 1
     return 1 if failures else 0
 
 
-def _candidates(tags: list[str], session: _Session, window: int) -> int:
+def _candidates(tags: list[str], session: Session, window: int) -> int:
     """Check candidate *tags* and return how many of them failed."""
     verdicts = {tag: session.verdict(session.check_model(tag)) for tag in tags}
     passed = [tag for tag, verdict in verdicts.items() if verdict]
@@ -951,54 +643,10 @@ def _command_line() -> str:
     return "verify_model_catalog " + " ".join(kept)
 
 
-def _profile_line(profile: RequestProfile) -> str:
-    """Return the request profile as one line, so the record says what was asked."""
-    rule = "compact JSON" if profile.compact_json else "the plain answer"
-    return f"request profile: {rule}, temperature {profile.temperature:g}"
-
-
-def _model_line(probe: ServerProbe, tag: str) -> str:
-    """Return the model's digest and parameter size as one line.
-
-    The tag is a name that can be re-pointed; the digest pins the weights a verdict was made on.
-    The quantisation is on the settings line above, which reads it from the same server.
-    """
-    info = gate_one.model_info(probe, tag)
-    digest = str(info.get("digest", ""))[:12] or "?"
-    return f"digest {digest}; parameters {info.get('parameter_size') or '?'}"
-
-
-def _window_note(tag: str, window: int) -> str | None:
-    """Return the note that the app runs *tag* at a larger window, or ``None``.
-
-    The check runs at one window; the app picks one per tier.  When the automatic rule gives a
-    model more than the checked window on a nominal card, a verdict made here does not cover
-    what a teacher on that tier gets.
-    """
-    spec = next((candidate for candidate in OLLAMA_CATALOG if candidate.tag == tag), None)
-    if spec is None:
-        return None
-    for profile, card_gb in NOMINAL_CARD_GB.items():
-        if card_gb <= 0:
-            continue
-        automatic = automatic_num_ctx(
-            spec,
-            card_gb,
-            cap=PROOFREADING_NUM_CTX_CAP,
-            full_speed_share=FULL_SPEED_SHARE,
-        )
-        if automatic > window:
-            return (
-                f"  NOTE: the app runs this model at {automatic} on the {profile} tier; "
-                "check it there too"
-            )
-    return None
-
-
-def _print_lines(lines: list[str]) -> None:
-    """Print *lines*, and nothing at all (not a blank line) when there are none."""
-    if lines:
-        print("\n".join(lines))
+def _print_lines(lines: Iterable[str]) -> None:
+    """Say each of *lines*, and nothing at all when there are none."""
+    for line in lines:
+        _say(line)
 
 
 def _recheck(files: list[str]) -> int:
@@ -1058,53 +706,6 @@ def _print_decision(runs: list[CheckRun], rule: CheckRule) -> bool:
         return False
     print(f"  → {'PASS' if decision is Decision.PASS else 'FAIL'}")
     return decision is Decision.PASS
-
-
-def _print_retry(progress: Progress, temperature: float):
-    """Return the callback that says the second round starts, and grows the progress total."""
-
-    def announce(failures: int) -> None:
-        progress.grow(len(FIXTURES) * (RUNS_AT_TEMPERATURE if temperature > 0 else 1))
-        print(
-            f"  → second round ({failures} soft failures in {len(FIXTURES) * RUNS_AT_TEMPERATURE})",
-            flush=True,
-        )
-
-    return announce
-
-
-def _print_run(rule: CheckRule, progress: Progress):
-    """Return the per-run callback: print the report line of each run as it finishes."""
-
-    def report(run, number: int, runs: int) -> None:
-        line = report_lines([run], rule)[0]
-        suite = f" (run {number}/{runs})" if runs > 1 else ""
-        print(f"{line}{suite}", flush=True)
-        progress.finish()
-
-    return report
-
-
-def _print_smoke_run(rule: CheckRule, progress: Progress):
-    """Return the smoke check's per-run callback: gate 1's line, without a run number."""
-
-    def report(run) -> None:
-        print(report_lines([run], rule)[0], flush=True)
-        progress.finish()
-
-    return report
-
-
-def _report_request(progress: Progress):
-    """Return the per-request callback: name the request that starts, for the progress display."""
-
-    def report(tag: str, fixture: str, run_number: int, attempt: int) -> None:
-        label = f"{tag} · {fixture} · run {run_number}"
-        if attempt > 1:
-            label += f", try {attempt}"
-        progress.start(label)
-
-    return report
 
 
 def _normalise(argv: list[str]) -> list[str]:

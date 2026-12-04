@@ -3,7 +3,7 @@
 ``tools/verify_model_catalog.py`` parses arguments and prints; what it decides lives here, so the
 rules can be tested without the command line:
 
-* :func:`open_check` — the server, the probe and the check, built the same way for every command;
+* :func:`open_check` — the probe and the check, built the same way for every command;
 * :func:`continue_problem` and :func:`other_weights` — whether the answers of an earlier
   invocation still describe the setup that is about to be continued;
 * :func:`smoke_gate` — whether a saved setup that failed its smoke check is finished;
@@ -65,8 +65,8 @@ def open_check(
     timeout: float,
     compact_json: str,
     deadline: float | None,
-) -> tuple[PortFor, ServerProbe, StructuredOutputCheck]:
-    """Return the ports, the probe and the check every gate-1 command is built from.
+) -> tuple[ServerProbe, StructuredOutputCheck]:
+    """Return the probe and the check every gate-1 command is built from.
 
     One place, so ``structured-output``, ``smoke`` and ``--continue`` cannot be set up differently.
     The ports are the app's own connection, opened through the engines the app composes, so a
@@ -82,7 +82,7 @@ def open_check(
         compact_json=compact_json,
         deadline=deadline,
     )
-    return ports, probe, check
+    return probe, check
 
 
 def model_info(probe: ServerProbe, tag: str) -> dict:

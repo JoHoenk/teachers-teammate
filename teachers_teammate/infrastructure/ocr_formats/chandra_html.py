@@ -29,7 +29,6 @@ from ...domain.formatted_text import (
     merge_spans,
     strip_spans,
 )
-from ...interfaces import OcrOutputParser
 
 _SIGNAL_RE = re.compile(r"<[a-zA-Z][^>]*\sdata-(?:bbox|label)\s*=", re.IGNORECASE)
 
@@ -131,7 +130,7 @@ class _Inline:
         return strip_spans(merge_spans(tidy))
 
 
-class ChandraHtmlParser(OcrOutputParser):
+class ChandraHtmlParser:
     """Parses Chandra's ``data-bbox`` / ``data-label`` HTML into the document model."""
 
     name: ClassVar[str] = "chandra_html"

@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..application.composition import AppServices
+from ..composition import AppServices
 from ..domain.anonymization import (
     SECONDARY_MODEL_AUTO,
     SECONDARY_MODEL_NONE,

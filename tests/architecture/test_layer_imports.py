@@ -1,9 +1,15 @@
-"""The package's import direction: today's Bazel libraries, and the target layers.
+"""The package's import direction: the layers of ``docs/architecture.md`` → "Layers".
 
-Two tables.  ``ALLOWED`` is the build as it is: each Bazel library of ``//teachers_teammate`` and the
-libraries it depends on, so a test that lists only its layer finds everything it imports.
-``TARGET_ALLOWED`` is the frame of ``docs/architecture.md`` → "Layers"; where today's code still
-crosses it, ``CROSSINGS`` and ``REACHES_OUT`` name the module, and both only shrink.
+Two tables, and they answer two questions.  ``BAZEL_DEPS`` is the build as it is: each library of
+``//teachers_teammate`` and the libraries it depends on, so a module's import stays inside what
+Bazel makes available to it and a test that lists only its layer finds everything it imports.
+``ALLOWED`` is the frame of ``docs/architecture.md`` → "Layers": the layers and what each may
+import.  The two differ only by edges still to be removed — ``run`` and ``engines`` → ``texts``,
+and ``application`` → ``infrastructure`` — so a crossing of ``ALLOWED`` is a
+finding and a crossing of ``BAZEL_DEPS`` is a build that does not run.
+
+Where the code still crosses the target frame, ``CROSSINGS`` and ``REACHES_OUT`` name the module,
+and both only shrink.
 
 The same frame holds the evaluation tools, the second driving app beside the presentation: they
 call the application's Engine and AI-resources APIs and read domain values, and ``TOOL_CROSSINGS``
@@ -21,27 +27,12 @@ from pathlib import Path
 
 from tests._repo import package_root, repo_root, tools_root
 
-#: Layer -> the layers it may import (``teachers_teammate/BUILD`` lists the same as ``deps``).
-#: An adapter reaches the concrete classes only through ``application``; the modules that wire
-#: them (``_COMPOSITION_MODULES``) are the exception, because wiring is their whole job.
-ALLOWED: dict[str, frozenset[str]] = {
-    "pkg": frozenset(),
-    "domain": frozenset({"pkg"}),
-    "core": frozenset({"pkg", "domain"}),
-    "texts": frozenset({"pkg", "domain"}),
-    "ports": frozenset({"pkg", "domain", "core"}),
-    "engines": frozenset({"pkg", "domain", "core", "ports", "texts"}),
-    "infrastructure": frozenset({"engines", "pkg", "domain", "core", "ports", "texts"}),
-    "application": frozenset({"pkg", "domain", "core", "engines", "infrastructure", "ports"}),
-    "cli": frozenset({"pkg", "domain", "core", "application", "ports", "texts"}),
-    "gui": frozenset({"pkg", "domain", "core", "application", "texts"}),
-}
-
 #: The modules that build the concrete classes and hand them to the adapters.  They may import
 #: ``infrastructure``; every other adapter module may not.
-_COMPOSITION_MODULES: frozenset[str] = frozenset(
+COMPOSITION_MODULES: frozenset[str] = frozenset(
     {
         "__main__.py",
+        "composition.py",
         "cli_composition.py",
         "frozen_entry.py",
         "frozen_modes.py",
@@ -59,7 +50,6 @@ _CORE_MODULES = {
     "atomic_file",
     "cache_keys",
     "config",
-    "interfaces",
     "run_rules",
     "settings_schema",
 }
@@ -75,17 +65,26 @@ def _own_parts(relative: Path) -> list[str]:
     return list(relative.with_suffix("").parts)
 
 
+#: The application's own libraries, below its folder: the parts name the layer.
+_APPLICATION_LIBRARIES = {
+    ("application", "ports"): "ports",
+    ("application", "engines"): "engines",
+    ("application", "run"): "run",
+}
+
+
 def _layer_of(parts: list[str], package: Path) -> str:
     """Return the layer of the module whose dotted path below the package is *parts*."""
     if not parts or parts[0] in _PKG_MODULES:
         return "pkg"
     first = parts[0]
-    # The ports are a library of their own inside the application's folder.
-    if parts[:2] == ["application", "ports"]:
-        return "ports"
-    # The text engines are the application's own library.
-    if parts[:2] == ["application", "engines"]:
-        return "engines"
+    # The ports, the text engines and the run are libraries of the application's own folder.
+    library = _APPLICATION_LIBRARIES.get((first, parts[1] if len(parts) > 1 else ""))
+    if library is not None:
+        return library
+    # The composition root's one module, outside the layers it wires.
+    if parts and parts[0] == "composition":
+        return "composition"
     if (package / first).is_dir():
         return first
     if first in _CORE_MODULES:
@@ -124,30 +123,6 @@ def _imported_modules(path: Path, relative_to: list[str]) -> list[list[str]]:
             if parts[0] == _PACKAGE:
                 found.append(parts[1:])
     return found
-
-
-def test_every_import_points_down_the_layers() -> None:
-    """
-    Given  the layers of the package and the libraries Bazel builds for them
-    When   every import of every module (also the ones inside functions) is read
-    Then   each one stays in its own layer or in one the layer's library depends on, so a test
-           that lists only its layer finds everything it imports
-    """
-    package = package_root()
-    violations: list[str] = []
-    for path in sorted(package.rglob("*.py")):
-        relative = path.relative_to(package)
-        layer = _layer_of(_own_parts(relative), package)
-        allowed = ALLOWED[layer]
-        if relative.as_posix() in _COMPOSITION_MODULES:
-            # Wiring is the composition root's job: it builds the adapters, and the engines they
-            # stand behind.
-            allowed = allowed | {"engines", "infrastructure"}
-        for target in _imported_modules(path, list(relative.parts[:-1])):
-            other = _layer_of(target, package)
-            if other != layer and other not in allowed:
-                violations.append(f"{relative} ({layer}) imports {'.'.join(target)} ({other})")
-    assert not violations, "\n".join(violations)
 
 
 def _re_exports(path: Path, relative_to: list[str]) -> list[tuple[str, str]]:
@@ -246,11 +221,97 @@ def test_the_rule_recognises_a_name_passed_through(tmp_path: Path) -> None:
     }
 
 
+# ── The build's libraries (teachers_teammate/BUILD) ──────────────────────────────────────────────
+
+#: Library -> the libraries it depends on, as ``teachers_teammate/BUILD`` lists them.  A module
+#: imports only from its own library and the ones its library depends on: anything else is a test
+#: that passes on one machine and fails on the next.
+BAZEL_DEPS: dict[str, frozenset[str]] = {
+    "pkg": frozenset(),
+    "domain": frozenset({"pkg"}),
+    "core": frozenset({"domain", "pkg"}),
+    "ports": frozenset({"core", "domain", "pkg"}),
+    "texts": frozenset({"domain", "pkg"}),
+    "engines": frozenset({"core", "domain", "pkg", "ports", "texts"}),
+    "infrastructure": frozenset({"core", "domain", "pkg", "ports", "texts"}),
+    "application": frozenset({"core", "domain", "engines", "infrastructure", "pkg", "ports"}),
+    "run": frozenset({"application", "core", "domain", "engines", "pkg", "ports", "texts"}),
+    "composition": frozenset(
+        {
+            "application",
+            "core",
+            "domain",
+            "engines",
+            "infrastructure",
+            "pkg",
+            "ports",
+            "run",
+            "texts",
+        }
+    ),
+    "cli": frozenset(
+        {
+            "application",
+            "composition",
+            "core",
+            "domain",
+            "engines",
+            "infrastructure",
+            "pkg",
+            "ports",
+            "run",
+            "texts",
+        }
+    ),
+    "gui": frozenset(
+        {
+            "application",
+            "composition",
+            "core",
+            "domain",
+            "engines",
+            "infrastructure",
+            "pkg",
+            "ports",
+            "run",
+            "texts",
+        }
+    ),
+}
+
+
+def test_every_import_points_down_the_layers() -> None:
+    """
+    Given  the libraries Bazel builds for the package and the libraries each one depends on
+    When   every import of every module (also the ones inside functions) is read
+    Then   each stays in its own library or in one the library depends on, so a test that lists
+           only its layer finds everything it imports
+    """
+    package = package_root()
+    violations: list[str] = []
+    for path in sorted(package.rglob("*.py")):
+        relative = path.relative_to(package)
+        layer = _layer_of(_own_parts(relative), package)
+        allowed = BAZEL_DEPS[layer]
+        if relative.as_posix() in COMPOSITION_MODULES:
+            # Wiring is the composition root's job: it builds the adapters, and the engines they
+            # stand behind.
+            allowed = allowed | {"engines", "infrastructure", "composition"}
+        for target in _imported_modules(path, list(relative.parts[:-1])):
+            other = _layer_of(target, package)
+            if other != layer and other not in allowed:
+                violations.append(f"{relative} ({layer}) imports {'.'.join(target)} ({other})")
+    assert not violations, "\n".join(violations)
+
+
 # ── The target layers (docs/architecture.md → "Layers") ──────────────────────────────────────────
 
-#: Target layer -> the layers it may import.  ``ports`` are the part of the application an adapter
-#: may name: the stage ABCs of ``interfaces.py`` and ``application/ports.py``.
-TARGET_ALLOWED: dict[str, frozenset[str]] = {
+#: Layer -> the layers it may import.  ``ports`` are the part of the application an adapter may
+#: name: the stage ABCs of ``application/ports.py``; a composition root wires them all.  The edges
+#: the code still makes against this table are the module lists below: the engines and the run
+#: word their lines with ``texts`` (``CROSSINGS``), and the AI resources reach ``infrastructure``
+#: (``test_application_infrastructure_budget.py`` counts them).
+ALLOWED: dict[str, frozenset[str]] = {
     "domain": frozenset(),
     "ports": frozenset({"domain", "application"}),
     "application": frozenset({"domain", "ports"}),
@@ -262,7 +323,7 @@ TARGET_ALLOWED: dict[str, frozenset[str]] = {
 }
 
 #: The modules that build the concrete classes, one per entry point, and the shared ones.
-_TARGET_COMPOSITION = _COMPOSITION_MODULES | {"application/composition.py"}
+_TARGET_COMPOSITION = COMPOSITION_MODULES | {"composition.py"}
 
 #: Today's core and package modules by the target layer they belong to.
 _TARGET_OF_MODULE = {
@@ -273,7 +334,6 @@ _TARGET_OF_MODULE = {
     "config": "domain",
     "run_rules": "domain",
     "settings_schema": "domain",
-    "interfaces": "ports",
     "atomic_file": "infrastructure",
     "cli": "presentation",
 }
@@ -289,7 +349,7 @@ _TARGET_OF_FOLDER = {
 #: set only shrinks.  ``application`` -> ``infrastructure`` is not here: it is counted name by name
 #: in ``test_application_infrastructure_budget.py``.
 CROSSINGS: dict[tuple[str, str], frozenset[str]] = {
-    # Warnings and the step reports worded by the engines: Message keys (phase 4).
+    # Warnings and the step reports worded by the engines: Message keys.
     ("application", "presentation"): frozenset(
         {
             "application/engines/_chunking.py",
@@ -297,50 +357,37 @@ CROSSINGS: dict[tuple[str, str], frozenset[str]] = {
             "application/engines/_corrector.py",
             "application/engines/_proofread_text.py",
             "application/engines/_text_first.py",
+            # The run's lines, worded by ``texts`` until the run's narrative is events.
+            "application/run/_file.py",
+            "application/run/_files.py",
+            "application/run/_output.py",
+            "application/run/_preview.py",
+            "application/run/_proofreading.py",
+            "application/run/_reading.py",
+            "application/run/_report.py",
+            "application/run/_review.py",
+            "application/run/_session.py",
+            "application/run/_stages.py",
+            "application/run/_task_text_pass.py",
         }
     ),
-    # The run's modules build the engines across a layer until phase 3 moves them out of the
-    # infrastructure: each of these is a module phase 3 takes out.
-    ("infrastructure", "application"): frozenset(
-        {
-            "infrastructure/pipeline.py",
-            "infrastructure/stage_builder.py",
-            "infrastructure/workflow/correction_stage.py",
-            "infrastructure/workflow/file_processor.py",
-            "infrastructure/workflow/hidden_names.py",
-            "infrastructure/workflow/reading_stage.py",
-        }
-    ),
-    # Warnings and the run's lines worded by adapters: Message keys and run events.
+    # Warnings worded by adapters: Message keys.
     ("infrastructure", "presentation"): frozenset(
         {
             "infrastructure/anonymizer.py",
             "infrastructure/input_providers.py",
             "infrastructure/ollama_client.py",
             "infrastructure/onnx/store.py",
-            "infrastructure/pipeline.py",
             "infrastructure/ppocr/engine.py",
             "infrastructure/proofreading/langchain_port.py",
             "infrastructure/providers/_mistral_common.py",
-            "infrastructure/reporting.py",
-            "infrastructure/run_report.py",
-            "infrastructure/stage_builder.py",
-            "infrastructure/workflow/coordinator.py",
-            "infrastructure/workflow/correction_stage.py",
-            "infrastructure/workflow/file_processor.py",
-            "infrastructure/workflow/output_writer.py",
-            "infrastructure/workflow/reading_stage.py",
-            "infrastructure/workflow/review_stage.py",
-            "infrastructure/workflow/task_text_pass.py",
         }
     ),
-    # The run's narrative through a ``Reporter``, and a preview value: run events, a domain value.
+    # The run's narrative through a ``Reporter``: run events, a domain value.
     ("presentation", "ports"): frozenset(
         {
-            "gui/_preprocess_preview.py",
             "gui/_worker.py",
             "gui/compare/_job.py",
-            "gui/compare/_window.py",
         }
     ),
     # Windows handed ``AppServices``: each gets only the APIs it uses.
@@ -452,8 +499,6 @@ _FILE_CALLS = frozenset(
 #: or ``files`` for file calls).  Each entry only shrinks.
 REACHES_OUT: dict[str, frozenset[str]] = {
     "application/api_keys.py": frozenset({"os"}),
-    "application/export.py": frozenset({"files"}),
-    "application/run_checks.py": frozenset({"files"}),
     "application/setup_plan.py": frozenset({"files"}),
     "application/stored_results.py": frozenset({"files", "shutil"}),
 }
@@ -483,7 +528,7 @@ def _target_crossings() -> dict[tuple[str, str], set[str]]:
         layer = _target_of(_own_parts(relative))
         for target in _imported_modules(path, list(relative.parts[:-1])):
             other = _target_of(target)
-            if other != layer and other not in TARGET_ALLOWED[layer]:
+            if other != layer and other not in ALLOWED[layer]:
                 found.setdefault((layer, other), set()).add(relative.as_posix())
     return found
 

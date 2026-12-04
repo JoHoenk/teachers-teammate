@@ -51,18 +51,22 @@ _NO_TEXT: dict[str, str] = {
 #: *Delete stored results*.
 _FORGOTTEN_ATTRIBUTES: tuple[str, ...] = (
     "application.anonymization.AnonymizationService._anonymization_cache",
-    "application.run_checks.RunChecks._pdf_text_cache",
+    "application.run._preflight.RunChecks._pdf_text_cache",
 )
 
 #: The attribute caches that hold nothing of a teacher's, and why they stay.
+#: The reason the service that lists the stored results may keep it: it writes to the disk.
+_RESULTS_ON_DISK = "the cache the results are written to: the folders, not a document's text"
+
 _NO_TEXT_ATTRIBUTES: dict[str, str] = {
     "application.anonymization.AnonymizationService._anonymizer_cache": (
         "the loaded name-detection models, no document's content"
     ),
     "application.providers.ProviderService._model_cache": "the models each provider lists",
-    "infrastructure.anonymizer.CachedAnonymizer._cache": (
+    "application.anonymization.CachedAnonymizer._cache": (
         "the anonymization service's own result cache, handed in; that service forgets it"
     ),
+    "application.stored_results.StoredResults._cache": _RESULTS_ON_DISK,
 }
 
 #: The decorators that make a function a cache.

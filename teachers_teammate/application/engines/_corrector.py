@@ -1,6 +1,6 @@
 """The exchange, seen as the corrector the pipeline and the evaluation tools already run.
 
-The pipeline asks a :class:`~teachers_teammate.interfaces.Corrector` for a
+The pipeline asks a :class:`Corrector` for a
 :class:`~teachers_teammate.domain.proofreading.result.CorrectionOutcome`; the exchange answers
 with an :class:`~.exchanges.base.ExchangeResult`.  :class:`ExchangeCorrector` is the one adapter
 between the two, so the stage builder, ``ChunkingCorrector`` (which splits a long text by
@@ -31,25 +31,25 @@ from ...domain.request_figures import RequestFigures
 from ...domain.request_profile import RequestProfile
 from ...domain.stages import Stage
 from ...exceptions import StageError, StageErrorKind
-from ...interfaces import Corrector
 from ...texts.review import (
     EXPLANATIONS_MISSING,
     PROOFREADING_FAILED,
     PROOFREADING_NO_ANSWER,
     UNCLEAR_FAILED,
 )
-from ..ports import ModelPort, NotationReader
+from ..ports import Corrector, ModelPort, NotationReader
 from ._exchanges import Exchange, ProofreadContext, build_exchange
 
 if TYPE_CHECKING:
     from ...domain.formatted_text import TextFormat
+
 
 _PARTIAL_WARNINGS: frozenset[str] = frozenset({EXPLANATIONS_MISSING, UNCLEAR_FAILED})
 """The warnings of the steps whose failure costs part of the answer instead of the file."""
 
 
 class ExchangeCorrector(Corrector):
-    """A :class:`~teachers_teammate.interfaces.Corrector` that proofreads through an exchange."""
+    """A :class:`Corrector` that proofreads through an exchange."""
 
     def __init__(
         self,

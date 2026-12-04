@@ -15,6 +15,7 @@ from teachers_teammate.domain.proofreading.review import CorrectionReview, Uncle
 from teachers_teammate.domain.run_summary import FileOutcome, FileStatus
 from teachers_teammate.texts import review as txt
 from teachers_teammate.texts.run import stopped_message
+from teachers_teammate.messages import detail, recognition_off
 from teachers_teammate.gui import _theme
 from teachers_teammate.gui._export_menu import ExportKind
 from teachers_teammate.gui._results_table import ResultsTable
@@ -449,7 +450,7 @@ def test_results_table_failed_correction_shows_cross_with_tooltip(qtbot) -> None
                 source_id="/tmp/doc.pdf",
                 name="doc.pdf",
                 status=FileStatus.FAILED,
-                error=error_msg,
+                error=detail(error_msg),
             ),
             ocr_s=1.5,
             correction_s=0.0,
@@ -479,7 +480,7 @@ def test_results_table_failed_ocr_shows_cross_with_tooltip(qtbot) -> None:
                 source_id="/tmp/doc.pdf",
                 name="doc.pdf",
                 status=FileStatus.FAILED,
-                error=error_msg,
+                error=detail(error_msg),
             ),
             ocr_s=0.5,
             correction_s=0.0,
@@ -640,7 +641,7 @@ def test_a_skipped_result_is_shown_as_skipped_not_as_a_failure(qtbot) -> None:
                 source_id="/in/scan.png",
                 name="scan.png",
                 status=FileStatus.SKIPPED,
-                error="Needs text recognition, which is switched off.",
+                error=recognition_off("scan.png"),
             ),
             ocr_s=0.0,
             correction_s=0.0,
@@ -865,7 +866,7 @@ def test_a_failed_file_keeps_the_checked_mark_it_had(qtbot) -> None:
                 source_id="/a.png",
                 name="a.png",
                 status=FileStatus.FAILED,
-                error="OCR failed",
+                error=detail("OCR failed"),
             ),
             ocr_s=1.0,
             correction_s=0.0,

@@ -102,6 +102,11 @@ section "Functional Requirements" {
 
     UseCase Service_Availability_Check {
         description = "As a user I want the app to check whether the text recognition engine and AI providers required by my settings are reachable before I start so that I learn about misconfiguration early."
+        criteria = [
+            "The window and the command line ask the same check, and each names what is missing.",
+            "A run asks the check once more as it starts and writes nothing when a requirement is unmet, so a settings change between the two answers ends the run instead of half of it.",
+            "Free memory and the work a run would replace are the caller's questions: they never stop a run by themselves."
+        ]
     }
 
     UseCase System_Resource_Monitoring {

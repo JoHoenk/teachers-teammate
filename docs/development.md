@@ -150,7 +150,7 @@ The two share thresholds come from speeds measured on one 8 GB card and one proc
 ratios, so they scale with the computer.
 
 `RunChecks._memory_shortfall()` is the run-time counterpart, used by
-`check_run_preflight()` (both adapters) before a run: for an Ollama on this computer,
+`check_run_preflight()` before a run: for an Ollama on this computer,
 the part of every catalogued model that does not fit the card (all of it on Apple Silicon) has to
 fit the main memory that is free *right now*, minus `RUN_MEMORY_MARGIN_GB`.  It reads
 `ModelRecommendationService.available_memory_gb()` (`psutil`'s `available`, never swap).  It is a
@@ -162,6 +162,12 @@ and an unreadable memory give `None`.  It rates the models through
 `resolve_hardware_profile()`, so a hand-picked profile counts as it will at run time, and at the
 window the run really gives the model (`memory_at_context_gb`).  The wording of all this is in
 `texts/models.py`.
+
+The window and the command line ask `check_run_preflight()` before they start a run, and
+`RunService.run_selected()` asks it once more as the run starts (`for_run=False`, from the server
+snapshot the app holds): a requirement that changed between the two answers, or an entry point that
+asked nothing, ends there instead of half a run.  Only a blocker refuses there — the memory warning
+and the question about the teacher's work stay with the caller, which can offer to go on.
 
 The check behaves as it would after Ollama unloaded every model, which is the case it has to warn
 about anyway, since Ollama unloads idle models to make room.  On Apple Silicon the whole model
@@ -294,7 +300,7 @@ and a write by the run's worker is still seen.  A file with another schema is re
 it is moved to `<name>.bak` before this version writes over it, so an older app never destroys
 what a newer one measured.  Server addresses are normalised on write and on read.
 
-`RunStatsCollector` (`infrastructure/run_stats.py`) writes the samples: the pipeline hands it to
+`RunStatsCollector` (`application/run/_samples.py`) writes the samples: the pipeline hands it to
 the Ollama client as `stats_sink`, so every request of a run is seen.  It sums the requests of one
 page or one document into one `RunSample`, and counts a load only from `LOAD_THRESHOLD_S` up,
 so a model that was in memory does not look like one that had to be loaded.  Collecting statistics
@@ -451,8 +457,8 @@ the file at its next step).  The Stop button is two-step (`StopStage` in `gui/_r
 The result of a run is `domain/run_summary.py:RunSummary`: `succeeded`, `failed`, `skipped`,
 `stopped` (interrupted by Stop now), `not_started` and `error` (the run could not start).
 `status` is failed > stopped > done, and `exit_code` is `1` only for failed.  `run_files()`
-(`workflow/coordinator.py`), `OCRPipeline.run()` and `RunService.run_selected()`
-return it; `OCRWorker.run_finished` carries it to the GUI, and `gui/_run_status.py:describe_run`
+(`application/run/_files.py`), `RunBatch.run()` and `RunService.run_selected()` return it;
+`OCRWorker.run_finished` carries it to the GUI, and `gui/_run_status.py:describe_run`
 holds all the wording (progress text, tray message).  A stopped file is neither a success nor
 a failure, like a skipped one: `ProcessingResult.stopped` -> `FileOutcome(status=STOPPED)` ->
 `FileDoneEvent`, shown as a grey row with "stopped" in the cut-short step.
@@ -493,32 +499,34 @@ Rules that keep a stop honest:
 
 ## Keeping the computer awake
 
-`infrastructure/power.py` implements the `SleepBlocker` interface (`interfaces.py`) for each
-platform without extra packages; `hold(reason)` is a context manager that yields whether the
-system agreed and never raises.
+`infrastructure/power.py` answers the `KeepAwake` callable (`application/ports.py`) for each
+platform without extra packages, and `default_keep_awake()` returns the one this computer has or
+`None`; `ask(reason)` is a context manager that yields whether the system agreed and never raises.
 
 | Platform | Mechanism | Ends if the app dies |
 |---|---|---|
 | Windows | `PowerCreateRequest` + `PowerSetRequest(SystemRequired)` (shown by `powercfg /requests`); fallback `SetThreadExecutionState` on the same thread | yes (handle closes) |
 | macOS | `caffeinate -i -w <pid>` | yes (`-w`) |
 | Linux | `systemd-inhibit --what=idle:sleep … tail --pid=<pid> -f /dev/null` | yes (`tail --pid`) |
-| WSL / other | `NullSleepBlocker` | n/a |
+| WSL / other | nothing (``None``) | n/a |
 
 Only idle sleep of the system is requested; the screen may turn off.  On Linux the lock is
 `idle:sleep` in block mode, so logind also refuses the menu's Suspend while it is held.  The
 Linux command is `sh -c 'echo ready; exec tail --pid=…'`: `systemd-inhibit` starts it only after
 the lock was granted, so the printed line (`ready_line`) is what makes `held` true — a refusal,
 however slow, ends the helper without it.  macOS has no such signal and relies on `caffeinate`
-exiting at once when it refuses.  `SleepBlocker.available` is `False` for the null blocker, so
-`KeepAwakeState.available` tells "nothing was requested" (WSL) from "the system refused".  The only place it is held
+exiting at once when it refuses.  A computer with no way (`None`) makes
+`KeepAwakeState.available` `False`, so it tells "nothing was requested" (WSL) from "the system
+refused".  The only place it is held
 is `RunService.run_selected()`, around the whole `pipeline.run()` (GUI and
 CLI both go through it), so it is released on errors and on Stop alike.  `Config.keep_awake`
 (default on; `--allow-sleep` / `--keep-awake`; Settings → General) switches it; it is in no
 cache key.  The service reports a `KeepAwakeState` (held or refused, on battery or not,
 `psutil.sensors_battery()`) to the banner and to `ProgressCallbacks.on_keep_awake`, which the
 main window shows under the progress bar.  Tests never block real sleep: `tests/conftest.py`
-replaces `power.default_sleep_blocker` with the null blocker; a test that cares passes its own
-`SleepBlocker` to the service.  Manual checks (not automatable): `powercfg /requests` on
+makes `default_keep_awake()` return nothing; `build_app_services(keep_awake=None)` says there is
+no way at all, and a test that cares passes its own `KeepAwake`.  Manual checks (not
+automatable): `powercfg /requests` on
 Windows (Modern Standby may need `PowerRequestExecutionRequired` too), `pmset -g assertions`
 on macOS, `systemd-inhibit --list` on Linux.
 
@@ -740,7 +748,7 @@ reading, between two readings of the same page; everything after it is between c
 against the plain text of the stored reading, then `domain/page_layout.py:place`, which keeps a line
 only where its stretch of R is at least `PLACE_MIN` similar to what the reader read.  It runs only
 while an engine reads the pages (`ScanPlaces` there, built by
-`StageBuilder.build_scan_places`), and the places are stored beside the reading
+`application/run/_stages.py:RunStages.build_scan_places`), and the places are stored beside the reading
 (`DocumentState.reading_layout`, `LAYOUT_VERSION`, the identity of R).  They are never made afterwards:
 a reading without them, or with places that are stale or of an older version, shows no mark until
 it is read again.  A PDF's text layer and the teacher's own transcription get none.  An engine
@@ -838,9 +846,9 @@ and **Original page** (`"none"`).  `infrastructure/preprocessing/` holds all of 
   `auto_steps(recipe.engine, store)`, for the `PreparationRecipe` an `OcrConfig.recipe` gives.
   `RecipePreparer` is the *PagePreparer*: one `StepPipeline` per recipe, so the page models load
   once.  The run prepares each page through the engines' reader (`PageReadingService.prepare`), the
-  preview through the engines' `PagePreview`; both get it from
-  `stage_builder.default_build_page_preparer`.  The speed probe and
-  `tools/dev/ocr_page_tokens.py` pass the model store through too.
+  preview through the engines' `PagePreview`; both get it from the composition root
+  (`RunDependencies.preparer_for`).  The speed probe and `tools/dev/ocr_page_tokens.py` pass the
+  model store through too.
 
 **The gates are conservative on purpose.**  Every step acts only where its measurement says so
 and leaves the page alone otherwise, so a clean scan passes unchanged; a thing the steps get
@@ -919,9 +927,8 @@ SHA-256.  `READER_MODELS` are the reader's two sets.
 - **One download at a time per process** (`_DOWNLOAD_LOCK`): two would write the same `.part`
   file.  What is missing is worked out inside the lock, so a download that waited finds the
   files in place and fetches nothing; it can still be cancelled while it waits.
-- A run reads the store its service checks (`RunParts(model_store=)` →
-  `PipelineDependencies.model_store` / `run_ocr(model_store=)` → `StageBuilder.model_store`), so
-  the readiness check and the run never look at different folders.
+- A run reads the store its service checks (`RunDependencies.model_files` → the reader the
+  run builds), so the readiness check and the run never look at different folders.
 - `check_run_preflight()` reports `IssueKind.READER_MODEL_MISSING` (the built-in reader's model
   files are not downloaded) only for a run that has a file to read: a folder of text files, or of
   files whose text is stored, starts without the model files, as in the main window.
@@ -1193,13 +1200,12 @@ the document records nothing (`CheckPage.mark_looked_at` is refused under the lo
   memory only) holding the anonymized text and its placeholder map, keyed by language
   plus resolved settings plus the SHA-256 of the text.
 
-A pipeline run gets its anonymizer from the service: `run_selected()` hands the
-`PipelineDependencies` a `PipelineComponentFactory` whose `build_anonymizer` is
-`AnonymizationService.build_cached_anonymizer`.  That returns a
-`CachedAnonymizer` over the same two caches, so a run, `anonymize_text()` and
-`export_text(anonymize=True)` analyse a given text once per session and settings —
-whichever came first fills the cache for the others.  `FileProcessor` anonymizes the extracted text once, right after recognition, and hands
-that result to proofreading and to the `_anonymized.txt` output.
+A run gets its anonymizer from the service: `RunStages.build_anonymizer` asks the root's
+`names_for`, which is `AnonymizationService.anonymizer_for(config)` and returns a `CachedAnonymizer` over the same
+two caches, so a run, `anonymize_text()` and `export_text(anonymize=True)` analyse a given text
+once per session and settings — whichever came first fills the cache for the others.
+`FileProcessor` anonymizes the extracted text once, right after recognition, and hands that result
+to proofreading and to the `_anonymized.txt` output (`run/_names.py`).
 
 The caches are memory only.  What a run sent is written to disk with its result — the text
 and its placeholder map, and only when names were hidden — so the window can show it later
@@ -1252,6 +1258,13 @@ so it is stored with the result:
 The pipeline **cache** (`StateRepository`) memoizes the latest result: one entry per
 `(output_dir, path)`, keyed by the file *path*. It stores only a *hash* of the settings, enough
 to detect a stale stage.
+
+One factory reaches it: `ResultCache` (`infrastructure/result_cache.py`). A run asks
+`for_output(output_dir, debug=…)` and gets the folder of that output folder's pages and its
+documents, created; a reader (Documents, the Check tab) asks `documents_of(output_dir)` and gets
+its documents, with nothing created; Housekeeping asks `root()`. Nothing builds a
+`StateRepository` of its own, so a run that stores a result and a queue that reads it cannot end
+up in two folders.
 
 > **Note:** the pipeline cache is bounded on **Settings → Privacy**. The retention
 > `results_keep_days` (default `0`, keep everything) drops the state of documents untouched for
@@ -1325,9 +1338,9 @@ engine output ─► clean_ocr_text ─► OcrOutputPostprocessor ─► text + 
 | Piece | Where | Role |
 |---|---|---|
 | `FormattedDocument` (`Block`, `Span`, `Style`) | `domain/formatted_text.py` | format-neutral model: paragraphs, headings, lists, tables, figures; inline bold/italic/underline/strike/super-/subscript |
-| `OcrOutputParser` | `interfaces.py` | one notation → `FormattedDocument` (`can_parse`, `parse`) |
+| a notation's parser | `infrastructure/ocr_formats/` | one notation → `FormattedDocument` (`can_parse`, `parse`) |
 | `ChandraHtmlParser`, `MarkdownParser`, `PlainTextParser` | `infrastructure/ocr_formats/` | tried in that order; plain always matches |
-| `DocumentFilter` (`DropPageFurniture`) | `infrastructure/ocr_formats/filters.py` | drops page numbers from headers/footers (other header/footer text is content and stays) |
+| `DropPageFurniture` | `infrastructure/ocr_formats/filters.py` | drops page numbers from headers/footers (other header/footer text is content and stays) |
 | Canonical Markdown parser | `domain/markdown_parse.py` | the notation the app stores, read back: paragraphs, headings, lists, tables, emphasis, strike-through, the inline tags; an HTML block or a fence is one plain paragraph |
 | `Text` | `domain/text.py` | one text with its notation: `source`, `format`, `plain` (the space of every offset), the parsed `document`, `apply(edits)` |
 | `render_markdown`, `render_plain`, `render` | `domain/markdown_render.py` | the model back to the notation: canonical Markdown for storage, markup-free text for diffs and metrics |
@@ -1417,7 +1430,7 @@ anything stores them:
   and `EditNote.sentences` is recomputed from it (`merge_reviews`).  A piece whose plain text is
   not found, or whose shifted review does not fit, loses its review and the file gets
   `EXPLANATIONS_MISSING`.
-- **Names** (`infrastructure/workflow/hidden_names.py`).  The exchange sees placeholders
+- **Names** (`application/run/_names.py`).  The exchange sees placeholders
   (`[PERSON_1]`), and a name is rarely as long as its placeholder, so every edit after a name
   would point at the wrong words.  `restore_with_offsets` returns the restored text and an
   `OffsetMap` (`domain/offset_map.py`); the review is remapped through it.
@@ -1705,7 +1718,7 @@ window that changes between files makes Ollama reload the model for every file.
   window can therefore make Ollama unload the idle OCR model and load the writing model on every
   file. That is an accepted cost: nothing slows down or fails, the models only swap.
 
-The resolved window is passed down (`OllamaPort(num_ctx=…)`, `StageBuilder.resolved_windows()`)
+The resolved window is passed down (`OllamaPort(num_ctx=…)`, `application/run/_stages.py:RunStages.resolved_windows()`)
 and used by `proofreading_options()`, `ContextBudget`, the chunk budget below, the correction
 cache fingerprint and the memory rating and run-start warning (`memory_at_context_gb`, per
 model via `run_rules.window_of_model()`). The
@@ -1716,15 +1729,16 @@ made at 8192 and at 16384 cannot share a cache entry; the evaluation hash carrie
 succeed at a larger window. Without resolved windows the key falls back to
 `window_from_setting()`, the pinned window up to the proofreading cap.
 
-The GUI asks `application/run.py:windows_for()` for the keys it
-expects; that never probes the graphics card (the probe runs `nvidia-smi` and must stay off the
-GUI thread), so until this computer has been probed it returns the base windows, and the main
-window probes in a background task and shows the queue again.
+The GUI asks `ModelRecommendationService.windows_for()`
+(`application/model_recommendations.py`) for the keys it expects; that never probes the graphics
+card (the probe runs `nvidia-smi` and must stay off the GUI thread), so until this computer has
+been probed it returns the base windows, and the main window probes in a background task and shows
+the queue again.
 
 ### Long texts are proofread in pieces
 
-`ChunkingCorrector` (`application/engines/_chunking.py`) decorates the exchange corrector
-in `stage_builder.py`; an online provider's port has no window, so `_chunked` leaves it unwrapped —
+`ChunkingCorrector` (`application/engines/_chunking.py`) decorates the exchange corrector the
+composition root builds; an online provider's port has no window, so `_chunked` leaves it unwrapped —
 it asks for both notations and wraps when either is bounded, since the budget depends on the text's
 notation and there is no text yet. On **every call** it asks its inner corrector for
 `max_text_chars(language, text_format=…)` —
@@ -1833,16 +1847,16 @@ What a stage *did* produce is an outcome:
 
 `FileProcessor` collects the warnings into `ProcessingResult.warnings` so the application layer
 can surface them without interrupting the batch run.  A stop is neither: `RunStoppedError` and
-`Stopped` (`workflow/processing_result.py`) leave the file `stopped`, and `FileSkipped` leaves it
+`Stopped` (`application/run/_results.py`) leave the file `stopped`, and `FileSkipped` leaves it
 *skipped*.
 
 ```python
-# interfaces.py (simplified)
-class Corrector(ABC):
+# application/engines/_corrector.py (simplified)
+class Corrector(Protocol):
     def correct(self, transcription: str, language: str, *, text_format: TextFormat
                 ) -> CorrectionOutcome: ...   # raises StageError: no request got through
 
-class Evaluator(ABC):
+class Evaluator(Protocol):
     def evaluate(self, corrected: str, language: str, *, text_format: TextFormat
                  ) -> EvaluationOutcome: ...
 ```
@@ -1884,7 +1898,7 @@ Every module that writes a diagnostic creates a module-level logger
 (`_logger = logging.getLogger(__name__)`).
 
 `infrastructure/logging_setup.py:start_logging(data_root)` is the one place a line goes,
-installed once per entry point through `application/composition.py:start_logging()`: the root
+installed once per entry point through `composition.py:start_logging()`: the root
 logger at warning, a rotating file `<data root>/logs/teachers-teammate.log` (1 MiB × 3), and the
 same line on stderr in a process that has a console. A data folder that cannot be written leaves
 stderr only; the app starts all the same. Help → Open Log Folder opens that folder.
@@ -1956,7 +1970,7 @@ OpenCV) is deleted by its `RECORD` files only; numpy is left alone.  It is then 
   usable in the same session without a restart.
 
 It is idempotent.  Every entry point calls it first
-(`application/composition.inject_addon_packages_dir()`): `frozen_entry.py` and `__main__.py`,
+(`composition.inject_addon_packages_dir()`): `frozen_entry.py` and `__main__.py`,
 and `main_gui()` and `cli.main()` for a wheel install, so a spaCy model
 downloaded in one session is found after a restart however the app was started.
 

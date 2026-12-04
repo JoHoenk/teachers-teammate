@@ -8,11 +8,11 @@ from typing import Any, ClassVar
 import pytest
 from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QWidget
 
-from teachers_teammate.application.composition import FileParts, build_app_services
+from teachers_teammate.composition import FileParts, build_app_services
 from teachers_teammate.application.ports import SettingsStore
 from teachers_teammate.application.queue import QueueRow, StageState
 from teachers_teammate.application.model_recommendations import ModelRecommendationService
-from teachers_teammate.application.run_checks import RunChecks, RunPreflight
+from teachers_teammate.application.run import RunChecks, RunPreflight
 from teachers_teammate.application.setup_plan import SetupService
 from teachers_teammate.domain.requirements import (
     IssueKind,

@@ -16,6 +16,7 @@ shrinks.
 from __future__ import annotations
 
 from ...domain.proofreading.result import ExchangeKind
+from ._additions import NOTHING_ADDED, JobAdditions
 from ._chunking import ChunkingCorrector
 from ._corrector import (
     ExchangeCorrector,
@@ -51,6 +52,7 @@ register_exchange(ExchangeKind.TEXT_FIRST.value, TextFirstExchange)
 
 __all__ = [
     "EXCHANGES",
+    "NOTHING_ADDED",
     "ChunkingCorrector",
     "DocumentRead",
     "EngineSinks",
@@ -58,6 +60,7 @@ __all__ = [
     "ExchangeCorrector",
     "ExchangeFactory",
     "ExchangeResult",
+    "JobAdditions",
     "PagePorts",
     "PagePreview",
     "PageReadingService",

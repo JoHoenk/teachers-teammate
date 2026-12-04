@@ -22,7 +22,7 @@ from teachers_teammate.domain.proofreading.review import fits
 from teachers_teammate.domain.run_summary import RunSummary
 from teachers_teammate.domain.text import Text
 from teachers_teammate.infrastructure.file_discovery import FileDiscovery
-from teachers_teammate.infrastructure.pipeline import OCRPipeline
+from teachers_teammate.application.run import RunBatch
 from teachers_teammate.infrastructure.state_repository import StateRepository
 from teachers_teammate.infrastructure.storage_root import resolve_artifact_dir
 from tests.conftest import make_config, pipeline_dependencies
@@ -60,7 +60,7 @@ def _config(tmp_path: Path, url: str, **overrides: object):
 
 def _summary(cfg, stop: threading.Event | None = None) -> RunSummary:
     """Run the pipeline over the settings' input folder and return what it reports."""
-    return OCRPipeline(
+    return RunBatch(
         cfg,
         FileDiscovery().collect_input_files(cfg),
         dependencies=pipeline_dependencies(cfg.output_dir.parent),

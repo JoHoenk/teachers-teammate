@@ -13,9 +13,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ..domain.input_payload import INPUT_KINDS, SUPPORTED_SUFFIXES, ImageUnit
 from ..domain.pdf_text_layer import PdfTextLayerMode
 from ..exceptions import PipelineInputError
-from ..interfaces import INPUT_KINDS, SUPPORTED_SUFFIXES, ImageUnit, InputProvider
+from ..infrastructure.input_providers import InputProvider
 from ..messages import unsupported_input_suffix
 
 if TYPE_CHECKING:

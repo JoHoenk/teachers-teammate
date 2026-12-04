@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..application.composition import AppServices, inject_addon_packages_dir
+from ..composition import AppServices, inject_addon_packages_dir
 from ..domain.local_models import PRIVACY_ADDON_ID
 from ..exceptions import ModelDownloadCancelledError
 from ..texts import addons as txt

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from ....application.composition import AppServices
+from ....composition import AppServices
 from ....domain.install_item import SPACY_ITEM, InstallItem
 from ....domain.local_models import PRIVACY_ADDON_ID
 from ..._constants import _SPACY_MODEL_CHOICES as _SPACY_MODEL_DOWNLOAD_CHOICES

@@ -8,10 +8,10 @@ import pytest
 
 from tests.conftest import make_config
 
-from teachers_teammate.application.task_text import TaskTextService
+from teachers_teammate.application.run import TaskTextService
 from teachers_teammate.domain.teacher_work import with_not_task
+from teachers_teammate.domain.document_state import OcrResult
 from teachers_teammate.infrastructure.state_repository import (
-    OcrResultRecord,
     StateRepository,
     compute_file_hash,
 )
@@ -38,7 +38,7 @@ def _stored(tmp_path: Path, name: str, text: str, *, not_task: tuple[str, ...] =
     state = repo.record_ocr_result(
         source,
         state,
-        OcrResultRecord(
+        OcrResult(
             source_hash=source_hash,
             reading=text,
             preview_img="",

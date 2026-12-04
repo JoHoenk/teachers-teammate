@@ -21,7 +21,7 @@ from ...domain.formatted_text import MARKDOWN, PLAIN
 from ...domain.proofreading.result import ExchangeCost, StepName
 from ...domain.request_figures import RequestFigures
 from ...exceptions import OnlineOcrNotAllowedError
-from ...interfaces import Evaluator
+from ._additions import NOTHING_ADDED, JobAdditions
 from ._chunking import ChunkingCorrector
 from ._content_review import PortEvaluator
 from ._corrector import (
@@ -37,14 +37,15 @@ from ._specs import proofread_spec, read_spec, review_spec
 if TYPE_CHECKING:
     from ...config import Config
     from ...domain.context_budget import RunWindows
-    from ...interfaces import Corrector, Reporter
     from ..ports import (
+        Corrector,
+        Evaluator,
         ModelConnections,
         ModelPort,
-        NameHider,
         NotationReader,
         PagePreparer,
         PageReader,
+        Reporter,
     )
 
 
@@ -89,7 +90,7 @@ class TextEngines:
         windows: RunWindows,
         sinks: EngineSinks,
         pages: PagePorts | None,
-        names: NameHider | None = None,
+        additions: JobAdditions = NOTHING_ADDED,
     ) -> None:
         """Hold what the engines of one run share.
 
@@ -102,7 +103,8 @@ class TextEngines:
             sinks: Where the status lines, the warnings and the speed samples go.
             pages: What reading a page needs; ``None`` for engines that read no pages (the
                 evaluation tools'), whose :meth:`reader` refuses.
-            names: Hides and restores the names of a text; ``None`` when hiding is off.
+            additions: What this job adds: the names to hide, and a test's stand-ins for the
+                corrector and the review.
         """
         self._connections = connections
         self._online = online
@@ -110,7 +112,9 @@ class TextEngines:
         self._windows = windows
         self._sinks = sinks
         self._pages = pages
-        self._names = names
+        self._names = additions.names
+        self._corrector = additions.corrector
+        self._evaluator = additions.evaluator
 
     # ── the specs of this run ────────────────────────────────────────────────
 
@@ -154,8 +158,17 @@ class TextEngines:
 
         The unit hides the names, leaves the printed text out, splits a text longer than one
         request, and puts the names back; the requests are the exchange's own, sent over the
-        connection this spec opens.
+        connection this spec opens.  A corrector handed to these engines takes the place of that
+        connection, inside the same step.
         """
+        if self._corrector is not None:
+            return ProofreadText(
+                self._corrector,
+                self._names,
+                spec.language,
+                reporter=self._sinks.reporter,
+                sampler=self._sinks.sampler,
+            )
         port = self.connection(
             provider=spec.provider,
             model=spec.model,
@@ -179,6 +192,8 @@ class TextEngines:
 
     def reviewer(self, spec: ReviewSpec) -> Evaluator:
         """Return the content review of *spec*: one request about a corrected text."""
+        if self._evaluator is not None:
+            return self._evaluator
         return PortEvaluator(
             self.connection(
                 provider=spec.provider,

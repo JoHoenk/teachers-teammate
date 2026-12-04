@@ -22,6 +22,7 @@ from teachers_teammate.exceptions import (
     RunStoppedError,
 )
 from teachers_teammate.infrastructure import ollama_client
+from tests.fakes.fake_reporter import FakeReporter
 from teachers_teammate.infrastructure.ollama_client import OllamaClient
 from teachers_teammate.infrastructure.ollama_request import ChatStats
 from teachers_teammate.messages import MessageKey
@@ -791,7 +792,9 @@ def test_check_model_gives_up_on_a_server_that_never_answers(stalling_server) ->
     started = time.monotonic()
 
     with pytest.raises(OllamaUnreachableError):
-        OllamaClient(stalling_server, timeout=0.2).check_model("gemma4:e4b")
+        OllamaClient(stalling_server, timeout=0.2).check_model(
+            "gemma4:e4b", reporter=FakeReporter()
+        )
 
     assert time.monotonic() - started < 5.0
 

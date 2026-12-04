@@ -18,7 +18,7 @@ from __future__ import annotations
 from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
-from ..application.composition import AppServices
+from ..composition import AppServices
 from ..domain.hardware_profile import (
     PROFILE_SETTINGS,
     HardwareDetection,

@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 
 from PySide6.QtWidgets import QGroupBox, QLabel, QVBoxLayout, QWidget
 
-from ....application.composition import AppServices
+from ....composition import AppServices
 from ....domain.install_item import SPACY_ITEM, InstallItem, InstallKind
 from ....domain.language import language_name
 from ....domain.name_models import SPACY_MODELS

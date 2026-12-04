@@ -13,10 +13,10 @@ from PySide6.QtGui import QAction, QShortcut
 from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QWidget
 
 from teachers_teammate.domain.setting_values import PreprocessMethod
-from teachers_teammate.application.composition import FileParts, build_app_services
+from teachers_teammate.composition import FileParts, build_app_services
 from teachers_teammate.application.queue import QueueRow, StageState
 from teachers_teammate.application.model_recommendations import ModelRecommendationService
-from teachers_teammate.application.run_checks import RunChecks, RunPreflight
+from teachers_teammate.application.run import RunChecks, RunPreflight
 from teachers_teammate.application.setup_plan import SetupService
 from teachers_teammate.infrastructure.settings_store import TomlSettingsFile
 from teachers_teammate.settings_schema import LoadedSettings

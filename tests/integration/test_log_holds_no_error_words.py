@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from teachers_teammate.infrastructure.file_discovery import FileDiscovery
-from teachers_teammate.infrastructure.pipeline import OCRPipeline
+from teachers_teammate.application.run import RunBatch
 from teachers_teammate.infrastructure.state_repository import StateRepository
 from teachers_teammate.infrastructure.storage_root import resolve_artifact_dir
 from tests.conftest import make_config, pipeline_dependencies
@@ -59,7 +59,7 @@ def _dependencies(cfg):
 def _run(cfg) -> int:
     """Run the pipeline over the settings' input folder and return its exit code."""
     return (
-        OCRPipeline(cfg, FileDiscovery().collect_input_files(cfg), dependencies=_dependencies(cfg))
+        RunBatch(cfg, FileDiscovery().collect_input_files(cfg), dependencies=_dependencies(cfg))
         .run()
         .exit_code
     )
@@ -150,20 +150,20 @@ def test_a_page_that_does_not_open_reaches_no_log_line(
     When   the preview run reads the page and every log line is read at DEBUG
     Then   the row names the page, and the sentinel is in no line, and in no traceback
     """
-    from teachers_teammate.infrastructure import pipeline as pipeline_module  # noqa: PLC0415
+    from teachers_teammate.application.run import _preprocess as preprocess_module  # noqa: PLC0415
 
     def refuses(self, file: Path, **_kwargs: object):
         raise ValueError(SENTINEL)
 
     monkeypatch.setattr(
-        pipeline_module.PreprocessService, "preprocess_input", refuses, raising=True
+        preprocess_module.PreprocessService, "preprocess_input", refuses, raising=True
     )
     cfg = _config(tmp_path, "", correction_enabled=False)
     page = cfg.input_dir / "page.png"
     page.write_bytes(b"not an image at all")
 
     with caplog.at_level(logging.DEBUG):
-        summary = OCRPipeline(
+        summary = RunBatch(
             cfg, FileDiscovery().collect_input_files(cfg), dependencies=_dependencies(cfg)
         ).run_preview_only()
 

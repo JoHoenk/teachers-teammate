@@ -4,7 +4,7 @@
 :class:`~teachers_teammate.infrastructure.ppocr.engine.PpOcrProcessor` — the built-in reader
 (fully local, no server needed).
 
-Both implement :class:`~teachers_teammate.interfaces.OCRProcessor`.  Online vision
+Both implement :class:`~teachers_teammate.application.ports.PageReader`.  Online vision
 models are intentionally not supported: a page cannot be anonymised before it is read.
 """
 
@@ -15,9 +15,9 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ..application.ports import PageReader
 from ..domain.ocr_prompt import get_ocr_prompt
 from ..domain.page_layout import PageReading
-from ..interfaces import OCRProcessor
 from .ollama_client import OllamaClient
 
 if TYPE_CHECKING:
@@ -28,7 +28,7 @@ OCR_ANSWER_TOKENS = 2048
 page that runs into the limit keeps the text read so far."""
 
 
-class OllamaOCRProcessor(OCRProcessor):
+class OllamaOCRProcessor(PageReader):
     """Calls an Ollama vision model to extract text from a single image via streaming.
 
     The request is the app's own: its prompt in the page's language and its options.  A caller

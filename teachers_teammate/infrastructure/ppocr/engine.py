@@ -1,4 +1,4 @@
-"""The built-in reader as an :class:`~teachers_teammate.interfaces.OCRProcessor`.
+"""The built-in reader as a :class:`~teachers_teammate.application.ports.PageReader`.
 
 Five steps per page: load the image, find the line boxes, order them into rows, cut and read
 each box, join the words of a row with a space and the rows with a newline.  The models run on
@@ -16,10 +16,10 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from ...application.ports import PageReader
 from ...domain.local_models import PPOCR_SMALL_DET, PPOCR_SMALL_REC, READER_NOT_DOWNLOADED
 from ...domain.page_layout import Box, PageReading, ReadLine
 from ...exceptions import ModelMissingError, OCRError, RunStoppedError, stop_requested
-from ...interfaces import OCRProcessor
 from ...messages import image_unreadable, kind_of, message_of, reader_model_mismatch
 from ...texts.run import READER_PAGE_FAILED
 from ..image_io import read_image
@@ -36,7 +36,7 @@ _logger = logging.getLogger(__name__)
 NetFactory = Callable[[Path], OnnxNet]
 
 
-class PpOcrProcessor(OCRProcessor):
+class PpOcrProcessor(PageReader):
     """The built-in reader: PP-OCRv6 small text detection and recognition, run by OpenCV."""
 
     def __init__(

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from ...application.composition import AppServices
+    from ...composition import AppServices
 
 
 @dataclass(frozen=True)

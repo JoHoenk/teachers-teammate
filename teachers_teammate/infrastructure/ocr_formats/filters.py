@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 
 from ...domain.formatted_text import Block, FormattedDocument
-from ...interfaces import DocumentFilter
 
 # A roman numeral up to 99, in one case only: "iv" and "XIV" are numerals, "Li" and "Mix" are
 # names.  ``D`` and ``M`` are left out so words made of roman letters ("Didi", "Mimi") never match.
@@ -29,7 +28,7 @@ def _is_page_number(block: Block) -> bool:
     )
 
 
-class DropPageFurniture(DocumentFilter):
+class DropPageFurniture:
     """Remove page numbers from headers and footers.
 
     Other header/footer text (a student's name, a running title) is content the teacher

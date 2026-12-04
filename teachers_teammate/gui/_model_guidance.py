@@ -20,7 +20,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QWidget
 
-from ..application.composition import AppServices
+from ..composition import AppServices
 from ..domain.hardware_profile import HardwareProfile, active_profile
 from ..domain.install_item import InstallItem, InstallKind
 from ..domain.model_catalog import ModelCategory

@@ -17,21 +17,22 @@ from ._docx import docx_text
 import pytest
 
 from teachers_teammate.domain.document_state import DocumentState, document_texts_of
+from teachers_teammate.application.ports import Corrector
 from teachers_teammate.domain.document_texts import DocumentTexts, check, edit, fix_reading, look_at
 from teachers_teammate.domain.evaluation import EvaluationOutcome
 from teachers_teammate.domain.proofreading.result import CorrectionOutcome
 from teachers_teammate.domain.teacher_work import TeacherWork, text_identity
 from teachers_teammate.infrastructure.file_discovery import FileDiscovery
-from teachers_teammate.infrastructure.pipeline import OCRPipeline
+from teachers_teammate.application.run import RunBatch
 from teachers_teammate.infrastructure.ocr_formats import text_of
 from teachers_teammate.infrastructure.state_repository import (
     StateRepository,
     compute_file_hash,
 )
 from teachers_teammate.infrastructure.storage_root import resolve_artifact_dir
-from teachers_teammate.interfaces import Corrector
 from tests.conftest import make_config, pipeline_dependencies, teacher_work_store
 from tests.fakes.fake_corrector import FakeCorrector
+from tests.fakes.fake_reporter import FakeReporter
 from tests.fakes.fake_reader import mock_reader
 
 
@@ -74,15 +75,22 @@ def _look_at(cfg, source: Path, keys: list[str]) -> None:
     _change(source, lambda work: look_at(_texts_of(cfg, source, work), keys).work_or_raise())
 
 
-def _run(cfg, *, corrector: Corrector | None = None, evaluator: MagicMock | None = None) -> int:
+def _run(
+    cfg,
+    *,
+    corrector: Corrector | None = None,
+    evaluator: MagicMock | None = None,
+    reporter: FakeReporter | None = None,
+) -> int:
     """Run the pipeline with *corrector* proofreading and *evaluator* as the content review."""
+    parts: dict[str, object] = {"corrector": corrector, "evaluator": evaluator}
+    if reporter is not None:
+        parts["reporter"] = reporter
     return (
-        OCRPipeline(
+        RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
-            dependencies=pipeline_dependencies(
-                cfg.output_dir.parent, corrector=corrector, evaluator=evaluator
-            ),
+            dependencies=pipeline_dependencies(cfg.output_dir.parent, **parts),
         )
         .run()
         .exit_code
@@ -184,7 +192,7 @@ def test_a_changed_reading_setting_does_not_read_a_fixed_transcription_again(
 
 @pytest.mark.use_case("Config_Aware_Cache_Reuse")
 def test_a_changed_proofreading_setting_keeps_corrections_the_teacher_worked_on(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
 ) -> None:
     """
     Given  a proofread document whose corrections the teacher changed, and one they only
@@ -206,14 +214,15 @@ def test_a_changed_proofreading_setting_keeps_corrections_the_teacher_worked_on(
     _look_at(first, looked, ["edit:1"])
 
     corrector.rearm(CorrectionOutcome("proofread"))
-    capsys.readouterr()
+    reporter = FakeReporter()
     changed = _proofreading_config(tmp_path, correction_model="other-model")
-    assert _run(changed, corrector=corrector) == 0
+    assert _run(changed, corrector=corrector, reporter=reporter) == 0
 
     assert len(corrector.requests) == 1
     assert corrector.texts == ["teh looked essay"]
-    assert (
-        "Proofreading kept: you worked on it (made with other settings)" in capsys.readouterr().out
+    assert any(
+        "Proofreading kept: you worked on it (made with other settings)" in line
+        for line in reporter.lines
     )
     assert _state_for(changed, worked).answer_text == "proofread"
 
@@ -345,9 +354,7 @@ def _scan(input_dir: Path, name: str = "page.png") -> Path:
 
 def _run_scans(cfg, reader: MagicMock, *, corrector: Corrector | None = None) -> int:
     """Run the pipeline with the built-in reader replaced by *reader*."""
-    with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor", return_value=reader
-    ):
+    with patch("teachers_teammate.composition.PpOcrProcessor", return_value=reader):
         return _run(cfg, corrector=corrector)
 
 

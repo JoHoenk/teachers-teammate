@@ -20,7 +20,8 @@ from teachers_teammate.application.engines import (
     restore_personal_info,
 )
 from teachers_teammate.application.engines._proofread_text import restore_review
-from teachers_teammate.interfaces import AnonymizationMap, Anonymizer, Corrector
+from teachers_teammate.application.ports import Corrector, NameHider
+from teachers_teammate.domain.anonymization import AnonymizationMap
 
 TASK = "Aufgabe 1 Lies den Text!"
 STUDENT = "Lena geht heim."
@@ -28,7 +29,7 @@ SENT = "[PERSON_1] geht heim."
 NAMES: AnonymizationMap = {"[PERSON_1]": "Lena"}
 
 
-class _Anonymizer(Anonymizer):
+class _Anonymizer(NameHider):
     """Replaces a name with a placeholder, and puts it back — or fails, when told to."""
 
     def __init__(self, *, restore_fails: bool = False, hides: bool = True) -> None:
@@ -95,7 +96,7 @@ class _Echo(Corrector):
         return self._pieces
 
 
-class _NamingAnonymizer(Anonymizer):
+class _NamingAnonymizer(NameHider):
     """Replaces the name Lena by a placeholder wherever it stands, and puts it back."""
 
     def anonymize(self, text: str) -> tuple[str, AnonymizationMap]:

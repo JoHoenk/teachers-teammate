@@ -12,6 +12,7 @@ import logging
 import threading
 from typing import TYPE_CHECKING, Any, Protocol
 
+from ..application.ports import Reporter
 from ..domain.ollama_address import models_include, normalize_ollama_url
 from ..domain.ollama_discovery import WaitDetail, WaitKind
 from ..domain.ollama_snapshot import InstalledModel, ServerSnapshot
@@ -23,7 +24,6 @@ from ..exceptions import (
     RunStoppedError,
     stop_requested,
 )
-from ..interfaces import Reporter
 from ..messages import (
     cannot_connect,
     cannot_reach,
@@ -54,7 +54,6 @@ from .ollama_request import (
     rejects_think,
 )
 from .ollama_stream import consume_with_first_token_timeout, cut_connection, mapped_stream
-from .reporting import StdoutReporter
 
 if TYPE_CHECKING:
     import ollama
@@ -329,20 +328,18 @@ class OllamaClient:
             return frozenset({"completion"})
         return None
 
-    def check_model(self, model_name: str, reporter: Reporter | None = None) -> None:
+    def check_model(self, model_name: str, reporter: Reporter) -> None:
         """Verify the server is reachable and *model_name* is available.
 
         Also warns when the model does not appear vision-capable, and notes
         when the model is not yet loaded (first request will be slow).  Both requests are bound
         by the client's timeout, so a server that hangs fails the check instead of the run start.  Advisory
-        lines go through *reporter* (defaulting to :class:`StdoutReporter`, i.e.
-        stderr) so adapters can route them into the log file.
+        lines go through *reporter*, so adapters route them into the log file.
 
         Raises:
             :exc:`~teachers_teammate.exceptions.OllamaUnreachableError`: Server
                 is unreachable, or the model is not available.
         """
-        reporter = reporter or StdoutReporter()
         models, trouble = self._listed_or_reason()
 
         if trouble is not None:

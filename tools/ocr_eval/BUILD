@@ -80,6 +80,8 @@ py_library(
     ),
     visibility = ["//visibility:public"],
     deps = _APP + [
+        # The app's page readers.
+        "//teachers_teammate:composition_lib",
         ":pages",
         ":records",
         "//tools/evaluation:core",

@@ -5,9 +5,9 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 import sys
 
-from .application.composition import AppServices, build_app_services
 from .application.ports import LegacyKeyStore
 from .cli import exit_on_version, main
+from .composition import AppServices, build_app_services
 from .config import StoreLocation
 from .infrastructure.storage_root import override_root
 

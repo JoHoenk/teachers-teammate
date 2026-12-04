@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from PySide6.QtWidgets import QLabel
 
-from teachers_teammate.application.run_checks import RunChecks, RunPreflight
+from teachers_teammate.application.run import RunChecks, RunPreflight
 from teachers_teammate.cli import run_cli
 from teachers_teammate.domain.data_location import DataFlow
 from teachers_teammate.domain.requirements import IssueKind, RequirementIssue

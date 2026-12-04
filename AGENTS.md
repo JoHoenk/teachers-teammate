@@ -25,22 +25,21 @@ Dependencies point inward: domain ← application ← infrastructure, presentati
 | Layer | Modules | May import |
 |---|---|---|
 | domain | `domain/`, `exceptions.py`, `messages.py`; the values and rules of `config.py`, `settings_schema.py`, `cache_keys.py`, `run_rules.py` | the standard library, `markdown-it-py`; no I/O, no wording |
-| application | `application/`; its ports in `application/ports.py` and `interfaces.py` | domain, `pydantic`, `rapidfuzz`; no files, environment, Qt or `texts` |
+| application | `application/`; its ports in `application/ports.py` | domain, `pydantic`, `rapidfuzz`; no files, environment, Qt or `texts` |
 | infrastructure | `infrastructure/`, `atomic_file.py`: one adapter per outside thing | domain, the ports; no policy, no wording |
 | presentation | `gui/`, `cli.py`, `texts/` | domain values, application services |
-| composition root | `application/composition.py`, `gui/composition.py`, `gui/__main__.py`, `cli_composition.py`, `tool_composition.py`, `tool_files.py`, `__main__.py`, `frozen_entry.py`, `frozen_modes.py` | everything; the only modules that build concrete classes |
+| composition root | `composition.py`, `gui/composition.py`, `gui/__main__.py`, `cli_composition.py`, `tool_composition.py`, `tool_files.py`, `__main__.py`, `frozen_entry.py`, `frozen_modes.py` | everything; the only modules that build concrete classes |
 
 - Where today's code crosses this table, `tests/architecture/test_layer_imports.py` lists the module
   (`CROSSINGS`, `REACHES_OUT`, `UNAPPROVED_LIBRARIES`), and the application's two budgets count
   it. The lists only shrink: new code adds no entry, a fix removes one.
-- The Bazel libraries still build in today's order (`ALLOWED`, same test): `pkg` → `domain` →
-  core → `ports` → `texts` → `engines` → `infrastructure` → `application` → `gui`, `cli`. An
-  adapter names the port it satisfies, from `application/ports.py` (`ports_lib`). The text engines
-  (`application/engines/`, `engines_lib`) are called through their `__init__` only.
+- The Bazel libraries build in the order `BAZEL_DEPS` names (`tests/architecture/test_layer_imports.py`);
+  it differs from the table above by the edges written there.
+- An adapter names the port it satisfies, from `application/ports.py`. The text engines
+  (`application/engines/`) are called through their `__init__` only.
 - A name has one home; no module re-exports a name it does not define.
-- Stages are ABCs in `interfaces.py`. `OCRPipeline` builds them through `StageBuilder` and asks
-  the engines (`TextEngines`) for the proofreading and the review; `FileProcessor` runs one file,
-  `run_files()` the list.
+- A stage's contract is a `Protocol` in `application/ports.py`. The Run is `application/run/`:
+  `RunBatch` runs the list, `FileProcessor` one file, `RunPreflight` what may start.
 
 ## Hard rules
 
@@ -69,9 +68,9 @@ Dependencies point inward: domain ← application ← infrastructure, presentati
 - An `infrastructure` failure carries a `Message` (key + data), worded in `texts/messages.py`. Pass a
   caught error as `message_of(exc)`, never `str(exc)`. A new key: enum value, factory, renderer,
   golden line in `tests/domain/test_messages.py`; a released key's value never changes.
-- A service is built once per entry point (`application/composition.py`; the tools:
-  `tool_composition.py`) and passed in, never built or looked up elsewhere. A window or command
-  takes the services it uses, typed, never `AppServices`.
+- A service is built once per entry point (`composition.py`; the tools: `tool_composition.py`) and
+  passed in, never built or looked up elsewhere. A window or command takes the services it uses,
+  typed, never `AppServices`.
 - What the application needs from outside `domain/` and `application/` is passed through the
   constructor: a `Protocol` in `application/ports.py` when policy is tested against a fake of it or
   more than one adapter stands behind it, otherwise a plain callable (the clock, keeping awake). The

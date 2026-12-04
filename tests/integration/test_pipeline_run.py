@@ -1,6 +1,6 @@
-"""Integration tests for teachers_teammate.infrastructure.pipeline.OCRPipeline.
+"""Integration tests for teachers_teammate.application.run._session.RunBatch.
 
-These exercise the composition root end to end: a real ``OCRPipeline`` wired to
+These exercise the composition root end to end: a real ``RunBatch`` wired to
 real ``StateRepository`` / ``PreviewImageStore`` / cache services, with only the
 stage constructors (OCR engine, LLM corrector/evaluator, DOCX builder) patched.
 The focus is on observable run() behaviour — return codes, persisted cache
@@ -19,6 +19,7 @@ from collections.abc import Sequence
 import dataclasses
 from pathlib import Path
 import threading
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -30,21 +31,18 @@ from teachers_teammate.domain.setting_values import PreprocessMethod
 from teachers_teammate.domain.task_text import TaskTextFound
 from teachers_teammate.exceptions import OCRError, RunStoppedError, StageError, StageErrorKind
 from teachers_teammate.infrastructure.file_discovery import FileDiscovery
-from teachers_teammate.interfaces import AnonymizationMap, Anonymizer, Corrector, ProgressCallbacks
+from teachers_teammate.application.ports import Corrector, NameHider, ProgressCallbacks
+from teachers_teammate.domain.anonymization import AnonymizationMap
 from teachers_teammate.infrastructure.speed_store import SampleStore
 from teachers_teammate.infrastructure.onnx.store import ModelStore
-from teachers_teammate.infrastructure.pipeline import OCRPipeline
-from teachers_teammate.infrastructure.stage_builder import (
-    PipelineComponentFactory,
-    StageBuilder,
-)
+from teachers_teammate.application.run import RunBatch
 from teachers_teammate.infrastructure.state_repository import StateRepository
 from teachers_teammate.infrastructure.storage_root import document_stem, resolve_artifact_dir
-from teachers_teammate.infrastructure.workflow.preprocess_service import PreparedInput
 from tests.conftest import make_config, pipeline_dependencies
 from tests.fakes.fake_corrector import FakeCorrector
 from tests.fakes.fake_ollama import UNREACHABLE_URL, FakeOllama
 from tests.fakes.fake_reader import mock_reader
+from tests.fakes.fake_reporter import FakeReporter
 
 # ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -71,14 +69,14 @@ def _place_image(input_dir: Path, name: str = "page.png", *, shadow: bool = Fals
     return path
 
 
-# ── OCRPipeline.run() happy path ───────────────────────────────────────────
+# ── RunBatch.run() happy path ───────────────────────────────────────────
 
 
 @pytest.mark.use_case("Batch_OCR_Processing")
 def test_pipeline_run_processes_image_and_persists_ocr_state(tmp_path: Path) -> None:
     """
     Given  one PNG in input_dir and a mocked PpOcrProcessor returning "hello world"
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   returns 0 and JSON cache state stores the extracted OCR text
     """
     cfg = make_config(
@@ -94,11 +92,11 @@ def test_pipeline_run_processes_image_and_persists_ocr_state(tmp_path: Path) -> 
     mock_proc.process_image.return_value = "hello world"
 
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=mock_proc,
     ):
         rc = (
-            OCRPipeline(
+            RunBatch(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
                 dependencies=pipeline_dependencies(tmp_path),
@@ -117,7 +115,7 @@ def test_pipeline_run_processes_image_and_persists_ocr_state(tmp_path: Path) -> 
 def test_pipeline_run_returns_0_when_no_input_files(tmp_path: Path) -> None:
     """
     Given  an empty input directory
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   returns 0 (nothing to do is a successful no-op)
     """
     cfg = make_config(
@@ -127,11 +125,11 @@ def test_pipeline_run_returns_0_when_no_input_files(tmp_path: Path) -> None:
         docx_enabled=False,
     )
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=MagicMock(),
     ):
         rc = (
-            OCRPipeline(
+            RunBatch(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
                 dependencies=pipeline_dependencies(tmp_path),
@@ -146,7 +144,7 @@ def test_pipeline_run_returns_0_when_no_input_files(tmp_path: Path) -> None:
 def test_pipeline_run_returns_1_on_ocr_failure(tmp_path: Path) -> None:
     """
     Given  one PNG and a mocked OCR processor that raises OCRError
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   returns 1 (failed file)
     """
     cfg = make_config(
@@ -162,11 +160,11 @@ def test_pipeline_run_returns_1_on_ocr_failure(tmp_path: Path) -> None:
     mock_proc.process_image.side_effect = OCRError("model crashed")
 
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=mock_proc,
     ):
         rc = (
-            OCRPipeline(
+            RunBatch(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
                 dependencies=pipeline_dependencies(tmp_path),
@@ -182,7 +180,7 @@ def test_pipeline_run_returns_1_on_ocr_failure(tmp_path: Path) -> None:
 def test_pipeline_run_processes_multiple_files(tmp_path: Path) -> None:
     """
     Given  three PNG files in input_dir and a mocked OCR processor
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   returns 0 and three state records contain OCR text
     """
     cfg = make_config(
@@ -199,11 +197,11 @@ def test_pipeline_run_processes_multiple_files(tmp_path: Path) -> None:
     mock_proc.process_image.return_value = "text"
 
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=mock_proc,
     ):
         rc = (
-            OCRPipeline(
+            RunBatch(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
                 dependencies=pipeline_dependencies(tmp_path),
@@ -223,7 +221,7 @@ def test_pipeline_run_processes_multiple_files(tmp_path: Path) -> None:
 def test_pipeline_run_processes_selected_sources_only(tmp_path: Path) -> None:
     """
     Given  three PNG files and a run given a single file path
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   only the selected file is processed and persisted in state
     """
     cfg = make_config(
@@ -241,11 +239,11 @@ def test_pipeline_run_processes_selected_sources_only(tmp_path: Path) -> None:
     selected_path = str((cfg.input_dir / "b.png").resolve())
 
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=mock_proc,
     ):
         rc = (
-            OCRPipeline(cfg, [Path(selected_path)], dependencies=pipeline_dependencies(tmp_path))
+            RunBatch(cfg, [Path(selected_path)], dependencies=pipeline_dependencies(tmp_path))
             .run()
             .exit_code
         )
@@ -261,7 +259,7 @@ def test_pipeline_run_processes_selected_sources_only(tmp_path: Path) -> None:
 def test_pipeline_selected_sources_disambiguate_duplicate_basenames(tmp_path: Path) -> None:
     """
     Given  two files with the same basename in different subdirectories
-    When   OCRPipeline.run() is called with one selected source path
+    When   RunBatch.run() is called with one selected source path
     Then   only that exact source path is processed
     """
     cfg = make_config(
@@ -283,11 +281,11 @@ def test_pipeline_selected_sources_disambiguate_duplicate_basenames(tmp_path: Pa
     mock_proc.process_image.return_value = "text"
 
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=mock_proc,
     ):
         rc = (
-            OCRPipeline(
+            RunBatch(
                 cfg, [Path(str(right_page.resolve()))], dependencies=pipeline_dependencies(tmp_path)
             )
             .run()
@@ -303,7 +301,7 @@ def test_pipeline_selected_sources_disambiguate_duplicate_basenames(tmp_path: Pa
 def test_pipeline_run_returns_1_when_any_file_fails(tmp_path: Path) -> None:
     """
     Given  two files and OCR that fails on the second call
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   returns 1 (at least one failure)
     """
     cfg = make_config(
@@ -320,11 +318,11 @@ def test_pipeline_run_returns_1_when_any_file_fails(tmp_path: Path) -> None:
     mock_proc.process_image.side_effect = ["success text", OCRError("fail")]
 
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=mock_proc,
     ):
         rc = (
-            OCRPipeline(
+            RunBatch(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
                 dependencies=pipeline_dependencies(tmp_path),
@@ -340,7 +338,7 @@ def test_pipeline_run_returns_1_when_any_file_fails(tmp_path: Path) -> None:
 def test_each_failing_stage_fails_its_own_file_and_the_run_goes_on(tmp_path: Path) -> None:
     """
     Given  three images whose reading, proofreading and anonymization fail in turn
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   every file failed with the sentence of its own stage, and every file was attempted
     """
     cfg = make_config(
@@ -368,7 +366,7 @@ def test_each_failing_stage_fails_its_own_file_and_the_run_goes_on(tmp_path: Pat
                 "The model did not answer.", kind=StageErrorKind.PROVIDER, stage="correction"
             )
 
-    class _FailingAnonymizer(Anonymizer):
+    class _FailingAnonymizer(NameHider):
         """A name model that cannot be loaded, for the one text that has names in it."""
 
         def anonymize(self, text: str) -> tuple[str, AnonymizationMap]:
@@ -382,26 +380,25 @@ def test_each_failing_stage_fails_its_own_file_and_the_run_goes_on(tmp_path: Pat
     outcomes: list[FileOutcome] = []
     with (
         patch(
-            "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+            "teachers_teammate.composition.PpOcrProcessor",
             return_value=mock_ocr,
         ),
-        patch("teachers_teammate.infrastructure.stage_builder.build_llm", return_value=MagicMock()),
-        patch.object(
-            StageBuilder,
-            "build_anonymizer_for_run",
-            return_value=_FailingAnonymizer(),
-        ),
+        patch("teachers_teammate.composition.build_llm", return_value=MagicMock()),
     ):
-        summary = OCRPipeline(
+        summary = RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
             progress=ProgressCallbacks(on_file_done=outcomes.append),
-            dependencies=pipeline_dependencies(tmp_path, corrector=_FailingCorrector()),
+            dependencies=pipeline_dependencies(
+                tmp_path,
+                corrector=_FailingCorrector(),
+                anonymizer=lambda _config: (_FailingAnonymizer(), None),
+            ),
         ).run()
 
     assert summary.failed == ("anonymize.png", "proofread.png", "read.png")
     assert [outcome.status for outcome in outcomes] == [FileStatus.FAILED] * 3
-    reasons = {outcome.name: outcome.error for outcome in outcomes}
+    reasons = {outcome.name: str(outcome.error) for outcome in outcomes}
     assert reasons["read.png"] == "OCR failed (image): model crashed"
     assert reasons["proofread.png"] == "The model did not answer."
     assert reasons["anonymize.png"] == "Personal info removal failed: no name model"
@@ -411,7 +408,7 @@ def test_each_failing_stage_fails_its_own_file_and_the_run_goes_on(tmp_path: Pat
 def test_pipeline_cache_reuses_ocr_when_input_hash_unchanged(tmp_path: Path) -> None:
     """
     Given  one PNG already processed once
-    When   OCRPipeline.run() is called again with unchanged input
+    When   RunBatch.run() is called again with unchanged input
     Then   cached OCR output is reused and OCR processor is not called
     """
     cfg = make_config(
@@ -426,11 +423,11 @@ def test_pipeline_cache_reuses_ocr_when_input_hash_unchanged(tmp_path: Path) -> 
     first_ocr = mock_reader()
     first_ocr.process_image.return_value = "first-run"
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=first_ocr,
     ):
         first_rc = (
-            OCRPipeline(
+            RunBatch(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
                 dependencies=pipeline_dependencies(tmp_path),
@@ -444,11 +441,11 @@ def test_pipeline_cache_reuses_ocr_when_input_hash_unchanged(tmp_path: Path) -> 
     second_ocr = mock_reader()
     second_ocr.process_image.side_effect = OCRError("should not be called")
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=second_ocr,
     ):
         second_rc = (
-            OCRPipeline(
+            RunBatch(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
                 dependencies=pipeline_dependencies(tmp_path),
@@ -465,7 +462,7 @@ def test_pipeline_cache_reuses_ocr_when_input_hash_unchanged(tmp_path: Path) -> 
 def test_pipeline_persists_preview_artifact_for_none_preprocess(tmp_path: Path) -> None:
     """
     Given  preprocess_method='none' and one image input
-    When   OCRPipeline.run() completes
+    When   RunBatch.run() completes
     Then   preview image is persisted at the canonical preprocessed artifact path
     """
     cfg = make_config(
@@ -480,11 +477,11 @@ def test_pipeline_persists_preview_artifact_for_none_preprocess(tmp_path: Path) 
     mock_ocr = mock_reader()
     mock_ocr.process_image.return_value = "text"
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=mock_ocr,
     ):
         rc = (
-            OCRPipeline(
+            RunBatch(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
                 dependencies=pipeline_dependencies(tmp_path),
@@ -510,7 +507,7 @@ def test_pipeline_reports_progress_and_keeps_original_for_the_automatic_preparat
 ) -> None:
     """
     Given  the automatic preparation, a stubbed built-in reader and one unevenly lit image input
-    When   OCRPipeline.run() completes
+    When   RunBatch.run() completes
     Then   the log narrates preprocessing then OCR, on_stage_started fires for both stages,
            and the state records the applied steps plus a persisted original page
     """
@@ -531,11 +528,11 @@ def test_pipeline_reports_progress_and_keeps_original_for_the_automatic_preparat
     mock_ocr = mock_reader()
     mock_ocr.process_image.return_value = "text"
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=mock_ocr,
     ):
         rc = (
-            OCRPipeline(
+            RunBatch(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
                 dependencies=pipeline_dependencies(tmp_path, reporter=reporter),
@@ -589,11 +586,11 @@ def test_pipeline_reruns_ocr_when_preprocess_method_changes(tmp_path: Path) -> N
     first_ocr = mock_reader()
     first_ocr.process_image.return_value = "first"
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=first_ocr,
     ):
         first_rc = (
-            OCRPipeline(
+            RunBatch(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
                 dependencies=pipeline_dependencies(tmp_path),
@@ -608,11 +605,11 @@ def test_pipeline_reruns_ocr_when_preprocess_method_changes(tmp_path: Path) -> N
     second_ocr = mock_reader()
     second_ocr.process_image.return_value = "second"
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=second_ocr,
     ):
         second_rc = (
-            OCRPipeline(
+            RunBatch(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
                 dependencies=pipeline_dependencies(tmp_path),
@@ -629,7 +626,7 @@ def test_pipeline_reruns_ocr_when_preprocess_method_changes(tmp_path: Path) -> N
 def test_pipeline_keeps_output_dir_docx_only(tmp_path: Path) -> None:
     """
     Given  a normal run with DOCX output enabled
-    When   OCRPipeline.run() completes successfully
+    When   RunBatch.run() completes successfully
     Then   output_dir contains only the DOCX file and no preview/preprocess artifacts
     """
     cfg = make_config(
@@ -645,11 +642,11 @@ def test_pipeline_keeps_output_dir_docx_only(tmp_path: Path) -> None:
     mock_proc.process_image.return_value = "hello world"
 
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=mock_proc,
     ):
         rc = (
-            OCRPipeline(
+            RunBatch(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
                 dependencies=pipeline_dependencies(tmp_path),
@@ -669,7 +666,7 @@ def test_pipeline_keeps_output_dir_docx_only(tmp_path: Path) -> None:
 def test_pipeline_callbacks_are_invoked(tmp_path: Path) -> None:
     """
     Given  on_file_started, on_ocr_done, on_file_done callbacks and one image
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   each callback is called once with arguments that include the filename
     """
     cfg = make_config(
@@ -687,10 +684,10 @@ def test_pipeline_callbacks_are_invoked(tmp_path: Path) -> None:
     mock_proc.process_image.return_value = "extracted"
 
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=mock_proc,
     ):
-        OCRPipeline(
+        RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
             progress=ProgressCallbacks(
@@ -709,7 +706,7 @@ def test_pipeline_callbacks_are_invoked(tmp_path: Path) -> None:
 def test_the_reading_pass_reports_each_file_and_reads_it_once(tmp_path: Path) -> None:
     """
     Given  three images, the task text switch on, and a marking that records what it is given
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   the reading pass names each file before its turn, the marking sees the queue, each
            page is read once, and the reading is announced once per file, in its turn
     """
@@ -734,10 +731,10 @@ def test_the_reading_pass_reports_each_file_and_reads_it_once(tmp_path: Path) ->
     mock_proc.process_image.return_value = "extracted"
 
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=mock_proc,
     ):
-        summary = OCRPipeline(
+        summary = RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
             progress=ProgressCallbacks(
@@ -774,7 +771,7 @@ class _NoTaskText:
 def test_a_stop_in_the_reading_pass_proofreads_nothing(tmp_path: Path) -> None:
     """
     Given  three images and "Stop after this file" pressed while the reading pass reads the first
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   the first keeps its reading, the others are not read, and every file is not started
     """
     cfg = make_config(
@@ -796,10 +793,10 @@ def test_a_stop_in_the_reading_pass_proofreads_nothing(tmp_path: Path) -> None:
     mock_proc.process_image.side_effect = read
 
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=mock_proc,
     ):
-        summary = OCRPipeline(
+        summary = RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
             stop_after_file_event=stop_after,
@@ -817,7 +814,7 @@ def test_a_stop_in_the_reading_pass_proofreads_nothing(tmp_path: Path) -> None:
 def test_pipeline_stops_when_stop_event_is_set_before_first_file(tmp_path: Path) -> None:
     """
     Given  a stop_event that is already set and two images in input_dir
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   returns 0 and no OCR is performed
     """
     cfg = make_config(
@@ -837,11 +834,11 @@ def test_pipeline_stops_when_stop_event_is_set_before_first_file(tmp_path: Path)
     mock_proc.process_image.return_value = "text"
 
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=mock_proc,
     ):
         rc = (
-            OCRPipeline(
+            RunBatch(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
                 stop_event=stop,
@@ -860,7 +857,7 @@ def test_pipeline_stop_after_file_finishes_the_first_image_and_reports_the_rest(
 ) -> None:
     """
     Given  two images and "Stop after this file" pressed while the first one is read
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   the first image is saved completely, the second is not started, the run is stopped
            (exit code 0), and the closing lines name the unfinished file
     """
@@ -895,10 +892,10 @@ def test_pipeline_stop_after_file_finishes_the_first_image_and_reports_the_rest(
     mock_proc.process_image.side_effect = read
 
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=mock_proc,
     ):
-        summary = OCRPipeline(
+        summary = RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
             stop_after_file_event=stop_after,
@@ -919,7 +916,7 @@ def test_pipeline_stop_after_file_finishes_the_first_image_and_reports_the_rest(
 def test_pipeline_stop_now_during_ocr_keeps_nothing_half_done(tmp_path: Path) -> None:
     """
     Given  "Stop now" pressed while the first image is being read
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   the file is reported as stopped (not failed), no text file is written, and a later
            run without a stop reads it normally
     """
@@ -943,10 +940,10 @@ def test_pipeline_stop_now_during_ocr_keeps_nothing_half_done(tmp_path: Path) ->
     mock_proc.process_image.side_effect = read
 
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=mock_proc,
     ):
-        summary = OCRPipeline(
+        summary = RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
             stop_event=stop,
@@ -963,10 +960,10 @@ def test_pipeline_stop_now_during_ocr_keeps_nothing_half_done(tmp_path: Path) ->
     mock_proc.process_image.side_effect = None
     mock_proc.process_image.return_value = "read now"
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=mock_proc,
     ):
-        second = OCRPipeline(
+        second = RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
             dependencies=pipeline_dependencies(tmp_path),
@@ -982,7 +979,7 @@ def test_pipeline_stop_now_during_ocr_keeps_nothing_half_done(tmp_path: Path) ->
 def test_pipeline_run_with_correction_persists_correction_state(tmp_path: Path) -> None:
     """
     Given  correction enabled and a mocked corrector returning "corrected text"
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   returns 0 and corrected text is stored in JSON cache state
     """
     cfg = make_config(
@@ -1002,12 +999,12 @@ def test_pipeline_run_with_correction_persists_correction_state(tmp_path: Path) 
 
     with (
         patch(
-            "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+            "teachers_teammate.composition.PpOcrProcessor",
             return_value=mock_ocr,
         ),
     ):
         rc = (
-            OCRPipeline(
+            RunBatch(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
                 dependencies=pipeline_dependencies(tmp_path, corrector=mock_corrector),
@@ -1031,7 +1028,7 @@ def test_pipeline_run_with_correction_persists_correction_state(tmp_path: Path) 
 def test_pipeline_run_with_docx_creates_docx_file(tmp_path: Path) -> None:
     """
     Given  DOCX output enabled (docx_enabled=True) and a mocked OCR processor
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   returns 0 and a .docx file is created in output_dir
     """
     cfg = make_config(
@@ -1048,11 +1045,11 @@ def test_pipeline_run_with_docx_creates_docx_file(tmp_path: Path) -> None:
     mock_ocr.process_image.return_value = "extracted text"
 
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=mock_ocr,
     ):
         rc = (
-            OCRPipeline(
+            RunBatch(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
                 dependencies=pipeline_dependencies(tmp_path),
@@ -1073,7 +1070,7 @@ def test_pipeline_run_with_docx_creates_docx_file(tmp_path: Path) -> None:
 def test_pipeline_run_returns_1_when_ollama_unreachable(tmp_path: Path) -> None:
     """
     Given  ocr_engine='ollama' and Ollama refuses the connection
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   returns 1 (Ollama connection check fails before processing begins)
     """
     cfg = make_config(
@@ -1087,7 +1084,7 @@ def test_pipeline_run_returns_1_when_ollama_unreachable(tmp_path: Path) -> None:
     _place_image(cfg.input_dir)
 
     rc = (
-        OCRPipeline(
+        RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
             dependencies=pipeline_dependencies(tmp_path),
@@ -1103,7 +1100,7 @@ def test_pipeline_run_returns_1_when_ollama_unreachable(tmp_path: Path) -> None:
 def test_pipeline_run_returns_1_when_ocr_model_not_in_ollama(tmp_path: Path) -> None:
     """
     Given  ocr_engine='ollama', model='my-model', but Ollama only has 'other-model'
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   returns 1 (model not found)
     """
     with FakeOllama() as server:
@@ -1119,7 +1116,7 @@ def test_pipeline_run_returns_1_when_ocr_model_not_in_ollama(tmp_path: Path) -> 
         _place_image(cfg.input_dir)
 
         rc = (
-            OCRPipeline(
+            RunBatch(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
                 dependencies=pipeline_dependencies(tmp_path),
@@ -1135,7 +1132,7 @@ def test_pipeline_run_returns_1_when_ocr_model_not_in_ollama(tmp_path: Path) -> 
 def test_pipeline_run_proceeds_when_ollama_model_found(tmp_path: Path) -> None:
     """
     Given  ocr_engine='ollama', model 'my-model' is available, OCR mock returns text
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   returns 0 (connection check passes and file is processed)
     """
     mock_ocr = mock_reader()
@@ -1154,11 +1151,11 @@ def test_pipeline_run_proceeds_when_ollama_model_found(tmp_path: Path) -> None:
         )
         _place_image(cfg.input_dir)
         with patch(
-            "teachers_teammate.infrastructure.stage_builder.OllamaOCRProcessor",
+            "teachers_teammate.composition.OllamaOCRProcessor",
             return_value=mock_ocr,
         ):
             rc = (
-                OCRPipeline(
+                RunBatch(
                     cfg,
                     FileDiscovery().collect_input_files(cfg),
                     dependencies=pipeline_dependencies(tmp_path),
@@ -1174,14 +1171,28 @@ def test_pipeline_run_proceeds_when_ollama_model_found(tmp_path: Path) -> None:
 def test_a_failing_model_check_ends_the_run_without_contacting_a_server(tmp_path: Path) -> None:
     """
     Given  ocr_engine='ollama' and an injected model check that refuses
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   the run reports that reason and reads nothing, without asking a server, and the check
            is given the run's own client
     """
     from teachers_teammate.infrastructure.ollama_client import OllamaClient  # noqa: PLC0415
-    from teachers_teammate.infrastructure.stage_builder import (  # noqa: PLC0415
-        PipelineComponentFactory,
-    )
+
+    built: list[OllamaClient] = []
+    checked: list[str] = []
+
+    class _RefusingClient(OllamaClient):
+        """The app's client, whose model check says the server cannot be reached."""
+
+        def check_model(self, model_name: str, reporter: object) -> None:
+            """Say the server is not there, as a run's own client does."""
+            checked.append(model_name)
+            raise RuntimeError("Cannot connect to Ollama")
+
+    def factory(url: str, **kwargs: Any) -> OllamaClient:
+        """Build the refusing client the run asks for, and keep it for the test."""
+        client = _RefusingClient(url, **kwargs)
+        built.append(client)
+        return client
 
     cfg = make_config(
         tmp_path,
@@ -1191,22 +1202,18 @@ def test_a_failing_model_check_ends_the_run_without_contacting_a_server(tmp_path
         docx_enabled=False,
     )
     _place_image(cfg.input_dir)
-    check = MagicMock(side_effect=RuntimeError("Cannot connect to Ollama"))
-    factory = PipelineComponentFactory(check_ocr_model=check)
 
-    summary = OCRPipeline(
+    summary = RunBatch(
         cfg,
         FileDiscovery().collect_input_files(cfg),
-        dependencies=pipeline_dependencies(tmp_path, component_factory=factory),
+        dependencies=pipeline_dependencies(tmp_path, client_factory=factory),
     ).run()
 
     assert summary.exit_code == 1
-    assert "Cannot connect to Ollama" in summary.error
-    check.assert_called_once()
+    assert "Cannot connect to Ollama" in str(summary.error)
     # The run's own client, so the check can be abandoned by "Stop now" like any other request.
-    assert isinstance(check.call_args.kwargs["client"], OllamaClient)
-    assert check.call_args.kwargs["client"].base_url == cfg.ollama_url
-    assert check.call_args.kwargs["model"] == "my-model"
+    assert [client.base_url for client in built] == [cfg.ollama_url]
+    assert checked == ["my-model"]
 
 
 def test_the_runs_one_client_comes_from_the_factory_with_its_stop_event(tmp_path: Path) -> None:
@@ -1227,10 +1234,10 @@ def test_the_runs_one_client_comes_from_the_factory_with_its_stop_event(tmp_path
     reader.process_image.return_value = "Hello World"
 
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=reader,
     ):
-        summary = OCRPipeline(
+        summary = RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
             stop,
@@ -1247,10 +1254,10 @@ def test_the_runs_one_client_comes_from_the_factory_with_its_stop_event(tmp_path
 # ── Engine selection ───────────────────────────────────────────────────────
 
 
-def test_pipeline_refuses_online_ocr_engine(tmp_path: Path, capsys) -> None:
+def test_pipeline_refuses_online_ocr_engine(tmp_path: Path) -> None:
     """
     Given  ocr_engine='langchain' (an online vision model, as older versions allowed)
-    When   OCRPipeline.run() is called on an image
+    When   RunBatch.run() is called on an image
     Then   it returns 1 and explains that text recognition must stay on this computer
     """
     cfg = make_config(
@@ -1260,13 +1267,14 @@ def test_pipeline_refuses_online_ocr_engine(tmp_path: Path, capsys) -> None:
         docx_enabled=False,
     )
     _place_image(cfg.input_dir)
+    reporter = FakeReporter()
 
-    with patch("teachers_teammate.infrastructure.stage_builder.build_llm") as mock_build:
+    with patch("teachers_teammate.composition.build_llm") as mock_build:
         rc = (
-            OCRPipeline(
+            RunBatch(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
-                dependencies=pipeline_dependencies(tmp_path),
+                dependencies=pipeline_dependencies(tmp_path, reporter=reporter),
             )
             .run()
             .exit_code
@@ -1274,13 +1282,13 @@ def test_pipeline_refuses_online_ocr_engine(tmp_path: Path, capsys) -> None:
 
     assert rc == 1
     mock_build.assert_not_called()
-    assert "not available" in capsys.readouterr().err
+    assert any("not available" in line for line in reporter.errors)
 
 
 def test_pipeline_refuses_online_ocr_engine_even_for_text_files(tmp_path: Path) -> None:
     """
     Given  online OCR settings (never allowed for pages) and only a .txt file to process
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   it still returns 1: the rule belongs to the settings, not to the files
     """
     cfg = make_config(
@@ -1292,7 +1300,7 @@ def test_pipeline_refuses_online_ocr_engine_even_for_text_files(tmp_path: Path) 
     (cfg.input_dir / "note.txt").write_text("Hello world", encoding="utf-8")
 
     assert (
-        OCRPipeline(
+        RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
             dependencies=pipeline_dependencies(tmp_path),
@@ -1310,7 +1318,7 @@ def test_pipeline_refuses_online_ocr_engine_even_for_text_files(tmp_path: Path) 
 def test_pipeline_run_preview_only_saves_preprocessed_images(tmp_path: Path) -> None:
     """
     Given  one PNG in input_dir and the automatic preparation
-    When   OCRPipeline.run_preview_only() is called
+    When   RunBatch.run_preview_only() is called
     Then   returns 0 and a preprocessed PNG file exists in tmp_dir
     """
     cfg = make_config(
@@ -1322,7 +1330,7 @@ def test_pipeline_run_preview_only_saves_preprocessed_images(tmp_path: Path) -> 
     )
     _place_image(cfg.input_dir, "scan.png")
 
-    summary = OCRPipeline(
+    summary = RunBatch(
         cfg, FileDiscovery().collect_input_files(cfg), dependencies=pipeline_dependencies(tmp_path)
     ).run_preview_only()
 
@@ -1334,11 +1342,11 @@ def test_pipeline_run_preview_only_saves_preprocessed_images(tmp_path: Path) -> 
 def test_pipeline_run_preview_only_returns_0_with_no_files(tmp_path: Path) -> None:
     """
     Given  an empty input directory
-    When   OCRPipeline.run_preview_only() is called
+    When   RunBatch.run_preview_only() is called
     Then   the summary is empty and its exit code is 0 (nothing to do)
     """
     cfg = make_config(tmp_path, correction_enabled=False, docx_enabled=False)
-    summary = OCRPipeline(
+    summary = RunBatch(
         cfg, FileDiscovery().collect_input_files(cfg), dependencies=pipeline_dependencies(tmp_path)
     ).run_preview_only()
     assert summary.exit_code == 0
@@ -1348,7 +1356,7 @@ def test_pipeline_run_preview_only_returns_0_with_no_files(tmp_path: Path) -> No
 def test_pipeline_run_preview_only_stopped_by_event(tmp_path: Path) -> None:
     """
     Given  a stop_event that is set before the run and images in input_dir
-    When   OCRPipeline.run_preview_only() is called
+    When   RunBatch.run_preview_only() is called
     Then   returns 0 and no preprocessed files are written
     """
     cfg = make_config(
@@ -1362,7 +1370,7 @@ def test_pipeline_run_preview_only_stopped_by_event(tmp_path: Path) -> None:
     stop = threading.Event()
     stop.set()
 
-    summary = OCRPipeline(
+    summary = RunBatch(
         cfg,
         FileDiscovery().collect_input_files(cfg),
         stop_event=stop,
@@ -1376,10 +1384,10 @@ def test_pipeline_run_preview_only_stopped_by_event(tmp_path: Path) -> None:
 # ── _setup_services hints ─────────────────────────────────────────────────
 
 
-def test_the_run_header_names_the_built_in_reader(tmp_path: Path, capsys) -> None:
+def test_the_run_header_names_the_built_in_reader(tmp_path: Path) -> None:
     """
     Given  ocr_engine='ppocr' and a mocked reader
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   the header says "Built-in reader" and shows no Ollama model or URL
     """
     cfg = make_config(
@@ -1392,16 +1400,15 @@ def test_the_run_header_names_the_built_in_reader(tmp_path: Path, capsys) -> Non
     _place_image(cfg.input_dir)
     mock_proc = mock_reader()
     mock_proc.process_image.return_value = "text"
-    with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor", return_value=mock_proc
-    ):
-        OCRPipeline(
+    reporter = FakeReporter()
+    with patch("teachers_teammate.composition.PpOcrProcessor", return_value=mock_proc):
+        RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
-            dependencies=pipeline_dependencies(tmp_path),
+            dependencies=pipeline_dependencies(tmp_path, reporter=reporter),
         ).run()
 
-    out = capsys.readouterr().out
+    out = "\n".join(reporter.lines)
     assert "OCR engine    : Built-in reader (PP-OCRv6 small)" in out
     assert "OCR model" not in out
     assert "Ollama URL" not in out
@@ -1410,7 +1417,7 @@ def test_the_run_header_names_the_built_in_reader(tmp_path: Path, capsys) -> Non
 def test_the_runs_stop_event_reaches_the_built_in_reader(tmp_path: Path) -> None:
     """
     Given  a run with the built-in reader and a stop event
-    When   OCRPipeline.run() builds the reader
+    When   RunBatch.run() builds the reader
     Then   the reader is constructed with that very event (so Stop now ends it within a line)
     """
     cfg = make_config(
@@ -1425,10 +1432,8 @@ def test_the_runs_stop_event_reaches_the_built_in_reader(tmp_path: Path) -> None
     mock_proc.process_image.return_value = "text"
     stop = threading.Event()
 
-    with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor", return_value=mock_proc
-    ) as processor:
-        OCRPipeline(
+    with patch("teachers_teammate.composition.PpOcrProcessor", return_value=mock_proc) as processor:
+        RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
             stop_event=stop,
@@ -1438,13 +1443,10 @@ def test_the_runs_stop_event_reaches_the_built_in_reader(tmp_path: Path) -> None
     assert processor.call_args.kwargs["stop_event"] is stop
 
 
-def test_setup_services_evaluation_with_no_correction_warns(
-    tmp_path: Path,
-    capsys,
-) -> None:
+def test_setup_services_evaluation_with_no_correction_warns(tmp_path: Path) -> None:
     """
     Given  evaluation_enabled=True but correction_enabled=False
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   a WARNING about evaluation requiring correction is printed
     """
     cfg = make_config(
@@ -1459,17 +1461,17 @@ def test_setup_services_evaluation_with_no_correction_warns(
     _place_image(cfg.input_dir)
     mock_proc = mock_reader()
     mock_proc.process_image.return_value = "text"
+    reporter = FakeReporter()
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=mock_proc,
     ):
-        OCRPipeline(
+        RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
-            dependencies=pipeline_dependencies(tmp_path),
+            dependencies=pipeline_dependencies(tmp_path, reporter=reporter),
         ).run()
-    captured = capsys.readouterr()
-    assert "WARNING" in captured.err or "evaluation" in (captured.out + captured.err).lower()
+    assert any("evaluation" in line.lower() for line in reporter.lines)
 
 
 # ── _cleanup_tmp ──────────────────────────────────────────────────────────
@@ -1481,7 +1483,7 @@ def test_cleanup_tmp_preserves_files_in_debug_mode(
 ) -> None:
     """
     Given  debug=True and intermediate step files in tmp_dir
-    When   OCRPipeline.run() processes a file
+    When   RunBatch.run() processes a file
     Then   _step*.jpg files are not removed (debug keeps them)
     """
     cfg = make_config(
@@ -1502,10 +1504,10 @@ def test_cleanup_tmp_preserves_files_in_debug_mode(
     mock_proc = mock_reader()
     mock_proc.process_image.return_value = "text"
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=mock_proc,
     ):
-        OCRPipeline(
+        RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
             dependencies=pipeline_dependencies(tmp_path),
@@ -1518,13 +1520,10 @@ def test_cleanup_tmp_preserves_files_in_debug_mode(
 
 
 @pytest.mark.use_case("Service_Availability_Check")
-def test_check_ollama_prints_warning_for_non_vision_model(
-    tmp_path: Path,
-    capsys,
-) -> None:
+def test_check_ollama_prints_warning_for_non_vision_model(tmp_path: Path) -> None:
     """
     Given  ocr_engine='ollama', model available, but families contains no clip/vision
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   a WARNING about vision capability is printed to stderr
     """
     cfg = make_config(
@@ -1558,32 +1557,29 @@ def test_check_ollama_prints_warning_for_non_vision_model(
 
     mock_ocr = mock_reader()
     mock_ocr.process_image.return_value = "text"
+    reporter = FakeReporter()
 
     with (
         patch.dict(sys.modules, {"ollama": mock_ollama_mod}),
         patch(
-            "teachers_teammate.infrastructure.stage_builder.OllamaOCRProcessor",
+            "teachers_teammate.composition.OllamaOCRProcessor",
             return_value=mock_ocr,
         ),
     ):
-        OCRPipeline(
+        RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
-            dependencies=pipeline_dependencies(tmp_path),
+            dependencies=pipeline_dependencies(tmp_path, reporter=reporter),
         ).run()
 
-    captured = capsys.readouterr()
-    assert "WARNING" in captured.err or "vision" in captured.err.lower()
+    assert any("vision" in line.lower() for line in reporter.warnings)
 
 
-def test_check_ollama_warns_when_model_not_loaded(
-    tmp_path: Path,
-    capsys,
-) -> None:
+def test_check_ollama_warns_when_model_not_loaded(tmp_path: Path) -> None:
     """
     Given  ocr_engine='ollama', model is available in Ollama but /api/ps shows
            a different model currently loaded in memory
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   a NOTE about slow first request is printed to stderr
     """
     cfg = make_config(
@@ -1619,22 +1615,22 @@ def test_check_ollama_warns_when_model_not_loaded(
 
     mock_ocr = mock_reader()
     mock_ocr.process_image.return_value = "text"
+    reporter = FakeReporter()
 
     with (
         patch.dict(sys.modules, {"ollama": mock_ollama_mod}),
         patch(
-            "teachers_teammate.infrastructure.stage_builder.OllamaOCRProcessor",
+            "teachers_teammate.composition.OllamaOCRProcessor",
             return_value=mock_ocr,
         ),
     ):
-        OCRPipeline(
+        RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
-            dependencies=pipeline_dependencies(tmp_path),
+            dependencies=pipeline_dependencies(tmp_path, reporter=reporter),
         ).run()
 
-    captured = capsys.readouterr()
-    assert "NOTE" in captured.err or "not currently loaded" in captured.err
+    assert any("not currently loaded" in line for line in reporter.warnings)
 
 
 def test_check_ollama_no_warning_when_model_already_running(
@@ -1644,7 +1640,7 @@ def test_check_ollama_no_warning_when_model_already_running(
     """
     Given  ocr_engine='ollama', model is available and /api/ps confirms it is
            currently loaded in memory
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   no NOTE about slow first request is printed to stderr
     """
     cfg = make_config(
@@ -1684,11 +1680,11 @@ def test_check_ollama_no_warning_when_model_already_running(
     with (
         patch.dict(sys.modules, {"ollama": mock_ollama_mod}),
         patch(
-            "teachers_teammate.infrastructure.stage_builder.OllamaOCRProcessor",
+            "teachers_teammate.composition.OllamaOCRProcessor",
             return_value=mock_ocr,
         ),
     ):
-        OCRPipeline(
+        RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
             dependencies=pipeline_dependencies(tmp_path),
@@ -1701,13 +1697,10 @@ def test_check_ollama_no_warning_when_model_already_running(
 # ── _print_banner code paths ──────────────────────────────────────────────
 
 
-def test_pipeline_banner_printed_with_config_file_path(
-    tmp_path: Path,
-    capsys,
-) -> None:
+def test_pipeline_banner_printed_with_config_file_path(tmp_path: Path) -> None:
     """
-    Given  config_file is passed to OCRPipeline
-    When   OCRPipeline.run() is called
+    Given  config_file is passed to RunBatch
+    When   RunBatch.run() is called
     Then   the config file path appears in the printed banner
     """
     cfg = make_config(
@@ -1720,18 +1713,18 @@ def test_pipeline_banner_printed_with_config_file_path(
     _place_image(cfg.input_dir)
     mock_proc = mock_reader()
     mock_proc.process_image.return_value = "text"
+    reporter = FakeReporter()
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=mock_proc,
     ):
-        OCRPipeline(
+        RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
             config_file=tmp_path / "ocr.toml",
-            dependencies=pipeline_dependencies(tmp_path),
+            dependencies=pipeline_dependencies(tmp_path, reporter=reporter),
         ).run()
-    captured = capsys.readouterr()
-    assert "ocr.toml" in captured.out
+    assert any("ocr.toml" in line for line in reporter.lines)
 
 
 # ── collect_files OSError ─────────────────────────────────────────────────
@@ -1753,10 +1746,7 @@ def test_collect_files_returns_empty_list_on_os_error(tmp_path: Path) -> None:
 # ── run_preview_only failed-file listing ─────────────────────────────────
 
 
-def test_pipeline_run_preview_only_prints_failed_files(
-    tmp_path: Path,
-    capsys,
-) -> None:
+def test_pipeline_run_preview_only_prints_failed_files(tmp_path: Path) -> None:
     """
     Given  run_preview_only has a file that fails
     When   run_preview_only() completes
@@ -1770,19 +1760,19 @@ def test_pipeline_run_preview_only_prints_failed_files(
         preprocess_method="none",
     )
     _place_image(cfg.input_dir, "broken.png")
+    reporter = FakeReporter()
 
     with patch(
-        "teachers_teammate.infrastructure.pipeline.OCRPipeline._preview_file",
+        "teachers_teammate.application.run._preview._prepare_one",
         side_effect=RuntimeError("broken image"),
     ):
-        OCRPipeline(
+        RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
-            dependencies=pipeline_dependencies(tmp_path),
+            dependencies=pipeline_dependencies(tmp_path, reporter=reporter),
         ).run_preview_only()
 
-    captured = capsys.readouterr()
-    assert "broken.png" in captured.err or "broken.png" in captured.out
+    assert any("broken.png" in line for line in reporter.errors)
 
 
 # ── Ollama model-check error tolerance (OllamaClient.check_model, via run()) ─
@@ -1792,7 +1782,7 @@ def test_pipeline_run_preview_only_prints_failed_files(
 def test_check_ollama_request_exception_is_silent(tmp_path: Path) -> None:
     """
     Given  the ollama client's show()/ps() calls raise during the model check
-    When   OllamaClient.check_model runs (via OCRPipeline.run())
+    When   OllamaClient.check_model runs (via RunBatch.run())
     Then   the exception is swallowed and the pipeline continues normally
     """
     import sys  # noqa: PLC0415
@@ -1824,12 +1814,12 @@ def test_check_ollama_request_exception_is_silent(tmp_path: Path) -> None:
     with (
         patch.dict(sys.modules, {"ollama": mock_ollama_mod}),
         patch(
-            "teachers_teammate.infrastructure.stage_builder.OllamaOCRProcessor",
+            "teachers_teammate.composition.OllamaOCRProcessor",
             return_value=mock_ocr,
         ),
     ):
         result = (
-            OCRPipeline(
+            RunBatch(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
                 dependencies=pipeline_dependencies(tmp_path),
@@ -1841,30 +1831,6 @@ def test_check_ollama_request_exception_is_silent(tmp_path: Path) -> None:
     assert result == 0  # pipeline still succeeded despite the warning being skipped
 
 
-# ── _preview_file text-input helper ───────────────────────────────────────
-
-
-def test_preview_file_text_unit_prints_and_returns_true(tmp_path: Path) -> None:
-    """
-    Given  preprocess_service.preprocess_input signals a text-only input (non-None raw_text_hint)
-    When   _preview_file is called
-    Then   returns True and prints the skip message
-    """
-    from teachers_teammate.infrastructure.reporting import StdoutReporter  # noqa: PLC0415
-    from teachers_teammate.infrastructure.workflow.preprocess_service import PreprocessService  # noqa: PLC0415
-
-    cfg = make_config(tmp_path, ocr_engine="ppocr", correction_enabled=False, docx_enabled=False)
-    pipeline = OCRPipeline.__new__(OCRPipeline)
-    pipeline._config = cfg
-    pipeline._reporter = StdoutReporter()
-
-    mock_service = MagicMock(spec=PreprocessService)
-    mock_service.preprocess_input.return_value = PreparedInput([], [], None, "some text", "file")
-    pipeline._preview_file(tmp_path / "doc.txt", mock_service)
-
-    mock_service.preprocess_input.assert_called_once_with(tmp_path / "doc.txt")
-
-
 # ── Batch mixed-type processing (UC1) ────────────────────────────────────
 
 
@@ -1872,7 +1838,7 @@ def test_preview_file_text_unit_prints_and_returns_true(tmp_path: Path) -> None:
 def test_pipeline_batch_mixed_types_all_processed(tmp_path: Path) -> None:
     """
     Given  a PNG file and a TXT file in the same input directory
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   returns 0 and both source files have state records
     """
     cfg = make_config(
@@ -1889,11 +1855,11 @@ def test_pipeline_batch_mixed_types_all_processed(tmp_path: Path) -> None:
     mock_proc.process_image.return_value = "ocr text"
 
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=mock_proc,
     ):
         rc = (
-            OCRPipeline(
+            RunBatch(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
                 dependencies=pipeline_dependencies(tmp_path),
@@ -1916,7 +1882,7 @@ def test_pipeline_batch_mixed_types_all_processed(tmp_path: Path) -> None:
 def test_pipeline_batch_failure_does_not_stop_remaining_files(tmp_path: Path) -> None:
     """
     Given  two PNG files where OCR fails on the first and succeeds on the second
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   returns 1 (failure) AND the second file still has a valid state record
     """
     cfg = make_config(
@@ -1933,11 +1899,11 @@ def test_pipeline_batch_failure_does_not_stop_remaining_files(tmp_path: Path) ->
     mock_proc.process_image.side_effect = [OCRError("fail on first"), "success text"]
 
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=mock_proc,
     ):
         rc = (
-            OCRPipeline(
+            RunBatch(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
                 dependencies=pipeline_dependencies(tmp_path),
@@ -1960,7 +1926,7 @@ def test_pipeline_batch_failure_does_not_stop_remaining_files(tmp_path: Path) ->
 def test_a_run_given_a_missing_file_skips_it_and_reads_nothing(tmp_path: Path) -> None:
     """
     Given  one PNG in input_dir and a run given a path that does not exist
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   the missing file is skipped, not failed, the PNG is not read, and the exit code is 0
     """
     cfg = make_config(
@@ -1976,12 +1942,10 @@ def test_a_run_given_a_missing_file_skips_it_and_reads_nothing(tmp_path: Path) -
     mock_proc = mock_reader()
 
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=mock_proc,
     ):
-        summary = OCRPipeline(
-            cfg, [outside_path], dependencies=pipeline_dependencies(tmp_path)
-        ).run()
+        summary = RunBatch(cfg, [outside_path], dependencies=pipeline_dependencies(tmp_path)).run()
 
     assert summary.exit_code == 0
     assert summary.skipped == ("other.png",)
@@ -1993,7 +1957,7 @@ def test_a_run_given_a_missing_file_skips_it_and_reads_nothing(tmp_path: Path) -
 def test_a_run_given_two_of_three_files_processes_exactly_those_two(tmp_path: Path) -> None:
     """
     Given  three images, one of them in a subfolder, and a run given the other two
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   exactly those two are read and stored, and the third is not touched
     """
     cfg = make_config(
@@ -2014,12 +1978,10 @@ def test_a_run_given_two_of_three_files_processes_exactly_those_two(tmp_path: Pa
     mock_proc.process_image.return_value = "text"
 
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=mock_proc,
     ):
-        summary = OCRPipeline(
-            cfg, [first, third], dependencies=pipeline_dependencies(tmp_path)
-        ).run()
+        summary = RunBatch(cfg, [first, third], dependencies=pipeline_dependencies(tmp_path)).run()
 
     assert summary.exit_code == 0
     assert summary.succeeded == ("a.png", "c.png")
@@ -2062,11 +2024,11 @@ def test_pipeline_ocr_and_correction_not_rerun_when_only_evaluation_config_chang
     first_evaluator.evaluate.return_value = EvaluationOutcome("eval-v1")
 
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=first_ocr,
     ):
         first_rc = (
-            OCRPipeline(
+            RunBatch(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
                 dependencies=pipeline_dependencies(
@@ -2087,11 +2049,11 @@ def test_pipeline_ocr_and_correction_not_rerun_when_only_evaluation_config_chang
     second_evaluator.evaluate.return_value = EvaluationOutcome("eval-v2")
 
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=second_ocr,
     ):
         second_rc = (
-            OCRPipeline(
+            RunBatch(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
                 dependencies=pipeline_dependencies(
@@ -2117,7 +2079,7 @@ def test_pipeline_run_with_different_providers_per_stage_produces_full_state(
 ) -> None:
     """
     Given  correction_provider='openai' and evaluate_provider='anthropic' with mocked LLMs
-    When   OCRPipeline.run() is called with evaluation enabled
+    When   RunBatch.run() is called with evaluation enabled
     Then   all three stages complete and state.ocr_done, correction_done, evaluation_done are True
     """
     cfg = make_config(
@@ -2139,11 +2101,11 @@ def test_pipeline_run_with_different_providers_per_stage_produces_full_state(
     mock_evaluator.evaluate.return_value = EvaluationOutcome("quality: good")
 
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=mock_ocr,
     ):
         rc = (
-            OCRPipeline(
+            RunBatch(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
                 dependencies=pipeline_dependencies(
@@ -2190,17 +2152,17 @@ def _run_with_ocr_output(tmp_path: Path, output: str, **config_overrides):
 def test_pipeline_stores_layout_html_as_markdown(tmp_path: Path) -> None:
     """
     Given  an OCR engine that answers with Chandra-style layout HTML
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   the cache holds Markdown (formatting kept, page footer dropped), flagged "markdown"
     """
     cfg, mock_proc = _run_with_ocr_output(tmp_path, _CHANDRA_OUTPUT)
 
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=mock_proc,
     ):
         rc = (
-            OCRPipeline(
+            RunBatch(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
                 dependencies=pipeline_dependencies(tmp_path),
@@ -2223,7 +2185,7 @@ def test_pipeline_tells_corrector_the_text_is_markdown_and_formats_the_docx(
 ) -> None:
     """
     Given  layout-HTML OCR output, a mocked corrector and DOCX output enabled
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   the corrector is called with text_format="markdown" and the DOCX keeps the
            crossed-out word struck through
     """
@@ -2238,12 +2200,12 @@ def test_pipeline_tells_corrector_the_text_is_markdown_and_formats_the_docx(
 
     with (
         patch(
-            "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+            "teachers_teammate.composition.PpOcrProcessor",
             return_value=mock_proc,
         ),
     ):
         rc = (
-            OCRPipeline(
+            RunBatch(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
                 dependencies=pipeline_dependencies(tmp_path, corrector=mock_corrector),
@@ -2275,18 +2237,18 @@ def test_pipeline_tells_corrector_the_text_is_markdown_and_formats_the_docx(
 def test_pipeline_keeps_plain_reader_text_verbatim(tmp_path: Path) -> None:
     """
     Given  an OCR engine that answers with plain text containing list dashes and asterisks
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   the text is stored verbatim and flagged "plain"
     """
     text = "- first\n- second\n2 * 3 = 6"
     cfg, mock_proc = _run_with_ocr_output(tmp_path, text)
 
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=mock_proc,
     ):
         rc = (
-            OCRPipeline(
+            RunBatch(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
                 dependencies=pipeline_dependencies(tmp_path),
@@ -2311,11 +2273,11 @@ def _run_scanned_pdf(cfg, *, pages: int = 3) -> None:
     mock_ocr = mock_reader()
     mock_ocr.process_image.return_value = "text"
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=mock_ocr,
     ):
         assert (
-            OCRPipeline(
+            RunBatch(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
                 dependencies=pipeline_dependencies(cfg.output_dir.parent),
@@ -2336,7 +2298,7 @@ def _state_of(cfg, name: str):
 def test_a_scanned_pdf_keeps_every_prepared_page(tmp_path: Path, sample_multipage_pdf) -> None:
     """
     Given  a three-page scanned PDF
-    When   OCRPipeline.run() completes
+    When   RunBatch.run() completes
     Then   three page files exist, the first is the preview image, and the run's own
            cleanup leaves them
     """
@@ -2374,11 +2336,11 @@ def test_a_second_run_keeps_the_pages_of_the_first(tmp_path: Path, sample_multip
     second_ocr = mock_reader()
     second_ocr.process_image.side_effect = OCRError("should not be called")
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=second_ocr,
     ):
         assert (
-            OCRPipeline(
+            RunBatch(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
                 dependencies=pipeline_dependencies(tmp_path),
@@ -2459,7 +2421,7 @@ def test_two_documents_of_one_name_keep_their_own_pages(
 def test_a_text_layer_pdf_keeps_every_page_and_an_image_one(tmp_path: Path) -> None:
     """
     Given  a two-page PDF read from its text layer and a single image
-    When   OCRPipeline.run() completes
+    When   RunBatch.run() completes
     Then   the PDF keeps both of its pages and the image keeps one
     """
     from tests.conftest import write_text_pdf  # noqa: PLC0415
@@ -2486,7 +2448,7 @@ def test_a_scanned_pdf_keeps_the_original_of_every_page(
 ) -> None:
     """
     Given  a three-page scanned PDF and a preprocessing method that changes the pages
-    When   OCRPipeline.run() completes
+    When   RunBatch.run() completes
     Then   the page as it was scanned is stored for each of the three pages
     """
     pdf = sample_multipage_pdf("essay.pdf", pages=3, shadow=True)
@@ -2550,7 +2512,7 @@ def test_a_shorter_document_drops_the_originals_it_no_longer_has(
 def test_a_document_without_preparation_keeps_no_original(tmp_path: Path, sample_pdf: Path) -> None:
     """
     Given  a scanned PDF and no preprocessing step
-    When   OCRPipeline.run() completes
+    When   RunBatch.run() completes
     Then   no original page is stored: the prepared page is the page as it was scanned
     """
     cfg = make_config(tmp_path, ocr_engine="ppocr", correction_enabled=False, docx_enabled=False)
@@ -2570,7 +2532,7 @@ def test_a_document_named_like_an_intermediate_keeps_its_pages(
 ) -> None:
     """
     Given  a three-page document called 'week_page.pdf'
-    When   OCRPipeline.run() completes and cleans up its intermediates
+    When   RunBatch.run() completes and cleans up its intermediates
     Then   the stored pages are still there
     """
     pdf = sample_multipage_pdf("week_page.pdf", pages=3)
@@ -2600,6 +2562,6 @@ def test_a_run_reports_its_speed_samples_to_the_store_it_is_given(tmp_path: Path
     )
     store = SampleStore()
 
-    pipeline = OCRPipeline(cfg, [], dependencies=pipeline_dependencies(tmp_path, samples=store))
+    pipeline = RunBatch(cfg, [], dependencies=pipeline_dependencies(tmp_path, samples=store))
 
-    assert pipeline._samples is store
+    assert pipeline._deps.samples is store

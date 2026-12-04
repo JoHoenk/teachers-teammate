@@ -13,7 +13,7 @@ from collections.abc import Mapping, Sequence
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QGroupBox, QLabel, QVBoxLayout, QWidget
 
-from ....application.composition import AppServices
+from ....composition import AppServices
 from ....domain.install_item import PAGE_MODELS_ITEM, READER_ITEM, InstallItem, InstallKind
 from ....texts import addons as txt
 from ....texts.settings import TAB_READING_MODELS

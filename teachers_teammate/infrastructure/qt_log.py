@@ -2,7 +2,7 @@
 
 :func:`install` runs before the first ``QApplication`` exists, so the messages of its start-up
 (a platform plugin that does not load, say) are caught as well.  PySide6 is imported on first use:
-the command line reaches this module through ``application.composition``.
+the command line reaches this module through ``composition``.
 """
 
 from __future__ import annotations

@@ -6,7 +6,7 @@ had its own anonymizer cache, its own model listing cache and its own list of in
 a download in one place was invisible in another, and the main window had to clear the long-lived
 cache by hand after an install.
 
-``application/composition.py`` builds the process's services once.  This test keeps a second
+``teachers_teammate/composition.py`` builds the process's services once.  This test keeps a second
 construction from growing back.
 """
 
@@ -21,7 +21,7 @@ from tests._repo import repo_root
 PACKAGE = "teachers_teammate"
 """The package the rule applies to."""
 
-COMPOSITION = "teachers_teammate/application/composition.py"
+COMPOSITION = "teachers_teammate/composition.py"
 """The module that builds the process's services."""
 
 ROOTS = frozenset(
@@ -49,6 +49,7 @@ CONSTRUCTED = {
     "RunChecks",
     "RunService",
     "SampleStore",
+    "SettingsService",
     "SetupService",
     "SpeedEstimateService",
     "StoredResults",
@@ -90,7 +91,7 @@ def test_a_service_is_built_only_in_the_composition_module() -> None:
     ]
 
     assert not offenders, (
-        "Take the service from application/composition.py instead of building one:\n"
+        "Take the service from teachers_teammate/composition.py instead of building one:\n"
         + "\n".join(f"  {name}" for name in offenders)
     )
 

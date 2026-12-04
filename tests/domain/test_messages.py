@@ -18,6 +18,7 @@ from typing import Any
 import pytest
 
 from teachers_teammate import messages
+from teachers_teammate.domain.stages import Stage
 from teachers_teammate.messages import Message, MessageKey
 from teachers_teammate.texts import messages as wording
 from tests._repo import repo_root
@@ -30,13 +31,15 @@ _NOT_FACTORIES = frozenset(
         "log_once",
         "message_of",
         "plain_text",
+        "reported_message",
+        "reported_run_message",
         "render_all",
         "set_renderer",
     }
 )
 
 #: Factories ``messages.py`` itself calls, so no other module needs to.
-_BASE_CASES = frozenset({"detail"})
+_BASE_CASES = frozenset({"detail", "run_broke_off"})
 
 #: A sample argument per parameter annotation, to call every factory and renderer with.
 _SAMPLES: dict[str, object] = {
@@ -194,6 +197,12 @@ def test_the_value_of_a_key_only_grows() -> None:
         "SPEED_NO_TOKEN_COUNTS_PAGE": "speed_no_token_counts_page",
         "SPEED_NO_TOKEN_COUNTS_PARAGRAPH": "speed_no_token_counts_paragraph",
         "CONFIG_FILE_UNREADABLE": "config_file_unreadable",
+        "TEXT_IN_INPUT_FOLDER": "text_in_input_folder",
+        "FILE_GONE": "file_gone",
+        "RECOGNITION_OFF": "recognition_off",
+        "RUN_BROKE_OFF": "run_broke_off",
+        "RUN_NOT_READY": "run_not_ready",
+        "UNEXPECTED_ERROR": "unexpected_error",
         "CONFIG_FILE_NOT_UTF8": "config_file_not_utf8",
     }
 
@@ -209,6 +218,35 @@ def test_the_speed_test_says_why_a_step_has_no_figure() -> None:
     )
     assert str(messages.speed_no_token_counts_paragraph()) == (
         "the server reported no token counts for the paragraph"
+    )
+
+
+def test_a_file_the_run_leaves_out_says_why() -> None:
+    """
+    Given  a file that is gone, one that needs text recognition and an error no step expected
+    When   the message of each is shown
+    Then   the row reads as it was released, because a stored result keeps it
+    """
+    assert str(messages.file_gone()) == "The file is no longer there."
+    assert str(messages.recognition_off("scan.png")) == (
+        "scan.png: Needs text recognition, which is switched off."
+    )
+    assert str(messages.unexpected_error()) == (
+        "An unexpected error occurred; the file was not processed. The details are in the log "
+        "file in the app's data folder, under logs."
+    )
+
+
+def test_a_run_that_may_not_write_there_names_the_problem() -> None:
+    """
+    Given  the refusal of a run whose text files would land where it reads its inputs
+    When   the message of that refusal is shown
+    Then   it says why, so the window and the command line word the same refusal
+    """
+    shown = str(messages.text_in_input_folder())
+    assert shown == (
+        "Text files cannot be saved in the input folder: the next run would read them as new "
+        "documents. Choose a different output folder."
     )
 
 
@@ -547,3 +585,30 @@ def test_a_message_carried_by_another_is_worded_first() -> None:
     """
     shown = messages.preprocessing_failed(reason=Message(MessageKey.DETAIL, {"text": "no space"}))
     assert str(shown) == "Preprocessing failed: no space"
+
+
+def test_a_run_that_did_not_start_names_the_step_and_what_the_check_found() -> None:
+    """
+    Given  a requirement that stopped a run, in a step or in the run itself
+    When   the run reports why it did not start
+    Then   the sentence names the step where one owns the issue, and carries the check's words
+    """
+    assert str(messages.run_not_ready("Ollama is not running.", stage=Stage.OCR)) == (
+        "The run did not start. Text recognition: Ollama is not running."
+    )
+    assert str(messages.run_not_ready("Ollama is not running.")) == (
+        "The run did not start. Ollama is not running."
+    )
+
+
+def test_a_run_that_broke_off_words_a_foreign_error_as_the_run_sentence() -> None:
+    """
+    Given  an error the app worded, and a foreign one whose own words may quote a document
+    When   a run reports each as the reason it broke off
+    Then   the app's message stands as written, and the foreign error becomes the run's sentence
+    """
+    worded = messages.file_gone()
+
+    assert messages.reported_run_message(RuntimeError(worded)) == worded
+    foreign = messages.reported_run_message(RuntimeError("Anna wrote this"))
+    assert foreign == messages.run_broke_off()

@@ -23,7 +23,7 @@ else (no)
     #FFE0B2:Result: **skipped**;
     stop
   else (scans)
-    :Read the pages (OCRStageService);
+    :Read the pages (ReadingStage);
     :Normalise the notation
     (OcrOutputPostprocessor);
   endif

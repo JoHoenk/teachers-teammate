@@ -5,10 +5,9 @@ from __future__ import annotations
 from typing import ClassVar
 
 from ...domain.formatted_text import FormattedDocument, parse_plain
-from ...interfaces import OcrOutputParser
 
 
-class PlainTextParser(OcrOutputParser):
+class PlainTextParser:
     """Accepts any text; every blank-line-separated chunk becomes one paragraph."""
 
     name: ClassVar[str] = "plain"

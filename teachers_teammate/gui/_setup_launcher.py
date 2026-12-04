@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import QObject
 from PySide6.QtWidgets import QWidget
 
-from ..application.composition import AppServices
+from ..composition import AppServices
 from ..domain.hardware_profile import HardwareDetection
 from ..domain.ocr_engines import reads_with_model
 from ..domain.providers import is_self_hosted

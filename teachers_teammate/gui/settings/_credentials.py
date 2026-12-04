@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ...application.composition import AppServices
+from ...composition import AppServices
 from ...domain.credentials import KeyLocation
 from ...messages import message_of
 from ...texts import credentials as keys_text

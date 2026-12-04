@@ -17,6 +17,7 @@ from teachers_teammate.domain.run_summary import (
     RunStatus,
     RunSummary,
 )
+from teachers_teammate.messages import MessageKey
 from tests.conftest import make_config
 
 from ._gui_harness import real_service
@@ -137,7 +138,7 @@ def test_ocr_worker_logs_a_crashed_run_and_reports_it(
     Given  an OCRWorker whose application service run path raises
     When   run() is invoked
     Then   the log file holds the error's type and frames but not its message, and
-           run_finished carries a failed RunSummary
+           run_finished carries a failed RunSummary worded as a run that broke off
     """
     quoted = "boom over page forty-two"
 
@@ -155,7 +156,10 @@ def test_ocr_worker_logs_a_crashed_run_and_reports_it(
         worker.run()
         qtbot.wait(10)
 
-    assert [(s.status, s.error) for s in summaries] == [(RunStatus.FAILED, quoted)]
+    assert [(s.status, s.error.key if s.error else None) for s in summaries] == [
+        (RunStatus.FAILED, MessageKey.RUN_BROKE_OFF)
+    ]
+    assert quoted not in str(summaries[0].error)
     failure = next(one for one in caplog.records if one.name == "teachers_teammate.gui._worker")
     assert failure.levelno == logging.ERROR
     assert failure.getMessage().startswith("The run ended with an error: RuntimeError")

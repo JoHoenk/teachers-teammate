@@ -1,7 +1,7 @@
 """The add-on packages folder as a test scripts it: what it holds, and the installs into it.
 
 ``AddonPackages`` is the folder the add-on packages live in and the pip that fills it.  A test hands
-one of these to :func:`~teachers_teammate.application.composition.build_app_services`, so the
+one of these to :func:`~teachers_teammate.composition.build_app_services`, so the
 service's policy — what an add-on needs, what a row of the install list says — stays the real one
 and nothing is installed or imported for real.
 """

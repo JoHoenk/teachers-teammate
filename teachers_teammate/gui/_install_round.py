@@ -15,7 +15,7 @@ from typing import Any, Protocol, cast
 
 from PySide6.QtCore import QObject, Signal
 
-from ..application.composition import AppServices, inject_addon_packages_dir
+from ..composition import AppServices, inject_addon_packages_dir
 from ..domain.install_item import (
     PAGE_MODELS_ITEM,
     READER_ITEM,

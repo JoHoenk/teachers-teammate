@@ -33,6 +33,7 @@ from teachers_teammate.application.ollama_server import OllamaServerService
 from teachers_teammate.application.stored_results import RunInProgressError
 from teachers_teammate.cache_keys import correction_key
 from teachers_teammate.messages import proofreading_not_compared
+from teachers_teammate.application.reporting import LoggingReporter
 from teachers_teammate.domain.context_budget import BASE_NUM_CTX, RunWindows
 from teachers_teammate.domain.data_location import DataLocation, StageLocation
 from teachers_teammate.domain.model_fit import ModelRating, Suitability
@@ -45,7 +46,6 @@ from teachers_teammate.exceptions import RunStoppedError, StageError, StageError
 from teachers_teammate.infrastructure.ollama_client import OllamaClient
 from teachers_teammate.infrastructure.ollama_server_client import OllamaServerClient
 from teachers_teammate.infrastructure.speed_store import SampleStore
-from teachers_teammate.infrastructure.stage_builder import PipelineComponentFactory
 from teachers_teammate.application.engines import ProofreadOutcome
 from teachers_teammate.messages import MessageKey
 from tests.conftest import make_config, make_key_facts, proofreading_unit
@@ -344,6 +344,7 @@ def _parts(
         facts=make_key_facts(),
         run=runs if runs is not None else _Runs(),
         ollama=ollama if ollama is not None else MagicMock(),
+        reporter=LoggingReporter(),
     )
 
 
@@ -950,9 +951,6 @@ def test_a_missing_provider_package_is_a_runtime_error(tmp_path: Path) -> None:
             option_marks=_Marks(),
             unit_for=lambda config, *, reporter, stop_event=None: proofreading_unit(
                 config,
-                # The factory a run gets: it builds the provider's own chat model, which is where
-                # a package that is not installed shows up.
-                factory=PipelineComponentFactory(),
                 model_store=MagicMock(),
                 reporter=reporter,
                 samples=SampleStore(tmp_path / "samples.json"),
@@ -965,6 +963,7 @@ def test_a_missing_provider_package_is_a_runtime_error(tmp_path: Path) -> None:
             facts=make_key_facts(),
             run=_Runs(),
             ollama=MagicMock(),
+            reporter=LoggingReporter(),
         )
     )
     source = _source()
@@ -990,7 +989,6 @@ def test_proofreading_switched_off_is_a_rows_words(tmp_path: Path) -> None:
             # The unit as a run builds it, so the build itself is what refuses here.
             unit_for=lambda config, *, reporter, stop_event=None: proofreading_unit(
                 config,
-                factory=PipelineComponentFactory(),
                 model_store=MagicMock(),
                 reporter=reporter,
                 samples=SampleStore(tmp_path / "samples.json"),
@@ -1003,6 +1001,7 @@ def test_proofreading_switched_off_is_a_rows_words(tmp_path: Path) -> None:
             facts=make_key_facts(),
             run=_Runs(),
             ollama=MagicMock(),
+            reporter=LoggingReporter(),
         )
     )
 
@@ -1229,7 +1228,6 @@ def test_a_stop_event_that_is_set_ends_the_request_of_a_local_model(tmp_path: Pa
         )
         unit = proofreading_unit(
             config,
-            factory=PipelineComponentFactory(),
             model_store=MagicMock(),
             reporter=MagicMock(),
             samples=SampleStore(tmp_path / "samples.json"),

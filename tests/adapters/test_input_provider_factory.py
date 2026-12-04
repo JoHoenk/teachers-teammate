@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from teachers_teammate.config import OcrConfig
 from teachers_teammate.infrastructure.input_provider_factory import (
     InputOptions,
     get_input_provider,
@@ -16,7 +17,7 @@ from teachers_teammate.infrastructure.input_providers import (
     PdfInputProvider,
     TextInputProvider,
 )
-from teachers_teammate.interfaces import SUPPORTED_SUFFIXES
+from teachers_teammate.domain.input_payload import SUPPORTED_SUFFIXES
 
 
 # ── supported_suffixes ─────────────────────────────────────────────────────
@@ -24,10 +25,10 @@ from teachers_teammate.interfaces import SUPPORTED_SUFFIXES
 
 def test_supported_suffixes_matches_interfaces_constant() -> None:
     """
-    Given  the factory module and the interfaces module
+    Given  the factory module and the canonical suffix list
     When   supported_suffixes() is called
-    Then   it returns the same frozenset as SUPPORTED_SUFFIXES from teachers_teammate.interfaces
-           (the canonical source — membership content is asserted in test_interfaces.py)
+    Then   it returns the same frozenset as SUPPORTED_SUFFIXES (the canonical source —
+           membership content is asserted in test_input_payload.py)
     """
     assert supported_suffixes() == SUPPORTED_SUFFIXES
 
@@ -93,6 +94,20 @@ def test_get_input_provider_threads_text_layer_mode_to_pdf_provider(tmp_path: Pa
 
     assert isinstance(provider, PdfInputProvider)
     assert provider._text_layer == "never"
+
+
+def test_input_options_come_from_the_recognition_settings() -> None:
+    """
+    Given  a bitmap recognition config with its own PDF resolution and text-layer mode
+    When   InputOptions.from_ocr builds the options a loader is given
+    Then   the PDF pages are rendered at that resolution, under that text-layer mode
+    """
+    options = InputOptions.from_ocr(
+        OcrConfig(engine="ppocr", pdf_render_dpi=150, pdf_text_layer="always")
+    )
+
+    assert options.pdf_dpi == 150
+    assert options.pdf_text_layer == "always"
 
 
 # ── Error path ─────────────────────────────────────────────────────────────

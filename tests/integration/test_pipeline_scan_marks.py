@@ -1,6 +1,6 @@
 """The scan's marks from end to end: a run reads a two-page scan, and the Check tab marks it.
 
-A real ``OCRPipeline`` stores the reading with the places of its lines; the application's own
+A real ``RunBatch`` stores the reading with the places of its lines; the application's own
 services load the document as the Check tab does and mark the sentence under a cursor.  Only the
 readers are stand-ins: the built-in one answers with lines and boxes, the Ollama one with text.
 """
@@ -11,12 +11,12 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from teachers_teammate.application.check_document import CheckDocument, mark_for_cursor
-from teachers_teammate.application.composition import FileParts, build_app_services
+from teachers_teammate.composition import FileParts, Overrides, build_app_services
 from teachers_teammate.config import Config
 from teachers_teammate.domain.page_layout import Box, PageReading, ReadLine
 from teachers_teammate.infrastructure.file_discovery import FileDiscovery
 from teachers_teammate.infrastructure.onnx.store import ModelStore
-from teachers_teammate.infrastructure.pipeline import OCRPipeline
+from teachers_teammate.application.run import RunBatch
 from tests.conftest import (
     fake_reader_store,
     make_config,
@@ -71,7 +71,7 @@ def _config(tmp_path: Path, **overrides: object) -> Config:
 
 def _run(tmp_path: Path, cfg: Config, store: ModelStore) -> int:
     return (
-        OCRPipeline(
+        RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
             dependencies=pipeline_dependencies(tmp_path, model_store=store),
@@ -83,7 +83,9 @@ def _run(tmp_path: Path, cfg: Config, store: ModelStore) -> int:
 
 def _check_document(cfg: Config, source: Path, store: ModelStore) -> CheckDocument:
     """Return the document as the Check tab loads it."""
-    services = build_app_services(files=FileParts(models=store), work_store=teacher_work_store())
+    services = build_app_services(
+        files=FileParts(models=store), overrides=Overrides(work_store=teacher_work_store())
+    )
     doc = services.documents.check_document(cfg, source)
     assert doc is not None
     return doc
@@ -114,7 +116,7 @@ def test_a_run_with_the_built_in_reader_marks_each_sentence_on_its_page(tmp_path
     store = ModelStore()
 
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=_built_in_reader(),
     ):
         assert _run(tmp_path, cfg, store) == 0
@@ -144,11 +146,11 @@ def test_a_run_with_an_ollama_reader_marks_through_the_built_in_reader(tmp_path:
         source = _scan(cfg.input_dir)
         with (
             patch(
-                "teachers_teammate.infrastructure.stage_builder.OllamaOCRProcessor",
+                "teachers_teammate.composition.OllamaOCRProcessor",
                 return_value=ollama,
             ),
             patch(
-                "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+                "teachers_teammate.composition.PpOcrProcessor",
                 return_value=built_in,
             ),
         ):
@@ -172,7 +174,7 @@ def test_a_run_with_the_marks_switched_off_marks_nothing(tmp_path: Path) -> None
     store = ModelStore()
 
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=_built_in_reader(),
     ):
         assert _run(tmp_path, cfg, store) == 0

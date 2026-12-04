@@ -20,6 +20,7 @@ from teachers_teammate.application.engines import (
     PagePorts,
     TextEngines,
 )
+from teachers_teammate.application.ports import Corrector
 from teachers_teammate.domain.context_budget import RunWindows
 from teachers_teammate.domain.correction_policy import CorrectionOutput
 from teachers_teammate.domain.engine_specs import (
@@ -48,16 +49,22 @@ from teachers_teammate.exceptions import OnlineOcrNotAllowedError
 from teachers_teammate.infrastructure.file_discovery import FileDiscovery
 from teachers_teammate.infrastructure.ocr_formats import OcrOutputPostprocessor
 from teachers_teammate.infrastructure.onnx.store import ModelStore
-from teachers_teammate.infrastructure.pipeline import OCRPipeline
+from teachers_teammate.application.run import RunBatch
 from teachers_teammate.infrastructure.proofreading.langchain_port import LangChainPort
 from teachers_teammate.infrastructure.proofreading.ollama_port import OllamaPort
 from teachers_teammate.infrastructure.speed_store import SampleStore
-from teachers_teammate.infrastructure.stage_builder import PipelineComponentFactory, StageBuilder
 from teachers_teammate.infrastructure.state_repository import StateRepository
+from teachers_teammate.run_rules import resolve_run_windows
 from teachers_teammate.infrastructure.storage_root import resolve_artifact_dir
-from teachers_teammate.interfaces import Corrector
 from tests._places import locate
-from tests.conftest import make_config, pipeline_dependencies, proofreading_unit, text_engines
+from tests.conftest import (
+    make_config,
+    pipeline_dependencies,
+    proofreading_unit,
+    app_anonymizer,
+    unkeyed_llm,
+    text_engines,
+)
 from tests.fakes.fake_ollama import FakeOllama
 from tests.fakes.fake_page_reader import FakePagePreparer, FakePageReader
 
@@ -107,15 +114,7 @@ def _hardware() -> HardwareDetection:
 
 def _windows(config, *, hardware: HardwareDetection | None = None):
     """Return the context windows a run of *config* resolves."""
-    builder = StageBuilder(
-        config=config,
-        factory=PipelineComponentFactory(),
-        model_store=ModelStore(config.output_dir.parent / "models"),
-        reporter=MagicMock(),
-        hardware=hardware,
-        locate=locate,
-    )
-    return builder.resolved_windows()
+    return resolve_run_windows(config, hardware)
 
 
 @pytest.mark.parametrize(
@@ -185,7 +184,7 @@ def test_a_run_and_a_comparison_send_the_same_requests(tmp_path: Path) -> None:
         config = _config(tmp_path, fake.url)
         (config.input_dir / "note.txt").write_text(TEXT, encoding="utf-8")
 
-        OCRPipeline(
+        RunBatch(
             config,
             FileDiscovery().collect_input_files(config),
             dependencies=pipeline_dependencies(tmp_path),
@@ -216,7 +215,7 @@ def test_a_step_the_teacher_did_not_ask_is_not_sent(tmp_path: Path) -> None:
         source = config.input_dir / "note.txt"
         source.write_text(TEXT, encoding="utf-8")
 
-        OCRPipeline(
+        RunBatch(
             config,
             FileDiscovery().collect_input_files(config),
             dependencies=pipeline_dependencies(tmp_path),
@@ -478,7 +477,7 @@ def test_an_online_corrector_runs_the_exchange_on_the_provider(tmp_path: Path) -
         correction_model="gpt-4o-mini",
     )
 
-    corrector = _corrector(config, factory=PipelineComponentFactory(build_llm=MagicMock()))
+    corrector = _corrector(config, llm=MagicMock())
 
     assert isinstance(corrector, ExchangeCorrector)
     assert not isinstance(corrector, ChunkingCorrector)
@@ -500,7 +499,7 @@ def test_a_provider_without_a_strict_schema_is_asked_without_one(tmp_path: Path)
         correction_model="claude-sonnet-4-5",
     )
 
-    corrector = _corrector(config, factory=PipelineComponentFactory(build_llm=MagicMock()))
+    corrector = _corrector(config, llm=MagicMock())
 
     port = corrector.exchange._port
     assert isinstance(port, LangChainPort)
@@ -528,7 +527,7 @@ def test_only_a_model_that_is_not_billed_is_asked_again_after_a_cut_off(
     """
     config = _config(tmp_path, url, correction_provider=provider, correction_model=model)
 
-    corrector = _corrector(config, factory=PipelineComponentFactory(build_llm=MagicMock()))
+    corrector = _corrector(config, llm=MagicMock())
 
     inner = corrector.inner if isinstance(corrector, ChunkingCorrector) else corrector
     assert isinstance(inner, ExchangeCorrector)
@@ -543,7 +542,6 @@ def test_the_request_profile_reaches_every_kind_of_corrector(tmp_path: Path) -> 
            temperature of its first step
     """
     llm = MagicMock()
-    factory = PipelineComponentFactory(build_llm=llm)
     local = _config(tmp_path, "http://127.0.0.1:11434", correction_model="gemma4:e4b")
     online = _config(
         tmp_path,
@@ -552,8 +550,8 @@ def test_the_request_profile_reaches_every_kind_of_corrector(tmp_path: Path) -> 
         correction_model="gpt-4o",
     )
 
-    local_corrector = _corrector(local, factory=factory)
-    online_corrector = _corrector(online, factory=factory)
+    local_corrector = _corrector(local, llm=llm)
+    online_corrector = _corrector(online, llm=llm)
 
     assert isinstance(local_corrector, ChunkingCorrector)
     assert local_corrector.inner._spec.profile == request_profile("gemma4:e4b", "ollama")

@@ -14,8 +14,8 @@ from teachers_teammate.infrastructure.state_repository import (
     StateRepository,
     compute_file_hash,
 )
-from teachers_teammate.infrastructure.workflow.cache_service import CacheContext
-from teachers_teammate.infrastructure.workflow.file_processor import FileProcessor
+from teachers_teammate.application.run._freshness import CacheContext
+from teachers_teammate.application.run._file import FileProcessor
 
 TASK = "Aufgabe 1 Lies den Text!"
 """The printed line an invented worksheet carries above the student's answer."""

@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 import teachers_teammate
-from teachers_teammate.application.composition import build_app_services
+from teachers_teammate.composition import Overrides, build_app_services
 from teachers_teammate.application.ollama_server import OllamaServerService
 from teachers_teammate.infrastructure.settings_store import TomlSettingsFile
 from teachers_teammate.domain.local_models import LocalModel
@@ -29,7 +29,6 @@ from teachers_teammate.gui._qsettings import app_settings
 from teachers_teammate.gui.composition import build_main_window
 from teachers_teammate.infrastructure.onnx.store import ModelStore
 from tests._qt_events import deliver_queued_events
-from tests.fakes.fake_release_feed import FakeReleaseFeed, as_release_feed
 from tests.gui._gui_harness import drain
 
 if TYPE_CHECKING:
@@ -78,9 +77,14 @@ def _a_released_build(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def feed() -> FakeReleaseFeed:
-    """Return the stand-in feed the window's update check asks."""
-    return FakeReleaseFeed()
+def feed() -> list[tuple[str, str]]:
+    """Return the asks of the stand-in feed the window's update check reads: one per ask."""
+    return []
+
+
+def _answered(asks: list[tuple[str, str]]) -> Any:
+    """Return the newest release the update check reads, counting the asks in *asks*."""
+    return lambda: asks.append(("v1.0.0", "https://example.invalid/release")) or asks[-1]
 
 
 class _NotInstalled:
@@ -178,7 +182,7 @@ def asked(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, int]]:
 
 
 def _start(
-    folder: Path, feed: FakeReleaseFeed, *, check_for_updates: bool, qtbot: Any
+    folder: Path, feed: list[tuple[str, str]], *, check_for_updates: bool, qtbot: Any
 ) -> MainWindow:
     """Write the teacher's folder and settings, then build the window the entry point builds."""
     (folder / "in").mkdir()
@@ -197,7 +201,7 @@ def _start(
     store = app_settings()
     store.setValue(_settings_file.APP_VERSION_KEY, teachers_teammate.__version__)
     store.sync()
-    services = build_app_services(releases=as_release_feed(feed))
+    services = build_app_services(overrides=Overrides(releases=_answered(feed)))
     window = build_main_window(app_service=services)
     qtbot.addWidget(window)
     window.show()
@@ -223,7 +227,7 @@ def _settle(qtbot: Any, searches: list[DiscoveryScope]) -> None:
 def test_a_start_up_asks_the_feed_once_and_starts_nothing_else(
     qtbot: Any,
     folder: Path,
-    feed: FakeReleaseFeed,
+    feed: list[tuple[str, str]],
     started: list[list[str]],
     downloads: list[list[LocalModel]],
     searches: list[DiscoveryScope],
@@ -238,7 +242,7 @@ def test_a_start_up_asks_the_feed_once_and_starts_nothing_else(
     _start(folder, feed, check_for_updates=True, qtbot=qtbot)
     _settle(qtbot, searches)
 
-    assert feed.asked == 1
+    assert len(feed) == 1
     assert {Path(argv[0]).name for argv in started} <= HARDWARE_QUERIES, started
     assert downloads == []
     # The check found the saved server stopped and looked for one on this computer, never further.
@@ -253,7 +257,7 @@ def test_a_start_up_asks_the_feed_once_and_starts_nothing_else(
 def test_a_start_up_asks_the_feed_nothing_when_the_teacher_switched_it_off(
     qtbot: Any,
     folder: Path,
-    feed: FakeReleaseFeed,
+    feed: list[tuple[str, str]],
     started: list[list[str]],
     downloads: list[list[LocalModel]],
     searches: list[DiscoveryScope],
@@ -267,7 +271,7 @@ def test_a_start_up_asks_the_feed_nothing_when_the_teacher_switched_it_off(
     _start(folder, feed, check_for_updates=False, qtbot=qtbot)
     _settle(qtbot, searches)
 
-    assert feed.asked == 0
+    assert feed == []
     assert {Path(argv[0]).name for argv in started} <= HARDWARE_QUERIES, started
     assert downloads == []
     assert searches == [DiscoveryScope.THIS_COMPUTER]

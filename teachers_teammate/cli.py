@@ -1,7 +1,7 @@
 """Teacher's Teammate — command-line entry point.
 
 Parses arguments, resolves configuration, and delegates to
-:class:`~teachers_teammate.infrastructure.pipeline.OCRPipeline`.
+:class:`~teachers_teammate.application.run.RunBatch`.
 
 Usage::
 
@@ -22,13 +22,13 @@ from pathlib import Path
 import sys
 
 from . import __version__
-from .application.composition import (
+from .application.run import RunPreflight
+from .composition import (
     AppServices,
     console_wanted,
     inject_addon_packages_dir,
     start_logging,
 )
-from .application.run_checks import RunPreflight
 from .config import Config
 from .domain.data_location import DataFlow
 from .domain.ocr_engines import LOCAL_OCR_ENGINES
@@ -633,6 +633,45 @@ def _preflight_exit(
     return None
 
 
+class StdoutReporter:
+    """The command line's console: ``status`` → stdout, ``warn``/``error`` → stderr.
+
+    The seam itself is :class:`~teachers_teammate.application.ports.Reporter`.  The window logs the
+    run's lines; here they go to the terminal.
+    """
+
+    def status(self, line: str) -> None:
+        """Show a line of progress."""
+        print(line, flush=True)
+
+    def warn(self, line: str) -> None:
+        """Show a warning."""
+        print(line, file=sys.stderr, flush=True)
+
+    def error(self, line: str) -> None:
+        """Show a failure."""
+        print(dlg.cli_error(line), file=sys.stderr, flush=True)
+
+
+def _folder_exit(args: argparse.Namespace, *, input_text: str, output_text: str) -> int | None:
+    """Return the exit code of a folder that cannot be used, or ``None`` when it can."""
+    problem = folder_problem(
+        input_text,
+        output_text,
+        input_exists=Path(input_text).is_dir() if input_text else False,
+        writes_output_files=bool(
+            args.docx_enabled or args.text_enabled or args.text_anonymized_enabled
+        ),
+    )
+    if problem is None:
+        return None
+    print(
+        dlg.cli_error(dlg.cli_folder_problem_text(problem, input_text=input_text)),
+        file=sys.stderr,
+    )
+    return 1
+
+
 def run_cli(
     argv: Sequence[str] | None = None,
     *,
@@ -672,20 +711,9 @@ def run_cli(
 
     input_text = args.input or ""
     output_text = args.output or ""
-    problem = folder_problem(
-        input_text,
-        output_text,
-        input_exists=Path(input_text).is_dir() if input_text else False,
-        writes_output_files=bool(
-            args.docx_enabled or args.text_enabled or args.text_anonymized_enabled
-        ),
-    )
-    if problem is not None:
-        print(
-            dlg.cli_error(dlg.cli_folder_problem_text(problem, input_text=input_text)),
-            file=sys.stderr,
-        )
-        return 1
+    folder_exit = _folder_exit(args, input_text=input_text, output_text=output_text)
+    if folder_exit is not None:
+        return folder_exit
 
     input_dir = Path(input_text)
     config = Config.from_settings(
@@ -696,8 +724,9 @@ def run_cli(
     )
 
     files = service.run.collect_input_files(config)
+    reporter = StdoutReporter()
     if args.preview_only:
-        return service.run.run_preview_only(config, files).exit_code
+        return service.run.run_preview_only(config, files, reporter=reporter).exit_code
     # The one answer to "can this run start?", the same one the window asks.  A run over no
     # file says so itself, without asking a server or a key first.
     if files:
@@ -710,7 +739,11 @@ def run_cli(
             return stopped
     _print_data_flow(service.data_flow.describe_data_flow(config))
     return service.run.run_selected(
-        config, files, config_file=config_path, battery_warning=BATTERY_WARNING
+        config,
+        files,
+        config_file=config_path,
+        reporter=reporter,
+        battery_warning=BATTERY_WARNING,
     ).exit_code
 
 

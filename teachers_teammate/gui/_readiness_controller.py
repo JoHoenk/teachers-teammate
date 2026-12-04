@@ -15,8 +15,8 @@ from PySide6.QtCore import QObject, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QWidget
 
-from ..application.composition import AppServices
-from ..application.run_checks import RunPreflight
+from ..application.run import RunPreflight
+from ..composition import AppServices
 from ..domain.ollama_address import normalize_ollama_url
 from ..domain.ollama_discovery import (
     OLLAMA_DOWNLOAD_URL,
@@ -26,11 +26,11 @@ from ..domain.ollama_discovery import (
 )
 from ..domain.requirements import IssueKind, RequirementIssue
 from ..domain.stages import Stage
-from ..exceptions import RECOGNITION_OFF_MESSAGE
 from ..messages import message_of
 from ..settings_schema import normalize_saved_ollama_url
 from ..texts import dialogs as dlg
 from ..texts import main_window as txt
+from ..texts import run as run_text
 from ._background import LatestTask, run_in_background
 from ._config_panel import ConfigPanel
 from ._errors import show_failure
@@ -293,7 +293,7 @@ class ReadinessController(QObject):
         off = not panel.recognition_enabled()
         skipped = self._skipped_scans if off else set()
         self._table.set_skipped_sources(
-            {str(path.resolve()) for path in skipped}, RECOGNITION_OFF_MESSAGE
+            {str(path.resolve()) for path in skipped}, run_text.needs_recognition()
         )
         files = self._table.files()
         panel.show_recognition_note(

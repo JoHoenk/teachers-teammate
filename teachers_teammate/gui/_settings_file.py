@@ -16,8 +16,8 @@ from PySide6.QtCore import QObject, QSettings, QTimer
 from PySide6.QtWidgets import QMainWindow, QSplitter
 
 from .. import __version__
-from ..application.composition import AppServices, set_log_detail
 from ..application.stored_results import RunInProgressError
+from ..composition import AppServices, set_log_detail
 from ..domain.releases import version_tuple
 from ..domain.settings_notice import SettingNotice, SettingNoticeKind
 from ..messages import log_failure, message_of

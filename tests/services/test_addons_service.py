@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from teachers_teammate.application.composition import FileParts, build_app_services
+from teachers_teammate.composition import FileParts, build_app_services
 from teachers_teammate.domain.addon_packages import ADDON_LLM_CORE
 from teachers_teammate.domain.install_item import (
     PAGE_MODELS_ITEM,

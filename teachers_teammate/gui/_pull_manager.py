@@ -11,7 +11,7 @@ from typing import cast
 
 from PySide6.QtCore import QObject, Signal
 
-from ..application.composition import AppServices
+from ..composition import AppServices
 from ._long_job import LongJobThread
 
 

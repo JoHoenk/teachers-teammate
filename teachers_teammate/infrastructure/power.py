@@ -1,8 +1,8 @@
 """Keeping the computer awake while documents are processed, and reading the battery.
 
 A laptop that goes to sleep pauses the run; the requests to the AI server then time out after
-waking and files fail.  :func:`default_sleep_blocker` picks the platform's own mechanism without
-any extra package:
+waking and files fail.  :func:`default_keep_awake` picks the platform's own mechanism without any
+extra package, and answers ``None`` where there is none:
 
 =========  ============================================================  ====================
 Platform   Mechanism                                                      Gone if the app dies
@@ -33,7 +33,7 @@ import sys
 import threading
 from typing import Any
 
-from ..interfaces import SleepBlocker
+from ..application.ports import KeepAwake
 from ..messages import kind_of
 from .subprocess_utils import child_env, no_console_window_kwargs
 from .wsl import running_in_wsl
@@ -60,24 +60,7 @@ _ES_CONTINUOUS = 0x80000000
 _ES_SYSTEM_REQUIRED = 0x00000001
 
 
-class NullSleepBlocker(SleepBlocker):
-    """Holds nothing (WSL, an unknown platform, or the teacher turned it off)."""
-
-    @property
-    def available(self) -> bool:
-        return False
-
-    def hold(self, reason: str) -> AbstractContextManager[bool]:
-        _ = reason
-        return _null_hold()
-
-
-@contextmanager
-def _null_hold() -> Iterator[bool]:
-    yield False
-
-
-class WindowsSleepBlocker(SleepBlocker):
+class WindowsSleepBlocker:
     """A Windows power request of type "system required"; ``powercfg /requests`` lists it."""
 
     def __init__(self, kernel32: Any | None = None) -> None:
@@ -160,7 +143,7 @@ class WindowsSleepBlocker(SleepBlocker):
                 api.SetThreadExecutionState(_ES_CONTINUOUS)
 
 
-class _HelperProcessBlocker(SleepBlocker):
+class _HelperProcessBlocker:
     """Holds by running a helper that the system counts as a reason not to sleep."""
 
     #: Set when the helper prints this line once the system granted the request; without it
@@ -283,24 +266,22 @@ class LinuxSleepBlocker(_HelperProcessBlocker):
         ]
 
 
-def default_sleep_blocker(
+def default_keep_awake(
     *,
     platform: str | None = None,
     which: Callable[[str], str | None] = shutil.which,
     in_wsl: Callable[[], bool] = running_in_wsl,
-) -> SleepBlocker:
-    """Return the blocker for this computer (:class:`NullSleepBlocker` where none works)."""
+) -> KeepAwake | None:
+    """Return how this computer is kept awake, or ``None`` where there is no way to ask."""
     platform = platform or sys.platform
     if platform == "win32":
-        return WindowsSleepBlocker()
+        return WindowsSleepBlocker().hold
     if platform == "darwin":
-        return MacSleepBlocker() if which("caffeinate") else NullSleepBlocker()
-    if platform.startswith("linux"):
-        if in_wsl():
-            return NullSleepBlocker()
+        return MacSleepBlocker().hold if which("caffeinate") else None
+    if platform.startswith("linux") and not in_wsl():
         if which("systemd-inhibit") and which("tail"):
-            return LinuxSleepBlocker()
-    return NullSleepBlocker()
+            return LinuxSleepBlocker().hold
+    return None
 
 
 def on_battery() -> bool | None:

@@ -28,8 +28,8 @@ Run ruff and ty through Bazel only; a local copy can be another version.
 ## Rules
 
 **Architecture**
-- Layers, innermost first: `domain` → `texts` / core (`config.py`, `interfaces.py`, …) →
-  `infrastructure` → `application` → `gui` / `cli.py`. A layer imports only inner ones;
+- Layers, innermost first: `domain` → `texts` / core (`config.py`, `run_rules.py`, …) →
+  `application` → `infrastructure` → `gui` / `cli.py`. A layer imports only inner ones;
   `tests/architecture/test_layer_imports.py` checks it. Diagrams: [docs/architecture.md](docs/architecture.md).
 - GUI and CLI go through the application services and never import `infrastructure`; only the
   composition modules wire concrete classes.

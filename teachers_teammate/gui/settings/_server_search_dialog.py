@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ...application.composition import AppServices
+from ...composition import AppServices
 from ...domain.ollama_discovery import DiscoveredServer, DiscoveryScope, ServerKind
 from ...texts import dialogs as dlg
 from ...texts import servers

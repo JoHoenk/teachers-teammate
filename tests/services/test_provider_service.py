@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from teachers_teammate.application.composition import build_app_services
+from teachers_teammate.composition import build_app_services
 from teachers_teammate.application.ports import ProviderPlugins
 from teachers_teammate.application.providers import ProviderService
 from teachers_teammate.domain.model_listing import ModelListing

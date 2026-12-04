@@ -9,8 +9,8 @@ the notation per page, parses it into a
 * all pages plain  -> text unchanged, ``text_format == "plain"``
 * anything richer  -> Markdown, ``text_format == "markdown"``
 
-Adding a notation (hOCR, DocTags, ...) means adding one :class:`OcrOutputParser` module here
-and listing it in :func:`default_parsers`.
+Adding a notation (hOCR, DocTags, ...) means adding one parser module here and listing it in
+:func:`default_parsers`.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 import logging
+from typing import ClassVar, Protocol
 
 from ...domain.formatted_text import (
     FormattedDocument,
@@ -29,7 +30,6 @@ from ...domain.markdown_parse import unwrap_fenced_page
 from ...domain.markdown_render import render_markdown
 from ...domain.ocr_text import clean_llm_answer
 from ...domain.text import Text
-from ...interfaces import DocumentFilter, OcrOutputParser
 from .chandra_html import ChandraHtmlParser
 from .filters import DropPageFurniture
 from .markdown import MarkdownParser
@@ -54,12 +54,39 @@ __all__ = [
 ]
 
 
-def default_parsers() -> tuple[OcrOutputParser, ...]:
+class _NotationParser(Protocol):
+    """One OCR engine's notation, read into the document model.
+
+    Parsers are tried in order by :class:`OcrOutputPostprocessor`; the first whose
+    :meth:`can_parse` accepts the text wins.
+    """
+
+    name: ClassVar[str]
+    """Short identifier, e.g. ``"chandra_html"``; recorded for diagnostics."""
+
+    def can_parse(self, text: str) -> bool:
+        """Return ``True`` when *text* is written in this parser's notation."""
+        ...
+
+    def parse(self, text: str) -> FormattedDocument:
+        """Return the :class:`FormattedDocument` described by *text*."""
+        ...
+
+
+class _NotationFilter(Protocol):
+    """Rewrites a parsed document, e.g. dropping page headers and footers."""
+
+    def apply(self, doc: FormattedDocument) -> FormattedDocument:
+        """Return the filtered document."""
+        ...
+
+
+def default_parsers() -> tuple[_NotationParser, ...]:
     """Return the parsers tried in order; the always-matching plain parser comes last."""
     return (ChandraHtmlParser(), MarkdownParser(), PlainTextParser())
 
 
-def default_filters() -> tuple[DocumentFilter, ...]:
+def default_filters() -> tuple[_NotationFilter, ...]:
     """Return the filters applied to every parsed page."""
     return (DropPageFurniture(),)
 
@@ -78,8 +105,8 @@ class OcrOutputPostprocessor:
 
     def __init__(
         self,
-        parsers: Sequence[OcrOutputParser] | None = None,
-        filters: Sequence[DocumentFilter] | None = None,
+        parsers: Sequence[_NotationParser] | None = None,
+        filters: Sequence[_NotationFilter] | None = None,
     ) -> None:
         self._parsers = tuple(parsers) if parsers is not None else default_parsers()
         self._filters = tuple(filters) if filters is not None else default_filters()

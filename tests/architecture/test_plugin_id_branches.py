@@ -3,7 +3,7 @@
 ``domain/ocr_engines.py`` declares one constant per engine the app offers, and the fields they
 stand for.  A module that names one of them is deciding something about *that* engine, which a
 third engine would have to be added to — the pins only fall.  Two tables may name them, one
-line each: the factory of ``infrastructure/stage_builder.py``, where an id meets its adapter, and
+line each: the factory of ``composition.py``, where an id meets its adapter, and
 the labels of ``texts/addons.py``, which are wording.  A module that spells an id as a literal is
 held by ``test_names_have_one_home``.
 """
@@ -23,7 +23,7 @@ _PREFIX = "ENGINE_"
 
 #: The engine ids still named elsewhere, per module: the factory and the labels, and nothing else.
 _REFERENCES_LEFT: dict[str, int] = {
-    "infrastructure/stage_builder.py": 2,  # the reader adapter of each engine
+    "composition.py": 2,  # the reader adapter of each engine
     "texts/addons.py": 4,  # the label and the hint of each engine
 }
 

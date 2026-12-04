@@ -12,9 +12,9 @@ from ...application.model_comparison import (
     JobHooks,
     ModelComparisonService,
 )
+from ...application.ports import Reporter
 from ...config import Config
 from ...exceptions import RunStoppedError
-from ...interfaces import Reporter
 from ...messages import message_of
 from ...texts import compare as txt
 from .._long_job import LongJobThread

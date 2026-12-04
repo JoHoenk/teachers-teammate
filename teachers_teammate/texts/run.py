@@ -9,6 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from ..domain.stages import Stage
+from .app import stage_title
 
 #: What the banner and the main window say when a run starts on battery power.
 BATTERY_WARNING = "Running on battery: plug in the charger, and keep the lid open."
@@ -271,3 +272,45 @@ RESULTS_CACHED = "results cached (no output files)"
 def text_layer_page_note(page: int, reason: str) -> str:
     """Return why the text layer of a PDF is not used: the *page* that ruled it out."""
     return f"page {page}: {reason or NO_EMBEDDED_TEXT}"
+
+
+# ── A file the run leaves out, and one it cannot process ─────────────────────
+
+#: What a file says that was queued and is gone when its turn comes.
+FILE_GONE = "The file is no longer there."
+
+#: Why a file is left out when text recognition is switched off.
+NEEDS_RECOGNITION = "Needs text recognition, which is switched off."
+
+#: What a file says that ended on an error no step expected; the traceback goes to the log.
+UNEXPECTED_ERROR = (
+    "An unexpected error occurred; the file was not processed. "
+    "The details are in the log file in the app's data folder, under logs."
+)
+
+
+def needs_recognition(name: str = "") -> str:
+    """Return why *name* is left out: it needs text recognition, which is switched off."""
+    return f"{name}: {NEEDS_RECOGNITION}" if name else NEEDS_RECOGNITION
+
+
+# ── A run that broke off ──────────────────────────────────────────────────────
+
+#: What the window says when a run stopped on an error no step expected; the log has the rest.
+RUN_BROKE_OFF = (
+    "The run stopped on an unexpected error. "
+    "The details are in the log file in the app's data folder, under logs."
+)
+
+#: What a run says when an unmet requirement stopped it before it wrote anything.
+RUN_NOT_READY = "The run did not start."
+
+
+def not_ready(sentence: str, stage: str = "") -> str:
+    """Return why a run did not start: its step where one owns the issue, then the check's words.
+
+    *sentence* is what the requirement check says about the issue, so the window, the command
+    line and the run's own line word one gap the same way.
+    """
+    step = f" {stage_title(stage)}:" if stage else ""
+    return f"{RUN_NOT_READY}{step} {sentence}"

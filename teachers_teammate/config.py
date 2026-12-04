@@ -3,8 +3,8 @@
 This module is the single place a :class:`Config` is assembled.  Both the CLI (argument
 parsing → :meth:`Config.from_settings`) and the GUI
 (:class:`~teachers_teammate.gui._config_panel.ConfigPanel` → :meth:`Config.from_settings`)
-build one and hand it to :class:`~teachers_teammate.infrastructure.pipeline.OCRPipeline`.
-Which keys exist, what they default to and what they accept is
+build one and hand it to the composition root, which hands it to
+:class:`~teachers_teammate.application.run.RunService`.  Which keys exist, what they default to and what they accept is
 :mod:`teachers_teammate.settings_schema`; reading and writing the settings file is
 :class:`~teachers_teammate.infrastructure.settings_store.TomlSettingsFile`.
 """

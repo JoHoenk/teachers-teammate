@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 import dataclasses
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 import hashlib
 import logging
 from pathlib import Path
@@ -23,7 +23,10 @@ import threading
 
 from ..domain.data_location import SentRecord
 from ..domain.document_state import (
+    CorrectionRecord,
     DocumentState,
+    OcrResult,
+    PreviewRecord,
     cleared_fields,
     cleared_preview_fields,
     reset_fields,
@@ -80,21 +83,6 @@ def compute_file_hash_cached(path: Path) -> str:
             _HASH_MEMO.clear()
         _HASH_MEMO[key] = digest
     return digest
-
-
-@dataclass(frozen=True)
-class OcrResultRecord:
-    """OCR output payload persisted by `StateRepository.record_ocr_result`."""
-
-    source_hash: str
-    reading: str
-    preview_img: str
-    source_image: str
-    ocr_config_hash: str
-    preview_config_hash: str
-    text_format: str
-    layout: tuple[ScanBox, ...] = ()
-    """Where the lines of the reading stand in it; empty when none could be placed."""
 
 
 def _layout_rows(layout: Sequence[ScanBox]) -> list[dict]:
@@ -259,8 +247,8 @@ class StateRepository:
     """Persistence service for loading, validating, and invalidating state records."""
 
     def __init__(self, state_root: Path) -> None:
+        # Created by the first write, so a reader over an output folder writes nothing.
         self._state_root = state_root
-        self._state_root.mkdir(parents=True, exist_ok=True)
 
     def state_path_for_input(self, input_file: Path) -> Path:
         return self._state_root / f"{document_stem(input_file)}.json"
@@ -333,30 +321,23 @@ class StateRepository:
         return _answer_lock(input_file)
 
     def record_preview_artifact(
-        self,
-        input_file: Path,
-        state: DocumentState,
-        *,
-        preview_img: str,
-        source_image: str,
-        preview_config_hash: str,
-        preprocess_steps: Sequence[str] | None = None,
-        page_images: Sequence[str] = (),
-        original_images: Sequence[str] = (),
+        self, input_file: Path, state: DocumentState, record: PreviewRecord
     ) -> DocumentState:
         """Persist preview artifact paths without changing downstream stage data.
 
-        *preview_img* is the first of *page_images*: the two cannot disagree.  Without
-        *page_images* only *preview_img* is stored as a page.
+        The record's ``preview_img`` is the first of its ``page_images``: the two cannot
+        disagree.  Without them only ``preview_img`` is stored as a page.
         """
-        pages = list(page_images) or ([preview_img] if preview_img else [])
+        pages = list(record.page_images) or ([record.preview_img] if record.preview_img else [])
         new_state = dataclasses.replace(
             state,
-            source_image=source_image,
-            preview_config_hash=preview_config_hash,
-            preprocess_steps=None if preprocess_steps is None else list(preprocess_steps),
+            source_image=record.source_image,
+            preview_config_hash=record.preview_config_hash,
+            preprocess_steps=(
+                None if record.preprocess_steps is None else list(record.preprocess_steps)
+            ),
             page_images=pages,
-            original_images=list(original_images),
+            original_images=list(record.original_images),
         )
         self.save(input_file, new_state)
         return new_state
@@ -365,7 +346,7 @@ class StateRepository:
         self,
         input_file: Path,
         state: DocumentState,
-        record: OcrResultRecord,
+        record: OcrResult,
     ) -> DocumentState:
         """Persist OCR output and invalidate downstream stages."""
         pages = list(state.page_images)
@@ -393,43 +374,31 @@ class StateRepository:
         self.save(input_file, new_state)
         return new_state
 
-    def record_correction_result(  # noqa: PLR0913  # one keyword per fact of the result
-        self,
-        input_file: Path,
-        state: DocumentState,
-        *,
-        answer_text: str,
-        correction_config_hash: str,
-        answer_review: dict | None = None,
-        answer_warning: str = "",
-        sent_text: str = "",
-        sent_map: dict[str, str] | None = None,
-        sent: SentRecord | None = None,
-        source_hash: str = "",
+    def record_correction_result(
+        self, input_file: Path, state: DocumentState, record: CorrectionRecord
     ) -> DocumentState:
         """Persist correction output and invalidate evaluation output.
 
         The corrector answers in the notation of the text it was given, so the correction
-        shares the state's ``text_format``.  *answer_review* is the review payload of
-        a structured proofreading answer, or ``None`` in corrections-only mode;
-        *answer_warning* says why a file has no review or an incomplete one.
-
-        *sent_text* and *sent_map* are the text the proofreading was made from and its
-        placeholder map (only when names were hidden); *sent* says how it was sent.
-        *source_hash* is the ``text_identity`` of the transcription it was made from, so a
-        proofreading made from a text the document no longer has is stale.
+        shares the state's ``text_format``.  The record's ``answer_review`` is the review
+        payload of a structured proofreading answer, or ``None`` in corrections-only mode;
+        its ``answer_warning`` says why a file has no review or an incomplete one.  Its
+        ``sent_text`` and ``sent_map`` are the text the proofreading was made from and its
+        placeholder map (only when names were hidden), and its ``sent`` says how it was sent;
+        its ``source_hash`` is the ``text_identity`` of that transcription, so a proofreading
+        made from a text the document no longer has is stale.
         """
         new_state = dataclasses.replace(
             state,
-            correction_done=bool(answer_text),
-            answer_text=answer_text,
-            answer_review=answer_review,
-            answer_warning=answer_warning,
-            sent_text=sent_text,
-            sent_map=sent_map,
-            sent=sent.to_dict() if sent is not None else None,
-            correction_config_hash=correction_config_hash,
-            answer_source_hash=source_hash,
+            correction_done=bool(record.answer_text),
+            answer_text=record.answer_text,
+            answer_review=record.answer_review,
+            answer_warning=record.answer_warning,
+            sent_text=record.sent_text,
+            sent_map=record.sent_map,
+            sent=record.sent.to_dict() if record.sent is not None else None,
+            correction_config_hash=record.correction_config_hash,
+            answer_source_hash=record.source_hash,
             **cleared_fields(Stage.EVALUATION),
         )
         self.save(input_file, new_state)

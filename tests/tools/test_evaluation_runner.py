@@ -15,11 +15,10 @@ from typing import Any, cast
 
 import pytest
 
-from teachers_teammate.domain.request_profile import RequestProfile
-from teachers_teammate.application.ports import ModelPort
+from teachers_teammate.application.ports import Corrector, ModelPort
 from teachers_teammate.domain.proofreading.result import CorrectionOutcome
+from teachers_teammate.domain.request_profile import RequestProfile
 from teachers_teammate.exceptions import StageError, StageErrorKind
-from teachers_teammate.interfaces import Corrector
 from tests._catalog import catalog_patched
 from tools.evaluation.core.modes import (
     ALL_STEPS,

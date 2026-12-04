@@ -1468,7 +1468,7 @@ def fake_ollama() -> Iterator[FakeOllama]:
 
 
 def _real_service():
-    from teachers_teammate.application.composition import build_app_services  # noqa: PLC0415
+    from teachers_teammate.composition import build_app_services  # noqa: PLC0415
 
     return build_app_services()
 

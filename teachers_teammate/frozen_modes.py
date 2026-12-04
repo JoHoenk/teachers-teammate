@@ -46,8 +46,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from PySide6.QtCore import QCoreApplication
 
-    from teachers_teammate.application.composition import AppServices
     from teachers_teammate.application.setup_plan import SetupAnswers, SetupPlan
+    from teachers_teammate.composition import AppServices
     from teachers_teammate.gui.setup import SetupAssistant
 
 # Modules the app loads lazily — a menu action, an import inside a function. PyInstaller
@@ -290,7 +290,7 @@ def _check_setup_assistant() -> str | None:
     Nothing lands in the user's folders: the cache, the config root and the data root are one
     temporary folder for the duration of the check.
     """
-    from teachers_teammate.application.composition import build_app_services  # noqa: PLC0415
+    from teachers_teammate.composition import build_app_services  # noqa: PLC0415
     from teachers_teammate.config import OVERRIDE_ROOT_VARIABLE  # noqa: PLC0415
     from teachers_teammate.settings_schema import DEFAULTS  # noqa: PLC0415
 

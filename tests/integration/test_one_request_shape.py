@@ -28,7 +28,7 @@ from teachers_teammate.domain.speed_test_texts import sample_paragraph
 from teachers_teammate.infrastructure.file_discovery import FileDiscovery
 from teachers_teammate.infrastructure.ollama_client import WARMUP_ANSWER_TOKENS, OllamaClient
 from teachers_teammate.infrastructure.ollama_server_client import OllamaServerClient
-from teachers_teammate.infrastructure.pipeline import OCRPipeline
+from teachers_teammate.application.run import RunBatch
 from teachers_teammate.infrastructure.speed_store import SampleStore
 from teachers_teammate.infrastructure.test_page import draw_test_page
 from teachers_teammate.tool_composition import tool_engines
@@ -112,7 +112,7 @@ def _servers() -> OllamaServerService:
 def _run(cfg: Any, tmp_path: Path, paragraph: str) -> None:
     """Proofread *paragraph* as a run of a TXT file does."""
     (cfg.input_dir / "essay.txt").write_text(paragraph, encoding="utf-8")
-    summary = OCRPipeline(
+    summary = RunBatch(
         cfg,
         FileDiscovery().collect_input_files(cfg),
         dependencies=pipeline_dependencies(tmp_path),

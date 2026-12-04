@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from teachers_teammate.domain.run_summary import RunStatus, RunSummary
+from teachers_teammate.messages import detail, text_in_input_folder
 
 
 @pytest.mark.parametrize(
@@ -16,8 +17,8 @@ from teachers_teammate.domain.run_summary import RunStatus, RunSummary
         (RunSummary(not_started=("a",)), RunStatus.STOPPED, 0),
         (RunSummary(failed=("a",)), RunStatus.FAILED, 1),
         (RunSummary(failed=("a",), stopped=("b",), not_started=("c",)), RunStatus.FAILED, 1),
-        (RunSummary(error="folder refused"), RunStatus.FAILED, 1),
-        (RunSummary(error="boom", not_started=("a",)), RunStatus.FAILED, 1),
+        (RunSummary(error=text_in_input_folder()), RunStatus.FAILED, 1),
+        (RunSummary(error=detail("boom"), not_started=("a",)), RunStatus.FAILED, 1),
     ],
 )
 def test_status_and_exit_code(summary: RunSummary, status: RunStatus, exit_code: int) -> None:

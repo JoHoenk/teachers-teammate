@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from ..messages import Message, MessageKey, plain_text, render_all, set_renderer
-from . import addons, compare, credentials, models, review, run, servers
+from . import addons, compare, credentials, dialogs, models, review, run, servers
 
 #: The language the app speaks.  Only English exists so far.
 ENGLISH = "en"
@@ -58,6 +58,14 @@ _RENDERERS: dict[MessageKey, Callable[..., str]] = {
     MessageKey.MODEL_LIST_ERROR: models.model_list_error,
     # ── The saved work ────────────────────────────────────────────────────────
     MessageKey.WORK_SAVED_BY_NEWER_VERSION: review.work_saved_by_newer_version,
+    # ── A run that broke off as a whole, or did not start ─────────────────────
+    MessageKey.RUN_BROKE_OFF: _constant(run.RUN_BROKE_OFF),
+    MessageKey.RUN_NOT_READY: run.not_ready,
+    # ── A run that does not start, and a file it cannot use ───────────────────
+    MessageKey.TEXT_IN_INPUT_FOLDER: _constant(dialogs.TEXT_IN_INPUT_FOLDER),
+    MessageKey.FILE_GONE: _constant(run.FILE_GONE),
+    MessageKey.RECOGNITION_OFF: run.needs_recognition,
+    MessageKey.UNEXPECTED_ERROR: _constant(run.UNEXPECTED_ERROR),
     # ── What a run says about a file and what it writes ───────────────────────
     MessageKey.IMAGE_NOT_ENCODED: run.image_not_encoded,
     MessageKey.IMAGE_NOT_WRITTEN: run.image_not_written,

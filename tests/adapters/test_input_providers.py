@@ -14,7 +14,7 @@ from teachers_teammate.infrastructure.input_providers import (
     TextInputProvider,
     pdf_has_text_layer,
 )
-from teachers_teammate.interfaces import ImageUnit, TextUnit
+from teachers_teammate.domain.input_payload import ImageUnit, TextUnit
 from tests.conftest import write_text_pdf
 
 

@@ -60,11 +60,11 @@ Approved pure libraries do no I/O: `markdown-it-py` for the domain; `pydantic` (
 **Where the other parts belong.**
 - `config.py`, `settings_schema.py`, `cache_keys.py`, `run_rules.py` (today "core"): values,
   schema, keys and rules are domain; reading and writing `ocr.toml` is the *SettingsStore*
-  adapter; the Qt store location is presentation. The stage ABCs of `interfaces.py` are
-  application ports.
+  adapter; the Qt store location is presentation. The stage contracts are application ports
+  (`application/ports.py`).
 - `messages.py`, `exceptions.py` (today "pkg"): domain — keys and error types, no sentences.
 - `texts/`: presentation.
-- `application/composition.py`: the composition root, outside the application.
+- `composition.py`: the composition root, outside the application.
 - `frozen_entry.py`, `frozen_modes.py`: the packaging entry; the smoke test and the script runner
   belong to CI builds only.
 
@@ -521,25 +521,25 @@ Where the code differs, a test holds the difference and it only shrinks:
 
 | Test | Holds |
 |---|---|
-| `tests/architecture/test_layer_imports.py` | `ALLOWED`: the Bazel libraries' order today, with the application above the infrastructure. `TARGET_ALLOWED`: the "May import" table of "Layers"; `TOOL_CROSSINGS` the same for the evaluation tools' row; `BUILD_TOOL_ADAPTERS` the shipped-file adapters of the build tools' row, each with its reason. `CROSSINGS`: the modules that still cross it. `UNAPPROVED_LIBRARIES`, `REACHES_OUT`: the inner modules that still import an outside library, or touch files, the environment or processes. `ALIASES`: the `NAME = imported` that a module still passes on |
+| `tests/architecture/test_layer_imports.py` | `BAZEL_DEPS`: the libraries `teachers_teammate/BUILD` makes and what each depends on, so an import stays inside what the build hands a module; `ALLOWED`: the "May import" table of "Layers"; `TOOL_CROSSINGS` the same for the evaluation tools' row; `BUILD_TOOL_ADAPTERS` the shipped-file adapters of the build tools' row, each with its reason. `CROSSINGS`: the modules that still cross it. `UNAPPROVED_LIBRARIES`, `REACHES_OUT`: the inner modules that still import an outside library, or touch files, the environment or processes. `ALIASES`: the `NAME = imported` that a module still passes on |
 | `tests/architecture/test_application_infrastructure_budget.py` | the names each application module still imports from the infrastructure |
 | `tests/architecture/test_lazy_import_budget.py` | the lazy imports in the application |
 | `tests/architecture/test_names_have_one_home.py` | the windows and the command line that still ask a provider's kind (`is_self_hosted`) themselves |
-| `tests/architecture/test_component_apis.py` | `PRIVATE_USERS`: the tests that import a private module of the engines; `TRANSITIONAL`: the names the engines export only for the run and the tools |
+| `tests/architecture/test_component_apis.py` | `PRIVATE_USERS`, `RUN_PRIVATE_USERS`: the tests that import a private module of the engines, or of the run; `TRANSITIONAL`, `ROOT_ONLY`: the names the engines, or the run, export only for the composition root |
 
 | Component or part | Lives today in |
 |---|---|
-| Run | `application/run.py`, `run_checks.py`, `task_text.py`; `infrastructure/pipeline.py`, `workflow/*`, `run_report.py`, `run_stats.py`; the decisions of `stage_builder.py` |
-| Text engines | `application/engines/` (the API in `__init__`; the names it exports only for the run and the tools are listed in `tests/architecture/test_component_apis.py`); the run's `workflow/hidden_names.py`, `correction_stage.py`, `reading_stage.py` and `stage_builder.build_text_engines` build or call it across a layer until phase 3; the engines keep a reporter, and the run's speed samples come from the Ollama client's sink, until the run's narrative is events; `preprocessing/recipes.py` (the *PagePreparer*), `ocr_formats/` (the *NotationReader*) |
+| Run | `application/run/` (the API in `__init__`), with the run's lines in `_report.py` until the run's narrative is events and its speed samples read off the answers |
+| Text engines | `application/engines/` (the API in `__init__`; the names it exports only for the run and the tools are listed in `tests/architecture/test_component_apis.py`); the engines keep a reporter until the run's narrative is events; `infrastructure/preprocessing/recipes.py` (the *PagePreparer*), `infrastructure/ocr_formats/` (the *NotationReader*) |
 | Documents | `application/documents.py`, `commands.py`, `check_document.py`, `check_items.py`, `document_view.py`, `merged_view.py`, `queue.py`, `export.py`, `sent_text.py` |
 | Comparison | `application/model_comparison.py`, `compare_candidates.py` |
 | AI resources | `application/ollama_server.py`, `providers.py`, `reader.py`, `addons.py`, `model_recommendations.py`, `context_choice.py`, `speed_estimates.py`, `setup_plan.py` |
-| Privacy | `application/data_flow.py`, `anonymization.py`, `sending_answers.py`; the privacy decisions of `stage_builder.py` |
-| Settings & keys | `infrastructure/settings_store.py` (the file itself), `config.py` (values), `settings_schema.py` (keys), `application/api_keys.py`, the settings-file part of `setup_plan.py` and `gui/_settings_file.py` |
-| Housekeeping | `application/stored_results.py`, `releases.py`; the logging helpers of `application/composition.py` |
-| Ports | `interfaces.py` (stages), `application/ports.py` (a library of its own, so an adapter can name a port) |
+| Privacy | `application/data_flow.py`, `anonymization.py`, `sending_answers.py` |
+| Settings & keys | `infrastructure/settings_store.py` (the file itself), `application/settings.py` (loading and saving it, for the window and the command line), `config.py` (values), `settings_schema.py` (keys), `application/api_keys.py`, the settings-file part of `setup_plan.py` and `gui/_settings_file.py` |
+| Housekeeping | `application/stored_results.py`, `releases.py`; the logging helpers of `composition.py` |
+| Ports | `application/ports.py` (a library of its own, so an adapter can name a port); `Corrector` and `Evaluator` among them |
 | `ModelPort` adapters | `infrastructure/proofreading/ollama_port.py`, `langchain_port.py`; `infrastructure/model_connections.py` opens them |
-| Composition root | `application/composition.py`, `gui/composition.py`, `gui/__main__.py`, `cli_composition.py`, `tool_composition.py` and `tool_files.py` (the evaluation tools'), `__main__.py`, `frozen_entry.py`, `frozen_modes.py` |
+| Composition root | `composition.py`, `gui/composition.py`, `gui/__main__.py`, `cli_composition.py`, `tool_composition.py` and `tool_files.py` (the evaluation tools'), `__main__.py`, `frozen_entry.py`, `frozen_modes.py` |
 | One-request baseline | `tools/evaluation/run/one_request/exchange.py`, an exchange the tools register |
 | Ollama ports | `OllamaServer`, `OllamaProgram` and `ServerDiscovery` in `application/ports.py`, each keeping nothing, over `infrastructure/ollama_server_client.py`, `ollama_install.py` and `ollama_discovery.py`; the memory and the policy are `OllamaServerService`'s, which names no infrastructure module |
 | Provider contract | `ProviderPlugin` in `infrastructure/llm_factory.py` (`PROVIDER`, `create`, `models`), which `LlmFactoryProviders` answers for *ProviderPlugins*; the Mistral plug-ins still take their list's labels from `texts/models.py` |
@@ -555,9 +555,10 @@ Where the code differs, a test holds the difference and it only shrinks:
 :width: 100%
 ```
 
-`application/composition.py` builds `AppServices` once per entry point (the tools build theirs in
-`tool_composition.py`); every other class is given the service it uses. `OCRPipeline` is the composition root of one run and holds no stage
-logic: `run_files()` iterates over the files and `FileProcessor` runs all stages for one file.
+`composition.py` builds `AppServices` once per entry point (the tools build theirs in
+`tool_composition.py`); every other class is given the service it uses. The run is
+`application/run/`: `RunBatch` iterates over the files, `FileProcessor` runs all stages for one
+file.
 Two stores keep two kinds of fact apart: the cache (`StateRepository`) holds what the models
 produced and no edit writes to it; `TeacherWorkStore` holds what the teacher changed and decided,
 and `DocumentCommands` is its one writer (see {doc}`development` → "Storage, hashing & caching").

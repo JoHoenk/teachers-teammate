@@ -14,7 +14,7 @@ import socket
 import sys
 import threading
 from types import ModuleType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import MagicMock
 
 import pytest
@@ -36,9 +36,10 @@ if TYPE_CHECKING:
     from teachers_teammate.infrastructure.ollama_client import ClientFactory
     from teachers_teammate.infrastructure.onnx.store import ModelStore
     from teachers_teammate.infrastructure.speed_store import SampleStore
-    from teachers_teammate.infrastructure.stage_builder import PipelineComponentFactory
+    from langchain_core.language_models import BaseChatModel
+    from teachers_teammate.composition import AnonymizerBuilder
     from teachers_teammate.infrastructure.teacher_work_store import TeacherWorkStore
-    from teachers_teammate.interfaces import Reporter
+    from teachers_teammate.application.ports import Reporter
 
 # Use headless Qt in CI/local Bazel test runs unless explicitly overridden.
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -330,29 +331,54 @@ def pipeline_dependencies(tmp_path: Path, **fields: object):
     """Return what a run is given from outside; its speed samples go into *tmp_path*.
 
     The teacher's work and the model folder are the app's own stores, which the autouse fixtures
-    point at empty temporary folders: a run and the test that set the work up see one folder.
+    point at empty temporary folders: a run and the test that set the work up see one folder.  A
+    test that replaces a part of the run hands it in as a *field*: the ports of
+    :class:`~teachers_teammate.composition.RunPorts` first, then any field of
+    :class:`~teachers_teammate.application.run.RunDependencies` itself.
     """
-    from teachers_teammate.application.engines import exchange_identity  # noqa: PLC0415
-    from teachers_teammate.infrastructure.key_facts import MachineKeyFacts  # noqa: PLC0415
-    from teachers_teammate.infrastructure.ollama_client import OllamaClient  # noqa: PLC0415
-    from teachers_teammate.infrastructure.onnx.store import ModelStore  # noqa: PLC0415
-    from teachers_teammate.infrastructure.pipeline import PipelineDependencies  # noqa: PLC0415
-    from teachers_teammate.infrastructure.speed_store import SampleStore  # noqa: PLC0415
-    from teachers_teammate.infrastructure.teacher_work_store import (  # noqa: PLC0415
-        TeacherWorkStore,
-    )
+    from dataclasses import replace  # noqa: PLC0415
 
-    values: dict[str, object] = {
-        "samples": SampleStore(tmp_path / "samples.json"),
-        "work_store": teacher_work_store(),
-        "model_store": ModelStore(),
-        "client_factory": OllamaClient,
-        "locate": locate,
-    }
-    values.update(fields)
-    values.setdefault("key_facts", MachineKeyFacts(values["model_store"], exchange_identity))
-    values.setdefault("llm_online", llm_online)
-    return PipelineDependencies(**values)  # ty: ignore[invalid-argument-type]
+    from teachers_teammate.application.engines import exchange_identity  # noqa: PLC0415
+    from teachers_teammate.application.reporting import LoggingReporter  # noqa: PLC0415
+    from teachers_teammate.composition import (  # noqa: PLC0415
+        EngineParts,
+        RunPorts,
+        run_dependencies,
+    )
+    from teachers_teammate.infrastructure.document_writer import OutputFiles  # noqa: PLC0415
+    from teachers_teammate.infrastructure.input_files import InputFiles  # noqa: PLC0415
+    from teachers_teammate.infrastructure.key_facts import MachineKeyFacts  # noqa: PLC0415
+    from teachers_teammate.infrastructure.onnx.store import ModelStore  # noqa: PLC0415
+    from teachers_teammate.infrastructure.result_cache import ResultFolders  # noqa: PLC0415
+    from teachers_teammate.infrastructure.speed_store import SampleStore  # noqa: PLC0415
+
+    model_store = cast(ModelStore, fields.pop("model_store", None) or ModelStore())
+    reporter = cast("Reporter", fields.pop("reporter", None) or LoggingReporter())
+    task_text = fields.pop("task_text", None)
+    # What a test stands in for one of the engines: a page reader, a corrector, a review.
+    engines = EngineParts(
+        page_reader=cast(Any, fields.pop("page_reader", None)),
+        corrector=cast(Any, fields.pop("corrector", None)),
+        evaluator=cast(Any, fields.pop("evaluator", None)),
+    )
+    ports = RunPorts(
+        names_for=cast(Any, fields.pop("anonymizer", None) or app_anonymizer()),
+        facts=MachineKeyFacts(model_store, exchange_identity),
+        online=cast(Any, fields.pop("llm_online", None) or llm_online),
+        llm=cast(Any, fields.pop("llm", None) or unkeyed_llm),
+        reader=cast(Any, fields.pop("reader", None) or InputFiles()),
+        writer=cast(Any, fields.pop("writer", None) or OutputFiles()),
+        result_cache=cast(Any, fields.pop("result_cache", None) or ResultFolders()),
+        samples=cast(Any, fields.pop("samples", None) or SampleStore(tmp_path / "samples.json")),
+        work_store=cast(Any, fields.pop("work_store", None) or teacher_work_store()),
+        model_files=model_store,
+        engines=engines,
+    )
+    dependencies = run_dependencies(ports, reporter=reporter, task_text=cast(Any, task_text))
+    # What a test replaces besides the ports is a field of the run's dependencies: a stand-in
+    # corrector, a client factory, the locator the test's servers are placed by.
+    fields.setdefault("locate", locate)
+    return replace(dependencies, **fields)
 
 
 def llm_online(
@@ -378,64 +404,120 @@ def llm_online(
     return where is DataLocation.ONLINE
 
 
+def unkeyed_llm(*, provider: str, model: str, temperature: float) -> BaseChatModel:
+    """Return the chat model of *provider* with no key: a test holds none."""
+    from teachers_teammate.composition import build_llm  # noqa: PLC0415
+
+    return build_llm(provider, model, temperature=temperature, api_key="")
+
+
+def app_anonymizer() -> AnonymizerBuilder:
+    """Return the app's anonymizer, over one privacy service's caches."""
+    from teachers_teammate.application.anonymization import (  # noqa: PLC0415
+        AnonymizationService,
+    )
+    from teachers_teammate.infrastructure.spacy_models import SpacyModels  # noqa: PLC0415
+    from teachers_teammate.infrastructure.system_locale import (  # noqa: PLC0415
+        system_language,
+    )
+
+    return AnonymizationService(names=SpacyModels(), system_language=system_language).anonymizer_for
+
+
 def text_engines(  # noqa: PLR0913  # one keyword per part a run hands the engines
     config: Config,
     *,
     reporter: Reporter,
     samples: SampleStore,
     stop_event: threading.Event | None = None,
-    factory: PipelineComponentFactory | None = None,
     model_store: ModelStore | None = None,
     client_factory: ClientFactory | None = None,
     hardware: HardwareDetection | None = None,
     locate: ServerLocator = locate,
     tmp_dir: Path | None = None,
     figures: Callable[[RequestFigures], None] | None = None,
+    **seams: Any,
 ) -> TextEngines:
     """Return the text engines of *config*, built as a comparison builds them.
 
     One client carries the stop event and the sample sink, and the engines are put together by
-    the one place a run and a comparison use (``StageBuilder.build_text_engines``).  Building
-    contacts no server.  *tmp_dir* gives the engines page ports (a comparison passes ``None``),
-    and *figures* is told what every request cost, as the speed test asks.
+    the one builder a run and a comparison ask
+    (:func:`~teachers_teammate.composition.run_dependencies`).  Building contacts no server.
+    *tmp_dir* gives the engines page ports (a comparison passes ``None``), and *figures* is told
+    what every request cost, as the speed test asks.  *seams* replaces one of the parts the root
+    hands in (``llm``, ``anonymizer``, ``page_reader``, ``client_factory``).
     """
-    from teachers_teammate.infrastructure.ollama_client import OllamaClient  # noqa: PLC0415
-    from teachers_teammate.infrastructure.onnx.store import ModelStore  # noqa: PLC0415
-    from teachers_teammate.infrastructure.run_stats import (  # noqa: PLC0415
+    from teachers_teammate.application.engines import (  # noqa: PLC0415
+        JobAdditions,
+        exchange_identity,
+        reading_refusal,
+    )
+    from teachers_teammate.application.run import (  # noqa: PLC0415
+        EngineJob,
         RunStatsCollector,
         StepSampler,
     )
-    from teachers_teammate.infrastructure.stage_builder import (  # noqa: PLC0415
-        JobAdditions,
-        PipelineComponentFactory,
-        StageBuilder,
+    from teachers_teammate.composition import (  # noqa: PLC0415
+        EngineParts,
+        RunPorts,
+        run_dependencies,
     )
+    from teachers_teammate.infrastructure.key_facts import MachineKeyFacts  # noqa: PLC0415
+    from teachers_teammate.infrastructure.ollama_client import OllamaClient  # noqa: PLC0415
+    from teachers_teammate.infrastructure.onnx.store import ModelStore  # noqa: PLC0415
+    from teachers_teammate.infrastructure.speed_store import now_stamp  # noqa: PLC0415
+    from teachers_teammate.run_rules import resolve_run_windows  # noqa: PLC0415
+    from teachers_teammate.texts.addons import anonymizer_notice  # noqa: PLC0415
 
-    collector = RunStatsCollector(config.ollama_url, samples.add)
+    stand_in = seams.pop("page_reader", None)
+    unknown = set(seams) - {"llm", "anonymizer"}
+    assert not unknown, f"not a part of a run: {sorted(unknown)}"
+    anonymizer = cast(Any, seams.pop("anonymizer", None) or app_anonymizer())
+    store = model_store or ModelStore()
+    collector = RunStatsCollector(config.ollama_url, samples.add, now_stamp)
     client = (client_factory or OllamaClient)(
         config.ollama_url, cancel_event=stop_event, stats_sink=collector.record
     )
-    builder = StageBuilder(
-        config=config,
-        factory=factory or PipelineComponentFactory(),
-        model_store=model_store or ModelStore(),
-        reporter=reporter,
-        hardware=hardware,
-        locate=locate,
-    )
-    return builder.build_text_engines(
-        client,
-        online=lambda provider, model: llm_online(
-            provider, model, config.ollama_url, locate=locate
-        ),
+    names = None
+    if config.anonymization_enabled:
+        names, notice = anonymizer(config)
+        if notice is not None:
+            reporter.warn(anonymizer_notice(notice))
+    job = EngineJob(
+        client=client,
         tmp_dir=tmp_dir,
+        save_steps=config.debug,
+        refusal=lambda spec: reading_refusal(
+            spec.engine,
+            spec.model,
+            locate=locate,
+            ollama_url=config.ollama_url,
+            recognition=config.recognition_enabled,
+        ),
         added=JobAdditions(
             stop_event=stop_event,
-            names=builder.build_anonymizer() if config.anonymization_enabled else None,
+            names=names,
             sampler=StepSampler(collector),
             figures=figures,
         ),
+        windows=resolve_run_windows(config, hardware),
+        timeout=float(config.ocr_timeout),
+        online=lambda provider, model: llm_online(
+            provider, model, config.ollama_url, locate=locate
+        ),
     )
+    dependencies = run_dependencies(
+        RunPorts(
+            names_for=anonymizer,
+            facts=cast(Any, MachineKeyFacts(store, exchange_identity)),
+            online=cast(Any, llm_online),
+            llm=cast(Any, seams.pop("llm", None) or unkeyed_llm),
+            model_files=store,
+            engines=EngineParts(page_reader=stand_in),
+        ),
+        reporter=reporter,
+    )
+    return dependencies.engines_for(job)
 
 
 def proofreading_unit(config: Config, **engines: Any) -> ProofreadText:
@@ -612,7 +694,7 @@ def _the_teachers_own_folders_in_tmp(
     global _DATA_FOLDER  # noqa: PLW0603  # the tests read the folder back through the helper below
     _DATA_FOLDER = tmp_path_factory.mktemp("data")
     try:
-        from teachers_teammate.application import composition  # noqa: PLC0415
+        from teachers_teammate import composition  # noqa: PLC0415
     except ImportError:  # targets that build their stores themselves, without the composition root
         return
     monkeypatch.setattr(composition, "resolve_data_folder", lambda name: _DATA_FOLDER / name)
@@ -652,14 +734,14 @@ def _add_on_folder_in_tmp(
 def _never_block_system_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
     """A test must never really keep the computer awake (nor start ``caffeinate`` & co).
 
-    The application service asks ``power.default_sleep_blocker()`` when it is built; tests that
-    care about the blocker pass their own fake.
+    The application service asks ``power.default_keep_awake()`` when it is built; a test that
+    cares about the hold builds its services with ``keep_awake=`` — ``None`` says there is no way.
     """
     try:
         from teachers_teammate.infrastructure import power  # noqa: PLC0415
     except ImportError:  # pure-unit targets without the package
         return
-    monkeypatch.setattr(power, "default_sleep_blocker", power.NullSleepBlocker)
+    monkeypatch.setattr(power, "default_keep_awake", lambda **_: None)
 
 
 @pytest.fixture(autouse=True)

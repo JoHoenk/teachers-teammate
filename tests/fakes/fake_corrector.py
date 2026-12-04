@@ -2,9 +2,9 @@
 
 A test writes the outcomes it expects the exchange to give, in order; the corrector hands them out
 and records every text and format it was asked for.  It is a real
-:class:`~teachers_teammate.interfaces.Corrector`, so a stage method added to the interface fails
-when the fake is built, and a test gives it to the run through ``PipelineDependencies.corrector``
-instead of patching ``StageBuilder`` or ``build_llm``.
+:class:`~teachers_teammate.application.engines.Corrector`, so a method added to it fails
+when the fake is built, and a test gives it to the run through the ``Correctors`` the composition
+root builds, instead of patching ``build_llm``.
 """
 
 from __future__ import annotations
@@ -14,7 +14,8 @@ from dataclasses import dataclass
 from unittest.mock import MagicMock
 
 from teachers_teammate.domain.proofreading.result import CorrectionOutcome
-from teachers_teammate.interfaces import Corrector, TextFormat
+from teachers_teammate.domain.formatted_text import TextFormat
+from teachers_teammate.application.ports import Corrector
 
 
 @dataclass(frozen=True)

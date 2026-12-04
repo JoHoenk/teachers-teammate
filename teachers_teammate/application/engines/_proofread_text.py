@@ -27,7 +27,12 @@ from dataclasses import dataclass
 import logging
 from typing import Protocol
 
-from ...domain.anonymization import leftover_placeholders, mask_with_offsets, restore_with_offsets
+from ...domain.anonymization import (
+    AnonymizationMap,
+    leftover_placeholders,
+    mask_with_offsets,
+    restore_with_offsets,
+)
 from ...domain.formatted_text import TextFormat
 from ...domain.performance_estimate import SpeedStep
 from ...domain.proofreading.result import CorrectionOutcome
@@ -36,7 +41,6 @@ from ...domain.stages import Stage
 from ...domain.task_text import Kind, Segment, locate, normalise
 from ...domain.text import Text
 from ...exceptions import AnonymizerError, RunStoppedError
-from ...interfaces import AnonymizationMap, Corrector, Reporter
 from ...messages import (
     kind_of,
     message_of,
@@ -45,7 +49,7 @@ from ...messages import (
 )
 from ...texts import report as report_text
 from ...texts.review import EXPLANATIONS_MISSING, REVIEW_UNMATCHED, personal_info_still_hidden
-from ..ports import NameHider
+from ..ports import Corrector, NameHider, Reporter
 from ._chunking import join_warnings, merged_review
 
 _logger = logging.getLogger(__name__)

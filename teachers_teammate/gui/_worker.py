@@ -11,11 +11,12 @@ from typing import Any
 
 from PySide6.QtCore import QThread, Signal
 
-from ..application.composition import AppServices
+from ..application.ports import ProgressCallbacks
+from ..application.reporting import LoggingReporter
+from ..composition import AppServices
 from ..config import Config
 from ..domain.run_summary import FileOutcome, KeepAwakeState, RunSummary
-from ..interfaces import LoggingReporter, ProgressCallbacks
-from ..messages import log_failure
+from ..messages import log_failure, reported_run_message
 from ..texts.run import BATTERY_WARNING
 from ._types import FileDoneEvent
 
@@ -23,7 +24,7 @@ _logger = logging.getLogger(__name__)
 
 
 class OCRWorker(QThread):
-    """Runs :class:`~teachers_teammate.infrastructure.pipeline.OCRPipeline` in a background thread.
+    """Runs :class:`~teachers_teammate.application.run.RunBatch` in a background thread.
 
     Signals
     -------
@@ -152,7 +153,7 @@ class OCRWorker(QThread):
             )
         except (Exception, SystemExit) as exc:  # noqa: BLE001  # catch SystemExit to prevent the worker thread from killing the GUI process; also catches unexpected exceptions
             log_failure(_logger, "The run ended with an error", exc)
-            summary = RunSummary(error=str(exc) or "unexpected error")
+            summary = RunSummary(error=reported_run_message(exc))
         self.run_finished.emit(summary)
 
 

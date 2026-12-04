@@ -8,6 +8,7 @@ responsible for cleanup.
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from collections.abc import Iterator
 import ctypes
 import dataclasses
@@ -19,6 +20,7 @@ import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
 from ..domain.formatted_text import join_labelled_pages
+from ..domain.input_payload import ImageUnit, InputPayload, TextUnit
 from ..domain.pdf_text_layer import (
     MIN_FREEHAND_PATHS,
     PageTextStats,
@@ -28,7 +30,6 @@ from ..domain.pdf_text_layer import (
     use_text_layer,
 )
 from ..domain.plain_text import decode_text, is_printable, printable_text, xml_safe_text
-from ..interfaces import ImageUnit, InputPayload, InputProvider, TextUnit
 from ..messages import kind_of
 from ..texts.run import PDF_NO_PAGES, text_layer_page_note
 
@@ -228,6 +229,22 @@ def pdf_page_count(file_path: Path) -> int:
         return len(pdf)
     finally:
         pdf.close()
+
+
+class InputProvider(ABC):
+    """Loads one kind of source file into what a run reads: page images or text.
+
+    An adapter per format: the suffix picks one
+    (:func:`~teachers_teammate.infrastructure.input_provider_factory.get_input_provider`).
+    """
+
+    @abstractmethod
+    def load(self, file_path: Path) -> InputPayload:
+        """Return the pages of *file_path*.
+
+        Raises:
+            PipelineInputError: the file cannot be read.
+        """
 
 
 class PdfInputProvider(InputProvider):

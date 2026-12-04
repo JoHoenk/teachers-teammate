@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from ..application.composition import AppServices, build_app_services
+from ..composition import AppServices, build_app_services
 from ..infrastructure.ollama_host import warm_up_own_host_names
 from ._main_window import MainWindow
 from ._worker import OCRWorker

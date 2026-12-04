@@ -5,7 +5,7 @@ A step is one kind of request (correct, explain, unclear, review); it may take s
 :class:`StepReport`, so a run can say what each step cost and where it failed, and the
 evaluation tools can compare two models on the same steps.
 
-:class:`CorrectionOutcome` is what a :class:`~teachers_teammate.interfaces.Corrector` returns:
+:class:`CorrectionOutcome` is what a :class:`~teachers_teammate.application.engines.Corrector` returns:
 the corrected text, the review the exchange made, and what the teacher should know.
 
 Pure: no I/O, no provider imports.

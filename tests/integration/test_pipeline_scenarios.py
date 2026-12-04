@@ -16,7 +16,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from docx import Document
 
-from teachers_teammate.domain.anonymization import AnonymizerConfig, restore
+from teachers_teammate.domain.anonymization import restore
 from teachers_teammate.domain.evaluation import EvaluationOutcome
 from teachers_teammate.domain.formatted_text import normalize_text_format
 from teachers_teammate.domain.proofreading.edits import EditPart
@@ -26,14 +26,13 @@ from teachers_teammate.domain.proofreading.word_diff import word_diff
 from teachers_teammate.domain.text import Text
 from teachers_teammate.exceptions import OCRError
 from teachers_teammate.infrastructure.file_discovery import FileDiscovery
-from teachers_teammate.infrastructure.pipeline import OCRPipeline
+from teachers_teammate.application.run import RunBatch
 from teachers_teammate.application.engines import ChunkingCorrector
-from teachers_teammate.infrastructure.spacy_models import SpacyModels
-from teachers_teammate.infrastructure.stage_builder import PipelineComponentFactory
+from teachers_teammate.application.ports import Corrector, Evaluator
 from teachers_teammate.infrastructure.state_repository import StateRepository
 from teachers_teammate.infrastructure.storage_root import resolve_artifact_dir
-from teachers_teammate.interfaces import Corrector, Evaluator
 from tests.conftest import (
+    app_anonymizer,
     make_config,
     pipeline_dependencies,
     reader_store,
@@ -54,7 +53,8 @@ def _dependencies(
         tmp_path,
         corrector=corrector,
         evaluator=evaluator,
-        component_factory=PipelineComponentFactory(build_llm=no_llm, **builders),
+        llm=no_llm,
+        **builders,
     )
 
 
@@ -66,7 +66,7 @@ def _dependencies(
 def test_correction_produces_openable_docx(tmp_path: Path, fmt: str) -> None:
     """
     Given  correction enabled and docx_enabled with the given format
-    When   OCRPipeline.run() processes a TXT file
+    When   RunBatch.run() processes a TXT file
     Then   a .docx is written for that file and is openable by python-docx
     """
     cfg = make_config(
@@ -82,7 +82,7 @@ def test_correction_produces_openable_docx(tmp_path: Path, fmt: str) -> None:
     corrector = FakeCorrector(CorrectionOutcome("the quick brown fox"))
 
     rc = (
-        OCRPipeline(
+        RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
             dependencies=_dependencies(tmp_path, corrector),
@@ -105,7 +105,7 @@ def test_correction_produces_openable_docx(tmp_path: Path, fmt: str) -> None:
 def test_evaluation_stage_runs_and_persists(tmp_path: Path) -> None:
     """
     Given  correction and evaluation enabled for a batch run
-    When   OCRPipeline.run() processes a TXT file
+    When   RunBatch.run() processes a TXT file
     Then   the evaluator is invoked with the corrected text and the result is cached
     """
     cfg = make_config(
@@ -124,7 +124,7 @@ def test_evaluation_stage_runs_and_persists(tmp_path: Path) -> None:
     evaluator.evaluate.return_value = EvaluationOutcome("Grade: A. Well done.")
 
     rc = (
-        OCRPipeline(
+        RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
             dependencies=_dependencies(tmp_path, corrector, evaluator=evaluator),
@@ -144,16 +144,11 @@ def test_evaluation_stage_runs_and_persists(tmp_path: Path) -> None:
 # ── anonymization ────────────────────────────────────────────────────────────
 
 
-def _build_anonymizer(*, language: str, config: AnonymizerConfig):
-    """Build the anonymizer the application layer gives a run: the spaCy models."""
-    return SpacyModels().anonymizer(language, config)
-
-
 @pytest.mark.use_case("PII_Anonymization_Before_Correction")
 def test_anonymizer_runs_before_correction_and_restores(tmp_path: Path) -> None:
     """
     Given  correction + anonymization enabled
-    When   OCRPipeline.run() processes a TXT file
+    When   RunBatch.run() processes a TXT file
     Then   the text is anonymized before correction and the PII is restored afterwards
     """
     cfg = make_config(
@@ -178,10 +173,10 @@ def test_anonymizer_runs_before_correction_and_restores(tmp_path: Path) -> None:
         ),
     ):
         rc = (
-            OCRPipeline(
+            RunBatch(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
-                dependencies=_dependencies(tmp_path, corrector, build_anonymizer=_build_anonymizer),
+                dependencies=_dependencies(tmp_path, corrector, anonymizer=app_anonymizer()),
             )
             .run()
             .exit_code
@@ -203,7 +198,7 @@ def test_anonymizer_runs_before_correction_and_restores(tmp_path: Path) -> None:
 def test_second_run_reuses_cached_correction(tmp_path: Path) -> None:
     """
     Given  a file already corrected and cached by a first run
-    When   OCRPipeline.run() runs again with identical config
+    When   RunBatch.run() runs again with identical config
     Then   the correction LLM is not invoked again (cached output is reused)
     """
     cfg = make_config(
@@ -218,7 +213,7 @@ def test_second_run_reuses_cached_correction(tmp_path: Path) -> None:
     corrector = FakeCorrector(CorrectionOutcome("corrected text"))
 
     assert (
-        OCRPipeline(
+        RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
             dependencies=_dependencies(tmp_path, corrector),
@@ -230,7 +225,7 @@ def test_second_run_reuses_cached_correction(tmp_path: Path) -> None:
     assert len(corrector.requests) == 1
     # Second run with unchanged config should hit the cache.
     assert (
-        OCRPipeline(
+        RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
             dependencies=_dependencies(tmp_path, corrector),
@@ -246,7 +241,7 @@ def test_second_run_reuses_cached_correction(tmp_path: Path) -> None:
 def test_changed_correction_config_recomputes(tmp_path: Path) -> None:
     """
     Given  a file corrected and cached with one set of notes for the AI
-    When   OCRPipeline.run() runs again with different notes
+    When   RunBatch.run() runs again with different notes
     Then   the correction stage is re-executed (cache is stale)
     """
     source_text = "original text"
@@ -263,7 +258,7 @@ def test_changed_correction_config_recomputes(tmp_path: Path) -> None:
     source.write_text(source_text, encoding="utf-8")
 
     assert (
-        OCRPipeline(
+        RunBatch(
             cfg1,
             FileDiscovery().collect_input_files(cfg1),
             dependencies=_dependencies(tmp_path, corrector),
@@ -285,7 +280,7 @@ def test_changed_correction_config_recomputes(tmp_path: Path) -> None:
         docx_enabled=False,
     )
     assert (
-        OCRPipeline(
+        RunBatch(
             cfg2,
             FileDiscovery().collect_input_files(cfg2),
             dependencies=_dependencies(tmp_path, corrector),
@@ -308,7 +303,7 @@ def test_multipage_pdf_ocr_concatenates_pages(
 ) -> None:
     """
     Given  a two-page PDF with legible text on each page
-    When   OCRPipeline.run() processes it with the built-in reader and its real models
+    When   RunBatch.run() processes it with the built-in reader and its real models
     Then   it succeeds and the cached raw text is labelled per page and holds the words
     """
     from teachers_teammate.infrastructure.onnx.store import MODELS_DIR_ENV  # noqa: PLC0415
@@ -336,7 +331,7 @@ def test_multipage_pdf_ocr_concatenates_pages(
         docx_enabled=False,
     )
     rc = (
-        OCRPipeline(
+        RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
             dependencies=pipeline_dependencies(tmp_path),
@@ -361,7 +356,7 @@ def test_multipage_pdf_ocr_concatenates_pages(
 def test_pipeline_reports_nonzero_exit_when_all_inputs_corrupt(tmp_path: Path) -> None:
     """
     Given  an input directory containing only a PNG file with corrupt/empty content
-    When   OCRPipeline.run() is called with a mocked OCR engine that raises on every image
+    When   RunBatch.run() is called with a mocked OCR engine that raises on every image
     Then   the pipeline returns a non-zero exit code
     """
     cfg = make_config(
@@ -378,11 +373,11 @@ def test_pipeline_reports_nonzero_exit_when_all_inputs_corrupt(tmp_path: Path) -
     mock_ocr.process_image.side_effect = OCRError("corrupt image data")
 
     with patch(
-        "teachers_teammate.infrastructure.stage_builder.PpOcrProcessor",
+        "teachers_teammate.composition.PpOcrProcessor",
         return_value=mock_ocr,
     ):
         rc = (
-            OCRPipeline(
+            RunBatch(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
                 dependencies=pipeline_dependencies(tmp_path),
@@ -437,7 +432,7 @@ def _review_of(raw: str, corrected: str) -> CorrectionReview:
 def test_a_text_with_names_hidden_in_pieces_stores_a_review_that_fits(tmp_path: Path) -> None:
     """
     Given  a text with two names, hiding on, and a corrector that takes three pieces
-    When   OCRPipeline.run() completes
+    When   RunBatch.run() completes
     Then   the stored review quotes the words at its offsets in the plain stored text
     """
     cfg = make_config(
@@ -468,10 +463,10 @@ def test_a_text_with_names_hidden_in_pieces_stores_a_review_that_fits(tmp_path: 
         ),
     ):
         rc = (
-            OCRPipeline(
+            RunBatch(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
-                dependencies=_dependencies(tmp_path, corrector, build_anonymizer=_build_anonymizer),
+                dependencies=_dependencies(tmp_path, corrector, anonymizer=app_anonymizer()),
             )
             .run()
             .exit_code

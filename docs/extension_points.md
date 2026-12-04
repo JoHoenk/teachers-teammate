@@ -6,8 +6,9 @@ change keeps are in `CONTRIBUTING.md`; the explanations in {doc}`development` an
 
 ## New pipeline stage
 
-Add ABC to `interfaces.py`, implement in `infrastructure/`. What runs per file is a
-`<name>_stage.py` in `infrastructure/workflow/`, which `FileProcessor.process()` calls in order;
+Add the contract to `application/ports.py`, implement it in `infrastructure/` and build it in the
+composition root. What runs per file is a `<name>.py` in `application/run/` (`_reading.py`,
+`_proofreading.py`, `_review.py`, `_output.py`), which `FileProcessor.process()` calls in order;
 each stage takes what it uses plus `StageShared` (reporter, stop event, stage callback, cache
 service, language) and returns its result as a frozen dataclass from its module. A stage that
 cannot do its work raises `StageError` with its `kind` and `stage`
@@ -45,11 +46,25 @@ no module.
 - Import the package only inside `create()` (`import_guard`): the Add-ons installer loads the
   module before the add-on folder is on `sys.path`.
 
+## New output format
+
+One output file. `OutputDocument` (`domain/output_document.py`) is what it says — texts, notation,
+title, layout, review, task, source image — and `domain/output_document.py:OutputKind` says which
+kind of file it is. `infrastructure/document_writer.py:OutputFiles.write()` writes it: the Word
+file through `DocxDocumentCreator`, a text file as it stands. A further format is a new
+`OutputKind` and one branch in `write()`; the run and the export keep handing over an
+`OutputDocument`, so neither learns about the format. The port is `DocumentWriter`.
+
+The Word file's labels follow the document's language, not the app's, and stay with the Word
+writer.
+
 ## Anonymization (who runs spaCy)
 
-`AnonymizationService.build_cached_anonymizer()` (`application/anonymization.py`) wraps the
-per-settings `SpacyAnonymizer` in a `CachedAnonymizer`; `run_selected()` puts it into the run's
-`PipelineComponentFactory`.
+`AnonymizationService.anonymizer_for(config)` (`application/anonymization.py`) returns the cached
+anonymizer and its notice: it wraps the per-settings `SpacyAnonymizer` in a `CachedAnonymizer`. The
+composition root hands it to the run as `RunDependencies.names_for`; the run asks it in
+`application/run/_stages.py:RunStages.build_anonymizer`, which keeps the anonymizer as a
+`NameHider` and warns the notice.
 
 Never build a `SpacyAnonymizer` per file or per run: a second spaCy pass makes a run disagree
 with the previews.
@@ -73,7 +88,7 @@ name is needed as a value only through `OLLAMA_PROVIDER`.
 `Config.recognition_enabled` is not part of `OcrConfig`, so no cache key changes. Off:
 `RecognitionSwitchedOffError` → `ProcessingResult.skipped` → `RunSummary.skipped` →
 `FileDoneEvent.skipped`. Gate anything that needs the OCR model/engine on it.
-`RunChecks` (`application/run_checks.py`) works out what a run can use; it opens PDFs,
+`RunChecks` (`application/run/_preflight.py`) works out what a run can use; it opens PDFs,
 so background thread only. See {doc}`development` → "Text recognition switch".
 
 ## Ollama server: finding, installing, starting
@@ -113,10 +128,9 @@ queue and `locate` for one text. A document's marks are the passages the detecti
 (`DocumentState.task_passages`, rebuilt by the next detection); the teacher's "not task" entries
 over them are their work (`TeacherWork.not_task`), hold for that document alone, and win.
 
-- A run reads the queue first (`infrastructure/workflow/task_text_pass.py`, reported through
-  `ProgressCallbacks.on_read_first`), marks what it found through the `TaskTextMarker` port
-  (`application/task_text.py`, only lines not marked yet), then proofreads. A stop in the reading
-  pass ends the run.
+- A run reads the queue first (`application/run/_task_text_pass.py`, reported through the run's
+  events), marks what it found through the `TaskTextMarker` port (`application/run/_task_text.py`,
+  only lines not marked yet), then proofreads. A stop in the reading pass ends the run.
 - The detection reads the reading itself; everything else looks for the marks in the current
   transcription, the teacher's where they fixed it.
 - `CacheContext.task_marks` / `.not_task` are what a run applies: empty while `skip_task_text` is
@@ -140,9 +154,8 @@ constants of its id stay in that module: a rule reads the field, never compares 
 One adapter — a *PageReader* (`application/ports.py`): `read(image, *, language)` returns a
 `PageReading(text, lines)` (`domain/page_layout.py`); an engine that gives no line places answers
 the text alone, and the built-in reader reads its pages alongside for the Check tab's marks
-(`StageBuilder.build_scan_places`). One entry in `StageBuilder.build_readers`
-(`infrastructure/stage_builder.py`), where the id meets the adapter that builds it — the one place
-a run's engines are put together. One label in `texts/addons.py:OCR_ENGINE_LABELS`, and a hint in
+(`application/run/_stages.py:RunStages.build_scan_places`). One entry in `composition.py:page_readers`, where
+the id meets the adapter that builds it — the one place a run's engines are put together. One label in `texts/addons.py:OCR_ENGINE_LABELS`, and a hint in
 `OCR_ENGINE_HINTS` beside it.
 
 `cache_keys.ocr_key` reads the declaration: an engine with model files of its own is keyed by the
@@ -150,7 +163,7 @@ reader's fingerprint (`domain/local_models.py:READER_VERSION`), one that reads w
 on the Ollama server by that model and the document language. A retired id is declared on the
 engine that reads its pages, so `RETIRED_OCR_ENGINES` and the notice are read off the table. The
 built-in reader is `ppocr` (`infrastructure/ppocr/`). Its model files are the reader row the run
-checks (`application/run_checks.py:_ocr_engine_issues`). See {doc}`development`
+checks (`application/run/_preflight.py:_ocr_engine_issues`). See {doc}`development`
 → "Text recognition engines"
 
 ## A model file the app runs itself
@@ -171,11 +184,19 @@ are named constants in `auto.py`. Regenerate the digests of
 `tests/adapters/test_preprocessing_auto_golden.py` only when the pixel change is on purpose. See
 {doc}`development` → "Image preparation"
 
-## New input file type
+## New input kind
 
-Add a line to `INPUT_KINDS` in `interfaces.py` (the suffix and what reads it) **and**, for a
-new kind, a builder to `_BUILDERS` in `infrastructure/input_provider_factory.py`.
+A file suffix a run can read. The kind is a declaration, not a branch: add it to
+`domain/input_payload.py:INPUT_KINDS` (suffix → kind, the one table `SUPPORTED_SUFFIXES` is read
+from), and add a builder for that kind to `infrastructure/input_provider_factory.py:_BUILDERS`,
+which returns an `InputProvider` — `PdfInputProvider`, `ImageInputProvider`, `TextInputProvider`;
+a new one follows the same shape (`load()` into pages or into a text). Nothing else asks a
+suffix: the file pickers, the queue and the run's checks read `InputReader.suffixes()`.
 `tests/adapters/test_input_provider_factory.py` builds a provider for every offered suffix.
+
+The port is `InputReader` (`application/ports.py`), implemented by
+`infrastructure/input_files.py:InputFiles`. A page count or a text layer opens a file, so a window
+asks from a background thread.
 
 PDF embedded text: thresholds/modes in `domain/pdf_text_layer.py`; measurement in
 `PdfInputProvider` (`infrastructure/input_providers.py`); the setting is
@@ -183,7 +204,7 @@ PDF embedded text: thresholds/modes in `domain/pdf_text_layer.py`; measurement i
 
 ## New OCR output notation (HTML/Markdown/…)
 
-Add an `OcrOutputParser` to `infrastructure/ocr_formats/` and list it in `default_parsers()`;
+Add a parser to `infrastructure/ocr_formats/` and list it in `default_parsers()`;
 model in `domain/formatted_text.py`; a reader is given `domain/text.py:Text.parse` and the postprocessor
 renders with `domain/markdown_render.py:render_markdown`. See
 {doc}`development` → "OCR output formats"
@@ -191,7 +212,7 @@ renders with `domain/markdown_render.py:render_markdown`. See
 ## New run requirement
 
 Add an `IssueKind` and its check to `check_stage_requirements` / `check_run_preflight`
-(`application/run_checks.py`), and a row in `gui/_fix_targets.py:fix_for`: the readiness line, the
+(`application/run/_preflight.py`), and a row in `gui/_fix_targets.py:fix_for`: the readiness line, the
 requirement guard and the "run can't start" dialog all take their line and buttons from it.
 Preselect entries for Add-ons are `InstallItem`s (`domain/install_item.py`): a kind and a
 name, never a string key.
@@ -213,7 +234,7 @@ against a fake Ollama). See {doc}`gui` → "Setup Assistant"
    `NameModels` the spaCy models). A provider's facts are no port: they are the domain's table.
 2. Give the service the protocol as a required constructor argument and call it; the method body
    imports nothing.
-3. Build the implementation in `application/composition.py`: an adapter class whose methods call
+3. Build the implementation in `composition.py`: an adapter class whose methods call
    its module's functions (see `SystemHardwareProbe`, `LlmFactoryProviders`, `PipAddons`,
    `SpacyModels`). The adapter's own test replaces those functions where the adapter module
    imports them; a service test hands a fake of the port to `build_app_services()`.
@@ -230,7 +251,7 @@ pip call goes through `pip_policy_arguments()` (`--only-binary :all:`, `-c addon
 `outdated_shared_packages()` / `foreign_python_packages()` keep stale folders **off**
 `sys.path`; `IssueKind.ADDONS_OUTDATED` and the Add-ons banner offer **Update add-ons**
 (`AddonService.update_addons()`). Every entry point calls
-`application/composition.inject_addon_packages_dir()` first. A new add-on = its requirement
+`composition.inject_addon_packages_dir()` first. A new add-on = its requirement
 in `ADDON_PACKAGES`; `tools/build/check_addon_resolution.py` (CI) proves it fits the bundle.
 See {doc}`development` → "The bundle's constraints and add-ons after an app update"
 

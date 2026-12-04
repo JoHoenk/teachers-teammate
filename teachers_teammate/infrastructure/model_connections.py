@@ -14,6 +14,7 @@ Privacy's question, not this adapter's.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -22,9 +23,13 @@ from .proofreading.langchain_port import LangChainPort
 from .proofreading.ollama_port import OllamaPort
 
 if TYPE_CHECKING:
+    from langchain_core.language_models import BaseChatModel
+
     from ..application.ports import ModelPort
     from .ollama_client import OllamaClient
-    from .stage_builder import LlmBuilder
+
+#: Builds the chat model of an online provider, with the key the app holds for it.
+LlmBuilder = Callable[..., "BaseChatModel"]
 
 
 @dataclass(frozen=True)

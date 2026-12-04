@@ -37,7 +37,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..application.composition import AppServices
+from ..composition import AppServices
 from ..config import OcrConfig
 from ..domain.data_location import DataLocation
 from ..domain.hardware_profile import HardwareProfileSetting

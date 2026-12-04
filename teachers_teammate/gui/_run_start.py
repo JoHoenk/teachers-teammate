@@ -15,9 +15,9 @@ from pathlib import Path
 from PySide6.QtCore import QObject
 from PySide6.QtWidgets import QPushButton, QWidget
 
-from ..application.composition import AppServices
 from ..application.documents import WorkedOn
-from ..application.run_checks import RunPreflight
+from ..application.run import RunPreflight
+from ..composition import AppServices
 from ..config import Config
 from ..domain.requirements import MemoryShortfall
 from ..domain.stages import Stage

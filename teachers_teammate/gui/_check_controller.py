@@ -21,7 +21,7 @@ from PySide6.QtWidgets import QApplication, QTabWidget, QWidget
 
 from ..application.check_document import CheckDocument
 from ..application.commands import WorkNotSavedError
-from ..application.composition import AppServices
+from ..composition import AppServices
 from ..config import Config
 from ..domain.stages import Stage
 from ..messages import kind_of, message_of

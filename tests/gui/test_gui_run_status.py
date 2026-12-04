@@ -6,6 +6,7 @@ import pytest
 
 from teachers_teammate.domain.performance_estimate import TimeRange
 from teachers_teammate.domain.run_summary import RunSummary
+from teachers_teammate.messages import detail
 from teachers_teammate.gui._run_status import (
     RunPace,
     RunTone,
@@ -77,7 +78,7 @@ def test_a_run_that_could_not_start_finished_with_errors() -> None:
     When   it is described
     Then   it says it finished with errors
     """
-    assert describe_run(RunSummary(error="no server")).progress == "Finished with errors"
+    assert describe_run(RunSummary(error=detail("no server"))).progress == "Finished with errors"
 
 
 # ── the time left while a run is going ─────────────────────────────────────

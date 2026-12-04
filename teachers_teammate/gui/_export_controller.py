@@ -16,8 +16,8 @@ from PySide6.QtCore import QObject
 from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWidgets import QPushButton, QStyle, QWidget
 
-from ..application.composition import AppServices
 from ..application.export import DocxExport, NothingToExport, WouldOverwriteInput
+from ..composition import AppServices
 from ..messages import log_failure, message_of
 from ..texts import dialogs as dlg
 from ..texts import main_window as txt
@@ -200,7 +200,7 @@ class ExportController(QObject):
         """Warn when text files would land in the input folder, where the next run reads them.
 
         A one-off export only asks; a run with text files configured there is refused
-        (:meth:`~teachers_teammate.application.run_checks.RunChecks.output_problem_for_run`)
+        (:meth:`~teachers_teammate.application.run.RunChecks.output_problem_for_run`)
         since it would repeat.
         """
         input_dir = self._panel.get_input_dir()

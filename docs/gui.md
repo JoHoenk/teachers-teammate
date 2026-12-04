@@ -85,7 +85,7 @@ Results) stay in `ConfigPanel`.
   read: an exported key counts, and the app writes none.
 - **Storage:** `infrastructure/credential_store.py` uses the system's secret store (Keychain,
   Credential Manager, Secret Service) where there is one, else `keys.json` in the config root,
-  mode `0600`. Built once in `application/composition.py`. Keys load at start
+  mode `0600`. Built once in `composition.py`. Keys load at start
   (`ApiKeys.load_stored`); a run that uses nothing online never touches the keychain. A plain copy
   moves to the secret store at the next start (`CredentialStore.migrate`), and so does a key an
   earlier version left in `QSettings` (`credentials/`): the window hands the store over

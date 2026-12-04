@@ -1,6 +1,6 @@
 """PII anonymization for OCR text before it is sent to a correction LLM.
 
-Implements :class:`~teachers_teammate.interfaces.Anonymizer` using spacy NER for
+Adapter of :class:`~teachers_teammate.application.ports.NameHider`, using spacy NER for
 person names and regex patterns for structural PII (email, phone, IBAN, street, postcode, dates).
 
 spaCy and the model for a language are add-ons: the Add-ons page installs both, and
@@ -9,14 +9,13 @@ spaCy and the model for a language are add-ons: the Add-ons page installs both, 
 
 from __future__ import annotations
 
-from collections import OrderedDict
 from dataclasses import dataclass
-import hashlib
 import re
-import threading
 
+from ..application.ports import NameHider
 from ..domain.anonymization import (
     HIDDEN_TAG,
+    AnonymizationMap,
     AnonymizerConfig,
     keep_key,
     resolve_anonymizer_config,
@@ -26,13 +25,9 @@ from ..domain.anonymization import (
 from ..domain.formatted_text import INLINE_TAG_ALTERNATION
 from ..domain.name_models import spacy_model_for
 from ..exceptions import AnonymizerError
-from ..interfaces import AnonymizationMap, Anonymizer
 from ..texts.run import personal_info_pattern_invalid
 from . import system_locale
 from .spacy_models import SpacyModels
-
-#: Identifies one cached result: language and settings of the anonymizer, then the text hash.
-CacheKey = tuple[object, ...]
 
 # ── Markdown markup ────────────────────────────────────────────────────────
 
@@ -99,109 +94,6 @@ def _split_at_markup(
 # ── Language → spacy model mapping ─────────────────────────────────────────
 
 _NER_PERSON_LABELS = frozenset({"PER", "PERSON"})
-
-
-# ── Result cache ───────────────────────────────────────────────────────────
-
-#: How many anonymized texts one cache keeps before the oldest one is dropped.
-DEFAULT_CACHE_CAPACITY = 256
-
-
-class AnonymizationResultCache:
-    """Remembers anonymized texts so spaCy runs once per text and settings.
-
-    Kept in memory only, and it is only a speed-up: it is not where a result's sent text
-    lives.  The text a proofreading was really made from (and its placeholder map) is stored
-    with that result (``DocumentState``, see ``SentRecord``), so a lost entry here costs one
-    more spaCy pass, never a different answer.  Every access takes the cache's own lock: a run, a preview
-    and a dialog share one cache, and a lookup (which reorders the entries) must not meet an
-    eviction half-way.  The spaCy pass itself is serialized separately by the callers.
-    """
-
-    def __init__(self, capacity: int = DEFAULT_CACHE_CAPACITY) -> None:
-        self._capacity = max(1, capacity)
-        self._guard = threading.Lock()
-        self._entries: OrderedDict[CacheKey, tuple[str, AnonymizationMap]] = OrderedDict()
-
-    def get(self, key: CacheKey) -> tuple[str, AnonymizationMap] | None:
-        """Return the cached ``(text, mapping)`` of *key*, or ``None`` when it is not cached."""
-        with self._guard:
-            value = self._entries.get(key)
-            if value is None:
-                return None
-            self._entries.move_to_end(key)
-            return value
-
-    def put(self, key: CacheKey, value: tuple[str, AnonymizationMap]) -> None:
-        """Store *value* under *key*, dropping the least recently used entry when full."""
-        with self._guard:
-            self._entries[key] = value
-            self._entries.move_to_end(key)
-            while len(self._entries) > self._capacity:
-                self._entries.popitem(last=False)
-
-    def clear(self) -> None:
-        """Forget every cached text."""
-        with self._guard:
-            self._entries.clear()
-
-    def __len__(self) -> int:
-        with self._guard:
-            return len(self._entries)
-
-
-class CachedAnonymizer(Anonymizer):
-    """:class:`Anonymizer` that answers from :class:`AnonymizationResultCache` first.
-
-    The key combines the language and settings the wrapped anonymizer was built for with the
-    hash of the text, so the same text is analysed once per session — no matter whether a run,
-    a preview or an export asks for it.  ``restore`` is passed straight through: it does not
-    depend on the text.
-
-    Args:
-        inner: The anonymizer that actually runs spaCy.
-        cache: The shared result cache.
-        key_prefix: Language and resolved settings, identifying *inner*.
-        lock: Optional lock held while the wrapped anonymizer runs.
-    """
-
-    def __init__(
-        self,
-        inner: Anonymizer,
-        cache: AnonymizationResultCache,
-        key_prefix: tuple[object, ...],
-        lock: threading.RLock | None = None,
-    ) -> None:
-        self._inner = inner
-        self._cache = cache
-        self._key_prefix = key_prefix
-        self._lock = lock
-
-    def anonymize(self, text: str) -> tuple[str, AnonymizationMap]:
-        """Return ``(anonymized_text, mapping)``, from the cache when the text was seen."""
-        key = (*self._key_prefix, hashlib.sha256(text.encode("utf-8")).hexdigest())
-        result = self._cache.get(key)
-        if result is not None:
-            return result[0], dict(result[1])
-        if self._lock is None:
-            return self._store(key, self._inner.anonymize(text))
-        with self._lock:
-            # Another caller may have filled the entry while this one waited for the lock.
-            result = self._cache.get(key)
-            if result is None:
-                result = self._store(key, self._inner.anonymize(text))
-        return result[0], dict(result[1])
-
-    def _store(
-        self, key: CacheKey, result: tuple[str, AnonymizationMap]
-    ) -> tuple[str, AnonymizationMap]:
-        """Cache *result* under *key* and return it."""
-        self._cache.put(key, result)
-        return result
-
-    def restore(self, text: str, mapping: AnonymizationMap) -> str:
-        """Put the placeholders of *text* back; delegated, results are not cached."""
-        return self._inner.restore(text, mapping)
 
 
 # ── Spans: what is replaced, and where ─────────────────────────────────────
@@ -372,7 +264,7 @@ def _replace(text: str, spans: list[_Span], placeholders: dict[str, str]) -> str
 # ── SpacyAnonymizer ────────────────────────────────────────────────────────
 
 
-class SpacyAnonymizer(Anonymizer):
+class SpacyAnonymizer(NameHider):
     """Anonymizes PII using spacy NER (person names) and regex (configurable patterns).
 
     The first NER pass uses the model for the document language unless

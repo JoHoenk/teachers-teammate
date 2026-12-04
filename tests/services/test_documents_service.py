@@ -11,19 +11,22 @@ from unittest.mock import MagicMock, patch
 import pytest
 from teachers_teammate.application.correction_options import proofreading_prompts
 from teachers_teammate.application.queue import StageState
-from teachers_teammate.application.run import windows_for
-from teachers_teammate.domain.anonymization import AnonymizerConfig
 from teachers_teammate.domain.document_texts import edit, fix_reading, keep, look_at
 from teachers_teammate.infrastructure.ocr_formats import text_of
 from teachers_teammate.infrastructure.preview_image_store import PreviewImageStore
-from teachers_teammate.infrastructure.state_repository import StateRepository
+from teachers_teammate.infrastructure.state_repository import (
+    StateRepository,
+    compute_file_hash,
+)
 from teachers_teammate.cache_keys import correction_key, sent_record
-from teachers_teammate.infrastructure.workflow.cache_service import (
+from teachers_teammate.application.run._freshness import (
     CacheReconciliationService,
 )
 from teachers_teammate.domain.system_facts import GpuInfo
+from teachers_teammate.infrastructure.storage_root import document_stem
 from tests.conftest import make_config, make_key_facts
 from tests.fakes.fake_hardware_probe import FakeHardwareProbe
+from tests.fakes.fake_result_cache import FakeResultCache
 from ._service_helpers import (
     _change_work,
     _texts_of,
@@ -58,15 +61,19 @@ def test_a_privacy_setting_change_keeps_the_proofreading_and_says_so(tmp_path: P
     repo = StateRepository(tmp_path / "state")
     artifacts = PreviewImageStore(tmp_path / "art")
     recon = CacheReconciliationService(
-        facts=make_key_facts(), state_repo=repo, artifact_store=artifacts, config=off
+        facts=make_key_facts(),
+        state_repo=repo,
+        artifact_store=artifacts,
+        config=off,
+        stem=document_stem,
     )
-    ctx = recon.prepare(source)
+    ctx = recon.prepare(source, source_hash=compute_file_hash(source))
     ctx = recon.record_ocr(
         source, ctx, reading="hello", preview_img="", source_image="", text_format="plain"
     )
     recon.record_correction(source, ctx, answer_text="hello corrected", source_text="hello")
 
-    svc = _make_svc(state_repository_factory=lambda _config: repo)
+    svc = _make_svc(result_cache=FakeResultCache(repo))
     row = svc.documents.queue_rows(on, [source])[0]
 
     assert row.correction is StageState.DONE
@@ -78,8 +85,12 @@ def test_a_privacy_setting_change_keeps_the_proofreading_and_says_so(tmp_path: P
     # The next run with the new settings: nothing is invalidated, so the corrector is skipped
     # and the anonymizer is never asked for a text that is not sent again.
     after = CacheReconciliationService(
-        facts=make_key_facts(), state_repo=repo, artifact_store=artifacts, config=on
-    ).prepare(source)
+        facts=make_key_facts(),
+        state_repo=repo,
+        artifact_store=artifacts,
+        config=on,
+        stem=document_stem,
+    ).prepare(source, source_hash=compute_file_hash(source))
 
     assert after.state.correction_done is True
     assert after.state.answer_text == "hello corrected"
@@ -104,14 +115,15 @@ def test_a_stale_stage_shows_no_line_about_how_it_was_sent(tmp_path: Path) -> No
         state_repo=repo,
         artifact_store=PreviewImageStore(tmp_path / "art"),
         config=made,
+        stem=document_stem,
     )
-    ctx = recon.prepare(source)
+    ctx = recon.prepare(source, source_hash=compute_file_hash(source))
     ctx = recon.record_ocr(
         source, ctx, reading="hello", preview_img="", source_image="", text_format="plain"
     )
     recon.record_correction(source, ctx, answer_text="hello corrected")
 
-    svc = _make_svc(state_repository_factory=lambda _config: repo)
+    svc = _make_svc(result_cache=FakeResultCache(repo))
     row = svc.documents.queue_rows(now, [source])[0]
 
     assert row.correction is StageState.STALE
@@ -133,22 +145,30 @@ def test_a_switched_off_proofreading_stays_done_and_is_kept(tmp_path: Path) -> N
     repo = StateRepository(tmp_path / "state")
     artifacts = PreviewImageStore(tmp_path / "art")
     recon = CacheReconciliationService(
-        facts=make_key_facts(), state_repo=repo, artifact_store=artifacts, config=on
+        facts=make_key_facts(),
+        state_repo=repo,
+        artifact_store=artifacts,
+        config=on,
+        stem=document_stem,
     )
-    ctx = recon.prepare(source)
+    ctx = recon.prepare(source, source_hash=compute_file_hash(source))
     ctx = recon.record_ocr(
         source, ctx, reading="hello", preview_img="", source_image="", text_format="plain"
     )
     recon.record_correction(source, ctx, answer_text="hello corrected", source_text="hello")
 
-    svc = _make_svc(state_repository_factory=lambda _config: repo)
+    svc = _make_svc(result_cache=FakeResultCache(repo))
     row = svc.documents.queue_rows(off, [source])[0]
 
     assert row.correction is StageState.DONE
 
     after = CacheReconciliationService(
-        facts=make_key_facts(), state_repo=repo, artifact_store=artifacts, config=off
-    ).prepare(source)
+        facts=make_key_facts(),
+        state_repo=repo,
+        artifact_store=artifacts,
+        config=off,
+        stem=document_stem,
+    ).prepare(source, source_hash=compute_file_hash(source))
 
     assert after.state.correction_done is True
     assert after.state.answer_text == "hello corrected"
@@ -169,18 +189,26 @@ def test_the_queue_and_the_check_view_agree_after_reconciliation(tmp_path: Path)
     repo = StateRepository(tmp_path / "state")
     artifacts = PreviewImageStore(tmp_path / "art")
     recon = CacheReconciliationService(
-        facts=make_key_facts(), state_repo=repo, artifact_store=artifacts, config=made
+        facts=make_key_facts(),
+        state_repo=repo,
+        artifact_store=artifacts,
+        config=made,
+        stem=document_stem,
     )
-    ctx = recon.prepare(source)
+    ctx = recon.prepare(source, source_hash=compute_file_hash(source))
     ctx = recon.record_ocr(
         source, ctx, reading="hello", preview_img="", source_image="", text_format="plain"
     )
     recon.record_correction(source, ctx, answer_text="hello corrected", source_text="hello")
     CacheReconciliationService(
-        facts=make_key_facts(), state_repo=repo, artifact_store=artifacts, config=now
-    ).prepare(source)
+        facts=make_key_facts(),
+        state_repo=repo,
+        artifact_store=artifacts,
+        config=now,
+        stem=document_stem,
+    ).prepare(source, source_hash=compute_file_hash(source))
 
-    svc = _make_svc(state_repository_factory=lambda _config: repo)
+    svc = _make_svc(result_cache=FakeResultCache(repo))
     row = svc.documents.queue_rows(now, [source])[0]
     view = svc.documents.load_view(now, source)
 
@@ -205,7 +233,7 @@ def test_the_queue_and_the_check_view_agree_about_a_file_without_a_result(tmp_pa
     cfg = make_config(tmp_path)
     repo = StateRepository(tmp_path / "state")
 
-    svc = _make_svc(state_repository_factory=lambda _config: repo)
+    svc = _make_svc(result_cache=FakeResultCache(repo))
     row = svc.documents.queue_rows(cfg, [source])[0]
 
     assert svc.documents.load_view(cfg, source) is None
@@ -231,12 +259,13 @@ def test_views_without_a_stored_result_cost_no_privacy_fingerprint(tmp_path: Pat
         state_repo=repo,
         artifact_store=PreviewImageStore(tmp_path / "art"),
         config=cfg,
+        stem=document_stem,
     )
-    ctx = recon.prepare(source)
+    ctx = recon.prepare(source, source_hash=compute_file_hash(source))
     recon.record_ocr(
         source, ctx, reading="hello", preview_img="", source_image="", text_format="plain"
     )
-    svc = _make_svc(state_repository_factory=lambda _config: repo)
+    svc = _make_svc(result_cache=FakeResultCache(repo))
 
     with patch("teachers_teammate.application.documents.privacy_key", side_effect=AssertionError):
         assert svc.documents.load_view(cfg, source) is not None
@@ -261,12 +290,13 @@ def test_check_document_answers_for_a_stored_document_and_none_without_one(
         state_repo=repo,
         artifact_store=PreviewImageStore(tmp_path / "art"),
         config=cfg,
+        stem=document_stem,
     )
-    ctx = recon.prepare(source)
+    ctx = recon.prepare(source, source_hash=compute_file_hash(source))
     recon.record_ocr(
         source, ctx, reading="hello", preview_img="", source_image="", text_format="plain"
     )
-    svc = _make_svc(state_repository_factory=lambda _config: repo)
+    svc = _make_svc(result_cache=FakeResultCache(repo))
 
     doc = svc.documents.check_document(cfg, source)
 
@@ -297,18 +327,19 @@ def test_check_document_serves_the_places_only_with_scan_marks_on(
         state_repo=repo,
         artifact_store=PreviewImageStore(tmp_path / "art"),
         config=cfg,
+        stem=document_stem,
     )
     place = ScanBox(page=0, start=0, end=5, confidence=0.9, boxes=())
     recon.record_ocr(
         source,
-        recon.prepare(source),
+        recon.prepare(source, source_hash=compute_file_hash(source)),
         reading="hello",
         preview_img="",
         source_image="",
         layout=(place,),
         text_format="plain",
     )
-    svc = _make_svc(state_repository_factory=lambda _config: repo)
+    svc = _make_svc(result_cache=FakeResultCache(repo))
 
     doc = svc.documents.check_document(cfg, source)
 
@@ -331,7 +362,7 @@ def test_expected_cache_keys_never_probe_this_computer(tmp_path: Path, monkeypat
     svc = _make_svc(hardware=probe)
     cfg = _ollama_config(tmp_path, ocr_engine="ppocr", hardware_profile="auto")
 
-    windows = windows_for(cfg, recommendations=svc.recommendations)
+    windows = svc.recommendations.windows_for(cfg)
     svc.documents.queue_rows(cfg, [])
 
     assert probe.asked == []
@@ -356,12 +387,12 @@ def test_describe_sent_texts_shows_the_cached_text_that_a_run_sends(tmp_path: Pa
         correction_enabled=True,
         anonymization_enabled=True,
     )
-    anon_config = AnonymizerConfig()
 
     with patch(
         "teachers_teammate.infrastructure.anonymizer.SpacyAnonymizer", return_value=anonymizer
     ):
-        svc.anonymization.build_cached_anonymizer("English", anon_config).anonymize("Anna wrote")
+        from_run, _ = svc.anonymization.anonymizer_for(config)
+        from_run.anonymize("Anna wrote")
         view = svc.documents.load_view(config, source)
         assert view is not None
         report = svc.documents.describe_sent_texts(config, view)
@@ -462,7 +493,7 @@ def test_worked_on_documents_lists_a_stale_proofreading_the_teacher_worked_on(
         lambda work: look_at(_texts_of(repo, looked, work), ["edit:1"]).work_or_raise(),
     )
     other = make_config(tmp_path, correction_enabled=True, correction_model="qwen3.5:4b")
-    svc = _make_svc(state_repository_factory=lambda _config: repo)
+    svc = _make_svc(result_cache=FakeResultCache(repo))
 
     result = svc.documents.worked_on_documents(other, [worked, looked], run_proofreads=True)
 
@@ -490,7 +521,7 @@ def test_worked_on_documents_asks_nothing_about_a_proofreading_a_run_does_not_re
         ).work_or_raise(),
     )
     other = make_config(tmp_path, correction_enabled=False, correction_model="qwen3.5:4b")
-    svc = _make_svc(state_repository_factory=lambda _config: repo)
+    svc = _make_svc(result_cache=FakeResultCache(repo))
 
     result = svc.documents.worked_on_documents(other, [worked], run_proofreads=False)
 
@@ -513,10 +544,8 @@ def test_worked_on_documents_does_not_ask_again_after_keep_my_changes(tmp_path: 
         ).work_or_raise(),
     )
     other = make_config(tmp_path, correction_enabled=True, correction_model="qwen3.5:4b")
-    svc = _make_svc(state_repository_factory=lambda _config: repo)
-    expected = correction_key(
-        other, windows_for(other, recommendations=svc.recommendations), make_key_facts()
-    )
+    svc = _make_svc(result_cache=FakeResultCache(repo))
+    expected = correction_key(other, svc.recommendations.windows_for(other), make_key_facts())
 
     _change_work(
         worked,
@@ -547,7 +576,7 @@ def test_worked_on_documents_names_corrections_that_belong_to_no_stored_answer(
         ).work_or_raise(),
     )
     shutil.rmtree(tmp_path / "state")
-    svc = _make_svc(state_repository_factory=lambda _config: repo)
+    svc = _make_svc(result_cache=FakeResultCache(repo))
 
     proofreading = svc.documents.worked_on_documents(made, [worked], run_proofreads=True)
     reading_only = svc.documents.worked_on_documents(made, [worked], run_proofreads=False)
@@ -571,7 +600,7 @@ def test_worked_on_documents_names_a_transcription_the_teacher_fixed(tmp_path: P
             _texts_of(repo, source, work), text_of("the essay", "plain")
         ).texts.work_or_raise(),
     )
-    svc = _make_svc(state_repository_factory=lambda _config: repo)
+    svc = _make_svc(result_cache=FakeResultCache(repo))
 
     result = svc.documents.worked_on_documents(made, [source], run_proofreads=True)
 
@@ -586,7 +615,7 @@ def test_worked_on_documents_is_empty_without_work(tmp_path: Path) -> None:
     Then   nothing is listed and the result says so
     """
     made, repo, [source] = _proofread(tmp_path, "essay.txt")
-    svc = _make_svc(state_repository_factory=lambda _config: repo)
+    svc = _make_svc(result_cache=FakeResultCache(repo))
 
     result = svc.documents.worked_on_documents(made, [source], run_proofreads=True)
 
@@ -612,12 +641,13 @@ def test_a_reading_made_with_other_settings_is_not_a_recognised_file(tmp_path: P
         state_repo=repo,
         artifact_store=PreviewImageStore(tmp_path / "art"),
         config=made,
+        stem=document_stem,
     )
-    ctx = recon.prepare(source)
+    ctx = recon.prepare(source, source_hash=compute_file_hash(source))
     recon.record_ocr(
         source, ctx, reading="page text", preview_img="", source_image="", text_format="plain"
     )
-    svc = _make_svc(state_repository_factory=lambda _config: repo)
+    svc = _make_svc(result_cache=FakeResultCache(repo))
 
     assert svc.documents.recognised_files(made, [source]) == {source}
     assert svc.documents.recognised_files(now, [source]) == set()

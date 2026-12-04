@@ -26,7 +26,7 @@ from PySide6.QtCore import QObject, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QWidget
 
-from ..application.composition import log_folder
+from ..composition import log_folder
 from ..messages import log_once
 from ..texts import dialogs as dlg
 from ..texts._types import Notice

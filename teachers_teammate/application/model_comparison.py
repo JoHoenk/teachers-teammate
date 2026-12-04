@@ -57,7 +57,6 @@ from ..domain.task_text import passage_parts
 from ..domain.teacher_work import text_identity
 from ..domain.text import Text
 from ..exceptions import RunStoppedError, StageError
-from ..interfaces import LoggingReporter, Reporter
 from ..messages import (
     Message,
     detail,
@@ -74,6 +73,7 @@ from .ports import (
     OptionMarks,
     ProofreadAnswer,
     ProofreadUnitBuilder,
+    Reporter,
     RunSession,
 )
 from .stored_results import RunInProgressError
@@ -209,7 +209,7 @@ class JobHooks:
     """Set when the teacher pressed *Stop*."""
 
     reporter: Reporter | None = None
-    """Where an answer's narrative goes; ``None`` logs it."""
+    """Where an answer's narrative goes; ``None`` uses the service's own reporter."""
 
     on_start: Callable[[Candidate], None] | None = None
     """Called with each model before it is asked."""
@@ -250,8 +250,8 @@ class ComparisonParts:
     ollama: OllamaServerService
     """The AI server, for the models it holds in memory and the digest of a model."""
 
-    reporter: Reporter | None = None
-    """Where a proofreading's narrative goes; ``None`` logs it."""
+    reporter: Reporter
+    """Where a proofreading's narrative goes."""
 
 
 class ModelComparisonService:
@@ -266,7 +266,7 @@ class ModelComparisonService:
         self._facts = parts.facts
         self._run = parts.run
         self._ollama = parts.ollama
-        self._reporter = parts.reporter or LoggingReporter()
+        self._reporter = parts.reporter
 
     # ── the document ───────────────────────────────────────────────────────
 

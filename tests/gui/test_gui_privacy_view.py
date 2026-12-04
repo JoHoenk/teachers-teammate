@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from teachers_teammate.application.queue import QueueRow, StageState
 from teachers_teammate.application.anonymization import AnonymizationService
-from teachers_teammate.application.run_checks import RunChecks
+from teachers_teammate.application.run import RunChecks
 from teachers_teammate.gui import _main_window as main_window_module
 from teachers_teammate.domain.data_location import SentRecord
 from teachers_teammate.texts import check as check_text

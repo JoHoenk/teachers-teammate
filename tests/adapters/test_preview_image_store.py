@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+
+import pytest
 from unittest.mock import patch
 
 from teachers_teammate.infrastructure.preview_image_store import PreviewImageStore
@@ -81,6 +83,18 @@ def test_persist_preview_image_copies_to_canonical_path(tmp_path: Path) -> None:
     assert result == expected
     assert expected.exists()
     assert expected.read_bytes() == source.read_bytes()
+
+
+def test_persist_preview_image_raises_for_a_source_that_is_gone(tmp_path: Path) -> None:
+    """
+    Given  a source file that does not exist
+    When   persist_preview_image is called
+    Then   it raises, so the caller does not record a preview that is not there
+    """
+    store = PreviewImageStore(tmp_path / "artifacts")
+
+    with pytest.raises(FileNotFoundError):
+        store.persist_preview_image(stem="doc", source_path=tmp_path / "gone.png")
 
 
 def test_persist_preview_image_noop_when_source_equals_target(tmp_path: Path) -> None:

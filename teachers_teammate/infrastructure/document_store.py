@@ -35,8 +35,8 @@ from ..domain.formatted_text import PLAIN
 from ..domain.proofreading.carry import ReadingFix
 from ..domain.stages import Stage, normalize_stage
 from ..domain.teacher_work import TeacherWork, WorkTooNewError
+from ..domain.text import text_of
 from ..messages import kind_of
-from .ocr_formats import text_of
 from .state_repository import compute_file_hash_cached
 
 if TYPE_CHECKING:

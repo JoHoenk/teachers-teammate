@@ -13,6 +13,7 @@ from unittest.mock import MagicMock, call
 
 import pytest
 
+from teachers_teammate.messages import MessageKey
 from teachers_teammate.domain.engine_specs import CORRECTIONS_ONLY, ProofreadSpec, steps_of
 from teachers_teammate.domain.formatted_text import MARKDOWN, TextFormat
 from teachers_teammate.domain.proofreading.edits import EditPart, edits
@@ -36,7 +37,8 @@ from teachers_teammate.infrastructure.speed_store import now_stamp
 from teachers_teammate.application.run import RunStatsCollector, StepSampler
 from teachers_teammate.domain.speed_records import RunSample, SampleKey
 from teachers_teammate.domain.document_state import DocumentState, document_texts_of
-from teachers_teammate.infrastructure.ocr_formats import OcrOutputPostprocessor, text_of
+from teachers_teammate.domain.text import text_of
+from teachers_teammate.infrastructure.ocr_formats import OcrOutputPostprocessor
 from teachers_teammate.infrastructure.document_writer import OutputFiles
 from teachers_teammate.application.run._freshness import CacheContext
 from teachers_teammate.application.run._preprocess import PreparedInput
@@ -320,6 +322,50 @@ def test_cache_hit_restoring_preview_keeps_recorded_original_and_steps(tmp_path:
         original_paths=[tmp_path / "doc_original.png"],
         preprocess_steps=["grayscale"],
     )
+
+
+def test_cache_hit_without_its_page_uses_the_stored_text(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """
+    Given  cached OCR whose preview image is missing, and whose source page is gone too
+    When   process() tries to store the preview again
+    Then   the stored text is used, and no warning is logged
+    """
+    state = _make_state(
+        ocr_done=True, reading="cached text", source_image=str(tmp_path / "gone.png")
+    )
+    ctx = _make_ctx(state)
+    file = tmp_path / "doc.png"
+    file.write_bytes(b"data")
+    fp, cache_svc, _, _ = _make_processor(
+        tmp_path, returns=_StubReturns(cache_ctx=ctx), write_docx=False
+    )
+    cache_svc.persist_preview_artifact.side_effect = FileNotFoundError("gone")
+
+    result = fp.process(file)
+
+    assert result.ok
+    assert not [record for record in caplog.records if record.levelname == "WARNING"]
+
+
+def test_a_prepared_page_that_is_gone_fails_the_file(tmp_path: Path) -> None:
+    """
+    Given  a file whose prepared page is gone when its preview is stored
+    When   process() is called
+    Then   the file fails with the reason, and nothing is read
+    """
+    file = tmp_path / "doc.png"
+    file.write_bytes(b"data")
+    fp, cache_svc, _, ocr_svc = _make_processor(tmp_path)
+    cache_svc.persist_preview_artifact.side_effect = FileNotFoundError("gone")
+
+    result = fp.process(file)
+
+    assert not result.ok
+    assert result.message is not None
+    assert result.message.key is MessageKey.PREVIEW_SAVE_FAILED
+    assert ocr_svc.calls == []
 
 
 @pytest.mark.use_case("Config_Aware_Cache_Reuse")

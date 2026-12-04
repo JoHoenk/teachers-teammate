@@ -34,7 +34,7 @@ class FakePreviewPages:
         #: How often the intermediate images were cleaned up.
         self.cleanups = 0
 
-    def persist_preview_image(self, *, stem: str, source_path: Path) -> Path | None:
+    def persist_preview_image(self, *, stem: str, source_path: Path) -> Path:
         """Record the preview of *stem*, and return where it would be stored."""
         self.previews.append((stem, source_path))
         return self.folder / f"{stem}_preprocessed.png"

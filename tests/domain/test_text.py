@@ -4,8 +4,7 @@ from __future__ import annotations
 
 
 from teachers_teammate.domain.proofreading.text_edits import TextEdit
-from teachers_teammate.domain.text import Text
-from teachers_teammate.infrastructure.ocr_formats import text_of
+from teachers_teammate.domain.text import Text, text_of
 
 
 def test_a_plain_text_is_its_own_plain_form() -> None:

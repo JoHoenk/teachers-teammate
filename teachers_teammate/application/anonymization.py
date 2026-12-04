@@ -177,7 +177,8 @@ class AnonymizationService:
 
         The one place a run, a comparison and a text export resolve their settings into the
         models an anonymizer loads; the notice says when a secondary model could not be used,
-        and worded it is the presentation's.
+        and worded it is the presentation's.  The installed models are asked anew, so one
+        installed outside the app since the last look is used.
 
         Raises:
             ProviderNotAvailableError: spacy or one of its language models is missing; a run,
@@ -186,6 +187,7 @@ class AnonymizationService:
         language = config.language
         try:
             with self._anonymizer_lock:
+                self.reread_installed_models()
                 anon_config, notice = self._resolved(language, config.anonymizer_config)
                 inner = self._cached_inner(language, anon_config)
         except (ImportError, OSError) as exc:

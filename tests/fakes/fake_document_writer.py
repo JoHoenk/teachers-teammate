@@ -6,6 +6,8 @@ what a run or an export hands over reads the :class:`OutputDocument` here instea
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from teachers_teammate.application.ports import DocumentWriter
 from teachers_teammate.domain.output_document import OutputDocument
 
@@ -18,6 +20,12 @@ class FakeDocumentWriter:
         self.written: list[OutputDocument] = []
         #: Raised by every write instead of keeping the document, for a test of a failure.
         self.error = error
+        #: Every folder a run asked for before it started; none is created.
+        self.folders: list[Path] = []
+
+    def prepare_folder(self, folder: Path) -> None:
+        """Keep *folder*; it is not created."""
+        self.folders.append(folder)
 
     def write(self, document: OutputDocument) -> None:
         """Keep *document*; the file it names is not written.

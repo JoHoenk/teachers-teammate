@@ -13,18 +13,21 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterator, Sequence
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, replace
+import logging
 from pathlib import Path
 import threading
 
 from ...config import Config
 from ...domain.requirements import RequirementIssue
 from ...domain.run_summary import KeepAwakeState, RunSummary
-from ...messages import Message, run_not_ready
+from ...messages import Message, log_failure, run_not_ready
 from ..model_recommendations import ModelRecommendationService
 from ..ports import InputReader, KeepAwake, ProgressCallbacks, Reporter
 from ._parts import RunDependencies
 from ._preflight import RunChecks
 from ._session import RunBatch
+
+_logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -157,15 +160,21 @@ class RunService:
         The same check the window and the command line make, asked again as the run starts: a
         settings change between the two answers, or an entry point that checked nothing, must not
         end in a half-run.  Only a blocker refuses — free memory and the question about the
-        teacher's work stay with the caller, which can offer to go on.  The answer comes from
-        the server snapshot the app holds, so a run starts without a request of its own; only a
-        server that lists no model is asked again, and that is a blocker anyway.
+        teacher's work stay with the caller, which can offer to go on.  The server snapshot
+        the app holds answers where it can; it is asked again when it is out of date or lists
+        no model.  A check that fails itself refuses nothing, as in the window: the run reports
+        the real problem.
         """
         if not files:
             # A run over no file says so itself, without asking a server or a key first.
             return None
-        preflight = self._parts.checks.check_run_preflight(config, files=files, for_run=False)
-        blocker = preflight.blocker
+        try:
+            blocker = self._parts.checks.check_run_preflight(
+                config, files=files, for_run=False
+            ).blocker
+        except Exception as exc:  # noqa: BLE001  # a broken check blocks nothing; the run reports
+            log_failure(_logger, "The check before the run failed", exc)
+            return None
         if blocker is None:
             return None
         stage, issue = blocker

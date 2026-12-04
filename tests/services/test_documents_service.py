@@ -12,7 +12,7 @@ import pytest
 from teachers_teammate.application.correction_options import proofreading_prompts
 from teachers_teammate.application.queue import StageState
 from teachers_teammate.domain.document_texts import edit, fix_reading, keep, look_at
-from teachers_teammate.infrastructure.ocr_formats import text_of
+from teachers_teammate.domain.text import text_of
 from teachers_teammate.infrastructure.preview_image_store import PreviewImageStore
 from teachers_teammate.infrastructure.state_repository import (
     StateRepository,

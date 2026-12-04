@@ -33,7 +33,7 @@ from teachers_teammate.domain.ollama_snapshot import InstalledModel, ServerSnaps
 from teachers_teammate.domain.teacher_work import TeacherWork, text_identity
 from teachers_teammate.infrastructure.document_store import FileDocumentStore
 from teachers_teammate.infrastructure.input_files import InputFiles
-from teachers_teammate.infrastructure.ocr_formats import text_of
+from teachers_teammate.domain.text import text_of
 from teachers_teammate.infrastructure.onnx.store import ModelStore
 from teachers_teammate.infrastructure.preview_image_store import PreviewImageStore
 from teachers_teammate.infrastructure.state_repository import (

@@ -105,7 +105,9 @@ section "Functional Requirements" {
         criteria = [
             "The window and the command line ask the same check, and each names what is missing.",
             "A run asks the check once more as it starts and writes nothing when a requirement is unmet, so a settings change between the two answers ends the run instead of half of it.",
-            "Free memory and the work a run would replace are the caller's questions: they never stop a run by themselves."
+            "Free memory and the work a run would replace are the caller's questions: they never stop a run by themselves.",
+            "A check that fails itself stops nothing: the run starts and reports what is really wrong.",
+            "A run whose output folder cannot be made says so before it reads a page."
         ]
     }
 

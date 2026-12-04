@@ -1108,7 +1108,7 @@ correction hash` into each part, so the same settings never ask again.
 corrected 5 (where bound) else 4, the answer itself (text 4) as `answer`, and `status()` for the
 `WorkStatus` a reader marks.  Its reading and transcription are `Text` values, not strings, so
 the reader parses each once (`Text.plain`, `Text.document`); *text_of* is
-`infrastructure/ocr_formats.text_of`, the adapters' name for `Text.parse`.  `domain/document_texts.py`
+`domain/text.py:text_of`, `Text.parse` over a stored notation.  `domain/document_texts.py`
 holds one function per event — `read`, `fix_reading`, `answered`, `edit`, `check`, `look_at`,
 `keep`, `proofread_as_student`, `forget_not_task`, `drop_unbound_corrections`,
 `forget_from_stage` — each taking the texts and returning the texts, so the window, the CLI and a
@@ -1348,7 +1348,7 @@ engine output ─► clean_ocr_text ─► OcrOutputPostprocessor ─► text + 
 **A text is a value.**  A text and its notation travel together as a `Text`, so a reader derives
 its plain text once instead of passing a `(str, text_format)` pair around.
 `Text.parse(source, text_format)` builds one and memoises it (the canonical Markdown through
-`domain/markdown_parse.py`), `infrastructure/ocr_formats.text_of` is the name the adapters know, and
+`domain/markdown_parse.py`), `text_of` beside it takes a stored notation, and
 `Text.apply(edits)` makes a
 plain-position edit — `domain/document_edits.py` decides which edits, the same rule the window
 applies through Qt so that a card action stays one undo step.  No `text_format` parameter has a

@@ -149,6 +149,11 @@ def preprocessing_failed(reason: str) -> str:
     return f"Preprocessing failed: {reason}"
 
 
+def output_folder_not_created(reason: str) -> str:
+    """Return why a run does not start: its output folder cannot be made."""
+    return f"The output folder could not be created: {reason}"
+
+
 def preview_save_failed(reason: str) -> str:
     """Return what a run says about a preview image it could not store."""
     return f"Could not persist preview image: {reason}"

@@ -198,6 +198,7 @@ def test_the_value_of_a_key_only_grows() -> None:
         "SPEED_NO_TOKEN_COUNTS_PARAGRAPH": "speed_no_token_counts_paragraph",
         "CONFIG_FILE_UNREADABLE": "config_file_unreadable",
         "TEXT_IN_INPUT_FOLDER": "text_in_input_folder",
+        "OUTPUT_FOLDER_NOT_CREATED": "output_folder_not_created",
         "FILE_GONE": "file_gone",
         "RECOGNITION_OFF": "recognition_off",
         "RUN_BROKE_OFF": "run_broke_off",

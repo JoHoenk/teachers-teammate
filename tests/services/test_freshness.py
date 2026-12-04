@@ -26,7 +26,7 @@ from teachers_teammate.infrastructure.state_repository import (
     compute_file_hash,
 )
 from teachers_teammate.infrastructure.storage_root import document_stem
-from teachers_teammate.infrastructure.ocr_formats import text_of
+from teachers_teammate.domain.text import text_of
 from teachers_teammate.domain.freshness import (
     ExpectedHashes,
     first_stale_stage_for_hashes,

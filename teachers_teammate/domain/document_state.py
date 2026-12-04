@@ -89,7 +89,7 @@ def document_texts_of(
     The cache's reading and answer, put under the teacher's work
     (``domain.document_texts.document_texts``): their transcription where they fixed one, and the
     answer only while it was made from that transcription.  *text_of* is the reader's parser for
-    a stored text (``infrastructure.ocr_formats.text_of``); the domain has none.
+    a stored text (:func:`~teachers_teammate.domain.text.text_of`), handed in by the caller.
     """
     return document_texts(
         reading=state.reading,

@@ -9,7 +9,7 @@ import threading
 
 from ...domain.proofreading.review import align, review_summary
 from ...domain.run_summary import FileOutcome, FileStatus, RunSummary
-from ...messages import log_failure, plain_text, unexpected_error
+from ...messages import log_failure, unexpected_error
 from ...texts import report as report_text
 from ...texts.run import RESULTS_CACHED
 from ..ports import OnFileDoneFn, OnFileStartedFn, Reporter
@@ -68,8 +68,8 @@ def run_files(
             if outcome.status is FileStatus.STOPPED:
                 stopped.append(file.name)
             elif outcome.status is FileStatus.SKIPPED:
-                if result.message is not None:
-                    _logger.info("%s", plain_text(result.message, own_words=False))
+                # A skip is worded by the app: no document's words are in it.
+                _logger.info("%s", result.message)
                 skipped.append(file.name)
             elif outcome.status is FileStatus.SAVED:
                 reporter.status(report_text.saved(_saved_line(result)))

@@ -21,7 +21,14 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 from .document_edits import apply_edits as apply_to_document
-from .formatted_text import MARKDOWN, PLAIN, FormattedDocument, TextFormat, parse_plain
+from .formatted_text import (
+    MARKDOWN,
+    PLAIN,
+    FormattedDocument,
+    TextFormat,
+    normalize_text_format,
+    parse_plain,
+)
 from .markdown_parse import parse_markdown
 from .markdown_render import render, render_plain
 from .proofreading import text_edits
@@ -76,3 +83,12 @@ class Text:
             return Text.plain_text(text_edits.apply_edits(self.source, edits))
         document = apply_to_document(self.document, edits)
         return Text(render(document, self.format), self.format, render_plain(document), document)
+
+
+def text_of(source: str, text_format: str | None) -> Text:
+    """Return stored *source* as the :class:`Text` it is.
+
+    For a notation as a state file or a teacher's fix holds it: :meth:`Text.parse` holds the one
+    parse and its cache.
+    """
+    return Text.parse(source, normalize_text_format(text_format))

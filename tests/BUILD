@@ -993,6 +993,7 @@ app_test(
     deps = _COMPOSITION_LIB + _RUN_LIB + _PIPELINE_DEPS + _INFRASTRUCTURE_LIB + [
         ":fake_corrector",
         ":fake_page_reader",
+        ":fake_reporter",
     ],
 )
 
@@ -1627,8 +1628,8 @@ app_test(
 )
 
 app_test(
-    "adapters/test_text.py",
-    deps = _FORMAT_DEPS + _INFRASTRUCTURE_LIB,
+    "domain/test_text.py",
+    deps = _DOMAIN_LIB,
 )
 
 app_test(

@@ -37,8 +37,8 @@ from ...domain.ocr_prompt import get_ocr_prompt
 from ...domain.page_layout import ScanBox
 from ...domain.stages import Stage
 from ...domain.teacher_work import text_identity
+from ...domain.text import text_of
 from ..ports import DocumentCache, PreviewPages, WorkLookup
-from ._texts import text_of
 
 # ── Context dataclass ─────────────────────────────────────────────────────────
 
@@ -207,16 +207,12 @@ class CacheReconciliationService:
         page_images: list[str] = []
         if pages:
             stored = self._artifacts.persist_page_images(stem=self._stem(file), sources=pages)
-            if not stored:  # the first page is gone: nothing to keep and nothing to record
-                return "", ctx
             preview_img = str(stored[0])
             page_images = [str(page) for page in stored]
         else:
             stable = self._artifacts.persist_preview_image(
                 stem=self._stem(file), source_path=source_path
             )
-            if stable is None:  # the source is gone: nothing to keep and nothing to record
-                return "", ctx
             preview_img = str(stable)
         original_images: list[str] = []
         if original_paths:

@@ -6,12 +6,14 @@ OpenCV / Pillow preprocessing stack is exercised.
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 import shutil
 
 import pytest
 
 from teachers_teammate.infrastructure.file_discovery import FileDiscovery
+from teachers_teammate.messages import MessageKey
 from teachers_teammate.application.run import RunBatch
 from teachers_teammate.infrastructure.preview_image_store import PreviewImageStore
 from teachers_teammate.infrastructure.storage_root import document_stem, resolve_artifact_dir
@@ -97,3 +99,48 @@ def test_a_preview_run_says_it_skipped_the_preparation_of_a_text_file(tmp_path: 
     assert summary.exit_code == 0
     assert summary.succeeded == ("note.txt",)
     assert report_text.PREPROCESSING_SKIPPED_TEXT in reporter.lines
+
+
+@pytest.mark.use_case("Preview_Preprocessing")
+def test_a_preview_over_no_file_shows_its_banner_and_says_which_files_it_reads(
+    tmp_path: Path,
+) -> None:
+    """
+    Given  an input folder without a file
+    When   run_preview_only() is called
+    Then   the run shows the preview's banner, then names the supported file types
+    """
+    cfg = make_config(tmp_path, correction_enabled=False, docx_enabled=False)
+    reporter = FakeReporter()
+
+    summary = RunBatch(
+        cfg, [], dependencies=pipeline_dependencies(tmp_path, reporter=reporter)
+    ).run_preview_only()
+
+    assert summary.exit_code == 0
+    assert report_text.PREVIEW_TITLE in reporter.lines
+    assert "PDF" in reporter.lines[-1]
+
+
+@pytest.mark.use_case("Service_Availability_Check")
+def test_a_preview_whose_output_folder_cannot_be_made_does_not_start(tmp_path: Path) -> None:
+    """
+    Given  an output folder below a file, so it cannot be created
+    When   run_preview_only() is called
+    Then   it fails with that reason and prepares nothing
+    """
+    cfg = make_config(tmp_path, correction_enabled=False, docx_enabled=False)
+    (tmp_path / "taken").write_text("a file", encoding="utf-8")
+    cfg = dataclasses.replace(cfg, output_dir=tmp_path / "taken" / "out")
+    source = cfg.input_dir / "note.txt"
+    source.write_text("text", encoding="utf-8")
+    reporter = FakeReporter()
+
+    summary = RunBatch(
+        cfg, [source], dependencies=pipeline_dependencies(tmp_path, reporter=reporter)
+    ).run_preview_only()
+
+    assert summary.error is not None
+    assert summary.error.key is MessageKey.OUTPUT_FOLDER_NOT_CREATED
+    assert reporter.errors == [str(summary.error)]
+    assert summary.succeeded == ()

@@ -8,6 +8,8 @@ same document the same way.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from ..domain.formatted_text import MARKDOWN
 from ..domain.output_document import TEXT, OutputDocument
 from ..domain.text import Text
@@ -16,6 +18,14 @@ from .docx_builder import DocxDocumentCreator
 
 class OutputFiles:
     """Writes an output document as the Word file or as the text file its path names."""
+
+    def prepare_folder(self, folder: Path) -> None:
+        """Create *folder* and the folders above it.
+
+        Raises:
+            OSError: the folder cannot be created.
+        """
+        folder.mkdir(parents=True, exist_ok=True)
 
     def write(self, document: OutputDocument) -> None:
         """Write *document* to its path, its folder created if it is missing.

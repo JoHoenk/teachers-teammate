@@ -44,6 +44,7 @@ from .. import __version__
 from ..cache_keys import sent_record, with_task_text
 from ..config import Config
 from ..domain.data_location import StageLocation
+from ..domain.document_view import DocumentStateView
 from ..domain.formatted_text import TextFormat, normalize_text_format
 from ..domain.model_fit import Suitability
 from ..domain.performance_estimate import TimeRange
@@ -66,7 +67,6 @@ from ..messages import (
     model_not_compared,
     proofreading_not_compared,
 )
-from .document_view import DocumentStateView
 from .ollama_server import OllamaServerService
 from .ports import (
     CompareResults,

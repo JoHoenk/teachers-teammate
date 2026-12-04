@@ -18,6 +18,7 @@ from pathlib import Path
 
 from ..domain.document_state import DocumentState, reset_fields
 from ..domain.document_texts import DocumentTexts
+from ..domain.document_view import DocumentStateView, to_view
 from ..domain.freshness import (
     ExpectedHashes,
     correction_kept_over_settings,
@@ -27,7 +28,6 @@ from ..domain.freshness import (
 from ..domain.proofreading.review import CorrectionReview, fitted_review
 from ..domain.stages import Stage
 from ..domain.text import Text
-from .document_view import DocumentStateView, to_view
 
 _logger = logging.getLogger(__name__)
 
@@ -117,7 +117,7 @@ def reconciled_view(
     if stale_stage is not None:
         state = _without_done_flags(state, stale_stage)
     return merged_view(
-        to_view(file, state),
+        to_view(file, state, source_id=str(file.resolve())),
         state,
         texts,
         kept_over_settings=correction_kept_over_settings(flags),

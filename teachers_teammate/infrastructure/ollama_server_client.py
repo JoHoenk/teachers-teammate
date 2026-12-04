@@ -12,9 +12,10 @@ from __future__ import annotations
 from collections.abc import Callable
 import threading
 
+from ..application.ports import OllamaClientFactory
 from ..domain.ollama_snapshot import ServerSnapshot
 from ..domain.system_facts import ServerActivity
-from .ollama_client import ClientFactory
+from .ollama_client import OllamaClient
 
 NANOSECONDS = 1e9
 """What one second is in the durations the server reports: it counts nanoseconds."""
@@ -23,7 +24,7 @@ NANOSECONDS = 1e9
 class OllamaServerClient:
     """Every ask of one Ollama server, answered by a client built for that one ask."""
 
-    def __init__(self, client: ClientFactory) -> None:
+    def __init__(self, client: OllamaClientFactory[OllamaClient]) -> None:
         """Create the adapter over the factory the composition hands in.
 
         Args:

@@ -20,7 +20,7 @@ from teachers_teammate.domain.page_layout import ScanBox, shade
 from teachers_teammate.domain.proofreading.edits import edits
 from teachers_teammate.domain.proofreading.review import CorrectionReview, align, edit_note
 from teachers_teammate.domain.stages import Stage
-from teachers_teammate.application.document_view import DocumentStateView, to_view
+from teachers_teammate.domain.document_view import DocumentStateView, to_view
 from teachers_teammate.application.merged_view import merged_view
 from teachers_teammate.domain.document_state import DocumentState, document_texts_of
 from teachers_teammate.domain.text import Text
@@ -121,7 +121,9 @@ def test_a_review_of_a_markdown_text_with_escaped_characters_reaches_the_items()
     )
 
     texts = document_texts_of(state, None, Text.parse)
-    doc = check_document_of(merged_view(to_view(SOURCE, state), state, texts))
+    doc = check_document_of(
+        merged_view(to_view(SOURCE, state, source_id=str(SOURCE.resolve())), state, texts)
+    )
 
     assert doc.aligned is not None
     assert [item.kind for item in doc.items] == [ItemKind.CORRECTION]

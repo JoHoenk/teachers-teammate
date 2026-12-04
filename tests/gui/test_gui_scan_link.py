@@ -6,7 +6,7 @@ import pytest
 from PySide6.QtGui import QColor, QPixmap, QTextCursor
 
 from teachers_teammate.application.check_document import CheckDocument, check_document_of
-from teachers_teammate.application.document_view import DocumentStateView
+from teachers_teammate.domain.document_view import DocumentStateView
 from teachers_teammate.domain.page_layout import ScanBox
 from teachers_teammate.domain.proofreading.edits import edits
 from teachers_teammate.domain.proofreading.review import CorrectionReview, edit_note

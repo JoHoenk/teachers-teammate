@@ -531,7 +531,7 @@ Where the code differs, a test holds the difference and it only shrinks:
 |---|---|
 | Run | `application/run/` (the API in `__init__`), with the run's lines in `_report.py` until the run's narrative is events and its speed samples read off the answers |
 | Text engines | `application/engines/` (the API in `__init__`; the names it exports only for the run and the tools are listed in `tests/architecture/test_component_apis.py`); the engines keep a reporter until the run's narrative is events; `infrastructure/preprocessing/recipes.py` (the *PagePreparer*), `infrastructure/ocr_formats/` (the *NotationReader*) |
-| Documents | `application/documents.py`, `commands.py`, `check_document.py`, `check_items.py`, `document_view.py`, `merged_view.py`, `queue.py`, `export.py`, `sent_text.py` |
+| Documents | `application/documents.py`, `commands.py`, `check_document.py`, `check_items.py`, `merged_view.py`, `queue.py`, `export.py`, `sent_text.py`; the view it hands a reader is the domain value `domain/document_view.py` |
 | Comparison | `application/model_comparison.py`, `compare_candidates.py` |
 | AI resources | `application/ollama_server.py`, `providers.py`, `reader.py`, `addons.py`, `model_recommendations.py`, `context_choice.py`, `speed_estimates.py`, `setup_plan.py` |
 | Privacy | `application/data_flow.py`, `anonymization.py`, `sending_answers.py` |

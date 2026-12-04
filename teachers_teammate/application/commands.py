@@ -29,6 +29,7 @@ from ..domain.document_texts import (
     look_at,
     proofread_as_student,
 )
+from ..domain.document_view import DocumentStateView
 from ..domain.freshness import ExpectedHashes
 from ..domain.key_facts import KeyFacts
 from ..domain.stages import normalize_stage
@@ -37,7 +38,6 @@ from ..domain.teacher_work import WorkTooNewError
 from ..domain.text import Text
 from ..messages import Message, kind_of, log_failure, message_of
 from ..run_rules import resolve_run_windows
-from .document_view import DocumentStateView
 from .merged_view import reconciled_view
 from .ports import DocumentStore
 

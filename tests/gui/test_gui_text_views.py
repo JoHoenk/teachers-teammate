@@ -41,7 +41,7 @@ from teachers_teammate.gui.check._text_views import (
     marks_of,
 )
 from teachers_teammate.texts import review as txt
-from teachers_teammate.application.document_view import DocumentStateView
+from teachers_teammate.domain.document_view import DocumentStateView
 
 RAW = "Der bunte Hund bellt laut."
 CORRECTED = "Der braune Hund bellt laut."

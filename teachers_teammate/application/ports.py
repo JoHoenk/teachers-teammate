@@ -192,11 +192,16 @@ class ServerDiscovery(Protocol):
 
 
 class OllamaClientFactory[C](Protocol):
-    """Builds the Ollama client *C* of one address.
+    """Builds the Ollama client *C* of one address: the app's one client factory.
+
+    ``OllamaClient`` is the only implementation and the root hands the class itself to everything
+    that asks, so no second protocol names a factory.  A caller names the part of the client it
+    drives: :class:`RunClient` for a run, ``OllamaClient`` for the server adapter.  A run builds a
+    client per start rather than taking one, because the stop event and the statistics sink it
+    puts in the client are the run's own and exist only once it runs.
 
     *cancel_event* makes a waiting request abandonable, *timeout* bounds one that must answer,
-    *stats_sink* is told what every chat request cost.  A service that only passes the client on
-    takes it as ``object``: only the code that drives it knows its shape.
+    *stats_sink* is told what every chat request cost.
     """
 
     def __call__(

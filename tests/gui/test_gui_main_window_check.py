@@ -119,7 +119,7 @@ def test_main_window_file_done_shows_how_the_finished_results_were_sent(
         SentRecord,
         SentStatus,
     )
-    from teachers_teammate.application.document_view import DocumentStateView  # noqa: PLC0415
+    from teachers_teammate.domain.document_view import DocumentStateView  # noqa: PLC0415
 
     source = tmp_path / "page.png"
     source.write_bytes(b"x")

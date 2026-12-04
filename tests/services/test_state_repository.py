@@ -12,7 +12,7 @@ import dataclasses
 from teachers_teammate.domain.proofreading.edits import EditPart
 from teachers_teammate.domain.proofreading.review import CorrectionReview, EditNote
 from teachers_teammate.domain.data_location import SentRecord
-from teachers_teammate.application.document_view import to_view
+from teachers_teammate.domain.document_view import to_view
 from teachers_teammate.domain.freshness import StageHashes, first_stale_stage_for_hashes
 from teachers_teammate.domain.stages import STAGE_ORDER, Stage
 from teachers_teammate.domain.document_state import (
@@ -640,7 +640,7 @@ def test_record_correction_result_stores_the_text_that_was_sent(tmp_path: Path) 
     assert loaded.sent_map == {"<PERSON_1>": "Anna"}
     assert loaded.sent == _sent().to_dict()
 
-    view = to_view(source, loaded)
+    view = to_view(source, loaded, source_id=str(source.resolve()))
     assert view is not None
     assert view.sent[Stage.CORRECTION].record == _sent()
     assert view.sent[Stage.CORRECTION].other_privacy_settings is False
@@ -675,7 +675,7 @@ def test_record_evaluation_result_stores_how_it_was_sent(tmp_path: Path) -> None
     assert loaded is not None
     assert loaded.evaluation_sent == _sent(names_hidden=0).to_dict()
 
-    view = to_view(source, loaded)
+    view = to_view(source, loaded, source_id=str(source.resolve()))
     assert view is not None
     assert view.sent[Stage.EVALUATION].record == _sent(names_hidden=0)
 
@@ -697,7 +697,7 @@ def test_a_state_without_a_sent_record_reports_none(tmp_path: Path) -> None:
         answer_text="corrected",
     )
 
-    view = to_view(source, state)
+    view = to_view(source, state, source_id=str(source.resolve()))
 
     assert view is not None
     assert view.sent == {}
@@ -860,7 +860,9 @@ def test_the_view_has_no_sent_line_for_a_stage_that_is_not_done(tmp_path: Path) 
     repo = _repo(tmp_path)
     state = _processed_state(repo, source, compute_file_hash(source))
 
-    view = to_view(source, dataclasses.replace(state, evaluation_done=False))
+    view = to_view(
+        source, dataclasses.replace(state, evaluation_done=False), source_id=str(source.resolve())
+    )
 
     assert set(view.sent) == {Stage.CORRECTION}
 
@@ -1125,7 +1127,7 @@ def test_record_preview_artifact_persists_original_and_steps(tmp_path: Path) -> 
     assert loaded is not None
     assert loaded.original_img == str(original)
     assert loaded.preprocess_steps == ["grayscale", "deskew"]
-    view = to_view(src, loaded)
+    view = to_view(src, loaded, source_id=str(src.resolve()))
     assert view.original_img == str(original)
     assert view.preprocess_steps == ("grayscale", "deskew")
 
@@ -1150,7 +1152,7 @@ def test_state_without_preprocess_info_loads_with_unknown_steps(tmp_path: Path) 
     assert loaded is not None
     assert loaded.original_img == ""
     assert loaded.preprocess_steps is None
-    assert to_view(src, loaded).preprocess_steps is None
+    assert to_view(src, loaded, source_id=str(src.resolve())).preprocess_steps is None
 
 
 def test_invalidate_from_stage_ocr_clears_original_and_steps(tmp_path: Path) -> None:
@@ -1273,7 +1275,9 @@ def test_record_preview_artifact_persists_every_page(tmp_path: Path) -> None:
     assert loaded is not None
     assert loaded.page_images == [str(page) for page in pages]
     assert loaded.pages == tuple(str(page) for page in pages)
-    assert to_view(src, loaded).page_images == tuple(str(page) for page in pages)
+    assert to_view(src, loaded, source_id=str(src.resolve())).page_images == tuple(
+        str(page) for page in pages
+    )
 
 
 def test_record_preview_artifact_without_pages_replaces_the_stored_pages(tmp_path: Path) -> None:
@@ -1320,7 +1324,7 @@ def test_a_record_with_only_a_preview_shows_its_page(tmp_path: Path) -> None:
     assert loaded.page_images == [str(preview)]
     assert loaded.pages == (str(preview),)
     assert loaded.original_images == [str(preview)]
-    assert to_view(src, loaded).page_images == (str(preview),)
+    assert to_view(src, loaded, source_id=str(src.resolve())).page_images == (str(preview),)
 
 
 def test_a_page_missing_on_disk_leaves_the_one_page_it_had(tmp_path: Path) -> None:
@@ -1470,7 +1474,9 @@ def test_record_preview_artifact_persists_every_original(tmp_path: Path) -> None
     assert loaded is not None
     assert loaded.original_images == [str(page) for page in originals]
     assert loaded.originals == tuple(str(page) for page in originals)
-    assert to_view(src, loaded).original_images == tuple(str(page) for page in originals)
+    assert to_view(src, loaded, source_id=str(src.resolve())).original_images == tuple(
+        str(page) for page in originals
+    )
 
 
 def test_state_without_originals_has_the_one_original_it_had(tmp_path: Path) -> None:
@@ -1496,7 +1502,7 @@ def test_state_without_originals_has_the_one_original_it_had(tmp_path: Path) -> 
     assert loaded is not None
     assert loaded.original_images == [str(original)]
     assert loaded.originals == (str(original),)
-    assert to_view(src, loaded).original_images == (str(original),)
+    assert to_view(src, loaded, source_id=str(src.resolve())).original_images == (str(original),)
 
 
 def test_an_original_missing_on_disk_leaves_the_one_original_it_had(tmp_path: Path) -> None:
@@ -1621,7 +1627,7 @@ def test_plain_state_written_before_text_format_fields_loads_as_plain(tmp_path: 
 
     assert loaded is not None
     assert loaded.text_format == "plain"
-    assert to_view(src, loaded).text_format == "plain"
+    assert to_view(src, loaded, source_id=str(src.resolve())).text_format == "plain"
 
 
 @pytest.mark.parametrize(
@@ -1699,7 +1705,7 @@ def test_record_ocr_result_persists_the_text_format(tmp_path: Path) -> None:
     loaded = repo.load_valid(src)
     assert loaded is not None
     assert loaded.text_format == "markdown"
-    assert to_view(src, loaded).text_format == "markdown"
+    assert to_view(src, loaded, source_id=str(src.resolve())).text_format == "markdown"
 
 
 def test_correction_shares_the_raw_text_format_on_the_view(tmp_path: Path) -> None:
@@ -1725,7 +1731,7 @@ def test_correction_shares_the_raw_text_format_on_the_view(tmp_path: Path) -> No
 
     loaded = repo.load_valid(src)
     assert loaded is not None
-    view = to_view(src, loaded)
+    view = to_view(src, loaded, source_id=str(src.resolve()))
     assert view.answer_text == "~~a~~ fixed"
     assert view.text_format == "markdown"
 

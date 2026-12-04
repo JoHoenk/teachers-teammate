@@ -18,6 +18,7 @@ from ..domain.context_budget import RunWindows
 from ..domain.correction_policy import DEFAULT_LEVEL
 from ..domain.correction_prompts import notes_block, parameters
 from ..domain.document_state import DocumentState, task_text
+from ..domain.document_view import DocumentStateView, to_view
 from ..domain.formatted_text import TextFormat, normalize_text_format
 from ..domain.freshness import (
     ExpectedHashes,
@@ -36,7 +37,6 @@ from .anonymization import AnonymizationService
 from .check_document import CheckDocument, check_document_of
 from .correction_options import proofreading_prompts
 from .data_flow import DataFlowService
-from .document_view import DocumentStateView, to_view
 from .merged_view import reconciled_view
 from .ports import DocumentStore
 from .queue import QueueRow, StoredStages, queue_row
@@ -145,7 +145,9 @@ class DocumentQueries:
                     ),
                 )
             else:
-                view = merged_view.merged_view(to_view(file, state), state, stored.texts)
+                view = merged_view.merged_view(
+                    to_view(file, state, source_id=str(file.resolve())), state, stored.texts
+                )
             yield file, state, self._sent_verdict(view, current_privacy)
 
     def queue_rows(self, config: Config, files: Sequence[Path]) -> list[QueueRow]:

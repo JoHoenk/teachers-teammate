@@ -504,6 +504,10 @@ REACHES_OUT: dict[str, frozenset[str]] = {
 }
 
 
+#: Path calls that ask the file system or the process where a path is.  The domain makes none.
+_PATH_LOOKUPS = frozenset({"absolute", "cwd", "expanduser", "home", "resolve"})
+
+
 def _target_of(parts: list[str]) -> str:
     """Return the target layer of the module whose dotted path below the package is *parts*."""
     if any("/".join(parts[:depth]) + ".py" in _TARGET_COMPOSITION for depth in (1, 2)):
@@ -633,6 +637,29 @@ def test_the_inner_layers_reach_outside_the_process_only_where_listed() -> None:
         relative: reach for _, relative, path in _inner_modules() if (reach := _reaches_out(path))
     }
     _assert_only_shrinks(found, REACHES_OUT, "REACHES_OUT")
+
+
+def test_the_domain_does_not_look_a_path_up() -> None:
+    """
+    Given  the modules of the target domain layer
+    When   the calls they make are read
+    Then   none asks where a path is: a caller outside the domain passes the answer in
+    """
+    found = {
+        relative: calls
+        for layer, relative, path in _inner_modules()
+        if layer == "domain"
+        and (
+            calls := sorted(
+                node.func.attr
+                for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+                if isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr in _PATH_LOOKUPS
+            )
+        )
+    }
+    assert not found, f"pass the resolved path into the domain: {found}"
 
 
 # ── The evaluation tools ────────────────────────────────────────────────────────────────────────

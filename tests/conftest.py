@@ -28,18 +28,17 @@ from tests.fakes.memory_settings import MemorySettings
 if TYPE_CHECKING:
     from teachers_teammate.application.api_keys import ApiKeys
     from teachers_teammate.application.engines import ProofreadText, TextEngines
-    from teachers_teammate.application.ports import SecretStore
     from teachers_teammate.config import Config
     from teachers_teammate.domain.hardware_profile import HardwareDetection
     from teachers_teammate.domain.ollama_address import ServerLocator
     from teachers_teammate.domain.request_figures import RequestFigures
-    from teachers_teammate.infrastructure.ollama_client import ClientFactory
     from teachers_teammate.infrastructure.onnx.store import ModelStore
     from teachers_teammate.infrastructure.speed_store import SampleStore
     from langchain_core.language_models import BaseChatModel
     from teachers_teammate.composition import AnonymizerBuilder
     from teachers_teammate.infrastructure.teacher_work_store import TeacherWorkStore
-    from teachers_teammate.application.ports import Reporter
+    from teachers_teammate.application.ports import OllamaClientFactory, Reporter, SecretStore
+    from teachers_teammate.infrastructure.ollama_client import OllamaClient
 
 # Use headless Qt in CI/local Bazel test runs unless explicitly overridden.
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -431,7 +430,7 @@ def text_engines(  # noqa: PLR0913  # one keyword per part a run hands the engin
     samples: SampleStore,
     stop_event: threading.Event | None = None,
     model_store: ModelStore | None = None,
-    client_factory: ClientFactory | None = None,
+    client_factory: OllamaClientFactory[OllamaClient] | None = None,
     hardware: HardwareDetection | None = None,
     locate: ServerLocator = locate,
     tmp_dir: Path | None = None,

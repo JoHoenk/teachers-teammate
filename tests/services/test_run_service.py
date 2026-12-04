@@ -433,3 +433,27 @@ def test_the_run_and_the_check_tab_reach_one_cache(tmp_path: Path) -> None:
     assert cfg.output_dir in cache.reads
     assert view is not None
     assert view.corrected == corrected
+
+
+@pytest.mark.use_case("Service_Availability_Check")
+def test_run_selected_runs_when_the_check_itself_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    Given  a requirement check that raises, as a broken add-on can make it
+    When   run_selected() is called
+    Then   the batch runs, so the run reports what is really wrong with each file
+    """
+    batch = _batch(monkeypatch, RunSummary(succeeded=("essay.txt",)))
+    svc = _build_services(keep_awake=None)
+
+    def broken(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("broken")
+
+    monkeypatch.setattr(svc.run_checks, "check_run_preflight", broken)
+    cfg = make_config(tmp_path)
+
+    summary = _run(svc, cfg, [cfg.input_dir / "essay.txt"])
+
+    assert summary.succeeded == ("essay.txt",)
+    batch.return_value.run.assert_called_once()

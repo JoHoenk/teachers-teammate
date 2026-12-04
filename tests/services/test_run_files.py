@@ -18,7 +18,7 @@ from teachers_teammate.domain.proofreading.review import (
 from teachers_teammate.domain.run_summary import RunStatus, RunSummary
 from teachers_teammate.domain.run_summary import FileOutcome, FileStatus
 from teachers_teammate.domain.text import Text
-from teachers_teammate.infrastructure.ocr_formats import text_of
+from teachers_teammate.domain.text import text_of
 from teachers_teammate.messages import detail
 from teachers_teammate.application.run._files import run_files
 from teachers_teammate.application.run._results import ProcessingResult

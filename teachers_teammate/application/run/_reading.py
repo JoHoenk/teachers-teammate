@@ -27,6 +27,7 @@ from ...messages import (
     message_of,
     preprocessing_failed,
     preview_save_failed,
+    recognition_off,
 )
 from ...texts import report as report_text
 from ..engines import PageReadingService, ScanPlaces
@@ -117,6 +118,9 @@ class ReadingStage:
                     original_paths=[kept_original] if kept_original is not None else (),
                     preprocess_steps=ctx.state.preprocess_steps,
                 )
+            except FileNotFoundError:
+                # The page was cleaned up since it was read: the stored text is used without it.
+                pass
             except OSError as exc:
                 _logger.warning("Cannot store the preview image of %s: %s", file.name, kind_of(exc))
         self._shared.reporter.status(report_text.CACHED_OCR)
@@ -152,9 +156,9 @@ class ReadingStage:
                 return self._preprocess_service.preprocess_input(file)
             return self._preprocess_service.preprocess_input(file, allow_images=False)
         except RecognitionSwitchedOffError as exc:
-            left_out = message_of(exc)
-            self._shared.reporter.status(report_text.file_skipped(str(left_out)))
-            raise FileSkipped(left_out) from exc
+            # The line names the reason alone: the run already said which file it is on.
+            self._shared.reporter.status(report_text.file_skipped(str(recognition_off(""))))
+            raise FileSkipped(message_of(exc)) from exc
         except (OSError, ValueError, RuntimeError, PipelineInputError) as exc:
             raise stage_error(preprocessing_failed, exc, StageErrorKind.PREPROCESSING) from exc
 

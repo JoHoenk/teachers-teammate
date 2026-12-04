@@ -63,6 +63,7 @@ _RENDERERS: dict[MessageKey, Callable[..., str]] = {
     MessageKey.RUN_NOT_READY: run.not_ready,
     # ── A run that does not start, and a file it cannot use ───────────────────
     MessageKey.TEXT_IN_INPUT_FOLDER: _constant(dialogs.TEXT_IN_INPUT_FOLDER),
+    MessageKey.OUTPUT_FOLDER_NOT_CREATED: run.output_folder_not_created,
     MessageKey.FILE_GONE: _constant(run.FILE_GONE),
     MessageKey.RECOGNITION_OFF: run.needs_recognition,
     MessageKey.UNEXPECTED_ERROR: _constant(run.UNEXPECTED_ERROR),

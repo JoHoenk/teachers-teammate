@@ -63,6 +63,7 @@ class MessageKey(StrEnum):
 
     # ── What a run says about a file it cannot use, and why it does not start ──────
     TEXT_IN_INPUT_FOLDER = "text_in_input_folder"
+    OUTPUT_FOLDER_NOT_CREATED = "output_folder_not_created"
     FILE_GONE = "file_gone"
     RECOGNITION_OFF = "recognition_off"
     UNEXPECTED_ERROR = "unexpected_error"
@@ -453,6 +454,11 @@ def run_not_ready(sentence: str, *, stage: str = "") -> Message:
 def text_in_input_folder() -> Message:
     """Why a run may not save its text files in the folder it reads its inputs from."""
     return Message(MessageKey.TEXT_IN_INPUT_FOLDER)
+
+
+def output_folder_not_created(reason: Message) -> Message:
+    """What a run says when its output folder cannot be made, so it does not start."""
+    return Message(MessageKey.OUTPUT_FOLDER_NOT_CREATED, {"reason": reason})
 
 
 def file_gone() -> Message:

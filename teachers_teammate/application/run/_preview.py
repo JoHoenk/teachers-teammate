@@ -22,6 +22,7 @@ from ...messages import kind_of, log_failure, reported_message
 from ...texts import report as report_text
 from ..ports import OutputCache, Reporter
 from . import _report
+from ._output import create_output_folder
 from ._parts import RunDependencies
 from ._preprocess import PreprocessService
 
@@ -37,10 +38,16 @@ def run_preview(
 ) -> RunSummary:
     """Prepare every page of *files* and report what the preparation did to each."""
     reporter = dependencies.reporter
+    refusal = create_output_folder(dependencies.writer, config.output_dir)
+    if refusal is not None:
+        reporter.error(str(refusal))
+        return RunSummary(error=refusal)
     cache = dependencies.result_cache.for_output(config.output_dir, debug=config.debug)
     artifacts = cache.folder
 
     _report.preview_banner(config, reporter, artifacts)
+    if not files:
+        return _report.no_files(dependencies.reader, reporter)
 
     # Nothing is read, so no reader is built and no reading is refused: only the preparation.
     preparer = dependencies.preparer_for(artifacts, config.debug)

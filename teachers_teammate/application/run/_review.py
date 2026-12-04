@@ -9,6 +9,7 @@ from pathlib import Path
 from ...domain.document_texts import DocumentTexts
 from ...domain.performance_estimate import SpeedStep
 from ...domain.stages import Stage
+from ...domain.text import text_of
 from ...exceptions import RunStoppedError
 from ...messages import kind_of
 from ...texts import report as report_text
@@ -17,7 +18,6 @@ from ._names import NameHiding
 from ._proofreading import Proofread
 from ._results import Stopped, stopped_result
 from ._shared import StageShared
-from ._texts import text_of
 
 _logger = logging.getLogger(__name__)
 

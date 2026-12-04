@@ -44,7 +44,7 @@ from . import _preview, _report
 from ._file import FileProcessor, FileProcessorDeps
 from ._files import run_files as _run_files_coordinator
 from ._freshness import CacheReconciliationService
-from ._output import OutputPlan
+from ._output import OutputPlan, create_output_folder
 from ._parts import EngineJob, RunDependencies
 from ._preprocess import PreprocessService
 from ._results import ProcessingResult
@@ -130,7 +130,9 @@ class RunBatch:
         A stopped run is no failure: ``exit_code`` is ``1`` only when a file failed or the run
         could not start.
         """
-        refusal = self._refuse_folders()
+        refusal = self._refuse_folders() or create_output_folder(
+            self._deps.writer, self._config.output_dir
+        )
         if refusal is not None:
             self._reporter.error(str(refusal))
             return RunSummary(error=refusal)
@@ -149,7 +151,7 @@ class RunBatch:
             return RunSummary(error=said)
         files = self._files
         if not files:
-            return self._report_no_files()
+            return _report.no_files(self._deps.reader, self._reporter)
         self._reporter.status(report_text.files_to_process(len(files)))
         unread = self._mark_task_text(files, file_processor)
         summary = self._run_files(files, file_processor, start.tmp_dir, start.cache, unread=unread)
@@ -170,7 +172,7 @@ class RunBatch:
         return None if problem is None else text_in_input_folder()
 
     def _prepare_run(self) -> _RunStart:
-        """Create the run's folders and stores, and say where the teacher's work is kept."""
+        """Open the run's cache, and say where the teacher's work is kept."""
         cfg = self._config
         reporter = self._reporter
         cache = self._deps.result_cache.for_output(cfg.output_dir, debug=cfg.debug)
@@ -204,20 +206,12 @@ class RunBatch:
         self._reporter.status(report_text.OLLAMA_CHECKED)
         return None
 
-    def _report_no_files(self) -> RunSummary:
-        """Say which files a run reads; the queue holds none of them."""
-        supported = ", ".join(s.lstrip(".").upper() for s in sorted(self._deps.reader.suffixes()))
-        self._reporter.status(report_text.no_supported_files(supported))
-        return RunSummary()
-
     def run_preview_only(self) -> RunSummary:
         """Prepare every selected file's pages and report what the preparation did.
 
         No page is read, no text proofread and no output written: the teacher sees exactly the
         pages the reader would be sent.
         """
-        if not self._files:
-            return self._report_no_files()
         return _preview.run_preview(
             self._config,
             self._files,

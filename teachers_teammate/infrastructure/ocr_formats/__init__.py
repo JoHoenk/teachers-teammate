@@ -49,7 +49,6 @@ __all__ = [
     "looks_like_markup",
     "normalize_llm_answer",
     "parse_stored_text",
-    "text_of",
     "upgrade_legacy_text",
 ]
 
@@ -187,14 +186,6 @@ class OcrOutputPostprocessor:
 def parse_stored_text(text: str, text_format: str | None) -> FormattedDocument:
     """Parse stored *text* (as persisted with its format flag) into the document model."""
     return Text.parse(text, normalize_text_format(text_format)).document
-
-
-def text_of(source: str, text_format: str | None) -> Text:
-    """Return stored *source* as the :class:`~teachers_teammate.domain.text.Text` it is.
-
-    The name the adapters know; the domain's :meth:`Text.parse` holds the one parse and its cache.
-    """
-    return Text.parse(source, normalize_text_format(text_format))
 
 
 def looks_like_markup(text: str) -> bool:

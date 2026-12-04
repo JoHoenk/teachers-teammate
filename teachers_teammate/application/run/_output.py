@@ -7,6 +7,7 @@ so two documents cannot silently write over each other.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import logging
 from pathlib import Path
 import threading
 
@@ -22,8 +23,13 @@ from ...domain.output_files import (
 )
 from ...domain.proofreading.review import CorrectionReview
 from ...domain.task_text import Segment
+from ...domain.text import text_of
 from ...exceptions import StageError, StageErrorKind
 from ...messages import (
+    Message,
+    log_failure,
+    message_of,
+    output_folder_not_created,
     output_overwrites_input,
     output_read_back_as_input,
     output_replaces_another,
@@ -31,7 +37,18 @@ from ...messages import (
 from ...texts.run import docx_failed, output_not_saved, text_files_failed
 from ..ports import DocumentWriter, NameHider
 from ._results import ProcessingResult
-from ._texts import text_of
+
+_logger = logging.getLogger(__name__)
+
+
+def create_output_folder(writer: DocumentWriter, folder: Path) -> Message | None:
+    """Create *folder* before a run does any work; return why it cannot, or ``None``."""
+    try:
+        writer.prepare_folder(folder)
+    except OSError as exc:
+        log_failure(_logger, "The output folder could not be created", exc)
+        return output_folder_not_created(message_of(exc))
+    return None
 
 
 @dataclass(frozen=True)

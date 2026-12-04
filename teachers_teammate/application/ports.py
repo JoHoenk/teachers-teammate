@@ -1199,24 +1199,27 @@ class PreviewPages(Protocol):
     ``infrastructure.preview_image_store.PreviewImageStore`` implements it.
     """
 
-    def persist_preview_image(self, *, stem: str, source_path: Path) -> Path | None:
+    def persist_preview_image(self, *, stem: str, source_path: Path) -> Path:
         """Store *source_path* as the preview of *stem* and return where it is.
 
-        A source that is gone is nothing to keep: the answer is ``None`` and no page is stored.
+        Raises:
+            OSError: the page cannot be stored, a source that is gone included.
         """
         ...
 
     def persist_page_images(self, *, stem: str, sources: Sequence[Path]) -> list[Path]:
         """Store every prepared page of *stem* and return their paths, in page order.
 
-        An empty list means the first of *sources* is gone: nothing is kept from it.
+        Raises:
+            OSError: the first of *sources* cannot be stored.
         """
         ...
 
     def persist_original_images(self, *, stem: str, sources: Sequence[Path]) -> list[Path]:
         """Store the pages of *stem* as they were scanned, and return their paths.
 
-        An empty list means the first of *sources* is gone: nothing is kept from it.
+        Raises:
+            OSError: the first of *sources* cannot be stored.
         """
         ...
 
@@ -1355,6 +1358,14 @@ class DocumentWriter(Protocol):
 
         Raises:
             OSError: the file cannot be written.
+        """
+        ...
+
+    def prepare_folder(self, folder: Path) -> None:
+        """Create *folder*, so one that cannot be made is known before any work is done.
+
+        Raises:
+            OSError: the folder cannot be created.
         """
         ...
 

@@ -306,7 +306,6 @@ _RUN_SRCS = [
     "application/run/_stages.py",
     "application/run/_task_text.py",
     "application/run/_task_text_pass.py",
-    "application/run/_texts.py",
 ]
 
 # The composition root: builds every adapter once and hands the services down.  Outside the

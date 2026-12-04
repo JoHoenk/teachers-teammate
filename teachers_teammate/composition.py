@@ -893,11 +893,6 @@ def _build_ollama_reader(
     )
 
 
-def _check_ocr_model(*, client: OllamaClient, model: str, reporter: Reporter) -> None:
-    """Ask *client* whether *model* is there; raise when it is not."""
-    client.check_model(model, reporter)
-
-
 def _built_once(build: Callable[[ReadSpec], PageReader]) -> Callable[[ReadSpec], PageReader]:
     """Return a builder that builds one reader and hands it to every spec."""
     built: list[PageReader] = []

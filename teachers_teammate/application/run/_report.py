@@ -16,7 +16,7 @@ from ...domain.ocr_engines import engine_info, engine_name
 from ...domain.run_summary import KeepAwakeState, RunSummary
 from ...run_rules import uses_ollama
 from ...texts import report as txt
-from ..ports import Reporter
+from ..ports import InputReader, Reporter
 
 
 def banner(
@@ -151,3 +151,10 @@ def _keep_awake_line(
     reporter.status(txt.LINE)
     if awake is not None and awake.enabled and awake.on_battery and battery_warning:
         reporter.warn(battery_warning)
+
+
+def no_files(reader: InputReader, reporter: Reporter) -> RunSummary:
+    """Say which files a run reads; the queue holds none of them."""
+    supported = ", ".join(s.lstrip(".").upper() for s in sorted(reader.suffixes()))
+    reporter.status(txt.no_supported_files(supported))
+    return RunSummary()

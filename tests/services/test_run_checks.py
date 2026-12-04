@@ -14,7 +14,7 @@ from teachers_teammate.application.run import RunChecks, RunPreflight
 from teachers_teammate.domain.output_files import FolderProblem
 from teachers_teammate.domain.requirements import IssueKind, RequirementIssue
 from teachers_teammate.domain.document_texts import document_texts, fix_reading
-from teachers_teammate.infrastructure.ocr_formats import text_of
+from teachers_teammate.domain.text import text_of
 from teachers_teammate.run_rules import ollama_models
 from teachers_teammate.texts.issues import issue_text
 from tests.conftest import fake_reader_store, make_config

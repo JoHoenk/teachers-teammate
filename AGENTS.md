@@ -95,7 +95,7 @@ Dependencies point inward: domain ← application ← infrastructure, presentati
 - A text and its notation travel as one `Text` (`domain/text.py`): `source`, `format`, `plain` and
   `document`, and `apply(edits)` for plain-position edits. Build one with
   `Text.parse(source, text_format)`, which parses the canonical Markdown of `domain/markdown_parse.py`
-  and memoises it; `infrastructure/ocr_formats.text_of(...)` calls it.
+  and memoises it; `text_of(...)` beside it takes a stored notation.
   A model's answer in any notation is the *NotationReader* adapter's. A `text_format` parameter
   never has a default (`tests/architecture/test_no_hidden_defaults.py`).
 - Positions are offsets in `Text.plain`: use `PlainMap`, never string arithmetic on a widget's text.

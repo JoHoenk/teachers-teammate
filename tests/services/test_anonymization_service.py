@@ -529,3 +529,26 @@ def test_result_cache_survives_parallel_readers_and_writers() -> None:
 
     assert errors == []
     assert len(cache) <= 4
+
+
+def test_anonymizer_for_asks_again_which_models_are_installed(tmp_path: Path) -> None:
+    """
+    Given  a session that already listed the installed models, then one more is installed
+           outside the app
+    When   a run asks for the anonymizer of its config
+    Then   the new model is used and nothing is reported as left out
+    """
+    svc = _service(lambda: "English")
+    config = make_config(tmp_path, language="German", anonymizer_secondary_model="auto:system")
+    installed = ["de_core_news_sm"]
+
+    with (
+        patch.object(svc, "list_installed_spacy_models", side_effect=lambda: list(installed)),
+        patch("teachers_teammate.infrastructure.anonymizer.SpacyAnonymizer"),
+    ):
+        _, before = svc.anonymizer_for(config)
+        installed.append("en_core_web_sm")
+        _, after = svc.anonymizer_for(config)
+
+    assert before is not None
+    assert after is None

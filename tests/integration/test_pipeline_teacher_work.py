@@ -24,7 +24,7 @@ from teachers_teammate.domain.proofreading.result import CorrectionOutcome
 from teachers_teammate.domain.teacher_work import TeacherWork, text_identity
 from teachers_teammate.infrastructure.file_discovery import FileDiscovery
 from teachers_teammate.application.run import RunBatch
-from teachers_teammate.infrastructure.ocr_formats import text_of
+from teachers_teammate.domain.text import text_of
 from teachers_teammate.infrastructure.state_repository import (
     StateRepository,
     compute_file_hash,

@@ -9,6 +9,7 @@ from __future__ import annotations
 import dataclasses
 import logging
 from pathlib import Path
+import shutil
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -17,12 +18,16 @@ from teachers_teammate.domain.proofreading.result import CorrectionOutcome
 from teachers_teammate.infrastructure.file_discovery import FileDiscovery
 from teachers_teammate.application.ports import ProgressCallbacks
 from teachers_teammate.application.run import RunBatch
-from teachers_teammate.domain.run_summary import FileOutcome, FileStatus
+from teachers_teammate.domain.run_summary import FileOutcome, FileStatus, RunStatus
+from teachers_teammate.messages import MessageKey
+from teachers_teammate.texts import report as report_text
+from teachers_teammate.texts import run as run_text
 from teachers_teammate.infrastructure.state_repository import StateRepository
 from teachers_teammate.infrastructure.storage_root import resolve_artifact_dir
 from tests.conftest import make_config, pipeline_dependencies
 from tests.fakes.fake_corrector import FakeCorrector
 from tests.fakes.fake_page_reader import FakePageReader
+from tests.fakes.fake_reporter import FakeReporter
 
 
 @pytest.mark.use_case("TXT_Ingestion_Without_OCR")
@@ -240,7 +245,7 @@ def test_pipeline_refuses_text_files_in_the_input_folder_before_creating_it(
 @pytest.mark.rule("A_Skipped_File_Is_Not_An_Error")
 @pytest.mark.use_case("TXT_Ingestion_Without_OCR")
 def test_pipeline_with_recognition_off_uses_text_files_and_skips_scans(
-    tmp_path: Path, sample_png: Path
+    tmp_path: Path, sample_png: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     """
     Given  recognition switched off and an input folder with a text file and an image
@@ -248,8 +253,6 @@ def test_pipeline_with_recognition_off_uses_text_files_and_skips_scans(
     Then   the text file is processed, the image is reported as skipped (not as failed),
            no OCR engine ran, and the exit code is 0
     """
-    import shutil  # noqa: PLC0415
-
     cfg = make_config(
         tmp_path,
         ocr_engine="ppocr",
@@ -261,19 +264,23 @@ def test_pipeline_with_recognition_off_uses_text_files_and_skips_scans(
     shutil.copy(sample_png, cfg.input_dir / "scan.png")
     events: list[FileOutcome] = []
     reader = FakePageReader()
+    reporter = FakeReporter()
 
-    rc = (
-        RunBatch(
-            cfg,
-            FileDiscovery().collect_input_files(cfg),
-            progress=ProgressCallbacks(on_file_done=events.append),
-            dependencies=pipeline_dependencies(tmp_path, page_reader=reader),
+    with caplog.at_level(logging.INFO, logger="teachers_teammate"):
+        rc = (
+            RunBatch(
+                cfg,
+                FileDiscovery().collect_input_files(cfg),
+                progress=ProgressCallbacks(on_file_done=events.append),
+                dependencies=pipeline_dependencies(tmp_path, page_reader=reader, reporter=reporter),
+            )
+            .run()
+            .exit_code
         )
-        .run()
-        .exit_code
-    )
 
     assert rc == 0
+    assert report_text.file_skipped(run_text.NEEDS_RECOGNITION) in reporter.lines
+    assert f"scan.png: {run_text.NEEDS_RECOGNITION}" in caplog.messages
     by_name = {e.name: e for e in events}
     assert by_name["note.txt"].status is FileStatus.SAVED
     assert by_name["scan.png"].status is FileStatus.SKIPPED
@@ -290,8 +297,6 @@ def test_a_run_lets_no_log_line_hold_the_text_of_a_document(
     When   the pipeline runs them with the log turned up to every level
     Then   the log names the files it skips and holds none of the sentence
     """
-    import shutil  # noqa: PLC0415
-
     sentence = "Der Aufsatz von Mia über den Ausflug nach Bremen"
     cfg = make_config(
         tmp_path,
@@ -317,3 +322,48 @@ def test_a_run_lets_no_log_line_hold_the_text_of_a_document(
     assert rc == 0
     assert "switched off" in caplog.text
     assert "Aufsatz von Mia" not in caplog.text
+
+
+@pytest.mark.use_case("Service_Availability_Check")
+def test_a_run_whose_output_folder_cannot_be_made_reads_nothing(
+    tmp_path: Path, sample_png: Path
+) -> None:
+    """
+    Given  an output folder below a file, so it cannot be created, and a scan to read
+    When   RunBatch.run() is called
+    Then   it fails with that reason before any page is read
+    """
+    cfg = make_config(tmp_path, ocr_engine="ppocr", correction_enabled=False)
+    (tmp_path / "taken").write_text("a file", encoding="utf-8")
+    cfg = dataclasses.replace(cfg, output_dir=tmp_path / "taken" / "out")
+    shutil.copy(sample_png, cfg.input_dir / "scan.png")
+    reader = FakePageReader()
+
+    summary = RunBatch(
+        cfg,
+        FileDiscovery().collect_input_files(cfg),
+        dependencies=pipeline_dependencies(tmp_path, page_reader=reader),
+    ).run()
+
+    assert summary.status is RunStatus.FAILED
+    assert summary.error is not None
+    assert summary.error.key is MessageKey.OUTPUT_FOLDER_NOT_CREATED
+    assert reader.calls == []
+
+
+def test_a_run_that_writes_no_file_still_makes_its_output_folder(tmp_path: Path) -> None:
+    """
+    Given  a run with every output switched off and an output folder that does not exist yet
+    When   RunBatch.run() is called
+    Then   the folder is there afterwards, to be opened from the window
+    """
+    cfg = make_config(tmp_path, correction_enabled=False, docx_enabled=False)
+    cfg = dataclasses.replace(cfg, output_dir=tmp_path / "results")
+    (cfg.input_dir / "note.txt").write_text("hello", encoding="utf-8")
+
+    summary = RunBatch(
+        cfg, FileDiscovery().collect_input_files(cfg), dependencies=pipeline_dependencies(tmp_path)
+    ).run()
+
+    assert summary.exit_code == 0
+    assert cfg.output_dir.is_dir()

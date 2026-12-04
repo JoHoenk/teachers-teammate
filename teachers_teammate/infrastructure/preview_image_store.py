@@ -88,34 +88,25 @@ class PreviewImageStore:
             return self.paths_for_stem(stem).preview_img
         return self._root / f"{stem}_p{number}.png"
 
-    def persist_preview_image(self, *, stem: str, source_path: Path) -> Path | None:
-        """Copy *source_path* to the canonical preview path for *stem* and return it.
-
-        A source that is gone is nothing to keep: the answer is ``None`` and no page is stored.
-        """
+    def persist_preview_image(self, *, stem: str, source_path: Path) -> Path:
+        """Copy *source_path* to the canonical preview path for *stem* and return it."""
         target = self.paths_for_stem(stem).preview_img
+        target.parent.mkdir(parents=True, exist_ok=True)
         if source_path.resolve() != target.resolve():
-            target.parent.mkdir(parents=True, exist_ok=True)
-            try:
-                shutil.copy2(source_path, target)
-            except FileNotFoundError:
-                # The page is gone: there is nothing to keep for the preview.
-                return None
+            shutil.copy2(source_path, target)
         return target
 
     def persist_page_images(self, *, stem: str, sources: Sequence[Path]) -> list[Path]:
         """Store every prepared page of *stem* in page order and return their paths.
 
-        Page 1 goes through :meth:`persist_preview_image`; a first page that is gone leaves
-        nothing to keep.  A later page that cannot be stored is not worth failing the file
-        over: the pages written so far are removed again and only page 1 is returned, so the
-        state never lists a page that is not on disk.
+        Page 1 goes through :meth:`persist_preview_image`, so a failure there fails the file.
+        A later page that cannot be stored is not worth failing the file over: the pages written
+        so far are removed again and only page 1 is returned, so the state never lists a page
+        that is not on disk.
         """
         if not sources:
             return []
         first = self.persist_preview_image(stem=stem, source_path=sources[0])
-        if first is None:
-            return []
         stored = [first]
         try:
             for number, source in enumerate(sources[1:], start=2):
@@ -173,10 +164,7 @@ class PreviewImageStore:
         """
         if not sources:
             return []
-        try:
-            stored = [self.persist_original_image(stem=stem, source_path=sources[0])]
-        except FileNotFoundError:  # the scanned page is gone: nothing to keep from it
-            return []
+        stored = [self.persist_original_image(stem=stem, source_path=sources[0])]
         for number, source in enumerate(sources[1:], start=2):
             try:
                 stored.append(

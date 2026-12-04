@@ -10,13 +10,13 @@ from pathlib import Path
 
 import pytest
 
-from teachers_teammate.application.composition import FileParts, build_app_services
+from teachers_teammate import composition
+from teachers_teammate.composition import FileParts, build_app_services
 from teachers_teammate.config import OcrConfig
 from teachers_teammate.domain.page_preparation import PreparationRecipe, PreparedPage
+from teachers_teammate.domain.page_preview import PreparedPreview
 from teachers_teammate.domain.setting_values import PreprocessMethod
 from teachers_teammate.infrastructure.onnx.store import ModelStore
-from teachers_teammate.infrastructure.stage_builder import PipelineComponentFactory
-from teachers_teammate.interfaces import PreparedPreview
 
 
 def _preview(tmp_path: Path, source: Path, ocr: OcrConfig) -> PreparedPreview:
@@ -55,7 +55,7 @@ def test_a_preview_without_preparation_is_the_original(tmp_path: Path, sample_pn
     )
 
     assert original == processed
-    assert steps == []
+    assert steps == ()
 
 
 @pytest.mark.use_case("Preview_Preprocessing")
@@ -72,7 +72,7 @@ def test_a_preview_of_the_automatic_preparation_writes_a_new_image(
     )
 
     assert original != processed
-    assert steps == ["grayscale"]
+    assert steps == ("grayscale",)
 
 
 @pytest.mark.use_case("Preview_Preprocessing")
@@ -114,11 +114,14 @@ def test_a_preview_applies_the_steps_a_page_needs(tmp_path: Path) -> None:
 
 
 @pytest.mark.use_case("Preview_Preprocessing")
-def test_a_preview_uses_the_preparer_of_the_runs_factory(tmp_path: Path, sample_png: Path) -> None:
+def test_a_preview_uses_the_preparer_a_run_applies(
+    tmp_path: Path, sample_png: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """
-    Given  services built with a component factory that has its own page preparer
+    Given  the app's one page preparer, which a run of this config would apply
     When   a preview is made
-    Then   that preparer is used, so the preview shows what a run of these services applies
+    Then   it builds that preparer for the first page, with no debug steps and the run's models,
+           so the preview shows what a run of these services applies
     """
     calls: list[tuple[Path, bool, ModelStore]] = []
 
@@ -130,17 +133,15 @@ def test_a_preview_uses_the_preparer_of_the_runs_factory(tmp_path: Path, sample_
         calls.append((tmp_dir, save_steps, store))
         return _StubPreparer()
 
+    monkeypatch.setattr(composition, "_build_page_preparer", _build_page_preparer)
     store = ModelStore(tmp_path / "models")
-    services = build_app_services(
-        files=FileParts(models=store),
-        component_factory=PipelineComponentFactory(build_page_preparer=_build_page_preparer),
-    )
+    services = build_app_services(files=FileParts(models=store))
 
     _original, _processed, steps = services.page_preview.prepare(
         sample_png, OcrConfig(preprocess_method=PreprocessMethod.AUTO), tmp_path
     )
 
-    assert steps == ["stub_step"]
+    assert steps == ("stub_step",)
     assert calls == [(tmp_path, False, store)]
 
 

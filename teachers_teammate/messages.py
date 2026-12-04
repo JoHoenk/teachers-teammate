@@ -57,6 +57,16 @@ class MessageKey(StrEnum):
     # ── The saved work ────────────────────────────────────────────────────────────
     WORK_SAVED_BY_NEWER_VERSION = "work_saved_by_newer_version"
 
+    # ── A run that broke off as a whole, or did not start ─────────────────────────
+    RUN_BROKE_OFF = "run_broke_off"
+    RUN_NOT_READY = "run_not_ready"
+
+    # ── What a run says about a file it cannot use, and why it does not start ──────
+    TEXT_IN_INPUT_FOLDER = "text_in_input_folder"
+    FILE_GONE = "file_gone"
+    RECOGNITION_OFF = "recognition_off"
+    UNEXPECTED_ERROR = "unexpected_error"
+
     # ── What a run says about a file and what it writes ───────────────────────────
     IMAGE_NOT_ENCODED = "image_not_encoded"
     IMAGE_NOT_WRITTEN = "image_not_written"
@@ -175,6 +185,26 @@ def message_of(error: BaseException) -> Message:
     if error.args and isinstance(error.args[0], Message):
         return error.args[0]
     return detail(str(error))
+
+
+def reported_message(error: BaseException) -> Message:
+    """Return the message a run reports for *error*: its own, or the one for a foreign error.
+
+    A foreign error's own words can quote the document that choked it, so an error that carries
+    no message of its own is reported as the run's own sentence.
+    """
+    said = message_of(error)
+    return unexpected_error() if said.key is MessageKey.DETAIL else said
+
+
+def reported_run_message(error: BaseException) -> Message:
+    """Return the message a run reports for *error* when it broke off as a whole.
+
+    ``reported_message`` words a file's row; this one words the run, which no file names.  A
+    foreign error's own words can quote a document, so they stay in the log.
+    """
+    said = message_of(error)
+    return run_broke_off() if said.key is MessageKey.DETAIL else said
 
 
 def log_failure(logger: logging.Logger, what: str, error: BaseException) -> None:
@@ -398,6 +428,46 @@ def model_list_error(service: str, status: int) -> Message:
 def work_saved_by_newer_version(name: str) -> Message:
     """Return why the saved work of *name* is left alone: a newer version of the app wrote it."""
     return Message(MessageKey.WORK_SAVED_BY_NEWER_VERSION, {"name": name})
+
+
+# ── A run that broke off as a whole ────────────────────────────────────────
+
+
+def run_broke_off() -> Message:
+    """What a run says when it stopped on an error no step expected, no file of it to name."""
+    return Message(MessageKey.RUN_BROKE_OFF)
+
+
+def run_not_ready(sentence: str, *, stage: str = "") -> Message:
+    """What a run says when an unmet requirement stopped it before it wrote anything.
+
+    *sentence* is the check's own wording of what is missing; *stage* names the step that
+    requirement belongs to, ``""`` when it belongs to the run itself.
+    """
+    return Message(MessageKey.RUN_NOT_READY, {"sentence": sentence, "stage": stage})
+
+
+# ── A run that does not start, and a file it cannot use ────────────────────
+
+
+def text_in_input_folder() -> Message:
+    """Why a run may not save its text files in the folder it reads its inputs from."""
+    return Message(MessageKey.TEXT_IN_INPUT_FOLDER)
+
+
+def file_gone() -> Message:
+    """What a run says about a file that was queued and is gone when its turn comes."""
+    return Message(MessageKey.FILE_GONE)
+
+
+def recognition_off(name: str) -> Message:
+    """Return why *name* is left out: it needs text recognition, which is switched off."""
+    return Message(MessageKey.RECOGNITION_OFF, {"name": name})
+
+
+def unexpected_error() -> Message:
+    """What a run says about a file that ended on an error no step expected."""
+    return Message(MessageKey.UNEXPECTED_ERROR)
 
 
 # ── What a run says about a file and what it writes ────────────────────────

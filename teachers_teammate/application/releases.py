@@ -1,4 +1,4 @@
-"""The update check as a service: ask the feed, apply the rule, offer the release or nothing."""
+"""The update check as a service: ask for the newest release, apply the rule, offer it or not."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import logging
 
 from ..domain.releases import DEVELOPMENT_VERSION, ReleaseOffer, newer_release
 from ..exceptions import ReleaseFeedError
-from .ports import ReleaseFeed
+from .ports import NewestRelease
 
 _logger = logging.getLogger(__name__)
 
@@ -18,8 +18,8 @@ class ReleaseService:
     ``__version__`` before the services are built is compared as that version.
     """
 
-    def __init__(self, feed: ReleaseFeed, installed_version: str) -> None:
-        self._feed = feed
+    def __init__(self, newest_release: NewestRelease, installed_version: str) -> None:
+        self._newest_release = newest_release
         self._installed_version = installed_version
 
     def newer_release(self) -> ReleaseOffer | None:
@@ -33,7 +33,7 @@ class ReleaseService:
         if self._installed_version == DEVELOPMENT_VERSION:
             return None
         try:
-            tag, url = self._feed.latest()
+            tag, url = self._newest_release()
         except ReleaseFeedError as exc:
             status = f" {exc.status}" if exc.status else ""
             limited = " (rate limited)" if exc.rate_limited else ""

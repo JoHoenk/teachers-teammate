@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from PySide6.QtCore import QObject
 from PySide6.QtWidgets import QDialog, QWidget
 
-from ..application.composition import AppServices
+from ..composition import AppServices
 from ..config import OcrConfig
 from ..domain.install_item import InstallItem
 from ._check_controller import CheckController

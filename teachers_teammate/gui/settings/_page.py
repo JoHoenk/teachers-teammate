@@ -34,7 +34,7 @@ from ...texts.settings import (
 )
 
 if TYPE_CHECKING:
-    from ...application.composition import AppServices
+    from ...composition import AppServices
 
 
 class SettingsPage(StrEnum):

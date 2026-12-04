@@ -1,5 +1,5 @@
 """
-DOCX document creator: implements :class:`~teachers_teammate.interfaces.DocumentCreator`.
+The Word builder behind :class:`~teachers_teammate.infrastructure.document_writer.OutputFiles`.
 
 Produces a landscape Word document in one of two layouts:
 
@@ -48,7 +48,6 @@ from ..domain.proofreading.review import (
 )
 from ..domain.task_text import Segment
 from ..domain.text import Text
-from ..interfaces import DocumentCreator
 from ..messages import kind_of
 from .docx_comments import BODY_PT, marks_for, write_marked_text
 
@@ -245,7 +244,7 @@ def _apply_style(run: Any, style: Style) -> None:
         run.font.subscript = True
 
 
-class DocxDocumentCreator(DocumentCreator):
+class DocxDocumentCreator:
     """Builds a landscape Word document with an image + OCR + correction table."""
 
     def __init__(self, *, fmt: str = "table", labels_language: str = "") -> None:

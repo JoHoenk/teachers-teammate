@@ -1,4 +1,4 @@
-"""The update check as a service: a fake feed stands in for GitHub."""
+"""The update check as a service: a stand-in stands in for GitHub's answer."""
 
 from __future__ import annotations
 
@@ -10,13 +10,13 @@ _RELEASE_PAGE = "https://github.com/JoHoenk/teachers-teammate/releases/tag/v1.0.
 
 
 class _FakeFeed:
-    """A feed that answers what it was given, or raises it."""
+    """Reads the newest release the test scripted: an answer, or a failure."""
 
     def __init__(self, answer: tuple[str, str] | Exception) -> None:
         self._answer = answer
         self.asked = 0
 
-    def latest(self) -> tuple[str, str]:
+    def __call__(self) -> tuple[str, str]:
         """Return the scripted answer, or raise the scripted failure."""
         self.asked += 1
         if isinstance(self._answer, Exception):
@@ -32,7 +32,7 @@ def test_a_newer_release_is_offered() -> None:
     """
     feed = _FakeFeed(("v1.0.0", _RELEASE_PAGE))
 
-    assert ReleaseService(feed=feed, installed_version="0.9.0").newer_release() == ReleaseOffer(
+    assert ReleaseService(feed, installed_version="0.9.0").newer_release() == ReleaseOffer(
         version="1.0.0", url=_RELEASE_PAGE
     )
     assert feed.asked == 1
@@ -46,7 +46,7 @@ def test_the_newest_release_offers_nothing() -> None:
     """
     feed = _FakeFeed(("v0.9.0", _RELEASE_PAGE))
 
-    assert ReleaseService(feed=feed, installed_version="0.9.0").newer_release() is None
+    assert ReleaseService(feed, installed_version="0.9.0").newer_release() is None
 
 
 def test_no_network_offers_nothing_and_writes_one_line(caplog) -> None:
@@ -58,7 +58,7 @@ def test_no_network_offers_nothing_and_writes_one_line(caplog) -> None:
     feed = _FakeFeed(ReleaseFeedError())
 
     with caplog.at_level("INFO", logger="teachers_teammate.application.releases"):
-        assert ReleaseService(feed=feed, installed_version="0.9.0").newer_release() is None
+        assert ReleaseService(feed, installed_version="0.9.0").newer_release() is None
 
     assert len(caplog.records) == 1
     line = caplog.records[0].getMessage()
@@ -75,7 +75,7 @@ def test_a_refused_answer_writes_the_status(caplog) -> None:
     feed = _FakeFeed(ReleaseFeedError(403, rate_limited=True))
 
     with caplog.at_level("INFO", logger="teachers_teammate.application.releases"):
-        assert ReleaseService(feed=feed, installed_version="0.9.0").newer_release() is None
+        assert ReleaseService(feed, installed_version="0.9.0").newer_release() is None
 
     line = caplog.records[0].getMessage()
     assert "403" in line
@@ -90,5 +90,5 @@ def test_a_development_build_asks_nobody() -> None:
     """
     feed = _FakeFeed(("v1.0.0", _RELEASE_PAGE))
 
-    assert ReleaseService(feed=feed, installed_version="0.0.0.dev0").newer_release() is None
+    assert ReleaseService(feed, installed_version="0.0.0.dev0").newer_release() is None
     assert feed.asked == 0

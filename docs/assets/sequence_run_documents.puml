@@ -31,7 +31,7 @@ CTRL -> WORKER : start()
 
 WORKER -> RUN : run_selected(config, files, progress)
 note right of RUN : keeps the computer awake\nfor the whole run
-RUN -> COORD : OCRPipeline.run()
+RUN -> COORD : RunBatch.run()
 loop for each file
   COORD -> FP : process(file)
   FP --> COORD : ProcessingResult

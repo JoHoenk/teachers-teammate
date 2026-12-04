@@ -30,7 +30,7 @@ from teachers_teammate.application.api_keys import ApiKeys
 from teachers_teammate.application.ports import LegacyKeyStore
 from teachers_teammate.domain.credentials import KeyLocation
 from teachers_teammate.infrastructure.credential_store import CredentialStore
-from teachers_teammate.application.composition import AppServices
+from teachers_teammate.composition import AppServices
 from teachers_teammate.application.context_choice import ContextChoice, context_choice
 from teachers_teammate.application.data_flow import sent_location, text_goes_online
 from teachers_teammate.application.speed_estimates import SpeedChoices, SpeedSummary

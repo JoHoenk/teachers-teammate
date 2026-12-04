@@ -27,10 +27,8 @@ import time
 
 from ..domain.proofreading.compared_result import key_of_stem
 from ..exceptions import StorageResolutionError
-from ..infrastructure.storage_root import artifacts_root
-from ..infrastructure.teacher_work_store import TeacherWorkStore
 from ..messages import kind_of
-from .ports import RunActivity
+from .ports import ResultCache, RunActivity, WorkLookup
 
 __all__ = ["STATE_FOLDER", "RunInProgressError", "StoredResults", "StoredSummary"]
 
@@ -63,9 +61,9 @@ class StoredResults:
         self,
         *,
         activity: RunActivity,
-        work_store: TeacherWorkStore,
+        work_store: WorkLookup,
+        cache: ResultCache,
         forget: Sequence[Callable[[], None]],
-        root: Path | None = None,
         compare: Callable[[], Path] | None = None,
         own_work: Callable[[], Sequence[Path]] | None = None,
     ) -> None:
@@ -76,12 +74,13 @@ class StoredResults:
         self._forget = tuple(forget)
         #: The teacher's own work, which only an explicit choice deletes.
         self._work_store = work_store
-        #: ``<storage root>/artifacts``: one folder per output folder.  ``None`` looks it up when
-        #: it is needed, so a computer without a writable cache folder still starts the app.
-        self._fixed_root = root
+        #: The results of earlier runs: the root they live under, and the folders below it.
+        #: The root is asked for when it is needed, so a computer without a writable cache folder
+        #: still starts the app.
+        self._cache = cache
         #: ``<storage root>/compare``: the answers of the model comparison, one folder per text.
         #: ``None`` when the app keeps none, or a callable that looks the folder up when it is
-        #: needed — for the same reason as :attr:`_fixed_root`.
+        #: needed — for the same reason as the cache's root.
         self._compare_of = compare
         #: The folders of the teacher's own work beside :attr:`_work_store`: deleted with it, and
         #: looked up only then.
@@ -149,10 +148,8 @@ class StoredResults:
 
     def _root(self) -> Path | None:
         """Return the folder of the cache, or ``None`` when there is no writable place for one."""
-        if self._fixed_root is not None:
-            return self._fixed_root
         try:
-            return artifacts_root()
+            return self._cache.root()
         except StorageResolutionError as exc:
             _logger.warning("No folder for stored results: %s", kind_of(exc))
             return None

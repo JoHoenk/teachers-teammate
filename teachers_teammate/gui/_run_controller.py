@@ -17,7 +17,7 @@ from PySide6.QtCore import QObject, QTimer
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QLabel, QProgressBar, QPushButton, QStyle, QWidget
 
-from ..application.composition import AppServices
+from ..composition import AppServices
 from ..config import Config
 from ..domain.ollama_discovery import WaitDetail
 from ..domain.performance_estimate import TimeRange

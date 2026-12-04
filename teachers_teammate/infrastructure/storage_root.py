@@ -47,7 +47,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
 import hashlib
 import logging
 import os
@@ -61,6 +60,7 @@ import platformdirs
 from platformdirs import user_cache_dir
 
 from ..config import override_folder
+from ..domain.storage import StorageRoot
 from ..exceptions import ConfigFileNotFoundError, ConfigFileNotWrittenError, StorageResolutionError
 from ..messages import (
     config_file_missing,
@@ -70,7 +70,6 @@ from ..messages import (
 )
 
 __all__ = [
-    "StorageRoot",
     "artifacts_root",
     "compare_root",
     "compute_cache_key",
@@ -89,14 +88,6 @@ __all__ = [
 
 _log = logging.getLogger(__name__)
 _APP_NAME = "teachers_teammate"
-
-
-@dataclass(frozen=True)
-class StorageRoot:
-    """Writable storage root plus the source that selected it."""
-
-    path: Path
-    source: str
 
 
 def override_root() -> Path | None:

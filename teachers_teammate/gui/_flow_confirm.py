@@ -10,8 +10,8 @@ from collections.abc import Sequence
 
 from PySide6.QtWidgets import QWidget
 
-from ..application.composition import AppServices
 from ..application.model_comparison import Candidate
+from ..composition import AppServices
 from ..config import Config
 from ..domain.data_location import DataFlow
 from ..texts import app as app_text

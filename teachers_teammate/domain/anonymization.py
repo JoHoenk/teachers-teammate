@@ -23,6 +23,9 @@ from .offset_map import OffsetMap
 #: A mapping from a placeholder token to the text it stands for.
 PlaceholderMap = Mapping[str, str]
 
+#: The map an anonymizer builds: placeholder token -> the original surface text.
+AnonymizationMap = dict[str, str]
+
 #: Value of ``anonymizer_secondary_model`` meaning "the model of the system language".
 SECONDARY_MODEL_AUTO = "auto:system"
 #: Value meaning "no extra detection model" (what an explicit "(none)" in the GUI stores).

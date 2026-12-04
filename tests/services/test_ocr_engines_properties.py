@@ -27,20 +27,12 @@ from teachers_teammate.domain.ocr_engines import (
     page_output,
 )
 from teachers_teammate.domain.setting_values import PreprocessMethod
-from teachers_teammate.infrastructure.onnx.store import ModelStore
-from teachers_teammate.infrastructure.stage_builder import (
-    PipelineComponentFactory,
-    StageBuilder,
-)
 from tests._places import locate
-from tests._properties import OCR_ENGINES, OCR_MODELS, OLLAMA_ADDRESSES
 from tests.conftest import make_key_facts
+from tests._properties import OCR_ENGINES, OCR_MODELS, OLLAMA_ADDRESSES
 
 #: The document a key is made for: it is never read, only its suffix is.
 _PAGE = Path("worksheet.pdf")
-
-#: Where a run's model files are when the app has downloaded none of them.
-_NO_MODELS = Path("no-model-folder")
 
 
 def _config(engine: str, *, model: str = "", language: str = "English") -> Config:
@@ -98,30 +90,6 @@ def test_the_page_an_engine_gets_follows_the_models_it_reads_with(engine: str) -
 
     assert output == ("gray" if info.reads_with_model else "colour")
     assert auto_identity(engine, ("turn",)) == (f"v{AUTO_VERSION}", output, "+turn")
-
-
-@given(engine=OCR_ENGINES)
-def test_the_lines_a_reader_gives_decide_the_reading_alongside(engine: str) -> None:
-    """
-    Given  an engine of the app, and a model folder without the built-in reader's files
-    When   what keeps the places of a scan's lines is built
-    Then   an engine that marks its own lines needs no second reading, and the other gets none
-    """
-    builder = StageBuilder(
-        config=_config(engine),
-        factory=PipelineComponentFactory(),
-        model_store=ModelStore(_NO_MODELS),
-        locate=locate,
-    )
-
-    places = builder.build_scan_places()
-
-    if _info(engine).line_places:
-        assert places is not None
-        assert places._alongside is None
-    else:
-        # Nothing to read alongside with: no mark, and no download either.
-        assert places is None
 
 
 @given(engine=OCR_ENGINES)

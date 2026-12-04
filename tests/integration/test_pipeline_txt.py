@@ -1,4 +1,4 @@
-"""Integration tests for text-file input through :class:`teachers_teammate.infrastructure.pipeline.OCRPipeline`.
+"""Integration tests for text-file input through :class:`teachers_teammate.application.run._session.RunBatch`.
 
 These tests exercise the real pipeline with the text ingestion lane and
 validate that OCR is bypassed for plain-text inputs.
@@ -15,8 +15,8 @@ import pytest
 
 from teachers_teammate.domain.proofreading.result import CorrectionOutcome
 from teachers_teammate.infrastructure.file_discovery import FileDiscovery
-from teachers_teammate.interfaces import ProgressCallbacks
-from teachers_teammate.infrastructure.pipeline import OCRPipeline
+from teachers_teammate.application.ports import ProgressCallbacks
+from teachers_teammate.application.run import RunBatch
 from teachers_teammate.domain.run_summary import FileOutcome, FileStatus
 from teachers_teammate.infrastructure.state_repository import StateRepository
 from teachers_teammate.infrastructure.storage_root import resolve_artifact_dir
@@ -29,7 +29,7 @@ from tests.fakes.fake_page_reader import FakePageReader
 def test_pipeline_run_txt_input_writes_raw_text_without_ocr(tmp_path: Path) -> None:
     """
     Given  a Config with one UTF-8 .txt file and correction disabled
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   the exit code is 0 and JSON cache state contains the original text content
     """
     cfg = make_config(
@@ -42,7 +42,7 @@ def test_pipeline_run_txt_input_writes_raw_text_without_ocr(tmp_path: Path) -> N
     source.write_text("First line\nSecond line", encoding="utf-8")
 
     rc = (
-        OCRPipeline(
+        RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
             dependencies=pipeline_dependencies(tmp_path),
@@ -60,7 +60,7 @@ def test_pipeline_run_txt_input_writes_raw_text_without_ocr(tmp_path: Path) -> N
 @pytest.mark.use_case("TXT_Ingestion_Without_OCR")
 def test_pipeline_txt_input_triggers_on_file_done_callback(tmp_path: Path) -> None:
     """
-    Given  an OCRPipeline with one .txt file and an on_file_done callback
+    Given  an RunBatch with one .txt file and an on_file_done callback
     When   run() completes
     Then   the callback reports success and includes the raw text payload
     """
@@ -79,7 +79,7 @@ def test_pipeline_txt_input_triggers_on_file_done_callback(tmp_path: Path) -> No
         seen.append(outcome)
 
     rc = (
-        OCRPipeline(
+        RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
             progress=ProgressCallbacks(on_file_done=_on_done),
@@ -100,7 +100,7 @@ def test_pipeline_txt_input_triggers_on_file_done_callback(tmp_path: Path) -> No
 def test_pipeline_txt_input_enters_correction_pipeline(tmp_path: Path) -> None:
     """
     Given  correction_enabled=True and a UTF-8 TXT file
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   the correction LLM is invoked with the TXT content and answer_text is stored in state
     """
     cfg = make_config(
@@ -116,7 +116,7 @@ def test_pipeline_txt_input_enters_correction_pipeline(tmp_path: Path) -> None:
     corrector = FakeCorrector(CorrectionOutcome("corrected text"))
 
     rc = (
-        OCRPipeline(
+        RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
             dependencies=pipeline_dependencies(tmp_path, corrector=corrector),
@@ -137,7 +137,7 @@ def test_pipeline_txt_input_enters_correction_pipeline(tmp_path: Path) -> None:
 def test_pipeline_txt_input_non_utf8_falls_back_to_latin1(tmp_path: Path) -> None:
     """
     Given  a TXT file whose bytes are not valid UTF-8 but are valid latin-1
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   returns 0 — TextInputProvider falls back to latin-1 and reads the file
     """
     cfg = make_config(
@@ -155,7 +155,7 @@ def test_pipeline_txt_input_non_utf8_falls_back_to_latin1(tmp_path: Path) -> Non
         seen.append(outcome.status)
 
     rc = (
-        OCRPipeline(
+        RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
             progress=ProgressCallbacks(on_file_done=_on_done),
@@ -173,7 +173,7 @@ def test_pipeline_saves_text_files_below_the_input_subfolder(tmp_path: Path) -> 
     """
     Given  a recursive run with text files switched on and two inputs of the same name in
            different subfolders
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   each text file is saved in its own subfolder of the output folder, so neither
            replaces the other
     """
@@ -190,7 +190,7 @@ def test_pipeline_saves_text_files_below_the_input_subfolder(tmp_path: Path) -> 
         (cfg.input_dir / name / "essay.txt").write_text(f"text of {name}", encoding="utf-8")
 
     rc = (
-        OCRPipeline(
+        RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
             dependencies=pipeline_dependencies(tmp_path),
@@ -212,7 +212,7 @@ def test_pipeline_refuses_text_files_in_the_input_folder_before_creating_it(
     """
     Given  a recursive run with text files whose not yet existing output folder lies in
            the input folder
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   it fails with 1, reports why, and creates neither the folder nor any file
     """
     cfg = make_config(tmp_path, correction_enabled=False, text_enabled=True, recursive=True)
@@ -223,7 +223,7 @@ def test_pipeline_refuses_text_files_in_the_input_folder_before_creating_it(
     reporter.error.side_effect = errors.append
 
     rc = (
-        OCRPipeline(
+        RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
             dependencies=pipeline_dependencies(tmp_path, reporter=reporter),
@@ -244,7 +244,7 @@ def test_pipeline_with_recognition_off_uses_text_files_and_skips_scans(
 ) -> None:
     """
     Given  recognition switched off and an input folder with a text file and an image
-    When   OCRPipeline.run() is called
+    When   RunBatch.run() is called
     Then   the text file is processed, the image is reported as skipped (not as failed),
            no OCR engine ran, and the exit code is 0
     """
@@ -263,7 +263,7 @@ def test_pipeline_with_recognition_off_uses_text_files_and_skips_scans(
     reader = FakePageReader()
 
     rc = (
-        OCRPipeline(
+        RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
             progress=ProgressCallbacks(on_file_done=events.append),
@@ -277,7 +277,7 @@ def test_pipeline_with_recognition_off_uses_text_files_and_skips_scans(
     by_name = {e.name: e for e in events}
     assert by_name["note.txt"].status is FileStatus.SAVED
     assert by_name["scan.png"].status is FileStatus.SKIPPED
-    assert "switched off" in by_name["scan.png"].error
+    assert "switched off" in str(by_name["scan.png"].error)
     assert reader.calls == []
 
 
@@ -305,7 +305,7 @@ def test_a_run_lets_no_log_line_hold_the_text_of_a_document(
 
     with caplog.at_level(logging.DEBUG):
         rc = (
-            OCRPipeline(
+            RunBatch(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
                 dependencies=pipeline_dependencies(tmp_path),

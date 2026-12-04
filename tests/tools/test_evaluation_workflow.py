@@ -12,11 +12,10 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from teachers_teammate.application.ports import ModelPort
+from teachers_teammate.application.ports import Corrector, ModelPort
 from teachers_teammate.domain.proofreading.edits import EditPart
 from teachers_teammate.domain.proofreading.result import CorrectionOutcome
 from teachers_teammate.domain.proofreading.review import CorrectionReview, EditNote
-from teachers_teammate.interfaces import Corrector
 
 from tools.evaluation.core.hashing import sha256_text
 from tools.evaluation.core.labels import ReferenceLabel

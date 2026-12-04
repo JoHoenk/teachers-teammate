@@ -15,12 +15,14 @@ from pathlib import Path
 
 from ..config import Config
 from ..domain.anonymization import AnonymizerConfig
-from ..domain.formatted_text import normalize_text_format
+from ..domain.formatted_text import PLAIN, normalize_text_format
+from ..domain.output_document import TEXT, WORD, OutputDocument
 from ..domain.output_files import feeds_inputs, output_path
 from ..domain.text import Text
 from .anonymization import AnonymizationService
 from .document_view import DocumentStateView
 from .documents import DocumentQueries
+from .ports import DocumentWriter
 
 
 class NothingToExport(ValueError):
@@ -53,11 +55,14 @@ class ExportService:
         *,
         documents: DocumentQueries,
         anonymization: AnonymizationService,
+        writer: DocumentWriter,
     ) -> None:
         # Read-only queries over the store: an export writes what the view holds.
         self._documents = documents
         # Personal-info removal, for the anonymized copy and the anonymized text file.
         self._anonymization = anonymization
+        # The one writer of output files, shared with the run.
+        self._writer = writer
 
     def export_docx(
         self,
@@ -76,24 +81,23 @@ class ExportService:
         Raises:
             NothingToExport: the document has no text to export.
         """
-        from ..infrastructure.docx_builder import DocxDocumentCreator  # noqa: PLC0415
-
         view = self._documents.load_view(config, source)
         if view is None or not view.transcription.strip():
             raise NothingToExport(source.name)
         chosen = options or DocxExport()
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        creator = DocxDocumentCreator(
-            fmt=chosen.docx_format, labels_language=chosen.labels_language
-        )
-        creator.create(
-            view.transcription,
-            view.corrected,
-            out_path,
-            source.stem,
-            source_image=view.preview_img or None,
-            text_format=normalize_text_format(view.text_format),
-            review=view.answer_review,
+        self._writer.write(
+            OutputDocument(
+                transcription=view.transcription,
+                path=out_path,
+                title=source.stem,
+                text_format=normalize_text_format(view.text_format),
+                kind=WORD,
+                corrected=view.corrected,
+                labels_language=chosen.labels_language,
+                layout=chosen.docx_format,
+                review=view.answer_review,
+                source_image=Path(view.preview_img) if view.preview_img else None,
+            )
         )
 
     def text_for_copy(
@@ -165,8 +169,15 @@ class ExportService:
             language=language,
             anonymizer_config=anonymizer_config,
         )
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(text, encoding="utf-8")
+        self._writer.write(
+            OutputDocument(
+                transcription=text,
+                path=out_path,
+                title=source.stem,
+                text_format=PLAIN,
+                kind=TEXT,
+            )
+        )
 
     @staticmethod
     def is_in_input_folder(folder: Path, input_dir: Path, *, recursive: bool) -> bool:

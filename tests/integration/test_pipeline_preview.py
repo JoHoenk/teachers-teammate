@@ -12,10 +12,12 @@ import shutil
 import pytest
 
 from teachers_teammate.infrastructure.file_discovery import FileDiscovery
-from teachers_teammate.infrastructure.pipeline import OCRPipeline
+from teachers_teammate.application.run import RunBatch
 from teachers_teammate.infrastructure.preview_image_store import PreviewImageStore
 from teachers_teammate.infrastructure.storage_root import document_stem, resolve_artifact_dir
+from teachers_teammate.texts import report as report_text
 from tests.conftest import make_config, pipeline_dependencies
+from tests.fakes.fake_reporter import FakeReporter
 
 
 @pytest.mark.use_case("Preview_Preprocessing")
@@ -35,7 +37,7 @@ def test_pipeline_run_preview_only_propagates_failure_for_corrupt_image(tmp_path
     corrupt_png = cfg.input_dir / "corrupt.png"
     corrupt_png.write_bytes(b"this is not a valid image file")
 
-    summary = OCRPipeline(
+    summary = RunBatch(
         cfg, FileDiscovery().collect_input_files(cfg), dependencies=pipeline_dependencies(tmp_path)
     ).run_preview_only()
 
@@ -67,9 +69,31 @@ def test_a_preview_run_keeps_the_stored_preview_of_a_file_named_page2(
     stored.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(sample_png, stored)
 
-    summary = OCRPipeline(
+    summary = RunBatch(
         cfg, FileDiscovery().collect_input_files(cfg), dependencies=pipeline_dependencies(tmp_path)
     ).run_preview_only()
 
     assert summary.exit_code == 0
     assert stored.is_file()
+
+
+@pytest.mark.use_case("Preview_Preprocessing")
+def test_a_preview_run_says_it_skipped_the_preparation_of_a_text_file(tmp_path: Path) -> None:
+    """
+    Given  a text file in the input folder, which no preparation reads
+    When   run_preview_only() is called
+    Then   the file succeeds and the run says the preparation was skipped
+    """
+    cfg = make_config(tmp_path, correction_enabled=False, docx_enabled=False)
+    (cfg.input_dir / "note.txt").write_text("plain text content", encoding="utf-8")
+    reporter = FakeReporter()
+
+    summary = RunBatch(
+        cfg,
+        FileDiscovery().collect_input_files(cfg),
+        dependencies=pipeline_dependencies(tmp_path, reporter=reporter),
+    ).run_preview_only()
+
+    assert summary.exit_code == 0
+    assert summary.succeeded == ("note.txt",)
+    assert report_text.PREPROCESSING_SKIPPED_TEXT in reporter.lines

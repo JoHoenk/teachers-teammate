@@ -16,6 +16,7 @@ from typing import cast
 import pytest
 
 from teachers_teammate.application.engines import ChunkingCorrector
+from teachers_teammate.application.ports import Corrector
 from teachers_teammate.domain.context_budget import BASE_NUM_CTX
 from teachers_teammate.domain.request_profile import DEFAULT_REQUEST_PROFILE, RequestProfile
 from teachers_teammate.exceptions import OllamaUnreachableError, StageError, StageErrorKind
@@ -24,7 +25,6 @@ from teachers_teammate.infrastructure.ollama_client import OllamaClient
 from teachers_teammate.infrastructure.ollama_request import ChatStats
 from teachers_teammate.infrastructure.onnx.store import ModelStore
 from teachers_teammate.infrastructure.speed_store import SampleStore
-from teachers_teammate.interfaces import Corrector
 from teachers_teammate.tool_composition import tool_connections, tool_engines
 from tests.conftest import make_config, text_engines
 from tools.evaluation.core.modes import ALL_STEPS, Exchange, Step

@@ -29,7 +29,7 @@ from teachers_teammate.infrastructure.onnx.store import ModelStore
 from teachers_teammate.domain.local_models import AUTO_VERSION
 from teachers_teammate.infrastructure.preprocessing.recipes import steps_for
 from teachers_teammate.infrastructure.preprocessing.steps import StepPipeline
-from teachers_teammate.interfaces import ImageUnit
+from teachers_teammate.domain.input_payload import ImageUnit
 
 from . import preprocessing_auto_golden_data as pictures
 

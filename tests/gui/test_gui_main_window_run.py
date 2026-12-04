@@ -10,7 +10,7 @@ import threading
 import pytest
 
 from teachers_teammate.application.documents import WorkedOn
-from teachers_teammate.application.run_checks import RunChecks, RunPreflight
+from teachers_teammate.application.run import RunChecks, RunPreflight
 from teachers_teammate.application.setup_plan import SetupService
 from teachers_teammate.domain.requirements import (
     IssueKind,
@@ -25,6 +25,7 @@ from teachers_teammate.gui._readiness_controller import ReadinessController
 from teachers_teammate.gui._results_table import ResultsTable
 from teachers_teammate.gui._types import FileDoneEvent
 from teachers_teammate.gui.settings import SettingsPage, SettingsResult
+from teachers_teammate.messages import detail
 from teachers_teammate.domain.ollama_discovery import (
     OLLAMA_DOWNLOAD_URL,
     WaitDetail,
@@ -225,7 +226,7 @@ def test_a_run_whose_files_failed_asks_nothing_and_counts_them(main_window, monk
                     source_id=f"/tmp/{name}",
                     name=name,
                     status=FileStatus.FAILED,
-                    error="OCR failed",
+                    error=detail("OCR failed"),
                 ),
                 ocr_s=1.0,
                 correction_s=0.0,

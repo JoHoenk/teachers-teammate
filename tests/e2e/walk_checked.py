@@ -23,7 +23,7 @@ from PySide6.QtWidgets import QDialog, QLabel, QVBoxLayout
 from teachers_teammate.gui import _dialogs
 from teachers_teammate.gui._run_controller import RunController
 from teachers_teammate.gui._run_start import RunStartController
-from teachers_teammate.infrastructure import stage_builder
+from teachers_teammate import composition
 from teachers_teammate.texts import dialogs as dlg
 from tests.e2e import walkthrough
 from tests.fakes.fake_ollama import FakeOllama, ProofreadingAnswers
@@ -49,7 +49,7 @@ def _reader_raises() -> None:
     def broken(*_args: object, **_kwargs: object) -> object:
         raise RuntimeError("the reader is broken")
 
-    stage_builder.PpOcrProcessor = broken  # ty: ignore[invalid-assignment]
+    composition.PpOcrProcessor = broken  # ty: ignore[invalid-assignment]
 
 
 def _unexpected_dialog() -> None:
@@ -115,7 +115,7 @@ def _hangs() -> None:
     def stuck(*_args: object, **_kwargs: object) -> object:
         time.sleep(3600)
 
-    stage_builder.PpOcrProcessor = stuck  # ty: ignore[invalid-assignment]
+    composition.PpOcrProcessor = stuck  # ty: ignore[invalid-assignment]
     walkthrough.WALK_S = HANG_WALK_S
 
 

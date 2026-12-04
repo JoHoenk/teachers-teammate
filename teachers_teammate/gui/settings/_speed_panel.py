@@ -39,7 +39,6 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ...application.composition import AppServices
 from ...application.speed_estimates import (
     CLASS_SET_FILES,
     SpeedChoices,
@@ -48,6 +47,7 @@ from ...application.speed_estimates import (
     StepEstimate,
     UnmeasuredStep,
 )
+from ...composition import AppServices
 from ...domain.hardware_profile import HardwareDetection
 from ...domain.model_catalog import find_spec
 from ...domain.model_tags import short_model_name

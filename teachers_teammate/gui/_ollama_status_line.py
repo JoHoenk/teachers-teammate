@@ -24,8 +24,8 @@ from PySide6.QtCore import QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QHideEvent, QShowEvent
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
-from ..application.composition import AppServices
 from ..application.ollama_server import OllamaStatus
+from ..composition import AppServices
 from ..domain.ollama_address import ServerPlace
 from ..domain.ollama_discovery import (
     OLLAMA_DOWNLOAD_URL,

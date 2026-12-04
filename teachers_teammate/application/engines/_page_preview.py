@@ -9,7 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ...interfaces import PreparedPreview
+from ...domain.page_preview import PreparedPreview
 from ...messages import preview_needs_images
 
 if TYPE_CHECKING:
@@ -54,4 +54,4 @@ class PagePreview:
         if image is None:
             raise ValueError(preview_needs_images(source.name))
         prepared = self._preparer_for(tmp_dir=tmp_dir).prepare(image, ocr.recipe)
-        return PreparedPreview(image, prepared.path, list(prepared.steps))
+        return PreparedPreview(image, prepared.path, prepared.steps)

@@ -27,14 +27,14 @@ from PySide6.QtWidgets import (
 )
 
 from .. import __version__ as _APP_VERSION
-from ..application.composition import (
+from ..application.queue import StageState
+from ..composition import (
     AppServices,
     diagnostics_phase,
     inject_addon_packages_dir,
     start_diagnostics,
     start_logging,
 )
-from ..application.queue import StageState
 from ..config import Config
 from ..domain.data_location import DataFlow
 from ..domain.install_item import InstallItem

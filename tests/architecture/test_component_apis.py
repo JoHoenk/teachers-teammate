@@ -1,10 +1,16 @@
-"""A component is called through its ``__init__``: the text engines' private modules stay inside.
+"""A component is called through its ``__init__``: the private modules stay inside.
 
-``application/engines/`` is one component with one API: its ``__init__`` names what a caller may
-use — the registry, the builders, the exchange.  A module of its own that nobody outside calls is
-free to change shape, so the app, the tools and the tests import the package and never
-``engines._chunking``.  ``PRIVATE_USERS`` lists the tests that do reach inside, because they test
-the parts themselves; the list only shrinks.
+``application/engines/`` and ``application/run/`` are two components with one API each: the
+``__init__`` names what a caller may use — the registry, the builders, the exchange; the run
+service, the checks, the preflight.  A module of its own that nobody outside calls is free to
+change shape, so the app, the tools and the tests import the package and never ``run._session``.
+``PRIVATE_USERS`` and ``RUN_PRIVATE_USERS`` list the tests that do reach inside, because they test
+the parts themselves; the lists only shrink, and ``RUN_PRIVATE_USERS`` says what each one reaches
+for.
+
+A component also exports what the composition root alone assembles: ``TRANSITIONAL`` for the
+engines, ``ROOT_ONLY`` for the run.  No app or tool module outside the composition root imports
+those; a test may, and its private imports are what ``RUN_PRIVATE_USERS`` counts.
 """
 
 from __future__ import annotations
@@ -14,14 +20,16 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from tests._repo import PACKAGE, package_root, repo_root, tools_root
+from tests.architecture.test_layer_imports import COMPOSITION_MODULES
 
 ENGINES = f"{PACKAGE}.application.engines"
+RUN = f"{PACKAGE}.application.run"
 
 #: The tests that import a private module of the engines: they test the engine's own parts.  A new
 #: entry needs a reason, and the list only shrinks.
 PRIVATE_USERS = frozenset(
     {
-        "tests/adapters/test_cache_service.py",
+        "tests/services/test_freshness.py",
         "tests/services/test_exchange_schemas.py",
         "tests/e2e/walkthrough.py",
         "tests/fakes/fake_ollama.py",
@@ -34,6 +42,29 @@ PRIVATE_USERS = frozenset(
         "tests/services/test_scan_places.py",
     }
 )
+
+#: The tests that import a private module of the run, and the name each reaches for: they test that
+#: part itself.  The list only shrinks, and no entry stays without a reason.
+RUN_PRIVATE_USERS = {
+    "tests/adapters/test_logging_setup.py": "_files.run_files, _results.ProcessingResult",
+    "tests/integration/test_log_holds_no_error_words.py": "_preprocess, patched",
+    "tests/services/_service_helpers.py": "_freshness.CacheReconciliationService",
+    "tests/services/test_commands_service.py": "_freshness.CacheContext",
+    "tests/services/test_documents_service.py": "_freshness.CacheContext",
+    "tests/services/test_file_processor.py": "_file, _preprocess, _names, _freshness",
+    "tests/services/test_freshness.py": "_freshness, the part itself",
+    "tests/services/test_preprocess_service.py": "_preprocess, the part itself",
+    "tests/services/test_run_files.py": "_files.run_files, _results.ProcessingResult",
+    "tests/services/test_run_samples.py": "_samples.LOAD_THRESHOLD_S",
+    "tests/services/test_stages.py": "_stages, the part itself",
+    "tests/services/test_task_marks.py": "_file.FileProcessor, _freshness.CacheContext",
+    "tests/services/test_task_text_pass.py": "_task_text_pass.mark_task_text",
+}
+
+
+def _folder_of(component: str) -> Path:
+    """Return the folder of *component*, a dotted module below the package."""
+    return package_root().joinpath(*component.split(".")[1:])
 
 
 def _module_parts(path: Path) -> list[str]:
@@ -56,37 +87,37 @@ def _absolute(node: ast.ImportFrom, parts: list[str]) -> str:
     return ".".join([*base, *([node.module] if node.module else [])])
 
 
-def _private_imports(path: Path) -> set[str]:
-    """Return every private name of the engines *path* imports, as ``module.name``."""
+def _private_imports(path: Path, component: str) -> set[str]:
+    """Return every name *path* imports from a private module of *component*, as ``module.name``."""
     parts = _module_parts(path)
     found: set[str] = set()
     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
         if isinstance(node, ast.Import):
-            found |= {alias.name for alias in node.names if alias.name.startswith(f"{ENGINES}.")}
+            found |= {alias.name for alias in node.names if alias.name.startswith(f"{component}.")}
         elif isinstance(node, ast.ImportFrom):
             module = _absolute(node, parts)
-            if module.startswith(f"{ENGINES}."):
+            if module.startswith(f"{component}."):
                 found.add(module)
-            elif module == ENGINES:
+            elif module == component:
                 found |= {f"{module}.{alias.name}" for alias in node.names if alias.name[0] == "_"}
     return found
 
 
-def _sources() -> Iterator[Path]:
-    """Yield every module of the app outside the engines, of the tools and of the tests."""
-    engines = package_root() / "application" / "engines"
+def _sources(component: str) -> Iterator[Path]:
+    """Yield every module of the app outside *component*, of the tools and of the tests."""
+    inside = _folder_of(component)
     for top in (package_root(), tools_root(), repo_root() / "tests"):
         for path in sorted(top.rglob("*.py")):
-            if engines not in path.parents:
+            if inside not in path.parents:
                 yield path
 
 
-def _reach_inside() -> dict[str, set[str]]:
-    """Return ``module -> the private engine names it imports``, for the modules that reach in."""
+def _reach_inside(component: str) -> dict[str, set[str]]:
+    """Return ``module -> the private names of *component* it imports``, for the modules that do."""
     root = repo_root()
     reaching = {}
-    for path in _sources():
-        found = _private_imports(path)
+    for path in _sources(component):
+        found = _private_imports(path, component)
         if found:
             reaching[path.relative_to(root).as_posix()] = found
     return reaching
@@ -99,7 +130,9 @@ def test_only_the_tests_listed_reach_inside_the_engines() -> None:
     Then   each names the package and no private module of it, except in the listed tests
     """
     violations = {
-        name: sorted(found) for name, found in _reach_inside().items() if name not in PRIVATE_USERS
+        name: sorted(found)
+        for name, found in _reach_inside(ENGINES).items()
+        if name not in PRIVATE_USERS
     }
 
     assert violations == {}, "these modules import a private engine module, not the package's API"
@@ -111,9 +144,37 @@ def test_the_list_of_tests_that_reach_inside_is_all_of_them() -> None:
     When   the two are held against each other
     Then   they are the same set, so a test that stops reaching inside leaves the list with it
     """
-    reaching = set(_reach_inside())
+    reaching = set(_reach_inside(ENGINES))
 
     assert sorted(PRIVATE_USERS - reaching) == [], "these tests no longer reach inside: drop them"
+
+
+def test_only_the_tests_listed_reach_inside_the_run() -> None:
+    """
+    Given  the modules of the app outside ``application/run/``, of the tools and of the tests
+    When   their imports of the run are read, also the ones inside functions
+    Then   each names the package and no private module of it, except in the listed tests
+    """
+    violations = {
+        name: sorted(found)
+        for name, found in _reach_inside(RUN).items()
+        if name not in RUN_PRIVATE_USERS
+    }
+
+    assert violations == {}, "these modules import a private run module, not the package's API"
+
+
+def test_the_list_of_tests_that_reach_inside_the_run_is_all_of_them() -> None:
+    """
+    Given  the tests ``RUN_PRIVATE_USERS`` lists and the tests that import a private run module
+    When   the two are held against each other
+    Then   they are the same set, so a test that stops reaching inside leaves the list with it
+    """
+    reaching = set(_reach_inside(RUN))
+
+    assert sorted(set(RUN_PRIVATE_USERS) - reaching) == [], (
+        "these tests no longer reach inside: drop them"
+    )
 
 
 #: What the engines offer by the target (``docs/architecture.md`` → "Text engines").
@@ -125,6 +186,8 @@ API = frozenset(
         "Exchange",
         "ExchangeFactory",
         "ExchangeResult",
+        "JobAdditions",
+        "NOTHING_ADDED",
         "PagePorts",
         "PagePreview",
         "PageReadingService",
@@ -142,8 +205,8 @@ API = frozenset(
     }
 )
 
-#: Exported only because the run's modules in the infrastructure, or the tools, still build these
-#: parts themselves.  The list only shrinks; a name leaves it once no app or tool module imports it.
+#: Exported only because the run's modules, or the tools, still build these parts themselves.  The
+#: list only shrinks; a name leaves it once no app or tool module imports it.
 TRANSITIONAL = frozenset(
     {
         "ChunkingCorrector",
@@ -160,10 +223,30 @@ TRANSITIONAL = frozenset(
     }
 )
 
+#: What the Run offers to the window and the command line: whether a run may start, what one start
+#: over the selected files is (``docs/architecture.md`` → "Run").
+RUN_API = frozenset({"RunChecks", "RunPreflight", "RunService"})
 
-def _exported() -> set[str]:
-    """Return the names of the engines' ``__all__``, read from the source."""
-    tree = ast.parse((package_root() / "application" / "engines" / "__init__.py").read_text())
+#: Exported only because the composition root assembles a run's parts itself.  No app or tool
+#: module outside ``COMPOSITION_MODULES`` imports these; a test may, and the private modules it
+#: reaches are what ``RUN_PRIVATE_USERS`` counts.  The list only shrinks.
+ROOT_ONLY = frozenset(
+    {
+        "CheckServices",
+        "EngineJob",
+        "RunBatch",
+        "RunDependencies",
+        "RunParts",
+        "RunStatsCollector",
+        "StepSampler",
+        "TaskTextService",
+    }
+)
+
+
+def _exported_of(component: str) -> set[str]:
+    """Return the names *component*'s ``__init__`` lists in ``__all__``, read from the source."""
+    tree = ast.parse((_folder_of(component) / "__init__.py").read_text())
     for node in tree.body:
         if isinstance(node, ast.Assign) and any(
             isinstance(target, ast.Name) and target.id == "__all__" for target in node.targets
@@ -172,12 +255,12 @@ def _exported() -> set[str]:
     return set()
 
 
-def _imported_from_engines(path: Path) -> set[str]:
-    """Return the names *path* imports from the engines' package."""
+def _imported_from(path: Path, component: str) -> set[str]:
+    """Return the names *path* imports from *component*'s package."""
     parts = _module_parts(path)
     found: set[str] = set()
     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-        if isinstance(node, ast.ImportFrom) and _absolute(node, parts) == ENGINES:
+        if isinstance(node, ast.ImportFrom) and _absolute(node, parts) == component:
             found |= {alias.name for alias in node.names}
     return found
 
@@ -189,7 +272,17 @@ def test_the_engines_export_their_api_and_the_listed_transitional_names() -> Non
     Then   it is exactly the two, and no name is in both
     """
     assert not API & TRANSITIONAL
-    assert _exported() == API | TRANSITIONAL
+    assert _exported_of(ENGINES) == API | TRANSITIONAL
+
+
+def test_the_run_exports_its_api_and_the_root_only_names() -> None:
+    """
+    Given  the run's ``__all__``
+    When   it is held against the target API and the names only the composition root assembles
+    Then   it is exactly the two, and no name is in both
+    """
+    assert not RUN_API & ROOT_ONLY
+    assert _exported_of(RUN) == RUN_API | ROOT_ONLY
 
 
 def test_every_transitional_name_still_has_a_caller() -> None:
@@ -201,6 +294,27 @@ def test_every_transitional_name_still_has_a_caller() -> None:
     used: set[str] = set()
     for top in (package_root(), tools_root()):
         for path in top.rglob("*.py"):
-            used |= _imported_from_engines(path)
+            used |= _imported_from(path, ENGINES)
 
     assert sorted(TRANSITIONAL - used) == [], "no caller left: drop these from the API"
+
+
+def test_only_a_composition_module_imports_a_root_only_name() -> None:
+    """
+    Given  the names the run exports only for the composition root
+    When   every app and tool module outside the composition modules is read
+    Then   none imports one of them: what a run is built from is the root's to hold, and a window,
+           a command or a tool takes the API
+    """
+    root = repo_root()
+    package = package_root()
+    violations: dict[str, list[str]] = {}
+    for path in sorted([*package.rglob("*.py"), *tools_root().rglob("*.py")]):
+        below = path.relative_to(package).as_posix() if path.is_relative_to(package) else ""
+        if below in COMPOSITION_MODULES:
+            continue
+        names = _imported_from(path, RUN) & ROOT_ONLY
+        if names:
+            violations[path.relative_to(root).as_posix()] = sorted(names)
+
+    assert violations == {}, "only a composition module assembles a run: take the API instead"

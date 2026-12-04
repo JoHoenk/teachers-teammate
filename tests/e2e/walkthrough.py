@@ -55,7 +55,7 @@ import threading
 import time
 import tomllib
 import traceback
-from typing import Any
+from typing import Any, cast
 
 from docx import Document
 from PIL import Image, ImageDraw, ImageFont
@@ -95,9 +95,8 @@ from PySide6.QtWidgets import (
 from teachers_teammate import __version__
 from teachers_teammate.application.check_document import CheckDocument
 from teachers_teammate.application.check_items import ItemKind
-from teachers_teammate.application.composition import AppServices, build_app_services
+from teachers_teammate.composition import AppServices, build_app_services
 from teachers_teammate.application.queue import StageState
-from teachers_teammate.application.run import state_store_for
 from teachers_teammate.config import Config
 from teachers_teammate.domain.local_models import PRIVACY_ADDON_ID
 from teachers_teammate.domain.providers import OLLAMA_PROVIDER
@@ -121,6 +120,7 @@ from teachers_teammate.gui._worker import OCRWorker, detached_workers_running
 from teachers_teammate.gui.composition import build_main_window
 from teachers_teammate.gui.settings import SettingsPage, SettingsWindow
 from teachers_teammate.application.engines._schemas import Category
+from teachers_teammate.infrastructure.result_cache import ResultFolders
 from teachers_teammate.infrastructure.state_repository import StateRepository
 from teachers_teammate.infrastructure.storage_root import compare_root, resolve_data_folder
 from teachers_teammate.settings_schema import SETTINGS
@@ -403,6 +403,12 @@ def _page(words: str) -> Image.Image:
         (40, 80), words, fill=(0, 0, 0), font=ImageFont.load_default(size=48)
     )
     return image
+
+
+def _state_store(config: Config) -> StateRepository:
+    """Return the store of *config*'s document results, as the app keeps them."""
+    cache = ResultFolders().for_output(config.output_dir, debug=config.debug)
+    return cast(StateRepository, cache.documents)
 
 
 def _shifted(review: CorrectionReview) -> CorrectionReview:
@@ -1734,7 +1740,7 @@ class Walk:
         """
         pdf = self._source(PDF_NAME)
         config = self._config()
-        store = state_store_for(config, repository=StateRepository)
+        store = _state_store(config)
         state = store.load(Path(pdf))
         review = None if state is None else CorrectionReview.from_dict(state.answer_review)
         if state is None or review is None or not review.edits:
@@ -2183,7 +2189,7 @@ class Walk:
         """
         original = self._inputs()
         other = self._root / INPUT_FOLDER.upper()
-        store = state_store_for(self._config(), repository=StateRepository)
+        store = _state_store(self._config())
         for name in (PNG_NAME, PDF_NAME, TXT_NAME):
             if store.state_path_for_input(other / name) != store.state_path_for_input(
                 original / name
@@ -2363,7 +2369,7 @@ class Walk:
                 "the documents the walk wrote",
             )
         config = self._config()
-        store = state_store_for(config, repository=StateRepository)
+        store = _state_store(config)
         queued = self._table().queued_source_ids()
         for source_id in queued:
             name = Path(source_id).name

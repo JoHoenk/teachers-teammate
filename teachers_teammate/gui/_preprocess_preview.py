@@ -6,6 +6,7 @@ background pool; the dialog shows the two pictures side by side.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 import shutil
 from typing import cast
@@ -21,9 +22,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..application.composition import AppServices
+from ..composition import AppServices
 from ..config import OcrConfig
-from ..interfaces import PreparedPreview
+from ..domain.page_preview import PreparedPreview
 from ..messages import message_of
 from ..texts import dialogs as dlg
 from ..texts.models import PREVIEW_ZOOM_HINT, preview_title
@@ -127,7 +128,7 @@ class PreprocessPreview(QObject):
         self,
         orig_path: Path | None,
         proc_path: Path | None,
-        steps: list[str] | None,
+        steps: Sequence[str] | None,
         error: BaseException | None,
         ocr_config: OcrConfig,
         tmp_dir: Path,

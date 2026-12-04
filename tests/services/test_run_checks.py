@@ -3,15 +3,14 @@ server, the models, the stages and the memory."""
 
 from __future__ import annotations
 
-from __future__ import annotations
 import dataclasses
 from pathlib import Path
 import sys
 from unittest.mock import patch
 import pytest
 from teachers_teammate.domain.setting_values import PreprocessMethod
-from teachers_teammate.application.composition import inject_addon_packages_dir
-from teachers_teammate.application.run_checks import RunChecks, RunPreflight
+from teachers_teammate.composition import inject_addon_packages_dir
+from teachers_teammate.application.run import RunChecks, RunPreflight
 from teachers_teammate.domain.output_files import FolderProblem
 from teachers_teammate.domain.requirements import IssueKind, RequirementIssue
 from teachers_teammate.domain.document_texts import document_texts, fix_reading
@@ -21,11 +20,13 @@ from teachers_teammate.texts.issues import issue_text
 from tests.conftest import fake_reader_store, make_config
 from tests.fakes.fake_addon_packages import FakeAddonPackages
 from tests.fakes.fake_hardware_probe import FakeHardwareProbe
+from tests.fakes.fake_input_reader import FakeInputReader
 from tests.fakes.fake_ollama_program import FakeOllamaProgram
+from tests.fakes.fake_result_cache import FakeResultCache
 from ._service_helpers import (
     _change_work,
     _computer,
-    _discovery_of,
+    _input_reader_of,
     _texts_of,
     _make_svc,
     _ollama_config,
@@ -368,7 +369,7 @@ def test_preflight_blocks_ollama_cloud_ocr_model_without_contacting_the_server(
     Then   the run is refused first, with the reason, and Ollama is never asked
     """
     server = _server_answers([])
-    svc = _make_svc(discovery=_discovery_of("page.png"), ollama=server)
+    svc = _make_svc(inputs=_input_reader_of("page.png"), ollama=server)
     cfg = _ollama_config(tmp_path, ocr_model="qwen3-vl:235b-cloud")
 
     result = svc.run_checks.check_run_preflight(cfg)
@@ -386,7 +387,7 @@ def test_preflight_blocks_online_ocr_engine(tmp_path: Path) -> None:
     """
     cfg = make_config(tmp_path, ocr_engine="langchain")
 
-    result = _make_svc(discovery=_discovery_of("page.png")).run_checks.check_run_preflight(cfg)
+    result = _make_svc(inputs=_input_reader_of("page.png")).run_checks.check_run_preflight(cfg)
 
     assert result.blocked is True
     assert "whole page" in result.ocr_not_allowed
@@ -399,7 +400,7 @@ def test_preflight_refuses_cloud_ocr_settings_whatever_the_files(tmp_path: Path)
     When   the run preflight is computed
     Then   OCR is still refused: the rule belongs to the settings, not to which files are run
     """
-    svc = _make_svc(discovery=_discovery_of("a.txt", "b.TXT"))
+    svc = _make_svc(inputs=_input_reader_of("a.txt", "b.TXT"))
     cfg = _ollama_config(tmp_path, ocr_model="qwen3-vl:235b-cloud", correction_enabled=False)
 
     result = svc.run_checks.check_run_preflight(cfg)
@@ -1059,17 +1060,15 @@ def test_recognition_plan_separates_files_with_text_from_scans(tmp_path: Path) -
     Then   the text file, the recognised image and the text PDF are readable; the image and
            the scanned PDF are the scans a run leaves out
     """
-    svc = _make_svc()
     files = [tmp_path / n for n in ("a.txt", "scan.png", "done.jpg", "typed.pdf", "scanned.pdf")]
     for file in files:
         file.write_bytes(b"x")
-    has_text = {"typed.pdf"}
+    has_text = {tmp_path / "typed.pdf"}
+    svc = _make_svc(
+        inputs=FakeInputReader(files, text_layers={file: file in has_text for file in files})
+    )
 
-    with patch(
-        "teachers_teammate.infrastructure.input_providers.pdf_has_text_layer",
-        side_effect=lambda path, mode: path.name in has_text,
-    ):
-        plan = svc.run_checks._plan_recognition(files, recognised={tmp_path / "done.jpg"})
+    plan = svc.run_checks._plan_recognition(files, recognised={tmp_path / "done.jpg"})
 
     assert [p.name for p in plan.readable] == ["a.txt", "done.jpg", "typed.pdf"]
     assert [p.name for p in plan.skipped] == ["scan.png", "scanned.pdf"]
@@ -1081,15 +1080,11 @@ def test_recognition_plan_treats_an_unreadable_pdf_as_readable(tmp_path: Path) -
     When   the service plans a run with text recognition switched off
     Then   the PDF is not guessed to be a scan: the run reports the real problem
     """
-    svc = _make_svc()
     broken = tmp_path / "broken.pdf"
     broken.write_bytes(b"not a pdf")
+    svc = _make_svc(inputs=FakeInputReader([broken], unreadable=[broken]))
 
-    with patch(
-        "teachers_teammate.infrastructure.input_providers.pdf_has_text_layer",
-        side_effect=RuntimeError("corrupt"),
-    ):
-        plan = svc.run_checks._plan_recognition([broken])
+    plan = svc.run_checks._plan_recognition([broken])
 
     assert plan.skipped == ()
 
@@ -1208,7 +1203,7 @@ def test_preflight_looks_at_the_teachers_work_only_when_asked(tmp_path: Path) ->
             _texts_of(repo, source, work), text_of("the essay", "plain")
         ).texts.work_or_raise(),
     )
-    svc = _make_svc(state_repository_factory=lambda _config: repo)
+    svc = _make_svc(result_cache=FakeResultCache(repo))
 
     with patch.object(svc.run_checks, "_check_requirements", return_value=RunPreflight()):
         plain = svc.run_checks.check_run_preflight(made, files=[source])

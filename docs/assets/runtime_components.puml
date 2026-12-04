@@ -15,24 +15,24 @@ package "gui/ · cli.py" {
 }
 
 package "application/  (AppServices: one instance per process)" {
-  [RunService\n(runs the files)] as RUN
+  [RunService\n(the run's API: files, preview)] as RUN
   [RunChecks\n(what a run is asked first)] as CHECKS
   [DocumentQueries\n(reads)] as QUERY
   [DocumentCommands\n(writes)] as CMD
   [ProviderService · ReaderService · AddonService ·\nAnonymizationService · DataFlowService · ...] as OTHER
 }
 
-package "infrastructure/workflow" {
-  [OCRPipeline\n(composition root of one run)] as PIPE
+package "application/run  (the run)" {
+  [RunBatch\n(composition root of one run)] as PIPE
   [run_files()] as COORD
   [FileProcessor\none file, all stages] as FP
   [CacheReconciliationService] as CACHE
   [PreprocessService] as PREP
-  [OCRStageService] as OCRSVC
+  [ReadingStage · CorrectionStage · ReviewStage ·\nOutputWriter] as OCRSVC
 }
 
 package "Stages" {
-  interface "Ports (core: interfaces.py)\nImagePreprocessor · OCRProcessor · Anonymizer ·\nCorrector · Evaluator · DocumentCreator" as PORTS
+  interface "Ports (application/ports.py)\nPagePreparer · PageReader · NameHider ·\nCorrector · Evaluator · DocumentWriter" as PORTS
   [Implementations (infrastructure/)\nStepPipeline · OllamaOCRProcessor · PpOcrProcessor ·\nSpacyAnonymizer · ChunkingCorrector → ExchangeCorrector → ModelPort ·\nPortEvaluator · DocxDocumentCreator] as IMPL
 }
 

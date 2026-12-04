@@ -7,7 +7,8 @@ from unittest.mock import ANY, MagicMock, patch
 
 import pytest
 
-from teachers_teammate.application.composition import AppServices, FileParts, build_app_services
+from teachers_teammate.composition import AppServices, FileParts, Overrides, build_app_services
+from teachers_teammate.domain.document_state import CorrectionRecord, OcrResult
 from teachers_teammate.application.export import (
     ExportService,
     NothingToExport,
@@ -16,19 +17,21 @@ from teachers_teammate.application.export import (
 from teachers_teammate.domain.anonymization import AnonymizerConfig
 from teachers_teammate.domain.teacher_work import text_identity
 from teachers_teammate.infrastructure.state_repository import (
-    OcrResultRecord,
     StateRepository,
     compute_file_hash,
 )
 from tests.conftest import fake_reader_store, make_config
+from tests.fakes.fake_input_reader import FakeInputReader
+from tests.fakes.fake_result_cache import FakeResultCache
 
 
 def _services(repo: StateRepository | None = None, *, tmp_path: Path | None = None) -> AppServices:
     """Return the services of an entry point, over *repo* when the test has a stored document."""
     return build_app_services(
-        discovery=MagicMock(),
-        pipeline_factory=MagicMock(),
-        state_repository_factory=(lambda _path: repo) if repo else MagicMock(),
+        overrides=Overrides(
+            inputs=FakeInputReader(),
+            result_cache=FakeResultCache(repo or MagicMock()),
+        ),
         files=FileParts(models=fake_reader_store(tmp_path) if tmp_path else None),
     )
 
@@ -48,7 +51,7 @@ def _services_with_document(
     state = repo.record_ocr_result(
         source,
         repo.load_or_create(source, compute_file_hash(source)),
-        OcrResultRecord(
+        OcrResult(
             source_hash=compute_file_hash(source),
             reading=reading,
             preview_img="",
@@ -62,10 +65,12 @@ def _services_with_document(
         repo.record_correction_result(
             source,
             state,
-            answer_text=corrected,
-            correction_config_hash="corr",
-            answer_review=review,
-            source_hash=text_identity(reading),
+            CorrectionRecord(
+                answer_text=corrected,
+                correction_config_hash="corr",
+                answer_review=review,
+                source_hash=text_identity(reading),
+            ),
         )
     return _services(repo, tmp_path=tmp_path / "reader"), source
 

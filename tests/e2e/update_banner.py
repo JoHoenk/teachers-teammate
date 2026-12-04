@@ -8,7 +8,7 @@ banner a teacher would see is there.  A break in any link looks exactly like "no
 nothing a teacher reports would show it.
 
 It claims an old version of itself first (``OLD_VERSION``), so a published release is newer than
-this build.  ``application.composition`` reads the version when the services are built, so the
+this build.  ``composition`` reads the version when the services are built, so the
 override only has to come before that.
 
 A refused answer is not the same as no answer.  GitHub answers ``403`` or ``429`` with
@@ -127,7 +127,7 @@ def _seen_setup() -> None:
 
 def _services() -> Any:
     """Return the app's services, built the way the app builds them at start."""
-    from teachers_teammate.application.composition import build_app_services  # noqa: PLC0415
+    from teachers_teammate.composition import build_app_services  # noqa: PLC0415
 
     return build_app_services()
 

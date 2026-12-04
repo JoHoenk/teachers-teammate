@@ -3,7 +3,7 @@
 One essay is stored in two places, and for a reason: the cache can be rebuilt and holds what the
 models produced, the work folder holds what the teacher cannot produce again.  This module is
 where the two meet for a reader or a writer — a run holds both itself, in its
-:class:`~teachers_teammate.infrastructure.workflow.cache_service.CacheContext`, while the window
+:class:`~teachers_teammate.application.run._freshness.CacheContext`, while the window
 and the CLI come here.
 
 Three calls: :meth:`FileDocumentStore.load` says what the two stores hold of a document,
@@ -21,6 +21,7 @@ from collections.abc import Callable
 from dataclasses import replace
 import logging
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from ..domain.document_state import DocumentState, StoredDocument, document_texts_of
 from ..domain.document_texts import (
@@ -36,8 +37,10 @@ from ..domain.stages import Stage, normalize_stage
 from ..domain.teacher_work import TeacherWork, WorkTooNewError
 from ..messages import kind_of
 from .ocr_formats import text_of
-from .state_repository import StateRepository, compute_file_hash_cached
-from .teacher_work_store import TeacherWorkStore
+from .state_repository import compute_file_hash_cached
+
+if TYPE_CHECKING:
+    from ..application.ports import DocumentCache, WorkLookup
 
 _logger = logging.getLogger(__name__)
 
@@ -45,7 +48,7 @@ _logger = logging.getLogger(__name__)
 class FileDocumentStore:
     """The texts of one document, over the cache state and the work file it is stored in."""
 
-    def __init__(self, state_store: StateRepository, work_store: TeacherWorkStore) -> None:
+    def __init__(self, state_store: DocumentCache, work_store: WorkLookup) -> None:
         self._state_store = state_store
         self._work_store = work_store
 

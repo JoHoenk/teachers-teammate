@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 
 from teachers_teammate.application import setup_plan
-from teachers_teammate.application.composition import build_app_services
+from teachers_teammate.composition import build_app_services
 from teachers_teammate.application.ollama_server import OllamaStatus
 from teachers_teammate.application.setup_plan import (
     HandIn,

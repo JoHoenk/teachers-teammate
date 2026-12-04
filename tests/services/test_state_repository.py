@@ -16,7 +16,10 @@ from teachers_teammate.application.document_view import to_view
 from teachers_teammate.domain.freshness import StageHashes, first_stale_stage_for_hashes
 from teachers_teammate.domain.stages import STAGE_ORDER, Stage
 from teachers_teammate.domain.document_state import (
+    CorrectionRecord,
     DocumentState,
+    OcrResult,
+    PreviewRecord,
     document_texts_of,
     stored_layout,
 )
@@ -29,7 +32,6 @@ from teachers_teammate.domain.teacher_work import (
 )
 from teachers_teammate.domain.freshness import compute_config_hash
 from teachers_teammate.infrastructure.state_repository import (
-    OcrResultRecord,
     StateRepository,
     compute_file_hash,
 )
@@ -159,7 +161,7 @@ def test_load_or_create_returns_existing_state_after_save(tmp_path: Path) -> Non
     repo.record_ocr_result(
         source,
         state,
-        OcrResultRecord(
+        OcrResult(
             source_hash=source_hash,
             reading="hello world",
             preview_img="",
@@ -193,7 +195,7 @@ def test_a_state_is_found_through_another_spelling_of_the_folder(
     repo.record_ocr_result(
         first,
         repo.create(first, source_hash),
-        OcrResultRecord(
+        OcrResult(
             source_hash=source_hash,
             reading="hello world",
             preview_img="",
@@ -227,7 +229,7 @@ def test_record_ocr_result_sets_ocr_done_and_persists(tmp_path: Path) -> None:
     repo.record_ocr_result(
         source,
         state,
-        OcrResultRecord(
+        OcrResult(
             source_hash=source_hash,
             reading="extracted text",
             preview_img="",
@@ -266,7 +268,7 @@ def test_record_ocr_result_clears_correction_and_evaluation(tmp_path: Path) -> N
     repo.record_ocr_result(
         source,
         state,
-        OcrResultRecord(
+        OcrResult(
             source_hash=source_hash,
             reading="new ocr",
             preview_img="",
@@ -302,8 +304,7 @@ def test_record_correction_result_sets_correction_done(tmp_path: Path) -> None:
     repo.record_correction_result(
         source,
         state,
-        answer_text="corrected text",
-        correction_config_hash="c-hash",
+        CorrectionRecord(answer_text="corrected text", correction_config_hash="c-hash"),
     )
 
     loaded = repo.load(source)
@@ -624,11 +625,13 @@ def test_record_correction_result_stores_the_text_that_was_sent(tmp_path: Path) 
     repo.record_correction_result(
         source,
         state,
-        answer_text="corrected",
-        correction_config_hash="c-hash",
-        sent_text="raw with <PERSON_1>",
-        sent_map={"<PERSON_1>": "Anna"},
-        sent=_sent(),
+        CorrectionRecord(
+            answer_text="corrected",
+            correction_config_hash="c-hash",
+            sent_text="raw with <PERSON_1>",
+            sent_map={"<PERSON_1>": "Anna"},
+            sent=_sent(),
+        ),
     )
 
     loaded = repo.load(source)
@@ -715,7 +718,7 @@ def test_record_ocr_result_clears_the_sent_records(tmp_path: Path) -> None:
     repo.record_ocr_result(
         source,
         state,
-        OcrResultRecord(
+        OcrResult(
             source_hash=source_hash,
             reading="new ocr",
             preview_img="",
@@ -770,9 +773,11 @@ def test_record_correction_result_clears_the_review_sent_record(tmp_path: Path) 
     repo.record_correction_result(
         source,
         state,
-        answer_text="corrected again",
-        correction_config_hash="c-hash",
-        sent=_sent(names_hidden=0),
+        CorrectionRecord(
+            answer_text="corrected again",
+            correction_config_hash="c-hash",
+            sent=_sent(names_hidden=0),
+        ),
     )
 
     loaded = repo.load(source)
@@ -1107,11 +1112,13 @@ def test_record_preview_artifact_persists_original_and_steps(tmp_path: Path) -> 
     repo.record_preview_artifact(
         src,
         state,
-        preview_img=str(preview),
-        source_image=str(preview),
-        preview_config_hash="ph",
-        original_images=[str(original)],
-        preprocess_steps=["grayscale", "deskew"],
+        PreviewRecord(
+            preview_img=str(preview),
+            source_image=str(preview),
+            preview_config_hash="ph",
+            original_images=[str(original)],
+            preprocess_steps=["grayscale", "deskew"],
+        ),
     )
 
     loaded = repo.load_valid(src)
@@ -1135,6 +1142,7 @@ def test_state_without_preprocess_info_loads_with_unknown_steps(tmp_path: Path) 
     data = dataclasses.asdict(state)
     del data["original_images"]
     del data["preprocess_steps"]
+    repo.state_path_for_input(src).parent.mkdir(parents=True, exist_ok=True)
     repo.state_path_for_input(src).write_text(json.dumps(data), encoding="utf-8")
 
     loaded = repo.load_valid(src)
@@ -1253,10 +1261,12 @@ def test_record_preview_artifact_persists_every_page(tmp_path: Path) -> None:
     repo.record_preview_artifact(
         src,
         state,
-        preview_img=str(pages[0]),
-        source_image=str(pages[0]),
-        preview_config_hash="ph",
-        page_images=[str(page) for page in pages],
+        PreviewRecord(
+            preview_img=str(pages[0]),
+            source_image=str(pages[0]),
+            preview_config_hash="ph",
+            page_images=[str(page) for page in pages],
+        ),
     )
 
     loaded = repo.load_valid(src)
@@ -1282,9 +1292,7 @@ def test_record_preview_artifact_without_pages_replaces_the_stored_pages(tmp_pat
     new_state = repo.record_preview_artifact(
         src,
         state,
-        preview_img="new.png",
-        source_image="new.png",
-        preview_config_hash="ph",
+        PreviewRecord(preview_img="new.png", source_image="new.png", preview_config_hash="ph"),
     )
 
     assert new_state.page_images == ["new.png"]
@@ -1303,6 +1311,7 @@ def test_a_record_with_only_a_preview_shows_its_page(tmp_path: Path) -> None:
     data = dataclasses.asdict(repo.create(src, compute_file_hash(src)))
     data["preview_img"] = str(preview)
     data["original_img"] = str(preview)
+    repo.state_path_for_input(src).parent.mkdir(parents=True, exist_ok=True)
     repo.state_path_for_input(src).write_text(json.dumps(data), encoding="utf-8")
 
     loaded = repo.load_valid(src)
@@ -1405,7 +1414,7 @@ def test_a_new_ocr_result_keeps_the_pages(tmp_path: Path) -> None:
     recorded = repo.record_ocr_result(
         src,
         state,
-        OcrResultRecord(
+        OcrResult(
             source_hash=compute_file_hash(src),
             reading="text",
             preview_img=str(pages[0]),
@@ -1448,11 +1457,13 @@ def test_record_preview_artifact_persists_every_original(tmp_path: Path) -> None
     repo.record_preview_artifact(
         src,
         state,
-        preview_img=str(pages[0]),
-        source_image=str(pages[0]),
-        preview_config_hash="ph",
-        page_images=[str(page) for page in pages],
-        original_images=[str(page) for page in originals],
+        PreviewRecord(
+            preview_img=str(pages[0]),
+            source_image=str(pages[0]),
+            preview_config_hash="ph",
+            page_images=[str(page) for page in pages],
+            original_images=[str(page) for page in originals],
+        ),
     )
 
     loaded = repo.load_valid(src)
@@ -1477,6 +1488,7 @@ def test_state_without_originals_has_the_one_original_it_had(tmp_path: Path) -> 
         dataclasses.replace(repo.create(src, compute_file_hash(src)), page_images=[str(pages[0])])
     )
     data["original_img"] = str(original)
+    repo.state_path_for_input(src).parent.mkdir(parents=True, exist_ok=True)
     repo.state_path_for_input(src).write_text(json.dumps(data), encoding="utf-8")
 
     loaded = repo.load_valid(src)
@@ -1570,7 +1582,7 @@ def test_resetting_from_ocr_clears_the_originals(tmp_path: Path) -> None:
 # ── Text notation (text_format) ───────────────────────────────────────
 
 
-def _ocr_record(source_hash: str, **overrides: object) -> OcrResultRecord:
+def _ocr_record(source_hash: str, **overrides: object) -> OcrResult:
     fields: dict[str, object] = {
         "source_hash": source_hash,
         "reading": "**x**",
@@ -1581,7 +1593,7 @@ def _ocr_record(source_hash: str, **overrides: object) -> OcrResultRecord:
         "text_format": "plain",
     }
     fields.update(overrides)
-    return OcrResultRecord(**fields)  # ty: ignore[invalid-argument-type]
+    return OcrResult(**fields)  # ty: ignore[invalid-argument-type]
 
 
 def _write_legacy_state(repo: StateRepository, src: Path, reading: str) -> None:
@@ -1591,6 +1603,7 @@ def _write_legacy_state(repo: StateRepository, src: Path, reading: str) -> None:
         dataclasses.replace(state, reading=reading, ocr_done=True, correction_done=False)
     )
     del legacy["text_format"]
+    repo.state_path_for_input(src).parent.mkdir(parents=True, exist_ok=True)
     repo.state_path_for_input(src).write_text(json.dumps(legacy), encoding="utf-8")
 
 
@@ -1662,6 +1675,7 @@ def test_state_with_fields_dropped_by_newer_versions_still_loads(tmp_path: Path)
     )
     payload["ocr_source_output"] = "<b>x</b>"
     payload["correction_text_format"] = "markdown"
+    repo.state_path_for_input(src).parent.mkdir(parents=True, exist_ok=True)
     repo.state_path_for_input(src).write_text(json.dumps(payload), encoding="utf-8")
 
     loaded = repo.load_valid(src)
@@ -1706,8 +1720,7 @@ def test_correction_shares_the_raw_text_format_on_the_view(tmp_path: Path) -> No
     repo.record_correction_result(
         src,
         state,
-        answer_text="~~a~~ fixed",
-        correction_config_hash="c",
+        CorrectionRecord(answer_text="~~a~~ fixed", correction_config_hash="c"),
     )
 
     loaded = repo.load_valid(src)
@@ -1838,9 +1851,9 @@ def test_record_correction_result_stores_the_source_it_was_made_from(tmp_path: P
     updated = repo.record_correction_result(
         source,
         state,
-        answer_text="corrected",
-        correction_config_hash="corr-h",
-        source_hash="text-identity",
+        CorrectionRecord(
+            answer_text="corrected", correction_config_hash="corr-h", source_hash="text-identity"
+        ),
     )
 
     assert updated.answer_source_hash == "text-identity"
@@ -1866,7 +1879,7 @@ def test_record_ocr_result_clears_the_source_of_the_proofreading(tmp_path: Path)
     updated = repo.record_ocr_result(
         source,
         state,
-        OcrResultRecord(
+        OcrResult(
             source_hash="h",
             reading="new raw",
             preview_img="",
@@ -1992,6 +2005,7 @@ def test_a_record_with_the_dropped_fields_still_serves_its_results(tmp_path: Pat
     data["evaluation_invalidated"] = True
     data["ocr_prompt"] = "Transcribe."
     data["evaluate_prompt"] = "Review."
+    repo.state_path_for_input(src).parent.mkdir(parents=True, exist_ok=True)
     repo.state_path_for_input(src).write_text(json.dumps(data), encoding="utf-8")
 
     loaded = repo.load_valid(src)

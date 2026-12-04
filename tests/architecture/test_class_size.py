@@ -82,28 +82,21 @@ COMPLEX_FUNCTIONS: dict[str, int] = {
 
 #: The functions still over the parameter limit, at the number of parameters they have today.
 WIDE_FUNCTIONS: dict[str, int] = {
-    "teachers_teammate/application/composition.py::build_app_services": 10,
-    "teachers_teammate/application/composition.py::_parts": 9,
     "teachers_teammate/application/model_recommendations.py"
     "::ModelRecommendationService.rate_ollama_models": 9,
-    "teachers_teammate/application/run.py::RunService.run_selected": 9,
+    "teachers_teammate/application/run/_service.py::RunService.run_selected": 9,
     "teachers_teammate/application/speed_estimates.py::SpeedChoices._of": 9,
     "teachers_teammate/gui/_check_controller.py::CheckController.__init__": 9,
     "teachers_teammate/gui/_ocr_config_selector.py::OcrConfigSelector.__init__": 9,
     "teachers_teammate/gui/_settings_launcher.py::SettingsLauncher.__init__": 9,
     "teachers_teammate/infrastructure/docx_builder.py::DocxDocumentCreator._build_table": 9,
     "teachers_teammate/infrastructure/docx_builder.py::DocxDocumentCreator.create": 9,
-    "teachers_teammate/interfaces.py::DocumentCreator.create": 9,
     "teachers_teammate/infrastructure/ollama_client.py::OllamaClient.chat": 11,
     "teachers_teammate/infrastructure/ollama_client.py::OllamaClient.chat_with_stats": 10,
     "teachers_teammate/application/engines/_text_first.py::TextFirstExchange._ask_explain": 9,
-    "teachers_teammate/infrastructure/state_repository.py"
-    "::StateRepository.record_preview_artifact": 9,
-    "teachers_teammate/infrastructure/state_repository.py"
-    "::StateRepository.record_correction_result": 11,
-    "teachers_teammate/infrastructure/workflow/cache_service.py"
+    "teachers_teammate/application/run/_freshness.py"
     "::CacheReconciliationService.record_correction": 9,
-    "teachers_teammate/infrastructure/workflow/output_writer.py::OutputWriter.write": 9,
+    "teachers_teammate/application/run/_output.py::OutputWriter.write": 9,
 }
 
 #: The nodes whose body is scanned like a module's: a class or a function defined under one of

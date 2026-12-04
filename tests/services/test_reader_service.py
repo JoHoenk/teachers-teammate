@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from teachers_teammate.application.composition import FileParts, build_app_services
+from teachers_teammate.composition import FileParts, build_app_services
 from teachers_teammate.domain.local_models import PAGE_MODELS
 from tests.conftest import fake_page_models_store, fake_reader_store
 

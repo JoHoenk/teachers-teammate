@@ -21,7 +21,6 @@ from typing import Any, Protocol
 from PIL import Image as _PILImage
 
 from ...exceptions import PipelineInputError
-from ...interfaces import ImagePreprocessor
 from ...messages import image_unreadable, kind_of
 from ..image_io import read_image, write_image
 
@@ -71,7 +70,7 @@ class Step(Protocol):
         ...
 
 
-class StepPipeline(ImagePreprocessor):
+class StepPipeline:
     """Runs a list of steps on an image file and writes the result as ``<stem>_preprocessed.png``.
 
     An empty list returns the original file (the method "none"), as a PNG only when its rotation

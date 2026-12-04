@@ -6,8 +6,8 @@ number is the edit a removal makes; raising one is a change to argue for in revi
 names the new number so it is never edited by accident.
 
 The fakes the suite shares live in ``tests/fakes/``: ``FakeOllama`` is the one server a test talks
-to, ``FakeHardwareProbe`` the one hardware probe, and a stage of ``interfaces.py`` gets a subclass,
-never a bare ``MagicMock()``.
+to, ``FakeHardwareProbe`` the one hardware probe, and a stage contract of ``application/ports.py``
+gets a subclass, never a bare ``MagicMock()``.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ import ast
 from collections.abc import Iterator
 from tests._repo import repo_root
 
-SPEC_LESS_DOUBLES = 488
+SPEC_LESS_DOUBLES = 426
 """How many ``Mock()`` and ``MagicMock()`` calls build a double without ``spec`` or ``autospec``."""
 
 FIXED_WAITS = 88
@@ -92,7 +92,7 @@ def _calls() -> Iterator[tuple[str, ast.Call]]:
 
 
 def _name_of(node: ast.expr) -> str:
-    """Return the last name of *node*: ``gpu_detector`` for ``stage_builder.gpu_detector``."""
+    """Return the last name of *node*: ``gpu_detector`` for ``composition.gpu_detector``."""
     return node.attr if isinstance(node, ast.Attribute) else getattr(node, "id", "")
 
 

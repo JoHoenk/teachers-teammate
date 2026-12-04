@@ -3,8 +3,8 @@
 :class:`PortEvaluator` asks through a
 :class:`~teachers_teammate.application.ports.ModelPort`, the same port
 proofreading sends its steps over.  A local Ollama server and an online provider therefore get
-exactly the same messages, and both report a cut-off answer the same way.  It implements
-:class:`~teachers_teammate.interfaces.Evaluator`.
+exactly the same messages, and both report a cut-off answer the same way.  It is the one
+:class:`Evaluator` of the app.
 """
 
 from __future__ import annotations
@@ -24,10 +24,9 @@ from ...domain.evaluation import EvaluationOutcome
 from ...domain.ocr_text import clean_llm_answer
 from ...domain.proofreading.result import FailureKind
 from ...domain.review_prompts import review_message, review_system
-from ...interfaces import Evaluator
 from ...settings_schema import DEFAULTS
 from ...texts.review import TOO_LONG_FOR_REVIEW_WARNING, evaluation_failed
-from ..ports import StepRequest
+from ..ports import Evaluator, StepRequest
 
 
 class PortEvaluator(Evaluator):

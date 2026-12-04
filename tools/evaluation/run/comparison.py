@@ -18,6 +18,7 @@ from collections.abc import Callable, Iterator, Sequence
 import time
 from typing import TYPE_CHECKING, Protocol
 
+from teachers_teammate.application.ports import Corrector
 from teachers_teammate.domain.formatted_text import PLAIN
 from teachers_teammate.domain.proofreading.result import CorrectionOutcome
 from teachers_teammate.exceptions import StageError
@@ -29,8 +30,6 @@ from ..core.records import Answer, text_id
 from .app_corrector import CorrectorFactory, pieces_of
 
 if TYPE_CHECKING:
-    from teachers_teammate.interfaces import Corrector
-
     from ..core.records import TestRecord
 
 

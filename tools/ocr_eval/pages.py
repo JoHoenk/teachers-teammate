@@ -30,9 +30,9 @@ from pathlib import Path
 import random
 import sys
 
+from teachers_teammate.domain.input_payload import ImageUnit
 from teachers_teammate.domain.language import language_name
 from teachers_teammate.infrastructure.input_providers import PdfInputProvider, pdf_page_count
-from teachers_teammate.interfaces import ImageUnit
 from tools.evaluation.core.hashing import file_sha256, sha256_json
 
 from .records import ALL, CHECK, TUNE

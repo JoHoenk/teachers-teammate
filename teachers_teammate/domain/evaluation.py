@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class EvaluationOutcome:
-    """One content review, as a :class:`~teachers_teammate.interfaces.Evaluator` returns it.
+    """One content review, as a :class:`~teachers_teammate.application.engines.Evaluator` returns it.
 
     A review is optional, so one that could not be written is not a failure of the file: it is an
     outcome with no text and a warning, like one that was written but could not cover the whole

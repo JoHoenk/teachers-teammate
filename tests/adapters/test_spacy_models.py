@@ -8,7 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from teachers_teammate.infrastructure.spacy_models import installed_spacy_models
+from teachers_teammate.infrastructure.spacy_models import (
+    SpacyModels,
+    installed_spacy_models,
+)
 
 
 def _install_model(folder: Path, name: str) -> None:
@@ -74,3 +77,28 @@ def test_without_spacy_the_list_is_empty(path_entry: Path) -> None:
     importlib.invalidate_caches()
 
     assert installed_spacy_models() == []
+
+
+def test_installing_a_model_downloads_its_pinned_wheel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    Given  a download of a model into a folder, with the pinned URL of that model
+    When   the models are asked to install it
+    Then   the download runs with that URL, into that folder, reporting as it goes
+    """
+    calls: list[tuple[object, ...]] = []
+
+    def fake_download(model: str, target: Path, progress: object) -> None:
+        calls.append((model, target, progress))
+
+    monkeypatch.setattr(
+        "teachers_teammate.infrastructure.addon_pip.download_spacy_model_subprocess",
+        fake_download,
+    )
+    target = tmp_path / "packages"
+    progress: list[str] = []
+
+    SpacyModels().install("en_core_web_sm", target, progress.append)
+
+    assert calls == [("en_core_web_sm", target, progress.append)]

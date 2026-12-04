@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
+from ..messages import Message
+
 
 class RunStatus(StrEnum):
     """How a run ended as a whole; the order of the members is the order of precedence."""
@@ -41,8 +43,8 @@ class FileOutcome:
     source_id: str
     name: str
     status: FileStatus
-    error: str = ""
-    """Why the file failed or was left out; empty when it was saved."""
+    error: Message | None = None
+    """Why the file failed or was left out; ``None`` when it was saved or stopped."""
     warnings: tuple[str, ...] = ()
     """Remarks about a saved file (a stage that fell back); empty when every stage succeeded."""
     stopped_stage: str = ""
@@ -61,13 +63,13 @@ class RunSummary:
     """Started, then interrupted by "Stop now"; what was already done is kept."""
     not_started: tuple[str, ...] = ()
     """Still waiting in the queue when the run was stopped."""
-    error: str = ""
+    error: Message | None = None
     """Why the run could not start or broke off (folder refused, server unreachable, …)."""
 
     @property
     def status(self) -> RunStatus:
         """Failed beats stopped beats done."""
-        if self.error or self.failed:
+        if self.error is not None or self.failed:
             return RunStatus.FAILED
         if self.stopped or self.not_started:
             return RunStatus.STOPPED

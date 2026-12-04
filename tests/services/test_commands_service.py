@@ -8,8 +8,7 @@ import shutil
 from unittest.mock import MagicMock, patch
 import pytest
 from teachers_teammate.application.commands import DocumentCommands, WorkNotSavedError
-from teachers_teammate.application.run import windows_for
-from teachers_teammate.domain.document_state import document_texts_of, task_text_of
+from teachers_teammate.domain.document_state import document_texts_of, OcrResult, task_text_of
 from teachers_teammate.domain.freshness import stage_hashes
 from teachers_teammate.domain.proofreading.carry import ReadingFix
 from teachers_teammate.domain.proofreading.edits import edits as word_edits
@@ -27,7 +26,6 @@ from teachers_teammate.domain.teacher_work import (
 from teachers_teammate.infrastructure.document_store import FileDocumentStore
 from teachers_teammate.infrastructure.preview_image_store import PreviewImageStore
 from teachers_teammate.infrastructure.state_repository import (
-    OcrResultRecord,
     StateRepository,
     compute_file_hash,
 )
@@ -35,9 +33,11 @@ from teachers_teammate.domain.teacher_work import WorkTooNewError
 from teachers_teammate.infrastructure.teacher_work_store import TeacherWorkStore
 from teachers_teammate.cache_keys import correction_key, with_task_text
 from teachers_teammate.messages import detail
-from teachers_teammate.infrastructure.workflow.cache_service import (
+from teachers_teammate.infrastructure.storage_root import document_stem
+from teachers_teammate.application.run._freshness import (
     CacheReconciliationService,
 )
+from tests.fakes.fake_result_cache import FakeResultCache
 from tests.conftest import make_config, make_key_facts, teacher_work_store
 from ._service_helpers import (
     _change_work,
@@ -330,7 +330,7 @@ def test_a_teachers_transcription_survives_reconcile(tmp_path: Path) -> None:
     repo.record_ocr_result(
         source,
         repo.load_or_create(source, compute_file_hash(source)),
-        OcrResultRecord(
+        OcrResult(
             source_hash=compute_file_hash(source),
             reading="hello",
             preview_img="",
@@ -348,8 +348,9 @@ def test_a_teachers_transcription_survives_reconcile(tmp_path: Path) -> None:
         artifact_store=PreviewImageStore(tmp_path / "art"),
         config=cfg,
         work_store=work_store,
+        stem=document_stem,
     )
-    ctx = recon.prepare(source)
+    ctx = recon.prepare(source, source_hash=compute_file_hash(source))
 
     assert ctx.state.ocr_done is True
     assert ctx.state.reading == "hello"
@@ -721,7 +722,7 @@ def test_checking_a_document_whose_proofreading_was_kept_leaves_it_kept(tmp_path
         ).work_or_raise(),
     )
     other = make_config(tmp_path, correction_enabled=True, correction_model="qwen3.5:4b")
-    svc = _make_svc(state_repository_factory=lambda _config: repo)
+    svc = _make_svc(result_cache=FakeResultCache(repo))
 
     view = svc.commands.set_checked(other, source=worked, checked=True)
 
@@ -740,7 +741,7 @@ def test_a_stored_mark_shows_a_stage_stale_by_its_settings_as_not_done(tmp_path:
     """
     _made, repo, [source] = _proofread(tmp_path, "essay.txt")
     other = make_config(tmp_path, correction_enabled=True, correction_model="qwen3.5:4b")
-    svc = _make_svc(state_repository_factory=lambda _config: repo)
+    svc = _make_svc(result_cache=FakeResultCache(repo))
 
     view = svc.commands.set_checked(other, source=source, checked=False)
 
@@ -766,7 +767,7 @@ def test_corrections_of_no_stored_answer_are_dropped_and_not_asked_about_again(
         ).work_or_raise(),
     )
     shutil.rmtree(tmp_path / "state")
-    svc = _make_svc(state_repository_factory=lambda _config: repo)
+    svc = _make_svc(result_cache=FakeResultCache(repo))
     assert svc.documents.worked_on_documents(made, [worked], run_proofreads=True).unbound == (
         worked,
     )
@@ -791,7 +792,7 @@ def test_corrections_that_apply_are_not_dropped_as_unbound(tmp_path: Path) -> No
             _texts_of(repo, worked, work), "corrected by the teacher"
         ).work_or_raise(),
     )
-    svc = _make_svc(state_repository_factory=lambda _config: repo)
+    svc = _make_svc(result_cache=FakeResultCache(repo))
 
     svc.commands.drop_unbound_corrections(made, files=[worked])
 
@@ -815,7 +816,7 @@ def test_keeping_the_changes_stamps_the_settings_on_corrections_that_apply(tmp_p
         ).work_or_raise(),
     )
     other = make_config(tmp_path, correction_enabled=True, correction_model="qwen3.5:4b")
-    svc = _make_svc(state_repository_factory=lambda _config: repo)
+    svc = _make_svc(result_cache=FakeResultCache(repo))
 
     svc.commands.keep_teacher_work(other, files=[worked])
 
@@ -823,7 +824,7 @@ def test_keeping_the_changes_stamps_the_settings_on_corrections_that_apply(tmp_p
     assert stamped is not None and stamped.corrections is not None
     assert stamped.corrections.kept_under == correction_key(
         other,
-        windows_for(other, recommendations=svc.recommendations),
+        svc.recommendations.windows_for(other),
         make_key_facts(),
     )
 
@@ -848,15 +849,13 @@ def test_keeping_the_changes_stamps_the_key_of_a_document_with_task_text(tmp_pat
         ).work_or_raise(),
     )
     other = make_config(tmp_path, correction_enabled=True, correction_model="qwen3.5:4b")
-    svc = _make_svc(state_repository_factory=lambda _config: repo)
+    svc = _make_svc(result_cache=FakeResultCache(repo))
 
     svc.commands.keep_teacher_work(other, files=[worked])
 
     stamped = teacher_work_store().load(compute_file_hash(worked))
     assert stamped is not None and stamped.corrections is not None
-    settings_key = correction_key(
-        other, windows_for(other, recommendations=svc.recommendations), make_key_facts()
-    )
+    settings_key = correction_key(other, svc.recommendations.windows_for(other), make_key_facts())
     marked = repo.load_valid(worked)
     assert marked is not None
     assert stamped.corrections.kept_under == with_task_text(
@@ -880,7 +879,7 @@ def test_keeping_the_changes_does_not_stamp_corrections_of_another_answer(tmp_pa
         ),
     )
     other = make_config(tmp_path, correction_enabled=True, correction_model="qwen3.5:4b")
-    svc = _make_svc(state_repository_factory=lambda _config: repo)
+    svc = _make_svc(result_cache=FakeResultCache(repo))
 
     svc.commands.keep_teacher_work(other, files=[worked])
 

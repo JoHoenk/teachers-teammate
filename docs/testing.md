@@ -51,7 +51,7 @@ the layer its deps name.
 **Real model files.** The built-in reader's tests (`//tests:test_ppocr_models`, the multi-page PDF
 scenario) and the page models' tests (`//tests:test_page_models`) run the real, pinned files, which
 Bazel fetches once (`http_file` in `MODULE.bazel`). Under plain pytest they skip. Every other test
-fakes them: patch `teachers_teammate.infrastructure.stage_builder.PpOcrProcessor`;
+fakes them: patch `teachers_teammate.composition.PpOcrProcessor`;
 `fake_page_models_store()` makes empty files of the pinned sizes; `conftest.py` points the model
 store at an empty temporary folder, so nothing downloads.
 
@@ -106,7 +106,7 @@ job's summary and uploads the report. Nothing in it gates a merge.
 - **Docstring:** `Given … / When … / Then …` (see the end of this page).
 - **Config:** `make_config(tmp_path, **overrides)` from `tests/conftest.py` (a plain function).
   Input fixtures: `sample_png`, `sample_pdf`.
-- **Patch at the import site**, e.g. `teachers_teammate.infrastructure.stage_builder.PpOcrProcessor`.
+- **Patch at the import site**, e.g. `teachers_teammate.composition.PpOcrProcessor`.
   `make_config` defaults to the built-in reader.
 - **Ollama:** a test that needs a server (real client, threads, pull stream) uses
   `tests/fakes/fake_ollama.py:FakeOllama`; teach it a new switch rather than writing a second fake.

@@ -23,7 +23,7 @@ from typing import Any
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QComboBox, QFormLayout, QHBoxLayout, QLabel, QWidget
 
-from ...application.composition import AppServices
+from ...composition import AppServices
 from ...domain.data_location import DataLocation, DataRegion
 from ...domain.hardware_profile import HardwareProfile, HardwareProfileSetting
 from ...domain.model_listing import ListedModel, ModelListing, NameStatus

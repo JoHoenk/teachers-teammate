@@ -19,7 +19,6 @@ from lxml import etree
 
 from ...domain.formatted_text import INLINE_TAG_ALTERNATION, Block, FormattedDocument, Span
 from ...domain.markdown_parse import parse_markdown
-from ...interfaces import OcrOutputParser
 from .chandra_html import parse_html_blocks
 
 _logger = logging.getLogger(__name__)
@@ -60,7 +59,7 @@ def read_html_block(content: str) -> tuple[Block, ...]:
         return (Block("paragraph", (Span(content.strip()),)),)
 
 
-class MarkdownParser(OcrOutputParser):
+class MarkdownParser:
     """Parses Markdown (with inline ``<sup>``/``<sub>``/``<u>`` and embedded HTML) leniently.
 
     A model's answer is not canonical: it may hold layout HTML, a fence or a table of HTML.

@@ -13,12 +13,14 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from teachers_teammate.application.ports import NameHider
 from teachers_teammate.application.stored_results import (
     RunInProgressError,
     StoredResults,
     StoredSummary,
 )
 from teachers_teammate.infrastructure.teacher_work_store import TeacherWorkStore
+from tests.fakes.fake_result_cache import FakeResultCache
 
 
 class _Activity:
@@ -63,8 +65,8 @@ def _stored(tmp_path: Path, *, busy: bool = False) -> tuple[StoredResults, Teach
         StoredResults(
             activity=_Activity(busy=busy),
             work_store=work_store,
+            cache=FakeResultCache(MagicMock(), root=_cache(tmp_path)),
             forget=(),
-            root=_cache(tmp_path),
         ),
         work_store,
     )
@@ -206,23 +208,18 @@ def test_a_run_in_progress_holds_both_deletions_back(tmp_path: Path) -> None:
     assert record.is_file()
 
 
-def test_a_computer_without_a_writable_cache_folder_has_nothing_stored(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_computer_without_a_writable_cache_folder_has_nothing_stored(tmp_path: Path) -> None:
     """
     Given  no storage root can be written
     When   the service is built, summarised, deleted and expired
     Then   it is built, holds nothing, and neither deleting nor expiring fails
     """
-    from teachers_teammate.exceptions import StorageResolutionError  # noqa: PLC0415
-
-    def unresolvable() -> Path:
-        raise StorageResolutionError("nothing is writable")
-
-    monkeypatch.setattr("teachers_teammate.application.stored_results.artifacts_root", unresolvable)
-
     stored = StoredResults(
-        activity=_Activity(), work_store=TeacherWorkStore(tmp_path / "work"), forget=()
+        activity=_Activity(),
+        work_store=TeacherWorkStore(tmp_path / "work"),
+        # A cache that cannot say where its results are: the app still starts and holds nothing.
+        cache=FakeResultCache(MagicMock()),
+        forget=(),
     )
 
     assert stored.summary() == StoredSummary(documents=0, bytes_taken=0)
@@ -253,8 +250,8 @@ def test_a_models_compared_answers_expire_together(tmp_path: Path) -> None:
     stored = StoredResults(
         activity=_Activity(),
         work_store=TeacherWorkStore(tmp_path / "work"),
+        cache=FakeResultCache(MagicMock(), root=_cache(tmp_path)),
         forget=(),
-        root=_cache(tmp_path),
         compare=lambda: tmp_path / "compare",
     )
 
@@ -276,8 +273,8 @@ def test_the_work_choice_deletes_the_verdicts_on_compared_changes_too(tmp_path: 
     stored = StoredResults(
         activity=_Activity(),
         work_store=TeacherWorkStore(tmp_path / "work"),
+        cache=FakeResultCache(MagicMock(), root=_cache(tmp_path)),
         forget=(),
-        root=_cache(tmp_path),
         own_work=lambda: (marks,),
     )
 
@@ -324,14 +321,12 @@ def test_delete_stored_results_empties_the_memory_of_student_text() -> None:
            and the loaded anonymizer stays: it is no document's content, and loading it again
            costs seconds
     """
-    from teachers_teammate.interfaces import Anonymizer  # noqa: PLC0415
-
     from ._service_helpers import _make_svc  # noqa: PLC0415
 
     services = _make_svc()
     caches = _fill_text_caches()
     anonymity = services.anonymization
-    anonymity._anonymizer_cache[("English", None)] = MagicMock(spec=Anonymizer)
+    anonymity._anonymizer_cache[("English", None)] = MagicMock(spec=NameHider)
     anonymity._anonymization_cache.put(("English", "settings", "hash"), ("Anna", {}))
     services.run_checks._pdf_text_cache[("anna_mueller.pdf", 1, 1, "auto")] = True
     assert all(cache.cache_info().currsize for cache in caches)

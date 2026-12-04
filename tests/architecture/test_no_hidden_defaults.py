@@ -17,7 +17,7 @@ from tests._repo import repo_root, tools_root
 PACKAGE = "teachers_teammate"
 
 #: The one module that wires the concrete classes: it is where a store may be built.
-COMPOSITION = f"{PACKAGE}/application/composition.py"
+COMPOSITION = f"{PACKAGE}/composition.py"
 
 #: The modules that build the app's services for an entry point.  They may start without one;
 #: nothing below them may.
@@ -31,39 +31,28 @@ ENTRY_POINTS = (
 #: The functions that decide what is sent to a model: the provider is part of the question.
 REQUEST_PROFILES = frozenset({"request_profile", "review_temperature"})
 
-#: The collaborators a module must be given, never build for itself: a store, the reporter, the
-#: preview images' store, the cache reconciler, the factory of the run's parts, and the client of
-#: the one Ollama server.
+#: The collaborators a module must be given, never build for itself: a store, the preview images'
+#: store, the cache reconciler, the factory of the run's parts, and the client of the one Ollama
+#: server.
 STORES = (
     "ModelStore",
     "TeacherWorkStore",
     "SpacyModels",
     "MachineKeyFacts",
-    "StdoutReporter",
     "StateRepository",
     "PreviewImageStore",
     "CacheReconciliationService",
-    "PipelineComponentFactory",
     "OllamaClient",
 )
 
 #: Where one of them is still built, or handed itself as a default: module -> what it builds there.
 #: Only shrinks, to empty: the composition root hands each of them in.
 BUILT_ELSEWHERE: dict[str, frozenset[str]] = {
-    # The client's own progress lines, and the reporter a run without one writes through.
-    "teachers_teammate/infrastructure/ollama_client.py": frozenset({"StdoutReporter"}),
-    "teachers_teammate/infrastructure/stage_builder.py": frozenset({"StdoutReporter"}),
-    "teachers_teammate/infrastructure/workflow/coordinator.py": frozenset({"StdoutReporter"}),
-    "teachers_teammate/infrastructure/workflow/file_processor.py": frozenset({"StdoutReporter"}),
-    # The run builds its parts itself: the factory, the previews, the state and the cache.
-    "teachers_teammate/infrastructure/pipeline.py": frozenset(
-        {
-            "CacheReconciliationService",
-            "PipelineComponentFactory",
-            "PreviewImageStore",
-            "StateRepository",
-            "StdoutReporter",
-        }
+    # The run's freshness check, built per run out of the ports the run is given.
+    "teachers_teammate/application/run/_session.py": frozenset({"CacheReconciliationService"}),
+    # The adapter of one output folder's cache builds that folder's two stores.
+    "teachers_teammate/infrastructure/result_cache.py": frozenset(
+        {"PreviewImageStore", "StateRepository"}
     ),
 }
 
@@ -71,16 +60,10 @@ BUILT_ELSEWHERE: dict[str, frozenset[str]] = {
 #: module: a count that only falls.  Each one words a failure for a teacher, a file's row or a
 #: page's record; a log line holds the kind, through ``messages.kind_of``.
 STR_ERRORS_LEFT: dict[str, int] = {
-    # The run summary's error line, until the reporter takes a Message, never an error.
-    "teachers_teammate/infrastructure/pipeline.py": 2,
     # A step's reason, kept in the page's record.
     "teachers_teammate/infrastructure/preprocessing/auto.py": 2,
     # The candidate list of "no folder the app may write in".
     "teachers_teammate/infrastructure/storage_root.py": 2,
-    # A file's own row: the kind goes to the log, the sentence to the row.
-    "teachers_teammate/infrastructure/workflow/file_processor.py": 2,
-    # A skip's sentence, which the row shows.
-    "teachers_teammate/infrastructure/workflow/reading_stage.py": 1,
 }
 
 #: The handlers whose error is read on purpose, per module, with the reason: the count holds.
@@ -392,7 +375,7 @@ def _sentence_counts() -> dict[str, int]:
     """Return how many handlers of the infrastructure and the engines read their error as one."""
     found: dict[str, int] = {}
     for name, text in _sources().items():
-        if not name.startswith((f"{PACKAGE}/infrastructure/", f"{PACKAGE}/application/engines/")):
+        if not name.startswith((f"{PACKAGE}/infrastructure/", f"{PACKAGE}/application/")):
             continue
         handlers = [
             node for node in ast.walk(ast.parse(text)) if isinstance(node, ast.ExceptHandler)

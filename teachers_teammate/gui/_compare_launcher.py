@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
-from ..application.composition import AppServices
+from ..composition import AppServices
 from ._config_panel import ConfigPanel
 from ._flow_confirm import confirm_comparison_flow
 from ._privacy_settings import FlowAcknowledgements

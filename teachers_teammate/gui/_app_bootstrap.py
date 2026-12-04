@@ -7,7 +7,7 @@ builds a widget.
 Qt's own messages go into the log file rather than to a stderr the window lacks.
 
 The opt-in diagnostics and the Qt log are started through
-:mod:`teachers_teammate.application.composition`.
+:mod:`teachers_teammate.composition`.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from typing import cast
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
-from ..application.composition import install_qt_log
+from ..composition import install_qt_log
 from ..texts import app as app_text
 from . import _theme
 

@@ -35,10 +35,10 @@ from ...application.model_comparison import (
     CompareSource,
     ModelComparisonService,
 )
+from ...application.reporting import LoggingReporter
 from ...config import Config
 from ...domain.proofreading.model_comparison import Comparison, Option
 from ...domain.proofreading.option_marks import Verdict
-from ...interfaces import LoggingReporter
 from ...messages import log_failure
 from ...texts import compare as txt
 from ...texts import dialogs as dlg

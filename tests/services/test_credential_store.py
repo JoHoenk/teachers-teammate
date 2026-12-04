@@ -414,7 +414,7 @@ def test_the_store_built_by_the_composition_moves_the_window_store_key(
     When   the window hands that store to the start-up read of the keys
     Then   the key reaches the app, the keychain holds it, and the window store no longer does
     """
-    from teachers_teammate.application.composition import build_app_services  # noqa: PLC0415
+    from teachers_teammate.composition import build_app_services  # noqa: PLC0415
     from ..fakes.memory_settings import MemorySettings  # noqa: PLC0415
 
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)

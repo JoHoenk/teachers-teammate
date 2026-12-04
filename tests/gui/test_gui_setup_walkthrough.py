@@ -40,10 +40,11 @@ from PySide6.QtWidgets import QApplication, QWizard
 import pytest
 
 from teachers_teammate.application.anonymization import AnonymizationService
-from teachers_teammate.application.composition import (
+from teachers_teammate.composition import (
     AppServices,
     FileParts,
     OllamaParts,
+    Overrides,
     build_app_services,
 )
 from teachers_teammate.application.setup_plan import (
@@ -395,7 +396,9 @@ class Walkthrough:
         monkeypatch.setenv("TEACHERS_TEAMMATE_TMPDIR", str(tmp_path))
         # The computer: a fixed disk and a fixed memory, so the setup plan is the same everywhere.
         self.services = build_app_services(
-            hardware=as_hardware_probe(FakeHardwareProbe(system_gb=SYSTEM_MEMORY_GB)),
+            overrides=Overrides(
+                hardware=as_hardware_probe(FakeHardwareProbe(system_gb=SYSTEM_MEMORY_GB))
+            ),
             files=FileParts(
                 models=ModelStore(tmp_path / "models", bundled_root=tmp_path / "no-bundle")
             ),

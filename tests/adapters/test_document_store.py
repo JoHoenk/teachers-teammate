@@ -11,6 +11,7 @@ import pytest
 
 from dataclasses import replace
 
+from teachers_teammate.domain.document_state import CorrectionRecord, OcrResult
 from teachers_teammate.domain.document_texts import (
     check,
     drop_unbound_corrections,
@@ -29,7 +30,6 @@ from teachers_teammate.domain.teacher_work import (
 from teachers_teammate.infrastructure.document_store import FileDocumentStore
 from teachers_teammate.infrastructure.ocr_formats import text_of
 from teachers_teammate.infrastructure.state_repository import (
-    OcrResultRecord,
     StateRepository,
     compute_file_hash,
 )
@@ -56,7 +56,7 @@ def _with_cache(
     state = repo.record_ocr_result(
         source,
         repo.load_or_create(source, compute_file_hash(source)),
-        OcrResultRecord(
+        OcrResult(
             source_hash=compute_file_hash(source),
             reading=READING,
             preview_img="",
@@ -70,10 +70,12 @@ def _with_cache(
         repo.record_correction_result(
             source,
             state,
-            answer_text=corrected,
-            correction_config_hash="corr",
-            answer_review=None,
-            source_hash=text_identity(READING),
+            CorrectionRecord(
+                answer_text=corrected,
+                correction_config_hash="corr",
+                answer_review=None,
+                source_hash=text_identity(READING),
+            ),
         )
     return repo, FileDocumentStore(repo, TeacherWorkStore(tmp_path / "work")), source
 
@@ -247,7 +249,7 @@ def test_the_review_of_a_stored_answer_is_read_back(tmp_path: Path) -> None:
     state = repo.record_ocr_result(
         source,
         repo.load_or_create(source, compute_file_hash(source)),
-        OcrResultRecord(
+        OcrResult(
             source_hash=compute_file_hash(source),
             reading=READING,
             preview_img="",
@@ -261,10 +263,12 @@ def test_the_review_of_a_stored_answer_is_read_back(tmp_path: Path) -> None:
     repo.record_correction_result(
         source,
         state,
-        answer_text=ANSWER,
-        correction_config_hash="corr",
-        answer_review=review,
-        source_hash=text_identity(READING),
+        CorrectionRecord(
+            answer_text=ANSWER,
+            correction_config_hash="corr",
+            answer_review=review,
+            source_hash=text_identity(READING),
+        ),
     )
 
     stored = FileDocumentStore(repo, TeacherWorkStore(tmp_path / "work")).load(source)
@@ -331,9 +335,11 @@ def test_an_answer_stored_meanwhile_is_not_overwritten(tmp_path: Path) -> None:
         repo.record_correction_result(
             source,
             state,
-            answer_text="Ein neuer Text.",
-            correction_config_hash="corr",
-            source_hash=text_identity(READING),
+            CorrectionRecord(
+                answer_text="Ein neuer Text.",
+                correction_config_hash="corr",
+                source_hash=text_identity(READING),
+            ),
         )
         return carry(*args, **kwargs)
 
@@ -422,7 +428,9 @@ def test_a_run_waits_for_a_change_in_progress(tmp_path: Path) -> None:
     def run_answers() -> None:
         """Store the run's answer, as a run thread does."""
         repo.record_correction_result(
-            source, state, answer_text="Ein neuer Text.", correction_config_hash="corr"
+            source,
+            state,
+            CorrectionRecord(answer_text="Ein neuer Text.", correction_config_hash="corr"),
         )
 
     with repo.locked(source):

@@ -17,7 +17,7 @@ from teachers_teammate.domain.text import Text
 from teachers_teammate.domain.text_chunks import split_for_budget
 from teachers_teammate.exceptions import StageError, StageErrorKind
 from teachers_teammate.application.engines import ChunkingCorrector
-from teachers_teammate.interfaces import Corrector
+from teachers_teammate.application.ports import Corrector
 from teachers_teammate.texts.review import CHUNK_FAILURE, EXPLANATIONS_MISSING
 
 _SENTENCE = "Das ist ein deutscher Satz. "

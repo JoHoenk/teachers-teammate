@@ -20,41 +20,56 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 import threading
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
 
+from ..domain.ollama_discovery import WaitDetail
 from ..domain.request_figures import RequestFigures
+from ..domain.run_summary import FileOutcome, KeepAwakeState
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from pydantic import BaseModel
 
-    from ..config import Config
-    from ..domain.anonymization import AnonymizerConfig
+    from ..config import Config, OcrConfig
+    from ..domain.anonymization import AnonymizationMap, AnonymizerConfig
     from ..domain.context_budget import ContextBudget
     from ..domain.credentials import KeyLocation
-    from ..domain.document_state import StoredDocument
+    from ..domain.data_location import SentRecord
+    from ..domain.document_state import (
+        CorrectionRecord,
+        DocumentState,
+        OcrResult,
+        PreviewRecord,
+        StoredDocument,
+    )
     from ..domain.document_texts import DocumentChange, DocumentTexts
+    from ..domain.evaluation import EvaluationOutcome
     from ..domain.formatted_text import TextFormat
     from ..domain.hardware_profile import HardwareDetection, HardwareProfileSetting
+    from ..domain.input_payload import InputPayload
     from ..domain.local_models import LocalModel
     from ..domain.model_catalog import ModelCategory, ModelUses
     from ..domain.model_fit import ModelRating
     from ..domain.model_listing import ModelListing
     from ..domain.ollama_discovery import DiscoveredServer
     from ..domain.ollama_snapshot import ServerSnapshot
+    from ..domain.output_document import OutputDocument
     from ..domain.page_layout import PageReading
     from ..domain.page_preparation import PreparationRecipe, PreparedPage
+    from ..domain.pdf_text_layer import PdfTextLayerMode
     from ..domain.performance_estimate import TimeRange
     from ..domain.proofreading.compared_result import ComparedResult
     from ..domain.proofreading.option_marks import OptionMark
     from ..domain.proofreading.result import CorrectionOutcome, FailureKind, StepName
     from ..domain.proofreading.review import CorrectionReview
+    from ..domain.speed_records import RunSample, SampleKey
     from ..domain.stages import Stage
+    from ..domain.storage import StorageRoot
     from ..domain.system_facts import GpuInfo, GpuUsage, ServerActivity, SystemUsage
+    from ..domain.task_text import TaskTextFound
     from ..domain.teacher_work import TeacherWork
     from ..domain.text import Text
-    from ..interfaces import AnonymizationMap, Anonymizer, Reporter
     from ..messages import Message
     from ..settings_schema import LoadedSettings
 
@@ -192,6 +207,62 @@ class OllamaClientFactory[C](Protocol):
         timeout: float | None = None,
         stats_sink: Callable[[str, Any], None] | None = None,
     ) -> C: ...
+
+
+class RunClient(Protocol):
+    """The part of an Ollama client a run drives: the model check and the two sinks.
+
+    ``infrastructure/ollama_client.py:OllamaClient`` implements it, built through
+    ``OllamaClientFactory``.  A run asks the server whether the model that reads its pages is
+    there; the two sinks say what a request is waiting for and when its answer began.
+    """
+
+    #: Told how a request waits: the server is loading a model, or busy with another one.
+    detail_sink: Callable[[Any], None] | None
+    #: Called when a request's first token arrives: the run's clock starts there.
+    first_token_sink: Callable[[], None] | None
+
+    def check_model(self, model_name: str, reporter: Reporter) -> None:
+        """Raise when *model_name* is not on the server, and warn when it is not vision-capable."""
+
+
+class RequestStats(Protocol):
+    """What the server reported about one request: its tokens, its seconds, and why it ended.
+
+    ``infrastructure/ollama_request.py:ChatStats`` implements it.  A run turns a step's reports
+    into a speed sample; what the figures are *called* is the adapter's, and the app only reads
+    them.
+    """
+
+    @property
+    def prompt_eval_count(self) -> int:
+        """Tokens of the request the server read."""
+        ...
+
+    @property
+    def eval_count(self) -> int:
+        """Tokens of the answer it wrote."""
+        ...
+
+    @property
+    def load_duration(self) -> int:
+        """Nanoseconds it spent loading the model; near zero when it was already in memory."""
+        ...
+
+    @property
+    def prompt_eval_duration(self) -> int:
+        """Nanoseconds it spent reading the request."""
+        ...
+
+    @property
+    def eval_duration(self) -> int:
+        """Nanoseconds it spent writing the answer."""
+        ...
+
+    @property
+    def waited(self) -> bool:
+        """The request waited behind another model, so ``load_duration`` counts that wait too."""
+        ...
 
 
 class ProviderPlugins(Protocol):
@@ -480,17 +551,21 @@ class NameModels(Protocol):
         """Return the sorted names of the installed spaCy models, or ``[]`` without spaCy."""
         ...
 
-    def anonymizer(self, language: str, config: AnonymizerConfig | None = None) -> Anonymizer:
+    def anonymizer(self, language: str, config: AnonymizerConfig | None = None) -> NameHider:
         """Return an anonymizer for *language*, loaded from the models *config* names."""
         ...
 
-
-class ReleaseFeed(Protocol):
-    """Where the newest published release of this project is read."""
-
-    def latest(self) -> tuple[str, str]:
-        """Return the ``(tag, url)`` of the newest release, or raise the failure of the ask."""
+    def install(self, model: str, target: Path, progress: Callable[[str], None]) -> None:
+        """Download *model* into *target*, reporting *progress* as it goes."""
         ...
+
+
+#: Reads the newest published release of this project: its ``(tag, url)``, or the failure of the
+#: ask.  One call with no policy around it, so it is a callable the root passes in.
+NewestRelease = Callable[[], "tuple[str, str]"]
+
+#: Asks the system to stay awake until the returned block ends, and yields whether it agreed.
+KeepAwake = Callable[[str], AbstractContextManager[bool]]
 
 
 class RunSession(RunActivity, Protocol):
@@ -529,58 +604,34 @@ class CompareResults(Protocol):
         ...
 
 
-class MarkedDocument(Protocol):
-    """What finding task text reads of one stored document, and nothing more.
-
-    ``domain.document_state.DocumentState`` satisfies it; this layer sees only the fields the
-    detection needs, so the cache's own type stays in the cache.
-    """
-
-    @property
-    def source_hash(self) -> str:
-        """Return the content hash of the document: the key of the teacher's work on it."""
-
-    @property
-    def reading(self) -> str:
-        """Return the reading: the text as the reader left it."""
-
-    @property
-    def text_format(self) -> str:
-        """Return the notation ``reading`` is written in."""
-
-    @property
-    def task_marks(self) -> tuple[str, ...]:
-        """Return the passages the document is marked with."""
-
-
-class TaskTextStore(Protocol):
-    """The store of a queue's documents, as finding their printed text reads and writes it.
-
-    ``infrastructure.state_repository.StateRepository`` implements it.
-    """
-
-    def load_valid(self, input_file: Path) -> MarkedDocument | None:
-        """Return the stored document of *input_file*, and ``None`` when there is none."""
-
-    def add_task_passages(self, input_file: Path, passages: Sequence[str]) -> bool:
-        """Store *passages* with *input_file*; return whether any of them was new."""
-
-
 class WorkLookup(Protocol):
-    """The teacher's work, as finding task text reads it: their "not task" entries.
+    """The teacher's work: their "not task" entries, and the folder it is kept in.
 
-    ``infrastructure.teacher_work_store.TeacherWorkStore`` implements it.
+    ``infrastructure.teacher_work_store.TeacherWorkStore`` implements it.  A run and the task-text
+    pass read one document's work; a reader that changes it writes through here; *Delete stored
+    results* asks for the folder, because the work is the one thing that only goes when the
+    teacher says so by name.
     """
+
+    @property
+    def root(self) -> Path:
+        """Return the folder this store keeps its files in."""
+        ...
 
     def load(self, source_hash: str) -> TeacherWork | None:
         """Return the teacher's work on the document *source_hash*, or ``None`` without any."""
+
+    def update(
+        self, source_hash: str, name: str, change: Callable[[TeacherWork], TeacherWork]
+    ) -> TeacherWork:
+        """Apply *change* to the work of *source_hash* and store the result."""
 
 
 class DocumentStore(Protocol):
     """The one door to a document's stored texts: the cache's results and the teacher's work.
 
-    ``infrastructure.document_store.FileDocumentStore`` implements it over a ``StateRepository``
-    and a ``TeacherWorkStore``.  ``load`` is what a reader asks; ``change`` takes a document's
+    ``infrastructure.document_store.FileDocumentStore`` implements it over a ``DocumentCache``
+    and a ``WorkLookup``.  ``load`` is what a reader asks; ``change`` takes a document's
     texts, returns what the event left and stores both files it changed, so the events of
     ``domain/document_texts`` have one caller and the work store one lock order.
     """
@@ -647,8 +698,9 @@ class OptionMarks(Protocol):
 class ProofreadAnswer(Protocol):
     """One text's answer, as a comparison reads it: the texts, the review and what went wrong.
 
-    ``workflow/proofread_text.py``'s outcome satisfies it, and this layer sees only this much of
-    it: what a comparison says about an answer, and nothing about how it was made.  Its members
+    `application/engines/_proofread_text.py`'s outcome satisfies it, and this layer sees only this
+    much of it: what a comparison says about an answer, and nothing about how it was made.  Its
+    members
     are read-only, because the outcome is a value: nothing below writes into an answer.
     """
 
@@ -903,6 +955,98 @@ class NameHider(Protocol):
         ...
 
 
+class Corrector(Protocol):
+    """Proofreads and corrects extracted text.
+
+    The app's implementation is
+    :class:`~teachers_teammate.application.engines.ExchangeCorrector`, which runs an exchange over
+    a model port; :class:`~teachers_teammate.application.engines.ChunkingCorrector` wraps it so a
+    long text goes out in pieces.  A corrector that
+    can only carry so much text per request says how much (:meth:`max_text_chars`); one that sends
+    any length keeps the defaults.
+    """
+
+    def correct(
+        self, transcription: str, language: str, *, text_format: TextFormat
+    ) -> CorrectionOutcome:
+        """Return the proofreading result: corrected text, review and warning.
+
+        On success, :attr:`CorrectionOutcome.review` holds the per-change explanations and
+        the unclear expressions; it is ``None`` in corrections-only mode.  A partial answer — a
+        corrections-only fallback, a piece whose explanations are missing — is a result whose
+        :attr:`CorrectionOutcome.warning` says so.  An answer that cannot be used is an outcome
+        with :attr:`CorrectionOutcome.failed` set: the unchanged text and the reason.
+
+        Raises:
+            :exc:`~teachers_teammate.exceptions.StageError`: when a request never reached the
+                model, so no proofread text exists.  The caller ends the file.
+
+        Args:
+            transcription: Text to proofread.
+            language: Language of the text.
+            text_format: Notation of *transcription*.  ``"markdown"`` text uses ``~~crossed out~~``
+                and ``<sup>inserted</sup>`` marks that the implementation should explain
+                to the model and keep intact.
+
+        Returns:
+            A :class:`~...domain.proofreading.result.CorrectionOutcome`.
+        """
+        ...
+
+    def max_text_chars(
+        self,
+        language: str,  # noqa: ARG002  # interface parameter; unbounded by default
+        *,
+        text_format: TextFormat,  # noqa: ARG002  # interface parameter
+    ) -> int | None:
+        """Return how many characters of *language* text one request carries, ``None`` for any.
+
+        ``None`` means the connection brings a window large enough for any text (an online
+        provider), so nothing is split.
+        """
+        return None
+
+    def pieces(
+        self,
+        text: str,  # noqa: ARG002  # interface parameter; one request by default
+        language: str,  # noqa: ARG002  # interface parameter
+        *,
+        text_format: TextFormat,  # noqa: ARG002  # interface parameter
+    ) -> int | None:
+        """Return how many requests proofreading *text* takes, ``None`` when it goes out whole.
+
+        The one place that counts, so the console line and the run cannot disagree; a corrector
+        that splits answers with the number of non-blank pieces, because a blank one is not sent.
+        """
+        return None
+
+
+class Evaluator(Protocol):
+    """Assesses the quality of corrected OCR text.
+
+    The app's implementation is
+    :class:`~teachers_teammate.application.engines.PortEvaluator`, which asks over the run's
+    connection to a model.
+    """
+
+    def evaluate(
+        self, corrected: str, language: str, *, text_format: TextFormat
+    ) -> EvaluationOutcome:
+        """Return the review, with a warning when it could not be written or cover the whole text.
+
+        A review that failed has no text and a warning: the file is saved all the same.
+
+        Args:
+            corrected: The corrected text to assess.
+            language: Language of the text.
+            text_format: Notation of *corrected* (see :class:`Corrector`).
+
+        Returns:
+            An :class:`~...domain.evaluation.EvaluationOutcome`.
+        """
+        ...
+
+
 class PagePreparer(Protocol):
     """The preparation of a page before it is read: one recipe, one image, one prepared page."""
 
@@ -942,4 +1086,351 @@ class NotationReader(Protocol):
         Cleaned of reasoning blocks, control tokens and a wrapping fence; a Markdown answer is
         written back canonically, and markup a model added to a plain *source* is dropped.
         """
+        ...
+
+
+# ── The run's stores, its inputs and its outputs ─────────────────────────────
+
+
+class DocumentCache(Protocol):
+    """One output folder's stored documents: what a run stored for each file, and under what.
+
+    ``infrastructure.state_repository.StateRepository`` implements it.  Every write returns the
+    record as it is stored, so a caller works on the state the next step reads.  A run's steps
+    write through it, and so does the window: the queue, the Check tab and the teacher's own
+    writes reach a document's state through this one port.
+    """
+
+    def load_valid(self, input_file: Path) -> DocumentState | None:
+        """Return the stored record of *input_file*, or ``None`` when it does not describe it."""
+        ...
+
+    def locked(self, input_file: Path) -> threading.RLock:
+        """Return the lock every write of *input_file*'s record takes.
+
+        Held around a read, a decision and its writes, it keeps a run from storing an answer in
+        between.
+        """
+        ...
+
+    def invalidate_from_stage(self, input_file: Path, stage: str) -> DocumentState | None:
+        """Drop what an explicit re-run of *stage* replaces, and return the stored record."""
+        ...
+
+    def reset_correction(self, input_file: Path, state: DocumentState) -> DocumentState | None:
+        """Reset the stored proofreading, as a fix that carried it over nothing leaves it.
+
+        Returns:
+            The stored state, or ``None`` when another answer was stored since *state* was read.
+        """
+        ...
+
+    def carry_correction(
+        self,
+        input_file: Path,
+        state: DocumentState,
+        *,
+        corrected: str,
+        review: dict | None,
+        source_hash: str,
+    ) -> DocumentState | None:
+        """Store a proofreading a reading fix carried over to the new transcription.
+
+        Returns:
+            The stored state, or ``None`` when another answer was stored since *state* was read.
+        """
+        ...
+
+    def add_task_passages(self, input_file: Path, passages: Sequence[str]) -> bool:
+        """Store *passages* with *input_file*; return whether any of them was new."""
+        ...
+
+    def load_or_create(self, input_file: Path, source_hash: str) -> DocumentState:
+        """Return what is stored for *input_file*, or an empty record for it."""
+        ...
+
+    def reconcile(
+        self,
+        input_file: Path,
+        state: DocumentState,
+        *,
+        source_hash: str,
+        stale_stage: Stage | None,
+        preview_config_hash: str,
+    ) -> DocumentState:
+        """Store *state* with the stage the current settings read again cleared from it."""
+        ...
+
+    def record_preview_artifact(
+        self, input_file: Path, state: DocumentState, record: PreviewRecord
+    ) -> DocumentState:
+        """Store where the pages of *input_file*'s preview are, and under which recipe."""
+        ...
+
+    def record_ocr_result(
+        self, input_file: Path, state: DocumentState, record: OcrResult
+    ) -> DocumentState:
+        """Store a reading of *input_file*, and drop what was made from the one before it."""
+        ...
+
+    def record_correction_result(
+        self, input_file: Path, state: DocumentState, record: CorrectionRecord
+    ) -> DocumentState:
+        """Store a proofreading of *input_file*, and drop the review made from the one before."""
+        ...
+
+    def record_evaluation_result(
+        self,
+        input_file: Path,
+        state: DocumentState,
+        *,
+        evaluation_text: str,
+        eval_config_hash: str,
+        evaluation_warning: str = "",
+        sent: SentRecord | None = None,
+    ) -> DocumentState:
+        """Store a content review of *input_file*."""
+        ...
+
+
+class PreviewPages(Protocol):
+    """The stored pages of one output folder: the preview a teacher sees, and the originals.
+
+    ``infrastructure.preview_image_store.PreviewImageStore`` implements it.
+    """
+
+    def persist_preview_image(self, *, stem: str, source_path: Path) -> Path | None:
+        """Store *source_path* as the preview of *stem* and return where it is.
+
+        A source that is gone is nothing to keep: the answer is ``None`` and no page is stored.
+        """
+        ...
+
+    def persist_page_images(self, *, stem: str, sources: Sequence[Path]) -> list[Path]:
+        """Store every prepared page of *stem* and return their paths, in page order.
+
+        An empty list means the first of *sources* is gone: nothing is kept from it.
+        """
+        ...
+
+    def persist_original_images(self, *, stem: str, sources: Sequence[Path]) -> list[Path]:
+        """Store the pages of *stem* as they were scanned, and return their paths.
+
+        An empty list means the first of *sources* is gone: nothing is kept from it.
+        """
+        ...
+
+    def prune_original_images(self, stem: str, *, keep: Sequence[Path] = ()) -> None:
+        """Delete the stored originals of *stem* that *keep* does not name."""
+        ...
+
+    def delete_preview_artifacts(
+        self,
+        preview_img: str,
+        source_image: str,
+        original_img: str = "",
+        page_images: Sequence[str] = (),
+        original_images: Sequence[str] = (),
+    ) -> None:
+        """Delete the preview files a state that was just cleared named."""
+        ...
+
+    def cleanup_intermediate_images(self, *, keep_prepared_pages: bool = False) -> None:
+        """Delete the step snapshots and the rendered pages a run leaves behind."""
+        ...
+
+
+class OutputCache(NamedTuple):
+    """One output folder's results: the stores, and the folder its pages are written into."""
+
+    documents: DocumentCache
+    pages: PreviewPages
+    folder: Path
+    """The folder the run keeps its intermediate images in, beside the stored pages."""
+
+
+class ResultCache(Protocol):
+    """The results a run stores: one cache per output folder, and where every one of them is.
+
+    ``infrastructure.result_cache.ResultFolders`` implements it over ``StateRepository``,
+    ``PreviewImageStore`` and the artifacts root.  The run asks for the folder it writes into; a
+    reader asks for the same folder's documents and creates nothing; *Delete stored results* asks
+    for the root, and empties every folder below it.
+    """
+
+    def for_output(self, output_dir: Path, *, debug: bool) -> OutputCache:
+        """Return the cache of *output_dir*: its documents, their pages and the run's folder.
+
+        *debug* keeps what each step of the image preparation made, for a run that was started
+        to be looked at.  The folder is created here: a run is about to write into it.
+        """
+        ...
+
+    def documents_of(self, output_dir: Path) -> DocumentCache:
+        """Return the documents of *output_dir*, as a reader asks for them; creates nothing.
+
+        A queue refresh reads on every refresh, so a folder that does not exist yet reads as
+        empty rather than being made.
+        """
+        ...
+
+    def storage(self) -> StorageRoot:
+        """Return the storage root, and what selected it, for the run's banner.
+
+        Raises:
+            StorageResolutionError: this computer has no writable place for the cache.
+        """
+        ...
+
+    def root(self) -> Path:
+        """Return the folder every output folder's cache is kept under.
+
+        Raises:
+            StorageResolutionError: this computer has no writable place for the cache.
+        """
+        ...
+
+
+class InputReader(Protocol):
+    """The files a run reads: which ones a folder holds, and what one of them holds.
+
+    ``infrastructure.input_files.InputFiles`` implements it over the file discovery, the input
+    providers and the hash the cache keys a document by.  A page is counted and hashed without
+    being read, and a PDF is asked whether it carries a text layer; both open the file, so a
+    caller that is a window asks from a background thread.
+    """
+
+    def files(self, config: Config) -> list[Path]:
+        """Return the input files of *config*, in the order the queue shows them."""
+        ...
+
+    def files_below(self, input_dir: Path, *, recursive: bool) -> list[Path]:
+        """Return the input files below *input_dir*, without a run's settings."""
+        ...
+
+    def suffixes(self) -> frozenset[str]:
+        """Return every input suffix the app accepts."""
+        ...
+
+    def load(self, file: Path, *, tmp_dir: Path, ocr: OcrConfig) -> InputPayload:
+        """Read *file* into its pages or its text, writing the pages into *tmp_dir*.
+
+        *ocr* is how a PDF is read: its resolution, and whether its embedded text may replace
+        text recognition.
+        """
+        ...
+
+    def page_count(self, file: Path) -> int | None:
+        """Return how many pages *file* has, or ``None`` when it cannot be read."""
+        ...
+
+    def has_text_layer(self, file: Path, mode: PdfTextLayerMode) -> bool:
+        """Return whether *file* would be read from its embedded text in *mode*."""
+        ...
+
+    def content_hash(self, file: Path) -> str:
+        """Return the hash of *file*'s bytes: the key of the teacher's work on it."""
+        ...
+
+    def is_present(self, file: Path) -> bool:
+        """Return whether *file* is still there: a run skips a file that was moved away."""
+        ...
+
+    def stamp(self, file: Path) -> tuple[int, int] | None:
+        """Return *file*'s size and modification time in nanoseconds, or ``None`` if unreadable.
+
+        A run keys its cached answers on the stamp of the file they were made from.
+        """
+        ...
+
+
+class DocumentWriter(Protocol):
+    """One output file: the Word document a teacher opens, or the text file they read.
+
+    ``infrastructure.document_writer.OutputFiles`` implements it.
+    """
+
+    def write(self, document: OutputDocument) -> None:
+        """Write *document* to its path.
+
+        Raises:
+            OSError: the file cannot be written.
+        """
+        ...
+
+
+class Reporter(Protocol):
+    """Sink for the run's narrative: its progress lines, its warnings and its errors."""
+
+    def status(self, line: str) -> None:
+        """Report a normal progress line."""
+
+    def warn(self, line: str) -> None:
+        """Report an advisory/warning line."""
+
+    def error(self, line: str) -> None:
+        """Report a line about something that went wrong."""
+
+
+OnFileStartedFn = Callable[[str, str, int, int], None]  # (source_id, name, idx, total)
+OnStageStartedFn = Callable[[str, str], None]  # (source_id, stage)
+OnOcrDoneFn = Callable[[str, str], None]  # (source_id, name)
+OnReadFirstFn = Callable[[str, str, int, int], None]  # (source_id, name, idx, total)
+OnStageDetailFn = Callable[[str, WaitDetail], None]  # (source_id, what the server is doing)
+OnFirstTokenFn = Callable[[str], None]  # (source_id)
+OnFileDoneFn = Callable[[FileOutcome], None]
+
+
+@dataclass(frozen=True)
+class ProgressCallbacks:
+    """Structured per-file progress hooks for adapters (GUI); every hook is optional.
+
+    ``on_file_started(source_id, name, idx, total)`` fires at the start of each file.
+    ``on_stage_started(source_id, stage)`` fires when a file enters a
+    :class:`~teachers_teammate.domain.stages.ProgressStage` (not when that stage is served from
+    the cache).
+    ``on_ocr_done(source_id, name)`` fires after OCR, before correction.
+    ``on_read_first(source_id, name, idx, total)`` fires when the reading pass, which reads the
+    queue before anything is proofread, starts on a file; its turn later starts with
+    ``on_file_started`` as usual.
+    ``on_file_done(outcome)`` fires with a :class:`FileOutcome` after a file completes
+    (saved, failed, skipped or stopped).
+    ``on_keep_awake(state)`` fires once at the start of a run with a
+    :class:`~teachers_teammate.domain.run_summary.KeepAwakeState`.
+    ``on_stage_detail(source_id, detail)`` fires while a request to Ollama has no answer yet,
+    with what the server is doing instead.  ``on_first_token(source_id)`` fires when the model
+    begins answering, which is where the run's clock starts.
+    """
+
+    on_file_started: OnFileStartedFn | None = None
+    on_stage_started: OnStageStartedFn | None = None
+    on_ocr_done: OnOcrDoneFn | None = None
+    on_read_first: OnReadFirstFn | None = None
+    on_file_done: OnFileDoneFn | None = None
+    on_keep_awake: Callable[[KeepAwakeState], None] | None = None
+    on_stage_detail: OnStageDetailFn | None = None
+    on_first_token: OnFirstTokenFn | None = None
+
+
+class TaskTextMarker(Protocol):
+    """Finds the printed text a run's documents share and stores it with each of them.
+
+    ``application.run.TaskTextService`` implements it; the run calls it between its
+    reading pass and the proofreading.
+    """
+
+    def mark_a_queue(self, config: Config, files: Sequence[Path]) -> TaskTextFound:
+        """Store the printed text found in *files*, and say what was found."""
+        ...
+
+
+class SpeedStore(Protocol):
+    """Where the samples of a real run go: one per page or document, per model and step.
+
+    ``infrastructure.speed_store.SampleStore`` implements it, and it is the one store of the
+    process: the estimates read what a run writes.
+    """
+
+    def add(self, key: SampleKey, sample: RunSample) -> None:
+        """Record *sample* under *key*."""
         ...

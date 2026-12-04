@@ -24,6 +24,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
+from teachers_teammate.application.ports import Corrector
 from teachers_teammate.domain.formatted_text import PLAIN
 from teachers_teammate.exceptions import StageError
 
@@ -42,7 +43,6 @@ from .progress import Progress
 
 if TYPE_CHECKING:
     from teachers_teammate.domain.request_profile import RequestProfile
-    from teachers_teammate.interfaces import Corrector
 
 WARM_UP_TEXT = "Das ist ein Test."
 """What the unscored first request sends: short, so it costs next to nothing but loads the model."""

@@ -41,6 +41,7 @@ _DOMAIN_SRCS = [
     "domain/formatted_text.py",
     "domain/freshness.py",
     "domain/hardware_profile.py",
+    "domain/input_payload.py",
     "domain/install_item.py",
     "domain/key_facts.py",
     "domain/language.py",
@@ -59,8 +60,10 @@ _DOMAIN_SRCS = [
     "domain/ollama_address.py",
     "domain/ollama_discovery.py",
     "domain/ollama_snapshot.py",
+    "domain/output_document.py",
     "domain/output_files.py",
     "domain/page_layout.py",
+    "domain/page_preview.py",
     "domain/page_preparation.py",
     "domain/pdf_text_layer.py",
     "domain/performance_estimate.py",
@@ -95,6 +98,7 @@ _DOMAIN_SRCS = [
     "domain/speed_records.py",
     "domain/speed_test_texts.py",
     "domain/stages.py",
+    "domain/storage.py",
     "domain/system_facts.py",
     "domain/task_text.py",
     "domain/teacher_work.py",
@@ -102,12 +106,11 @@ _DOMAIN_SRCS = [
     "domain/text_chunks.py",
 ]
 
-# The settings (config.py) and the stage interfaces: depend on domain/ only.
+# The settings (config.py): depend on domain/ only.
 _CORE_SRCS = [
     "atomic_file.py",
     "cache_keys.py",
     "config.py",
-    "interfaces.py",
     "run_rules.py",
     "settings_schema.py",
 ]
@@ -152,11 +155,13 @@ _INFRASTRUCTURE_SRCS = [
     "infrastructure/compare_store.py",
     "infrastructure/credential_store.py",
     "infrastructure/document_store.py",
+    "infrastructure/document_writer.py",
     "infrastructure/docx_builder.py",
     "infrastructure/docx_comments.py",
     "infrastructure/file_discovery.py",
     "infrastructure/gpu_detector.py",
     "infrastructure/image_io.py",
+    "infrastructure/input_files.py",
     "infrastructure/input_provider_factory.py",
     "infrastructure/key_facts.py",
     "infrastructure/input_providers.py",
@@ -182,7 +187,6 @@ _INFRASTRUCTURE_SRCS = [
     "infrastructure/onnx/store.py",
     "infrastructure/option_mark_store.py",
     "infrastructure/pip_addons.py",
-    "infrastructure/pipeline.py",
     "infrastructure/power.py",
     "infrastructure/qt_log.py",
     "infrastructure/ppocr/__init__.py",
@@ -198,17 +202,14 @@ _INFRASTRUCTURE_SRCS = [
     "infrastructure/preprocessing/steps.py",
     "infrastructure/preview_image_store.py",
     "infrastructure/release_feed.py",
-    "infrastructure/reporting.py",
-    "infrastructure/run_report.py",
+    "infrastructure/result_cache.py",
     "infrastructure/proofreading/__init__.py",
     "infrastructure/proofreading/langchain_port.py",
     "infrastructure/proofreading/ollama_port.py",
-    "infrastructure/run_stats.py",
     "infrastructure/sending_answers_file.py",
     "infrastructure/settings_store.py",
     "infrastructure/spacy_models.py",
     "infrastructure/speed_store.py",
-    "infrastructure/stage_builder.py",
     "infrastructure/state_repository.py",
     "infrastructure/storage_root.py",
     "infrastructure/subprocess_utils.py",
@@ -216,19 +217,6 @@ _INFRASTRUCTURE_SRCS = [
     "infrastructure/teacher_work_store.py",
     "infrastructure/test_page.py",
     "infrastructure/wsl.py",
-    "infrastructure/workflow/__init__.py",
-    "infrastructure/workflow/cache_service.py",
-    "infrastructure/workflow/coordinator.py",
-    "infrastructure/workflow/correction_stage.py",
-    "infrastructure/workflow/file_processor.py",
-    "infrastructure/workflow/hidden_names.py",
-    "infrastructure/workflow/output_writer.py",
-    "infrastructure/workflow/preprocess_service.py",
-    "infrastructure/workflow/processing_result.py",
-    "infrastructure/workflow/reading_stage.py",
-    "infrastructure/workflow/review_stage.py",
-    "infrastructure/workflow/stage_shared.py",
-    "infrastructure/workflow/task_text_pass.py",
 ] + glob(["infrastructure/providers/*.py"])
 
 # application/ports.py: the protocols an adapter satisfies and a service asks; a library of its own,
@@ -237,10 +225,10 @@ _PORTS_SRCS = [
     "application/ports.py",
 ]
 
-# application/engines/: the text engines.  Above the ports, below the infrastructure until phase 3
-# moves the run out of it.
+# application/engines/: the text engines.  Above the ports.
 _ENGINES_SRCS = [
     "application/engines/__init__.py",
+    "application/engines/_additions.py",
     "application/engines/_chunking.py",
     "application/engines/_content_review.py",
     "application/engines/_corrector.py",
@@ -266,7 +254,6 @@ _APPLICATION_SRCS = [
     "application/check_items.py",
     "application/commands.py",
     "application/compare_candidates.py",
-    "application/composition.py",
     "application/context_choice.py",
     "application/correction_options.py",
     "application/data_flow.py",
@@ -281,18 +268,51 @@ _APPLICATION_SRCS = [
     "application/queue.py",
     "application/reader.py",
     "application/releases.py",
-    "application/run.py",
-    "application/run_checks.py",
+    "application/reporting.py",
     "application/sending_answers.py",
     "application/sent_text.py",
+    "application/settings.py",
     "application/speed_estimates.py",
     "application/speed_test.py",
     "application/stored_results.py",
     "application/setup_plan.py",
-    "application/task_text.py",
     # The composition roots of the evaluation tools.
     "tool_composition.py",
     "tool_files.py",
+]
+
+# application/run/: the run.  One component with one API (its ``__init__``) and private modules
+# under it; it names no infrastructure module and asks the root for what it needs.
+_RUN_SRCS = [
+    "application/run/__init__.py",
+    "application/run/_file.py",
+    "application/run/_files.py",
+    "application/run/_freshness.py",
+    "application/run/_names.py",
+    "application/run/_output.py",
+    "application/run/_parts.py",
+    "application/run/_preflight.py",
+    "application/run/_preprocess.py",
+    "application/run/_preview.py",
+    "application/run/_proofreading.py",
+    "application/run/_reading.py",
+    "application/run/_report.py",
+    "application/run/_results.py",
+    "application/run/_review.py",
+    "application/run/_samples.py",
+    "application/run/_service.py",
+    "application/run/_session.py",
+    "application/run/_shared.py",
+    "application/run/_stages.py",
+    "application/run/_task_text.py",
+    "application/run/_task_text_pass.py",
+    "application/run/_texts.py",
+]
+
+# The composition root: builds every adapter once and hands the services down.  Outside the
+# layers, so it may name all of them.
+_COMPOSITION_SRCS = [
+    "composition.py",
 ]
 
 # The command-line adapter and the module entry point.
@@ -312,6 +332,8 @@ _OCR_SRCS = (
     _ENGINES_SRCS +
     _INFRASTRUCTURE_SRCS +
     _APPLICATION_SRCS +
+    _RUN_SRCS +
+    _COMPOSITION_SRCS +
     _CLI_SRCS
 )
 
@@ -550,7 +572,6 @@ py_library(
     deps = [
         ":core_lib",
         ":domain_lib",
-        ":engines_lib",
         ":pkg_lib",
         ":ports_lib",
         ":texts_lib",
@@ -572,8 +593,23 @@ py_library(
 )
 
 py_library(
-    name = "cli_lib",
-    srcs = _CLI_SRCS,
+    name = "run_lib",
+    srcs = _RUN_SRCS,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":application_lib",
+        ":core_lib",
+        ":domain_lib",
+        ":engines_lib",
+        ":pkg_lib",
+        ":ports_lib",
+        ":texts_lib",
+    ],
+)
+
+py_library(
+    name = "composition_lib",
+    srcs = _COMPOSITION_SRCS,
     visibility = ["//visibility:public"],
     deps = [
         ":application_lib",
@@ -583,6 +619,25 @@ py_library(
         ":infrastructure_lib",
         ":pkg_lib",
         ":ports_lib",
+        ":run_lib",
+        ":texts_lib",
+    ],
+)
+
+py_library(
+    name = "cli_lib",
+    srcs = _CLI_SRCS,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":application_lib",
+        ":composition_lib",
+        ":core_lib",
+        ":domain_lib",
+        ":engines_lib",
+        ":infrastructure_lib",
+        ":pkg_lib",
+        ":ports_lib",
+        ":run_lib",
         ":texts_lib",
     ],
 )
@@ -593,10 +648,14 @@ py_library(
     visibility = ["//visibility:public"],
     deps = [
         ":application_lib",
+        ":composition_lib",
         ":core_lib",
         ":domain_lib",
+        ":engines_lib",
         ":infrastructure_lib",
         ":pkg_lib",
+        ":ports_lib",
+        ":run_lib",
         ":texts_lib",
     ],
 )
@@ -609,12 +668,14 @@ py_library(
     deps = [
         ":application_lib",
         ":cli_lib",
+        ":composition_lib",
         ":core_lib",
         ":domain_lib",
         ":engines_lib",
         ":infrastructure_lib",
         ":pkg_lib",
         ":ports_lib",
+        ":run_lib",
         ":texts_lib",
     ],
 )

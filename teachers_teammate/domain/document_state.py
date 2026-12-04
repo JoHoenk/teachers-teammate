@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
+from .data_location import SentRecord
 from .document_texts import DocumentTexts, document_texts
 from .formatted_text import TextFormat, normalize_text_format
 from .page_layout import LAYOUT_VERSION, ScanBox, layout_from
@@ -21,6 +22,61 @@ from .stages import Stage, normalize_stage
 from .task_text import passage_parts
 from .teacher_work import TeacherWork, text_identity
 from .text import Text
+
+
+@dataclass(frozen=True)
+class OcrResult:
+    """What a reading of one document is stored as: its text, its notation and its places."""
+
+    source_hash: str
+    reading: str
+    preview_img: str
+    source_image: str
+    ocr_config_hash: str
+    preview_config_hash: str
+    text_format: str
+    layout: tuple[ScanBox, ...] = ()
+    """Where the lines of the reading stand in it; empty when none could be placed."""
+
+
+@dataclass(frozen=True)
+class PreviewRecord:
+    """Where the pages of one document's preview are, and under which recipe they were made."""
+
+    preview_img: str
+    """The prepared page the window shows: the first of *page_images*."""
+    source_image: str
+    """The page as it was scanned and prepared; empty when nothing changed it."""
+    preview_config_hash: str
+    """The settings the image preparation ran under."""
+    preprocess_steps: Sequence[str] | None = None
+    """The steps applied to the first page; ``None`` when unknown, ``()`` when none."""
+    page_images: Sequence[str] = ()
+    """Every prepared page, in page order; empty keeps *preview_img* as the one page."""
+    original_images: Sequence[str] = ()
+    """Every page as it was scanned, in page order; empty when preparation changed nothing."""
+
+
+@dataclass(frozen=True)
+class CorrectionRecord:
+    """What one proofreading of a document is stored as: its text, its review, how it was sent."""
+
+    answer_text: str
+    """The corrected text; empty means the proofreading is not done."""
+    correction_config_hash: str
+    """The settings the proofreading ran under."""
+    answer_review: dict | None = None
+    """The review of a structured answer (``CorrectionReview.to_dict``), or ``None``."""
+    answer_warning: str = ""
+    """Why the review is missing or incomplete."""
+    sent_text: str = ""
+    """The text the proofreading was made from, with its placeholder map, when names were
+    hidden (``""`` when the text that was sent is the reading itself)."""
+    sent_map: dict[str, str] | None = None
+    sent: SentRecord | None = None
+    """How it was sent: the model, whether it left this computer, and when."""
+    source_hash: str = ""
+    """The ``text_identity`` of the transcription it was made from."""
 
 
 def document_texts_of(

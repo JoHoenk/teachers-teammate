@@ -42,7 +42,7 @@ from typing import Any
 from PySide6.QtWidgets import QAbstractButton, QApplication, QDialog, QLabel, QVBoxLayout
 import pytest
 
-from teachers_teammate.application.composition import build_app_services
+from teachers_teammate.composition import build_app_services
 from teachers_teammate.gui import _dialogs, _handles
 from teachers_teammate.gui._app_bootstrap import create_app
 from teachers_teammate.gui._results_table import ResultsTable

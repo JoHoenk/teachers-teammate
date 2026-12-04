@@ -50,7 +50,7 @@ def _warning_text(outcome: FileOutcome) -> str:
         return "; ".join(outcome.warnings)
     if outcome.status is FileStatus.STOPPED:
         return stopped_message(outcome.stopped_stage)
-    return outcome.error
+    return "" if outcome.error is None else str(outcome.error)
 
 
 @dataclass(frozen=True)
@@ -291,7 +291,7 @@ class ResultsTable(QTableWidget):
         if source_id not in self._row_by_source:
             self._ensure_row(source_id, outcome.name)
         if outcome.status is FileStatus.SKIPPED:
-            self._skipped[source_id] = outcome.error
+            self._skipped[source_id] = _warning_text(outcome)
         self._live[source_id] = LiveState(
             stage=self._live.get(source_id, LiveState()).stage,
             finished=True,

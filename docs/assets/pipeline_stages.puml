@@ -42,7 +42,7 @@ package "3b  OcrOutputPostprocessor" as S_POST {
   component "One notation: plain text or Markdown" as POST <<local>>
 }
 
-package "4  Anonymizer  (optional)" as S_AN {
+package "4  NameHider  (optional)" as S_AN {
   component "spaCy names + patterns\n(e-mail · phone · IBAN · address · date)" as AN <<local>>
 }
 
@@ -56,7 +56,7 @@ package "6  Evaluator  (optional; needs 5)" as S_EV {
   component "Online service" as EV_CLD <<choice>>
 }
 
-package "7  DocumentCreator" as S_OUT {
+package "7  DocumentWriter" as S_OUT {
   component "Word (.docx) · text files\n(names put back)" as OUT <<local>>
 }
 

@@ -17,9 +17,9 @@ import pytest
 
 from teachers_teammate import __version__
 from teachers_teammate.infrastructure import logging_setup
-from teachers_teammate.infrastructure.workflow.coordinator import run_files
-from teachers_teammate.infrastructure.workflow.processing_result import ProcessingResult
-from teachers_teammate.interfaces import Reporter
+from teachers_teammate.application.run._files import run_files
+from teachers_teammate.application.run._results import ProcessingResult
+from teachers_teammate.application.ports import Reporter
 
 _logger = logging.getLogger("tests.logging_setup")
 

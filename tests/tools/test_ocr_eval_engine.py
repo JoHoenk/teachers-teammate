@@ -11,7 +11,7 @@ import pytest
 
 from teachers_teammate.domain.ocr_prompt import get_ocr_prompt
 from teachers_teammate.exceptions import OCRError
-from teachers_teammate.infrastructure import stage_builder
+from teachers_teammate import composition
 from teachers_teammate.infrastructure.ocr_processor import OllamaOCRProcessor
 from teachers_teammate.infrastructure.ollama_client import (
     WARMUP_ANSWER_TOKENS,
@@ -250,7 +250,7 @@ def test_the_reader_is_built_once_for_every_page(
         built.append(scripted)
         return scripted
 
-    monkeypatch.setattr(stage_builder, "PpOcrProcessor", build)
+    monkeypatch.setattr(composition, "PpOcrProcessor", build)
     reader = engine.Reader(_readings(fake))
     page = _page(tmp_path)
 

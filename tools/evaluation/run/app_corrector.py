@@ -17,12 +17,12 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, cast
 
 from teachers_teammate.application.engines import ProofreadText, TextEngines
+from teachers_teammate.application.ports import Corrector
 from teachers_teammate.domain.context_budget import BASE_NUM_CTX, ContextBudget
 from teachers_teammate.domain.engine_specs import ProofreadSpec, steps_of
 from teachers_teammate.domain.formatted_text import PLAIN
 from teachers_teammate.domain.proofreading.result import CorrectionOutcome
 from teachers_teammate.domain.providers import OLLAMA_PROVIDER
-from teachers_teammate.interfaces import Corrector
 from teachers_teammate.tool_composition import tool_notation
 
 from ..core.modes import ALL_STEPS, Exchange, Setup, Step

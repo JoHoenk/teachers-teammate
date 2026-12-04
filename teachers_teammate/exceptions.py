@@ -12,7 +12,7 @@ class PipelineError(Exception):
     """A failure that ends one file, not the run: the file is ``FAILED``, the next one runs.
 
     Every failure a pipeline stage can report derives from this class, so
-    :meth:`~teachers_teammate.infrastructure.workflow.file_processor.FileProcessor.process` needs
+    :meth:`~teachers_teammate.application.run._file.FileProcessor.process` needs
     one ``except`` and the coordinator around it one safety net.  A stop
     (:exc:`RunStoppedError`) and a file that is left out (:exc:`FileSkipped`) are no failures.
     """
@@ -62,12 +62,12 @@ class FileSkipped(PipelineError):
     """The file is left out on purpose — text recognition is off, or the file is gone.
 
     Deliberately not a :exc:`StageError`: nothing failed, so the file is *skipped* and its row
-    says why.  ``str(exc)`` is the sentence the row shows.
+    says why.  It carries the :class:`~teachers_teammate.messages.Message` that says why.
     """
 
 
 class OCRError(StageError):
-    """Raised by :class:`~teachers_teammate.interfaces.OCRProcessor` implementations
+    """Raised by :class:`~teachers_teammate.application.ports.PageReader` implementations
     when text extraction fails.
 
     The ``args[0]`` message describes the failure (e.g. timeout, HTTP error,
@@ -100,7 +100,7 @@ class RunStoppedError(Exception):
     failed requests may treat it as one.  The stop event is the truth; this exception is only a
     fast exit.  The model ports (``infrastructure/proofreading/ollama_port.py``,
     ``infrastructure/proofreading/langchain_port.py``) re-raise it instead of degrading to a
-    warning, so :class:`~teachers_teammate.infrastructure.workflow.file_processor.FileProcessor`
+    warning, so :class:`~teachers_teammate.application.run._file.FileProcessor`
     needs only its ``except RunStoppedError`` handlers.  A new wrapper that catches every
     exception must do the same.
     """
@@ -231,30 +231,13 @@ class PipelineInputError(ValueError):
     """
 
 
-#: The one sentence for a scan that is left out because text recognition is switched off, so
-#: the exception, the queue row and the log say the same.
-RECOGNITION_OFF_MESSAGE = "Needs text recognition, which is switched off."
-
-#: What a file says that was queued and is gone when its turn comes.
-FILE_GONE_MESSAGE = "The file is no longer there."
-
-#: What a file says that ended on an error no stage expected; the traceback goes to the log.
-UNEXPECTED_ERROR_MESSAGE = (
-    "An unexpected error occurred; the file was not processed. "
-    "The details are in the log file in the app's data folder, under logs."
-)
-
-
 class RecognitionSwitchedOffError(PipelineInputError):
     """Raised for an input that has to be read from page images while recognition is off.
 
-    Not a failure: the pipeline turns it into a *skipped* file.  A subclass of
+    Not a failure: the run turns it into a *skipped* file.  A subclass of
     :exc:`PipelineInputError`, so a caller that does not know about skipping still treats the
     file as one that cannot be used.
     """
-
-    def __init__(self, name: str = "") -> None:
-        super().__init__(f"{name}: {RECOGNITION_OFF_MESSAGE}" if name else RECOGNITION_OFF_MESSAGE)
 
 
 class InstallFailure(StrEnum):

@@ -52,6 +52,7 @@ py_binary(
     visibility = ["//visibility:public"],
     deps = [
         "//teachers_teammate:application_lib",
+        "//teachers_teammate:composition_lib",
         "//tools/evaluation:core",
         "@ocr_test_dependencies//lxml:pkg",
         "@ocr_test_dependencies//numpy:pkg",
@@ -60,6 +61,9 @@ py_binary(
         "@ocr_test_dependencies//pillow:pkg",
         "@ocr_test_dependencies//platformdirs:pkg",
         "@ocr_test_dependencies//pydantic:pkg",
+        "@ocr_test_dependencies//pypdfium2:pkg",
+        "@ocr_test_dependencies//python_docx:pkg",
+        "@ocr_test_dependencies//pyyaml:pkg",
         "@ocr_test_dependencies//rapidfuzz:pkg",
     ] + _APP_RUNFILES,
 )

@@ -14,34 +14,12 @@ from teachers_teammate.infrastructure.power import (
     KEEP_AWAKE_REASON,
     LinuxSleepBlocker,
     MacSleepBlocker,
-    NullSleepBlocker,
     WindowsSleepBlocker,
-    default_sleep_blocker,
+    default_keep_awake,
     on_battery,
 )
 
 from tests.fakes.fake_process import FakeProcess
-
-
-def test_only_the_null_blocker_is_unavailable() -> None:
-    """
-    Given  the null blocker and the real ones
-    When   available is read
-    Then   only the null blocker says it has no way to ask the system
-    """
-    assert NullSleepBlocker().available is False
-    assert LinuxSleepBlocker().available is True
-    assert MacSleepBlocker().available is True
-
-
-def test_null_blocker_yields_false() -> None:
-    """
-    Given  the null blocker
-    When   hold() is used
-    Then   it yields False and does nothing
-    """
-    with NullSleepBlocker().hold("x") as held:
-        assert held is False
 
 
 # ── Windows ─────────────────────────────────────────────────────────────────
@@ -234,26 +212,27 @@ def test_a_missing_helper_means_not_held() -> None:
     [
         ("win32", set(), False, WindowsSleepBlocker),
         ("darwin", {"caffeinate"}, False, MacSleepBlocker),
-        ("darwin", set(), False, NullSleepBlocker),
+        ("darwin", set(), False, None),
         ("linux", {"systemd-inhibit", "tail"}, False, LinuxSleepBlocker),
-        ("linux", {"systemd-inhibit", "tail"}, True, NullSleepBlocker),
-        ("linux", set(), False, NullSleepBlocker),
-        ("freebsd14", {"caffeinate"}, False, NullSleepBlocker),
+        ("linux", {"systemd-inhibit", "tail"}, True, None),
+        ("linux", set(), False, None),
+        ("freebsd14", {"caffeinate"}, False, None),
     ],
 )
-def test_default_sleep_blocker_by_platform(platform, tools, wsl, expected) -> None:
+def test_default_keep_awake_by_platform(platform, tools, wsl, expected) -> None:
     """
     Given  a platform, the tools found on it and whether it is WSL
-    When   default_sleep_blocker() chooses
-    Then   it returns the matching blocker, and nothing where none works (WSL included)
+    When   default_keep_awake() chooses
+    Then   it answers with the hold of the matching blocker, and with nothing where none works
+           (WSL included)
     """
-    blocker = default_sleep_blocker(
+    ask = default_keep_awake(
         platform=platform,
         which=lambda name: f"/usr/bin/{name}" if name in tools else None,
         in_wsl=lambda: wsl,
     )
 
-    assert type(blocker) is expected
+    assert (None if ask is None else type(ask.__self__)) is expected
 
 
 # ── battery ─────────────────────────────────────────────────────────────────

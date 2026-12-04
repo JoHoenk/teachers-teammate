@@ -15,8 +15,11 @@ from ..domain.name_models import SPACY_MODEL_DOWNLOAD_URL, SPACY_MODEL_PINS
 from ..messages import message_of, spacy_not_loadable, spacy_required
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+    from pathlib import Path
+
+    from ..application.ports import NameHider
     from ..domain.anonymization import AnonymizerConfig
-    from ..interfaces import Anonymizer
 
 _logger = logging.getLogger(__name__)
 
@@ -109,7 +112,7 @@ class SpacyModels:
         """Return the two pipelines, loaded by :func:`load_pipelines`."""
         return load_pipelines(primary_model, secondary_model)
 
-    def anonymizer(self, language: str, config: AnonymizerConfig | None = None) -> Anonymizer:
+    def anonymizer(self, language: str, config: AnonymizerConfig | None = None) -> NameHider:
         """Return an anonymizer for *language*, loaded from the models *config* names.
 
         Raises:
@@ -119,3 +122,11 @@ class SpacyModels:
         from .anonymizer import SpacyAnonymizer  # noqa: PLC0415  # spaCy is an add-on
 
         return SpacyAnonymizer(language, config, models=self)
+
+    def install(self, model: str, target: Path, progress: Callable[[str], None]) -> None:
+        """Download the pinned wheel of *model* into *target*, reporting *progress*."""
+        from .addon_pip import (  # noqa: PLC0415  # it imports this module's URLs
+            download_spacy_model_subprocess,
+        )
+
+        download_spacy_model_subprocess(model, target, progress)

@@ -26,10 +26,14 @@ ALLOWED = {
     "teachers_teammate/application/document_view.py",
     "teachers_teammate/application/documents.py",
     "teachers_teammate/application/merged_view.py",
+    # The port a store is reached through names the record it hands back.
+    "teachers_teammate/application/ports.py",
+    # The run's freshness check: it reads the stored state to decide which step is still valid.
+    "teachers_teammate/application/run/_freshness.py",
 }
 """The modules that may name ``DocumentState``: the domain module that defines it, the freshness
-rules that read it, the view it becomes, the merge that fills in the teacher's texts, and the
-queries that call both."""
+rules that read it, the view it becomes, the merge that fills in the teacher's texts, the queries
+that call both, the port that store is reached through, and the run's freshness check."""
 
 CACHE = "teachers_teammate/infrastructure/"
 """The cache's own code, which is where a ``DocumentState`` is read and written."""

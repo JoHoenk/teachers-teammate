@@ -30,12 +30,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..application.composition import AppServices
 from ..application.correction_options import (
     evaluation_fixed_instructions,
     proofreading_prompts,
 )
 from ..application.data_flow import ticked_steps
+from ..composition import AppServices
 from ..config import Config
 from ..domain.anonymization import SECONDARY_MODEL_NONE, AnonymizerConfig
 from ..domain.correction_policy import LEVELS, CorrectionOutput

@@ -12,10 +12,11 @@ import sys
 from unittest.mock import MagicMock
 import pytest
 from teachers_teammate.config import Config
-from teachers_teammate.application.composition import (
+from teachers_teammate.composition import (
     AppServices,
     FileParts,
     OllamaParts,
+    Overrides,
     build_app_services,
 )
 from teachers_teammate.application.commands import DocumentCommands
@@ -26,22 +27,21 @@ from teachers_teammate.application.ports import (
     OllamaServer,
     ServerDiscovery,
 )
-from teachers_teammate.domain.document_state import document_texts_of
+from teachers_teammate.domain.document_state import CorrectionRecord, OcrResult, document_texts_of
 from teachers_teammate.domain.document_texts import DocumentTexts
 from teachers_teammate.domain.ollama_snapshot import InstalledModel, ServerSnapshot
 from teachers_teammate.domain.teacher_work import TeacherWork, text_identity
 from teachers_teammate.infrastructure.document_store import FileDocumentStore
-from teachers_teammate.infrastructure.file_discovery import FileDiscovery
-from teachers_teammate.infrastructure.input_provider_factory import supported_suffixes
+from teachers_teammate.infrastructure.input_files import InputFiles
 from teachers_teammate.infrastructure.ocr_formats import text_of
 from teachers_teammate.infrastructure.onnx.store import ModelStore
 from teachers_teammate.infrastructure.preview_image_store import PreviewImageStore
 from teachers_teammate.infrastructure.state_repository import (
-    OcrResultRecord,
     StateRepository,
     compute_file_hash,
 )
-from teachers_teammate.infrastructure.workflow.cache_service import CacheReconciliationService
+from teachers_teammate.application.run._freshness import CacheReconciliationService
+from teachers_teammate.infrastructure.storage_root import document_stem
 from tests.conftest import (
     fake_reader_store,
     make_config,
@@ -49,17 +49,16 @@ from tests.conftest import (
     teacher_work_store,
 )
 from tests.fakes.fake_hardware_probe import FakeHardwareProbe
+from tests.fakes.fake_input_reader import FakeInputReader
 from tests.fakes.fake_ollama_program import FakeOllamaProgram
 from tests.fakes.fake_ollama_server import FakeOllamaServer
+from tests.fakes.fake_result_cache import FakeResultCache
 from tests.fakes.fake_server_discovery import FakeServerDiscovery
 
 
-def _discovery_of(*names: str) -> MagicMock:
-    """File discovery that finds the files called *names* (none by default)."""
-    return MagicMock(
-        collect_input_files=MagicMock(return_value=[Path(n) for n in names]),
-        supported_suffixes=MagicMock(return_value=supported_suffixes()),
-    )
+def _input_reader_of(*names: str) -> FakeInputReader:
+    """A reader of input files that finds the files called *names* (none by default)."""
+    return FakeInputReader([Path(name) for name in names])
 
 
 #: The module the Ollama program lookup lives in, as the tests patch it.
@@ -69,15 +68,20 @@ _DEFAULT_STORE: ModelStore | None = None
 
 
 def _build_services(**overrides) -> AppServices:
-    """Return the services built the way the entry points build them."""
-    return build_app_services(**overrides)
+    """Return the services built the way the entry points build them.
+
+    The reader's model files come from ``_DEFAULT_STORE``, so a run over these services meets a
+    computer that has the reader installed unless a test says otherwise.
+    """
+    overrides.setdefault("files", FileParts(models=_DEFAULT_STORE))
+    parts = {name: overrides.pop(name) for name in ("files", "ollama") if name in overrides}
+    return build_app_services(overrides=Overrides(**overrides), **parts)
 
 
-def _make_svc(  # noqa: PLR0913  # one keyword per part a test replaces
+def _make_svc(  # one keyword per part a test replaces
     *,
-    pipeline_factory=None,
-    state_repository_factory=None,
-    discovery=None,
+    result_cache=None,
+    inputs=None,
     model_store=None,
     hardware: HardwareProbe | None = None,
     ollama: OllamaServer | None = None,
@@ -86,15 +90,9 @@ def _make_svc(  # noqa: PLR0913  # one keyword per part a test replaces
     addons: AddonPackages | None = None,
 ) -> AppServices:
     """Return the services over a computer nothing is probed from unless a test scripts one."""
-    mock_pipeline_factory = pipeline_factory or MagicMock(return_value=MagicMock(run=lambda: 0))
-    mock_state_factory = state_repository_factory or MagicMock(
-        return_value=MagicMock(load_valid=MagicMock(return_value=None))
-    )
-    mock_discovery = discovery or _discovery_of()
     return _build_services(
-        discovery=mock_discovery,
-        pipeline_factory=mock_pipeline_factory,
-        state_repository_factory=mock_state_factory,
+        inputs=inputs or _input_reader_of(),
+        result_cache=result_cache or FakeResultCache(_empty_store()),
         files=FileParts(models=model_store or _DEFAULT_STORE, addons=addons),
         hardware=hardware if hardware is not None else FakeHardwareProbe(),
         ollama=OllamaParts(
@@ -120,7 +118,7 @@ def _svc_with_document(
     state = repo.record_ocr_result(
         source,
         repo.load_or_create(source, compute_file_hash(source)),
-        OcrResultRecord(
+        OcrResult(
             source_hash=compute_file_hash(source),
             reading=reading,
             preview_img="",
@@ -134,12 +132,14 @@ def _svc_with_document(
         repo.record_correction_result(
             source,
             state,
-            answer_text=corrected,
-            correction_config_hash="corr",
-            answer_review=review,
-            source_hash=text_identity(reading),
+            CorrectionRecord(
+                answer_text=corrected,
+                correction_config_hash="corr",
+                answer_review=review,
+                source_hash=text_identity(reading),
+            ),
         )
-    return _make_svc(state_repository_factory=lambda _path: repo), source
+    return _make_svc(result_cache=FakeResultCache(repo)), source
 
 
 # ── run_selected / run_preview_only ───────────────────────────────────────
@@ -156,7 +156,7 @@ def _repo_with_document(
     state = repo.record_ocr_result(
         source,
         repo.load_or_create(source, compute_file_hash(source)),
-        OcrResultRecord(
+        OcrResult(
             source_hash=compute_file_hash(source),
             reading="hello world",
             preview_img="",
@@ -170,10 +170,12 @@ def _repo_with_document(
         repo.record_correction_result(
             source,
             state,
-            answer_text=corrected,
-            correction_config_hash="corr",
-            answer_review=review,
-            source_hash=text_identity("hello world"),
+            CorrectionRecord(
+                answer_text=corrected,
+                correction_config_hash="corr",
+                answer_review=review,
+                source_hash=text_identity("hello world"),
+            ),
         )
     return repo, source
 
@@ -199,8 +201,7 @@ def _reader_service(tmp_path: Path, *, ollama: OllamaServer | None = None) -> Ap
     """Return a service over an empty reader store that finds the files of a real folder."""
     return _make_svc(
         model_store=fake_reader_store(tmp_path, installed=False),
-        discovery=FileDiscovery(),
-        state_repository_factory=lambda _path: _empty_store(),
+        inputs=InputFiles(),
         ollama=ollama,
     )
 
@@ -261,12 +262,13 @@ def _proofread(
         state_repo=repo,
         artifact_store=PreviewImageStore(tmp_path / "art"),
         config=cfg,
+        stem=document_stem,
     )
     sources: list[Path] = []
     for name in names:
         source = tmp_path / name
         source.write_text(f"text of {name}")
-        ctx = recon.prepare(source)
+        ctx = recon.prepare(source, source_hash=compute_file_hash(source))
         ctx = recon.record_ocr(
             source,
             ctx,

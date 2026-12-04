@@ -31,11 +31,11 @@ import pytest
 from PySide6.QtCore import QObject, QThread, Signal
 from PySide6.QtWidgets import QWidget
 
-from teachers_teammate.application.composition import build_app_services
-from teachers_teammate.application.composition import AppServices
+from teachers_teammate.composition import build_app_services
+from teachers_teammate.composition import AppServices
 from teachers_teammate.application.ollama_server import OllamaServerService
 from teachers_teammate.application.queue import QueueRow, StageState
-from teachers_teammate.application.run_checks import RunChecks, RunPreflight
+from teachers_teammate.application.run import RunChecks, RunPreflight
 from teachers_teammate.application.stored_results import StoredSummary
 from teachers_teammate.domain.anonymization import AnonymizerConfig
 from teachers_teammate.domain.formatted_text import PLAIN, TextFormat

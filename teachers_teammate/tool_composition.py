@@ -1,7 +1,7 @@
 """The composition root of the tools: the app's engines, readers and server.
 
 A tool asks a model the way a teacher's run asks it, so what it measures is what the teacher's run
-sends: the engines are the app's own, built here instead of in ``application/composition.py``
+sends: the engines are the app's own, built here instead of in ``composition.py``
 because a measurement needs the text engines alone.  Importing the run's services would load the
 document writers and the GUI parts a tool never touches; the readers are imported only where a tool
 builds them (:func:`tool_page_ports`), so a tool that reads no page starts without them.
@@ -243,10 +243,10 @@ def _app_readers(
 ) -> dict[str, Callable[[ReadSpec], PageReader]]:
     """Return the app's reader of each engine, over the tool's setup."""
     # The recogniser's OpenCV and the document writer's python-docx take seconds to load.
-    from .infrastructure.stage_builder import PipelineComponentFactory  # noqa: PLC0415
+    from .composition import page_readers  # noqa: PLC0415
 
-    return PipelineComponentFactory().build_readers(
-        client, store=store, settings=settings, options=options, page_reader=page_reader
+    return page_readers(
+        client=client, store=store, settings=settings, options=options, page_reader=page_reader
     )
 
 

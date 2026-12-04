@@ -23,6 +23,8 @@ import logging
 import threading
 from urllib.parse import urlparse
 
+from ..config import Config
+from ..domain.context_budget import RunWindows
 from ..domain.hardware_profile import (
     DetectionReason,
     HardwareDetection,
@@ -51,6 +53,7 @@ from ..domain.model_tags import normalize_tag
 from ..domain.ollama_address import ServerLocator, ServerPlace, normalize_ollama_url
 from ..domain.system_facts import GpuInfo, GpuUsage, SystemUsage
 from ..exceptions import OllamaUnreachableError
+from ..run_rules import resolve_run_windows
 from ..settings_schema import DEFAULTS
 from .context_choice import ContextChoice, context_choice
 from .ollama_server import OllamaServerService
@@ -200,6 +203,21 @@ class ModelRecommendationService:
                 system_memory_gb=self._local_system_memory_gb(ollama_url),
             )
         return self.detect_hardware(ollama_url)
+
+    def windows_for(self, config: Config) -> RunWindows:
+        """Return the context windows a run with *config* uses on this computer.
+
+        The same resolution the run itself uses, so a cache key computed elsewhere matches the
+        one the run writes — once this computer has been probed.  It never probes itself: the GUI
+        asks for the expected cache keys on its own thread, and the probe runs ``nvidia-smi`` and
+        the ROCm tools.  While the computer is still unknown the base window is returned; a
+        caller that needs the card-derived window calls :meth:`detect_hardware` in the background
+        first and asks again (:meth:`cached_hardware_profile` says whether that is needed).
+        """
+        return resolve_run_windows(
+            config,
+            self.cached_hardware_profile(config.hardware_profile, config.ollama_url),
+        )
 
     def cached_hardware_profile(
         self, setting: HardwareProfileSetting, ollama_url: str

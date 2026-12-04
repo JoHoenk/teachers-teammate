@@ -1,8 +1,8 @@
 """Proofreading a text that is too long for one request, in several pieces.
 
-:class:`ChunkingCorrector` decorates any :class:`~teachers_teammate.interfaces.Corrector` whose
+:class:`ChunkingCorrector` decorates any :class:`~teachers_teammate.application.engines.Corrector` whose
 connection can only carry a limited amount of text per request; its
-:meth:`~teachers_teammate.interfaces.Corrector.pieces` counts the requests a text takes, so the
+:meth:`~teachers_teammate.application.engines.Corrector.pieces` counts the requests a text takes, so the
 console line and the run cannot disagree.
 
 The pieces are the engines' own concern, not the exchange's: an online provider manages its own
@@ -18,8 +18,8 @@ from ...domain.proofreading.result import CorrectionOutcome
 from ...domain.proofreading.review import CorrectionReview, fits, merge_reviews
 from ...domain.text import Text
 from ...domain.text_chunks import Chunk, split_for_budget
-from ...interfaces import Corrector
 from ...texts.review import CHUNK_FAILURE, EXPLANATIONS_MISSING
+from ..ports import Corrector
 
 
 class ChunkingCorrector(Corrector):

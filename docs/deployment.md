@@ -261,8 +261,12 @@ Which files are held to a published digest, and which are not:
 **Bumping `pyside6-essentials`, `shiboken6`, `opencv-python-headless` or `lxml`:** re-run the
 mirror, name the new versions and the new release name in the Qt/PySide6, FFmpeg and libiconv
 entries of `NOTICE`, then run `python tools/licenses/inventory.py --compile`. Dependabot groups
-them. `certifi` needs none of
-this: every certifi release on PyPI carries its own source.
+them. `certifi` needs none of this: every certifi release on PyPI carries its own source.
+
+An OpenCV bump also needs the full `python tools/licenses/inventory.py`, which fails when the
+libraries in the macOS wheel (`cv2/.dylibs/`) and the `dylibs` of `[vendored]` differ. Change
+those rows, `NOTICE`'s "OpenCV on macOS" section and `third_party_licenses/curated/opencv-macos/`
+together.
 
 ---
 

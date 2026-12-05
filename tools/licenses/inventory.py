@@ -31,7 +31,8 @@ The first form needs the network (PyPI); ``--compile`` and the checks in
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 import csv
 from dataclasses import dataclass, replace
 import hashlib
@@ -156,6 +157,8 @@ class Part:
     part: str
     license: str
     no_source: str = ""
+    #: The names, up to the first dot, of the macOS wheel's ``.dylibs`` files that are this part.
+    dylibs: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -210,6 +213,7 @@ def load_policy(path: Path = POLICY) -> Policy:
                     str(entry["part"]),
                     str(entry["license"]),
                     str(entry.get("no_source", "")),
+                    tuple(entry.get("dylibs", [])),
                 )
                 for entry in entries
             )
@@ -1075,8 +1079,57 @@ def wheel_contents(
     return contents
 
 
+def wheel_dylibs(wheel: Path) -> frozenset[str]:
+    """Return the names, up to the first dot, of the libraries in a macOS wheel's ``.dylibs``."""
+    with zipfile.ZipFile(wheel) as archive:
+        return frozenset(
+            name.rsplit("/", 1)[1].split(".", 1)[0]
+            for name in archive.namelist()
+            if "/.dylibs/" in name and name.endswith(".dylib")
+        )
+
+
+def dylib_problems(component: str, dylibs: frozenset[str], policy: Policy) -> list[str]:
+    """Return one sentence per library the macOS wheel and ``[vendored]`` disagree on."""
+    named = {name for part in policy.vendored.get(component, ()) for name in part.dylibs}
+    return [
+        f"{component}: the macOS wheel carries {name}, which no [vendored] part names"
+        for name in sorted(dylibs - named)
+    ] + [
+        f"{component}: [vendored] names {name}, which the macOS wheel does not carry"
+        for name in sorted(named - dylibs)
+    ]
+
+
+def macos_dylib_problems(
+    rows: Iterable[Row],
+    policy: Policy,
+    hashes: dict[str, set[str]] | None = None,
+    fetch_files: FetchFiles | None = None,
+) -> list[str]:
+    """Hold the macOS wheel of every package whose parts name ``dylibs`` against them."""
+    fetch_files = fetch_files or _pypi_files
+    hashes = hashes or {}
+    found: list[str] = []
+    for row in rows:
+        parts = policy.vendored.get(row.component, ())
+        if row.scope != "bundle" or not any(part.dylibs for part in parts):
+            continue
+        entry = wheel_url(fetch_files(row.component, row.version), "macosx_arm64")
+        with _downloaded_wheel(row, entry, hashes) as wheel:
+            found += dylib_problems(row.component, wheel_dylibs(wheel), policy)
+    return found
+
+
 def _wheel_texts(row: Row, entry: dict, hashes: dict[str, set[str]]) -> dict[str, bytes]:
-    """Download one wheel, check its digest, and return the license files it carries."""
+    """Download one wheel and return the license files it carries."""
+    with _downloaded_wheel(row, entry, hashes) as wheel:
+        return wheel_texts(row.component, wheel)
+
+
+@contextmanager
+def _downloaded_wheel(row: Row, entry: dict, hashes: dict[str, set[str]]) -> Iterator[Path]:
+    """Download one wheel and check its digest; the file lives as long as the block."""
     with tempfile.TemporaryDirectory(prefix="license-wheel-") as temporary:
         wheel = Path(temporary) / entry["filename"]
         with urllib.request.urlopen(entry["url"], timeout=300) as response:
@@ -1093,7 +1146,7 @@ def _wheel_texts(row: Row, entry: dict, hashes: dict[str, set[str]]) -> dict[str
                 f"{entry['filename']} is not one of the files the lock pins for "
                 f"{row.component} {row.version}"
             )
-        return wheel_texts(row.component, wheel)
+        yield wheel
 
 
 def stamps(store: Path = STORE) -> list[Stamp]:
@@ -1186,6 +1239,9 @@ def staged_problems(
         found = copyleft_findings(rows, policy, staged)
         if found:
             return "A text names a copyleft license that [vendored] does not:", found
+        found = macos_dylib_problems(rows, policy, hashes)
+        if found:
+            return "A macOS wheel's libraries and [vendored] differ:", found
         contents = wheel_contents(rows, staged, hashes=hashes)
         return (
             "A platform wheel carries what [variants] does not declare:",
@@ -1197,7 +1253,8 @@ def main(argv: list[str] | None = None) -> int:
     """Refresh the inventory and the texts, or run one of the offline checks.
 
     Returns 1 when a license is denied, when a bundle row's texts name a copyleft part nothing
-    accounts for, when a platform wheel carries license files ``[variants]`` does not declare,
+    accounts for, when a macOS wheel's libraries and ``[vendored]`` differ, when a platform wheel
+    carries license files ``[variants]`` does not declare,
     when the build environment holds a distribution the inventory does not list, or when a
     resolved install is outside it.
     """

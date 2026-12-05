@@ -33,6 +33,16 @@ General Public License, version 2.1, whose text is in the OpenCV entry of the th
 license list. FFmpeg ships in the Linux and macOS bundles
 only: the Windows bundle leaves out the separate DLL that OpenCV's Windows build carries.
 
+OpenCV on macOS (Apache-2.0, BSD-2-Clause, BSD-3-Clause, 0BSD, MIT)
+-------------------------------------------------------------------
+The macOS wheel of opencv-python-headless carries libraries of its own beside FFmpeg: OpenSSL
+(libcrypto and libssl, Apache-2.0), libdav1d (BSD-2-Clause), libvpx (BSD-3-Clause), liblzma
+(0BSD), and libX11, libxcb, libXau and libXdmcp (MIT). Their licenses never ask for source, so
+the "Source code" section below owes none of them a line; the notices they ask for are in the
+OpenCV entry of the third-party license list. The wheel's own list in that entry is not current:
+it still names libraries the macOS wheel does not carry (libsrt, libbluray and GnuTLS among them)
+and shows an older OpenSSL license.
+
 libiconv inside lxml (LGPL-2.1)
 -------------------------------
 The lxml package links libiconv statically, for character-set conversion, under the GNU Lesser
@@ -83,9 +93,8 @@ download (GPL-3.0 section 6(d), as used through LGPL-3.0; LGPL-2.1 section 6(d) 
 libiconv). Teacher's Teammate itself is offered the same way: the "Source code" archive on the page
 of each release is its Corresponding Source (GPL-3.0 section 6(d)).
 
-The macOS OpenCV libraries are covered by this offer. The Linux download carries no library of
-the system (X11, glib, OpenSSL, libstdc++, ...): its package depends on the distribution's own,
-which the distribution ships with their sources.
+The Linux download carries no library of the system (X11, glib, OpenSSL, libstdc++, ...): its
+package depends on the distribution's own, which the distribution ships with their sources.
 
 Optional components
 -------------------

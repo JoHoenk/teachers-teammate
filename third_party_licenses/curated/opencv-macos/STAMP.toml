@@ -1,0 +1,5 @@
+# Notices of the libraries in the macOS OpenCV wheel (`cv2/.dylibs/`) that its own list lacks or
+# has out of date: the `COPYING` of libX11, libxcb, libXau and libXdmcp, and OpenSSL's
+# `LICENSE.txt`, from their source releases.  Hand-owned.  An OpenCV minor bump re-reads them.
+rows = ["opencv-python-headless"]
+valid_for = "5.1"

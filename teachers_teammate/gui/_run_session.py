@@ -200,22 +200,23 @@ class RunSession:
 
         A proofreading on an Ollama server may wait for the model: its clock starts at the first
         token (:meth:`first_token`), so neither the bar nor the time left move during a wait.
-        ``None`` means the progress line keeps what it says.
+        ``None`` means the progress line keeps what it says, which is also the whole answer for a
+        step the line shows no label for: the content review runs inside the proofreading's turn
+        and does not start it again.
         """
+        label = _STAGE_PROGRESS_LABEL.get(stage)
+        if label is None:
+            return None
         self.pace_waits_for_first_token = bool(
             stage == ProgressStage.CORRECTION and self.waits_for_ollama
         )
         if not self.pace_waits_for_first_token:
             self.pace.work_started(now)
         self.file_label = f"[{idx}/{total}] {name}"
-        label = _STAGE_PROGRESS_LABEL.get(stage)
-        if label is not None:
-            self.stage_label = label
+        self.stage_label = label
         self.step = _RUN_STEP_TEXT.get(stage, self.step)
         self.stage_step = self.step
         self.wait_shown = False
-        if label is None:
-            return None
         return f"{self.file_label} — {label}"
 
     def stage_detail(self, source_id: str, text: str) -> str | None:

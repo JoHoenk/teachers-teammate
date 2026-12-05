@@ -13,7 +13,16 @@ from unittest.mock import patch
 
 import pytest
 
+from teachers_teammate.application.queue import source_id_of
 from teachers_teammate.application.run import RunBatch
+from teachers_teammate.domain.run_events import (
+    FileStarted,
+    FirstToken,
+    QueueReading,
+    ReadingDone,
+    StepStarted,
+    Waiting,
+)
 from teachers_teammate.domain.setting_values import PreprocessMethod
 from teachers_teammate.exceptions import OCRError
 from teachers_teammate.messages import detail
@@ -105,6 +114,64 @@ def test_the_narrative_of_a_run_that_reads_a_stored_step(tmp_path: Path) -> None
         said = _said(cfg, [page], tmp_path)
 
     assert said == GOLDEN_STORED_READING
+
+
+@pytest.mark.use_case("Batch_OCR_Processing")
+def test_the_narrative_names_the_storage_root_it_resolved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    Given  the folder the app keeps its results in, named relative to where it is started
+    When   a run over one image is made
+    Then   its first line names that folder by the absolute path the run writes to
+    """
+    cfg = _config(tmp_path)
+    page = _place_image(cfg.input_dir, "a.png")
+    reader = mock_reader()
+    reader.process_image.side_effect = ["hello world"]
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TEACHERS_TEAMMATE_TMPDIR", "relative-root")
+    events = RecordedEvents()
+
+    with patch("teachers_teammate.composition.PpOcrProcessor", return_value=reader):
+        RunBatch(
+            cfg,
+            [page],
+            dependencies=pipeline_dependencies(tmp_path, events=events),
+        ).run()
+
+    assert events.lines()[0].text == (
+        f"Storage root: {(tmp_path / 'relative-root').resolve()} (override)"
+    )
+
+
+@pytest.mark.use_case("Batch_OCR_Processing")
+def test_every_event_about_a_file_carries_the_runs_one_id_for_it(tmp_path: Path) -> None:
+    """
+    Given  a run over one image
+    When   it says what it says about that file
+    Then   each event a row is keyed by carries the id the queue and the store key it by
+    """
+    cfg = _config(tmp_path)
+    page = _place_image(cfg.input_dir, "a.png")
+    reader = mock_reader()
+    reader.process_image.side_effect = ["hello world"]
+    events = RecordedEvents()
+
+    with patch("teachers_teammate.composition.PpOcrProcessor", return_value=reader):
+        RunBatch(cfg, [page], dependencies=pipeline_dependencies(tmp_path, events=events)).run()
+
+    about_the_file = [
+        event
+        for event in events.events
+        if isinstance(
+            event, (QueueReading, FileStarted, StepStarted, ReadingDone, Waiting, FirstToken)
+        )
+        and event.file is not None
+    ]
+
+    assert about_the_file
+    assert {event.source_id for event in about_the_file} == {source_id_of(page)}
 
 
 #: What a run over one saved and one failed file says, line by line, with its level.

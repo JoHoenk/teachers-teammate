@@ -35,11 +35,10 @@ if TYPE_CHECKING:
     from teachers_teammate.domain.request_figures import RequestFigures
     from teachers_teammate.domain.run_events import Events, Remark
     from teachers_teammate.infrastructure.onnx.store import ModelStore
-    from teachers_teammate.infrastructure.speed_store import SampleStore
     from langchain_core.language_models import BaseChatModel
     from teachers_teammate.composition import AnonymizerBuilder
     from teachers_teammate.infrastructure.teacher_work_store import TeacherWorkStore
-    from teachers_teammate.application.ports import OllamaClientFactory, SecretStore
+    from teachers_teammate.application.ports import OllamaClientFactory, SecretStore, SpeedStore
     from teachers_teammate.infrastructure.ollama_client import OllamaClient
 
 # Use headless Qt in CI/local Bazel test runs unless explicitly overridden.
@@ -350,7 +349,7 @@ def pipeline_dependencies(tmp_path: Path, **fields: object):
     from teachers_teammate.infrastructure.key_facts import MachineKeyFacts  # noqa: PLC0415
     from teachers_teammate.infrastructure.onnx.store import ModelStore  # noqa: PLC0415
     from teachers_teammate.infrastructure.result_cache import ResultFolders  # noqa: PLC0415
-    from teachers_teammate.infrastructure.speed_store import SampleStore  # noqa: PLC0415
+    from teachers_teammate.infrastructure.speed_store import FileSpeedStore  # noqa: PLC0415
 
     model_store = cast(ModelStore, fields.pop("model_store", None) or ModelStore())
     task_text = fields.pop("task_text", None)
@@ -368,7 +367,7 @@ def pipeline_dependencies(tmp_path: Path, **fields: object):
         reader=cast(Any, fields.pop("reader", None) or InputFiles()),
         writer=cast(Any, fields.pop("writer", None) or OutputFiles()),
         result_cache=cast(Any, fields.pop("result_cache", None) or ResultFolders()),
-        samples=cast(Any, fields.pop("samples", None) or SampleStore(tmp_path / "samples.json")),
+        samples=cast(Any, fields.pop("samples", None) or FileSpeedStore(tmp_path)),
         work_store=cast(Any, fields.pop("work_store", None) or teacher_work_store()),
         model_files=model_store,
         engines=engines,
@@ -431,7 +430,7 @@ def text_engines(  # noqa: PLR0913  # one keyword per part a run hands the engin
     config: Config,
     *,
     events: Events | None = None,
-    samples: SampleStore,
+    samples: SpeedStore,
     stop_event: threading.Event | None = None,
     model_store: ModelStore | None = None,
     client_factory: OllamaClientFactory[OllamaClient] | None = None,
@@ -468,7 +467,7 @@ def text_engines(  # noqa: PLR0913  # one keyword per part a run hands the engin
     from teachers_teammate.infrastructure.key_facts import MachineKeyFacts  # noqa: PLC0415
     from teachers_teammate.infrastructure.ollama_client import OllamaClient  # noqa: PLC0415
     from teachers_teammate.infrastructure.onnx.store import ModelStore  # noqa: PLC0415
-    from teachers_teammate.infrastructure.speed_store import now_stamp  # noqa: PLC0415
+    from teachers_teammate.infrastructure.speed_store import FileSpeedStore  # noqa: PLC0415
     from teachers_teammate.run_rules import resolve_run_windows  # noqa: PLC0415
 
     stand_in = seams.pop("page_reader", None)
@@ -476,7 +475,7 @@ def text_engines(  # noqa: PLR0913  # one keyword per part a run hands the engin
     assert not unknown, f"not a part of a run: {sorted(unknown)}"
     anonymizer = cast(Any, seams.pop("anonymizer", None) or app_anonymizer())
     store = model_store or ModelStore()
-    collector = RunStatsCollector(config.ollama_url, samples.add, now_stamp)
+    collector = RunStatsCollector(config.ollama_url, samples.add, samples.stamp)
     client = (client_factory or OllamaClient)(config.ollama_url, cancel_event=stop_event)
     names = None
     if config.anonymization_enabled:

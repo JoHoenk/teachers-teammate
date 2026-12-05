@@ -11,7 +11,7 @@ import pytest
 
 from teachers_teammate.application.documents import WorkedOn
 from teachers_teammate.application.run import RunChecks, RunPreflight
-from teachers_teammate.application.setup_plan import SetupService
+from teachers_teammate.application.settings import SettingsService
 from teachers_teammate.domain.requirements import (
     IssueKind,
     MemoryShortfall,
@@ -23,7 +23,7 @@ from teachers_teammate.gui import _run_session as run_session_module
 from teachers_teammate.gui._main_window import MainWindow
 from teachers_teammate.gui._readiness_controller import ReadinessController
 from teachers_teammate.gui._results_table import ResultsTable
-from teachers_teammate.domain.run_events import FileDone
+from teachers_teammate.domain.run_events import FileSeconds, FileDone
 from teachers_teammate.gui.settings import SettingsPage, SettingsResult
 from teachers_teammate.messages import detail
 from teachers_teammate.domain.ollama_discovery import (
@@ -227,7 +227,8 @@ def test_a_run_whose_files_failed_asks_nothing_and_counts_them(main_window, monk
                     name=name,
                     status=FileStatus.FAILED,
                     error=detail("OCR failed"),
-                )
+                ),
+                seconds=FileSeconds(),
             )
         )
     main_window._run_controller._on_run_finished(RunSummary(failed=failed))
@@ -1168,7 +1169,7 @@ def test_online_ocr_engine_in_saved_settings_is_announced(
     config_path.write_text('ocr_engine = "openai"\nocr_model = "gpt-4o"\n', encoding="utf-8")
     shown = record_notices(monkeypatch)
     monkeypatch.setattr(ReadinessController, "start_check", lambda self, **_kw: None)
-    monkeypatch.setattr(SetupService, "resolve_config_path", lambda self, _: config_path)
+    monkeypatch.setattr(SettingsService, "resolve_config_path", lambda self, _: config_path)
 
     win = MainWindow(app_service=real_service())
     qtbot.addWidget(win)
@@ -1193,7 +1194,7 @@ def test_a_removed_local_engine_in_saved_settings_is_announced(
     config_path.write_text(f'ocr_engine = "{old}"\n', encoding="utf-8")
     shown = record_notices(monkeypatch)
     monkeypatch.setattr(ReadinessController, "start_check", lambda self, **_kw: None)
-    monkeypatch.setattr(SetupService, "resolve_config_path", lambda self, _: config_path)
+    monkeypatch.setattr(SettingsService, "resolve_config_path", lambda self, _: config_path)
 
     win = MainWindow(app_service=real_service())
     qtbot.addWidget(win)
@@ -1219,7 +1220,7 @@ def test_local_ocr_engine_in_saved_settings_is_not_announced(
     config_path.write_text('ocr_engine = "ppocr"\n', encoding="utf-8")
     shown = record_notices(monkeypatch)
     monkeypatch.setattr(ReadinessController, "start_check", lambda self, **_kw: None)
-    monkeypatch.setattr(SetupService, "resolve_config_path", lambda self, _: config_path)
+    monkeypatch.setattr(SettingsService, "resolve_config_path", lambda self, _: config_path)
 
     qtbot.addWidget(MainWindow(app_service=real_service()))
 
@@ -1240,7 +1241,7 @@ def test_an_unusable_saved_value_is_logged_not_shown_as_a_dialog(
     config_path.write_text('language = "German"\ndebug = "false"\n', encoding="utf-8")
     shown = record_notices(monkeypatch)
     monkeypatch.setattr(ReadinessController, "start_check", lambda self, **_kw: None)
-    monkeypatch.setattr(SetupService, "resolve_config_path", lambda self, _: config_path)
+    monkeypatch.setattr(SettingsService, "resolve_config_path", lambda self, _: config_path)
 
     with caplog.at_level(logging.INFO, logger="teachers_teammate.gui._settings_file"):
         win = MainWindow(app_service=real_service())

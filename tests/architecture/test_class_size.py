@@ -49,7 +49,7 @@ OVERSIZED_ATTRIBUTES: dict[str, int] = {}
 
 #: The classes still over the public-method limit, at the number they have today.
 OVERSIZED_METHODS: dict[str, int] = {
-    "teachers_teammate/application/providers.py::ProviderService": 18,
+    "teachers_teammate/application/ai_resources/_providers.py::ProviderService": 18,
     "teachers_teammate/gui/_check_controller.py::CheckController": 27,
     "teachers_teammate/gui/_config_panel.py::ConfigPanel": 32,
     "teachers_teammate/gui/_results_table.py::ResultsTable": 27,
@@ -57,7 +57,7 @@ OVERSIZED_METHODS: dict[str, int] = {
 
 #: The functions still over the line limit, at the size they have today.
 OVERSIZED_FUNCTIONS: dict[str, int] = {
-    "teachers_teammate/application/setup_plan.py::_downloads_plan": 81,
+    "teachers_teammate/application/ai_resources/_setup.py::_downloads_plan": 81,
     "teachers_teammate/cli.py::_add_ocr_args": 85,
     "teachers_teammate/gui/_config_panel.py::ConfigPanel.__init__": 48,
     "teachers_teammate/gui/_fix_targets.py::fix_for": 73,
@@ -72,7 +72,7 @@ OVERSIZED_FUNCTIONS: dict[str, int] = {
 
 #: The functions still over the branch limit, at the number of branches they have today.
 COMPLEX_FUNCTIONS: dict[str, int] = {
-    "teachers_teammate/application/setup_plan.py::_downloads_plan": 21,
+    "teachers_teammate/application/ai_resources/_setup.py::_downloads_plan": 21,
     "teachers_teammate/gui/_results_table.py::ResultsTable._draw_stage_cells": 22,
     (
         "teachers_teammate/gui/settings/addons/_ollama_models_tab.py"
@@ -82,10 +82,10 @@ COMPLEX_FUNCTIONS: dict[str, int] = {
 
 #: The functions still over the parameter limit, at the number of parameters they have today.
 WIDE_FUNCTIONS: dict[str, int] = {
-    "teachers_teammate/application/model_recommendations.py"
+    "teachers_teammate/application/ai_resources/_advice.py"
     "::ModelRecommendationService.rate_ollama_models": 9,
     "teachers_teammate/application/run/_service.py::RunService.run_selected": 7,
-    "teachers_teammate/application/speed_estimates.py::SpeedChoices._of": 9,
+    "teachers_teammate/application/ai_resources/_speed.py::SpeedChoices._of": 9,
     "teachers_teammate/gui/_check_controller.py::CheckController.__init__": 9,
     "teachers_teammate/gui/_ocr_config_selector.py::OcrConfigSelector.__init__": 9,
     "teachers_teammate/gui/_settings_launcher.py::SettingsLauncher.__init__": 9,

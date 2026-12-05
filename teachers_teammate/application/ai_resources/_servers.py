@@ -16,12 +16,12 @@ import threading
 import time
 from typing import TYPE_CHECKING
 
-from ..domain.ollama_address import (
+from ...domain.ollama_address import (
     ServerLocator,
     ServerPlace,
     normalize_ollama_url,
 )
-from ..domain.ollama_discovery import (
+from ...domain.ollama_discovery import (
     STATUS_TIMEOUT_S,
     DiscoveredServer,
     DiscoveryScope,
@@ -30,13 +30,13 @@ from ..domain.ollama_discovery import (
     WaitKind,
     ollama_state,
 )
-from ..domain.ollama_snapshot import SNAPSHOT_TTL_S, ServerSnapshot
-from ..domain.system_facts import ServerActivity, generating
-from ..exceptions import OllamaUnreachableError
-from ..messages import cannot_reach
+from ...domain.ollama_snapshot import SNAPSHOT_TTL_S, ServerSnapshot
+from ...domain.system_facts import ServerActivity, generating
+from ...exceptions import OllamaUnreachableError
+from ...messages import cannot_reach
 
 if TYPE_CHECKING:
-    from .ports import OllamaProgram, OllamaServer, ServerDiscovery
+    from ..ports import OllamaProgram, OllamaServer, ServerDiscovery
 
 
 @dataclass(frozen=True)

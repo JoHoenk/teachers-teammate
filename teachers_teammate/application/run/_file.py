@@ -27,6 +27,7 @@ from ..ports import (
     InputReader,
     NameHider,
 )
+from ..queue import source_id_of
 from ._freshness import CacheContext, CacheReconciliationService
 from ._names import NameHiding
 from ._output import OutputPlan, OutputTexts, OutputWriter
@@ -71,6 +72,8 @@ class FileProcessorDeps:
     """Whether scans are read.  Off, a file that needs text recognition is skipped; text files,
     PDFs with a text layer and files whose recognised text is already stored are not."""
     stop_event: threading.Event | None = None
+    source_id: Callable[[Path], str] = source_id_of
+    """The id of a file; a run hands in the one that resolves each file once."""
     stats: RunStatsCollector | None = None
     """Turns the requests of each step into a sample of how fast this machine is; ``None``
     when nothing measures the run (a test, a tool)."""
@@ -89,6 +92,7 @@ class FileProcessor:
             cache_service=config.cache_service,
             language=config.language,
             events=config.events,
+            source_id=config.source_id,
             stop_event=config.stop_event,
         )
         self._shared = shared

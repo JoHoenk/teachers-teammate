@@ -7,9 +7,11 @@ import threading
 
 import pytest
 
-from teachers_teammate.application.ollama_server import OllamaServerService
+from teachers_teammate.application.ai_resources import (
+    OllamaServerService,
+    SpeedSummary,
+)
 from teachers_teammate.application.queue import QueueRow, StageState
-from teachers_teammate.application.speed_estimates import SpeedSummary
 from teachers_teammate.application.run import RunChecks, RunPreflight
 from teachers_teammate.domain.requirements import (
     IssueKind,
@@ -20,7 +22,7 @@ from teachers_teammate.gui import _dialogs, _handles, _theme
 from teachers_teammate.gui import _readiness_controller as readiness_controller_module
 from teachers_teammate.gui._background import pending_background_tasks, wait_for_background_tasks
 from teachers_teammate.gui._results_table import ResultsTable
-from teachers_teammate.domain.run_events import FileDone
+from teachers_teammate.domain.run_events import FileSeconds, FileDone
 from teachers_teammate.messages import detail, recognition_off
 from teachers_teammate.gui.settings import SettingsPage, SettingsResult
 from teachers_teammate.gui.settings._page import (
@@ -617,7 +619,8 @@ def test_a_skipped_file_opens_no_error_dialog_and_is_counted_apart(
                 name="scan.png",
                 status=FileStatus.SKIPPED,
                 error=recognition_off("scan.png"),
-            )
+            ),
+            seconds=FileSeconds(),
         )
     )
 

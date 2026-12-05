@@ -1,4 +1,4 @@
-"""Unit tests for teachers_teammate.application.setup_plan."""
+"""Unit tests for teachers_teammate.application.ai_resources._setup."""
 
 from __future__ import annotations
 
@@ -9,13 +9,15 @@ import pytest
 from teachers_teammate.domain.stages import Stage
 from typing import Any
 
-from teachers_teammate.application.setup_plan import (
+from teachers_teammate.application.ai_resources import (
     DownloadKind,
     HandIn,
     PlannedDownload,
     PrivacyCase,
     ProofreadingPlace,
     SetupAnswers,
+)
+from teachers_teammate.application.ai_resources._setup import (
     SetupFacts,
     build_model_choices,
     build_setup_plan,

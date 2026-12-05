@@ -28,6 +28,7 @@ from ..domain.freshness import (
 from ..domain.proofreading.review import CorrectionReview, fitted_review
 from ..domain.stages import Stage
 from ..domain.text import Text
+from .queue import source_id_of
 
 _logger = logging.getLogger(__name__)
 
@@ -117,7 +118,7 @@ def reconciled_view(
     if stale_stage is not None:
         state = _without_done_flags(state, stale_stage)
     return merged_view(
-        to_view(file, state, source_id=str(file.resolve())),
+        to_view(file, state, source_id=source_id_of(file)),
         state,
         texts,
         kept_over_settings=correction_kept_over_settings(flags),

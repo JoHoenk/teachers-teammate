@@ -38,7 +38,7 @@ from ..domain.stages import Stage, normalize_stage
 from ..domain.teacher_work import text_identity
 from ..messages import Message, detail, kind_of, message_from_record, message_record
 from .json_record_file import JsonRecordFile, RecordPolicy
-from .storage_root import document_identity, document_stem
+from .storage_root import document_identity, document_stem, source_path_of
 
 _logger = logging.getLogger(__name__)
 
@@ -72,7 +72,7 @@ def compute_file_hash_cached(path: Path) -> str:
     :func:`compute_file_hash`.
     """
     info = path.stat()
-    key = (str(path.resolve()), info.st_size, info.st_mtime_ns, info.st_ino)
+    key = (source_path_of(path), info.st_size, info.st_mtime_ns, info.st_ino)
     with _HASH_MEMO_LOCK:
         known = _HASH_MEMO.get(key)
     if known is not None:
@@ -259,7 +259,7 @@ _ANSWER_LOCKS_LOCK = threading.Lock()
 
 def _answer_lock(input_file: Path) -> threading.RLock:
     """Return the lock that guards the record of *input_file*."""
-    key = str(input_file.resolve())
+    key = source_path_of(input_file)
     with _ANSWER_LOCKS_LOCK:
         return _ANSWER_LOCKS.setdefault(key, threading.RLock())
 

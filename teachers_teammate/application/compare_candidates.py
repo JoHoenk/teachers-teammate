@@ -9,17 +9,105 @@ its settings, or the document's own proofreading.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 import dataclasses
+from typing import Protocol
 
 from ..config import Config
 from ..domain.data_location import StageLocation
-from ..domain.model_fit import Suitability, suitability_rank
+from ..domain.hardware_profile import HardwareDetection, HardwareProfileSetting
+from ..domain.model_catalog import ModelCategory, ModelUses
+from ..domain.model_fit import ModelRating, Suitability, suitability_rank
+from ..domain.performance_estimate import TimeRange
 from ..domain.providers import OLLAMA_PROVIDER, is_self_hosted
 from .model_comparison import Candidate, CompareSource
-from .ports import CompareResults, ModelAdvice, PageTimes, ProviderCatalogue
+from .ports import CompareResults
 
 __all__ = ["ComparisonCandidates"]
+
+
+class ModelAdvice(Protocol):
+    """What this computer makes of a model: the profile it is rated against, and the rating.
+
+    ``ModelRecommendationService`` implements it.  A comparison reads the ratings it already
+    worked out on the GUI thread, and classifies the models it lists only off that thread.
+    """
+
+    def cached_hardware_profile(
+        self, setting: HardwareProfileSetting, ollama_url: str
+    ) -> HardwareDetection | None:
+        """Resolve *setting* without probing this computer, or ``None`` while it is unknown."""
+        ...
+
+    def classify_ollama_models(
+        self, tags: Sequence[str], ollama_url: str, *, cached_only: bool = False
+    ) -> dict[str, ModelUses | None]:
+        """Return what each Ollama model tag may be used for, ``None`` when it is unknown."""
+        ...
+
+    def rate_for(
+        self,
+        tags: Sequence[str],
+        task: ModelCategory,
+        detection: HardwareDetection | None,
+        setting: HardwareProfileSetting,
+        ollama_url: str,
+        *,
+        cached_only: bool = False,
+    ) -> list[ModelRating]:
+        """Return a :class:`~teachers_teammate.domain.model_fit.ModelRating` per tag."""
+        ...
+
+
+class PageTimes(Protocol):
+    """What this computer measured on a server: the seconds a page takes with a model.
+
+    ``SpeedEstimateService`` implements it.  A comparison asks it for the models it lists, so a
+    row says how long a text will take before the teacher starts it.
+    """
+
+    def page_times(
+        self,
+        tags: Sequence[str],
+        category: ModelCategory,
+        ollama_url: str,
+        *,
+        hardware: HardwareDetection | None = None,
+        words: int = ...,
+    ) -> dict[str, TimeRange]:
+        """Return the measured seconds of *words* words of *tags*, keyed by tag.
+
+        A model that was never measured is left out.
+        """
+        ...
+
+
+class ProviderCatalogue(Protocol):
+    """The models to choose from: what is installed or listed, and whether a key is there.
+
+    ``ProviderService`` implements it.  ``get_cached_models`` is the list the app already holds,
+    which a window reads; ``list_provider_models`` may ask the provider, off the GUI thread.
+    """
+
+    def list_providers(self) -> list[str]:
+        """Return the available LLM providers."""
+        ...
+
+    def list_provider_models(self, provider: str, *, base_url: str = "") -> list[str]:
+        """Return the models of *provider*, asking for them when the held list has expired."""
+        ...
+
+    def get_cached_models(self, provider: str, *, base_url: str = "") -> list[str] | None:
+        """Return the model list of *provider* the app holds, or ``None`` when it holds none."""
+        ...
+
+    def provider_key_missing(self, provider: str) -> bool:
+        """Return whether *provider* needs an API key the app has none of."""
+        ...
+
+    def missing_provider_package(self, provider: str) -> str | None:
+        """Return the package *provider* needs but the app cannot import, else ``None``."""
+        ...
 
 
 class ComparisonCandidates:

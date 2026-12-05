@@ -13,7 +13,7 @@ from collections.abc import Callable, Mapping
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
-from ...application.speed_estimates import CLASS_SET_FILES
+from ...application.ai_resources import CLASS_SET_FILES
 from ...composition import AppServices
 from ...domain.hardware_profile import HardwareProfileSetting
 from ...settings_schema import DEFAULTS

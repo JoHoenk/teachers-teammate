@@ -22,8 +22,9 @@ from ...domain.requirements import RequirementIssue
 from ...domain.run_events import Events, Remark, RemarkKind, RunFinished
 from ...domain.run_summary import KeepAwakeState, RunSummary
 from ...messages import Message, log_failure, run_not_ready
-from ..model_recommendations import ModelRecommendationService
+from ..ai_resources import ModelRecommendationService
 from ..ports import InputReader, KeepAwake
+from ..queue import source_id_of
 from ._parts import RunDependencies
 from ._preflight import RunChecks
 from ._session import RunBatch
@@ -215,4 +216,4 @@ class RunService:
         read counts as one: the figure feeds a time estimate, which must not fail over a file
         the run itself will report.  Opens PDFs: call it from a background thread.
         """
-        return {str(file.resolve()): self._reader.page_count(file) or 1 for file in files}
+        return {source_id_of(file): self._reader.page_count(file) or 1 for file in files}

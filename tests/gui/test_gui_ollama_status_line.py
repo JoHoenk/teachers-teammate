@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from teachers_teammate.application.ollama_server import OllamaStatus
+from teachers_teammate.application.ai_resources import OllamaStatus
 from teachers_teammate.domain.ollama_address import ServerPlace
 from teachers_teammate.domain.ollama_discovery import (
     DiscoveredServer,

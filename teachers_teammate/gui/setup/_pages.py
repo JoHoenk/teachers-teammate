@@ -33,8 +33,7 @@ from PySide6.QtWidgets import (
     QWizardPage,
 )
 
-from ...application.correction_options import review_has_own_model
-from ...application.setup_plan import (
+from ...application.ai_resources import (
     DownloadKind,
     HandIn,
     LocalModelChoices,
@@ -46,6 +45,7 @@ from ...application.setup_plan import (
     SetupAnswers,
     SetupPlan,
 )
+from ...application.correction_options import review_has_own_model
 from ...domain.anonymization import SECONDARY_MODEL_AUTO
 from ...domain.data_location import DataLocation, StageLocation
 from ...domain.hardware_profile import HardwareProfileSetting, profile_setting

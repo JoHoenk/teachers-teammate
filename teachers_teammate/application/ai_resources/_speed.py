@@ -28,16 +28,16 @@ import logging
 from statistics import median
 import threading
 
-from ..config import Config, OcrConfig
-from ..domain.context_budget import BASE_NUM_CTX
-from ..domain.correction_policy import CorrectionOutput, normalize_output_mode
-from ..domain.engine_specs import steps_of
-from ..domain.hardware_profile import HardwareDetection
-from ..domain.model_catalog import AnswerLength, ModelCategory, find_spec
-from ..domain.model_fit import rate_model
-from ..domain.ocr_engines import reads_with_model
-from ..domain.ollama_address import normalize_ollama_url
-from ..domain.performance_estimate import (
+from ...config import Config, OcrConfig
+from ...domain.context_budget import BASE_NUM_CTX
+from ...domain.correction_policy import CorrectionOutput, normalize_output_mode
+from ...domain.engine_specs import steps_of
+from ...domain.hardware_profile import HardwareDetection
+from ...domain.model_catalog import AnswerLength, ModelCategory, find_spec
+from ...domain.model_fit import rate_model
+from ...domain.ocr_engines import reads_with_model
+from ...domain.ollama_address import normalize_ollama_url
+from ...domain.performance_estimate import (
     TYPICAL_PAGE_WORDS,
     MachineFactors,
     ModelSpeed,
@@ -60,10 +60,10 @@ from ..domain.performance_estimate import (
     proofreading_time,
     reading_page_time,
 )
-from ..domain.proofreading.result import StepName
-from ..domain.providers import OLLAMA_PROVIDER, is_self_hosted
-from ..domain.request_profile import RequestProfile, request_profile
-from ..domain.speed_records import (
+from ...domain.proofreading.result import StepName
+from ...domain.providers import OLLAMA_PROVIDER, is_self_hosted
+from ...domain.request_profile import RequestProfile, request_profile
+from ...domain.speed_records import (
     RunSample,
     SampleKey,
     SpeedKey,
@@ -71,12 +71,12 @@ from ..domain.speed_records import (
     StepRecord,
     StoredSpeed,
 )
-from ..domain.system_facts import ServerFacts
-from ..infrastructure.speed_store import SampleStore, SpeedStore
-from ..settings_schema import DEFAULTS, normalize_saved_ollama_url
-from .engines import exchange_cost
-from .ollama_server import OllamaServerService
-from .speed_test import SpeedTest
+from ...domain.system_facts import ServerFacts
+from ...settings_schema import DEFAULTS, normalize_saved_ollama_url
+from ..engines import exchange_cost
+from ..ports import SpeedStore
+from ._servers import OllamaServerService
+from ._speed_test import SpeedTest
 
 _logger = logging.getLogger(__name__)
 
@@ -131,7 +131,7 @@ class SpeedChoices:
         Args:
             settings: The flat settings dict (``ocr.toml`` key names).
             effective_model: Resolves a provider and a possibly empty model to the model a run
-                uses; :meth:`~teachers_teammate.application.providers.ProviderService.effective_model`
+                uses; :meth:`~teachers_teammate.application.ai_resources._providers.ProviderService.effective_model`
                 is the one.
         """
         ocr = OcrConfig.from_settings(settings)
@@ -424,8 +424,7 @@ class SpeedEstimateService:
         *,
         effective_model: Callable[[str, str], str],
         ollama: OllamaServerService,
-        store: SpeedStore | None = None,
-        samples: SampleStore,
+        store: SpeedStore,
         speed_test: SpeedTest,
         conditions: MeasuringConditions,
     ) -> None:
@@ -436,17 +435,15 @@ class SpeedEstimateService:
                 :meth:`choices` and :meth:`choices_for_config` need it, so the page tests what a
                 run would use rather than what an empty field happens to mean.
             ollama: The server whose facts decide whether a stored measurement is out of date.
-            store: Where measurements live; the default store under the storage root.
-            samples: Where the samples of real runs live: the one store of the process, so the
-                estimates read what a run wrote.
+            store: The one store of the process: the measurements this service writes, and the
+                samples a run writes.
             speed_test: Measures the chosen models through a run's own text engines; a test
                 replaces it.
             conditions: The clock and the power source of this computer.
         """
         self._effective_model = effective_model
         self._ollama = ollama
-        self._store = store or SpeedStore()
-        self._samples = samples
+        self._store = store
         self._speed_test = speed_test
         self._conditions = conditions
 
@@ -618,7 +615,7 @@ class SpeedEstimateService:
         factors_of = functools.cache(self.machine_factors)
         rows = _Rows()
         for step, tag in _steps_of(choices):
-            by_mode = self._samples.samples(url, tag, step)
+            by_mode = self._store.samples(url, tag, step)
             samples = [sample for group in by_mode.values() for sample in group]
             stored = self._store.lookup(self._lookup_key(url, tag, facts, hardware))
             speed = _sample_speed(samples)
@@ -696,7 +693,7 @@ class SpeedEstimateService:
                 result[tag] = _page_time(step, speed, tag, words=words)
         # One read of the samples answers for every tag of the list.
         modes_by_tag: dict[str, dict[str, tuple[RunSample, ...]]] = {}
-        for key, group in self._samples.server_samples(url).items():
+        for key, group in self._store.server_samples(url).items():
             if key.step is step:
                 modes_by_tag.setdefault(key.tag, {})[key.mode] = group
         for tag in tags:
@@ -730,7 +727,7 @@ class SpeedEstimateService:
             speed = record.measured(_step_of(record.key.tag))
             if speed is not None:
                 speeds[record.key.tag] = speed
-        for tag, samples in _samples_by_tag(self._samples.server_samples(url)).items():
+        for tag, samples in _samples_by_tag(self._store.server_samples(url)).items():
             speed = _sample_speed(samples)
             if speed is not None:
                 speeds[tag] = speed

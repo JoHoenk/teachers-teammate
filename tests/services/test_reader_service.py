@@ -1,4 +1,4 @@
-"""Unit tests for teachers_teammate.application.reader."""
+"""Unit tests for teachers_teammate.application.ai_resources._downloads."""
 
 from __future__ import annotations
 

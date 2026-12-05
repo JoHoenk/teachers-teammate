@@ -14,8 +14,9 @@ from teachers_teammate.domain.proofreading.review import (
     CorrectionReview,
     EditNote,
     UnclearNote,
+    align,
 )
-from teachers_teammate.domain.run_events import FileDone, FileStarted
+from teachers_teammate.domain.run_events import FileDone, FileSeconds, FileStarted
 from teachers_teammate.domain.run_summary import RunStatus, RunSummary
 from teachers_teammate.domain.run_summary import FileOutcome, FileStatus
 from teachers_teammate.domain.text import Text
@@ -43,6 +44,11 @@ def _failure(path: Path) -> ProcessingResult:
     return ProcessingResult(False, detail("OCR model timeout"))
 
 
+def _seconds(_source_id: str) -> FileSeconds:
+    """Return no time: these tests hold what a run says, never how long it took."""
+    return FileSeconds()
+
+
 # ── All succeed ────────────────────────────────────────────────────────────
 
 
@@ -58,6 +64,7 @@ def test_run_files_all_succeed(tmp_path: Path) -> None:
     summary = run_files(
         [f1, f2],
         process_file=_success,
+        seconds=_seconds,
         cleanup_tmp=MagicMock(),
         events=RecordedEvents(),
     )
@@ -84,6 +91,7 @@ def test_run_files_one_failure(tmp_path: Path) -> None:
     summary = run_files(
         [f1, f2],
         process_file=process,
+        seconds=_seconds,
         cleanup_tmp=MagicMock(),
         events=RecordedEvents(),
     )
@@ -113,6 +121,7 @@ def test_run_files_an_unexpected_error_fails_only_its_file(
         summary = run_files(
             files,
             process_file=process,
+            seconds=_seconds,
             cleanup_tmp=MagicMock(),
             events=done,
         )
@@ -128,6 +137,66 @@ def test_run_files_an_unexpected_error_fails_only_its_file(
     error = outcomes[1].error
     assert error is not None and error.key is MessageKey.UNEXPECTED_ERROR
     assert any("the stage broke" in line for line in caplog.text.splitlines())
+
+
+@pytest.mark.use_case("Batch_OCR_Processing")
+def test_a_review_that_cannot_be_counted_fails_only_its_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """
+    Given  two files whose results carry a review, and a diff that raises for the first
+    When   run_files is called
+    Then   the first file fails alone, with its traceback in the log, and the second is saved
+    """
+    files = [tmp_path / "one.png", tmp_path / "two.png"]
+    review = CorrectionReview(
+        edits=(
+            EditNote(
+                id=1,
+                parts=(EditPart(raw_start=0, raw_end=3, original="She", corrected="He"),),
+                sentences=(0,),
+                category="word_choice",
+                explanation="Reference.",
+            ),
+        ),
+        unclear=(),
+    )
+
+    def process(path: Path) -> ProcessingResult:
+        return ProcessingResult(
+            True,
+            saved=(path.stem + ".docx",),
+            transcription=Text.plain_text("She met him."),
+            corrected=Text.plain_text("He met him."),
+            answer_review=review,
+        )
+
+    calls = {"count": 0}
+
+    def counting(raw: str, corrected: str, answer: CorrectionReview) -> object:
+        calls["count"] += 1
+        if calls["count"] == 1:
+            raise ValueError("the diff broke")
+        return align(raw, corrected, answer)
+
+    monkeypatch.setattr("teachers_teammate.application.run._files.align", counting)
+    done = RecordedEvents()
+    with caplog.at_level(logging.ERROR):
+        summary = run_files(
+            files,
+            process_file=process,
+            seconds=_seconds,
+            cleanup_tmp=lambda: None,
+            events=done,
+        )
+
+    assert summary.failed == ("one.png",)
+    assert summary.succeeded == ("two.png",)
+    outcomes = [event.outcome for event in done.of(FileDone)]
+    assert [outcome.status for outcome in outcomes] == [FileStatus.FAILED, FileStatus.SAVED]
+    error = outcomes[0].error
+    assert error is not None and error.key is MessageKey.UNEXPECTED_ERROR
+    assert any("the diff broke" in line for line in caplog.text.splitlines())
 
 
 @pytest.mark.parametrize("control", [KeyboardInterrupt, SystemExit])
@@ -147,6 +216,7 @@ def test_run_files_leaves_a_control_exception_to_the_caller(
         run_files(
             [tmp_path / "a.png"],
             process_file=process,
+            seconds=_seconds,
             cleanup_tmp=MagicMock(),
             events=RecordedEvents(),
         )
@@ -171,6 +241,7 @@ def test_run_files_a_skipped_file_is_neither_succeeded_nor_failed(tmp_path: Path
     summary = run_files(
         [f1, f2],
         process_file=process,
+        seconds=_seconds,
         cleanup_tmp=MagicMock(),
         events=done,
     )
@@ -203,6 +274,7 @@ def test_run_files_says_which_file_it_starts(tmp_path: Path) -> None:
     run_files(
         [f1, f2],
         process_file=_success,
+        seconds=_seconds,
         cleanup_tmp=MagicMock(),
         events=events,
     )
@@ -226,6 +298,7 @@ def test_run_files_says_how_each_file_ended(tmp_path: Path) -> None:
     run_files(
         [f1],
         process_file=_success,
+        seconds=_seconds,
         cleanup_tmp=MagicMock(),
         events=events,
     )
@@ -255,6 +328,7 @@ def test_run_files_stop_event_set_skips_all_files(tmp_path: Path) -> None:
     summary = run_files(
         [f1, f2],
         process_file=process_file,
+        seconds=_seconds,
         cleanup_tmp=MagicMock(),
         stop_event=stop,
         events=RecordedEvents(),
@@ -286,6 +360,7 @@ def test_run_files_stop_after_file_lets_the_current_file_finish(tmp_path: Path) 
     summary = run_files(
         files,
         process_file=process,
+        seconds=_seconds,
         cleanup_tmp=MagicMock(),
         stop_after_file_event=stop_after,
         events=events,
@@ -313,6 +388,7 @@ def test_run_files_stop_on_the_last_file_after_it_finished_is_done(tmp_path: Pat
     summary = run_files(
         [tmp_path / "a.png"],
         process_file=process,
+        seconds=_seconds,
         cleanup_tmp=MagicMock(),
         stop_after_file_event=stop_after,
         events=RecordedEvents(),
@@ -346,6 +422,7 @@ def test_run_files_a_stopped_file_is_neither_succeeded_nor_failed(tmp_path: Path
     summary = run_files(
         [f1, f2],
         process_file=process,
+        seconds=_seconds,
         cleanup_tmp=MagicMock(),
         stop_event=stop,
         events=done,
@@ -375,6 +452,7 @@ def test_run_files_cleanup_called_after_success(tmp_path: Path) -> None:
     run_files(
         [f],
         process_file=_success,
+        seconds=_seconds,
         cleanup_tmp=cleanup,
         events=RecordedEvents(),
     )
@@ -395,6 +473,7 @@ def test_run_files_cleanup_called_even_when_stopped(tmp_path: Path) -> None:
     run_files(
         [],
         process_file=MagicMock(),
+        seconds=_seconds,
         cleanup_tmp=cleanup,
         stop_event=stop,
         events=RecordedEvents(),
@@ -414,6 +493,7 @@ def test_run_files_empty_list_returns_empty_and_cleans_up(tmp_path: Path) -> Non
     summary = run_files(
         [],
         process_file=MagicMock(),
+        seconds=_seconds,
         cleanup_tmp=cleanup,
         events=RecordedEvents(),
     )
@@ -439,6 +519,7 @@ def test_run_files_reports_the_outcome_without_the_texts(tmp_path: Path) -> None
     run_files(
         [f1],
         process_file=_markdown,
+        seconds=_seconds,
         cleanup_tmp=MagicMock(),
         events=events,
     )
@@ -494,6 +575,7 @@ def test_run_files_reports_the_counts_of_the_diff_not_of_the_notes(tmp_path: Pat
     run_files(
         [tmp_path / "doc.png"],
         process_file=lambda _p: result,
+        seconds=_seconds,
         cleanup_tmp=lambda: None,
         events=events,
     )

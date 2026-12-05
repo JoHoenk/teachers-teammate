@@ -2,7 +2,7 @@
 
 ``ServerDiscovery`` keeps nothing: it asks this computer, and — only when the teacher asked for it
 — the network around it.  A test hands one of these to
-:class:`~teachers_teammate.application.ollama_server.OllamaServerService`, so the service's rule
+:class:`~teachers_teammate.application.ai_resources._servers.OllamaServerService`, so the service's rule
 that the network is searched only on request stays the real one, and no address is contacted.
 """
 

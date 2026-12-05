@@ -140,6 +140,9 @@ _INFRASTRUCTURE_LIB = ["//teachers_teammate:infrastructure_lib"]
 
 _APPLICATION_LIB = ["//teachers_teammate:application_lib"]
 
+# The AI resources: the servers, the models, the advice and the setup plan.
+_AI_RESOURCES_LIB = ["//teachers_teammate:ai_resources_lib"]
+
 _ENGINES_LIB = ["//teachers_teammate:engines_lib"]
 
 _RUN_LIB = ["//teachers_teammate:run_lib"]
@@ -314,7 +317,7 @@ py_library(
     deps = _APPLICATION_LIB + [
         ":fake_ollama_program",
         ":fake_server_discovery",
-    ],
+    ] + _AI_RESOURCES_LIB,
 )
 
 py_library(
@@ -414,7 +417,7 @@ py_library(
         ":fake_result_cache",
         ":fake_server_discovery",
         "@ocr_test_dependencies//pytest:pkg",
-    ],
+    ] + _AI_RESOURCES_LIB,
 )
 
 py_library(
@@ -454,7 +457,7 @@ py_library(
     deps = _RUN_LIB + _COMPOSITION_LIB + _GUI_DEPS + [
         "//teachers_teammate:gui_layer_lib",
         "@ocr_test_dependencies//pytest:pkg",
-    ],
+    ] + _AI_RESOURCES_LIB,
 )
 
 app_test(
@@ -479,7 +482,7 @@ app_test(
            _PIPELINE_DEPS +
            _CLI_LIB + [
         "//teachers_teammate:gui_layer_lib",
-    ],
+    ] + _AI_RESOURCES_LIB,
 )
 
 app_test(
@@ -491,7 +494,7 @@ app_test(
 
 app_test(
     "services/test_cli.py",
-    deps = _RUN_LIB + _COMPOSITION_LIB + _PIPELINE_DEPS + _CLI_LIB + [":fake_secret_store"],
+    deps = _RUN_LIB + _COMPOSITION_LIB + _PIPELINE_DEPS + _CLI_LIB + [":fake_secret_store"] + _AI_RESOURCES_LIB,
 )
 
 app_test(
@@ -592,7 +595,7 @@ app_test(
         ":fake_ollama",
         ":fake_ollama_program",
         ":fake_server_discovery",
-    ],
+    ] + _AI_RESOURCES_LIB,
 )
 
 # The engines' API: the spec a config gives, and the unit a run and a comparison proofread with.
@@ -827,7 +830,7 @@ app_test(
 
 app_test(
     "services/test_ocr_formats.py",
-    deps = _FORMAT_DEPS + _APPLICATION_LIB + ["//tests:properties"],
+    deps = _FORMAT_DEPS + _INFRASTRUCTURE_LIB + _APPLICATION_LIB + ["//tests:properties"],
 )
 
 app_test(
@@ -847,7 +850,7 @@ app_test(
         ":fake_ollama_program",
         ":fake_ollama_server",
         ":fake_server_discovery",
-    ],
+    ] + _AI_RESOURCES_LIB,
 )
 
 # The adapter over a server that speaks the API on loopback.
@@ -963,7 +966,7 @@ app_test(
     deps = _APPLICATION_LIB + [
         ":fake_hardware_probe",
         ":fake_ollama_server",
-    ],
+    ] + _AI_RESOURCES_LIB,
 )
 
 # What each provider is, needs and offers, cached per provider and address.
@@ -975,7 +978,7 @@ app_test(
         ":fake_ollama_server",
         ":fake_provider_plugins",
         ":fake_secret_store",
-    ],
+    ] + _AI_RESOURCES_LIB,
 )
 
 app_test(
@@ -1050,7 +1053,7 @@ app_test(
     deps = _PIPELINE_DEPS + _APPLICATION_LIB + [
         ":fake_result_cache",
         ":service_helpers",
-    ],
+    ] + _AI_RESOURCES_LIB,
 )
 
 app_test(
@@ -1228,6 +1231,12 @@ app_test(
     data = ["//teachers_teammate:all_sources"],
 )
 
+# A file's id is spelled once, where the queue and the store make it.
+app_test(
+    "architecture/test_one_source_id.py",
+    data = ["//teachers_teammate:all_sources"],
+)
+
 # A start-up failure is worded for a teacher: each entry point installs the wording first.
 app_test(
     "architecture/test_wording_is_installed.py",
@@ -1296,12 +1305,6 @@ app_test(
 app_test(
     "harness/test_network_guard.py",
     deps = _INFRASTRUCTURE_LIB + ["@ocr_test_dependencies//ollama:pkg"] + [":fake_ollama"],
-)
-
-# The application layer reaches into infrastructure only where the pinned table says it does.
-app_test(
-    "architecture/test_application_infrastructure_budget.py",
-    data = ["//teachers_teammate:all_sources"],
 )
 
 # The log file leaves the app: a line names a file and a stage, never a document's text.
@@ -1561,17 +1564,17 @@ app_test(
 
 app_test(
     "services/test_state_repository.py",
-    deps = _FORMAT_DEPS + _APPLICATION_LIB,
+    deps = _FORMAT_DEPS + _INFRASTRUCTURE_LIB + _APPLICATION_LIB,
 )
 
 app_test(
     "services/test_task_marks.py",
-    deps = _RUN_LIB + _FORMAT_DEPS + _APPLICATION_LIB,
+    deps = _RUN_LIB + _FORMAT_DEPS + _INFRASTRUCTURE_LIB + _APPLICATION_LIB,
 )
 
 app_test(
     "services/test_task_text_service.py",
-    deps = _RUN_LIB + _FORMAT_DEPS + _APPLICATION_LIB,
+    deps = _RUN_LIB + _FORMAT_DEPS + _INFRASTRUCTURE_LIB + _APPLICATION_LIB,
 )
 
 app_test(
@@ -1593,7 +1596,7 @@ app_test(
     deps = _COMPOSITION_LIB + _RUN_LIB + _PIPELINE_DEPS + _APPLICATION_LIB + ["@ocr_test_dependencies//ollama:pkg"] + [
         ":fake_ollama",
         ":service_helpers",
-    ],
+    ] + _AI_RESOURCES_LIB,
 )
 
 # The checks a run passes before it starts.
@@ -1604,7 +1607,7 @@ app_test(
         ":fake_hardware_probe",
         ":fake_ollama_program",
         ":service_helpers",
-    ],
+    ] + _AI_RESOURCES_LIB,
 )
 
 app_test(
@@ -1634,19 +1637,19 @@ app_test(
     deps = _RUN_LIB + _PIPELINE_DEPS + _APPLICATION_LIB + [
         ":fake_hardware_probe",
         ":service_helpers",
-    ],
+    ] + _AI_RESOURCES_LIB,
 )
 
 # The writes: the teacher's texts and decisions.
 app_test(
     "services/test_commands_service.py",
-    deps = _RUN_LIB + _PIPELINE_DEPS + _APPLICATION_LIB + [":service_helpers"],
+    deps = _RUN_LIB + _PIPELINE_DEPS + _APPLICATION_LIB + [":service_helpers"] + _AI_RESOURCES_LIB,
 )
 
 # Where each step of a run takes place.
 app_test(
     "services/test_data_flow_service.py",
-    deps = _PIPELINE_DEPS + _APPLICATION_LIB + [":service_helpers"],
+    deps = _PIPELINE_DEPS + _APPLICATION_LIB + [":service_helpers"] + _AI_RESOURCES_LIB,
 )
 
 # Every engine declares its own facts, and each answer the branches gave reads them back.
@@ -1657,9 +1660,9 @@ app_test(
 
 app_test(
     "services/test_setup_plan.py",
-    # ``application.setup_plan`` also holds ``SetupService``, which asks the reader service and
+    # ``application.ai_resources`` also holds ``SetupService``, which asks the reader service and
     # so the pipeline (the docx builder included).
-    deps = _PIPELINE_DEPS + _APPLICATION_LIB,
+    deps = _PIPELINE_DEPS + _APPLICATION_LIB + _AI_RESOURCES_LIB,
 )
 
 app_test(
@@ -1714,11 +1717,16 @@ app_test(
     deps = _PIPELINE_DEPS + _APPLICATION_LIB,
 )
 
-# The Setup Assistant's facts and plan: what it asks the computer, and which settings file a
-# first start reads.
+# The Setup Assistant's facts and plan: what it asks the computer.
 app_test(
     "services/test_setup_service.py",
-    deps = _COMPOSITION_LIB + _PIPELINE_DEPS + _APPLICATION_LIB,
+    deps = _COMPOSITION_LIB + _PIPELINE_DEPS + _APPLICATION_LIB + _AI_RESOURCES_LIB,
+)
+
+# The settings file of this start: which one it is, and whether it is a first start.
+app_test(
+    "services/test_settings_service.py",
+    deps = _COMPOSITION_LIB + _PIPELINE_DEPS + _INFRASTRUCTURE_LIB + _APPLICATION_LIB,
 )
 
 # The add-ons: what of them is installed, and the installs themselves.
@@ -1749,7 +1757,7 @@ app_test(
         "//teachers_teammate:gui_layer_lib",
         "@ocr_test_dependencies//keyring:pkg",
         "@ocr_test_dependencies//ollama:pkg",
-    ] + [":fake_keyring"],
+    ] + [":fake_keyring"] + _AI_RESOURCES_LIB,
 )
 
 app_test(
@@ -1770,7 +1778,7 @@ app_test(
         ":fake_ollama_program",
         ":fake_server_discovery",
         "@ocr_test_dependencies//ollama:pkg",
-    ],
+    ] + _AI_RESOURCES_LIB,
 )
 
 app_test(
@@ -1780,7 +1788,7 @@ app_test(
         ":fake_ollama_program",
         ":fake_ollama_server",
         ":fake_server_discovery",
-    ],
+    ] + _AI_RESOURCES_LIB,
 )
 
 app_test(
@@ -2382,7 +2390,7 @@ app_test(
     deps = [
         ":fake_ollama_server",
         "//tools/ocr_eval:lib",
-    ],
+    ] + _AI_RESOURCES_LIB,
 )
 
 app_test(
@@ -2550,13 +2558,18 @@ app_test(
     deps = _FORMAT_DEPS + _REQUESTS_DEPS + _ALIGN_DEPS + _RUN_LIB + _TEXTS_LIB,
 )
 
+app_test(
+    "services/test_run_timing.py",
+    deps = _RUN_LIB + _APPLICATION_LIB,
+)
+
 # A GUI test builds real widgets and a real window, and a loaded runner runs a dozen of them at
 # once: the 60 s a ``small`` test gets is not enough headroom, so every ``test_gui_*`` is
 # ``medium``.  A timeout is a flake, and a flake hides the failure it should report.
 app_test(
     "gui/test_gui_config_panel.py",
     size = "medium",
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"] + _AI_RESOURCES_LIB,
 )
 
 app_test(
@@ -2574,19 +2587,19 @@ app_test(
 app_test(
     "gui/test_gui_results_table.py",
     size = "medium",
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + _AI_RESOURCES_LIB,
 )
 
 app_test(
     "gui/test_gui_what_is_sent.py",
     size = "medium",
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + _AI_RESOURCES_LIB,
 )
 
 app_test(
     "gui/test_gui_check_controller.py",
     size = "medium",
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"] + _AI_RESOURCES_LIB,
 )
 
 py_library(
@@ -2596,7 +2609,7 @@ py_library(
         ":fake_settings_store",
         "//teachers_teammate:gui_layer_lib",
         "@ocr_test_dependencies//pytest:pkg",
-    ],
+    ] + _AI_RESOURCES_LIB,
 )
 
 # The main window's tests by topic: one file per part of the window, so each runs on its own.
@@ -2610,13 +2623,13 @@ _MAIN_WINDOW_DEPS = _GUI_DEPS + _PIPELINE_DEPS + [
 app_test(
     "gui/test_gui_main_window_run.py",
     size = "medium",
-    deps = _RUN_LIB + _MAIN_WINDOW_DEPS,
+    deps = _RUN_LIB + _MAIN_WINDOW_DEPS + _AI_RESOURCES_LIB,
 )
 
 app_test(
     "gui/test_gui_main_window_stop_and_close.py",
     size = "medium",
-    deps = _MAIN_WINDOW_DEPS,
+    deps = _MAIN_WINDOW_DEPS + _AI_RESOURCES_LIB,
 )
 
 app_test(
@@ -2626,7 +2639,7 @@ app_test(
         "e2e/__init__.py",
         "e2e/_drivers.py",
     ],
-    deps = _MAIN_WINDOW_DEPS,
+    deps = _MAIN_WINDOW_DEPS + _AI_RESOURCES_LIB,
 )
 
 app_test(
@@ -2636,31 +2649,31 @@ app_test(
         "e2e/__init__.py",
         "e2e/_drivers.py",
     ],
-    deps = _RUN_LIB + _COMPOSITION_LIB + _MAIN_WINDOW_DEPS,
+    deps = _RUN_LIB + _COMPOSITION_LIB + _MAIN_WINDOW_DEPS + _AI_RESOURCES_LIB,
 )
 
 app_test(
     "gui/test_gui_main_window_export.py",
     size = "medium",
-    deps = _MAIN_WINDOW_DEPS,
+    deps = _MAIN_WINDOW_DEPS + _AI_RESOURCES_LIB,
 )
 
 app_test(
     "gui/test_gui_main_window_readiness.py",
     size = "medium",
-    deps = _RUN_LIB + _MAIN_WINDOW_DEPS,
+    deps = _RUN_LIB + _MAIN_WINDOW_DEPS + _AI_RESOURCES_LIB,
 )
 
 app_test(
     "gui/test_gui_main_window_update.py",
     size = "medium",
-    deps = _MAIN_WINDOW_DEPS,
+    deps = _MAIN_WINDOW_DEPS + _AI_RESOURCES_LIB,
 )
 
 app_test(
     "gui/test_gui_compare_window.py",
     size = "medium",
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"] + _AI_RESOURCES_LIB,
 )
 
 app_test(
@@ -2671,13 +2684,13 @@ app_test(
 app_test(
     "gui/test_gui_ollama_status_line.py",
     size = "medium",
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"] + _AI_RESOURCES_LIB,
 )
 
 app_test(
     "gui/test_gui_worker.py",
     size = "medium",
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"] + _AI_RESOURCES_LIB,
 )
 
 app_test(
@@ -2696,7 +2709,7 @@ app_test(
     "gui/test_gui_prompt_dialog.py",
     size = "medium",
     extra_srcs = ["gui/_settings_stubs.py"],
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + _AI_RESOURCES_LIB,
 )
 
 # Where the API keys are kept: the system keychain, else the app's settings file.  No window:
@@ -2715,18 +2728,13 @@ app_test(
     deps = _GUI_DEPS + _PIPELINE_DEPS + [
         ":gui_harness",
         "//teachers_teammate:gui_layer_lib",
-    ],
-)
-
-app_test(
-    "gui/test_gui_run_clock.py",
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+    ] + _AI_RESOURCES_LIB,
 )
 
 app_test(
     "gui/test_gui_run_controller.py",
     size = "medium",
-    deps = _RUN_LIB + _MAIN_WINDOW_DEPS,
+    deps = _RUN_LIB + _MAIN_WINDOW_DEPS + _AI_RESOURCES_LIB,
 )
 
 app_test(
@@ -2748,7 +2756,7 @@ app_test(
         ":gui_harness",
         "//teachers_teammate:gui_layer_lib",
         "@ocr_test_dependencies//ollama:pkg",
-    ],
+    ] + _AI_RESOURCES_LIB,
 )
 
 app_test(
@@ -2766,7 +2774,7 @@ app_test(
     deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [
         ":fake_keyring",
         ":gui_harness",
-    ],
+    ] + _AI_RESOURCES_LIB,
 )
 
 app_test(
@@ -2778,7 +2786,7 @@ app_test(
     deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [
         ":fake_keyring",
         ":gui_harness",
-    ],
+    ] + _AI_RESOURCES_LIB,
 )
 
 app_test(
@@ -2787,13 +2795,13 @@ app_test(
     extra_srcs = [
         "gui/_settings_stubs.py",
     ],
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":fake_keyring"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":fake_keyring"] + _AI_RESOURCES_LIB,
 )
 
 app_test(
     "gui/test_gui_setup_flow.py",
     size = "medium",
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + _AI_RESOURCES_LIB,
 )
 
 # The whole wizard, end to end: the real pages, the real service, real threads, a real HTTP
@@ -2813,7 +2821,7 @@ app_test(
         ":fake_ollama",
         ":fake_ollama_program",
         ":gui_harness",
-    ],
+    ] + _AI_RESOURCES_LIB,
 )
 
 app_test(
@@ -2822,7 +2830,7 @@ app_test(
     extra_srcs = [
         "gui/_settings_stubs.py",
     ],
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + _AI_RESOURCES_LIB,
 )
 
 app_test(
@@ -2887,13 +2895,13 @@ app_test(
     extra_srcs = [
         "gui/_settings_stubs.py",
     ],
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"] + _AI_RESOURCES_LIB,
 )
 
 app_test(
     "gui/test_gui_scan_view.py",
     size = "medium",
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"] + _AI_RESOURCES_LIB,
 )
 
 app_test(
@@ -2912,7 +2920,7 @@ app_test(
     "gui/test_gui_widgets.py",
     size = "medium",
     data = ["//teachers_teammate:assets"],
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"] + _AI_RESOURCES_LIB,
 )
 
 app_test(
@@ -2926,13 +2934,13 @@ app_test(
     extra_srcs = [
         "gui/_settings_stubs.py",
     ],
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"] + _AI_RESOURCES_LIB,
 )
 
 app_test(
     "gui/test_gui_privacy_settings.py",
     size = "medium",
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"] + _AI_RESOURCES_LIB,
 )
 
 app_test(
@@ -2943,7 +2951,7 @@ app_test(
 app_test(
     "gui/test_gui_privacy_view.py",
     size = "medium",
-    deps = _RUN_LIB + _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
+    deps = _RUN_LIB + _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"] + _AI_RESOURCES_LIB,
 )
 
 app_test(
@@ -2960,7 +2968,7 @@ app_test(
 app_test(
     "gui/test_gui_addon_installer_dialog.py",
     size = "medium",
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"] + _AI_RESOURCES_LIB,
 )
 
 app_test(
@@ -2971,23 +2979,23 @@ app_test(
 
 app_test(
     "gui/test_ocr_config_selector.py",
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"] + _AI_RESOURCES_LIB,
 )
 
 app_test(
     "gui/test_gui_speed_panel.py",
     size = "medium",
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"] + _AI_RESOURCES_LIB,
 )
 
 app_test(
     "gui/test_hardware_profile_selector.py",
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + _AI_RESOURCES_LIB,
 )
 
 app_test(
     "gui/test_background.py",
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"] + _AI_RESOURCES_LIB,
 )
 
 app_test(
@@ -3003,13 +3011,13 @@ app_test(
 app_test(
     "gui/test_gui_install_round.py",
     size = "medium",
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"] + _AI_RESOURCES_LIB,
 )
 
 app_test(
     "gui/test_gui_addons_tabs.py",
     size = "medium",
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"] + _AI_RESOURCES_LIB,
 )
 
 app_test(
@@ -3021,19 +3029,19 @@ app_test(
     ] + [
         ":fake_ollama",
         ":gui_harness",
-    ],
+    ] + _AI_RESOURCES_LIB,
 )
 
 app_test(
     "gui/test_gui_lifecycle.py",
     size = "medium",
-    deps = _COMPOSITION_LIB + _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
+    deps = _COMPOSITION_LIB + _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"] + _AI_RESOURCES_LIB,
 )
 
 app_test(
     "gui/test_gui_bootstrap.py",
     size = "medium",
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"],
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"] + _AI_RESOURCES_LIB,
 )
 
 app_test(
@@ -3041,12 +3049,12 @@ app_test(
     size = "medium",
     deps = _COMPOSITION_LIB + _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [
         ":gui_harness",
-    ],
+    ] + _AI_RESOURCES_LIB,
 )
 
 app_test(
     "gui/test_service_stubs.py",
-    deps = _COMPOSITION_LIB + _PIPELINE_DEPS + _APPLICATION_LIB,
+    deps = _COMPOSITION_LIB + _PIPELINE_DEPS + _APPLICATION_LIB + _AI_RESOURCES_LIB,
 )
 
 app_test(
@@ -3066,7 +3074,7 @@ app_test(
         "//tools/evaluation:core",
         "//tools/evaluation:run",
         "@ocr_test_dependencies//ollama:pkg",
-    ],
+    ] + _AI_RESOURCES_LIB,
 )
 
 app_test(

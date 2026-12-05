@@ -8,7 +8,7 @@ from typing import Any
 from PySide6.QtWidgets import QDialog, QWidget, QWizard
 import pytest
 
-from teachers_teammate.application.setup_plan import (
+from teachers_teammate.application.ai_resources import (
     DownloadKind,
     HandIn,
     PlannedDownload,

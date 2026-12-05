@@ -17,12 +17,13 @@ import `run`: the page shows the prompts a run sent, and `report` may not reach 
 load("@rules_python//python:defs.bzl", "py_binary", "py_library")
 
 # The app below the GUI: the domain types (the review, the word diff, the model catalog's names),
-# the infrastructure the runs talk to (the Ollama client, the corrector), and the application's
-# formatting.  `application_lib` brings the layers below it; the GUI and the command line stay out.
-# markdown-it-py rides along because `core/languages.py` imports the app: importing any layer
-# imports `domain/text.py`, which reads the canonical Markdown with it.
+# the infrastructure the runs talk to (the Ollama client, the corrector), the application's
+# formatting, and the tool roots `run` and `store` build their engines and files with.  The GUI and
+# the command line stay out.  markdown-it-py rides along because `core/languages.py` imports the
+# app: importing any layer imports `domain/text.py`, which reads the canonical Markdown with it.
 _APP = [
     "//teachers_teammate:application_lib",
+    "//teachers_teammate:composition_lib",
     "@ocr_test_dependencies//markdown_it_py:pkg",
 ]
 

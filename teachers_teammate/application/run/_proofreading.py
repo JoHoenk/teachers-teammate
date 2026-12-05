@@ -8,7 +8,7 @@ from pathlib import Path
 
 from ...domain.document_texts import DocumentTexts, answered
 from ...domain.proofreading.review import CorrectionReview, fitted_review
-from ...domain.run_events import StepSource, StepStarted
+from ...domain.run_events import StepSource
 from ...domain.stages import ProgressStage, Stage
 from ...domain.teacher_work import text_identity
 from ...exceptions import RunStoppedError
@@ -107,13 +107,7 @@ class CorrectionStage:
     def _stored_correction(self, file: Path, texts: DocumentTexts, ctx: CacheContext) -> Proofread:
         """Return the answer of an earlier run, with the note that says where it comes from."""
         kept = ctx.proofreading_kept
-        self._shared.events(
-            StepStarted(
-                step=Stage.CORRECTION,
-                source=StepSource.KEPT if kept else StepSource.STORED,
-                file=file,
-            )
-        )
+        self._shared.notify(file, Stage.CORRECTION, StepSource.KEPT if kept else StepSource.STORED)
         review, dropped = _served_review(ctx, texts, file)
         return Proofread(
             review=review, warnings=ctx.state.answer_warnings + tuple(dropped), ctx=ctx

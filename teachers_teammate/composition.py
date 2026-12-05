@@ -17,11 +17,26 @@ from dataclasses import dataclass, replace
 import functools
 from pathlib import Path
 import tempfile
+import time
 from typing import TYPE_CHECKING, cast
 
 import teachers_teammate
 
-from .application.addons import AddonService
+from .application.ai_resources import (
+    AddonService,
+    MeasuringConditions,
+    ModelRecommendationService,
+    OllamaServerService,
+    ProviderService,
+    ReaderService,
+    SetupService,
+    SpeedChoices,
+    SpeedEstimateService,
+    SpeedTest,
+    SpeedTestParts,
+    ThisComputer,
+    windows_of,
+)
 from .application.anonymization import AnonymizationService
 from .application.api_keys import ApiKeys
 from .application.commands import DocumentCommands
@@ -39,8 +54,6 @@ from .application.engines import (
 )
 from .application.export import ExportService
 from .application.model_comparison import ComparisonParts, ModelComparisonService
-from .application.model_recommendations import ModelRecommendationService
-from .application.ollama_server import OllamaServerService
 from .application.ports import (
     AddonPackages,
     Corrector,
@@ -61,8 +74,6 @@ from .application.ports import (
     TaskTextMarker,
     WorkLookup,
 )
-from .application.providers import ProviderService
-from .application.reader import ReaderService
 from .application.releases import ReleaseService
 from .application.run import (
     CheckServices,
@@ -77,9 +88,6 @@ from .application.run import (
 )
 from .application.sending_answers import SendingAnswersService
 from .application.settings import SettingsService
-from .application.setup_plan import SetupService, ThisComputer
-from .application.speed_estimates import MeasuringConditions, SpeedChoices, SpeedEstimateService
-from .application.speed_test import SpeedTest, SpeedTestParts, windows_of
 from .application.stored_results import StoredResults
 from .cache_keys import correction_key
 from .domain.ocr_engines import ENGINE_OLLAMA, ENGINE_PPOCR
@@ -114,11 +122,13 @@ from .infrastructure.result_cache import ResultFolders
 from .infrastructure.sending_answers_file import SENDING_ANSWERS_FILE_NAME, SendingAnswersFile
 from .infrastructure.settings_store import TomlSettingsFile
 from .infrastructure.spacy_models import SpacyModels
-from .infrastructure.speed_store import SampleStore, now_stamp
+from .infrastructure.speed_store import FileSpeedStore
 from .infrastructure.storage_root import (
     compare_root,
+    default_config_path,
     document_stem,
     new_preview_folder,
+    resolve_config_path,
     resolve_config_root,
     resolve_data_folder,
     resolve_data_root,
@@ -232,7 +242,8 @@ class _Parts:
     hardware: HardwareProbe
     addons: AddonPackages
     names: SpacyModels
-    samples: SampleStore
+    speed_store: SpeedStore
+    """The one speed store of the process: the measurements and the samples of real runs."""
     locate: ServerLocator
     """Says whose computer an Ollama address is: the one answer the whole app classifies with."""
 
@@ -266,6 +277,7 @@ class FileParts:
     models: ModelStore | None = None
     addons: AddonPackages | None = None
     settings: SettingsStore | None = None
+    speed: SpeedStore | None = None
 
 
 @dataclass(frozen=True)
@@ -373,7 +385,11 @@ def build_app_services(
         commands=commands,
         stored=_stored(parts, run, anonymization, run_checks),
         sending_answers=_sending_answers(),
-        settings=SettingsService(parts.settings),
+        settings=SettingsService(
+            parts.settings,
+            default_config_path=default_config_path,
+            resolve_config_path=resolve_config_path,
+        ),
     )
 
 
@@ -435,7 +451,7 @@ def _parts(
         addons=files.addons or PipAddons(),
         settings=files.settings or TomlSettingsFile(),
         names=SpacyModels(),
-        samples=SampleStore(),
+        speed_store=files.speed or FileSpeedStore(),
         locate=locate,
     )
 
@@ -470,9 +486,9 @@ def _speed_estimates(parts: _Parts, providers: ProviderService) -> SpeedEstimate
     return SpeedEstimateService(
         effective_model=providers.effective_model,
         ollama=parts.servers,
-        samples=parts.samples,
+        store=parts.speed_store,
         speed_test=SpeedTest(_speed_test_parts(parts, providers)),
-        conditions=MeasuringConditions(now=now_stamp, on_battery=power.on_battery),
+        conditions=MeasuringConditions(now=parts.speed_store.stamp, on_battery=power.on_battery),
     )
 
 
@@ -595,7 +611,6 @@ def _setup(
         computer=ThisComputer(
             locate=parts.locate,
             system_language=system_locale.system_language,
-            read_settings=parts.settings.load,
         ),
     )
 
@@ -712,11 +727,12 @@ def run_dependencies(
     """
     model_files = ports.model_files or ModelStore()
     llm = ports.llm or _llm_with_keys(ApiKeys(CredentialStore()))
+    samples = ports.samples or FileSpeedStore()
     return RunDependencies(
         events=events,
         reader=ports.reader or InputFiles(),
         result_cache=ports.result_cache or ResultFolders(),
-        samples=ports.samples or SampleStore(),
+        samples=samples,
         work_store=ports.work_store or TeacherWorkStore(resolve_data_folder("work")),
         client_factory=OllamaClient,
         engines_for=functools.partial(
@@ -736,7 +752,8 @@ def run_dependencies(
         names_for=ports.names_for,
         writer=ports.writer or OutputFiles(),
         stem_of=document_stem,
-        clock=now_stamp,
+        clock=samples.stamp,
+        monotonic=time.monotonic,
         key_facts=ports.facts,
         locate=ollama_server,
         llm_online=ports.online,
@@ -948,7 +965,7 @@ def _run(
         reader=parts.reader,
         writer=parts.writer,
         result_cache=parts.result_cache,
-        samples=parts.samples,
+        samples=parts.speed_store,
         work_store=parts.work_store,
         model_files=parts.model_store,
     )
@@ -1057,7 +1074,9 @@ def _proofreading_unit(
         config: Config, *, events: Events | None = None, stop_event: threading.Event | None = None
     ) -> ProofreadingUnit:
         """Return the unit that proofreads one text with *config*, as a run's does."""
-        collector = RunStatsCollector(config.ollama_url, parts.samples.add, now_stamp)
+        collector = RunStatsCollector(
+            config.ollama_url, parts.speed_store.add, parts.speed_store.stamp
+        )
         client = OllamaClient(config.ollama_url, cancel_event=stop_event)
         names = None
         if config.anonymization_enabled:

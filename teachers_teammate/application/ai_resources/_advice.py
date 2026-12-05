@@ -13,19 +13,25 @@ digest, so a tag pulled again is asked again.
 All methods are thread-safe; the slow ones (probe, classification over the
 network) are meant to run in a background thread — see ``cached_only`` for the
 variants that are safe to call from the GUI thread.
+
+The context choice lives here too: whether the ``proofreading_context`` setting changes
+anything on this computer, and what ``"auto"`` resolves to right now.  It is a pure
+decision over the settings and the graphics card, so the Settings page cannot promise a
+window the run does not use.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 import dataclasses
+from dataclasses import dataclass
 import logging
 import threading
 from urllib.parse import urlparse
 
-from ..config import Config
-from ..domain.context_budget import RunWindows
-from ..domain.hardware_profile import (
+from ...config import Config
+from ...domain.context_budget import BASE_NUM_CTX, CONTEXT_STEPS, RunWindows, stage_windows
+from ...domain.hardware_profile import (
     DetectionReason,
     HardwareDetection,
     HardwareProfile,
@@ -35,29 +41,29 @@ from ..domain.hardware_profile import (
     choose_profile,
     concrete_profile,
 )
-from ..domain.model_catalog import (
+from ...domain.model_catalog import (
     OLLAMA_CATALOG,
     ModelCategory,
     ModelUses,
     OllamaModelSpec,
     find_spec,
 )
-from ..domain.model_fit import (
+from ...domain.model_fit import (
     ModelRating,
     best_model,
     catalog_uses,
     rate_model,
     uses_from_capabilities,
 )
-from ..domain.model_tags import normalize_tag
-from ..domain.ollama_address import ServerLocator, ServerPlace, normalize_ollama_url
-from ..domain.system_facts import GpuInfo, GpuUsage, SystemUsage
-from ..exceptions import OllamaUnreachableError
-from ..run_rules import resolve_run_windows
-from ..settings_schema import DEFAULTS
-from .context_choice import ContextChoice, context_choice
-from .ollama_server import OllamaServerService
-from .ports import HardwareProbe
+from ...domain.model_tags import normalize_tag
+from ...domain.ollama_address import ServerLocator, ServerPlace, normalize_ollama_url
+from ...domain.providers import is_self_hosted
+from ...domain.system_facts import GpuInfo, GpuUsage, SystemUsage
+from ...exceptions import OllamaUnreachableError
+from ...run_rules import resolve_run_windows
+from ...settings_schema import DEFAULTS
+from ..ports import HardwareProbe
+from ._servers import OllamaServerService
 
 _logger = logging.getLogger(__name__)
 
@@ -422,3 +428,58 @@ class ModelRecommendationService:
             system_memory_gb=detection.system_memory_gb if detection is not None else None,
             card_gb=detection.card_gb if detection is not None else None,
         )
+
+
+@dataclass(frozen=True)
+class ContextChoice:
+    """What the context setting changes on this computer, and the windows ``"auto"`` gives."""
+
+    applies: bool
+    """Whether any value of the setting changes a window."""
+
+    auto_review: int
+    """The window the content review gets with ``"auto"``."""
+
+    auto_proofreading: int
+    """The window proofreading gets with ``"auto"``."""
+
+
+def context_choice(
+    *,
+    proofreading_provider: str,
+    proofreading_model: str,
+    review_provider: str,
+    review_model: str,
+    card_gb: float | None,
+) -> ContextChoice:
+    """Return what the context setting changes, and the windows ``"auto"`` gives.
+
+    *card_gb* is the graphics memory of a detection the caller already has; ``None`` means there
+    is no card to grow into (a computer without one, a remote server, a hand-picked profile).
+    Nothing here does I/O.
+
+    The content review is assumed to run: whether it does is a checkbox in the main window, not
+    a setting, so the page cannot know.  Where it does not run, the setting changes nothing and
+    the tooltip says so.
+    """
+
+    def windows(setting: str) -> RunWindows:
+        return stage_windows(
+            setting,
+            proofreading_model=proofreading_model,
+            evaluation_model=review_model,
+            proofreading_local=is_self_hosted(proofreading_provider),
+            evaluation_local=is_self_hosted(review_provider),
+            evaluation_runs=True,
+            card_gb=card_gb,
+        )
+
+    auto = windows("auto")
+    largest = windows(str(CONTEXT_STEPS[-1]))
+    smallest = windows(str(BASE_NUM_CTX))
+    return ContextChoice(
+        applies=(largest.proofreading, largest.evaluation)
+        != (smallest.proofreading, smallest.evaluation),
+        auto_review=auto.evaluation,
+        auto_proofreading=auto.proofreading,
+    )

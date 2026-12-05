@@ -11,9 +11,9 @@ from collections.abc import Callable, Iterable
 import threading
 import time
 
-from ..domain.model_listing import ModelListing
-from ..domain.ollama_snapshot import SNAPSHOT_TTL_S
-from ..domain.providers import (
+from ...domain.model_listing import ModelListing
+from ...domain.ollama_snapshot import SNAPSHOT_TTL_S
+from ...domain.providers import (
     PROVIDERS,
     ProviderInfo,
     default_model,
@@ -21,8 +21,8 @@ from ..domain.providers import (
     is_self_hosted,
     provider_info,
 )
-from .ollama_server import OllamaServerService
-from .ports import Credentials, ProviderPlugins
+from ..ports import Credentials, ProviderPlugins
+from ._servers import OllamaServerService
 
 
 class ProviderService:

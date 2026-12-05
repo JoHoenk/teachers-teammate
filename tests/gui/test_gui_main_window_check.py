@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QWidget
 from teachers_teammate.application.queue import QueueRow, StageState
 from teachers_teammate.application.documents import WorkedOn
 from teachers_teammate.gui import _dialogs, _handles, _theme
-from teachers_teammate.domain.run_events import FileDone
+from teachers_teammate.domain.run_events import FileSeconds, FileDone
 from teachers_teammate.domain.run_summary import (
     FileOutcome,
     FileStatus,
@@ -65,7 +65,8 @@ def test_main_window_file_done_records_txt_artifacts(main_window) -> None:
                 name="note.txt",
                 status=FileStatus.SAVED,
                 warnings=(detail("saved"),),
-            )
+            ),
+            seconds=FileSeconds(),
         )
     )
 
@@ -95,7 +96,8 @@ def test_main_window_file_done_reloads_the_open_document(main_window, monkeypatc
                 name="page.png",
                 status=FileStatus.SAVED,
                 warnings=(detail("saved"),),
-            )
+            ),
+            seconds=FileSeconds(),
         )
     )
 
@@ -164,7 +166,8 @@ def test_main_window_file_done_shows_how_the_finished_results_were_sent(
                 name="page.png",
                 status=FileStatus.SAVED,
                 warnings=(detail("saved"),),
-            )
+            ),
+            seconds=FileSeconds(),
         )
     )
 
@@ -194,7 +197,8 @@ def test_main_window_file_done_leaves_another_open_document_alone(main_window, m
                 name="b.png",
                 status=FileStatus.SAVED,
                 warnings=(detail("saved"),),
-            )
+            ),
+            seconds=FileSeconds(),
         )
     )
 

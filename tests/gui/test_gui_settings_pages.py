@@ -757,7 +757,7 @@ class _FoundServerService(DummyAppService):
         self.asked: list[str] = []
 
     def ollama_status(self, url: str):
-        from teachers_teammate.application.ollama_server import OllamaStatus  # noqa: PLC0415
+        from teachers_teammate.application.ai_resources import OllamaStatus  # noqa: PLC0415
         from teachers_teammate.domain.ollama_address import ServerPlace  # noqa: PLC0415
         from teachers_teammate.domain.ollama_discovery import OllamaState  # noqa: PLC0415
 

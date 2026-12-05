@@ -15,7 +15,12 @@ from dataclasses import dataclass
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QCheckBox, QGridLayout, QLabel, QWidget
 
-from ...application.setup_plan import DownloadKind, PlannedDownload, PlannedStep, SetupPlan
+from ...application.ai_resources import (
+    DownloadKind,
+    PlannedDownload,
+    PlannedStep,
+    SetupPlan,
+)
 from ...domain.data_location import STAGE_ANONYMIZATION
 from ...domain.model_catalog import licence_note
 from ...domain.model_tags import short_model_name

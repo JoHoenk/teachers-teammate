@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QDialog, QLabel, QLayout, QScrollArea, QWidget
 import pytest
 
 from teachers_teammate.application.data_flow import llm_location
-from teachers_teammate.application.setup_plan import (
+from teachers_teammate.application.ai_resources import (
     DownloadKind,
     HandIn,
     PlannedDownload,

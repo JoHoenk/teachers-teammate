@@ -33,14 +33,14 @@ from pathlib import Path
 import threading
 from typing import TYPE_CHECKING, Protocol
 
-from ..domain.context_budget import RunWindows
-from ..domain.correction_policy import DEFAULT_LEVEL
-from ..domain.engine_specs import CORRECTIONS_ONLY, ProofreadSpec, ReadSpec, ReviewSpec
-from ..domain.formatted_text import PLAIN
-from ..domain.hardware_profile import HardwareDetection
-from ..domain.model_tags import normalize_tag
-from ..domain.ollama_address import normalize_ollama_url
-from ..domain.performance_estimate import (
+from ...domain.context_budget import RunWindows
+from ...domain.correction_policy import DEFAULT_LEVEL
+from ...domain.engine_specs import CORRECTIONS_ONLY, ProofreadSpec, ReadSpec, ReviewSpec
+from ...domain.formatted_text import PLAIN
+from ...domain.hardware_profile import HardwareDetection
+from ...domain.model_tags import normalize_tag
+from ...domain.ollama_address import normalize_ollama_url
+from ...domain.performance_estimate import (
     ModelSpeed,
     ProbeResult,
     ProgressFn,
@@ -48,13 +48,13 @@ from ..domain.performance_estimate import (
     StepOutcome,
     StepResult,
 )
-from ..domain.providers import OLLAMA_PROVIDER
-from ..domain.request_figures import RequestFault, RequestFigures, fault_of
-from ..domain.request_profile import request_profile, review_temperature
-from ..domain.speed_test_texts import sample_paragraph
-from ..domain.stages import Stage
-from ..domain.system_facts import ServerFacts
-from ..exceptions import (
+from ...domain.providers import OLLAMA_PROVIDER
+from ...domain.request_figures import RequestFault, RequestFigures, fault_of
+from ...domain.request_profile import request_profile, review_temperature
+from ...domain.speed_test_texts import sample_paragraph
+from ...domain.stages import Stage
+from ...domain.system_facts import ServerFacts
+from ...exceptions import (
     OCRError,
     OllamaUnreachableError,
     OnlineOcrNotAllowedError,
@@ -63,19 +63,19 @@ from ..exceptions import (
     StageErrorKind,
     stop_requested,
 )
-from ..messages import (
+from ...messages import (
     Message,
     MessageKey,
     message_of,
     speed_no_token_counts_page,
     speed_no_token_counts_paragraph,
 )
-from ..settings_schema import DEFAULTS
-from .engines import TextEngines
-from .ollama_server import OllamaServerService
+from ...settings_schema import DEFAULTS
+from ..engines import TextEngines
+from ._servers import OllamaServerService
 
 if TYPE_CHECKING:
-    from .speed_estimates import SpeedChoices
+    from ._speed import SpeedChoices
 
 _logger = logging.getLogger(__name__)
 

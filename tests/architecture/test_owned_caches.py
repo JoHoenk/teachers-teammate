@@ -62,7 +62,7 @@ _NO_TEXT_ATTRIBUTES: dict[str, str] = {
     "application.anonymization.AnonymizationService._anonymizer_cache": (
         "the loaded name-detection models, no document's content"
     ),
-    "application.providers.ProviderService._model_cache": "the models each provider lists",
+    "application.ai_resources._providers.ProviderService._model_cache": "the models each provider lists",
     "application.anonymization.CachedAnonymizer._cache": (
         "the anonymization service's own result cache, handed in; that service forgets it"
     ),

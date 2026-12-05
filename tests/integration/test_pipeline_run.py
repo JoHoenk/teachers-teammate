@@ -43,7 +43,7 @@ from teachers_teammate.messages import Message, detail
 from teachers_teammate.infrastructure.file_discovery import FileDiscovery
 from teachers_teammate.application.ports import Corrector, NameHider
 from teachers_teammate.domain.anonymization import AnonymizationMap
-from teachers_teammate.infrastructure.speed_store import SampleStore
+from teachers_teammate.infrastructure.speed_store import FileSpeedStore
 from teachers_teammate.infrastructure.onnx.store import ModelStore
 from teachers_teammate.application.run import RunBatch
 from teachers_teammate.infrastructure.state_repository import StateRepository
@@ -2571,7 +2571,7 @@ def test_a_run_reports_its_speed_samples_to_the_store_it_is_given(tmp_path: Path
         docx_enabled=False,
         preprocess_method="auto",
     )
-    store = SampleStore()
+    store = FileSpeedStore()
 
     pipeline = RunBatch(cfg, [], dependencies=pipeline_dependencies(tmp_path, samples=store))
 

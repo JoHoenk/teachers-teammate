@@ -14,7 +14,7 @@ from PySide6.QtCore import QEvent, Signal
 from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import QWidget, QWizard
 
-from ...application.setup_plan import (
+from ...application.ai_resources import (
     DownloadKind,
     HandIn,
     PlannedDownload,

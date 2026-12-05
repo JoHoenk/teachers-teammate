@@ -1,4 +1,4 @@
-"""Unit tests for teachers_teammate.application.ollama_server — status, start-up and memory.
+"""Unit tests for teachers_teammate.application.ai_resources._servers — status, start-up and memory.
 
 The server itself is the fake port in ``tests/fakes/fake_ollama_server.py``: these tests are about
 what the service remembers between the asks and about what it decides.  What the adapter does with
@@ -11,7 +11,7 @@ import threading
 
 import pytest
 
-from teachers_teammate.application.ollama_server import OllamaServerService
+from teachers_teammate.application.ai_resources import OllamaServerService
 from teachers_teammate.domain.ollama_discovery import (
     STATUS_TIMEOUT_S,
     DiscoveredServer,

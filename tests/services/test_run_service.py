@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 from pathlib import Path
 import threading
 from unittest.mock import MagicMock, patch
@@ -457,3 +458,59 @@ def test_run_selected_runs_when_the_check_itself_fails(
 
     assert summary.succeeded == ("essay.txt",)
     batch.return_value.run.assert_called_once()
+
+
+def _returned_run(tmp_path: Path, way: str) -> tuple[RecordedEvents, RunSummary]:
+    """Run through *way* and return what it said and the summary it left."""
+    events = RecordedEvents()
+    services = build_app_services(files=FileParts(models=fake_reader_store(tmp_path)))
+    cfg = make_config(tmp_path, correction_enabled=False, docx_enabled=False)
+    source = cfg.input_dir / "note.txt"
+    source.write_text("Der Hund hat laut gebellt.", encoding="utf-8")
+    files = [] if way == "no files" else [source]
+    stop_event = threading.Event()
+    if way == "stopped":
+        # "Stop now" before the first file: the run reports it as not started.
+        stop_event.set()
+    if "refused" in way:
+        (tmp_path / "taken").write_text("a file", encoding="utf-8")
+        cfg = dataclasses.replace(cfg, output_dir=tmp_path / "taken" / "out")
+    if way == "refused":
+        with FakeOllama() as server:
+            cfg = dataclasses.replace(
+                cfg,
+                correction_enabled=True,
+                correction_provider="ollama",
+                correction_model="qwen2.5:1b",
+                ollama_url=server.url,
+            )
+            summary = services.run.run_selected(cfg, [source], events=events, stop_event=stop_event)
+        return events, summary
+    if way.startswith("preview"):
+        summary = services.run.run_preview_only(cfg, files, events=events, stop_event=stop_event)
+        return events, summary
+    summary = services.run.run_selected(cfg, files, events=events, stop_event=stop_event)
+    return events, summary
+
+
+@pytest.mark.parametrize(
+    "way",
+    [
+        "refused",
+        "no files",
+        "stopped",
+        "done",
+        "preview refused",
+        "preview over no files",
+    ],
+)
+def test_every_way_a_run_returns_ends_its_events_with_one_end(tmp_path: Path, way: str) -> None:
+    """
+    Given  a run or a preview that returns, by one of the ways it can
+    When   its events are counted
+    Then   exactly one RunFinished ends them: a refused one and one over no files included
+    """
+    events, _summary = _returned_run(tmp_path, way)
+
+    assert events.kinds().count("RunFinished") == 1
+    assert events.kinds()[-1] == "RunFinished"

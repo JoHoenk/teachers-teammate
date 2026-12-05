@@ -1,8 +1,9 @@
 """What a run says while it works: events that carry facts, never a sentence.
 
 The command line words them and the window words them, both through ``texts/report.py``, so a
-run's lines cannot drift between the two entry points.  An event carries no clock either: a run
-says what happened, and whoever shows it keeps the time.
+run's lines cannot drift between the two entry points.  An event carries no clock, but it does
+carry the seconds a thing took: a duration is a fact, so the run measures it and the presentation
+shows it.
 
 One run's events are told to one callable — ``events(event)`` — which the root hands in; a run
 puts no policy around it.
@@ -139,6 +140,8 @@ class QueueReading:
     file: Path
     number: int
     total: int
+    source_id: str = field(kw_only=True)
+    """The id the queue, the store and the run key this file by."""
 
 
 @dataclass(frozen=True)
@@ -174,6 +177,8 @@ class FileStarted:
     file: Path
     number: int
     total: int
+    source_id: str = field(kw_only=True)
+    """The id the queue, the store and the run key this file by."""
 
 
 @dataclass(frozen=True)
@@ -183,6 +188,8 @@ class StepStarted:
     step: ProgressStage | Stage
     source: StepSource
     file: Path | None = None
+    source_id: str = field(kw_only=True)
+    """The id the queue, the store and the run key this file by."""
 
 
 @dataclass(frozen=True)
@@ -249,6 +256,8 @@ class ReadingDone:
     file: Path | None = None
     in_reading_pass: bool = False
     """The reading pass read the file, ahead of its turn."""
+    source_id: str = field(kw_only=True)
+    """The id the queue, the store and the run key this file by."""
 
 
 @dataclass(frozen=True)
@@ -257,6 +266,8 @@ class Waiting:
 
     detail: WaitDetail
     file: Path | None = None
+    source_id: str = field(kw_only=True)
+    """The id the queue, the store and the run key this file by; ``""`` when about no file."""
 
 
 @dataclass(frozen=True)
@@ -264,6 +275,21 @@ class FirstToken:
     """The model began answering: whoever times the request starts its clock here."""
 
     file: Path | None = None
+    source_id: str = field(kw_only=True)
+    """The id the queue, the store and the run key this file by; ``""`` when about no file."""
+
+
+@dataclass(frozen=True)
+class FileSeconds:
+    """How long a file took, as the run measured it on the clock it was handed."""
+
+    reading: float = 0.0
+    proofreading: float = 0.0
+
+    @property
+    def total(self) -> float:
+        """Return every second the file took."""
+        return self.reading + self.proofreading
 
 
 @dataclass(frozen=True)
@@ -275,6 +301,8 @@ class FileDone:
     """The files this turn wrote; empty when nothing was written."""
     review: ReviewCounts = field(default_factory=ReviewCounts)
     """How many changes and unclear places the answer was found to have."""
+    seconds: FileSeconds = field(kw_only=True)
+    """What the file took: its reading, the reading pass's turn included, and its proofreading."""
 
 
 @dataclass(frozen=True)

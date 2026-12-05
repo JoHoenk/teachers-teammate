@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from teachers_teammate.domain.performance_estimate import SpeedStep
 from teachers_teammate.domain.request_figures import RequestFigures
-from teachers_teammate.infrastructure.speed_store import now_stamp
+from teachers_teammate.infrastructure.speed_store import FileSpeedStore
 from teachers_teammate.application.run._samples import LOAD_THRESHOLD_S, RunStatsCollector
 from teachers_teammate.domain.speed_records import RunSample, SampleKey
 
@@ -39,7 +39,7 @@ def _collector() -> tuple[RunStatsCollector, list[tuple[SampleKey, RunSample]]]:
     """Return a collector and the list its sink appends to."""
     seen: list[tuple[SampleKey, RunSample]] = []
     return RunStatsCollector(
-        _SERVER, lambda key, sample: seen.append((key, sample)), now_stamp
+        _SERVER, lambda key, sample: seen.append((key, sample)), FileSpeedStore().stamp
     ), seen
 
 
@@ -260,7 +260,7 @@ def test_a_sink_that_cannot_write_does_not_fail_the_step() -> None:
     def broken(_key: SampleKey, _sample: RunSample) -> None:
         raise PermissionError("locked")
 
-    collector = RunStatsCollector(_SERVER, broken, now_stamp)
+    collector = RunStatsCollector(_SERVER, broken, FileSpeedStore().stamp)
     collector.begin(SpeedStep.PROOFREADING)
     collector.record(_figures(model="gemma4:e4b"))
 
@@ -277,7 +277,7 @@ def test_the_server_is_stored_in_its_normalised_form() -> None:
     """
     seen: list[tuple[SampleKey, RunSample]] = []
     collector = RunStatsCollector(
-        "127.0.0.1:11434/", lambda key, sample: seen.append((key, sample)), now_stamp
+        "127.0.0.1:11434/", lambda key, sample: seen.append((key, sample)), FileSpeedStore().stamp
     )
     collector.begin(SpeedStep.PROOFREADING)
     collector.record(_figures(model="gemma4:e4b"))

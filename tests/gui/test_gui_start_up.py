@@ -19,7 +19,7 @@ import pytest
 
 import teachers_teammate
 from teachers_teammate.composition import Overrides, build_app_services
-from teachers_teammate.application.ollama_server import OllamaServerService
+from teachers_teammate.application.ai_resources import OllamaServerService
 from teachers_teammate.infrastructure.settings_store import TomlSettingsFile
 from teachers_teammate.domain.local_models import LocalModel
 from teachers_teammate.domain.ollama_discovery import DiscoveryScope

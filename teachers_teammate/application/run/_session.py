@@ -60,6 +60,7 @@ from ..ports import (
     OutputCache,
     RunClient,
 )
+from ..queue import source_id_of
 from . import _preview
 from ._file import FileProcessor, FileProcessorDeps
 from ._files import run_files as _run_files_coordinator
@@ -72,6 +73,7 @@ from ._samples import RunStatsCollector, StepSampler
 from ._settings import settings_of
 from ._stages import RunStages
 from ._task_text_pass import mark_task_text
+from ._timing import RunTiming
 
 _logger = logging.getLogger(__name__)
 
@@ -130,12 +132,17 @@ class RunBatch:
         self._stop_after_file_event = stop_after_file_event
         #: The file the run is on, so a note from the Ollama client can name it.
         self._current_file: Path | None = None
+        #: The id of each file this run resolved, so no event resolves a path a second time.
+        self._source_ids: dict[Path, str] = {}
         self._debug_folder: Path | None = None
         deps = dependencies
         self._deps = deps
         self._keep_awake: KeepAwakeState | None = deps.keep_awake
         self._hardware = deps.hardware
         self._stages = RunStages(config, deps, events=deps.events, hardware=deps.hardware)
+        #: How long this run's files take, measured on the clock the root handed in.  Per run, so
+        #: a stopped run's open reading pass and its stamps end with it.
+        self._timing = RunTiming(deps.monotonic)
 
     # ── public ────────────────────────────────────────────────────────────
 
@@ -274,6 +281,8 @@ class RunBatch:
             stop_event=self._stop_event,
             stop_after_file_event=self._stop_after_file_event,
             events=self._emit,
+            seconds=self._timing.seconds_of,
+            source_id=self._source_id,
         )
 
     def _mark_task_text(
@@ -307,10 +316,13 @@ class RunBatch:
 
     def _on_read_first(self, file: Path, idx: int, total: int) -> None:
         """Remember which file the reading pass is on, then say it."""
-        self._emit(QueueReading(file=file, number=idx, total=total))
+        self._emit(
+            QueueReading(file=file, number=idx, total=total, source_id=self._source_id(file))
+        )
 
     def _emit(self, event: RunEvent) -> None:
-        """Say *event*, following which file the run is on."""
+        """Say *event*, following which file the run is on and how long it has been on it."""
+        self._timing.feed(event)
         match event:
             case FileStarted() | QueueReading():
                 self._current_file = event.file
@@ -318,13 +330,24 @@ class RunBatch:
                 self._current_file = None
         self._deps.events(event)
 
+    def _source_id(self, file: Path) -> str:
+        """Return the id *file* is keyed by, resolved once for this run."""
+        known = self._source_ids.get(file)
+        if known is None:
+            known = self._source_ids[file] = source_id_of(file)
+        return known
+
+    def _current_id(self) -> str:
+        """Return the id of the file the run is on, or ``""`` between files."""
+        return "" if self._current_file is None else self._source_id(self._current_file)
+
     def _waiting(self, detail: WaitDetail) -> None:
         """Say what the server is doing with the request that has no answer yet."""
-        self._emit(Waiting(detail=detail, file=self._current_file))
+        self._emit(Waiting(detail=detail, file=self._current_file, source_id=self._current_id()))
 
     def _first_token(self) -> None:
         """Say that the model began answering: the run's clock starts here, not at the request."""
-        self._emit(FirstToken(file=self._current_file))
+        self._emit(FirstToken(file=self._current_file, source_id=self._current_id()))
 
     def _ollama_client(self) -> tuple[RunClient, RunStatsCollector]:
         """Return the one client every Ollama stage shares, and the collector it fills.
@@ -403,6 +426,7 @@ class RunBatch:
                 recognize=cfg.recognition_enabled,
                 stop_event=self._stop_event,
                 events=self._emit,
+                source_id=self._source_id,
                 stats=run_stats,
             )
         )

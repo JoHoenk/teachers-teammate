@@ -24,9 +24,9 @@ _STAGE_HOME = "domain/stages.py"
 _STAGE_WORDS_LEFT: dict[str, int] = {
     "application/check_items.py": 1,  # ItemKind.CORRECTION, the word a hand-over file carries
     "application/data_flow.py": 1,  # the settings-key prefix of the step
-    "application/model_recommendations.py": 1,
-    "application/setup_plan.py": 1,
-    "application/speed_estimates.py": 4,
+    "application/ai_resources/_advice.py": 1,
+    "application/ai_resources/_setup.py": 1,
+    "application/ai_resources/_speed.py": 4,
     "cli.py": 2,  # the argument groups a teacher sees as "--correction", "--evaluation"
     "domain/model_catalog.py": 7,  # ModelCategory, the catalog's own use of it
     "domain/model_fit.py": 2,  # ModelCategory, the recommendations and detected uses

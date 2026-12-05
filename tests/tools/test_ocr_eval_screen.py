@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from teachers_teammate.application.ollama_server import OllamaServerService
+from teachers_teammate.application.ai_resources import OllamaServerService
 from teachers_teammate.domain.ollama_snapshot import ServerSnapshot
 from teachers_teammate.messages import check_cannot_connect
 from teachers_teammate.exceptions import OllamaUnreachableError

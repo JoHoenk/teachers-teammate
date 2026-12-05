@@ -12,18 +12,20 @@ from datetime import date
 import threading
 
 from teachers_teammate.application.data_flow import llm_location
-from teachers_teammate.application.ollama_server import OllamaStatus
-from teachers_teammate.application.stored_results import StoredSummary
-from teachers_teammate.application.setup_plan import (
+from teachers_teammate.application.ai_resources import (
     LocalModelChoices,
+    OllamaStatus,
     PrivacyCase,
     ProofreadingPlace,
     SetupAnswers,
-    SetupFacts,
     SetupPlan,
+)
+from teachers_teammate.application.ai_resources._setup import (
+    SetupFacts,
     build_model_choices,
     build_setup_plan,
 )
+from teachers_teammate.application.stored_results import StoredSummary
 from teachers_teammate.domain.data_location import DataRegion, StageLocation
 from teachers_teammate.domain.install_item import InstallItem, InstallKind
 from teachers_teammate.domain.hardware_profile import HardwareDetection, HardwareProfile

@@ -1,16 +1,17 @@
 """A component is called through its ``__init__``: the private modules stay inside.
 
-``application/engines/`` and ``application/run/`` are two components with one API each: the
-``__init__`` names what a caller may use — the registry, the builders, the exchange; the run
-service, the checks, the preflight.  A module of its own that nobody outside calls is free to
+``application/engines/``, ``application/run/`` and ``application/ai_resources/`` are three
+components with one API each: the ``__init__`` names what a caller may use — the registry, the
+builders, the exchange; the run service, the checks, the preflight; the AI resources, their
+services and the values they hand over.  A module of its own that nobody outside calls is free to
 change shape, so the app, the tools and the tests import the package and never ``run._session``.
-``PRIVATE_USERS`` and ``RUN_PRIVATE_USERS`` list the tests that do reach inside, because they test
-the parts themselves; the lists only shrink, and ``RUN_PRIVATE_USERS`` says what each one reaches
-for.
+``PRIVATE_USERS``, ``RUN_PRIVATE_USERS`` and ``AI_RESOURCES_PRIVATE_USERS`` list the tests that do
+reach inside, because they test the parts themselves; the lists only shrink, and only the last two
+say what each one reaches for.
 
 A component also exports what the composition root alone assembles: ``TRANSITIONAL`` for the
-engines, ``ROOT_ONLY`` for the run.  No app or tool module outside the composition root imports
-those; a test may, and its private imports are what ``RUN_PRIVATE_USERS`` counts.
+engines, ``ROOT_ONLY`` for the run, ``AI_RESOURCES_ROOT_ONLY`` for the AI resources.  No app or tool
+module outside the composition root imports those; a test may.
 """
 
 from __future__ import annotations
@@ -19,11 +20,14 @@ import ast
 from collections.abc import Iterator
 from pathlib import Path
 
+import pytest
+
 from tests._repo import PACKAGE, package_root, repo_root, tools_root
 from tests.architecture.test_layer_imports import COMPOSITION_MODULES
 
 ENGINES = f"{PACKAGE}.application.engines"
 RUN = f"{PACKAGE}.application.run"
+AI_RESOURCES = f"{PACKAGE}.application.ai_resources"
 
 #: The tests that import a private module of the engines: they test the engine's own parts.  A new
 #: entry needs a reason, and the list only shrinks.
@@ -56,6 +60,7 @@ RUN_PRIVATE_USERS = {
     "tests/services/test_preprocess_service.py": "_preprocess, the part itself",
     "tests/services/test_run_files.py": "_files.run_files, _results.ProcessingResult",
     "tests/services/test_run_samples.py": "_samples.LOAD_THRESHOLD_S",
+    "tests/services/test_run_timing.py": "_timing, the part itself",
     "tests/services/test_stages.py": "_stages, the part itself",
     "tests/services/test_task_marks.py": "_file.FileProcessor, _freshness.CacheContext",
     "tests/services/test_task_text_pass.py": "_task_text_pass.mark_task_text",
@@ -177,6 +182,17 @@ def test_the_list_of_tests_that_reach_inside_the_run_is_all_of_them() -> None:
     )
 
 
+#: The tests that import a private module of the AI resources, and the name each reaches for:
+#: they drive a part the package builds for its own services.  The list only shrinks, and no entry
+#: stays without a reason.
+AI_RESOURCES_PRIVATE_USERS: dict[str, str] = {
+    "tests/gui/_service_stubs.py": "_advice.context_choice, ContextChoice, the rule itself",
+    "tests/gui/_settings_stubs.py": "_setup.SetupFacts, build_setup_plan, build_model_choices",
+    "tests/services/test_setup_plan.py": "_setup.SetupFacts, build_setup_plan, build_model_choices",
+    "tests/services/test_speed_estimates.py": "_speed.CLASS_SET_PAGES, the constant itself",
+}
+
+
 #: What the engines offer by the target (``docs/architecture.md`` → "Text engines").
 API = frozenset(
     {
@@ -244,6 +260,56 @@ ROOT_ONLY = frozenset(
 )
 
 
+#: What the AI resources offer the app and the tools, in the six parts of
+#: ``docs/architecture.md`` → "AI resources": the servers, the providers, the downloads, the
+#: advice, the speed and the setup.
+AI_RESOURCES_API = frozenset(
+    {
+        # The servers
+        "OllamaServerService",
+        "OllamaStatus",
+        # The providers
+        "ProviderService",
+        # The downloads
+        "AddonService",
+        "ReaderService",
+        # The advice
+        "ModelRecommendationService",
+        # The speed
+        "CLASS_SET_FILES",
+        "SpeedChoices",
+        "SpeedEstimateService",
+        "SpeedSummary",
+        "StepEstimate",
+        "UnmeasuredStep",
+        # The setup
+        "DownloadKind",
+        "HandIn",
+        "LocalModelChoices",
+        "ModelChoice",
+        "PlannedDownload",
+        "PlannedStep",
+        "PrivacyCase",
+        "ProofreadingPlace",
+        "SetupAnswers",
+        "SetupPlan",
+    }
+)
+
+#: Exported only because the composition root assembles these parts itself.  No app or tool module
+#: outside ``COMPOSITION_MODULES`` imports them; a test may.  The list only shrinks.
+AI_RESOURCES_ROOT_ONLY = frozenset(
+    {
+        "MeasuringConditions",
+        "SetupService",
+        "SpeedTest",
+        "SpeedTestParts",
+        "ThisComputer",
+        "windows_of",
+    }
+)
+
+
 def _exported_of(component: str) -> set[str]:
     """Return the names *component*'s ``__init__`` lists in ``__all__``, read from the source."""
     tree = ast.parse((_folder_of(component) / "__init__.py").read_text())
@@ -263,6 +329,76 @@ def _imported_from(path: Path, component: str) -> set[str]:
         if isinstance(node, ast.ImportFrom) and _absolute(node, parts) == component:
             found |= {alias.name for alias in node.names}
     return found
+
+
+def test_only_the_tests_listed_reach_inside_the_ai_resources() -> None:
+    """
+    Given  the modules of the app outside ``application/ai_resources/``, of the tools and of the
+           tests
+    When   their imports of the AI resources are read, also the ones inside functions
+    Then   each names the package and no private module of it, except in the listed tests
+    """
+    violations = {
+        name: sorted(found)
+        for name, found in _reach_inside(AI_RESOURCES).items()
+        if name not in AI_RESOURCES_PRIVATE_USERS
+    }
+
+    assert violations == {}, "these modules import a private AI-resources module, not its API"
+
+
+def test_the_list_of_tests_that_reach_inside_the_ai_resources_is_all_of_them() -> None:
+    """
+    Given  the tests ``AI_RESOURCES_PRIVATE_USERS`` lists and the tests that import a private one
+    When   the two are held against each other
+    Then   they are the same set, so a test that stops reaching inside leaves the list with it
+    """
+    reaching = set(_reach_inside(AI_RESOURCES))
+
+    assert sorted(set(AI_RESOURCES_PRIVATE_USERS) - reaching) == [], (
+        "these tests no longer reach inside: drop them"
+    )
+
+
+def test_every_ai_resources_private_user_says_what_it_reaches_for() -> None:
+    """
+    Given  the tests that reach inside the AI resources
+    When   their entries are read
+    Then   each says what it reaches for, so a reader sees why the package's inside is needed
+    """
+    silent = [name for name, reason in AI_RESOURCES_PRIVATE_USERS.items() if not reason.strip()]
+
+    assert silent == [], "every entry names what it reaches for"
+
+
+def test_the_ai_resources_export_their_api_and_the_root_only_names() -> None:
+    """
+    Given  the AI resources' ``__all__``
+    When   it is held against the names the app and the tools ask for, and the root's own
+    Then   it is exactly the two, and no name is in both
+    """
+    assert not AI_RESOURCES_API & AI_RESOURCES_ROOT_ONLY
+    assert _exported_of(AI_RESOURCES) == AI_RESOURCES_API | AI_RESOURCES_ROOT_ONLY
+
+
+def test_only_a_composition_module_imports_an_ai_resources_root_only_name() -> None:
+    """
+    Given  the names the AI resources export only for the composition root
+    When   every app and tool module outside the composition modules is read
+    Then   none imports one of them: a window, a command or a tool takes the API
+    """
+    root = repo_root()
+    package = package_root()
+    violations: dict[str, list[str]] = {}
+    for path in sorted([*package.rglob("*.py"), *tools_root().rglob("*.py")]):
+        below = path.relative_to(package).as_posix() if path.is_relative_to(package) else ""
+        if below in COMPOSITION_MODULES:
+            continue
+        names = _imported_from(path, AI_RESOURCES) & AI_RESOURCES_ROOT_ONLY
+        if names:
+            violations[path.relative_to(root).as_posix()] = sorted(names)
+
+    assert violations == {}, "only a composition module assembles AI resources: take the API"
 
 
 def test_the_engines_export_their_api_and_the_listed_transitional_names() -> None:
@@ -318,3 +454,27 @@ def test_only_a_composition_module_imports_a_root_only_name() -> None:
             violations[path.relative_to(root).as_posix()] = sorted(names)
 
     assert violations == {}, "only a composition module assembles a run: take the API instead"
+
+
+@pytest.mark.parametrize(
+    ("component", "api"),
+    [(RUN, RUN_API), (AI_RESOURCES, AI_RESOURCES_API)],
+    ids=["run", "ai_resources"],
+)
+def test_every_api_name_has_a_caller_in_the_app_or_the_tools(
+    component: str, api: frozenset[str]
+) -> None:
+    """
+    Given  the API of the run or of the AI resources
+    When   the app's and the tools' imports of the package are read
+    Then   each name is imported somewhere: a name only a test asks for leaves the API
+    """
+    inside = _folder_of(component)
+    used: set[str] = set()
+    for top in (package_root(), tools_root()):
+        for path in top.rglob("*.py"):
+            if inside in path.parents:
+                continue
+            used |= _imported_from(path, component)
+
+    assert sorted(api - used) == [], "no caller left: drop these from the API"

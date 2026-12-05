@@ -27,7 +27,7 @@ from teachers_teammate.infrastructure.ollama_client import OllamaClient
 from teachers_teammate.infrastructure.onnx.store import ModelStore
 from teachers_teammate.infrastructure.ppocr.detect import DetectorSettings
 from teachers_teammate.infrastructure.preprocessing.recipes import RecipePreparer, steps_for
-from teachers_teammate.infrastructure.speed_store import SampleStore
+from teachers_teammate.infrastructure.speed_store import FileSpeedStore
 from tests.conftest import make_config, text_engines
 from tests.fakes.fake_page_reader import FakePageReader
 from tests.fakes.recorded_events import RecordedEvents
@@ -55,7 +55,7 @@ def _engines(config: Config, *, store: ModelStore, tmp_dir: Path | None = None, 
     return text_engines(
         config,
         events=parts.pop("events", None),
-        samples=SampleStore(config.output_dir.parent / "samples.json"),
+        samples=FileSpeedStore(config.output_dir.parent),
         model_store=store,
         tmp_dir=tmp_dir,
         **parts,

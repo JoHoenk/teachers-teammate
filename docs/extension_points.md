@@ -126,7 +126,9 @@ only, the event is the truth. Wording in `gui/_run_status.py`. See {doc}`develop
 
 What a run says while it works is a domain value: a frozen dataclass in `domain/run_events.py`,
 listed in its `RunEvent` union, sent through the one `events` callable the run is handed. It
-carries facts, never a sentence and no clock. Its line is one branch under `texts/report.py:lines`,
+carries facts, never a sentence and no clock — but it does carry the seconds a file took, which the
+run measured and the presentation shows, and the id of the file it is about, stamped once by the run
+so no presentation resolves a path per event. Its line is one branch under `texts/report.py:lines`,
 which also names the level (status, warning, error), and that one function words the command line
 and the window alike. `lines` and the window's dispatch name every event, so `ty` fails on one
 that is missing. Hold it in the golden of `tests/integration/test_run_narrative.py`: one fake
@@ -232,7 +234,7 @@ name, never a string key.
 
 ## Setup Assistant
 
-Rules in `application/setup_plan.py` (`build_setup_plan`, a pure function of `SetupAnswers` +
+Rules in `application/ai_resources/_setup.py` (`build_setup_plan`, a pure function of `SetupAnswers` +
 `SetupFacts`), page order in `gui/setup/_flow.py:next_page`, wording in `gui/setup/_summary.py`.
 No new `Config` key, no migration. Downloads need *Set up*; the network search, *Start Ollama*
 and *Test speed* each need their own click. **Start with the walkthrough**
@@ -252,9 +254,7 @@ against a fake Ollama). See {doc}`gui` → "Setup Assistant"
    `SpacyModels`). The adapter's own test replaces those functions where the adapter module
    imports them; a service test hands a fake of the port to `build_app_services()`.
 4. Lower `BUDGET` in `tests/architecture/test_lazy_import_budget.py` if the change removed a
-   `# noqa: PLC0415`, and the count of that module in `PINNED` of
-   `tests/architecture/test_application_infrastructure_budget.py` if the module stops importing
-   `infrastructure`; both tests fail on a mismatch.
+   `# noqa: PLC0415`; the test fails on a mismatch.
 
 ## Add-on packages (installed app)
 

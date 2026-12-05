@@ -680,7 +680,7 @@ def run_cli(
     pre_args, _ = pre.parse_known_args(list(argv) if argv is not None else None)
 
     try:
-        config_path = service.setup.resolve_config_path(pre_args.config)
+        config_path = service.settings.resolve_config_path(pre_args.config)
         loaded = service.settings.load(config_path) if config_path else LoadedSettings({})
     except (ConfigFileNotFoundError, ConfigFileParseError) as exc:
         print(dlg.cli_error(str(message_of(exc))), file=sys.stderr)

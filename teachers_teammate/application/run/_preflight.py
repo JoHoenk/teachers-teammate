@@ -35,15 +35,17 @@ from ...domain.requirements import IssueKind, MemoryShortfall, RequirementIssue
 from ...domain.stages import Stage
 from ...messages import Message, detail
 from ...run_rules import ollama_models, resolve_run_windows, uses_ollama, window_of_model
-from ..addons import AddonService
+from ..ai_resources import (
+    AddonService,
+    ModelRecommendationService,
+    OllamaServerService,
+    ProviderService,
+    ReaderService,
+)
 from ..anonymization import AnonymizationService
 from ..data_flow import ocr_refusal
 from ..documents import DocumentQueries, WorkedOn
-from ..model_recommendations import ModelRecommendationService
-from ..ollama_server import OllamaServerService
 from ..ports import HardwareProbe, InputReader
-from ..providers import ProviderService
-from ..reader import ReaderService
 
 _logger = logging.getLogger(__name__)
 

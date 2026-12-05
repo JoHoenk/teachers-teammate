@@ -16,7 +16,6 @@ from ...domain.run_events import (
     PlacingLines,
     ReadingDone,
     StepSource,
-    StepStarted,
     TextLayerUnused,
 )
 from ...domain.stages import ProgressStage, Stage
@@ -122,9 +121,7 @@ class ReadingStage:
                 pass
             except OSError as exc:
                 _logger.warning("Cannot store the preview image of %s: %s", file.name, kind_of(exc))
-        self._shared.events(
-            StepStarted(step=ProgressStage.OCR, source=StepSource.STORED, file=file)
-        )
+        self._shared.notify(file, ProgressStage.OCR, StepSource.STORED)
         self._say_reading_done(file, pages=0, in_reading_pass=in_reading_pass)
         return Reading(preview_img=preview_img, source_image=source_image, ctx=ctx)
 
@@ -195,7 +192,14 @@ class ReadingStage:
 
     def _say_reading_done(self, file: Path, *, pages: int, in_reading_pass: bool) -> None:
         """Say that the pages of *file* are read."""
-        self._shared.events(ReadingDone(pages=pages, file=file, in_reading_pass=in_reading_pass))
+        self._shared.events(
+            ReadingDone(
+                pages=pages,
+                file=file,
+                in_reading_pass=in_reading_pass,
+                source_id=self._shared.source_id(file),
+            )
+        )
 
     def _run_ocr(
         self,
@@ -225,7 +229,7 @@ class ReadingStage:
                 source = StepSource.PDF_TEXT
             else:
                 source = StepSource.TEXT_FILE
-            self._shared.events(StepStarted(step=ProgressStage.OCR, source=source, file=file))
+            self._shared.notify(file, ProgressStage.OCR, source)
         else:
             reading, text_format, page_count, layout = self._read_pages(file, prepared)
 

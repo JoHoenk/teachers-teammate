@@ -179,8 +179,8 @@ Three questions, three answers, one owner each:
 
 | Question | Answered by | Where |
 | --- | --- | --- |
-| How fast is this computer? | the speed test, when the teacher asks for it | `application/speed_test.py` |
-| How long will a run take? | the estimate from the store | `application/speed_estimates.py` |
+| How fast is this computer? | the speed test, when the teacher asks for it | `application/ai_resources/_speed_test.py` |
+| How long will a run take? | the estimate from the store | `application/ai_resources/_speed.py` |
 | How long is left? | the pace of the run so far | `gui/_run_status.py` |
 
 No widget computes a duration: `texts/review.py` formats the figures the service returns, and
@@ -283,12 +283,16 @@ constant (`default_answer_length`).
 
 ### The store (`infrastructure/speed_store.py`)
 
-Two files, both versioned by `SCHEMA`, both keyed by what makes a figure go out of date:
+One adapter, two files, both versioned by `SCHEMA`, both keyed by what makes a figure go out of
+date:
 
-| Store | Key | Holds |
+| File | Key | Holds |
 | --- | --- | --- |
-| `SpeedStore` | `SpeedKey`: server, tag, digest, Ollama version, graphics card | the test's result per step, with its outcome and message |
-| `SampleStore` | `SampleKey`: server, tag, step, mode | the last `KEEP_SAMPLES` samples of real runs |
+| `measurements.json` | `SpeedKey`: server, tag, digest, Ollama version, graphics card | the test's result per step, with its outcome and message |
+| `samples.json` | `SampleKey`: server, tag, step, mode | the last `KEEP_SAMPLES` samples of real runs |
+
+`FileSpeedStore` is both files: it satisfies the *SpeedStore* port and answers which file is which,
+so the speed service takes one store.  Its `stamp()` is the clock the measurements are kept by.
 
 The mode is part of the sample key because it decides how long the answer is: `exchange` is the
 three steps' answers together, `text` is step ① alone, which is about the text's length.  Mixing
@@ -351,8 +355,8 @@ answer tokens a reading model needs, `tools/ocr_eval/cli screen` its seconds a p
 |---|---|---|
 | Decisions (best model, suitability, `rate_model`) | `domain/model_fit.py` | Pure functions, no I/O — table-test them. |
 | Decisions (the hardware profile and its detection) | `domain/hardware_profile.py` | Same, and the thresholds every one of them reads. |
-| The local hardware probe | `application/model_recommendations.py` | One owner: it runs once per process and describes this computer, not the server. The memory and GPU readers and the context choice live here too (`available_memory_gb`, `read_gpu_usage`, `read_system_usage`, `context_choice`). |
-| What a server answered (version, installed models with digests and sizes, what a model can do) | `application/ollama_server.py` | One owner. `snapshot(url)` asks and holds the answer, `cached_snapshot(url)` never asks, `forget(url)` drops it — a pull does by itself. No other service keeps an Ollama cache; what is in memory (`/api/ps`) is never held. |
+| The local hardware probe | `application/ai_resources/_advice.py` | One owner: it runs once per process and describes this computer, not the server. The memory and GPU readers and the context choice live here too (`available_memory_gb`, `read_gpu_usage`, `read_system_usage`, `context_choice`). |
+| What a server answered (version, installed models with digests and sizes, what a model can do) | `application/ai_resources/_servers.py` | One owner. `snapshot(url)` asks and holds the answer, `cached_snapshot(url)` never asks, `forget(url)` drops it — a pull does by itself. No other service keeps an Ollama cache; what is in memory (`/api/ps`) is never held. |
 | Texts a teacher reads | `teachers_teammate/texts/` | Qt-free; widgets never build these sentences themselves. See {doc}`architecture` → "Where text lives". |
 | Widgets | `gui/_hardware_profile_selector.py`, `gui/_model_guidance.py`, `gui/settings/_addons_page.py` | Presentation only. They rate models through `rate_for(..., cached_only=True)` — never contacting Ollama on the GUI thread. |
 
@@ -384,7 +388,7 @@ the step.  What it relies on:
   (`AddonPackage(module="langchain_mistralai", pip="langchain-mistralai")`); Ollama declares none,
   because the app talks to it directly.  The Add-ons tables in
   `domain/addon_packages.py` are built from these declarations.  `ProviderService`
-  (`application/providers.py`) answers `missing_provider_package()` and
+  (`application/ai_resources/_providers.py`) answers `missing_provider_package()` and
   `list_provider_packages()` (providers sharing a package appear once), so the pages,
   Add-ons and the run preflight need no list of their own.
   A missing package is a `RequirementIssue(provider=...)`; the app then opens Settings →
@@ -412,7 +416,7 @@ the step.  What it relies on:
 
 ## Finding the Ollama server
 
-`OllamaServerService` (`application/ollama_server.py`) is the one place that asks about a server.
+`OllamaServerService` (`application/ai_resources/_servers.py`) is the one place that asks about a server.
 It is built over three ports, each of which keeps nothing: *OllamaServer* asks one address (its
 snapshot, a model's capabilities, activity, pull, unload), *OllamaProgram* says whether the
 program is on this computer and starts it, *ServerDiscovery* finds the servers on this computer
@@ -1738,7 +1742,7 @@ succeed at a larger window. Without resolved windows the key falls back to
 `window_from_setting()`, the pinned window up to the proofreading cap.
 
 The GUI asks `ModelRecommendationService.windows_for()`
-(`application/model_recommendations.py`) for the keys it expects; that never probes the graphics
+(`application/ai_resources/_advice.py`) for the keys it expects; that never probes the graphics
 card (the probe runs `nvidia-smi` and must stay off the GUI thread), so until this computer has
 been probed it returns the base windows, and the main window probes in a background task and shows
 the queue again.

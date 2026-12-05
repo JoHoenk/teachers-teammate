@@ -20,6 +20,11 @@ _APP_RUNFILES = ["@ocr_test_dependencies//markdown_it_py:pkg"]
 # Mistral endpoint which models they serve.  It asks them through the port the app asks them with,
 # whose Mistral model query is a plain HTTP request: no provider package is needed.  The packages
 # below are the tools' composition root's, which also builds the text engines.
+_TOOL_ROOT = [
+    "//teachers_teammate:application_lib",
+    "//teachers_teammate:composition_lib",
+]
+
 _TOOL_ROOT_RUNTIME = [
     "@ocr_test_dependencies//lxml:pkg",
     "@ocr_test_dependencies//ollama:pkg",
@@ -31,7 +36,7 @@ py_binary(
     srcs = ["compare_mistral_regions.py"],
     main = "compare_mistral_regions.py",
     visibility = ["//visibility:public"],
-    deps = ["//teachers_teammate:application_lib"] + _TOOL_ROOT_RUNTIME + _APP_RUNFILES,
+    deps = _TOOL_ROOT + _TOOL_ROOT_RUNTIME + _APP_RUNFILES,
 )
 
 # The same module as a library, so a py_test can import it.
@@ -39,7 +44,7 @@ py_library(
     name = "compare_mistral_regions_lib",
     srcs = ["compare_mistral_regions.py"],
     visibility = ["//visibility:public"],
-    deps = ["//teachers_teammate:application_lib"] + _TOOL_ROOT_RUNTIME,
+    deps = _TOOL_ROOT + _TOOL_ROOT_RUNTIME,
 )
 
 # Developer probe (needs a running Ollama server and the developer's own test pages; not run
@@ -78,6 +83,7 @@ py_binary(
     visibility = ["//visibility:public"],
     deps = [
         "//teachers_teammate:application_lib",
+        "//teachers_teammate:composition_lib",
         "//teachers_teammate:texts_lib",
         "//tools/ocr_eval:pages",
         "@ocr_test_dependencies//numpy:pkg",

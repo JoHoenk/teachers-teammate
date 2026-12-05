@@ -14,7 +14,7 @@ from pathlib import Path
 import threading
 
 from ...domain.run_events import Events, StepSource, StepStarted
-from ...domain.stages import ProgressStage
+from ...domain.stages import ProgressStage, Stage
 from ...exceptions import StageError, StageErrorKind, stop_requested
 from ...messages import Message, message_of
 from ._freshness import CacheReconciliationService
@@ -36,11 +36,17 @@ class StageShared:
     cache_service: CacheReconciliationService
     language: str
     events: Events
+    source_id: Callable[[Path], str]
+    """The run's id of a file, which every event a row is keyed by carries."""
     stop_event: threading.Event | None = None
 
-    def notify(self, file: Path, stage: ProgressStage) -> None:
-        """Say that *stage* of *file* has started, run now."""
-        self.events(StepStarted(step=stage, source=StepSource.RUN, file=file))
+    def notify(
+        self, file: Path, stage: ProgressStage | Stage, source: StepSource = StepSource.RUN
+    ) -> None:
+        """Say that *stage* of *file* has started, and where its text comes from."""
+        self.events(
+            StepStarted(step=stage, source=source, file=file, source_id=self.source_id(file))
+        )
 
     def stopping(self) -> bool:
         """Whether the teacher pressed "Stop now" (the other Stop only keeps new files away)."""

@@ -186,13 +186,27 @@ POSSIBILITY OF SUCH DAMAGE.
 # The parts a bundle package's wheel carries that its own license does not name — a library linked
 # into the binary, or a license text for something the wheel does not ship.  Each with an SPDX
 # license, which passes the same rules as a row's, and — where the part needs no line of its own
-# under NOTICE's "Source code" — the reason.  A wheel's texts that name a copyleft family nothing
-# here accounts for turn the license test red, so this table is what says "we looked".
+# under NOTICE's "Source code" — the reason.  `dylibs` names the files of the macOS wheel that
+# are the part; a refresh holds the two together.  A wheel's texts that name a copyleft family
+# nothing here accounts for turn the license test red, so this table is what says "we looked".
 [vendored]
 lxml = [{ part = "libiconv", license = "LGPL-2.1-or-later" }]
 opencv-python-headless = [
-    { part = "FFmpeg", license = "LGPL-2.1-or-later" },
-    { part = "libsrt", license = "MPL-2.0", no_source = "the macOS OpenCV paragraph of NOTICE's written offer covers the libraries only the macOS wheel links" },
+    { part = "FFmpeg", license = "LGPL-2.1-or-later", dylibs = [
+        "libavcodec", "libavdevice", "libavfilter", "libavformat", "libavutil",
+        "libswresample", "libswscale",
+    ] },
+    # The macOS wheel links these beside FFmpeg; NOTICE's "OpenCV on macOS" section names them.
+    { part = "OpenSSL", license = "Apache-2.0", dylibs = ["libcrypto", "libssl"], no_source = "its license asks for a notice, not for source" },
+    { part = "libdav1d", license = "BSD-2-Clause", dylibs = ["libdav1d"], no_source = "its license asks for a notice, not for source" },
+    { part = "libvpx", license = "BSD-3-Clause", dylibs = ["libvpx"], no_source = "its license asks for a notice, not for source" },
+    { part = "liblzma", license = "0BSD", dylibs = ["liblzma"], no_source = "its license asks for nothing from a binary" },
+    { part = "libX11", license = "MIT", dylibs = ["libX11"], no_source = "its license asks for a notice, not for source" },
+    { part = "libxcb", license = "MIT", dylibs = ["libxcb"], no_source = "its license asks for a notice, not for source" },
+    { part = "libXau", license = "MIT", dylibs = ["libXau"], no_source = "its license asks for a notice, not for source" },
+    { part = "libXdmcp", license = "MIT", dylibs = ["libXdmcp"], no_source = "its license asks for a notice, not for source" },
+    # The wheels' notice still carries a text for it, though the macOS wheels do not link it.
+    { part = "libsrt", license = "MPL-2.0", no_source = "the text is the wheels' own; no macOS wheel we ship links an SRT library" },
 ]
 numpy = [
     { part = "libgfortran", license = "GPL-3.0-or-later WITH GCC-exception-3.1", no_source = "the runtime library exception" },

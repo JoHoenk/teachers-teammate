@@ -385,8 +385,13 @@ processed more than that many days ago, at the next start; left off, nothing exp
 ## Exporting results
 
 A run saves its results inside the app. Under **4 Results** you can also have each run write
-**Word documents**, **text files** (`<name>.txt`) or **anonymized text files**
-(`<name>_anonymized.txt`) into an output folder outside the input folder.
+**Word documents** and **one text file** per document into an output folder outside the input
+folder. The **Text file** row chooses which text file: **as written** (`<name>.txt`) or
+**anonymized** (`<name>_anonymized.txt`). A run writes one of the two and never both — the plain
+file would hold the same text with the names in it.
+
+The folder is chosen with **Choose…**; the field only shows the path and cannot be typed into, so
+a run writes into the folder the field shows and into no other.
 
 These files show the texts at the time of the run; later corrections do not change them. When you
 have finished checking, use **Export** (button, File menu or right-click) to write the files from

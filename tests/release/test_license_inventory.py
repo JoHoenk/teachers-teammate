@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import tomllib
 from unittest.mock import patch
+import zipfile
 
 from teachers_teammate.texts import app as app_text
 from tools.build.make_version_resource import LEGAL_COPYRIGHT
@@ -127,6 +128,45 @@ def test_every_part_that_owes_a_source_is_named_in_notice() -> None:
     ]
 
     assert missing == []
+
+
+def test_the_opencv_section_names_every_part_that_owes_no_source() -> None:
+    """
+    Given  NOTICE and the [vendored] table
+    When   the OpenCV parts excused from a source line are looked for in "OpenCV on macOS"
+    Then   that section names every one, so no other paragraph can stand in for it
+    """
+    parts = inventory.load_policy().vendored["opencv-python-headless"]
+    [body] = [
+        body
+        for title, body in notice.sections(_notice()).items()
+        if title.startswith("OpenCV on macOS")
+    ]
+
+    missing = [part.part for part in parts if part.no_source and part.part not in body]
+
+    assert missing == []
+
+
+def test_the_macos_wheel_and_the_vendored_table_are_held_together(tmp_path: Path) -> None:
+    """
+    Given  a macOS wheel with a library no part names, and without one a part names
+    When   its libraries are held against [vendored]
+    Then   both differences are reported, and nothing about the library both have
+    """
+    wheel = tmp_path / "demo.whl"
+    with zipfile.ZipFile(wheel, "w") as archive:
+        archive.writestr("demo/.dylibs/libssl.4.dylib", b"")
+        archive.writestr("demo/.dylibs/libnew.1.2.dylib", b"")
+    parts = (inventory.Part("OpenSSL", "Apache-2.0", dylibs=("libssl", "libcrypto")),)
+    policy = replace(inventory.load_policy(), vendored={"demo": parts})
+
+    found = inventory.dylib_problems("demo", inventory.wheel_dylibs(wheel), policy)
+
+    assert found == [
+        "demo: the macOS wheel carries libnew, which no [vendored] part names",
+        "demo: [vendored] names libcrypto, which the macOS wheel does not carry",
+    ]
 
 
 def test_every_bundle_row_has_a_text() -> None:

@@ -189,6 +189,10 @@ detection**. The multilingual model (`xx_ent_wiki_sm`) is a safe default; the Ge
 second model under **Settings → Privacy… → Personal info: detection** finds names the first one
 misses.
 
+**When a restart is needed.** Windows keeps a loaded library open, so an install that replaces one
+finishes by asking you to restart the app. The new package waits and is taken into use at the next
+start. The app never restarts itself, because a run, a download or unsaved work would go with it.
+
 ---
 
 ## Getting better proofreading

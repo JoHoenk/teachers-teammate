@@ -114,6 +114,10 @@ Results) stay in `ConfigPanel`.
   progress through a pipe), then the result, a pending restart, or what detection found.
 - The log is behind "Show details", opens itself on a failure; "Copy" copies it. Abort appears only
   while it can stop something (`InstallRound.can_abort()`): a download, not a pip install.
+- **A restart is a sentence, never a button.** An install that cannot replace a loaded `.pyd` waits
+  in `packages.pending/`, and the next start applies it (`infrastructure/addon_staging.py`); the
+  status line, the readiness line (`_fix_targets` gives `ADDON_RESTART_NEEDED` no `FixAction`) and
+  the CLI's preflight name it, and nothing restarts the app.
 
 ### Closing
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 import json
+from pathlib import Path
 import time
 from typing import Any
 import urllib.error
@@ -222,6 +223,31 @@ class AgentClient:
             ) from error
         except (OSError, ValueError) as error:
             raise AgentError(f"{self.url}{path}: {error}") from error
+
+
+@dataclass(frozen=True)
+class AgentConnection:
+    """An agent that answered: the client to ask and what it said it is."""
+
+    client: AgentClient
+    info: AgentInfo
+
+
+def read_token(path: Path | None) -> str | None:
+    """Return the agent's token, read from *path* when one is named."""
+    if path is None:
+        return None
+    return path.read_text(encoding="utf-8").strip()
+
+
+def connect_agent(url: str, token_file: Path | None) -> AgentConnection:
+    """Return the agent at *url*, asked once what it is.
+
+    Raises:
+        OSError: the token file cannot be read, or the agent cannot be used (:class:`AgentError`).
+    """
+    client = AgentClient(url, token=read_token(token_file))
+    return AgentConnection(client, client.info())
 
 
 def _reason(status: int) -> str:

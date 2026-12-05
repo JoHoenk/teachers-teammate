@@ -205,6 +205,33 @@ def test_the_rule_recognises_what_it_forbids(tmp_path: Path):
     ]
 
 
+def test_the_checks_take_values_and_not_a_command_line():
+    """
+    Given  every module of ``tools/evaluation/checks``
+    When   its imports and names are read
+    Then   none parses arguments or prints: a check takes the values it checks and says its lines
+           through what it is given, so it can be driven without a command line
+    """
+    base = ROOT / BASE
+    if not base.is_dir():
+        pytest.skip("the repository tree is not available")
+
+    problems: list[str] = []
+    for path in sorted((base / "checks").rglob("*.py")):
+        rel = path.relative_to(base)
+        for node in ast.walk(_tree(path)):
+            if isinstance(node, ast.Import) and any(
+                alias.name == "argparse" for alias in node.names
+            ):
+                problems.append(f"{rel.as_posix()}:{node.lineno}: the check imports argparse")
+            elif isinstance(node, ast.ImportFrom) and node.module == "argparse":
+                problems.append(f"{rel.as_posix()}:{node.lineno}: the check imports argparse")
+            elif isinstance(node, ast.Name) and node.id == "print":
+                problems.append(f"{rel.as_posix()}:{node.lineno}: the check prints")
+
+    assert problems == [], "\n".join(problems)
+
+
 def test_the_tooling_tree_is_available():
     """
     Given  the repository, or the runfiles tree Bazel builds

@@ -1,4 +1,4 @@
-"""Unit tests for teachers_teammate.application.export."""
+"""Unit tests for handing a document out (``application/documents/_export.py``)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import pytest
 
 from teachers_teammate.composition import AppServices, FileParts, Overrides, build_app_services
 from teachers_teammate.domain.document_state import CorrectionRecord, OcrResult
-from teachers_teammate.application.export import (
+from teachers_teammate.application.documents import (
     ExportService,
     NothingToExport,
     WouldOverwriteInput,

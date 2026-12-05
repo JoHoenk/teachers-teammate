@@ -253,8 +253,8 @@ against a fake Ollama). See {doc}`gui` → "Setup Assistant"
    its module's functions (see `SystemHardwareProbe`, `LlmFactoryProviders`, `PipAddons`,
    `SpacyModels`). The adapter's own test replaces those functions where the adapter module
    imports them; a service test hands a fake of the port to `build_app_services()`.
-4. Lower `BUDGET` in `tests/architecture/test_lazy_import_budget.py` if the change removed a
-   `# noqa: PLC0415`; the test fails on a mismatch.
+4. Import nothing inside a method: `tests/architecture/test_lazy_import_budget.py` fails on a
+   `# noqa: PLC0415` in `application/`.
 
 ## Add-on packages (installed app)
 
@@ -330,8 +330,10 @@ and never changes the tab. Edits go to the open document, never to
 the selected row, and land in `DocumentCommands` through `CheckController`. Marks are overlays (`ExtraSelection`), never
 document formatting. A document the run will redo is read-only from the run's start
 (`CheckPage.set_lock()`). The scan's mark of the sentence under the cursor comes from the places
-stored with the reading (`domain/page_layout.py`, `check_document.py:mark_for_cursor`); the window
-only carries a view's offset over (`gui/check/_scan_link.py`). See {doc}`gui` → "The window tabs
+stored with the reading (`domain/page_layout.py`,
+`application/documents/_check.py:mark_for_cursor`);
+the window only carries a view's offset over (`gui/check/_scan_link.py`). See {doc}`gui` →
+"The window tabs
 and the Check page"
 
 ## Model temperatures

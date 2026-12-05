@@ -624,7 +624,7 @@ def forget_keys() -> int:
     from teachers_teammate.infrastructure.credential_store import CredentialStore  # noqa: PLC0415
 
     try:
-        ApiKeys(CredentialStore()).forget_all()
+        ApiKeys(CredentialStore(), os.environ.get).forget_all()
     except OSError:
         # The exit code carries this to the uninstaller, which deletes the key file anyway.
         return 1

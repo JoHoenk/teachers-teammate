@@ -1,9 +1,9 @@
-"""Everything the Check tab shows about one document, in one query.
+"""Everything checking a document shows about it, in one query.
 
-This module is the one place that reads a stored document and says what the tab shows — the
-texts, the review aligned with them, the items the list numbers, the pages of the scan, how the
-results were sent, and what the box of *What was read* holds.  The window asks for it once per
-document and once per stored edit; nothing else assembles that state.
+This module is the one place that reads a stored document and says what checking it shows — the
+texts, the review aligned with them, the items the list numbers, the pages of the scan and how the
+results were sent.  A view asks for it once per document and once per stored edit; nothing else
+assembles that state.
 
 Pure apart from the state it is built from: no Qt, no I/O of its own.
 """
@@ -12,22 +12,20 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
 
-from ..domain.data_location import SentStatus
-from ..domain.document_view import DocumentStateView
-from ..domain.formatted_text import Style, TextFormat, normalize_text_format
-from ..domain.offset_map import OffsetMap
-from ..domain.page_layout import Mark, ScanBox, carried, mark_of_line, marks, sentence_at
-from ..domain.proofreading.review import AlignedReview, CorrectionReview, align
-from ..domain.stages import Stage
-from ..domain.task_text import locate
-from ..domain.teacher_work import WorkStatus, looked_at_progress
-from ..domain.text import Text
-from ..messages import Message
-from .check_items import CheckItem, check_items, countable_keys
+from ...domain.data_location import SentStatus
+from ...domain.document_view import DocumentStateView
+from ...domain.formatted_text import TextFormat, normalize_text_format
+from ...domain.offset_map import OffsetMap
+from ...domain.page_layout import Mark, ScanBox, carried, mark_of_line, marks, sentence_at
+from ...domain.proofreading.review import AlignedReview, CorrectionReview, align
+from ...domain.task_text import locate
+from ...domain.teacher_work import WorkStatus, looked_at_progress
+from ...domain.text import Text
+from ...messages import Message
+from ._check_items import CheckItem, check_items, countable_keys
 
 _CACHE_SIZE = 64
 
@@ -47,7 +45,7 @@ class PreprocessInfo:
 
 @dataclass(frozen=True)
 class CheckDocument:
-    """One document as the Check tab shows it."""
+    """One document as checking it shows it."""
 
     source_id: str
     name: str
@@ -120,7 +118,7 @@ class CheckDocument:
 
 
 def check_document_of(view: DocumentStateView) -> CheckDocument:
-    """Return the Check tab's data for a stored document."""
+    """Return what checking a stored document shows."""
     text_format = normalize_text_format(view.text_format)
     raw_plain = Text.parse(view.transcription, text_format).plain
     corrected_plain = Text.parse(view.corrected, text_format).plain
@@ -295,128 +293,3 @@ def forget_texts() -> None:
     """Empty the caches of this module: the aligned reviews and the offset maps of every text."""
     _align_cached.cache_clear()
     _offset_map.cache_clear()
-
-
-# ── What the box of *What was read* holds ─────────────────────────────────────
-
-
-class SentKind(StrEnum):
-    """Why the box of *What was read* holds the text it holds."""
-
-    SENT = "sent"
-    """The text of a stored proofreading went out like this."""
-    WILL_BE_SENT = "will_be_sent"
-    """Names are replaced here, and the proofreading has not run yet — this is what it gets."""
-    WORKING = "working"
-    """The names are being replaced; until they are, the box shows the text as read."""
-    AS_WRITTEN = "as_written"
-    """Names go out as written, so there is nothing to show but the transcription."""
-    HIDDEN_HERE = "hidden_here"
-    """A run sends names as written, but the teacher hides them on this screen."""
-    NAMES_SHOWN = "names_shown"
-    """Names are hidden when sent, but the teacher reads them here: hiding is off."""
-    UNAVAILABLE = "unavailable"
-    """Names cannot be hidden at all: the Privacy add-on is missing."""
-
-
-@dataclass(frozen=True)
-class SentView:
-    """What the box of *What was read* shows, and what its placeholders stand for."""
-
-    text: str
-    """The text to show, in the notation of the document."""
-    placeholders: tuple[str, ...]
-    """The placeholder tokens inside :attr:`text`, in map order."""
-    names: Mapping[str, str]
-    """Placeholder → the original text, for a tooltip and for reading a chip."""
-    kind: SentKind
-    struck: bool
-    """Whether :attr:`text` holds words the student crossed out; they are not sent."""
-
-
-def sent_view_of(
-    doc: CheckDocument,
-    *,
-    available: bool,
-    run_hides: bool,
-    hiding: bool,
-    preview: tuple[str, Mapping[str, str]] | None = None,
-) -> SentView:
-    """Return what the box of *What was read* shows for *doc*.
-
-    The one rule behind the box, so a window cannot guess and a test needs no spaCy.  What a
-    request is made from beats what the box could reconstruct: a proofreading that went out with
-    names hidden is shown as it was stored, a name the model spelled differently included.
-
-    *run_hides* says the next proofreading is made with the names hidden (the *Remove personal
-    info* setting), *available* that names can be hidden at all, and *hiding* whether the texts
-    are shown with placeholders.  *preview* is the anonymizer's ``(text, map)`` of the current
-    transcription — ``None`` until it arrives, and after a failure, when the names stand in
-    what would go out.  A stored proofreading is answered from its own record, so *run_hides*
-    only matters without one.  When a run sends the names as written the box never claims to
-    show what will be sent: it shows the names, or the placeholders the teacher asked for on
-    this screen, and says which.
-    """
-    if doc.has_proofreading:
-        return _stored_view(doc, hiding=hiding)
-    if not run_hides:
-        if not (available and hiding):
-            return _shown(doc.transcription, doc, SentKind.AS_WRITTEN)
-        return _anonymized_view(doc, preview, SentKind.HIDDEN_HERE)
-    if not available:
-        return _shown(doc.transcription, doc, SentKind.UNAVAILABLE)
-    if not hiding:
-        return _shown(doc.transcription, doc, SentKind.NAMES_SHOWN)
-    return _anonymized_view(doc, preview, SentKind.WILL_BE_SENT)
-
-
-def _stored_view(doc: CheckDocument, *, hiding: bool) -> SentView:
-    """Return the box for a stored proofreading: what its request carried."""
-    if not _sent_hidden(doc):
-        return _shown(doc.transcription, doc, SentKind.AS_WRITTEN)
-    if hiding:
-        return _shown(doc.sent_text or doc.transcription, doc, SentKind.SENT, doc.sent_map)
-    return _shown(doc.transcription, doc, SentKind.NAMES_SHOWN)
-
-
-def _anonymized_view(
-    doc: CheckDocument, preview: tuple[str, Mapping[str, str]] | None, kind: SentKind
-) -> SentView:
-    """Return the box with the anonymizer's *preview* as *kind*, or the transcription while it is out."""
-    if preview is None:
-        return _shown(doc.transcription, doc, SentKind.WORKING)
-    text, names = preview
-    return _shown(text, doc, kind, names)
-
-
-def _shown(
-    text: str,
-    doc: CheckDocument,
-    kind: SentKind,
-    names: Mapping[str, str] | None = None,
-) -> SentView:
-    """Return *text* as the box shows it, with the placeholders of *names* inside it."""
-    found = {token: original for token, original in (names or {}).items() if token in text}
-    return SentView(text, tuple(found), found, kind, _struck(text, doc.text_format))
-
-
-def _sent_hidden(doc: CheckDocument) -> bool:
-    """Whether the request behind the proofreading of *doc* carried placeholders.
-
-    The stored record answers, and that answer does not change when the teacher changes the
-    settings afterwards.  Without a record — an older store — nothing was found to hide, so the
-    transcription went as written.
-    """
-    status = doc.sent.get(Stage.CORRECTION)
-    return bool(status is not None and status.record.hiding_on)
-
-
-def _struck(text: str, text_format: TextFormat) -> bool:
-    """Whether *text* holds words the student crossed out, which never leave this computer."""
-    if text_format != "markdown":
-        return False
-    for block in Text.parse(text, text_format).document.blocks:
-        cells = [span for row in block.rows for cell in row for span in cell]
-        if any(Style.STRIKE in span.style for span in (*block.spans, *cells)):
-            return True
-    return False

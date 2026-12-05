@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from PySide6.QtGui import QColor
 
-from teachers_teammate.application.check_items import CheckItem, ItemKind
+from teachers_teammate.application.documents import CheckItem, ItemKind
 from teachers_teammate.domain.proofreading.review import CHANGE_CATEGORIES
 from teachers_teammate.gui import _theme
 from teachers_teammate.gui.check import _style

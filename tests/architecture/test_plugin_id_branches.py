@@ -1,11 +1,11 @@
-"""An OCR engine is named in one module: a rule reads a field of it, never its id.
+"""A plug-in is named in one place: a rule reads a field of it, never its id.
 
 ``domain/ocr_engines.py`` declares one constant per engine the app offers, and the fields they
-stand for.  A module that names one of them is deciding something about *that* engine, which a
-third engine would have to be added to — the pins only fall.  Two tables may name them, one
-line each: the factory of ``composition.py``, where an id meets its adapter, and
-the labels of ``texts/addons.py``, which are wording.  A module that spells an id as a literal is
-held by ``test_names_have_one_home``.
+stand for; ``domain/providers.py`` declares the provider ids the same way.  A module that names one
+of them is deciding something about *that* plug-in, which a third one would have to be added to —
+the pins only fall.  Two tables may name an engine, one line each: the factory of
+``composition.py``, where an id meets its adapter, and the labels of ``texts/addons.py``, which are
+wording.  An id spelled as a literal is a second home too, and the pins for those only fall.
 """
 
 from __future__ import annotations
@@ -15,8 +15,22 @@ from pathlib import Path
 
 from tests._repo import package_root
 
+from ._strings import strings
+
 #: Where the engine ids are declared: the one module that may name them all.
 _HOME = "domain/ocr_engines.py"
+
+#: The provider id ``domain/providers.py`` spells as ``OLLAMA_PROVIDER``, and where it is declared.
+_PROVIDER_ID = "ollama"
+_PROVIDER_HOME = "domain/providers.py"
+
+#: The provider id still spelled as a literal elsewhere, per module: it names something that is not
+#: the provider — an engine, a package to import or the program on disk.
+_PROVIDER_LITERALS_LEFT: dict[str, int] = {
+    "domain/ocr_engines.py": 1,  # the OCR engine of that name, not the provider
+    "frozen_modes.py": 2,  # the ``ollama`` package: imported for the check, read for its version
+    "infrastructure/ollama_install.py": 3,  # the program looked for, and started as ``serve``
+}
 
 #: How a declared engine id is spelled.
 _PREFIX = "ENGINE_"
@@ -72,4 +86,29 @@ def test_an_engine_id_is_named_in_the_factory_and_the_labels_only() -> None:
 
     assert off == {}, (
         f"read a field of EngineInfo instead, or fix the pin (`module: (now, pinned)`): {off}"
+    )
+
+
+def test_the_ollama_provider_id_is_spelled_in_domain_providers_only() -> None:
+    """
+    Given  every module of the package
+    When   the string constants that spell the Ollama provider id are counted per module
+    Then   each module spells exactly as many as pinned, so a freed slot is not reused
+    """
+    package = package_root()
+    counted = {
+        module: sum(1 for value in strings(path) if value == _PROVIDER_ID)
+        for path in sorted(package.rglob("*.py"))
+        if (module := path.relative_to(package).as_posix()) != _PROVIDER_HOME
+    }
+    counted = {module: count for module, count in counted.items() if count}
+
+    off = {
+        module: (counted.get(module, 0), pinned)
+        for module in counted.keys() | _PROVIDER_LITERALS_LEFT.keys()
+        if (pinned := _PROVIDER_LITERALS_LEFT.get(module, 0)) != counted.get(module, 0)
+    }
+
+    assert off == {}, (
+        f"use OLLAMA_PROVIDER instead, or fix the pin (`module: (now, pinned)`): {off}"
     )

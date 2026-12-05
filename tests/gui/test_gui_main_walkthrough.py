@@ -385,7 +385,7 @@ def test_saved_config_names_the_same_documents_as_the_window(
         ]
         window.close()
         config = walkthrough.saved_config(root)
-        saved = service.documents.queue_rows(config, [Path(source) for source, _o, _t in shown])
+        saved = service.documents.queue_entries(config, [Path(source) for source, _o, _t in shown])
 
     assert Path(config.input_dir).resolve() == inputs.resolve()
     assert [row.name for row in saved] == [Path(source).name for source, _o, _t in shown]

@@ -25,16 +25,16 @@ Dependencies point inward: domain ← application ← infrastructure, presentati
 | Layer | Modules | May import |
 |---|---|---|
 | domain | `domain/`, `exceptions.py`, `messages.py`; the values and rules of `config.py`, `settings_schema.py`, `cache_keys.py`, `run_rules.py` | the standard library, `markdown-it-py`; no I/O, no wording |
-| application | `application/`; its ports in `application/ports.py` | domain, `pydantic`, `rapidfuzz`; no files, environment, Qt or `texts` |
+| application | `application/`; its ports in `application/ports.py`, and the packages `application/run/`, `application/documents/`, `application/engines/`, `application/ai_resources/` | domain, `pydantic`, `rapidfuzz`; no files, environment, Qt or `texts` |
 | infrastructure | `infrastructure/`, `atomic_file.py`: one adapter per outside thing | domain, the ports; no policy, no wording |
 | presentation | `gui/`, `cli.py`, `texts/` | domain values, application services |
 | composition root | `composition.py`, `gui/composition.py`, `gui/__main__.py`, `cli_composition.py`, `tool_composition.py`, `tool_files.py`, `__main__.py`, `frozen_entry.py`, `frozen_modes.py` | everything; the only modules that build concrete classes |
 
 - Where today's code crosses this table, `tests/architecture/test_layer_imports.py` lists the module
-  (`CROSSINGS`, `REACHES_OUT`, `UNAPPROVED_LIBRARIES`), and the application's lazy-import budget
-  counts it. The lists only shrink: new code adds no entry, a fix removes one.
-- The Bazel libraries build in the order `BAZEL_DEPS` names (`tests/architecture/test_layer_imports.py`),
-  the same frame as the table above.
+  (`CROSSINGS`, `TOOL_CROSSINGS`, `BUILD_TOOL_ADAPTERS`) and says why. The lists
+  only shrink: new code adds no entry, a fix removes one.
+- The Bazel libraries' `deps` in `teachers_teammate/BUILD` are the same frame; the same test holds
+  every import to its library's deps.
 - An adapter names the port it satisfies, from `application/ports.py`. The text engines
   (`application/engines/`) are called through their `__init__` only.
 - A name has one home; no module re-exports a name it does not define. A component package's
@@ -62,6 +62,8 @@ Dependencies point inward: domain ← application ← infrastructure, presentati
 
 **Where code goes**
 - No discovery or availability logic in GUI or CLI: it goes in the owning service.
+- A name defined in `application/` is the teacher's activity or the domain's thing, never a
+  widget's word: no tab, row, panel or dialog (`tests/architecture/test_names_have_one_home.py`).
 - Teacher-facing sentences live in `texts/`, never as literals; dialogs and file pickers go through
   `gui/_dialogs.py`.
 - Colours, font sizes and widget looks live in `gui/_theme.py`; a widget names a role, never a
@@ -74,8 +76,8 @@ Dependencies point inward: domain ← application ← infrastructure, presentati
   typed, never `AppServices`.
 - What the application needs from outside `domain/` and `application/` is passed through the
   constructor: a `Protocol` in `application/ports.py` when policy is tested against a fake of it or
-  more than one adapter stands behind it, otherwise a plain callable (the clock, keeping awake). The
-  lazy-import and infrastructure-import budgets of `application/` only shrink, to zero.
+  more than one adapter stands behind it, otherwise a plain callable (the clock, keeping awake).
+  `application/` imports no infrastructure, and nothing inside a function.
 - A plug-in (provider, OCR engine, exchange) has one declaration (`PROVIDERS`, `EngineInfo`, its
   exchange entry) that every rule asks; add no branch on its name outside it.
 - An in-memory cache has one owner, a key and an invalidation rule; one that holds student text,

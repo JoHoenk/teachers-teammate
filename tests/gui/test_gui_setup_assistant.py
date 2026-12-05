@@ -205,7 +205,7 @@ def test_set_up_hands_the_settings_and_the_panel_values_over(
 
     assert len(received) == 1
     assert received[0].settings == plan.settings
-    assert received[0].panel == plan.panel
+    assert received[0].panel == plan.batch
     assert received[0].panel["language"] == "English"
     assert received[0].panel["recognition_enabled"] is True
 

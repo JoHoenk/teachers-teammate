@@ -26,6 +26,7 @@ import threading
 from ..domain.teacher_work import TeacherWork, WorkTooNewError
 from ..messages import kind_of, work_saved_by_newer_version
 from .json_record_file import Damaged, JsonRecordFile, Newer, RecordPolicy, RecordState
+from .stored_files import empty_folder
 
 __all__ = ["TeacherWorkStore"]
 
@@ -53,6 +54,11 @@ class TeacherWorkStore:
     def root(self) -> Path:
         """The folder this store keeps its files in."""
         return self._root
+
+    def delete_all(self) -> None:
+        """Delete every file of work; the folder stays for the next correction."""
+        with self._lock:
+            empty_folder(self._root)
 
     def path_for(self, source_hash: str) -> Path:
         """Return the file of the essay whose content hash is *source_hash*."""

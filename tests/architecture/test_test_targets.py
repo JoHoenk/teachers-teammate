@@ -41,6 +41,7 @@ LAYER_FOLDERS = {
             "engines",
             "infrastructure",
             "application",
+            "documents",
             "cli",
         }
     ),

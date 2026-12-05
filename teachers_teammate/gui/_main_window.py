@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import __version__ as _APP_VERSION
-from ..application.queue import StageState
+from ..application.documents import StageState
 from ..composition import (
     AppServices,
     diagnostics_phase,
@@ -663,7 +663,7 @@ class MainWindow(QMainWindow):
         config = config_or_lookup(
             self._config_panel, when_complete=self._ensure_hardware_known_for_cache_state
         )
-        rows = self._app_service.documents.queue_rows(config, files)
+        rows = self._app_service.documents.queue_entries(config, files)
         self._results_table.set_queue(rows)
         if any(row.ocr is StageState.DONE for row in rows):
             self._export_controller.set_enabled(True)
@@ -731,7 +731,7 @@ class MainWindow(QMainWindow):
         """
         config = config_or_lookup(self._config_panel)
         try:
-            rows = self._app_service.documents.queue_rows(config, [Path(s) for s in source_ids])
+            rows = self._app_service.documents.queue_entries(config, [Path(s) for s in source_ids])
         except OSError, ValueError:
             return  # nothing readable: the rows keep what they showed
         for row in rows:

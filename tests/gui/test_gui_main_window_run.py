@@ -53,7 +53,7 @@ from ._gui_harness import (
     no_privacy_prompt,
     no_update_check,
     pretend_a_run_is_going,
-    queue_row,
+    queue_entry,
     real_service,
     record_notices,
     record_update_checks,
@@ -127,7 +127,7 @@ def test_main_window_run_starts_worker_and_updates_ui(
     monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
     first, second = tmp_path / "a.png", tmp_path / "b.txt"
     main_window._results_table.set_queue(
-        [queue_row(str(first.resolve())), queue_row(str(second.resolve()))]
+        [queue_entry(str(first.resolve())), queue_entry(str(second.resolve()))]
     )
     main_window._results_table.selectRow(0)
 
@@ -154,7 +154,7 @@ def test_main_window_passes_its_service_to_the_worker(
     cfg = make_config(tmp_path)
     monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
 
-    main_window._results_table.set_queue([queue_row("a.png")])
+    main_window._results_table.set_queue([queue_entry("a.png")])
     main_window._results_table.selectRow(0)
 
     main_window._run_start.start()
@@ -175,7 +175,7 @@ def test_main_window_run_shows_info_when_no_selection(
     cfg = make_config(tmp_path)
     monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
     shown = record_notices(monkeypatch)
-    main_window._results_table.set_queue([queue_row("a.png"), queue_row("b.txt")])
+    main_window._results_table.set_queue([queue_entry("a.png"), queue_entry("b.txt")])
 
     main_window._run_start.start()
     qtbot.waitUntil(lambda: bool(shown), timeout=3000)
@@ -217,7 +217,7 @@ def test_a_run_whose_files_failed_asks_nothing_and_counts_them(main_window, monk
     shown = record_notices(monkeypatch)
     monkeypatch.setattr(main_window._app_service.documents, "load_view", lambda *_a, **_k: None)
     failed = ("a.png", "b.png", "c.png")
-    main_window._results_table.set_queue([queue_row(f"/tmp/{name}", name) for name in failed])
+    main_window._results_table.set_queue([queue_entry(f"/tmp/{name}", name) for name in failed])
 
     for name in failed:
         main_window._run_controller._on_file_done(
@@ -350,7 +350,7 @@ def test_main_window_on_file_started_updates_progress(main_window) -> None:
     main_window._run_session.steps_per_file = 1
     main_window._progress.setRange(0, 3)
     main_window._results_table.set_queue(
-        [queue_row("a.png"), queue_row("b.png"), queue_row("c.png")]
+        [queue_entry("a.png"), queue_entry("b.png"), queue_entry("c.png")]
     )
 
     main_window._run_controller._on_file_started("b.png", "b.png", 2, 3)
@@ -376,7 +376,7 @@ def test_the_bar_and_the_time_left_follow_the_clock(main_window, monkeypatch) ->
     main_window._run_session.pace = RunPace(TimeRange(100.0, 100.0))
     main_window._run_session.pace.set_files(1)
     main_window._run_session.pace.set_pages(1)
-    main_window._results_table.set_queue([queue_row("a.png")])
+    main_window._results_table.set_queue([queue_entry("a.png")])
     main_window._progress.setRange(0, 2)
 
     clock["now"] = 990.0
@@ -512,7 +512,7 @@ def test_the_reading_pass_says_which_file_it_reads_and_keeps_the_bar(main_window
     main_window._progress.setRange(0, 6)
     main_window._progress.setValue(0)
     main_window._results_table.set_queue(
-        [queue_row("a.png"), queue_row("b.png"), queue_row("c.png")]
+        [queue_entry("a.png"), queue_entry("b.png"), queue_entry("c.png")]
     )
 
     main_window._run_controller._on_read_first("b.png", "b.png", 2, 3)
@@ -531,7 +531,7 @@ def test_main_window_on_ocr_done_updates_progress_in_two_step(main_window) -> No
     """
     main_window._run_session.steps_per_file = 2
     main_window._progress.setRange(0, 4)
-    main_window._results_table.set_queue([queue_row("a.png"), queue_row("b.png")])
+    main_window._results_table.set_queue([queue_entry("a.png"), queue_entry("b.png")])
 
     main_window._run_controller._on_ocr_done("a.png", "a.png", 1, 2)
 
@@ -815,7 +815,7 @@ def test_run_checks_requirements_off_the_gui_thread(
     """
     cfg = make_config(tmp_path)
     monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
-    main_window._results_table.set_queue([queue_row("/tmp/a.png", "a.png")])
+    main_window._results_table.set_queue([queue_entry("/tmp/a.png", "a.png")])
     main_window._results_table.selectRow(0)
     release = threading.Event()
 
@@ -885,7 +885,7 @@ def test_insufficient_memory_runs_anyway_only_when_the_user_says_so(
         lambda self, config, **_kw: RunPreflight(memory_shortfall=_SHORTFALL),
     )
     asked = _answer_questions(monkeypatch, yes=True)
-    main_window._results_table.set_queue([queue_row(str(tmp_path / "a.png"), "a.png")])
+    main_window._results_table.set_queue([queue_entry(str(tmp_path / "a.png"), "a.png")])
     main_window._results_table.selectRow(0)
 
     main_window._run_start.start()
@@ -916,7 +916,7 @@ def test_cancelling_the_memory_warning_does_not_start_the_run(
         lambda self, config, **_kw: RunPreflight(memory_shortfall=_SHORTFALL),
     )
     asked = _answer_questions(monkeypatch, yes=False)
-    main_window._results_table.set_queue([queue_row(str(tmp_path / "a.png"), "a.png")])
+    main_window._results_table.set_queue([queue_entry(str(tmp_path / "a.png"), "a.png")])
     main_window._results_table.selectRow(0)
 
     main_window._run_start.start()
@@ -1305,7 +1305,7 @@ def test_run_pressed_while_requirements_are_checked_starts_nothing_twice(
     """
     cfg = make_config(tmp_path)
     monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
-    main_window._results_table.set_queue([queue_row("/tmp/a.png", "a.png")])
+    main_window._results_table.set_queue([queue_entry("/tmp/a.png", "a.png")])
     main_window._results_table.selectRow(0)
     release = threading.Event()
     checks: list[int] = []

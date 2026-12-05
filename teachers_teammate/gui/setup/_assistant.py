@@ -142,7 +142,7 @@ class SetupAssistant(QWizard):
         self.committed.emit(
             SetupResult(
                 settings=dict(plan.settings),
-                panel=dict(plan.panel),
+                panel=dict(plan.batch),
                 display_anonymized=plan.display_anonymized,
             )
         )

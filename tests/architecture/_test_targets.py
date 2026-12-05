@@ -29,6 +29,7 @@ LAYERS = (
     ("//teachers_teammate:engines_lib", "engines"),
     ("//teachers_teammate:infrastructure_lib", "infrastructure"),
     ("//teachers_teammate:application_lib", "application"),
+    ("//teachers_teammate:documents_lib", "documents"),
     ("//teachers_teammate:cli_lib", "cli"),
     ("//teachers_teammate:gui_layer_lib", "gui"),
 )

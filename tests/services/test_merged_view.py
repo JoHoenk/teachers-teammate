@@ -8,9 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from teachers_teammate.application import merged_view as merged_view_module
+from teachers_teammate.application.documents import _merged
 from teachers_teammate.domain.document_view import to_view
-from teachers_teammate.application.merged_view import merged_view
 from teachers_teammate.domain.proofreading.edits import edits
 from teachers_teammate.domain.proofreading.review import CorrectionReview, edit_note
 from teachers_teammate.domain.document_state import DocumentState, document_texts_of
@@ -58,13 +57,15 @@ def _wrong() -> CorrectionReview:
 @pytest.fixture(autouse=True)
 def _fresh_log_memory() -> None:
     """Let every test see the first warning of its document again."""
-    merged_view_module._warn_dropped.cache_clear()
+    _merged._warn_dropped.cache_clear()
 
 
 def _merge(state: DocumentState, work=None):
     """Return the view of *state* as every reader gets it."""
     texts = document_texts_of(state, work, Text.parse)
-    return merged_view(to_view(SOURCE, state, source_id=str(SOURCE.resolve())), state, texts)
+    return _merged.merged_view(
+        to_view(SOURCE, state, source_id=str(SOURCE.resolve())), state, texts
+    )
 
 
 def test_a_review_that_fits_the_transcription_is_kept() -> None:

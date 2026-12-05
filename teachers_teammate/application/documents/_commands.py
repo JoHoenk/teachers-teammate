@@ -3,7 +3,7 @@
 Two stores, two owners.  The cache holds the machine's results and is written by the run; the
 teacher's work holds what they changed and decided, and is written here — the window is its only
 writer.  So an edit never overwrites a machine text: it stores the teacher's own, and every
-reader merges the two (:func:`~teachers_teammate.application.merged_view.merged_view`).
+reader merges the two (:mod:`._merged`).
 """
 
 from __future__ import annotations
@@ -13,11 +13,11 @@ from dataclasses import replace
 import logging
 from pathlib import Path
 
-from ..cache_keys import correction_key, expected_hashes, with_task_text
-from ..config import Config
-from ..domain.context_budget import RunWindows
-from ..domain.document_state import task_text
-from ..domain.document_texts import (
+from ...cache_keys import correction_key, expected_hashes, with_task_text
+from ...config import Config
+from ...domain.context_budget import RunWindows
+from ...domain.document_state import task_text
+from ...domain.document_texts import (
     DocumentChange,
     DocumentTexts,
     check,
@@ -29,17 +29,17 @@ from ..domain.document_texts import (
     look_at,
     proofread_as_student,
 )
-from ..domain.document_view import DocumentStateView
-from ..domain.freshness import ExpectedHashes
-from ..domain.key_facts import KeyFacts
-from ..domain.stages import normalize_stage
-from ..domain.task_text import locate
-from ..domain.teacher_work import WorkTooNewError
-from ..domain.text import Text
-from ..messages import Message, kind_of, log_failure, message_of
-from ..run_rules import resolve_run_windows
-from .merged_view import reconciled_view
-from .ports import DocumentStore
+from ...domain.document_view import DocumentStateView
+from ...domain.freshness import ExpectedHashes
+from ...domain.key_facts import KeyFacts
+from ...domain.stages import normalize_stage
+from ...domain.task_text import locate
+from ...domain.teacher_work import WorkTooNewError
+from ...domain.text import Text
+from ...messages import Message, kind_of, log_failure, message_of
+from ...run_rules import resolve_run_windows
+from ..ports import DocumentStore
+from ._merged import reconciled_view
 
 _logger = logging.getLogger(__name__)
 
@@ -285,8 +285,7 @@ class DocumentCommands:
         The caller names the files: the run that follows processes exactly these, so the
         invalidation cannot reach a document the teacher did not pick.  Each failure is
         ``(file name, why)``, and ``why`` is ``None`` when the teacher's own changes could not
-        be dropped: the wording of that is
-        :func:`~teachers_teammate.texts.dialogs.cache_invalidation_failed`.
+        be dropped: the caller words that.
         """
         name = normalize_stage(stage)
         documents = self._documents_for(config)

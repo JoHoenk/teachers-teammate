@@ -1,12 +1,12 @@
 """Every reader shows the document as it is now, not the machine's texts.
 
 The cache holds what the models produced; the teacher's work holds what the teacher changed and
-decided.  ``application/merged_view.py`` is the one place the two become the view a reader shows,
-so a module that reads a ``DocumentState`` text itself would show the machine's text where the
-teacher's exists — in the queue, in the Check tab, in an output file.  This test keeps that from
-growing back: the cache's own type may be named only in the domain module that defines it, in the
-rules that turn it into a verdict, in the cache, in the view it becomes, in the merge and in the
-service that hands it to the merge.
+decided.  ``application/documents/_merged.py`` is the one place the two become the view a reader
+shows, so a module that reads a ``DocumentState`` text itself would show the machine's text where
+the teacher's exists — when checking a document, in the queue, in an output file.  This test keeps
+that from growing back: the cache's own type may be named only in the domain module that defines
+it, in the rules that turn it into a verdict, in the cache, in the view it becomes, in the merge
+and in the service that hands it to the merge.
 """
 
 from __future__ import annotations
@@ -24,8 +24,8 @@ ALLOWED = {
     "teachers_teammate/domain/document_state.py",
     "teachers_teammate/domain/document_view.py",
     "teachers_teammate/domain/freshness.py",
-    "teachers_teammate/application/documents.py",
-    "teachers_teammate/application/merged_view.py",
+    "teachers_teammate/application/documents/_queries.py",
+    "teachers_teammate/application/documents/_merged.py",
     # The port a store is reached through names the record it hands back.
     "teachers_teammate/application/ports.py",
     # The run's freshness check: it reads the stored state to decide which step is still valid.
@@ -70,7 +70,7 @@ def test_only_the_merge_names_the_cache_state() -> None:
 
     assert not offenders, (
         "Read the merged view instead of a DocumentState "
-        "(application/merged_view.py:merged_view):\n" + "\n".join(f"  {name}" for name in offenders)
+        "(documents/_merged.py:merged_view):\n" + "\n".join(f"  {name}" for name in offenders)
     )
 
 

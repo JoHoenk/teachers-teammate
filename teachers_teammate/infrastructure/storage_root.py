@@ -122,9 +122,10 @@ _MAX_PATH = 1024
 def source_path_of(path: Path) -> str:
     """Return the path the store knows a document by: the file's absolute path, links followed.
 
-    The store's counterpart of the queue's ``source_id_of`` (`application/queue.py`): the two
-    name one file and differ only in spelling (:func:`document_identity`).  It stands here rather
-    than beside the queue's because the layer table keeps an adapter from the application.
+    The store's counterpart of the queue's ``source_id_of``
+    (`application/documents/_queue.py`): the two name one file and differ only in spelling
+    (:func:`document_identity`).  It stands here rather than beside the queue's because the layer
+    table keeps an adapter from the application.
     """
     return str(path.resolve())
 

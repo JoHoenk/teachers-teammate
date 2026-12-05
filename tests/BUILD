@@ -140,6 +140,9 @@ _INFRASTRUCTURE_LIB = ["//teachers_teammate:infrastructure_lib"]
 
 _APPLICATION_LIB = ["//teachers_teammate:application_lib"]
 
+# The documents: the queue, checking one, the teacher's writes and export.
+_DOCUMENTS_LIB = ["//teachers_teammate:documents_lib"]
+
 # The AI resources: the servers, the models, the advice and the setup plan.
 _AI_RESOURCES_LIB = ["//teachers_teammate:ai_resources_lib"]
 
@@ -268,6 +271,12 @@ py_library(
 py_library(
     name = "test_targets",
     srcs = ["architecture/_test_targets.py"],
+)
+
+# The string literals of a module: what the tests that scan for a spelled name read.
+py_library(
+    name = "source_strings",
+    srcs = ["architecture/_strings.py"],
 )
 
 py_library(
@@ -661,17 +670,17 @@ app_test(
 
 app_test(
     "services/test_check_items.py",
-    deps = _APPLICATION_LIB,
+    deps = _DOCUMENTS_LIB,
 )
 
 app_test(
     "services/test_merged_view.py",
-    deps = _FORMAT_DEPS + _APPLICATION_LIB,
+    deps = _FORMAT_DEPS + _DOCUMENTS_LIB,
 )
 
 app_test(
     "services/test_check_document.py",
-    deps = _FORMAT_DEPS + _APPLICATION_LIB,
+    deps = _FORMAT_DEPS + _DOCUMENTS_LIB,
 )
 
 app_test(
@@ -1050,7 +1059,7 @@ app_test(
 
 app_test(
     "services/test_stored_results.py",
-    deps = _PIPELINE_DEPS + _APPLICATION_LIB + [
+    deps = _PIPELINE_DEPS + _DOCUMENTS_LIB + [
         ":fake_result_cache",
         ":service_helpers",
     ] + _AI_RESOURCES_LIB,
@@ -1063,7 +1072,7 @@ app_test(
 
 app_test(
     "services/test_sent_text.py",
-    deps = _PIPELINE_DEPS + _APPLICATION_LIB,
+    deps = _PIPELINE_DEPS + _DOCUMENTS_LIB,
 )
 
 app_test(
@@ -1247,6 +1256,7 @@ app_test(
 app_test(
     "architecture/test_layer_imports.py",
     data = [
+        "//teachers_teammate:BUILD",
         "//teachers_teammate:all_sources",
         "//tools:all_sources",
     ],
@@ -1323,7 +1333,7 @@ app_test(
 app_test(
     "architecture/test_owned_caches.py",
     data = ["//teachers_teammate:all_sources"],
-    deps = _FORMAT_DEPS + _INFRASTRUCTURE_LIB + _APPLICATION_LIB,
+    deps = _FORMAT_DEPS + _INFRASTRUCTURE_LIB + _DOCUMENTS_LIB,
 )
 
 app_test(
@@ -1340,12 +1350,14 @@ app_test(
 app_test(
     "architecture/test_names_have_one_home.py",
     data = ["//teachers_teammate:all_sources"],
+    deps = [":source_strings"],
 )
 
-# An OCR engine is named in the factory and in the labels only: the count only falls.
+# A plug-in's id is named in the factory and in the labels only: the count only falls.
 app_test(
     "architecture/test_plugin_id_branches.py",
     data = ["//teachers_teammate:all_sources"],
+    deps = [":source_strings"],
 )
 
 app_test(

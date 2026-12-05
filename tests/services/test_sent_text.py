@@ -5,9 +5,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 
-from teachers_teammate.application.sent_text import (
+from teachers_teammate.application.documents import SentTexts
+from teachers_teammate.application.documents._sent import (
     CorrectionInstructions,
-    SentTexts,
     describe_sent_texts,
 )
 from teachers_teammate.domain.data_location import (

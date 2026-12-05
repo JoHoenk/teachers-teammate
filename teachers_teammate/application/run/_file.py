@@ -20,6 +20,7 @@ from ...domain.task_text import Segment, locate
 from ...domain.text import Text
 from ...exceptions import FileSkipped, RunStoppedError, StageError, StageErrorKind
 from ...messages import file_gone, input_read_failed, message_of
+from ..documents import source_id_of
 from ..engines import PageReadingService, ProofreadText, ScanPlaces
 from ..ports import (
     DocumentWriter,
@@ -27,7 +28,6 @@ from ..ports import (
     InputReader,
     NameHider,
 )
-from ..queue import source_id_of
 from ._freshness import CacheContext, CacheReconciliationService
 from ._names import NameHiding
 from ._output import OutputPlan, OutputTexts, OutputWriter

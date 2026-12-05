@@ -13,8 +13,8 @@ from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QColor, QTextCursor
 from PySide6.QtTest import QTest
 
-from teachers_teammate.application.check_document import CheckDocument, check_document_of
-from teachers_teammate.application.check_items import ItemKind
+from teachers_teammate.application.documents import CheckDocument, ItemKind
+from teachers_teammate.application.documents._check import check_document_of
 from teachers_teammate.domain.document_edits import apply_edits
 from teachers_teammate.domain.formatted_text import TextFormat
 from teachers_teammate.domain.markdown_render import render, render_markdown

@@ -10,7 +10,7 @@ from teachers_teammate.domain.stages import Stage
 from unittest.mock import MagicMock, patch
 import pytest
 from teachers_teammate.application.correction_options import proofreading_prompts
-from teachers_teammate.application.queue import StageState
+from teachers_teammate.application.documents import StageState
 from teachers_teammate.domain.document_texts import edit, fix_reading, keep, look_at
 from teachers_teammate.domain.text import text_of
 from teachers_teammate.infrastructure.preview_image_store import PreviewImageStore
@@ -74,7 +74,7 @@ def test_a_privacy_setting_change_keeps_the_proofreading_and_says_so(tmp_path: P
     recon.record_correction(source, ctx, answer_text="hello corrected", source_text="hello")
 
     svc = _make_svc(result_cache=FakeResultCache(repo))
-    row = svc.documents.queue_rows(on, [source])[0]
+    row = svc.documents.queue_entries(on, [source])[0]
 
     assert row.correction is StageState.DONE
     assert row.sent[Stage.CORRECTION].record == sent_record(
@@ -124,7 +124,7 @@ def test_a_stale_stage_shows_no_line_about_how_it_was_sent(tmp_path: Path) -> No
     recon.record_correction(source, ctx, answer_text="hello corrected")
 
     svc = _make_svc(result_cache=FakeResultCache(repo))
-    row = svc.documents.queue_rows(now, [source])[0]
+    row = svc.documents.queue_entries(now, [source])[0]
 
     assert row.correction is StageState.STALE
     assert row.sent == {}
@@ -158,7 +158,7 @@ def test_a_switched_off_proofreading_stays_done_and_is_kept(tmp_path: Path) -> N
     recon.record_correction(source, ctx, answer_text="hello corrected", source_text="hello")
 
     svc = _make_svc(result_cache=FakeResultCache(repo))
-    row = svc.documents.queue_rows(off, [source])[0]
+    row = svc.documents.queue_entries(off, [source])[0]
 
     assert row.correction is StageState.DONE
 
@@ -209,7 +209,7 @@ def test_the_queue_and_the_check_view_agree_after_reconciliation(tmp_path: Path)
     ).prepare(source, source_hash=compute_file_hash(source))
 
     svc = _make_svc(result_cache=FakeResultCache(repo))
-    row = svc.documents.queue_rows(now, [source])[0]
+    row = svc.documents.queue_entries(now, [source])[0]
     view = svc.documents.load_view(now, source)
 
     assert view is not None
@@ -234,7 +234,7 @@ def test_the_queue_and_the_check_view_agree_about_a_file_without_a_result(tmp_pa
     repo = StateRepository(tmp_path / "state")
 
     svc = _make_svc(result_cache=FakeResultCache(repo))
-    row = svc.documents.queue_rows(cfg, [source])[0]
+    row = svc.documents.queue_entries(cfg, [source])[0]
 
     assert svc.documents.load_view(cfg, source) is None
     assert row.has_text is False
@@ -267,9 +267,11 @@ def test_views_without_a_stored_result_cost_no_privacy_fingerprint(tmp_path: Pat
     )
     svc = _make_svc(result_cache=FakeResultCache(repo))
 
-    with patch("teachers_teammate.application.documents.privacy_key", side_effect=AssertionError):
+    with patch(
+        "teachers_teammate.application.documents._queries.privacy_key", side_effect=AssertionError
+    ):
         assert svc.documents.load_view(cfg, source) is not None
-        assert svc.documents.queue_rows(cfg, [source])
+        assert svc.documents.queue_entries(cfg, [source])
 
 
 def test_check_document_answers_for_a_stored_document_and_none_without_one(
@@ -363,7 +365,7 @@ def test_expected_cache_keys_never_probe_this_computer(tmp_path: Path, monkeypat
     cfg = _ollama_config(tmp_path, ocr_engine="ppocr", hardware_profile="auto")
 
     windows = svc.recommendations.windows_for(cfg)
-    svc.documents.queue_rows(cfg, [])
+    svc.documents.queue_entries(cfg, [])
 
     assert probe.asked == []
     assert (windows.proofreading, windows.evaluation) == (BASE_NUM_CTX, BASE_NUM_CTX)

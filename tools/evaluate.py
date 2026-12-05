@@ -48,6 +48,7 @@ from pathlib import Path
 import shlex
 import sys
 
+from teachers_teammate.domain.context_budget import BASE_NUM_CTX
 from teachers_teammate.domain.correction_prompts import CORRECT_VARIANTS
 from teachers_teammate.domain.request_profile import SAMPLING_OPTIONS, RequestProfile
 from teachers_teammate.tool_composition import tool_engines, tool_ports
@@ -204,12 +205,12 @@ def _seams(args: argparse.Namespace) -> runner.Seams:
         engines = tool_engines(
             args.ollama_url,
             timeout=args.timeout,
-            window=protocol.NUM_CTX,
+            window=BASE_NUM_CTX,
             wrap=recorder.wrap,
         )
         if args.replay_source is not None:
             return replay.replay_factory(
-                tool_ports(engines, window=protocol.NUM_CTX),
+                tool_ports(engines, window=BASE_NUM_CTX),
                 profile=profile,
                 steps=steps,
                 source=args.replay_source,
@@ -220,7 +221,7 @@ def _seams(args: argparse.Namespace) -> runner.Seams:
             exchange=exchange,
             steps=steps,
             profile=profile,
-            num_ctx=protocol.NUM_CTX,
+            num_ctx=BASE_NUM_CTX,
         )
 
     def smoke(
@@ -231,8 +232,8 @@ def _seams(args: argparse.Namespace) -> runner.Seams:
         variant = defaults.request_profile_for(model, prompt=args.prompt).correct.prompt
         # The setup, not the session: one pass covers every repeat and every language of it.
         ports = tool_ports(
-            tool_engines(args.ollama_url, timeout=args.timeout, window=protocol.NUM_CTX),
-            window=protocol.NUM_CTX,
+            tool_engines(args.ollama_url, timeout=args.timeout, window=BASE_NUM_CTX),
+            window=BASE_NUM_CTX,
         )
         if exchange is Exchange.ONE_REQUEST_REVIEW:
             # Gate 1 judges the app's text-first exchange and no check judges a one-request
@@ -279,7 +280,7 @@ def _announce_smoke(item: runner.PlannedRun, smoke: Smoke, compact_json: str) ->
         item.model, compact_json=compact_json, temperature=item.temperature
     )
     print(
-        f"  {smoke.line(smoke_label(item.model, profile, protocol.NUM_CTX))}",
+        f"  {smoke.line(smoke_label(item.model, profile, BASE_NUM_CTX))}",
         flush=True,
     )
     for warning in smoke.warnings:
@@ -506,7 +507,7 @@ def _replay_args(
     matrix = _matrix(one)
     profile = matrix.profile_of(header.protocol.model, header.protocol.temperature)
     if problem := replay.check_source(
-        source, records, profile=profile, steps=steps, num_ctx=protocol.NUM_CTX
+        source, records, profile=profile, steps=steps, num_ctx=BASE_NUM_CTX
     ):
         return problem
     planned = runner.header_of(

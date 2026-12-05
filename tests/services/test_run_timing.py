@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from teachers_teammate.application.queue import source_id_of
+from teachers_teammate.application.documents import source_id_of
 from teachers_teammate.application.run._timing import RunTiming
 from teachers_teammate.domain.run_events import FileSeconds, FileStarted, QueueReading, ReadingDone
 

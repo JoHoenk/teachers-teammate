@@ -1,6 +1,6 @@
-"""What the queue shows about one file, worked out from the store.
+"""What the queue holds about one file, worked out from the store.
 
-The queue is a view of the store, not a second copy of it: a row says what the next run would
+The queue is a view of the store, not a second copy of it: an entry says what the next run would
 find (a stage done, stale or kept) and what the document has (text, a page, a review).  The
 texts themselves are read through the service when an action needs them.
 """
@@ -12,11 +12,11 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 
-from ..domain.data_location import SentStatus
-from ..domain.document_view import DocumentStateView
-from ..domain.formatted_text import PLAIN, TextFormat
-from ..domain.proofreading.review import CorrectionReview
-from ..messages import Message
+from ...domain.data_location import SentStatus
+from ...domain.document_view import DocumentStateView
+from ...domain.formatted_text import PLAIN, TextFormat
+from ...domain.proofreading.review import CorrectionReview
+from ...messages import Message
 
 
 class StageState(StrEnum):
@@ -42,7 +42,7 @@ def source_id_of(file: Path) -> str:
 
 
 @dataclass(frozen=True)
-class QueueRow:
+class QueueEntry:
     """One file of the queue, as the store says it is now."""
 
     source_id: str
@@ -51,9 +51,9 @@ class QueueRow:
     correction: StageState = StageState.NONE
     evaluation: StageState = StageState.NONE
     has_text: bool = False
-    """The document has a transcription, so Check and *What is sent* have something to show."""
+    """It has a transcription, so checking it and *What is sent* have something to show."""
     has_scan: bool = False
-    """The document has a page image, so Check has something to show without text."""
+    """The document has a page image, so checking it has something to show without text."""
     unclear_count: int = 0
     """How many passages the proofreading's review marked as unclear."""
     sent: Mapping[str, SentStatus] = field(default_factory=dict)
@@ -68,8 +68,8 @@ class QueueRow:
     """Why the file has no (or only a partial) review; empty when there is nothing to say."""
 
     @classmethod
-    def empty(cls, source: Path) -> QueueRow:
-        """Return the row of a file the store knows nothing about."""
+    def empty(cls, source: Path) -> QueueEntry:
+        """Return the entry of a file the store knows nothing about."""
         return cls(source_id=source_id_of(source), name=source.name, text_format=PLAIN)
 
     @property
@@ -99,14 +99,14 @@ class StoredStages:
     evaluation: bool = False
 
 
-def queue_row(view: DocumentStateView, stored: StoredStages) -> QueueRow:
-    """Return the queue row of *view*: what the next run finds, and what is stored.
+def queue_entry(view: DocumentStateView, stored: StoredStages) -> QueueEntry:
+    """Return the queue entry of *view*: what the next run finds, and what is stored.
 
     *view* is the reconciled view (a stage whose settings changed is not done), *stored* says
     whether there was a result at all — that is what tells a stale result from one that was
     never made.
     """
-    return QueueRow(
+    return QueueEntry(
         source_id=view.source_id,
         name=view.name,
         ocr=_stage_state(view.ocr_done, stored.ocr),

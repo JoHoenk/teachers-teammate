@@ -121,10 +121,10 @@ def _page_models_rows(plan: SetupPlan) -> list[SummaryRow]:
 
 def _classes_row(plan: SetupPlan) -> SummaryRow:
     """Return the row that says what the teacher answered about their classes."""
-    hand_in = words.HANDWRITTEN if plan.panel.get("recognition_enabled") else words.TYPED
+    hand_in = words.HANDWRITTEN if plan.batch.get("recognition_enabled") else words.TYPED
     return SummaryRow(
         name=words.CLASSES_NAME,
-        detail=words.row_classes(str(plan.panel.get("language", "")), hand_in),
+        detail=words.row_classes(str(plan.batch.get("language", "")), hand_in),
     )
 
 
@@ -139,7 +139,7 @@ def _step_row(
     name = words.STEP_NAMES.get(step.stage, step.stage)
     downloads = _downloads_for(step, plan)
     if step.stage == STAGE_ANONYMIZATION:
-        language = str(plan.panel.get("language", ""))
+        language = str(plan.batch.get("language", ""))
         if step.view_only:
             return SummaryRow(
                 name=words.NAMES_IN_APP_NAME,

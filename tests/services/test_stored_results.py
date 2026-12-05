@@ -17,10 +17,15 @@ from teachers_teammate.application.ports import NameHider
 from teachers_teammate.application.stored_results import (
     RunInProgressError,
     StoredResults,
-    StoredSummary,
 )
+from teachers_teammate.domain.storage import StoredSummary
+from teachers_teammate.exceptions import StorageResolutionError
+from teachers_teammate.infrastructure.compare_store import CompareStore
+from teachers_teammate.infrastructure.preview_image_store import PreviewImageStore
+from teachers_teammate.infrastructure.result_cache import ResultFolders
+from teachers_teammate.infrastructure.state_repository import StateRepository
+from teachers_teammate.infrastructure.stored_files import empty_folder
 from teachers_teammate.infrastructure.teacher_work_store import TeacherWorkStore
-from tests.fakes.fake_result_cache import FakeResultCache
 
 
 class _Activity:
@@ -37,6 +42,13 @@ class _Activity:
 def _cache(tmp_path: Path) -> Path:
     """Return the cache root a test builds its results in."""
     return tmp_path / "artifacts"
+
+
+def _folders(tmp_path: Path) -> ResultFolders:
+    """Return the app's result folders, under the test's own root."""
+    return ResultFolders(
+        documents=StateRepository, pages=PreviewImageStore, root=lambda: _cache(tmp_path)
+    )
 
 
 def _state(root: Path, key: str, stem: str) -> Path:
@@ -65,7 +77,7 @@ def _stored(tmp_path: Path, *, busy: bool = False) -> tuple[StoredResults, Teach
         StoredResults(
             activity=_Activity(busy=busy),
             work_store=work_store,
-            cache=FakeResultCache(MagicMock(), root=_cache(tmp_path)),
+            cache=_folders(tmp_path),
             forget=(),
         ),
         work_store,
@@ -214,11 +226,15 @@ def test_a_computer_without_a_writable_cache_folder_has_nothing_stored(tmp_path:
     When   the service is built, summarised, deleted and expired
     Then   it is built, holds nothing, and neither deleting nor expiring fails
     """
+
+    def nowhere() -> Path:
+        raise StorageResolutionError("no writable folder for stored results")
+
     stored = StoredResults(
         activity=_Activity(),
         work_store=TeacherWorkStore(tmp_path / "work"),
         # A cache that cannot say where its results are: the app still starts and holds nothing.
-        cache=FakeResultCache(MagicMock()),
+        cache=ResultFolders(documents=StateRepository, pages=PreviewImageStore, root=nowhere),
         forget=(),
     )
 
@@ -250,9 +266,9 @@ def test_a_models_compared_answers_expire_together(tmp_path: Path) -> None:
     stored = StoredResults(
         activity=_Activity(),
         work_store=TeacherWorkStore(tmp_path / "work"),
-        cache=FakeResultCache(MagicMock(), root=_cache(tmp_path)),
+        cache=_folders(tmp_path),
         forget=(),
-        compare=lambda: tmp_path / "compare",
+        compare=lambda: CompareStore(tmp_path / "compare"),
     )
 
     assert stored.expire(30) == 2
@@ -273,9 +289,9 @@ def test_the_work_choice_deletes_the_verdicts_on_compared_changes_too(tmp_path: 
     stored = StoredResults(
         activity=_Activity(),
         work_store=TeacherWorkStore(tmp_path / "work"),
-        cache=FakeResultCache(MagicMock(), root=_cache(tmp_path)),
+        cache=_folders(tmp_path),
         forget=(),
-        own_work=lambda: (marks,),
+        delete_other_work=lambda: empty_folder(marks),
     )
 
     stored.delete()
@@ -287,7 +303,7 @@ def test_the_work_choice_deletes_the_verdicts_on_compared_changes_too(tmp_path: 
 
 def _fill_text_caches() -> tuple[object, ...]:
     """Fill every cache of the package that holds student text, and return them all."""
-    from teachers_teammate.application import check_document, merged_view  # noqa: PLC0415
+    from teachers_teammate.application.documents import _check, _merged  # noqa: PLC0415
     from teachers_teammate.domain.proofreading import edit_agreement, word_diff  # noqa: PLC0415
     from teachers_teammate.domain.proofreading.review import CorrectionReview  # noqa: PLC0415
     from teachers_teammate.domain.text import Text  # noqa: PLC0415
@@ -297,13 +313,13 @@ def _fill_text_caches() -> tuple[object, ...]:
     word_diff.text_offsets("Anna geht")
     word_diff.word_diff("Anna geht", "Anna rennt")
     edit_agreement.ordered_edits("Anna geht", "Anna rennt")
-    check_document._aligned("Anna geht", "Anna rennt", None, "Anna rennt", "Anna rennt")
-    check_document._offset_map("Anna geht", "Anna rennt")
-    merged_view._warn_dropped("sha-1", "anna_1", CorrectionReview())
+    _check._aligned("Anna geht", "Anna rennt", None, "Anna rennt", "Anna rennt")
+    _check._offset_map("Anna geht", "Anna rennt")
+    _merged._warn_dropped("sha-1", "anna_1", CorrectionReview())
     return (
-        check_document._align_cached,
-        check_document._offset_map,
-        merged_view._warn_dropped,
+        _check._align_cached,
+        _check._offset_map,
+        _merged._warn_dropped,
         edit_agreement.ordered_edits,
         word_diff.text_offsets,
         word_diff.text_opcodes,

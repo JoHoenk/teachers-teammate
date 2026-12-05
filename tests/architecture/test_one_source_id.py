@@ -17,7 +17,7 @@ PACKAGE = "teachers_teammate"
 
 #: The sites that may spell a resolved path, with why each one may.
 SPELLED_BY: dict[str, str] = {
-    "teachers_teammate/application/queue.py": "source_id_of: where a source id is made",
+    "teachers_teammate/application/documents/_queue.py": "source_id_of: where a source id is made",
     "teachers_teammate/infrastructure/storage_root.py": (
         "source_path_of: the store's counterpart of the queue's id, made where the store is"
     ),

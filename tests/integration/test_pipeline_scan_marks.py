@@ -10,7 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from teachers_teammate.application.check_document import CheckDocument, mark_for_cursor
+from teachers_teammate.application.documents import CheckDocument, mark_for_cursor
 from teachers_teammate.composition import FileParts, Overrides, build_app_services
 from teachers_teammate.config import Config
 from teachers_teammate.domain.page_layout import Box, PageReading, ReadLine

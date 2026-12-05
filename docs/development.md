@@ -771,7 +771,7 @@ layout, no mark and no message.  `Config.scan_marks` switches all of it off, and
 
 ② carries the places into the teacher's transcription (`Text.parse` of
 `DocumentStateView.reading` against `transcription`) and ③ is `mark_for_cursor`
-(`application/check_document.py`): the sentence is the corrected text's where there is one,
+(`application/documents/_check.py`): the sentence is the corrected text's where there is one,
 carried into the transcription, and the transcription's otherwise.  A sentence is marked when
 `COVER_MIN` of its characters sit on placed lines; a passage no sentence mark closes falls back to
 the line under the cursor, and everything else shows the page instead.  `page_layout.sentences`
@@ -1135,8 +1135,8 @@ of the answer: a new answer is carried into the record, one that is gone resets 
 cache write is conditional on the answer the decision was made on and compares
 `answer_text`/`answer_source_hash` under a per-document lock, so a run that stored a new answer
 meanwhile is not overwritten; a write that does not stand makes the outcome `NOT_CARRIED` and is
-logged once.  `DocumentQueries` (`application/documents.py`) merges the store into every
-`DocumentStateView` (`load_view`, `queue_rows`), and `merged_view` and `DocumentCommands` read
+logged once.  `DocumentQueries` (`application/documents/_queries.py`) merges the store into every
+`DocumentStateView` (`load_view`, `queue_entries`), and `merged_view` and `DocumentCommands` read
 through it too.  A run keeps its own cache writes: its `CacheContext.texts` is what `read` and
 `answered` return, so a fix the teacher makes during a run does not appear halfway through a
 file.  Queue rows, *Export*, *Copy*, *Save*, *Hide names*, *What
@@ -1250,9 +1250,9 @@ so it is stored with the result:
   `llm_location()` the box uses, so the two cannot disagree.
 - `DocumentState` keeps `sent_text`, `sent_map`, `sent` and
   `evaluation_sent`; `DocumentStateView.sent` exposes them keyed by stage name.
-  `DocumentQueries._sent_verdict()` (`application/documents.py`) adds the comparison in
-  `_documents()` (behind `queue_rows()`) and `load_view()` — the state repository does not know the
-  settings.  The current fingerprint is computed lazily, only for a view that has a record.
+  `DocumentQueries._sent_verdict()` (`application/documents/_queries.py`) adds the comparison in
+  `_documents()` (behind `queue_entries()`) and `load_view()` — the state repository does not
+  know the settings.  The current fingerprint is computed lazily, only for a view that has a record.
   `sent_location()` writes a bare IPv6 host (`::1`) in brackets before it asks `llm_location()`.
 - The record belongs to its result: every path that clears a result clears its record too
   (`record_ocr_result`, `invalidate_from_stage`, `record_correction_result` for the review).
@@ -1451,7 +1451,7 @@ Both are checked with `fits(review, raw_plain)`: every part's `original` must be
 `raw_plain[start:end]`.  A review that does not fit is dropped with a correction warning
 (`REVIEW_UNMATCHED` for names, `EXPLANATIONS_MISSING` for pieces) instead of being stored: a
 half-right review would show AI corrections as the teacher's own.  A stored review is checked
-again when it is read (`application/merged_view.py`): one that no longer fits the stored
+again when it is read (`application/documents/_merged.py`): one that no longer fits the stored
 transcription — a restored backup, a text the teacher rewrote while the review stayed — is dropped
 with a logged warning, and the changes are shown without explanations.
 

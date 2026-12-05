@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from teachers_teammate.application.check_items import ItemKind
+from teachers_teammate.application.documents import ItemKind
 from teachers_teammate.gui import _theme
 from teachers_teammate.texts import main_window as win
 

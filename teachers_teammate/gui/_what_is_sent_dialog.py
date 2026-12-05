@@ -6,8 +6,7 @@ shows the text exactly as the service receives it â€” placeholders highlighted â
 instructions in a collapsed block.  The second view compares the extracted text with its
 anonymized form.
 
-The content comes from :func:`~teachers_teammate.application.sent_text.describe_sent_texts`,
-so this module only presents it.
+The content is the :class:`SentTexts` the window hands over, so this module only presents it.
 """
 
 from __future__ import annotations
@@ -28,7 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..application.sent_text import SentText, SentTexts
+from ..application.documents import SentText, SentTexts
 from ..domain.data_location import SentRecord, StageLocation
 from ..texts import app, privacy
 from ..texts import review as txt

@@ -23,7 +23,7 @@ from teachers_teammate.texts.issues import issue_text
 from tests.conftest import make_config
 from tests.fakes.fake_ollama import FakeOllama
 
-from ._gui_harness import main_window, queue_row
+from ._gui_harness import main_window, queue_entry
 from ._service_stubs import services_of
 
 
@@ -75,7 +75,7 @@ def test_the_window_states_the_blocker_in_the_words_of_texts(
     monkeypatch.setattr(RunChecks, "check_run_preflight", lambda self, config, **_kw: blocked)
     shown: list[DependencyGuardDialog] = []
     monkeypatch.setattr(DependencyGuardDialog, "exec", lambda self: shown.append(self))
-    main_window._results_table.set_queue([queue_row(str(tmp_path / "a.png"), "a.png")])
+    main_window._results_table.set_queue([queue_entry(str(tmp_path / "a.png"), "a.png")])
     main_window._results_table.selectRow(0)
 
     main_window._run_start.start()
@@ -108,7 +108,7 @@ def test_the_run_button_asks_the_server_again_which_models_it_has(
         monkeypatch.setattr(DependencyGuardDialog, "exec", lambda self: 0)
         # What the app holds from a moment ago: a model pulled since would be in neither.
         main_window._app_service.ollama.snapshot(fake.url)
-        main_window._results_table.set_queue([queue_row(str(tmp_path / "a.png"), "a.png")])
+        main_window._results_table.set_queue([queue_entry(str(tmp_path / "a.png"), "a.png")])
         main_window._results_table.selectRow(0)
 
         main_window._run_start.start()

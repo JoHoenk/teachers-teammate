@@ -29,8 +29,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QMenu, QTextEdit, QToolTip, QWidget
 
-from ...application.check_document import CheckDocument, SentView
-from ...application.check_items import CheckItem, ItemKind
+from ...application.documents import CheckDocument, CheckItem, ItemKind, SentView
 from ...domain.anonymization import surface_pattern
 from ...domain.document_edits import split_at_gaps
 from ...domain.formatted_text import FormattedDocument, Style, TextFormat

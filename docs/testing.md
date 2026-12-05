@@ -168,8 +168,8 @@ changes.
 - `infrastructure_lib` depends on `texts_lib` (it words its failures), so a `texts/` change reruns
   the infrastructure, application, GUI and CLI tests.
 - `tests/architecture/test_layer_imports.py` fails on an import up a layer. A new module goes into its
-  layer's `_*_SRCS` list in `teachers_teammate/BUILD`; a new layer needs a library there and a row
-  in that test.
+  layer's `_*_SRCS` list in `teachers_teammate/BUILD`; a new top-level folder needs a library there
+  and a row in `_TARGET_OF_FOLDER`.
 
 ---
 
@@ -233,9 +233,10 @@ thread is left running. The target is `large`.
 One walk runs with proofreading on: the settings name a model on `127.0.0.1` and `FakeOllama`
 answers the exchange (`ProofreadingAnswers`). The walk reads and ticks the items in the Check tab,
 finds the model's word in the Word file, and spoils a stored review, which the app must drop with a
-logged warning (`application/merged_view.py`). It also compares that model with a second one that
-writes another word in the same place: one disagreement in *Changes*, the answer under `compare/`,
-a verdict under `compare_marks/`, and *Use for proofreading* in the settings file and back. The
+logged warning (`application/documents/_merged.py`). It also compares that model with a second one
+that writes another word in the same place: one disagreement in *Changes*, the answer under
+`compare/`, a verdict under `compare_marks/`, and *Use for proofreading* in the settings file and
+back. The
 bundle walk never has proofreading on.
 
 ### Against a bundle

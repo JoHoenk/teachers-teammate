@@ -1,19 +1,22 @@
-"""A stage word, the Ollama address and the Ollama provider are spelled in one module each.
+"""A stage word and the Ollama address are spelled in one module each.
 
 ``domain/stages.py`` writes the stage words (``Stage.OCR`` is the ``"ocr"`` a stored file
-carries), ``domain/ollama_discovery.py`` writes the address the app looks at first and
-``domain/providers.py`` writes the provider ids and the one question about them.  A literal
+carries), and ``domain/ollama_discovery.py`` writes the address the app looks at first.  A literal
 elsewhere means a name with a second home: a typo cannot be caught, and a changed name silently
 reaches only the paths that read the constant.  A name is read from the module that defines it,
-never from one that merely imported it.
+never from one that merely imported it.  A plug-in's id, the Ollama provider's included, is
+``test_plugin_id_branches``'s to hold.
 """
 
 from __future__ import annotations
 
 import ast
+import re
 from pathlib import Path
 
 from tests._repo import package_root
+
+from ._strings import strings
 
 #: The words :class:`~teachers_teammate.domain.stages.Stage` spells.
 _STAGE_WORDS = frozenset({"ocr", "correction", "evaluation"})
@@ -22,7 +25,7 @@ _STAGE_HOME = "domain/stages.py"
 #: The stage words still spelled elsewhere, per module: they name something that is not a
 #: :class:`Stage` — a ``ModelCategory``, a settings-key prefix, an English word, a stored key.
 _STAGE_WORDS_LEFT: dict[str, int] = {
-    "application/check_items.py": 1,  # ItemKind.CORRECTION, the word a hand-over file carries
+    "application/documents/_check_items.py": 1,  # ItemKind.CORRECTION, a file's word
     "application/data_flow.py": 1,  # the settings-key prefix of the step
     "application/ai_resources/_advice.py": 1,
     "application/ai_resources/_setup.py": 1,
@@ -47,18 +50,6 @@ _ADDRESS_HOME = "domain/ollama_discovery.py"
 #: The key of the saved Ollama address in the settings dict.
 _ADDRESS_KEY = "ollama_url"
 
-#: The provider id ``domain/providers.py`` spells as ``OLLAMA_PROVIDER``.
-_PROVIDER_ID = "ollama"
-_PROVIDER_HOME = "domain/providers.py"
-
-#: The provider id still spelled elsewhere, per module: it names something that is not the
-#: provider — an engine, a package to import or the program on disk.
-_PROVIDER_ID_LEFT: dict[str, int] = {
-    "domain/ocr_engines.py": 1,  # the OCR engine of that name, not the provider
-    "frozen_modes.py": 2,  # the ``ollama`` package: imported for the check, read for its version
-    "infrastructure/ollama_install.py": 3,  # the program looked for, and started as ``serve``
-}
-
 #: How often a window or the command line asks a provider's kind (``is_self_hosted``) or names
 #: the Ollama provider (``OLLAMA_PROVIDER``), per module.  Asking the declaration is right in the
 #: rules of the inner layers; in the presentation it is a decision the owning service should
@@ -72,28 +63,6 @@ _SELF_HOSTED_REFERENCES_LEFT: dict[str, int] = {
     "gui/settings/_ai_service_section.py": 9,
     "gui/setup/_pages.py": 4,
 }
-
-
-def _strings(path: Path) -> list[str]:
-    """Return the string constants in *path* that are not docstrings."""
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    docstrings: set[int] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
-            first = node.body[0] if node.body else None
-            if (
-                isinstance(first, ast.Expr)
-                and isinstance(first.value, ast.Constant)
-                and isinstance(first.value.value, str)
-            ):
-                docstrings.add(id(first.value))
-    return [
-        node.value
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Constant)
-        and isinstance(node.value, str)
-        and id(node) not in docstrings
-    ]
 
 
 def _modules() -> list[tuple[str, Path]]:
@@ -162,7 +131,7 @@ def test_a_stage_word_is_spelled_in_domain_stages_only() -> None:
     Then   each module spells exactly as many as pinned, so a freed slot is not reused
     """
     counted = {
-        module: sum(1 for value in _strings(path) if value in _STAGE_WORDS)
+        module: sum(1 for value in strings(path) if value in _STAGE_WORDS)
         for module, path in _modules()
         if module != _STAGE_HOME
     }
@@ -184,31 +153,10 @@ def test_the_ollama_address_is_spelled_in_domain_ollama_discovery_only() -> None
         module: value
         for module, path in _modules()
         if module != _ADDRESS_HOME
-        for value in _strings(path)
+        for value in strings(path)
         if _ADDRESS_MARKER in value
     }
     assert spelled == {}, f"use DEFAULT_SERVER_URL instead: {spelled}"
-
-
-def test_the_ollama_provider_id_is_spelled_in_domain_providers_only() -> None:
-    """
-    Given  every module of the package
-    When   the string constants that spell the Ollama provider id are counted per module
-    Then   each module spells exactly as many as pinned, so a freed slot is not reused
-    """
-    counted = {
-        module: sum(1 for value in _strings(path) if value == _PROVIDER_ID)
-        for module, path in _modules()
-        if module != _PROVIDER_HOME
-    }
-    off = {
-        module: (counted.get(module, 0), pinned)
-        for module in counted.keys() | _PROVIDER_ID_LEFT.keys()
-        if (pinned := _PROVIDER_ID_LEFT.get(module, 0)) != counted.get(module, 0)
-    }
-    assert off == {}, (
-        f"use OLLAMA_PROVIDER instead, or fix the pin (`module: (now, pinned)`): {off}"
-    )
 
 
 def test_the_presentation_leaves_the_provider_kind_to_the_services() -> None:
@@ -309,3 +257,43 @@ def test_a_relative_import_names_a_module_that_defines_the_name() -> None:
     assert undefined == set(), (
         f"import the name from the module that defines it: {sorted(undefined)}"
     )
+
+
+#: Words that name a widget.  "page" (of a scan) and "window" (a model's context) are the
+#: domain's.
+_WIDGET_WORDS = frozenset({"tab", "tabs", "row", "rows", "panel", "panels", "dialog", "dialogs"})
+
+
+def _bound_names(tree: ast.AST) -> list[str]:
+    """Return every name *tree* defines: classes, functions, arguments, fields and variables."""
+    names: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef):
+            names.append(node.name)
+        elif isinstance(node, ast.arg):
+            names.append(node.arg)
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            names.append(node.id)
+    return names
+
+
+def _name_words(name: str) -> set[str]:
+    """Return the words of a snake_case or CamelCase *name*, lower-cased."""
+    return {word.lower() for word in re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+", name)}
+
+
+def test_no_application_name_is_a_widgets_word() -> None:
+    """
+    Given  every module of the application
+    When   the names it defines are split into words
+    Then   none is a tab, row, panel or dialog: a name says what the teacher does or what the
+           domain has, not how a window shows it
+    """
+    package = package_root()
+    violations = [
+        f"{path.relative_to(package)}: {name}"
+        for path in sorted((package / "application").rglob("*.py"))
+        for name in _bound_names(ast.parse(path.read_text(encoding="utf-8")))
+        if _name_words(name) & _WIDGET_WORDS
+    ]
+    assert not violations, "\n".join(violations)

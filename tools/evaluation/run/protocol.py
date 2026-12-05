@@ -59,7 +59,6 @@ from ..core.modes import (
     DEFAULT_STEPS,
     ONE_REQUEST_OUTPUT,
     Exchange,
-    Setup,
     Step,
     setup_label,
 )
@@ -71,12 +70,6 @@ from .app_corrector import (
 )
 from .one_request.answer_format import ANSWER_FORMAT_VERSION
 from .one_request.correction import instruction_parts
-
-NUM_CTX = BASE_NUM_CTX
-"""The window the protocol measures at; the run and the fingerprint both use it."""
-
-SETUPS: tuple[Setup, ...] = RUNNABLE_SETUPS
-"""The setups the fingerprint covers: every one a run can ask in."""
 
 FINGERPRINT_LANGUAGES: tuple[str, ...] = tuple(LANGUAGE_NAMES)
 """The languages the fingerprint covers: every one the tool can ask in, so a prompt change in any
@@ -272,11 +265,11 @@ def _captured(
     """
     capture = _OneRequestCapture()
     corrector = proofreader_factory(
-        tool_capture_engines(capture, window=NUM_CTX, timeout=60.0),
+        tool_capture_engines(capture, window=BASE_NUM_CTX, timeout=60.0),
         exchange=exchange,
         steps=ALL_STEPS,
         profile=profile,
-        num_ctx=NUM_CTX,
+        num_ctx=BASE_NUM_CTX,
     )("fingerprint", 0.0)
     name = LANGUAGE_NAMES[code]
     corrector.correct(_PROBE_TEXT, name, text_format=PLAIN)
@@ -307,7 +300,7 @@ class _CapturingPort:
 
     def window(self) -> ContextBudget:
         """Return the window the protocol measures at."""
-        return ContextBudget(NUM_CTX)
+        return ContextBudget(BASE_NUM_CTX)
 
     def ask_text(self, req: StepRequest) -> PortAnswer:
         """Keep *req*; cut off the first answer of step ①, then answer a corrected probe text."""
@@ -370,10 +363,10 @@ def _captured_exchange(
     """
     port = _CapturingPort()
     engines = engines_over(
-        _CapturingConnections(port), online=lambda _provider, _model: False, window=NUM_CTX
+        _CapturingConnections(port), online=lambda _provider, _model: False, window=BASE_NUM_CTX
     )
     corrector = proofreader_factory(
-        engines, exchange=Exchange.TEXT_FIRST, steps=steps, profile=profile, num_ctx=NUM_CTX
+        engines, exchange=Exchange.TEXT_FIRST, steps=steps, profile=profile, num_ctx=BASE_NUM_CTX
     )("fingerprint", profile.temperature)
     name = LANGUAGE_NAMES[code]
     corrector.correct(_PROBE_TEXT, name, text_format=PLAIN)
@@ -400,7 +393,7 @@ def fingerprint() -> dict:
     """
     requests: dict[str, dict[str, dict[str, list[str]]]] = {}
     budgets: dict[str, dict[str, dict[str, int]]] = {}
-    for setup in SETUPS:
+    for setup in RUNNABLE_SETUPS:
         exchange, steps = setup
         key = setup_label(setup)
         requests[key], budgets[key] = {}, {}
@@ -423,7 +416,7 @@ def fingerprint() -> dict:
         "requests": requests,
         "text_budget": budgets,
         "repair": sha256_text(repair_message("{error}")),
-        "repair_answer_tokens": answers_with_the_same_text(NUM_CTX),
+        "repair_answer_tokens": answers_with_the_same_text(BASE_NUM_CTX),
         "answer_format_version": ANSWER_FORMAT_VERSION,
     }
 
@@ -471,9 +464,7 @@ def current_stamp(table: dict[str, Any] | None = None) -> Stamp:
 __all__ = [
     "EXCHANGE_PROFILE_VARIANTS",
     "FINGERPRINT_LANGUAGES",
-    "NUM_CTX",
     "PROFILE_VARIANTS",
-    "SETUPS",
     "ProtocolError",
     "Stamp",
     "current_stamp",

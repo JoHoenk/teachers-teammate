@@ -1,6 +1,6 @@
 """Results table: per-file per-stage status and duration.
 
-The table shows what the store says about each file (:class:`~..application.queue.QueueRow`)
+The table shows what the store says about each file (:class:`~..application.documents.QueueEntry`)
 and, on top of that, what the run is doing with it right now.  It keeps no texts of its own:
 an action that needs one reads the document through the service.
 """
@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..application.queue import QueueRow, StageState
+from ..application.documents import QueueEntry, StageState
 from ..domain.data_location import SentRecord, SentStatus, StageLocation
 from ..domain.formatted_text import PLAIN, TextFormat
 from ..domain.proofreading.review import CorrectionReview
@@ -151,7 +151,7 @@ class ResultsTable(QTableWidget):
         super().__init__(0, 7, parent)
         self._sent_location = sent_location
         #: What the store says about each file, keyed by source id.
-        self._rows: dict[str, QueueRow] = {}
+        self._rows: dict[str, QueueEntry] = {}
         #: What the run is doing with each file, on top of its row.
         self._live: dict[str, LiveState] = {}
         #: Files a run will leave out because text recognition is off, and why.
@@ -211,7 +211,7 @@ class ResultsTable(QTableWidget):
 
     # ── The store's answer ────────────────────────────────────────────────
 
-    def set_queue(self, rows: Sequence[QueueRow]) -> None:
+    def set_queue(self, rows: Sequence[QueueEntry]) -> None:
         """Show *rows*: one row per file, as the store says it is.
 
         The files that were selected stay selected: a refresh is not the teacher's choice.
@@ -242,14 +242,14 @@ class ResultsTable(QTableWidget):
         self.resizeColumnToContents(self._COL_FILE)
         self._select_rows([self._row_by_source[sid] for sid in selected if sid in self._rows])
 
-    def update_row(self, row: QueueRow) -> None:
+    def update_row(self, row: QueueEntry) -> None:
         """Replace what the store says about one file, keeping what the run did with it."""
         if row.source_id not in self._row_by_source:
             self._ensure_row(row.source_id, row.name)
         self._rows[row.source_id] = row
         self._draw_row(row.source_id)
 
-    def row_for(self, source_id: str) -> QueueRow | None:
+    def row_for(self, source_id: str) -> QueueEntry | None:
         """Return what the store says about *source_id*, or ``None`` when it is not queued."""
         return self._rows.get(source_id)
 
@@ -345,7 +345,7 @@ class ResultsTable(QTableWidget):
         self._draw_duration(index, live)
         self._draw_tint(index, live)
 
-    def _draw_stage_cells(self, index: int, row: QueueRow, live: LiveState) -> None:
+    def _draw_stage_cells(self, index: int, row: QueueEntry, live: LiveState) -> None:
         """Draw the three stage cells of *index*."""
         for col, stage, state in (
             (self._COL_OCR, Stage.OCR, row.ocr),
@@ -396,7 +396,7 @@ class ResultsTable(QTableWidget):
             return live.stopped_stage == stage
         return live.stage == stage
 
-    def _draw_correction_badges(self, index: int, row: QueueRow, live: LiveState) -> None:
+    def _draw_correction_badges(self, index: int, row: QueueEntry, live: LiveState) -> None:
         """Add the ``?n`` badge and the *kept* note to a done proofreading cell."""
         item = self.item(index, self._COL_CORRECTION)
         if item is None or self.cellWidget(index, self._COL_CORRECTION) is not None:
@@ -423,7 +423,7 @@ class ResultsTable(QTableWidget):
         self._set_note(index, self._COL_CORRECTION, "\n\n".join(notes))
         self._compose_tooltip(item, self._COL_CORRECTION, row, live)
 
-    def _draw_checked(self, index: int, row: QueueRow) -> None:
+    def _draw_checked(self, index: int, row: QueueEntry) -> None:
         item = self.item(index, self._COL_CHECKED)
         if item is not None:
             item.setText(txt.checked_cell_label(row.checked))
@@ -503,7 +503,7 @@ class ResultsTable(QTableWidget):
             self._compose_tooltip(item, col, stored, live)
 
     def _compose_tooltip(
-        self, item: QTableWidgetItem, col: int, row: QueueRow, live: LiveState
+        self, item: QTableWidgetItem, col: int, row: QueueEntry, live: LiveState
     ) -> None:
         """Set the item tooltip from the stage line, how the result was sent, and the note."""
         stage = self._stage_key(col)
@@ -599,7 +599,7 @@ class ResultsTable(QTableWidget):
         index = self.rowCount()
         self.insertRow(index)
         self._row_by_source[source_id] = index
-        self._rows[source_id] = QueueRow(source_id=source_id, name=name, text_format=PLAIN)
+        self._rows[source_id] = QueueEntry(source_id=source_id, name=name, text_format=PLAIN)
         file_item = QTableWidgetItem(name)
         file_item.setData(self._ROLE_SOURCE, source_id)
         self.setItem(index, self._COL_FILE, file_item)

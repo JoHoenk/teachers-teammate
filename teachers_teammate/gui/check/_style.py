@@ -21,7 +21,7 @@ from dataclasses import dataclass
 
 from PySide6.QtGui import QColor, QPalette, QTextCharFormat
 
-from ...application.check_items import CheckItem, ItemKind, counts_for_looked_at
+from ...application.documents import CheckItem, ItemKind, counts_for_looked_at
 from .. import _theme
 
 #: The bullet in front of a row the teacher has not looked at yet.

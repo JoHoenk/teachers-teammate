@@ -15,6 +15,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 import functools
+import os
 from pathlib import Path
 import tempfile
 import time
@@ -39,10 +40,10 @@ from .application.ai_resources import (
 )
 from .application.anonymization import AnonymizationService
 from .application.api_keys import ApiKeys
-from .application.commands import DocumentCommands
 from .application.compare_candidates import ComparisonCandidates
 from .application.data_flow import DataFlowService, llm_online
-from .application.documents import DocumentQueries, forget_texts
+from .application.documents import DocumentCommands, DocumentQueries, ExportService
+from .application.documents import forget as forget_documents
 from .application.engines import (
     EngineSinks,
     JobAdditions,
@@ -52,7 +53,6 @@ from .application.engines import (
     exchange_identity,
     reading_refusal,
 )
-from .application.export import ExportService
 from .application.model_comparison import ComparisonParts, ModelComparisonService
 from .application.ports import (
     AddonPackages,
@@ -90,6 +90,7 @@ from .application.sending_answers import SendingAnswersService
 from .application.settings import SettingsService
 from .application.stored_results import StoredResults
 from .cache_keys import correction_key
+from .domain import text_memos
 from .domain.ocr_engines import ENGINE_OLLAMA, ENGINE_PPOCR
 from .domain.run_events import Events, Remark
 from .infrastructure import logging_setup, power, qt_log, system_locale
@@ -117,12 +118,14 @@ from .infrastructure.option_mark_store import OptionMarkStore
 from .infrastructure.pip_addons import PipAddons
 from .infrastructure.ppocr.engine import PpOcrProcessor
 from .infrastructure.preprocessing.recipes import RecipePreparer
+from .infrastructure.preview_image_store import PreviewImageStore
 from .infrastructure.release_feed import GitHubReleaseFeed
 from .infrastructure.result_cache import ResultFolders
 from .infrastructure.sending_answers_file import SENDING_ANSWERS_FILE_NAME, SendingAnswersFile
 from .infrastructure.settings_store import TomlSettingsFile
 from .infrastructure.spacy_models import SpacyModels
 from .infrastructure.speed_store import FileSpeedStore
+from .infrastructure.state_repository import StateRepository
 from .infrastructure.storage_root import (
     compare_root,
     default_config_path,
@@ -133,6 +136,7 @@ from .infrastructure.storage_root import (
     resolve_data_folder,
     resolve_data_root,
 )
+from .infrastructure.stored_files import empty_folder
 from .infrastructure.teacher_work_store import TeacherWorkStore
 from .infrastructure.test_page import draw_test_page
 from .run_rules import resolve_run_windows
@@ -401,16 +405,22 @@ def _stored(
 ) -> StoredResults:
     """Return the stored results: what they take, and the one place that deletes them.
 
-    *Delete stored results* has to reach every store a run filled, so the three forget
-    functions come in as one list rather than one at a time.
+    *Delete stored results* has to reach every store a run filled, so the owners' forget
+    functions come in as one list rather than one at a time: the domain's memos of parsed texts
+    and diffs, Documents' own caches, Privacy's, and the run's.
     """
     return StoredResults(
         activity=run,
         work_store=parts.work_store,
         cache=parts.result_cache,
-        forget=(forget_texts, anonymization.forget_results, run_checks.forget_results),
-        compare=compare_root,
-        own_work=_own_work_beside_the_store,
+        forget=(
+            text_memos.forget,
+            forget_documents,
+            anonymization.forget_results,
+            run_checks.forget_results,
+        ),
+        compare=lambda: CompareStore(compare_root()),
+        delete_other_work=_delete_work_beside_the_store,
     )
 
 
@@ -432,12 +442,12 @@ def _parts(
     # One answer about whose computer a server is, for every service below.
     locate = ollama_server
     servers = ollama.service(locate)
-    keys = ApiKeys(CredentialStore())
+    keys = ApiKeys(CredentialStore(), os.environ.get)
     return _Parts(
         keys=keys,
         online=online,
         reader=overrides.inputs or InputFiles(),
-        result_cache=overrides.result_cache or ResultFolders(),
+        result_cache=overrides.result_cache or _result_folders(),
         writer=overrides.writer or OutputFiles(),
         work_store=overrides.work_store or TeacherWorkStore(resolve_data_folder("work")),
         model_store=files.models or ModelStore(),
@@ -726,12 +736,12 @@ def run_dependencies(
     (:class:`~teachers_teammate.application.run._stages.RunStages`).
     """
     model_files = ports.model_files or ModelStore()
-    llm = ports.llm or _llm_with_keys(ApiKeys(CredentialStore()))
+    llm = ports.llm or _llm_with_keys(ApiKeys(CredentialStore(), os.environ.get))
     samples = ports.samples or FileSpeedStore()
     return RunDependencies(
         events=events,
         reader=ports.reader or InputFiles(),
-        result_cache=ports.result_cache or ResultFolders(),
+        result_cache=ports.result_cache or _result_folders(),
         samples=samples,
         work_store=ports.work_store or TeacherWorkStore(resolve_data_folder("work")),
         client_factory=OllamaClient,
@@ -1123,12 +1133,18 @@ def _marks_root() -> Path:
     return resolve_data_folder("compare_marks")
 
 
-def _own_work_beside_the_store() -> tuple[Path, ...]:
-    """Return the folders of the teacher's own work that ``TeacherWorkStore`` does not hold.
+def _result_folders() -> ResultFolders:
+    """Return the cache of every output folder, over the app's own stores."""
+    return ResultFolders(documents=StateRepository, pages=PreviewImageStore)
+
+
+def _delete_work_beside_the_store() -> None:
+    """Delete the teacher's own work that ``TeacherWorkStore`` does not hold.
 
     Their verdicts on compared changes, and ``benchmark``: run history no part of the app reads.
     """
-    return (_marks_root(), resolve_data_root() / "benchmark")
+    for folder in (_marks_root(), resolve_data_root() / "benchmark"):
+        empty_folder(folder)
 
 
 def inject_addon_packages_dir() -> None:

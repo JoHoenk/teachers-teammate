@@ -401,7 +401,7 @@ def test_the_suggestion_names_the_model_and_its_fit(qtbot) -> None:
     )
     plan = SetupPlan(
         settings={},
-        panel={},
+        batch={},
         steps=(step,),
         downloads=(),
         review_kept=False,
@@ -437,7 +437,7 @@ def test_the_suggestion_says_when_the_model_is_already_there(qtbot) -> None:
     )
     plan = SetupPlan(
         settings={},
-        panel={},
+        batch={},
         steps=(step,),
         downloads=(),
         review_kept=False,
@@ -716,7 +716,7 @@ def _plan(
     """Return a setup plan with *steps* and *downloads* and nothing else."""
     values: dict[str, Any] = {
         "settings": {},
-        "panel": {"language": "English", "recognition_enabled": True},
+        "batch": {"language": "English", "recognition_enabled": True},
         "steps": steps,
         "downloads": downloads,
         "review_kept": False,
@@ -751,7 +751,7 @@ def test_the_summary_starts_with_what_the_students_hand_in() -> None:
     When   the summary's lines are worked out
     Then   the first line says the language and that the pages are handwritten
     """
-    plan = _plan(_step("correction"), panel={"language": "German", "recognition_enabled": True})
+    plan = _plan(_step("correction"), batch={"language": "German", "recognition_enabled": True})
     assert _rows(plan)[0] == SummaryRow(
         name=CLASSES_NAME, detail=ROW_CLASSES.format(language="German", hand_in=HANDWRITTEN)
     )
@@ -763,7 +763,7 @@ def test_the_summary_says_typed_texts_when_recognition_is_off() -> None:
     When   the summary's lines are worked out
     Then   the first line says the students hand in typed texts
     """
-    plan = _plan(_step("correction"), panel={"language": "English", "recognition_enabled": False})
+    plan = _plan(_step("correction"), batch={"language": "English", "recognition_enabled": False})
     assert _rows(plan)[0].detail == ROW_CLASSES.format(language="English", hand_in=TYPED)
 
 

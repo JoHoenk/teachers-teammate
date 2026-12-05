@@ -57,9 +57,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ...application.check_document import CheckDocument
-from ...application.check_items import (
+from ...application.documents import (
     MODEL_KINDS,
+    CheckDocument,
     CheckItem,
     ItemKind,
     counts_for_looked_at,

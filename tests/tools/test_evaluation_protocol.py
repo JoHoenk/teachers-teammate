@@ -119,7 +119,7 @@ def test_the_fingerprint_changes_when_a_prompt_changes(monkeypatch) -> None:
         (correction_schema.CorrectionAnswer, "model_json_schema", lambda: {"type": "object"}),
         (one_request_exchange, "REVIEW_ANSWER_FACTOR", 3.0),
         (protocol, "repair_message", lambda error: "Again, please."),
-        (protocol, "NUM_CTX", 16384),
+        (protocol, "BASE_NUM_CTX", 16384),
         (protocol, "ANSWER_FORMAT_VERSION", 99),
     ],
 )
@@ -213,7 +213,7 @@ def test_the_fingerprint_names_what_it_covers() -> None:
         for budget in per_language.values()
     )
     assert side["answer_format_version"] >= 1
-    assert side["repair_answer_tokens"] == protocol.NUM_CTX // 2
+    assert side["repair_answer_tokens"] == protocol.BASE_NUM_CTX // 2
 
 
 @pytest.mark.use_case("Model_Eval_Measure")

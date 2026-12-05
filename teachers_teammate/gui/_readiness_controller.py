@@ -15,7 +15,7 @@ from PySide6.QtCore import QObject, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QWidget
 
-from ..application.queue import source_id_of
+from ..application.documents import source_id_of
 from ..application.run import RunPreflight
 from ..composition import AppServices
 from ..domain.ollama_address import normalize_ollama_url

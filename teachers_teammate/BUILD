@@ -5,8 +5,10 @@ load(":wheel.bzl", "app_wheel")
 # Exposed so the //:requirements* targets can stage it next to pyproject.toml when
 # pip-compile expands the dynamic version (attr = teachers_teammate.__version__).
 # wheel.bzl for the test that holds the wheel's license field to the app's license id.
+# This BUILD for the test that holds every import to its library's deps.
 exports_files(
     [
+        "BUILD",
         "__init__.py",
         "wheel.bzl",
     ],
@@ -106,6 +108,7 @@ _DOMAIN_SRCS = [
     "domain/teacher_work.py",
     "domain/text.py",
     "domain/text_chunks.py",
+    "domain/text_memos.py",
 ]
 
 # The settings (config.py): depend on domain/ only.
@@ -213,6 +216,7 @@ _INFRASTRUCTURE_SRCS = [
     "infrastructure/spacy_models.py",
     "infrastructure/speed_store.py",
     "infrastructure/state_repository.py",
+    "infrastructure/stored_files.py",
     "infrastructure/storage_root.py",
     "infrastructure/subprocess_utils.py",
     "infrastructure/system_locale.py",
@@ -264,22 +268,28 @@ _APPLICATION_SRCS = [
     "application/__init__.py",
     "application/anonymization.py",
     "application/api_keys.py",
-    "application/check_document.py",
-    "application/check_items.py",
-    "application/commands.py",
     "application/compare_candidates.py",
     "application/correction_options.py",
     "application/data_flow.py",
-    "application/documents.py",
-    "application/export.py",
-    "application/merged_view.py",
     "application/model_comparison.py",
-    "application/queue.py",
     "application/releases.py",
     "application/sending_answers.py",
-    "application/sent_text.py",
     "application/settings.py",
     "application/stored_results.py",
+]
+
+# application/documents/: the documents, one component with one API (its ``__init__``).  Above
+# application/: it takes Privacy and the correction options through its constructor.
+_DOCUMENTS_SRCS = [
+    "application/documents/__init__.py",
+    "application/documents/_check.py",
+    "application/documents/_check_items.py",
+    "application/documents/_commands.py",
+    "application/documents/_export.py",
+    "application/documents/_merged.py",
+    "application/documents/_queries.py",
+    "application/documents/_queue.py",
+    "application/documents/_sent.py",
 ]
 
 # application/run/: the run.  One component with one API (its ``__init__``) and private modules
@@ -338,6 +348,7 @@ _OCR_SRCS = (
     _INFRASTRUCTURE_SRCS +
     _AI_RESOURCES_SRCS +
     _APPLICATION_SRCS +
+    _DOCUMENTS_SRCS +
     _RUN_SRCS +
     _COMPOSITION_SRCS +
     _CLI_SRCS
@@ -611,6 +622,19 @@ py_library(
 )
 
 py_library(
+    name = "documents_lib",
+    srcs = _DOCUMENTS_SRCS,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":application_lib",
+        ":core_lib",
+        ":domain_lib",
+        ":pkg_lib",
+        ":ports_lib",
+    ],
+)
+
+py_library(
     name = "run_lib",
     srcs = _RUN_SRCS,
     visibility = ["//visibility:public"],
@@ -618,6 +642,7 @@ py_library(
         ":ai_resources_lib",
         ":application_lib",
         ":core_lib",
+        ":documents_lib",
         ":domain_lib",
         ":engines_lib",
         ":pkg_lib",
@@ -633,6 +658,7 @@ py_library(
         ":ai_resources_lib",
         ":application_lib",
         ":core_lib",
+        ":documents_lib",
         ":domain_lib",
         ":engines_lib",
         ":infrastructure_lib",
@@ -652,6 +678,7 @@ py_library(
         ":application_lib",
         ":composition_lib",
         ":core_lib",
+        ":documents_lib",
         ":domain_lib",
         ":engines_lib",
         ":infrastructure_lib",
@@ -671,6 +698,7 @@ py_library(
         ":application_lib",
         ":composition_lib",
         ":core_lib",
+        ":documents_lib",
         ":domain_lib",
         ":engines_lib",
         ":infrastructure_lib",
@@ -692,6 +720,7 @@ py_library(
         ":cli_lib",
         ":composition_lib",
         ":core_lib",
+        ":documents_lib",
         ":domain_lib",
         ":engines_lib",
         ":infrastructure_lib",

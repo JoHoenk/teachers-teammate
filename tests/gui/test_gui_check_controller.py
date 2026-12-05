@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from PySide6.QtWidgets import QApplication, QTabWidget, QWidget
 
-from teachers_teammate.application.queue import StageState
+from teachers_teammate.application.documents import StageState
 from teachers_teammate.domain.proofreading.edits import EditPart
 from teachers_teammate.domain.proofreading.review import CorrectionReview, EditNote
 from teachers_teammate.domain.stages import Stage
@@ -46,7 +46,7 @@ from ._gui_harness import (
     no_network_in_gui_tests,
     no_privacy_prompt,
     pretend_a_run_is_going,
-    queue_row,
+    queue_entry,
     real_service,
     record_notices,
     store_document,
@@ -63,7 +63,7 @@ def test_check_controller_load_warns_about_a_document_without_state(
     When   _load_check is called for it
     Then   the teacher is told, and the tab stays where it is
     """
-    main_window._results_table.set_queue([queue_row("/tmp/page.png", "page.png")])
+    main_window._results_table.set_queue([queue_entry("/tmp/page.png", "page.png")])
     shown = record_notices(monkeypatch)
 
     main_window._check_controller.load("/tmp/page.png")
@@ -416,13 +416,13 @@ def test_check_tab_is_disabled_until_a_document_has_a_result(main_window) -> Non
     When   the tabs are read
     Then   Check cannot be opened, because there would be nothing to check
     """
-    main_window._results_table.set_queue([queue_row("/tmp/a.png", "a.png")])
+    main_window._results_table.set_queue([queue_entry("/tmp/a.png", "a.png")])
     main_window._check_controller.update_tab()
 
     assert main_window._tabs.isTabEnabled(1) is False
 
     main_window._results_table.update_row(
-        queue_row("/tmp/a.png", "a.png", ocr=StageState.DONE, has_text=True)
+        queue_entry("/tmp/a.png", "a.png", ocr=StageState.DONE, has_text=True)
     )
     main_window._check_controller.update_tab()
 
@@ -490,8 +490,8 @@ def test_check_target_falls_back_to_the_first_document_with_a_result(main_window
     """
     main_window._results_table.set_queue(
         [
-            queue_row("/tmp/a.png", "a.png"),
-            queue_row("/tmp/b.png", "b.png", ocr=StageState.DONE, has_text=True),
+            queue_entry("/tmp/a.png", "a.png"),
+            queue_entry("/tmp/b.png", "b.png", ocr=StageState.DONE, has_text=True),
         ]
     )
     main_window._results_table.selectRow(0)
@@ -522,7 +522,7 @@ def test_ctrl_2_does_nothing_while_no_document_can_be_opened(main_window) -> Non
     When   the Check tab is asked for
     Then   nothing happens: the tab stays disabled and Documents stays in front
     """
-    main_window._results_table.set_queue([queue_row("/tmp/a.png", "a.png")])
+    main_window._results_table.set_queue([queue_entry("/tmp/a.png", "a.png")])
     main_window._check_controller.update_tab()
 
     main_window._check_controller.show_check()
@@ -1009,7 +1009,7 @@ def test_the_header_follows_a_rename_of_the_row(main_window, stored) -> None:
     main_window._check_controller.open_document(a)
 
     main_window._results_table.set_queue(
-        [queue_row(a, "renamed.png", ocr=StageState.DONE, has_text=True)]
+        [queue_entry(a, "renamed.png", ocr=StageState.DONE, has_text=True)]
     )
     main_window._check_controller.update_tab()
 
@@ -1276,7 +1276,7 @@ def alone(qtbot, monkeypatch, tmp_path: Path) -> _Alone:
         sources.append(str(source))
     table.set_queue(
         [
-            queue_row(source_id, Path(source_id).name, ocr=StageState.DONE, has_text=True)
+            queue_entry(source_id, Path(source_id).name, ocr=StageState.DONE, has_text=True)
             for source_id in sources
         ]
     )
@@ -1453,7 +1453,7 @@ def test_a_long_document_name_is_shortened_in_the_check_label_and_whole_in_its_t
     Then   the label ends in an ellipsis and the tooltip carries the full name
     """
     name = "a" * 40 + ".txt"
-    alone.table.set_queue([queue_row(alone.sources[0], name, ocr=StageState.DONE, has_text=True)])
+    alone.table.set_queue([queue_entry(alone.sources[0], name, ocr=StageState.DONE, has_text=True)])
     alone.controller.load(alone.sources[0])
 
     assert alone.tabs.tabText(1).endswith("\u2026")

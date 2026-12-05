@@ -32,8 +32,7 @@ ENTRY_POINTS = (
 REQUEST_PROFILES = frozenset({"request_profile", "review_temperature"})
 
 #: The collaborators a module must be given, never build for itself: a store, the preview images'
-#: store, the cache reconciler, the factory of the run's parts, and the client of the one Ollama
-#: server.
+#: store and the client of the one Ollama server.
 STORES = (
     "ModelStore",
     "TeacherWorkStore",
@@ -41,36 +40,17 @@ STORES = (
     "MachineKeyFacts",
     "StateRepository",
     "PreviewImageStore",
-    "CacheReconciliationService",
     "OllamaClient",
 )
 
-#: Where one of them is still built, or handed itself as a default: module -> what it builds there.
-#: Only shrinks, to empty: the composition root hands each of them in.
-BUILT_ELSEWHERE: dict[str, frozenset[str]] = {
-    # The run's freshness check, built per run out of the ports the run is given.
-    "teachers_teammate/application/run/_session.py": frozenset({"CacheReconciliationService"}),
-    # The adapter of one output folder's cache builds that folder's two stores.
-    "teachers_teammate/infrastructure/result_cache.py": frozenset(
-        {"PreviewImageStore", "StateRepository"}
-    ),
-}
-
-#: The handlers of the infrastructure that still read the error they caught as a sentence, per
-#: module: a count that only falls.  Each one words a failure for a teacher, a file's row or a
-#: page's record; a log line holds the kind, through ``messages.kind_of``.
-STR_ERRORS_LEFT: dict[str, int] = {
-    # A step's reason, kept in the page's record.
-    "teachers_teammate/infrastructure/preprocessing/auto.py": 2,
-    # The candidate list of "no folder the app may write in".
-    "teachers_teammate/infrastructure/storage_root.py": 2,
-}
-
-#: The handlers whose error is read on purpose, per module, with the reason: the count holds.
+#: The handlers whose error is read as a sentence on purpose, per module, with the reason.
 STR_ERRORS_JUSTIFIED: dict[str, int] = {
     # The answer's schema error is sent back to the model, which is asked again; a teacher never
     # sees it, and no line holds it.
     "teachers_teammate/application/engines/_schemas.py": 2,
+    # The candidate list of "no folder the app may write in": the teacher reads the folders tried
+    # and the system's own reason for each, and neither holds a document's text.
+    "teachers_teammate/infrastructure/storage_root.py": 2,
 }
 
 #: The modules, besides the composition root, that wire concrete classes for an entry point.
@@ -203,8 +183,7 @@ def test_no_module_builds_its_own_store() -> None:
     """
     Given  every module of the package but the ones that wire an entry point
     When   its source is read for a store it calls, or hands itself as a parameter's default
-    Then   each build is listed under ``BUILT_ELSEWHERE``, so a module is given the one the app
-           runs with, and a listed build that is gone is taken off the list
+    Then   there is none: a module is given the one the app runs with
     """
     found = {
         name: built
@@ -212,11 +191,7 @@ def test_no_module_builds_its_own_store() -> None:
         if name not in WIRING and (built := _built(text))
     }
 
-    off = _off(found, BUILT_ELSEWHERE)
-    assert off == {}, (
-        "Only the modules that wire an entry point build a store, a reporter or a factory, or fix "
-        f"the list (`module: (now, pinned)`): {off}"
-    )
+    assert found == {}, "only a module that wires an entry point builds a store or a client"
 
 
 def test_every_online_model_is_built_at_the_callers_temperature() -> None:
@@ -390,15 +365,14 @@ def test_a_handler_does_not_read_its_error_as_a_sentence() -> None:
     """
     Given  every handler of the infrastructure and of the text engines
     When   ``str(name)`` and ``f"{name}"`` of the error an ``except … as name`` caught are read
-    Then   each such site is in ``STR_ERRORS_LEFT`` or ``STR_ERRORS_JUSTIFIED``: a foreign error's
-           words can quote the text that was sent, so a line, a row and a sentence hold the kind
+    Then   each such site is in ``STR_ERRORS_JUSTIFIED``: a foreign error's words can quote the
+           text that was sent, so a line, a row and a sentence hold the kind
     """
     found = _sentence_counts()
-    pinned = STR_ERRORS_LEFT | STR_ERRORS_JUSTIFIED
     off = {
-        name: (found.get(name, 0), pinned.get(name, 0))
-        for name in found.keys() | pinned.keys()
-        if found.get(name, 0) != pinned.get(name, 0)
+        name: (found.get(name, 0), STR_ERRORS_JUSTIFIED.get(name, 0))
+        for name in found.keys() | STR_ERRORS_JUSTIFIED.keys()
+        if found.get(name, 0) != STR_ERRORS_JUSTIFIED.get(name, 0)
     }
 
     assert off == {}, (

@@ -20,8 +20,8 @@ from ...config import Config
 from ...domain.formatted_text import normalize_text_format
 from ...domain.task_text import TaskDocument, TaskTextFound, detect_task_text, new_passages
 from ...domain.text import Text
+from ..documents import source_id_of
 from ..ports import DocumentCache, WorkLookup
-from ..queue import source_id_of
 
 
 class TaskTextService:

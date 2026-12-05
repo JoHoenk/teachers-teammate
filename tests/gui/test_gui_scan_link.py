@@ -5,7 +5,8 @@ from __future__ import annotations
 import pytest
 from PySide6.QtGui import QColor, QPixmap, QTextCursor
 
-from teachers_teammate.application.check_document import CheckDocument, check_document_of
+from teachers_teammate.application.documents import CheckDocument
+from teachers_teammate.application.documents._check import check_document_of
 from teachers_teammate.domain.document_view import DocumentStateView
 from teachers_teammate.domain.page_layout import ScanBox
 from teachers_teammate.domain.proofreading.edits import edits

@@ -7,7 +7,7 @@ import html
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QTextEdit, QWidget
 
-from ..application.check_items import ItemKind
+from ..application.documents import ItemKind
 from ..domain.proofreading.word_diff import diff_opcodes, tokenize
 from . import _html, _theme
 

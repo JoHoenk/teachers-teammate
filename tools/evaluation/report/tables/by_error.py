@@ -23,15 +23,16 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from teachers_teammate.domain.proofreading.edit_agreement import match_edits
+from teachers_teammate.domain.proofreading.review import CHANGE_CATEGORIES
 from teachers_teammate.domain.proofreading.word_diff import text_offsets
 
 from ...core.constants import TextKind
-from ...core.labels import CATEGORIES, UNLABELLED, ReferenceLabel
+from ...core.labels import UNLABELLED, ReferenceLabel
 from ...core.languages import name as language_name
 from ...core.languages import ordered
 from ..pooled import TextItem
 
-CATEGORY_ORDER: tuple[str, ...] = (*CATEGORIES, UNLABELLED)
+CATEGORY_ORDER: tuple[str, ...] = (*CHANGE_CATEGORIES, UNLABELLED)
 """The error groups of ``--by-error category``, in the order of the columns."""
 
 BY_CHOICES: tuple[str, ...] = ("category", "type")

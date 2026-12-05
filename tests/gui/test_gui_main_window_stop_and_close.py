@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from teachers_teammate.application.queue import QueueRow, StageState
+from teachers_teammate.application.documents import QueueEntry, StageState
 from teachers_teammate.gui import _dialogs, _handles, _theme
 from teachers_teammate.gui import _run_controller as run_controller_module
 from teachers_teammate.gui import _run_session as run_session_module
@@ -27,7 +27,7 @@ from ._gui_harness import (
     no_privacy_prompt,
     no_update_check,
     pretend_a_run_is_going,
-    queue_row,
+    queue_entry,
     real_service,
     record_notices,
     record_update_checks,
@@ -101,7 +101,7 @@ def test_a_stopped_file_opens_no_error_dialog_and_shows_where_it_stopped(
     shown = record_notices(monkeypatch)
     monkeypatch.setattr(main_window._app_service.documents, "load_view", lambda *_a, **_k: None)
     source = "/tmp/scan.png"
-    main_window._results_table.set_queue([queue_row(source, "scan.png")])
+    main_window._results_table.set_queue([queue_entry(source, "scan.png")])
     main_window._results_table.mark_processing(source)
 
     main_window._run_controller._on_file_done(
@@ -133,10 +133,10 @@ def test_a_stopped_file_keeps_the_tick_of_the_step_that_finished(main_window, mo
     source = "/tmp/essay.png"
     monkeypatch.setattr(
         main_window._app_service.documents,
-        "queue_rows",
-        lambda *_a, **_k: [queue_row(source, "essay.png", ocr=StageState.DONE)],
+        "queue_entries",
+        lambda *_a, **_k: [queue_entry(source, "essay.png", ocr=StageState.DONE)],
     )
-    main_window._results_table.set_queue([queue_row(source, "essay.png")])
+    main_window._results_table.set_queue([queue_entry(source, "essay.png")])
     main_window._results_table.mark_processing(source)
     main_window._results_table.mark_stage_running(source, "correction")
 

@@ -26,7 +26,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ...application.stored_results import RunInProgressError, StoredSummary
+from ...application.stored_results import RunInProgressError
+from ...domain.storage import StoredSummary
 from ...settings_schema import DEFAULTS
 from ...texts import dialogs as dlg
 from ...texts import privacy as priv

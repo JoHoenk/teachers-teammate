@@ -16,7 +16,7 @@ from teachers_teammate.application.ports import (
     PreviewPages,
     ResultCache,
 )
-from teachers_teammate.domain.storage import StorageRoot
+from teachers_teammate.domain.storage import StorageRoot, StoredSummary
 from teachers_teammate.exceptions import StorageResolutionError
 
 
@@ -88,6 +88,8 @@ class FakeResultCache:
         self.asked: list[tuple[Path, bool]] = []
         #: Every output folder a reader asked the documents of: a read creates no folder.
         self.reads: list[Path] = []
+        #: How often *Delete stored results* emptied it.
+        self.deletes = 0
 
     def for_output(self, output_dir: Path, *, debug: bool) -> OutputCache:
         """Return the stores this fake was given, recording the folder it was asked about."""
@@ -118,6 +120,18 @@ class FakeResultCache:
         if self._root is None:
             raise StorageResolutionError("the test gave no folder for stored results")
         return self._root
+
+    def summary(self) -> StoredSummary:
+        """Return nothing stored: a fake keeps no files."""
+        return StoredSummary(documents=0, bytes_taken=0)
+
+    def delete(self) -> None:
+        """Count the deletion; a fake has no files to delete."""
+        self.deletes += 1
+
+    def expire(self, cutoff: float) -> int:
+        """Expire nothing: a fake has no files."""
+        return 0
 
 
 def as_result_cache(cache: FakeResultCache) -> ResultCache:

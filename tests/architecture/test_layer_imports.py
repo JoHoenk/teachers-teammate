@@ -4,9 +4,9 @@ Two tables, and they answer two questions.  ``BAZEL_DEPS`` is the build as it is
 ``//teachers_teammate`` and the libraries it depends on, so a module's import stays inside what
 Bazel makes available to it and a test that lists only its layer finds everything it imports.
 ``ALLOWED`` is the frame of ``docs/architecture.md`` → "Layers": the layers and what each may
-import.  The two differ only by edges still to be removed — ``run`` and ``engines`` → ``texts``,
-and ``application`` → ``infrastructure`` — so a crossing of ``ALLOWED`` is a
-finding and a crossing of ``BAZEL_DEPS`` is a build that does not run.
+import.  The two differ only by the edge still to be removed — ``application`` →
+``infrastructure`` — so a crossing of ``ALLOWED`` is a finding and a crossing of ``BAZEL_DEPS``
+is a build that does not run.
 
 Where the code still crosses the target frame, ``CROSSINGS`` and ``REACHES_OUT`` name the module,
 and both only shrink.
@@ -232,10 +232,10 @@ BAZEL_DEPS: dict[str, frozenset[str]] = {
     "core": frozenset({"domain", "pkg"}),
     "ports": frozenset({"core", "domain", "pkg"}),
     "texts": frozenset({"domain", "pkg"}),
-    "engines": frozenset({"core", "domain", "pkg", "ports", "texts"}),
-    "infrastructure": frozenset({"core", "domain", "pkg", "ports", "texts"}),
+    "engines": frozenset({"core", "domain", "pkg", "ports"}),
+    "infrastructure": frozenset({"core", "domain", "pkg", "ports"}),
     "application": frozenset({"core", "domain", "engines", "infrastructure", "pkg", "ports"}),
-    "run": frozenset({"application", "core", "domain", "engines", "pkg", "ports", "texts"}),
+    "run": frozenset({"application", "core", "domain", "engines", "pkg", "ports"}),
     "composition": frozenset(
         {
             "application",
@@ -307,10 +307,9 @@ def test_every_import_points_down_the_layers() -> None:
 # ── The target layers (docs/architecture.md → "Layers") ──────────────────────────────────────────
 
 #: Layer -> the layers it may import.  ``ports`` are the part of the application an adapter may
-#: name: the stage ABCs of ``application/ports.py``; a composition root wires them all.  The edges
-#: the code still makes against this table are the module lists below: the engines and the run
-#: word their lines with ``texts`` (``CROSSINGS``), and the AI resources reach ``infrastructure``
-#: (``test_application_infrastructure_budget.py`` counts them).
+#: name: the stage ABCs of ``application/ports.py``; a composition root wires them all.  The edge
+#: the code still makes against this table is the module list below — the AI resources reach
+#: ``infrastructure`` (``test_application_infrastructure_budget.py`` counts them).
 ALLOWED: dict[str, frozenset[str]] = {
     "domain": frozenset(),
     "ports": frozenset({"domain", "application"}),
@@ -349,47 +348,6 @@ _TARGET_OF_FOLDER = {
 #: set only shrinks.  ``application`` -> ``infrastructure`` is not here: it is counted name by name
 #: in ``test_application_infrastructure_budget.py``.
 CROSSINGS: dict[tuple[str, str], frozenset[str]] = {
-    # Warnings and the step reports worded by the engines: Message keys.
-    ("application", "presentation"): frozenset(
-        {
-            "application/engines/_chunking.py",
-            "application/engines/_content_review.py",
-            "application/engines/_corrector.py",
-            "application/engines/_proofread_text.py",
-            "application/engines/_text_first.py",
-            # The run's lines, worded by ``texts`` until the run's narrative is events.
-            "application/run/_file.py",
-            "application/run/_files.py",
-            "application/run/_output.py",
-            "application/run/_preview.py",
-            "application/run/_proofreading.py",
-            "application/run/_reading.py",
-            "application/run/_report.py",
-            "application/run/_review.py",
-            "application/run/_session.py",
-            "application/run/_stages.py",
-            "application/run/_task_text_pass.py",
-        }
-    ),
-    # Warnings worded by adapters: Message keys.
-    ("infrastructure", "presentation"): frozenset(
-        {
-            "infrastructure/anonymizer.py",
-            "infrastructure/input_providers.py",
-            "infrastructure/ollama_client.py",
-            "infrastructure/onnx/store.py",
-            "infrastructure/ppocr/engine.py",
-            "infrastructure/proofreading/langchain_port.py",
-            "infrastructure/providers/_mistral_common.py",
-        }
-    ),
-    # The run's narrative through a ``Reporter``: run events, a domain value.
-    ("presentation", "ports"): frozenset(
-        {
-            "gui/_worker.py",
-            "gui/compare/_job.py",
-        }
-    ),
     # Windows handed ``AppServices``: each gets only the APIs it uses.
     ("presentation", "composition root"): frozenset(
         {
@@ -418,7 +376,6 @@ CROSSINGS: dict[tuple[str, str], frozenset[str]] = {
             "gui/_settings_file.py",
             "gui/_settings_launcher.py",
             "gui/_setup_launcher.py",
-            "gui/_worker.py",
             "gui/settings/_ai_service_section.py",
             "gui/settings/_computer_box.py",
             "gui/settings/_credentials.py",

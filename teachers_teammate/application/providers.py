@@ -21,7 +21,6 @@ from ..domain.providers import (
     is_self_hosted,
     provider_info,
 )
-from ..messages import detail
 from .ollama_server import OllamaServerService
 from .ports import Credentials, ProviderPlugins
 
@@ -158,8 +157,8 @@ class ProviderService:
         """
         if is_self_hosted(provider):
             answer = self._ollama.snapshot(base_url)
-            if answer.unreachable:
-                return ModelListing([], "failed", detail(answer.reason))
+            if answer.unreachable is not None:
+                return ModelListing([], "failed", answer.unreachable)
             return ModelListing(answer.tags)
         cached = self.get_cached_listing(provider, base_url=base_url)
         if cached is not None:

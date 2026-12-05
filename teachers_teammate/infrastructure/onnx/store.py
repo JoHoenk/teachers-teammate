@@ -26,8 +26,13 @@ from typing import Any
 from ... import __version__
 from ...domain.local_models import HUGGING_FACE_HOST, LocalModel, ModelFile
 from ...exceptions import ModelDownloadCancelledError, ModelDownloadError, ModelMissingError
-from ...messages import download_cancelled, download_damaged, kind_of, models_not_downloaded
-from ...texts.addons import download_too_large
+from ...messages import (
+    download_cancelled,
+    download_damaged,
+    download_too_large,
+    kind_of,
+    models_not_downloaded,
+)
 from ..storage_root import app_data_folder
 
 _logger = logging.getLogger(__name__)

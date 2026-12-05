@@ -6,6 +6,7 @@ import pytest
 
 from teachers_teammate.domain.system_facts import LoadedModel
 from teachers_teammate.domain.ollama_snapshot import InstalledModel, ServerSnapshot
+from teachers_teammate.messages import check_cannot_connect
 
 
 def _snapshot() -> ServerSnapshot:
@@ -71,14 +72,13 @@ def test_a_server_that_did_not_answer_lists_no_model() -> None:
     When   its tags, its sizes and its facts are read
     Then   it holds nothing and says why, so no caller mistakes it for an empty server
     """
-    snapshot = ServerSnapshot(unreachable="✗ Cannot connect to Ollama at http://host:11434")
+    snapshot = ServerSnapshot(unreachable=check_cannot_connect("http://host:11434"))
 
     assert snapshot.tags == []
     assert snapshot.sizes() == {}
     assert snapshot.digest_of("gemma4:e4b") == ""
     assert snapshot.facts().version == ""
-    assert snapshot.unreachable.startswith("✗ Cannot connect")
-    assert snapshot.reason == "Cannot connect to Ollama at http://host:11434"
+    assert snapshot.unreachable == check_cannot_connect("http://host:11434")
 
 
 def test_the_facts_carry_what_the_caller_found_in_memory() -> None:

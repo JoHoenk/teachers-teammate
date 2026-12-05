@@ -23,7 +23,7 @@ from teachers_teammate.gui import _run_session as run_session_module
 from teachers_teammate.gui._main_window import MainWindow
 from teachers_teammate.gui._readiness_controller import ReadinessController
 from teachers_teammate.gui._results_table import ResultsTable
-from teachers_teammate.gui._types import FileDoneEvent
+from teachers_teammate.domain.run_events import FileDone
 from teachers_teammate.gui.settings import SettingsPage, SettingsResult
 from teachers_teammate.messages import detail
 from teachers_teammate.domain.ollama_discovery import (
@@ -160,7 +160,7 @@ def test_main_window_passes_its_service_to_the_worker(
     main_window._run_start.start()
     qtbot.waitUntil(lambda: main_window._run_controller._worker is not None, timeout=3000)
 
-    assert main_window._run_controller._worker.app_service is main_window._app_service
+    assert main_window._run_controller._worker.run_service is main_window._app_service.run
 
 
 @pytest.mark.gui
@@ -221,15 +221,13 @@ def test_a_run_whose_files_failed_asks_nothing_and_counts_them(main_window, monk
 
     for name in failed:
         main_window._run_controller._on_file_done(
-            FileDoneEvent(
-                outcome=FileOutcome(
+            FileDone(
+                FileOutcome(
                     source_id=f"/tmp/{name}",
                     name=name,
                     status=FileStatus.FAILED,
                     error=detail("OCR failed"),
-                ),
-                ocr_s=1.0,
-                correction_s=0.0,
+                )
             )
         )
     main_window._run_controller._on_run_finished(RunSummary(failed=failed))
@@ -786,7 +784,9 @@ def test_run_with_ollama_unreachable_shows_clear_message_and_does_not_start(
     monkeypatch.setattr(
         RunChecks,
         "check_run_preflight",
-        lambda self, config, **_kw: RunPreflight(ollama_unreachable="✗ Cannot connect to Ollama"),
+        lambda self, config, **_kw: RunPreflight(
+            ollama_unreachable=detail("Cannot connect to Ollama")
+        ),
     )
     shown: list[DependencyGuardDialog] = []
     monkeypatch.setattr(DependencyGuardDialog, "exec", lambda self: shown.append(self))
@@ -1270,7 +1270,9 @@ def test_stage_rerun_with_unmet_requirement_keeps_the_cached_results(
     monkeypatch.setattr(
         RunChecks,
         "check_run_preflight",
-        lambda self, config, **_kw: RunPreflight(ollama_unreachable="✗ Cannot connect to Ollama"),
+        lambda self, config, **_kw: RunPreflight(
+            ollama_unreachable=detail("Cannot connect to Ollama")
+        ),
     )
     invalidated: list = []
     monkeypatch.setattr(

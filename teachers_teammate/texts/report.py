@@ -1,12 +1,54 @@
-"""What a run writes to its log while it works: the banner, the progress lines, the closing block.
+"""What a run says while it works: the banner, the progress lines, the closing block.
 
-The command line prints these lines and the log file keeps them.  The banner is a
-table of ``label : value`` rows; a progress line under a file starts with an arrow.
+A run says *what* happened (an event of :mod:`teachers_teammate.domain.run_events`); the line a
+teacher reads is here, so the command line, the window's log and a test word one run the same
+way.  The banner is a table of ``label : value`` rows; a progress line under a file starts with
+an arrow.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from typing import assert_never
+
+from ..domain.local_models import READER_MODEL_NAME
+from ..domain.ocr_engines import engine_info, engine_name
+from ..domain.proofreading.review import ReviewCounts
+from ..domain.run_events import (
+    FileDone,
+    FilesQueued,
+    FileStarted,
+    FirstToken,
+    NamesHidden,
+    NoSupportedFiles,
+    PagePrepared,
+    PageRead,
+    PagesPrepared,
+    PlacingLines,
+    PreviewStarted,
+    QueueRead,
+    QueueReading,
+    QueueStarted,
+    ReadingDone,
+    Remark,
+    RemarkKind,
+    RunEvent,
+    RunFinished,
+    RunStarted,
+    ServerCheck,
+    StepBuilt,
+    StepSource,
+    StepStarted,
+    TextInParts,
+    TextLayerUnused,
+    Waiting,
+)
+from ..domain.run_summary import FileStatus, RunSummary
+from ..domain.stages import ProgressStage, Stage
+from ..messages import Message, MessageKey
+from . import run as run_text
 from .app import NAME
+from .dialogs import cli_error, cli_warning
 
 LINE = "=" * 64
 TITLE = NAME
@@ -77,7 +119,7 @@ OLLAMA_CHECKED = "Checking Ollama connection... OK"
 CORRECTION_LLM_BUILT = "Building correction LLM... OK"
 EVALUATION_LLM_BUILT = "Building evaluation LLM... OK"
 STOPPED_BY_USER = "\nStopped by user."
-EVALUATION_NEEDS_CORRECTION = "WARNING: Evaluation requires correction; disabling evaluation."
+RESULTS_CACHED = "results cached (no output files)"
 
 CACHED_OCR = f"{_STEP}Using cached OCR output"
 PREPROCESSING = f"{_STEP}Preprocessing..."
@@ -174,7 +216,7 @@ def ocr_done(pages: int) -> str:
     return f"{_STEP}OCR done ({pages} page(s))"
 
 
-def pdf_text_layer_note(note: str) -> str:
+def pdf_text_layer_note(note: Message) -> str:
     """Return the line for a PDF whose text layer is not used, and why."""
     return f"{_STEP}PDF {note} — using OCR"
 
@@ -225,6 +267,17 @@ def file_item(name: str) -> str:
     return f"  - {name}"
 
 
+def review_line(counts: ReviewCounts) -> str:
+    """Return ``"7 changes, 2 unclear"`` for *counts*, empty when there is nothing to count."""
+    if not counts.listed and not counts.unclear:
+        minor = counts.minor
+        return f"{minor} minor {'correction' if minor == 1 else 'corrections'}" if minor else ""
+    parts = [f"{counts.listed} {'change' if counts.listed == 1 else 'changes'}"]
+    if counts.unclear:
+        parts.append(f"{counts.unclear} unclear")
+    return ", ".join(parts)
+
+
 def preview_done(prepared: int, failed: int) -> str:
     """Return the count line that closes a preview run."""
     return f"Done: {prepared} preprocessed, {failed} failed."
@@ -233,3 +286,365 @@ def preview_done(prepared: int, failed: int) -> str:
 def images_saved(folder: object) -> str:
     """Return the line that says where a preview run put its images."""
     return f"Images saved to: {folder}"
+
+
+# ── What a run says, event by event ───────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class Line:
+    """One line a run's event words, and where it goes: on stdout, or on stderr as a warning."""
+
+    level: RemarkKind
+    text: str
+
+
+#: One line for a step that begins, by what begins it and where its text comes from.
+_STEP_STARTED: dict[tuple[str, StepSource], str] = {
+    (ProgressStage.PREPROCESSING, StepSource.RUN): PREPROCESSING,
+    (ProgressStage.OCR, StepSource.RUN): RUNNING_OCR,
+    (ProgressStage.OCR, StepSource.STORED): CACHED_OCR,
+    (ProgressStage.OCR, StepSource.TEACHER): USED_TRANSCRIPTION,
+    (ProgressStage.OCR, StepSource.PDF_TEXT): USED_PDF_TEXT,
+    (ProgressStage.OCR, StepSource.TEXT_FILE): USED_TEXT_INPUT,
+    (Stage.CORRECTION, StepSource.RUN): RUNNING_CORRECTION,
+    (Stage.CORRECTION, StepSource.STORED): CACHED_CORRECTION,
+    (Stage.CORRECTION, StepSource.KEPT): KEPT_PROOFREADING,
+    (Stage.EVALUATION, StepSource.RUN): RUNNING_EVALUATION,
+    (Stage.EVALUATION, StepSource.STORED): CACHED_EVALUATION,
+}
+
+#: One line for a model step that is ready, by the step.
+_STEP_BUILT: dict[str, str] = {
+    Stage.CORRECTION: CORRECTION_LLM_BUILT,
+    Stage.EVALUATION: EVALUATION_LLM_BUILT,
+}
+
+
+#: The events about the run as a whole.
+_OfTheRun = (
+    RunStarted
+    | ServerCheck
+    | StepBuilt
+    | FilesQueued
+    | NoSupportedFiles
+    | QueueStarted
+    | Remark
+    | QueueRead
+    | PreviewStarted
+    | RunFinished
+)
+
+#: The events about one file that word a line.
+_OfAFile = (
+    PagePrepared
+    | FileStarted
+    | StepStarted
+    | PagesPrepared
+    | TextLayerUnused
+    | PlacingLines
+    | PageRead
+    | TextInParts
+    | NamesHidden
+    | ReadingDone
+    | FileDone
+)
+
+
+def lines(event: RunEvent) -> tuple[Line, ...]:
+    """Return what *event* says, as the lines a teacher reads, in the order they are said."""
+    match event:
+        case QueueReading() | Waiting() | FirstToken():
+            return ()  # shown by a window's progress, worded in no line
+        case (
+            RunStarted()
+            | ServerCheck()
+            | StepBuilt()
+            | FilesQueued()
+            | NoSupportedFiles()
+            | QueueStarted()
+            | Remark()
+            | QueueRead()
+            | PreviewStarted()
+            | RunFinished()
+        ):
+            return _of_the_run(event)
+        case (
+            PagePrepared()
+            | FileStarted()
+            | StepStarted()
+            | PagesPrepared()
+            | TextLayerUnused()
+            | PlacingLines()
+            | PageRead()
+            | TextInParts()
+            | NamesHidden()
+            | ReadingDone()
+            | FileDone()
+        ):
+            return _of_a_file(event)
+        case _:
+            assert_never(event)
+
+
+def _of_the_run(event: _OfTheRun) -> tuple[Line, ...]:  # noqa: PLR0911  # one branch per event
+    """Return the lines of an event about the run as a whole."""
+    match event:
+        case RunStarted():
+            return _run_started(event)
+        case ServerCheck():
+            return (*map(_finding, event.findings), _status(OLLAMA_CHECKED))
+        case StepBuilt():
+            return _a_line(_STEP_BUILT.get(str(event.step)))
+        case FilesQueued():
+            return (
+                _status(
+                    files_to_preprocess(event.count)
+                    if event.preview
+                    else files_to_process(event.count)
+                ),
+            )
+        case NoSupportedFiles():
+            supported = ", ".join(s.lstrip(".").upper() for s in sorted(event.suffixes))
+            return (_status(no_supported_files(supported)),)
+        case QueueStarted():
+            return (_status(reading_the_queue(event.files)),)
+        case Remark():
+            return _remark(event)
+        case QueueRead():
+            return (_status(task_text_found(event.documents, event.files, event.worksheets)),)
+        case PreviewStarted():
+            return _preview_started(event)
+        case RunFinished():
+            return _run_finished(event)
+        case _:
+            assert_never(event)
+
+
+def _of_a_file(event: _OfAFile) -> tuple[Line, ...]:  # noqa: PLR0911  # one branch per event
+    """Return the lines of an event about one file."""
+    match event:
+        case PagePrepared():
+            return (_status(prepared_page(event.page, ", ".join(event.steps))),)
+        case FileStarted():
+            return (_status(processing(event.number, event.total, event.file.name)),)
+        case StepStarted():
+            return _a_line(_STEP_STARTED.get((str(event.step), event.source)))
+        case PagesPrepared():
+            return _pages_prepared(event)
+        case TextLayerUnused():
+            return (_status(pdf_text_layer_note(event.note)),)
+        case PlacingLines():
+            return (_status(PLACING_LINES),)
+        case PageRead():
+            return (_status(ocr_page(event.page, event.total)),) if event.total > 1 else ()
+        case TextInParts():
+            name = "" if event.file is None else event.file.name
+            return (_status(proofreading_in_parts(name, event.parts)),)
+        case NamesHidden():
+            return _names_hidden(event)
+        case ReadingDone():
+            return (_status(ocr_done(event.pages)),) if event.pages else ()
+        case FileDone():
+            return _file_done(event)
+        case _:
+            assert_never(event)
+
+
+def _finding(finding: Message) -> Line:
+    """Return the line of one finding of the server check: a note, or else a warning."""
+    if finding.key is MessageKey.MODEL_NOT_LOADED:
+        return _status(str(finding))
+    return _warning(str(finding))
+
+
+def _status(text: str) -> Line:
+    """Return *text* as a line of progress."""
+    return Line(RemarkKind.STATUS, text)
+
+
+def _warning(text: str) -> Line:
+    """Return *text* as a warning line: what the command line and the log both mark as one."""
+    return Line(RemarkKind.WARNING, cli_warning(text))
+
+
+def _error(text: str) -> Line:
+    """Return *text* as the line of a failure."""
+    return Line(RemarkKind.ERROR, cli_error(text))
+
+
+def _a_line(text: str | None) -> tuple[Line, ...]:
+    """Return *text* as the one line of progress, or nothing when the event words none."""
+    return () if text is None else (_status(text),)
+
+
+def _run_started(event: RunStarted) -> tuple[Line, ...]:
+    """Return the block a run starts with: where it keeps its data, and with which settings."""
+    cfg = event.settings
+    said: list[Line] = []
+    if event.storage is not None:
+        said.append(_status(storage_root(event.storage.path, event.storage.source)))
+    said += [_status(LINE), _status(TITLE), _status(LINE)]
+    if event.config_file is not None:
+        said.append(_status(row(CONFIG_FILE, event.config_file)))
+    if not cfg.recognition:
+        said.append(_status(row(RECOGNITION, RECOGNITION_DISABLED)))
+    else:
+        info = engine_info(cfg.engine)
+        if info is not None and info.own_models:
+            engine = reader_engine(engine_name(cfg.engine), READER_MODEL_NAME)
+            said.append(_status(row(OCR_ENGINE, engine)))
+        else:
+            said.append(_status(row(OCR_ENGINE, cfg.engine)))
+        if info is not None and info.reads_with_model:
+            said.append(_status(row(OCR_MODEL, cfg.model)))
+    said.append(_status(row(PREPROCESS, cfg.preprocess)))
+    said.append(_status(row(LANGUAGE, cfg.language)))
+    if cfg.ollama_url is not None:
+        said.append(_status(row(OLLAMA_URL, cfg.ollama_url)))
+    said.append(_status(row(INPUT, cfg.input_dir)))
+    said.append(_status(row(OUTPUT, cfg.output_dir)))
+    said.append(_status(row(RECURSIVE, cfg.recursive)))
+    said.append(_status(row(DEBUG, cfg.debug)))
+    said.append(_status(row(CORRECTION, _provider_model(cfg.correction))))
+    if cfg.anonymization:
+        said.append(_status(row(ANONYMIZATION, ANONYMIZATION_ENABLED)))
+    said.append(_status(row(EVALUATION, _provider_model(cfg.evaluation))))
+    if cfg.docx_format is None:
+        said.append(_status(row(DOCX_OUTPUT, DISABLED)))
+    else:
+        said.append(_status(row(DOCX_FORMAT, cfg.docx_format)))
+    plain, anonymized = cfg.text_files
+    said.append(_status(row(TEXT_FILES, text_files(plain=plain, anonymized=anonymized))))
+    said.extend(_keep_awake(event))
+    return tuple(said)
+
+
+def _provider_model(step: tuple[str, str] | None) -> str:
+    """Return the service and model a step uses, or that the step is off."""
+    return DISABLED if step is None else provider_model(*step)
+
+
+def _keep_awake(event: RunStarted) -> tuple[Line, ...]:
+    """Return how the banner closes: whether the computer is kept awake, and a battery warning."""
+    awake = event.keep_awake
+    said: list[Line] = []
+    if awake is not None:
+        if not awake.enabled:
+            value = AWAKE_OFF
+        elif awake.held:
+            value = AWAKE_YES
+        elif not awake.available:
+            value = AWAKE_UNAVAILABLE
+        else:
+            value = AWAKE_REFUSED
+        said.append(_status(row(KEEP_AWAKE, value)))
+    said.append(_status(LINE))
+    if awake is not None and awake.enabled and awake.on_battery:
+        said.append(_warning(run_text.BATTERY_WARNING))
+    return tuple(said)
+
+
+def _preview_started(event: PreviewStarted) -> tuple[Line, ...]:
+    """Return the block a preview run starts with: what it prepares and where it writes."""
+    cfg = event.settings
+    return (
+        _status(LINE),
+        _status(PREVIEW_TITLE),
+        _status(LINE),
+        _status(row(PREPROCESS, cfg.preprocess)),
+        _status(row(INPUT, cfg.input_dir)),
+        _status(row(PREVIEW_DIR, event.preview_dir.resolve())),
+        _status(LINE),
+    )
+
+
+def _remark(event: Remark) -> tuple[Line, ...]:
+    """Return the line of something the run says besides a step, with the file it is about."""
+    text = str(event.message)
+    if event.file is not None:
+        text = f"{event.file.name}: {text}"
+    match event.kind:
+        case RemarkKind.STATUS:
+            return (_status(text),)
+        case RemarkKind.ERROR:
+            return (_error(text),)
+    return (_warning(text),)
+
+
+def _pages_prepared(event: PagesPrepared) -> tuple[Line, ...]:
+    """Return what the automatic preparation did with the pages of a file."""
+    if not event.pages:
+        return (_status(PREPROCESSING_TEXT_INPUT),)
+    if not event.steps:
+        return (_status(PREPROCESSING_NO_STEPS),)
+    applied = ", ".join(dict.fromkeys(event.steps))
+    return (_status(preprocessing_done(applied, event.pages)),)
+
+
+def _names_hidden(event: NamesHidden) -> tuple[Line, ...]:
+    """Return what hiding personal data says: before a step, or how much was replaced."""
+    if event.before_model:
+        return (_status(anonymized_before(str(event.step))),)
+    return (_status(personal_info_removed(event.hidden)),)
+
+
+def _file_done(event: FileDone) -> tuple[Line, ...]:
+    """Return what became of one file: what was written for it, or why it was left out."""
+    outcome = event.outcome
+    if outcome.status is FileStatus.SKIPPED:
+        return () if outcome.error is None else (_status(file_skipped(str(outcome.error))),)
+    if outcome.status is not FileStatus.SAVED:
+        return ()
+    said = [_status(saved(", ".join(event.saved) or RESULTS_CACHED))]
+    review = review_line(event.review)
+    if review:
+        said.append(_status(step(review)))
+    return tuple(said)
+
+
+def _run_finished(event: RunFinished) -> tuple[Line, ...]:
+    """Return the closing block of a run: the counts, then the files that need attention.
+
+    A run that did not start, or had no file, closes without one: it has said why.
+    """
+    summary = event.summary
+    if summary.error is not None or (summary == RunSummary() and not event.files_left):
+        return ()
+    said: list[Line] = []
+    if event.files_left:
+        preview = event.preview_dir is not None
+        stopped = STOPPED_BY_USER if preview else stopped_with_files_left(event.files_left)
+        said.append(_status(stopped))
+    if event.debug_folder is not None:
+        said.append(_status(debug_files_kept(event.debug_folder)))
+    said += [_status(""), _status(LINE)]
+    if event.preview_dir is not None:
+        said.append(_status(preview_done(len(summary.succeeded), len(summary.failed))))
+        said.append(_status(images_saved(event.preview_dir.resolve())))
+        said.extend(_file_list(FAILED_FILES, summary.failed))
+        said.append(_status(LINE))
+        return tuple(said)
+    said.append(
+        _status(
+            done(
+                succeeded=len(summary.succeeded),
+                failed=len(summary.failed),
+                skipped=len(summary.skipped),
+                stopped=len(summary.stopped),
+                not_started=len(summary.not_started),
+            )
+        )
+    )
+    said.extend(_file_list(FAILED_FILES, summary.failed))
+    said.extend(_file_list(SKIPPED_FILES, summary.skipped))
+    said.extend(_file_list(UNFINISHED_FILES, (*summary.stopped, *summary.not_started)))
+    said.append(_status(LINE))
+    return tuple(said)
+
+
+def _file_list(heading: str, names: tuple[str, ...]) -> tuple[Line, ...]:
+    """Return *heading* and one line for each of *names*, or nothing when there is none."""
+    if not names:
+        return ()
+    return (_status(heading), *[_status(file_item(name)) for name in names])

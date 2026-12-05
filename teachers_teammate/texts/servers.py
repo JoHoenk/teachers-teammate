@@ -218,17 +218,17 @@ def answer_abandoned(seconds: float) -> str:
 
 def check_cannot_connect(url: str) -> str:
     """Return the line for a server that refused the connection."""
-    return f"✗ Cannot connect to Ollama at {url} — is it running? {START_OLLAMA_HINT}"
+    return f"Cannot connect to Ollama at {url} — is it running? {START_OLLAMA_HINT}"
 
 
 def check_timed_out(url: str) -> str:
     """Return the line for a server that answered too late."""
-    return f"✗ Connection timed out at {url} — check URL and network"
+    return f"Connection timed out at {url} — check URL and network"
 
 
-def check_unexpected(reason: BaseException) -> str:
+def check_unexpected(reason: str) -> str:
     """Return the line for any other failure to reach the server."""
-    return f"✗ Unexpected error contacting Ollama: {reason}"
+    return f"Unexpected error contacting Ollama: {reason}"
 
 
 # ── What a run warns about the OCR model ──────────────────────────────────────
@@ -237,14 +237,13 @@ def check_unexpected(reason: BaseException) -> str:
 def vision_not_supported(model: str) -> str:
     """Return the warning for an OCR *model* that cannot read images."""
     return (
-        f"\nWARNING: Model '{model}' may not support vision — "
-        "it cannot read scans. OCR results may be poor."
+        f"Model '{model}' may not support vision — it cannot read scans. OCR results may be poor."
     )
 
 
 def model_not_loaded(model: str) -> str:
     """Return the note for an OCR *model* that is not in memory yet."""
     return (
-        f"\nNOTE: '{model}' is not currently loaded in Ollama — "
+        f"NOTE: '{model}' is not currently loaded in Ollama — "
         "the first OCR request will be slow while the model loads."
     )

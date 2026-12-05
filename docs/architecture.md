@@ -284,8 +284,10 @@ engine, its model, the preparation recipe, the language.
   the built-in reader.
 
 **Run events and request figures.** The step reports, "waiting for the server" and "first token"
-go back to the caller as run events; the engines keep no reporter. Every answer carries its tokens,
-seconds and how it ended; the caller turns them into speed samples.
+reach the caller as run events; the engines word nothing. Every answer carries its `RequestFigures`
+— tokens, seconds, how it ended, the model that answered and whether the request waited — and a
+caller that measures (the run, the speed test, the evaluation tools) reads them there. No client
+keeps a sink.
 
 **The evaluation tools** call the Engine API as the app does: a proofreader with the steps they
 measure, a reader for a page, and the one-request baseline registered as their own exchange. What
@@ -342,21 +344,39 @@ thread.
 One way out per file: a step that cannot do its work ends the file *failed*, with a `Message`; a
 file left out is *skipped*; a stop is *stopped*. The steps before keep what they stored.
 
-**Run events.** Domain values, in the order a run sends them. The CLI prints them, the GUI shows
-and logs them; `texts` words both.
+**Run events.** Domain values in the order a run sends them, one closed union `RunEvent`
+(`domain/run_events.py`). A run hands them to one callable, `events(event)`, with no policy
+around it. The CLI prints them and the GUI shows and logs them, both through one function,
+`texts/report.py:lines(event)`, so the two entry points cannot drift. An event carries no clock:
+whoever shows it keeps the time. A run that returns ends with `RunFinished`, a refused one
+included.
 
 | Event | Carries |
 |---|---|
-| Run started | engine, provider and model, outputs, storage root, keep-awake state |
-| Reading the queue | file, number, total; then how many carry printed text |
-| File started | file, number, total |
-| Step started | file, step |
-| Waiting | file, what the server is doing |
-| First token | file |
-| Step progress | file, page or part *n* of *m*, names hidden |
-| Reading done | file |
-| File done | file, outcome, warnings as `Message`s, the review line |
-| Run finished | the summary |
+| `RunStarted` | the settings, the config file, the storage root, whether the computer is kept awake |
+| `ServerCheck` | what the server said of the reading model, as `Message`s |
+| `StepBuilt` | the model step that is ready |
+| `FilesQueued` | how many files, and whether this is a preview |
+| `NoSupportedFiles` | the suffixes a run would have read |
+| `QueueStarted` | how many files the reading pass reads |
+| `Remark` | a `Message`, the file it is about or none, whether it is a note, a warning or a failure |
+| `QueueReading` | file, number, total |
+| `QueueRead` | documents, files, worksheets |
+| `PreviewStarted` | the settings, where the pages go |
+| `PagePrepared` | file, page, the preparation steps that made it |
+| `FileStarted` | file, number, total |
+| `StepStarted` | step, where its text comes from |
+| `PagesPrepared` | file, steps applied, pages |
+| `TextLayerUnused` | why the PDF's text layer is not used |
+| `PlacingLines` | file |
+| `PageRead` | page *n* of *m* |
+| `TextInParts` | step, how many parts |
+| `NamesHidden` | step, how much was hidden, before a request of its own or the step's |
+| `ReadingDone` | file, pages, whether the reading pass read it |
+| `Waiting` | file, what the server is doing |
+| `FirstToken` | file |
+| `FileDone` | the outcome, the files saved, the review's counts |
+| `RunFinished` | the summary, files left, the kept debug folder |
 
 ## AI resources
 
@@ -454,8 +474,7 @@ Each store in detail: {doc}`development` → "Storage, hashing & caching".
 |---|---|---|---|---|
 | GUI thread | Qt | widgets and view models; API calls that answer from memory | — | — |
 | Query pools, local and network | a widget's task | one API call; the network pool for model lists, the release check and the server search | the result, queued; dropped when superseded or the widget is gone | not at all; closing waits a bounded moment |
-| Long job | a window | a pull, a download, an install, a comparison | progress and the end, queued | between chunks |
-| Run worker | the start of a run | the run, with its stop | run events, queued | stop now; stop after this file |
+| Long job | a window | a pull, a download, an install, a comparison, a run | progress, run events and the end, queued | between chunks; a run stops now or after this file |
 | CLI main thread | the command | one call after another | prints the run events | — |
 | Scan places | the reading step | the built-in reader beside the Ollama reader | joined by the step | the run's stop |
 | Stream pump | the Ollama client, per streaming request | reads the answer | a queue | abandoned; the connection is closed |
@@ -485,9 +504,9 @@ Each store in detail: {doc}`development` → "Storage, hashing & caching".
   root is outside the application.
 - **A port earns a `Protocol`** when policy is tested against a fake of it or more than one
   adapter stands behind it; a single call with no policy around it is a callable passed in.
-- **The run's narrative is events.** One stream of run events replaces the reporter, the progress
-  callbacks and the client's sinks; the CLI prints them and the GUI shows and logs them, both
-  through `texts`.
+- **The run's narrative is events.** One stream of run events carries the run's lines, the
+  engines' remarks and what the server is doing; the CLI prints them and the GUI shows and logs
+  them, both through `texts/report.py`.
 - **The one-request baseline is an exchange of the evaluation tools.** It runs on the same step
   runner, chunking and connections as text-first; its request stays byte-identical, held by the
   tools' request tests and the protocol fingerprint.
@@ -529,8 +548,8 @@ Where the code differs, a test holds the difference and it only shrinks:
 
 | Component or part | Lives today in |
 |---|---|
-| Run | `application/run/` (the API in `__init__`), with the run's lines in `_report.py` until the run's narrative is events and its speed samples read off the answers |
-| Text engines | `application/engines/` (the API in `__init__`; the names it exports only for the run and the tools are listed in `tests/architecture/test_component_apis.py`); the engines keep a reporter until the run's narrative is events; `infrastructure/preprocessing/recipes.py` (the *PagePreparer*), `infrastructure/ocr_formats/` (the *NotationReader*) |
+| Run | `application/run/` (the API in `__init__`); what it says is the events of `domain/run_events.py`, worded by `texts/report.py` |
+| Text engines | `application/engines/` (the API in `__init__`; the names it exports only for the run and the tools are listed in `tests/architecture/test_component_apis.py`); `infrastructure/preprocessing/recipes.py` (the *PagePreparer*), `infrastructure/ocr_formats/` (the *NotationReader*) |
 | Documents | `application/documents.py`, `commands.py`, `check_document.py`, `check_items.py`, `merged_view.py`, `queue.py`, `export.py`, `sent_text.py`; the view it hands a reader is the domain value `domain/document_view.py` |
 | Comparison | `application/model_comparison.py`, `compare_candidates.py` |
 | AI resources | `application/ollama_server.py`, `providers.py`, `reader.py`, `addons.py`, `model_recommendations.py`, `context_choice.py`, `speed_estimates.py`, `setup_plan.py` |
@@ -542,7 +561,7 @@ Where the code differs, a test holds the difference and it only shrinks:
 | Composition root | `composition.py`, `gui/composition.py`, `gui/__main__.py`, `cli_composition.py`, `tool_composition.py` and `tool_files.py` (the evaluation tools'), `__main__.py`, `frozen_entry.py`, `frozen_modes.py` |
 | One-request baseline | `tools/evaluation/run/one_request/exchange.py`, an exchange the tools register |
 | Ollama ports | `OllamaServer`, `OllamaProgram` and `ServerDiscovery` in `application/ports.py`, each keeping nothing, over `infrastructure/ollama_server_client.py`, `ollama_install.py` and `ollama_discovery.py`; the memory and the policy are `OllamaServerService`'s, which names no infrastructure module |
-| Provider contract | `ProviderPlugin` in `infrastructure/llm_factory.py` (`PROVIDER`, `create`, `models`), which `LlmFactoryProviders` answers for *ProviderPlugins*; the Mistral plug-ins still take their list's labels from `texts/models.py` |
+| Provider contract | `ProviderPlugin` in `infrastructure/llm_factory.py` (`PROVIDER`, `create`, `models`), which `LlmFactoryProviders` answers for *ProviderPlugins*; a listed model carries its `ModelLabel`, and the presentation words it |
 | Speed test | `application/speed_test.py`, a run's spec per step asked of the Text engines with the rates read off `RequestFigures`, whose `fault` says why a request got no answer; the page drawn by `infrastructure/test_page.py`; the server's facts and the warm-up asked through *OllamaServer* |
 | Send acknowledgements | `sending_answers.json` in the config root, through `infrastructure/sending_answers_file.py` and `application/sending_answers.py`; `gui/_privacy_settings.py` words them |
 | Key fallback | `keys.json` in the config root, through `infrastructure/credential_store.py` |

@@ -24,7 +24,7 @@ from teachers_teammate.domain.request_profile import request_profile
 from teachers_teammate.domain.providers import OLLAMA_PROVIDER
 from teachers_teammate.domain.request_figures import RequestFigures
 from teachers_teammate.exceptions import OCRDeadlineError, OCRError
-from teachers_teammate.messages import answer_abandoned
+from teachers_teammate.messages import answer_abandoned, detail
 from teachers_teammate.tool_composition import tool_requests
 from teachers_teammate.infrastructure.ollama_request import ChatStats
 from tools import verify_model_catalog
@@ -147,7 +147,7 @@ class _ScriptedChat:
         _text, stats = self.chat_with_stats(
             model, prompt, options=options, think=think, timeout=timeout
         )
-        return stats.figures()
+        return stats.figures(model=model)
 
 
 class _Probe:
@@ -647,7 +647,7 @@ def _answers(refused: set[str]) -> Callable[[dict], str]:
 
     def answer(body: dict) -> str:
         if str(body.get("model") or "") in refused:
-            raise OCRError("model not pulled")
+            raise OCRError(detail("model not pulled"))
         return FIT_ANSWER
 
     return answer

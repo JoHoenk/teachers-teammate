@@ -1,4 +1,4 @@
-"""Only three classes in the GUI own a ``QThread``; everything else uses one of them.
+"""Only one class in the GUI subclasses ``QThread``; everything else uses a long job.
 
 A query runs on the shared pool (``gui/_background.py``), a long job through
 ``gui/_long_job.py``.  Each kind keeps the rule for its lifetime in one place, and a new
@@ -14,14 +14,9 @@ from tests._repo import package_root
 
 _PACKAGE = "teachers_teammate"
 
-#: ``(module below the package, class)`` that may name ``QThread`` as a base: the two workers
-#: that own a run of their own, and the one base of every long job.
-ALLOWED: frozenset[tuple[str, str]] = frozenset(
-    {
-        ("gui/_long_job.py", "LongJobThread"),
-        ("gui/_worker.py", "OCRWorker"),
-    }
-)
+#: ``(module below the package, class)`` that may name ``QThread`` as a base: the one base of
+#: every long job, the run's included.
+ALLOWED: frozenset[tuple[str, str]] = frozenset({("gui/_long_job.py", "LongJobThread")})
 
 
 def _base_name(base: ast.expr) -> str:
@@ -47,12 +42,12 @@ def _qthread_subclasses() -> set[tuple[str, str]]:
     return found
 
 
-def test_only_the_three_known_classes_subclass_qthread() -> None:
+def test_only_the_known_class_subclasses_qthread() -> None:
     """
     Given  the whole package
     When   every class that names ``QThread`` as a base class is looked up
-    Then   they are the two workers of a run and the one base of the long jobs — so a new
-           piece of background work is a pool task or a ``LongJobThread``, and the lifetime
-           rules stay in the modules that already state them
+    Then   it is the one base of the long jobs, the run's worker included — so a new piece of
+           background work is a pool task or a ``LongJobThread``, and the lifetime rules stay
+           in the modules that already state them
     """
     assert _qthread_subclasses() == set(ALLOWED)

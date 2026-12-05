@@ -33,6 +33,7 @@ from ..domain.formatted_text import PLAIN, TextFormat
 from ..domain.proofreading.review import CorrectionReview
 from ..domain.run_summary import FileOutcome, FileStatus
 from ..domain.stages import Stage
+from ..messages import render_all
 from ..texts import dialogs as dlg
 from ..texts import main_window as win
 from ..texts import review as txt
@@ -41,13 +42,13 @@ from . import _handles, _theme
 from ._errors import show_failure
 from ._export_menu import build_export_menu
 from ._qt import present
-from ._types import FileDoneEvent, StageStatus
+from ._types import StageStatus
 
 
 def _warning_text(outcome: FileOutcome) -> str:
     """Return what the row says about *outcome*: why it failed, or the remarks about it."""
     if outcome.status is FileStatus.SAVED:
-        return "; ".join(outcome.warnings)
+        return render_all(outcome.warnings)
     if outcome.status is FileStatus.STOPPED:
         return stopped_message(outcome.stopped_stage)
     return "" if outcome.error is None else str(outcome.error)
@@ -280,13 +281,13 @@ class ResultsTable(QTableWidget):
         """Mark the recognition stage as running for the given file."""
         self.mark_stage_running(source_id, Stage.OCR)
 
-    def add_result(self, event: FileDoneEvent) -> None:
+    def add_result(self, outcome: FileOutcome, total_s: float) -> None:
         """Show how the run ended for one file, on top of what the store says.
 
         The stored row is refreshed separately (:meth:`update_row`), so the cells come from
-        the same place as on start-up; this only says what the run itself did.
+        the same place as on start-up; this only says what the run itself did.  *total_s* is how
+        long the file took, which the row shows beside it.
         """
-        outcome = event.outcome
         source_id = outcome.source_id
         if source_id not in self._row_by_source:
             self._ensure_row(source_id, outcome.name)
@@ -302,7 +303,7 @@ class ResultsTable(QTableWidget):
             warning=_warning_text(outcome),
             duration_s=None
             if outcome.status in (FileStatus.SKIPPED, FileStatus.STOPPED)
-            else event.total_s,
+            else total_s,
         )
         self._draw_row(source_id)
         self.resizeColumnToContents(self._COL_FILE)

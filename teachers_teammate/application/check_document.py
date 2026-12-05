@@ -26,6 +26,7 @@ from ..domain.stages import Stage
 from ..domain.task_text import locate
 from ..domain.teacher_work import WorkStatus, looked_at_progress
 from ..domain.text import Text
+from ..messages import Message
 from .check_items import CheckItem, check_items, countable_keys
 
 _CACHE_SIZE = 64
@@ -63,7 +64,7 @@ class CheckDocument:
     """The plain text of :attr:`transcription` — what the review's offsets are in."""
     corrected_plain: str
     review: CorrectionReview | None
-    warning: str
+    warnings: tuple[Message, ...]
     """Why the review is missing or incomplete; empty when there is nothing to say."""
     aligned: AlignedReview | None
     """The review matched to the current texts; ``None`` without a proofreading.
@@ -143,7 +144,7 @@ def check_document_of(view: DocumentStateView) -> CheckDocument:
         raw_plain=raw_plain,
         corrected_plain=corrected_plain,
         review=review,
-        warning=view.answer_warning,
+        warnings=view.answer_warnings,
         aligned=aligned,
         items=items,
         pages=pages,

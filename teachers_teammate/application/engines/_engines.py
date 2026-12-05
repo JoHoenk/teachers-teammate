@@ -37,6 +37,7 @@ from ._specs import proofread_spec, read_spec, review_spec
 if TYPE_CHECKING:
     from ...config import Config
     from ...domain.context_budget import RunWindows
+    from ...domain.run_events import Events
     from ..ports import (
         Corrector,
         Evaluator,
@@ -45,15 +46,15 @@ if TYPE_CHECKING:
         NotationReader,
         PagePreparer,
         PageReader,
-        Reporter,
     )
 
 
 @dataclass(frozen=True)
 class EngineSinks:
-    """What the engines tell the run: its status lines and warnings, and what their requests cost."""
+    """What the engines tell the run: what happened, and what their requests cost."""
 
-    reporter: Reporter
+    events: Events | None = None
+    """Where the engines' events go; ``None`` for a job whose narrative nobody shows."""
     sampler: SpeedSampler | None = None
     """Turns a proofreading's requests into a speed sample; ``None`` keeps no sample."""
     figures: Callable[[RequestFigures], None] | None = None
@@ -166,7 +167,7 @@ class TextEngines:
                 self._corrector,
                 self._names,
                 spec.language,
-                reporter=self._sinks.reporter,
+                events=self._sinks.events,
                 sampler=self._sinks.sampler,
             )
         port = self.connection(
@@ -186,7 +187,7 @@ class TextEngines:
             _chunked(corrector, spec.language),
             self._names,
             spec.language,
-            reporter=self._sinks.reporter,
+            events=self._sinks.events,
             sampler=self._sinks.sampler,
         )
 

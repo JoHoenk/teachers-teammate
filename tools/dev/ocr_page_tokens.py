@@ -260,7 +260,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     models = args.models or [spec.tag for spec in OLLAMA_CATALOG if spec.category == "ocr"]
     ocr = OcrConfig()
     figures = _Figures()
-    client = tool_reading_client(args.url, figures.add)
+    client = tool_reading_client(args.url)
     requests = tool_requests(args.url)
     store = tool_model_store()
     engines = tool_engines(

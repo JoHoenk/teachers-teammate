@@ -625,7 +625,7 @@ def test_the_gate_sends_the_exchanges_requests() -> None:
 def _refusing_the_format(prompt: str, schema: dict | None) -> str:
     """Answer step ①, and refuse every structured request as a server that rejects ``format``."""
     if schema is not None:
-        raise OllamaUnreachableError("format is not supported", status_code=400)
+        raise OllamaUnreachableError(detail("format is not supported"), status_code=400)
     return _ProofreadingAnswers()(prompt, schema)
 
 

@@ -15,6 +15,8 @@ from teachers_teammate.infrastructure.input_providers import (
     pdf_has_text_layer,
 )
 from teachers_teammate.domain.input_payload import ImageUnit, TextUnit
+from teachers_teammate.domain.pdf_text_layer import TextLayerFault
+from teachers_teammate.messages import pdf_text_layer_ignored, pdf_text_layer_page
 from tests.conftest import write_text_pdf
 
 
@@ -335,7 +337,7 @@ def test_pdf_provider_never_mode_renders_text_pdf(tmp_path: Path) -> None:
 
     assert all(isinstance(unit, ImageUnit) for unit in payload.units)
     assert len(payload.units) == 2
-    assert payload.text_layer_note == "text layer ignored (mode: never)"
+    assert payload.text_layer_note == pdf_text_layer_ignored()
 
 
 def test_pdf_provider_text_layer_used_has_no_fallback_note(tmp_path: Path) -> None:
@@ -361,7 +363,7 @@ def test_pdf_provider_auto_mode_renders_scanned_pdf(tmp_path: Path, sample_pdf: 
     payload = PdfInputProvider(tmp_dir=tmp_path, text_layer="auto").load(sample_pdf)
 
     assert all(isinstance(unit, ImageUnit) for unit in payload.units)
-    assert payload.text_layer_note == "page 1: no embedded text"
+    assert payload.text_layer_note == pdf_text_layer_page(1, TextLayerFault.NO_TEXT)
 
 
 @pytest.mark.parametrize(

@@ -42,6 +42,7 @@ from teachers_teammate.infrastructure.state_repository import (
 )
 from teachers_teammate.application.run._freshness import CacheReconciliationService
 from teachers_teammate.infrastructure.storage_root import document_stem
+from teachers_teammate.messages import Message
 from tests.conftest import (
     fake_reader_store,
     make_config,
@@ -222,7 +223,7 @@ def _ollama_config(tmp_path: Path, **overrides):
     return make_config(tmp_path, **values)
 
 
-def _serving(models: list[str], error: str = "") -> ServerSnapshot:
+def _serving(models: list[str], error: Message | None = None) -> ServerSnapshot:
     """Return the answer of a server with *models* installed and *error* when it is down."""
     return ServerSnapshot(
         version="0.12.3",
@@ -231,7 +232,7 @@ def _serving(models: list[str], error: str = "") -> ServerSnapshot:
     )
 
 
-def _server_answers(models: list[str], error: str = "") -> FakeOllamaServer:
+def _server_answers(models: list[str], error: Message | None = None) -> FakeOllamaServer:
     """Return the server port answering with *models* installed and *error* when it is down."""
     return FakeOllamaServer(answer=_serving(models, error))
 

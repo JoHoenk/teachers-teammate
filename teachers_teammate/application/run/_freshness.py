@@ -38,6 +38,7 @@ from ...domain.page_layout import ScanBox
 from ...domain.stages import Stage
 from ...domain.teacher_work import text_identity
 from ...domain.text import text_of
+from ...messages import Message
 from ..ports import DocumentCache, PreviewPages, WorkLookup
 
 # ── Context dataclass ─────────────────────────────────────────────────────────
@@ -287,7 +288,7 @@ class CacheReconciliationService:
         *,
         answer_text: str,
         answer_review: dict | None = None,
-        answer_warning: str = "",
+        answer_warnings: tuple[Message, ...] = (),
         sent_text: str = "",
         sent_map: dict[str, str] | None = None,
         source_text: str = "",
@@ -310,7 +311,7 @@ class CacheReconciliationService:
                 answer_text=answer_text,
                 correction_config_hash=ctx.correction_config_hash,
                 answer_review=answer_review,
-                answer_warning=answer_warning,
+                answer_warnings=answer_warnings,
                 sent_text=sent_text,
                 sent_map=sent_map,
                 sent=sent_record(
@@ -339,7 +340,7 @@ class CacheReconciliationService:
         ctx: CacheContext,
         *,
         evaluation_text: str,
-        evaluation_warning: str = "",
+        evaluation_warnings: tuple[Message, ...] = (),
         names_hidden: int = 0,
     ) -> CacheContext:
         """Persist evaluation result and return updated context.
@@ -353,7 +354,7 @@ class CacheReconciliationService:
             ctx.state,
             evaluation_text=evaluation_text,
             eval_config_hash=ctx.eval_config_hash,
-            evaluation_warning=evaluation_warning,
+            evaluation_warnings=evaluation_warnings,
             sent=sent_record(
                 self._config,
                 Stage.EVALUATION,

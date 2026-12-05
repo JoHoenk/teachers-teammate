@@ -515,7 +515,7 @@ class SpeedEstimateService:
         # The test's last answer becomes the app's: the records it makes and what the panel
         # compares them with come from one answer of the server, so a measurement taken now is
         # not shown as out of date by a digest read a minute ago.
-        if result.snapshot is not None and not result.snapshot.unreachable:
+        if result.snapshot is not None and result.snapshot.unreachable is None:
             self._ollama.hold(url, result.snapshot, generation=generation)
         for record in self._records(url, result, hardware):
             self._store.save(record)

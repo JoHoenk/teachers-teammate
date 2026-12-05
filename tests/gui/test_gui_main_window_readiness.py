@@ -20,8 +20,8 @@ from teachers_teammate.gui import _dialogs, _handles, _theme
 from teachers_teammate.gui import _readiness_controller as readiness_controller_module
 from teachers_teammate.gui._background import pending_background_tasks, wait_for_background_tasks
 from teachers_teammate.gui._results_table import ResultsTable
-from teachers_teammate.gui._types import FileDoneEvent
-from teachers_teammate.messages import recognition_off
+from teachers_teammate.domain.run_events import FileDone
+from teachers_teammate.messages import detail, recognition_off
 from teachers_teammate.gui.settings import SettingsPage, SettingsResult
 from teachers_teammate.gui.settings._page import (
     FOCUS_LOCAL_MODELS,
@@ -137,7 +137,7 @@ def test_the_line_offers_the_server_address_and_check_again_for_ollama(
     When   the readiness check answers, and "Check again" is pressed
     Then   both buttons show, and pressing "Check again" asks again at once
     """
-    _preflight_returns(monkeypatch, RunPreflight(ollama_unreachable="✗ Cannot connect"))
+    _preflight_returns(monkeypatch, RunPreflight(ollama_unreachable=detail("Cannot connect")))
     ready_window._readiness_controller.start_check()
     qtbot.waitUntil(lambda: "Ollama isn't reachable" in _line(ready_window), timeout=3000)
     checks: list[int] = []
@@ -309,7 +309,7 @@ def test_an_unreachable_ollama_is_checked_again_until_it_answers(ready_window) -
     Then   a retry is scheduled while it is unreachable and cancelled afterwards; another
            kind of blocker schedules none
     """
-    unreachable = RunPreflight(ollama_unreachable="✗ down")
+    unreachable = RunPreflight(ollama_unreachable=detail("down"))
     ready_window._readiness_controller.on_check_done(unreachable, None)
     assert ready_window._readiness_controller._ollama_retry.isActive() is True
 
@@ -335,7 +335,8 @@ def test_the_retry_runs_for_every_kind_that_means_ollama_is_not_answering(
            turns the line green without a click
     """
     result = RunPreflight(
-        ollama_unreachable="✗ down", ollama_issue=RequirementIssue(kind, reason="✗ down")
+        ollama_unreachable=detail("down"),
+        ollama_issue=RequirementIssue(kind, reason=detail("down")),
     )
 
     ready_window._readiness_controller.on_check_done(result, None)
@@ -357,7 +358,7 @@ def test_get_ollama_opens_the_download_page(qtbot, ready_window, monkeypatch) ->
         lambda url: opened.append(url.toString()),
     )
     result = RunPreflight(
-        ollama_unreachable="✗ down",
+        ollama_unreachable=detail("down"),
         ollama_issue=RequirementIssue(IssueKind.OLLAMA_NOT_FOUND),
     )
     ready_window._readiness_controller.on_check_done(result, None)
@@ -389,7 +390,7 @@ def test_start_ollama_starts_it_in_the_background_and_checks_again(
         ready_window._readiness_controller, "start_check", lambda **kw: checks.append(kw)
     )
     result = RunPreflight(
-        ollama_unreachable="✗ down",
+        ollama_unreachable=detail("down"),
         ollama_issue=RequirementIssue(IssueKind.OLLAMA_NOT_RUNNING, startable=True),
     )
     ready_window._readiness_controller.on_check_done(result, None)
@@ -436,7 +437,9 @@ def test_check_again_asks_the_server_for_a_fresh_model_list(
     When   "Check again" is pressed
     Then   the new check asks for fresh data (a model pulled in a terminal is then seen)
     """
-    calls = _preflight_returns(monkeypatch, RunPreflight(ollama_unreachable="✗ Cannot connect"))
+    calls = _preflight_returns(
+        monkeypatch, RunPreflight(ollama_unreachable=detail("Cannot connect"))
+    )
     ready_window._readiness_controller.start_check()
     qtbot.waitUntil(lambda: "Ollama isn't reachable" in _line(ready_window), timeout=3000)
     calls.clear()
@@ -577,7 +580,7 @@ def test_closing_the_window_stops_the_retries_and_pending_checks(ready_window) -
     from PySide6.QtGui import QCloseEvent  # noqa: PLC0415
 
     ready_window._readiness_controller.on_check_done(
-        RunPreflight(ollama_unreachable="✗ down"), None
+        RunPreflight(ollama_unreachable=detail("down")), None
     )
     ready_window._readiness_controller.schedule_check()
     assert ready_window._readiness_controller._ollama_retry.isActive() is True
@@ -608,15 +611,13 @@ def test_a_skipped_file_opens_no_error_dialog_and_is_counted_apart(
     main_window._results_table.set_queue([queue_row(source, "scan.png")])
 
     main_window._run_controller._on_file_done(
-        FileDoneEvent(
-            outcome=FileOutcome(
+        FileDone(
+            FileOutcome(
                 source_id=source,
                 name="scan.png",
                 status=FileStatus.SKIPPED,
                 error=recognition_off("scan.png"),
-            ),
-            ocr_s=0.0,
-            correction_s=0.0,
+            )
         )
     )
 
@@ -693,7 +694,7 @@ def test_an_unreachable_server_triggers_one_silent_search_and_offers_the_hit(
         return [hit]
 
     monkeypatch.setattr(OllamaServerService, "discover_ollama_servers", discover)
-    _preflight_returns(monkeypatch, RunPreflight(ollama_unreachable="✗ Cannot connect"))
+    _preflight_returns(monkeypatch, RunPreflight(ollama_unreachable=detail("Cannot connect")))
 
     ready_window._readiness_controller.start_check()
     qtbot.waitUntil(lambda: _buttons(ready_window) == ["Use it", "Find server…"], timeout=3000)

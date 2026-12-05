@@ -11,7 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 import time
-from typing import Any, Protocol, cast
+from typing import Any, Protocol, assert_never, cast
 
 from PySide6.QtCore import QObject, QTimer
 from PySide6.QtGui import QIcon
@@ -21,6 +21,34 @@ from ..composition import AppServices
 from ..config import Config
 from ..domain.ollama_discovery import WaitDetail
 from ..domain.performance_estimate import TimeRange
+from ..domain.run_events import (
+    FileDone,
+    FilesQueued,
+    FileStarted,
+    FirstToken,
+    NamesHidden,
+    NoSupportedFiles,
+    PagePrepared,
+    PageRead,
+    PagesPrepared,
+    PlacingLines,
+    PreviewStarted,
+    QueueRead,
+    QueueReading,
+    QueueStarted,
+    ReadingDone,
+    Remark,
+    RunEvent,
+    RunFinished,
+    RunStarted,
+    ServerCheck,
+    StepBuilt,
+    StepSource,
+    StepStarted,
+    TextInParts,
+    TextLayerUnused,
+    Waiting,
+)
 from ..domain.run_summary import KeepAwakeState, RunSummary
 from ..domain.stages import Stage
 from ..texts import check as check_text
@@ -34,6 +62,7 @@ from ._chart_widget import ChartWidget
 from ._errors import show_notice
 from ._qt import present
 from ._results_table import ResultsTable
+from ._run_clock import RunClock, source_id_of
 from ._run_session import (
     PROGRESS_RESOLUTION,
     PROGRESS_TICK_MS,
@@ -41,8 +70,7 @@ from ._run_session import (
     StopStage,
 )
 from ._run_status import RunProgress, RunTone, describe_run
-from ._types import FileDoneEvent
-from ._worker import OCRWorker, detach_running_worker
+from ._worker import OCRWorker
 
 #: How long closing the window waits for a stopping run (milliseconds): enough for a cancelled
 #: Ollama request and a state write, never for the run itself.
@@ -52,15 +80,7 @@ CLOSE_GRACE_MS = 3000
 class WorkerLike(Protocol):
     """What the controller asks of the object that runs the batch (a test may pass its own)."""
 
-    file_started: Any
-    read_first: Any
-    stage_started: Any
-    ocr_done: Any
-    stage_detail: Any
-    first_token: Any
-    file_done: Any
-    keep_awake_changed: Any
-    run_finished: Any
+    progress: Any
     stop_event: Any
     stop_after_file_event: Any
 
@@ -161,6 +181,7 @@ class RunController(QObject):
         _theme.set_role(self.battery_note, _theme.Role.NOTE, _theme.Tone.WARNING)
         self.battery_note.setVisible(False)
         self._worker: WorkerLike | None = None
+        self._clock = RunClock()
         self._reading_first = ""  # the file the reading pass is on, until it leaves it
         self._pages_task = LatestTask(self)
         #: Moves the bar and counts the time left down between two events of the run.
@@ -211,31 +232,21 @@ class RunController(QObject):
             self.set_stop_stage(StopStage.NOW)
 
     def stop_for_close(self) -> None:
-        """Stop the run at once, forget its signals and give it a moment to end.
+        """Stop the run at once, forget its progress and give it a moment to end.
 
-        Never waits for the run to finish: a worker that is still running after the grace
-        period (an online service cannot be interrupted) is detached, and the process ends
-        without destroying it (see :func:`~._app_bootstrap.finish_process`).
+        Never waits for the run to finish: a worker still running after the grace period (an
+        online service cannot be interrupted) stays held as a live long job, and the process
+        ends without destroying it (see :func:`~._app_bootstrap.finish_process`).
         """
         worker = self._worker
         if worker is None or not worker.isRunning():
             return
         worker.request_stop(now=True)
-        for name in (
-            "file_started",
-            "read_first",
-            "stage_started",
-            "ocr_done",
-            "file_done",
-            "keep_awake_changed",
-            "run_finished",
-        ):
-            try:
-                getattr(worker, name).disconnect()
-            except RuntimeError, TypeError, AttributeError:
-                pass  # nothing connected, or a test double without disconnect
-        if not worker.wait(CLOSE_GRACE_MS):
-            detach_running_worker(worker)  # ty: ignore[invalid-argument-type]  # a QThread
+        try:
+            worker.progress.disconnect()
+        except RuntimeError, TypeError, AttributeError:
+            pass  # nothing connected, or a test double without disconnect
+        worker.wait(CLOSE_GRACE_MS)
 
     def start(
         self,
@@ -274,17 +285,9 @@ class RunController(QObject):
         self._worker = worker_factory(
             config,
             files,
-            app_service=self._services,
+            run_service=self._services.run,
         )
-        self._worker.file_started.connect(self._on_file_started)
-        self._worker.read_first.connect(self._on_read_first)
-        self._worker.stage_started.connect(self._on_stage_started)
-        self._worker.ocr_done.connect(self._on_ocr_done)
-        self._worker.stage_detail.connect(self._on_stage_detail)
-        self._worker.first_token.connect(self._on_first_token)
-        self._worker.file_done.connect(self._on_file_done)
-        self._worker.keep_awake_changed.connect(self._on_keep_awake)
-        self._worker.run_finished.connect(self._on_run_finished)
+        self._worker.progress.connect(self._on_event)
 
         self.run_button.setEnabled(False)
         self.set_stop_stage(StopStage.RUNNING)
@@ -409,7 +412,67 @@ class RunController(QObject):
         self.awake_note.setVisible(state.enabled)
         self.battery_note.setVisible(bool(state.enabled and state.on_battery))
 
-    # ── Worker signal handlers ────────────────────────────────────────────
+    # ── The run's events ──────────────────────────────────────────────────
+
+    def _on_event(self, event: RunEvent) -> None:  # noqa: PLR0912  # one branch per event shown
+        """Show one thing the run said: a file, a step, a wait, or the end of the run.
+
+        What nothing shows here is still fed to the clock, which keeps the seconds of each file
+        from the events that carry a time.
+        """
+        self._clock.feed(event)
+        match event:
+            case RunStarted():
+                if event.keep_awake is not None:
+                    self._on_keep_awake(event.keep_awake)
+            case QueueReading():
+                source_id = source_id_of(event.file)
+                self._on_read_first(source_id, event.file.name, event.number, event.total)
+            case FileStarted():
+                self._on_file_started(
+                    source_id_of(event.file), event.file.name, event.number, event.total
+                )
+            case StepStarted():
+                if event.source is StepSource.RUN and event.file is not None:
+                    source_id = source_id_of(event.file)
+                    number, total = self._clock.place(source_id)
+                    name = Path(source_id).name
+                    self._on_stage_started(source_id, name, event.step, number, total)
+            case ReadingDone():
+                if event.file is not None and not event.in_reading_pass:
+                    source_id = source_id_of(event.file)
+                    number, total = self._clock.place(source_id)
+                    self._on_ocr_done(source_id, Path(source_id).name, number, total)
+            case Waiting():
+                if event.file is not None:
+                    self._on_stage_detail(source_id_of(event.file), event.detail)
+            case FirstToken():
+                if event.file is not None:
+                    self._on_first_token(source_id_of(event.file))
+            case FileDone():
+                self._on_file_done(event)
+            case RunFinished():
+                self._on_run_finished(event.summary)
+            case (
+                ServerCheck()
+                | StepBuilt()
+                | FilesQueued()
+                | NoSupportedFiles()
+                | QueueStarted()
+                | Remark()
+                | QueueRead()
+                | PreviewStarted()
+                | PagePrepared()
+                | PagesPrepared()
+                | TextLayerUnused()
+                | PlacingLines()
+                | PageRead()
+                | TextInParts()
+                | NamesHidden()
+            ):
+                pass  # said in the log only
+            case _:
+                assert_never(event)
 
     def _on_read_first(self, source_id: str, name: str, idx: int, total: int) -> None:
         """The reading pass reads *source_id* now: its row and the progress line say so."""
@@ -474,14 +537,15 @@ class RunController(QObject):
             self._hooks.sync_row(source_id)
             self._table.mark_stage_running(source_id, Stage.CORRECTION)
 
-    def _on_file_done(self, event: FileDoneEvent) -> None:
+    def _on_file_done(self, event: FileDone) -> None:
         outcome = event.outcome
         source_id = outcome.source_id
-        self._table.add_result(event)
+        ocr_s, correction_s = self._clock.take(source_id)
+        self._table.add_result(outcome, ocr_s + correction_s)
         self._hooks.enable_export()
         # A failed, skipped or stopped file is not a question: its row says why, and the final
         # line and the tray count them.  One box per failed file would cover the window.
-        self._session.file_done(event)
+        self._session.file_done(outcome, ocr_s, correction_s)
         self._set_steps_done(self._session.steps_done())
         self._set_progress_text(self._session.progress_base)
         self._refresh_progress()

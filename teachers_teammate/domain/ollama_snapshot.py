@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ..messages import Message
 from .model_tags import digest_in
 from .system_facts import LoadedModel, ServerFacts
 
@@ -38,17 +39,12 @@ class ServerSnapshot:
     version: str = ""
     """The server's version; ``""`` when it did not say."""
     models: tuple[InstalledModel, ...] = ()
-    unreachable: str = ""
-    """``""`` means the server answered; otherwise the message saying why it could not be asked.
+    unreachable: Message | None = None
+    """``None`` means the server answered; otherwise the message saying why it could not be asked.
 
     An unreachable snapshot lists no model: nothing is known about the server, so nothing of
     it may be shown as if the server had said it.
     """
-
-    @property
-    def reason(self) -> str:
-        """Return :attr:`unreachable` without the check line's mark, for a line with its own."""
-        return self.unreachable.removeprefix("✗").strip()
 
     @property
     def tags(self) -> list[str]:

@@ -29,6 +29,7 @@ from teachers_teammate.domain.providers import (
     ProviderInfo,
 )
 from teachers_teammate.gui import _dialogs, _theme
+from teachers_teammate.messages import addon_no_version, addon_offline
 from teachers_teammate.texts import addons as txt
 from teachers_teammate.gui._constants import _SPACY_MODEL_CHOICES
 from teachers_teammate.domain.install_item import (
@@ -48,7 +49,7 @@ from teachers_teammate.gui.settings._page import (
     FOCUS_READING_MODELS,
     SettingsPage,
 )
-from teachers_teammate.exceptions import AddonInstallError, AddonUpdateError, InstallFailure
+from teachers_teammate.exceptions import AddonInstallError, AddonUpdateError
 from teachers_teammate.texts._types import Question
 
 from ..fakes.fake_ollama import FakeOllama
@@ -1815,14 +1816,11 @@ def test_a_failed_install_is_told_in_the_words_of_its_reason() -> None:
     Then   each known reason has its own, the update names the requirements and says the add-ons
            are gone from the folder, and the unknown one says what it says
     """
-    offline = AddonInstallError(InstallFailure.OFFLINE)
-    no_version = AddonInstallError(InstallFailure.NO_VERSION)
+    offline = AddonInstallError(addon_offline())
+    no_version = AddonInstallError(addon_no_version())
 
     assert txt.addon_error_text(offline) == "There is no internet connection."
     assert "no internet" not in txt.addon_error_text(no_version)
-    assert {txt.ADDONS_FAILURE[reason] for reason in InstallFailure} and len(
-        txt.ADDONS_FAILURE
-    ) == len(InstallFailure)
 
     failures = (
         f"spacy>=3.7: {txt.addon_error_text(offline)}; "

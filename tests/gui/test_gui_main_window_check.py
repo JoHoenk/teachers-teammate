@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from teachers_teammate.domain.stages import Stage
+from teachers_teammate.messages import detail
 
 import pytest
 from PySide6.QtGui import QAction, QShortcut
@@ -12,7 +13,7 @@ from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QWidget
 from teachers_teammate.application.queue import QueueRow, StageState
 from teachers_teammate.application.documents import WorkedOn
 from teachers_teammate.gui import _dialogs, _handles, _theme
-from teachers_teammate.gui._types import FileDoneEvent
+from teachers_teammate.domain.run_events import FileDone
 from teachers_teammate.domain.run_summary import (
     FileOutcome,
     FileStatus,
@@ -58,15 +59,13 @@ def test_main_window_file_done_records_txt_artifacts(main_window) -> None:
     main_window._results_table.set_queue([queue_row("/tmp/note.txt", "note.txt")])
 
     main_window._run_controller._on_file_done(
-        FileDoneEvent(
-            outcome=FileOutcome(
+        FileDone(
+            FileOutcome(
                 source_id="/tmp/note.txt",
                 name="note.txt",
                 status=FileStatus.SAVED,
-                warnings=("saved",),
-            ),
-            ocr_s=0.3,
-            correction_s=0.0,
+                warnings=(detail("saved"),),
+            )
         )
     )
 
@@ -90,15 +89,13 @@ def test_main_window_file_done_reloads_the_open_document(main_window, monkeypatc
     monkeypatch.setattr(main_window._check_controller, "load", seen.append)
 
     main_window._run_controller._on_file_done(
-        FileDoneEvent(
-            outcome=FileOutcome(
+        FileDone(
+            FileOutcome(
                 source_id="/tmp/page.png",
                 name="page.png",
                 status=FileStatus.SAVED,
-                warnings=("saved",),
-            ),
-            ocr_s=0.3,
-            correction_s=0.2,
+                warnings=(detail("saved"),),
+            )
         )
     )
 
@@ -161,15 +158,13 @@ def test_main_window_file_done_shows_how_the_finished_results_were_sent(
     )
 
     main_window._run_controller._on_file_done(
-        FileDoneEvent(
-            outcome=FileOutcome(
+        FileDone(
+            FileOutcome(
                 source_id=source_id,
                 name="page.png",
                 status=FileStatus.SAVED,
-                warnings=("saved",),
-            ),
-            ocr_s=0.1,
-            correction_s=0.1,
+                warnings=(detail("saved"),),
+            )
         )
     )
 
@@ -193,15 +188,13 @@ def test_main_window_file_done_leaves_another_open_document_alone(main_window, m
     monkeypatch.setattr(main_window._check_controller, "load", seen.append)
 
     main_window._run_controller._on_file_done(
-        FileDoneEvent(
-            outcome=FileOutcome(
+        FileDone(
+            FileOutcome(
                 source_id="/tmp/b.png",
                 name="b.png",
                 status=FileStatus.SAVED,
-                warnings=("saved",),
-            ),
-            ocr_s=0.3,
-            correction_s=0.2,
+                warnings=(detail("saved"),),
+            )
         )
     )
 

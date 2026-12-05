@@ -16,6 +16,7 @@ from ..domain.data_location import SentStatus
 from ..domain.document_view import DocumentStateView
 from ..domain.formatted_text import PLAIN, TextFormat
 from ..domain.proofreading.review import CorrectionReview
+from ..messages import Message
 
 
 class StageState(StrEnum):
@@ -54,7 +55,7 @@ class QueueRow:
     """Notation of the stored texts."""
     review: CorrectionReview | None = None
     """Explanations and unclear expressions, ``None`` when the file has no review."""
-    answer_warning: str = ""
+    answer_warnings: tuple[Message, ...] = ()
     """Why the file has no (or only a partial) review; empty when there is nothing to say."""
 
     @classmethod
@@ -111,5 +112,5 @@ def queue_row(view: DocumentStateView, stored: StoredStages) -> QueueRow:
         checked=view.work.checked_label,
         text_format="markdown" if view.text_format == "markdown" else "plain",
         review=view.answer_review,
-        answer_warning=view.answer_warning,
+        answer_warnings=view.answer_warnings,
     )

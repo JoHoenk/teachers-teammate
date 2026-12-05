@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..messages import Message
 from .data_location import SentRecord, SentStatus
 from .document_state import DocumentState, stored_layout
 from .page_layout import ScanBox
@@ -61,7 +62,7 @@ class DocumentStateView:
 
     answer_review: CorrectionReview | None = None
     """Explanations and unclear expressions; ``None`` when the file has no review."""
-    answer_warning: str = ""
+    answer_warnings: tuple[Message, ...] = ()
     """Why the file has no (or only a partial) review; empty when there is nothing to say."""
     task_marks: tuple[str, ...] = ()
     """The passages of the document that are printed text, not the student's writing.
@@ -135,7 +136,7 @@ def to_view(input_file: Path, state: DocumentState, *, source_id: str) -> Docume
         text_format=state.text_format,
         answer_text=state.answer_text,
         answer_review=state.review,
-        answer_warning=state.answer_warning,
+        answer_warnings=state.answer_warnings,
         sent=sent_statuses(state),
         sent_text=state.sent_text,
         sent_map=dict(state.sent_map or {}),

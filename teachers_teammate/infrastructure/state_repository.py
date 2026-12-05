@@ -36,7 +36,7 @@ from ..domain.freshness import should_invalidate_preview_artifact
 from ..domain.page_layout import LAYOUT_VERSION, ScanBox
 from ..domain.stages import Stage, normalize_stage
 from ..domain.teacher_work import text_identity
-from ..messages import kind_of
+from ..messages import Message, detail, kind_of, message_from_record, message_record
 from .json_record_file import JsonRecordFile, RecordPolicy
 from .storage_root import document_identity, document_stem
 
@@ -183,7 +183,10 @@ def _without_orphan_sent(state: DocumentState) -> DocumentState:
 
 
 #: The record version this app writes.
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
+
+#: The record version whose remarks were sentences instead of messages.
+_SENTENCE_REMARK_VERSION = 4
 
 #: The record version before the texts were renamed, and the names it wrote them under.
 PREVIOUS_SCHEMA_VERSION = 3
@@ -204,15 +207,38 @@ _UPGRADED_FIELDS: Mapping[str, str] = {
 
 
 def _upgraded(raw: dict) -> dict:
-    """Return *raw* under the names this version reads, when it is the version before them.
+    """Return *raw* under the names this version reads, one version at a time.
 
     A known older record is read as it is, not dropped: what a run took from it — the reading,
     the answer, the layout, what was sent — is worth more than the reading again.
     """
-    if raw.get("schema_version") != PREVIOUS_SCHEMA_VERSION:
-        return raw
+    if raw.get("schema_version") == PREVIOUS_SCHEMA_VERSION:
+        raw = _renamed(raw)
+    if raw.get("schema_version") == _SENTENCE_REMARK_VERSION:
+        raw = _remarks_as_messages(raw)
+    return raw
+
+
+def _renamed(raw: dict) -> dict:
+    """Return *raw* under the names this version reads, still holding sentence remarks."""
     renamed = {now: raw[was] for was, now in _UPGRADED_FIELDS.items() if was in raw}
-    return {**raw, **renamed, "schema_version": SCHEMA_VERSION}
+    return {**raw, **renamed, "schema_version": _SENTENCE_REMARK_VERSION}
+
+
+def _remarks_as_messages(raw: dict) -> dict:
+    """Return *raw* with each stored sentence of a remark read as the message that says it."""
+    for was, now in _SENTENCE_REMARK_FIELDS.items():
+        said = raw.get(was, "")
+        raw = {key: value for key, value in raw.items() if key != was}
+        raw[now] = [message_record(detail(said))] if said else []
+    return {**raw, "schema_version": SCHEMA_VERSION}
+
+
+#: The remark fields an older record kept as one sentence, and the message lists they read as.
+_SENTENCE_REMARK_FIELDS: Mapping[str, str] = {
+    "answer_warning": "answer_warnings",
+    "evaluation_warning": "evaluation_warnings",
+}
 
 
 #: The bytes of a stored record: two indented levels, its own key order, the version as a field of
@@ -241,6 +267,23 @@ def _answer_lock(input_file: Path) -> threading.RLock:
 def _answer_of(state: DocumentState) -> tuple[str, str]:
     """Return what a decision about a document's answer was made on: its text and its source."""
     return (state.answer_text, state.answer_source_hash)
+
+
+def _remarks_of(records: object) -> tuple[Message, ...]:
+    """Return the remarks *records* holds: one this version cannot word is left out."""
+    if not isinstance(records, list):
+        return ()
+    said = (message_from_record(record) for record in records)
+    return tuple(message for message in said if message is not None)
+
+
+def _record_of(state: DocumentState) -> dict:
+    """Return *state* as the dict this store writes, its remarks as records."""
+    quiet = dataclasses.replace(state, answer_warnings=(), evaluation_warnings=())
+    data = asdict(quiet)
+    data["answer_warnings"] = [message_record(m) for m in state.answer_warnings]
+    data["evaluation_warnings"] = [message_record(m) for m in state.evaluation_warnings]
+    return data
 
 
 class StateRepository:
@@ -279,6 +322,8 @@ class StateRepository:
             # A record written before notations were tracked holds plain-looking text: this is
             # the one place the storage rule lives, so no field of the record guesses it.
             values.setdefault("text_format", PLAIN)
+            for name in _SENTENCE_REMARK_FIELDS.values():
+                values[name] = _remarks_of(raw.get(name, []))
             state = DocumentState(**values)
             # A record written before the app kept every page has one page and one original:
             # fold them into the lists the rest of the app reads.
@@ -310,7 +355,7 @@ class StateRepository:
 
     def save(self, input_file: Path, state: DocumentState) -> None:
         with _answer_lock(input_file):
-            JsonRecordFile(self.state_path_for_input(input_file), _POLICY).write(asdict(state))
+            JsonRecordFile(self.state_path_for_input(input_file), _POLICY).write(_record_of(state))
 
     def locked(self, input_file: Path) -> threading.RLock:
         """Return the lock every write of *input_file*'s record takes.
@@ -382,7 +427,7 @@ class StateRepository:
         The corrector answers in the notation of the text it was given, so the correction
         shares the state's ``text_format``.  The record's ``answer_review`` is the review
         payload of a structured proofreading answer, or ``None`` in corrections-only mode;
-        its ``answer_warning`` says why a file has no review or an incomplete one.  Its
+        its ``answer_warnings`` say why a file has no review or an incomplete one.  Its
         ``sent_text`` and ``sent_map`` are the text the proofreading was made from and its
         placeholder map (only when names were hidden), and its ``sent`` says how it was sent;
         its ``source_hash`` is the ``text_identity`` of that transcription, so a proofreading
@@ -393,7 +438,7 @@ class StateRepository:
             correction_done=bool(record.answer_text),
             answer_text=record.answer_text,
             answer_review=record.answer_review,
-            answer_warning=record.answer_warning,
+            answer_warnings=record.answer_warnings,
             sent_text=record.sent_text,
             sent_map=record.sent_map,
             sent=record.sent.to_dict() if record.sent is not None else None,
@@ -496,7 +541,7 @@ class StateRepository:
         *,
         evaluation_text: str,
         eval_config_hash: str,
-        evaluation_warning: str = "",
+        evaluation_warnings: tuple[Message, ...] = (),
         sent: SentRecord | None = None,
     ) -> DocumentState:
         """Persist evaluation output without changing earlier stages.
@@ -507,7 +552,7 @@ class StateRepository:
             state,
             evaluation_done=bool(evaluation_text),
             evaluation_text=evaluation_text,
-            evaluation_warning=evaluation_warning,
+            evaluation_warnings=evaluation_warnings,
             evaluation_sent=sent.to_dict() if sent is not None else None,
             eval_config_hash=eval_config_hash,
         )

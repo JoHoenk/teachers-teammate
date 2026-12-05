@@ -9,7 +9,12 @@ from typing import TYPE_CHECKING, NamedTuple
 from ...domain.input_payload import ImageUnit, InputPayload, TextOrigin
 from ...domain.page_preparation import PreparedPage
 from ...exceptions import PipelineInputError, RecognitionSwitchedOffError
-from ...messages import input_without_content, input_without_units, recognition_off
+from ...messages import (
+    Message,
+    input_without_content,
+    input_without_units,
+    recognition_off,
+)
 
 if TYPE_CHECKING:
     from ...config import OcrConfig
@@ -28,7 +33,7 @@ class PreparedInput(NamedTuple):
     reading_hint: str | None
     """Text that replaces OCR (TXT file or PDF text layer); ``None`` when OCR is needed."""
     text_origin: TextOrigin | None
-    text_layer_note: str | None = None
+    text_layer_note: Message | None = None
     """Why a PDF's text layer was not used and OCR runs instead; ``None`` otherwise."""
     page_images: tuple[Path, ...] = ()
     """Every page rendered for the scan, in page order, when the units are not images.

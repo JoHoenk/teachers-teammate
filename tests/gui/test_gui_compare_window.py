@@ -227,7 +227,7 @@ def _result(candidate: Candidate, *, text: str, seconds: float) -> ComparedResul
         seconds=seconds,
         fell_back=False,
         left_out=0,
-        warning="",
+        warnings=(),
         sent=None,
         digest="",
         exchange="",

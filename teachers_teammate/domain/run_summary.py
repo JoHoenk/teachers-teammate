@@ -45,7 +45,7 @@ class FileOutcome:
     status: FileStatus
     error: Message | None = None
     """Why the file failed or was left out; ``None`` when it was saved or stopped."""
-    warnings: tuple[str, ...] = ()
+    warnings: tuple[Message, ...] = ()
     """Remarks about a saved file (a stage that fell back); empty when every stage succeeded."""
     stopped_stage: str = ""
     """With ``STOPPED``: the step the stop cut short; empty when the file did not get that far."""

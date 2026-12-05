@@ -10,6 +10,15 @@ from pathlib import Path
 from ...domain.formatted_text import PLAIN, TextFormat
 from ...domain.page_layout import ScanBox
 from ...domain.performance_estimate import SpeedStep
+from ...domain.run_events import (
+    PageRead,
+    PagesPrepared,
+    PlacingLines,
+    ReadingDone,
+    StepSource,
+    StepStarted,
+    TextLayerUnused,
+)
 from ...domain.stages import ProgressStage, Stage
 from ...domain.teacher_work import TeacherWork, TranscriptionWork
 from ...exceptions import (
@@ -27,11 +36,8 @@ from ...messages import (
     message_of,
     preprocessing_failed,
     preview_save_failed,
-    recognition_off,
 )
-from ...texts import report as report_text
 from ..engines import PageReadingService, ScanPlaces
-from ..ports import OnOcrDoneFn, Reporter
 from ._freshness import CacheContext
 from ._preprocess import PreparedInput, PreprocessService
 from ._results import stopped_result
@@ -40,15 +46,9 @@ from ._shared import StageShared, stage_error
 _logger = logging.getLogger(__name__)
 
 
-def _report_preparation(reporter: Reporter, prepared: PreparedInput) -> None:
-    """Say what the automatic preparation did with the pages of the file."""
-    if not prepared.ocr_inputs:
-        reporter.status(report_text.PREPROCESSING_TEXT_INPUT)
-    elif not prepared.steps:
-        reporter.status(report_text.PREPROCESSING_NO_STEPS)
-    else:
-        applied = ", ".join(dict.fromkeys(prepared.steps))
-        reporter.status(report_text.preprocessing_done(applied, len(prepared.ocr_inputs)))
+def _preparation(file: Path, prepared: PreparedInput) -> PagesPrepared:
+    """Return what the automatic preparation did with the pages of *file*, as an event."""
+    return PagesPrepared(file=file, steps=tuple(prepared.steps), pages=len(prepared.ocr_inputs))
 
 
 @dataclass(frozen=True)
@@ -82,27 +82,26 @@ class ReadingStage:
         page_reading: PageReadingService,
         scan_places: ScanPlaces | None = None,
         recognize: bool = True,
-        on_ocr_done: OnOcrDoneFn | None = None,
     ) -> None:
         self._shared = shared
         self._preprocess_service = preprocess_service
         self._page_reading = page_reading
         self._scan_places = scan_places
         self._recognize = recognize
-        self._on_ocr_done = on_ocr_done
 
-    def run(self, file: Path, ctx: CacheContext, *, announce: bool = True) -> Reading:
+    def run(self, file: Path, ctx: CacheContext, *, in_reading_pass: bool = False) -> Reading:
         """Return what *file* was read as, from the cache or by reading its pages.
 
-        *announce* off keeps ``on_ocr_done`` quiet: the reading pass of a run reads a file before
-        its turn, and the turn itself says the reading is done.
+        *in_reading_pass* marks a reading made ahead of the file's turn.
         """
         cache_state = ctx.state
         if cache_state.ocr_done and cache_state.reading:
-            return self._load_ocr_from_cache(file, ctx, announce=announce)
-        return self._run_preprocess_and_ocr(file, ctx, announce=announce)
+            return self._load_ocr_from_cache(file, ctx, in_reading_pass=in_reading_pass)
+        return self._run_preprocess_and_ocr(file, ctx, in_reading_pass=in_reading_pass)
 
-    def _load_ocr_from_cache(self, file: Path, ctx: CacheContext, *, announce: bool) -> Reading:
+    def _load_ocr_from_cache(
+        self, file: Path, ctx: CacheContext, *, in_reading_pass: bool
+    ) -> Reading:
         cache_state = ctx.state
         preview_img = cache_state.preview_img
         source_image_str = cache_state.source_image or preview_img
@@ -123,25 +122,30 @@ class ReadingStage:
                 pass
             except OSError as exc:
                 _logger.warning("Cannot store the preview image of %s: %s", file.name, kind_of(exc))
-        self._shared.reporter.status(report_text.CACHED_OCR)
-        if announce and self._on_ocr_done:
-            self._on_ocr_done(str(file.resolve()), file.name)
+        self._shared.events(
+            StepStarted(step=ProgressStage.OCR, source=StepSource.STORED, file=file)
+        )
+        self._say_reading_done(file, pages=0, in_reading_pass=in_reading_pass)
         return Reading(preview_img=preview_img, source_image=source_image, ctx=ctx)
 
-    def _run_preprocess_and_ocr(self, file: Path, ctx: CacheContext, *, announce: bool) -> Reading:
+    def _run_preprocess_and_ocr(
+        self, file: Path, ctx: CacheContext, *, in_reading_pass: bool
+    ) -> Reading:
         """Prepare the pages of *file* and read them, or take the text the file already has."""
         fix = _teacher_fix(ctx.texts.work)
         prepared = self._prepared(file, fix)
         pages: Sequence[Path] = prepared.ocr_inputs or prepared.page_images
         preview_img, ctx = self._persist_preview(file, ctx, prepared, pages)
-        _report_preparation(self._shared.reporter, prepared)
+        self._shared.events(_preparation(file, prepared))
         fix = fix if prepared.reading_hint is None else None
         if fix is not None:
             prepared = prepared._replace(reading_hint=fix.text)
         if self._shared.stopping() and prepared.reading_hint is None:
             raise stopped_result(Stage.OCR, preview_img=preview_img)
         try:
-            ctx = self._run_ocr(file, prepared, preview_img, ctx, fix=fix, announce=announce)
+            ctx = self._run_ocr(
+                file, prepared, preview_img, ctx, fix=fix, in_reading_pass=in_reading_pass
+            )
         except RunStoppedError as exc:
             raise stopped_result(Stage.OCR, preview_img=preview_img) from exc
         return Reading(preview_img=preview_img, source_image=prepared.source_image, ctx=ctx)
@@ -149,15 +153,12 @@ class ReadingStage:
     def _prepared(self, file: Path, fix: TranscriptionWork | None) -> PreparedInput:
         """Return the pages of *file*, prepared; raises when the file cannot be read."""
         if file.suffix.lower() != ".txt":
-            self._shared.reporter.status(report_text.PREPROCESSING)
             self._shared.notify(file, ProgressStage.PREPROCESSING)
         try:
             if self._recognize or fix is not None:
                 return self._preprocess_service.preprocess_input(file)
             return self._preprocess_service.preprocess_input(file, allow_images=False)
         except RecognitionSwitchedOffError as exc:
-            # The line names the reason alone: the run already said which file it is on.
-            self._shared.reporter.status(report_text.file_skipped(str(recognition_off(""))))
             raise FileSkipped(message_of(exc)) from exc
         except (OSError, ValueError, RuntimeError, PipelineInputError) as exc:
             raise stage_error(preprocessing_failed, exc, StageErrorKind.PREPROCESSING) from exc
@@ -192,8 +193,9 @@ class ReadingStage:
         except OSError as exc:
             raise stage_error(preview_save_failed, exc, StageErrorKind.STORAGE) from exc
 
-    def _report_ocr_page(self, page: int, total: int) -> None:
-        self._shared.reporter.status(report_text.ocr_page(page, total))
+    def _say_reading_done(self, file: Path, *, pages: int, in_reading_pass: bool) -> None:
+        """Say that the pages of *file* are read."""
+        self._shared.events(ReadingDone(pages=pages, file=file, in_reading_pass=in_reading_pass))
 
     def _run_ocr(
         self,
@@ -203,7 +205,7 @@ class ReadingStage:
         ctx: CacheContext,
         *,
         fix: TranscriptionWork | None = None,
-        announce: bool = True,
+        in_reading_pass: bool = False,
     ) -> CacheContext:
         """Read the pages of *prepared*, or take the text it already carries; record the text.
 
@@ -218,11 +220,12 @@ class ReadingStage:
             reading = reading_hint
             if fix is not None:
                 text_format = fix.text_format
-                self._shared.reporter.status(report_text.USED_TRANSCRIPTION)
+                source = StepSource.TEACHER
             elif prepared.text_origin == "pdf_text_layer":
-                self._shared.reporter.status(report_text.USED_PDF_TEXT)
+                source = StepSource.PDF_TEXT
             else:
-                self._shared.reporter.status(report_text.USED_TEXT_INPUT)
+                source = StepSource.TEXT_FILE
+            self._shared.events(StepStarted(step=ProgressStage.OCR, source=source, file=file))
         else:
             reading, text_format, page_count, layout = self._read_pages(file, prepared)
 
@@ -244,9 +247,7 @@ class ReadingStage:
             raise stage_error(cache_save_failed, exc, StageErrorKind.STORAGE) from exc
 
         if reading_hint is None:
-            self._shared.reporter.status(report_text.ocr_done(page_count))
-            if announce and self._on_ocr_done:
-                self._on_ocr_done(str(file.resolve()), file.name)
+            self._say_reading_done(file, pages=page_count, in_reading_pass=in_reading_pass)
 
         return ctx
 
@@ -256,13 +257,11 @@ class ReadingStage:
         """Read the pages with the run's engine; return the text, its format, the page count and
         where the lines of the pages stand in that text."""
         if prepared.text_layer_note:
-            self._shared.reporter.status(report_text.pdf_text_layer_note(prepared.text_layer_note))
-        self._shared.reporter.status(report_text.RUNNING_OCR)
+            self._shared.events(TextLayerUnused(note=prepared.text_layer_note, file=file))
         self._shared.notify(file, ProgressStage.OCR)
 
         def page_started(page: int, total: int) -> None:
-            if total > 1:
-                self._report_ocr_page(page, total)
+            self._shared.events(PageRead(page=page, total=total, file=file))
             self._shared.sampler.begin_sample(SpeedStep.READING)
 
         def page_done(text: str) -> None:
@@ -280,7 +279,7 @@ class ReadingStage:
                 name=file.name,
                 on_page=page_started,
                 on_page_done=page_done,
-                on_wait=lambda: self._shared.reporter.status(report_text.PLACING_LINES),
+                on_wait=lambda: self._shared.events(PlacingLines(file=file)),
             )
         finally:
             if pending is not None:

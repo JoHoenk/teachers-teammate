@@ -9,7 +9,7 @@ from teachers_teammate.application.ports import ProviderPlugins
 from teachers_teammate.application.providers import ProviderService
 from teachers_teammate.domain.model_listing import ModelListing
 from teachers_teammate.domain.ollama_snapshot import InstalledModel, ServerSnapshot
-from teachers_teammate.messages import detail, model_list_no_key
+from teachers_teammate.messages import check_cannot_connect, detail, model_list_no_key
 
 from tests.conftest import make_api_keys
 
@@ -151,14 +151,16 @@ def test_an_unreachable_ollama_says_why_instead_of_listing_nothing() -> None:
     Then   the listing is a failed one that carries the reason without the check line's
            mark, so a picker can say why in its own line instead of showing an empty list
     """
-    server = FakeOllamaServer(answer=ServerSnapshot(unreachable="✗ Cannot connect to Ollama"))
+    server = FakeOllamaServer(
+        answer=ServerSnapshot(unreachable=check_cannot_connect("http://127.0.0.1:11434"))
+    )
     providers = _service_with(server)
 
     listing = providers.list_provider_models_checked("ollama", base_url="http://127.0.0.1:11434")
 
     assert listing.models == []
     assert listing.source == "failed"
-    assert listing.reason == detail("Cannot connect to Ollama")
+    assert listing.reason == check_cannot_connect("http://127.0.0.1:11434")
 
 
 def test_failed_listing_is_asked_again_while_a_live_one_is_remembered() -> None:

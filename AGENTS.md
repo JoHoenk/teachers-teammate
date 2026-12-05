@@ -145,6 +145,9 @@ Dependencies point inward: domain ← application ← infrastructure, presentati
   `patch.dict(sys.modules, {"langchain_anthropic": None})` and expect `RuntimeError`.
 - A double of a port lives in `tests/fakes/`, typed as its Protocol. A service test hands it to
   `build_app_services()`; it never patches the adapter's module.
+- A run's narrative in a test is `tests/fakes/recorded_events.py:RecordedEvents`; a test checks
+  events, not sentences. The lines a teacher reads are held to the byte by
+  `tests/integration/test_run_narrative.py`.
 - A teacher-visible change adds or updates its `UseCase` and its criteria in
   `docs/requirements/`, and its tests carry `use_case`. A test of a product rule carries `rule`.
 - Real reader models only in tests marked `needs_reader_models`; others use `fake_reader_store`. No

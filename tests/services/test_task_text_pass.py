@@ -10,22 +10,7 @@ from teachers_teammate.domain.task_text import TaskTextFound
 from teachers_teammate.application.run._results import ProcessingResult
 from teachers_teammate.messages import detail
 from teachers_teammate.application.run._task_text_pass import mark_task_text
-
-
-class _Reporter:
-    """A reporter that only records the lines it was given."""
-
-    def __init__(self) -> None:
-        self.lines: list[str] = []
-
-    def status(self, line: str) -> None:
-        self.lines.append(line)
-
-    def warn(self, line: str) -> None:  # pragma: no cover - the pass warns about nothing
-        self.lines.append(line)
-
-    def error(self, line: str) -> None:  # pragma: no cover - the pass reports no error
-        self.lines.append(line)
+from tests.fakes.recorded_events import RecordedEvents
 
 
 def _files(tmp_path: Path, count: int) -> list[Path]:
@@ -42,7 +27,7 @@ def test_the_pass_reads_every_file_before_the_first_is_proofread(tmp_path: Path)
     files = _files(tmp_path, 3)
     read: list[str] = []
     seen: list[Path] = []
-    reporter = _Reporter()
+    events = RecordedEvents()
 
     def mark(queued: Sequence[Path]) -> TaskTextFound:
         seen.extend(queued)
@@ -53,9 +38,9 @@ def test_the_pass_reads_every_file_before_the_first_is_proofread(tmp_path: Path)
     reading = mark_task_text(
         files,
         read=lambda file: read.append(file.name),
+        events=events,
         mark=mark,
         stopping=lambda: False,
-        reporter=reporter,
         started=lambda file, index, total: started.append((file.name, index, total)),
     )
 
@@ -64,7 +49,7 @@ def test_the_pass_reads_every_file_before_the_first_is_proofread(tmp_path: Path)
     assert seen == files
     assert reading.found is not None and reading.found.documents == 3
     assert reading.unread == {}
-    assert any("3 of 3 documents (1 worksheet)" in line for line in reporter.lines)
+    assert any("3 of 3 documents (1 worksheet)" in line for line in events.texts())
 
 
 def test_a_stop_keeps_what_was_read_and_marks_nothing(tmp_path: Path) -> None:
@@ -75,13 +60,14 @@ def test_a_stop_keeps_what_was_read_and_marks_nothing(tmp_path: Path) -> None:
     """
     files = _files(tmp_path, 3)
     read: list[str] = []
+    events = RecordedEvents()
 
     reading = mark_task_text(
         files,
         read=lambda file: read.append(file.name),
+        events=events,
         mark=lambda queued: TaskTextFound(documents=3),
         stopping=lambda: len(read) == 2,
-        reporter=_Reporter(),
     )
 
     assert reading.found is None
@@ -97,6 +83,7 @@ def test_a_file_stopped_while_it_is_read_ends_the_pass(tmp_path: Path) -> None:
     files = _files(tmp_path, 3)
     read: list[str] = []
     marked: list[Sequence[Path]] = []
+    events = RecordedEvents()
 
     def reader(file: Path) -> ProcessingResult | None:
         read.append(file.name)
@@ -105,9 +92,9 @@ def test_a_file_stopped_while_it_is_read_ends_the_pass(tmp_path: Path) -> None:
     reading = mark_task_text(
         files,
         read=reader,
+        events=events,
         mark=lambda queued: marked.append(queued) or TaskTextFound(),
         stopping=lambda: False,
-        reporter=_Reporter(),
     )
 
     assert reading.found is None
@@ -125,6 +112,7 @@ def test_a_file_that_cannot_be_read_is_left_to_the_second_pass(tmp_path: Path) -
     files = _files(tmp_path, 3)
     read: list[str] = []
     marked: list[Sequence[Path]] = []
+    events = RecordedEvents()
 
     failed = ProcessingResult.failure(detail("the scan could not be opened"))
 
@@ -137,9 +125,9 @@ def test_a_file_that_cannot_be_read_is_left_to_the_second_pass(tmp_path: Path) -
     reading = mark_task_text(
         files,
         read=reader,
+        events=events,
         mark=lambda queued: marked.append(queued) or TaskTextFound(documents=0),
         stopping=lambda: False,
-        reporter=_Reporter(),
     )
 
     assert read == ["sheet0.png", "sheet2.png"]
@@ -156,6 +144,7 @@ def test_an_unexpected_error_fails_that_file_alone(tmp_path: Path) -> None:
     """
     files = _files(tmp_path, 3)
     read: list[str] = []
+    events = RecordedEvents()
 
     def reader(file: Path) -> None:
         if file.name == "sheet0.png":
@@ -165,9 +154,9 @@ def test_an_unexpected_error_fails_that_file_alone(tmp_path: Path) -> None:
     reading = mark_task_text(
         files,
         read=reader,
+        events=events,
         mark=lambda queued: TaskTextFound(),
         stopping=lambda: False,
-        reporter=_Reporter(),
     )
 
     assert read == ["sheet1.png", "sheet2.png"]

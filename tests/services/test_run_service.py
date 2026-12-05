@@ -9,7 +9,6 @@ from unittest.mock import MagicMock, patch
 import pytest
 from teachers_teammate.application import run as run_package
 from teachers_teammate.application.run import RunService
-from teachers_teammate.application.ports import ProgressCallbacks
 from teachers_teammate.composition import AppServices, FileParts, Overrides, build_app_services
 from teachers_teammate.domain.anonymization import AnonymizerConfig
 from teachers_teammate.domain.proofreading.review import fits
@@ -21,7 +20,7 @@ from teachers_teammate.infrastructure.power import KEEP_AWAKE_REASON
 from tests.conftest import fake_reader_store, make_config
 from tests.fakes.fake_result_cache import FakeResultCache
 from tests.fakes.fake_ollama import FakeOllama, ProofreadingAnswers
-from tests.fakes.fake_reporter import FakeReporter
+from tests.fakes.recorded_events import RecordedEvents
 from ._service_helpers import _build_services, _make_svc, reader_models_in_place
 
 
@@ -42,9 +41,9 @@ def _batch(monkeypatch: pytest.MonkeyPatch, summary: RunSummary | None = None) -
     return batch
 
 
-def _run(svc: AppServices, cfg, files=(), **kwargs) -> RunSummary:
-    """Run *files* through *svc*, reporting into a reporter the test throws away."""
-    return svc.run.run_selected(cfg, list(files), reporter=FakeReporter(), **kwargs)
+def _run(svc: AppServices, cfg, files=(), *, events=None, **kwargs) -> RunSummary:
+    """Run *files* through *svc*, into an event sink the test throws away."""
+    return svc.run.run_selected(cfg, list(files), events=events or RecordedEvents(), **kwargs)
 
 
 class _RecordingBlocker:
@@ -203,11 +202,13 @@ def test_run_selected_refuses_a_run_whose_requirement_is_unmet(
         source = cfg.input_dir / "essay.txt"
         source.write_text("Der Hund habe laut gebellt.", encoding="utf-8")
 
-        summary = _run(svc, cfg, [source])
+        events = RecordedEvents()
+        summary = _run(svc, cfg, [source], events=events)
 
     assert summary.status is RunStatus.FAILED
     assert summary.error is not None
     assert summary.error.key is MessageKey.RUN_NOT_READY
+    assert events.kinds() == ["Remark", "RunFinished"]
     assert str(summary.error) == ("The run did not start. Model 'qwen2.5:1b' is not downloaded.")
     batch.assert_not_called()
     assert blocker.events == []
@@ -251,39 +252,38 @@ def test_run_selected_does_not_hold_when_keep_awake_is_off(
     assert (state.enabled, state.held, state.available) == (False, False, False)
 
 
-def test_run_selected_reports_the_keep_awake_state_and_a_refusal(
+def test_run_selected_tells_the_run_the_keep_awake_state_it_was_given(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    Given  a blocker the system refuses, and a progress bundle with on_keep_awake
+    Given  a blocker the system refuses
     When   run_selected() is called
-    Then   the callback gets enabled=True, held=False once, before the batch is built
+    Then   the run is told the computer was asked for, and not held: it says so in RunStarted
     """
-    seen: list = []
-    _batch(monkeypatch)
+    batch = _batch(monkeypatch)
     svc = _build_services(keep_awake=_RecordingBlocker(grants=False).hold)
 
-    _run(svc, make_config(tmp_path), progress=ProgressCallbacks(on_keep_awake=seen.append))
+    _run(svc, make_config(tmp_path))
 
-    assert len(seen) == 1
-    assert (seen[0].enabled, seen[0].held) == (True, False)
+    state = batch.call_args.kwargs["dependencies"].keep_awake
+    assert (state.enabled, state.held) == (True, False)
 
 
-def test_run_selected_forwards_progress_callbacks_to_the_batch(
+def test_run_selected_hands_the_callers_events_to_the_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
     Given  the application's services
-    When   run_selected() is called with a ProgressCallbacks bundle
-    Then   the same bundle is passed to the batch as ``progress``
+    When   run_selected() is called with a callable that takes the run's events
+    Then   the run is given that same callable
     """
     batch = _batch(monkeypatch)
     svc = _make_svc()
-    progress = ProgressCallbacks(on_stage_started=MagicMock())
+    events = RecordedEvents()
 
-    _run(svc, make_config(tmp_path), progress=progress)
+    _run(svc, make_config(tmp_path), events=events)
 
-    assert batch.call_args.kwargs["progress"] is progress
+    assert batch.call_args.kwargs["dependencies"].events is events
 
 
 def test_run_preview_only_prepares_the_files_of_one_batch(
@@ -300,7 +300,7 @@ def test_run_preview_only_prepares_the_files_of_one_batch(
     batch = _batch(monkeypatch, summary)
     svc = _make_svc()
 
-    result = svc.run.run_preview_only(cfg, [], reporter=FakeReporter())
+    result = svc.run.run_preview_only(cfg, [], events=RecordedEvents())
 
     assert batch.call_args.args == (cfg, [])
     batch.return_value.run_preview_only.assert_called_once()
@@ -378,7 +378,7 @@ def test_a_run_through_the_services_leaves_a_document_the_check_tab_loads(
         source.write_text(raw, encoding="utf-8")
         services = build_app_services(files=FileParts(models=fake_reader_store(tmp_path)))
 
-        summary = services.run.run_selected(cfg, [source], reporter=FakeReporter())
+        summary = services.run.run_selected(cfg, [source], events=RecordedEvents())
         view = services.documents.load_view(cfg, source)
 
     assert isinstance(services.run, RunService)
@@ -425,7 +425,7 @@ def test_the_run_and_the_check_tab_reach_one_cache(tmp_path: Path) -> None:
             files=FileParts(models=fake_reader_store(tmp_path)),
         )
 
-        summary = services.run.run_selected(cfg, [source], reporter=FakeReporter())
+        summary = services.run.run_selected(cfg, [source], events=RecordedEvents())
         view = services.documents.load_view(cfg, source)
 
     assert summary.exit_code == 0

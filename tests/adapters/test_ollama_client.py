@@ -22,10 +22,18 @@ from teachers_teammate.exceptions import (
     RunStoppedError,
 )
 from teachers_teammate.infrastructure import ollama_client
-from tests.fakes.fake_reporter import FakeReporter
 from teachers_teammate.infrastructure.ollama_client import OllamaClient
-from teachers_teammate.infrastructure.ollama_request import ChatStats
-from teachers_teammate.messages import MessageKey
+from teachers_teammate.messages import (
+    Message,
+    MessageKey,
+    check_cannot_connect,
+    check_timed_out,
+    check_unexpected,
+    context_truncated,
+    detail,
+    message_of,
+    vision_not_supported,
+)
 
 
 @pytest.fixture
@@ -711,22 +719,6 @@ def test_client_passes_its_timeout_to_the_ollama_library(monkeypatch) -> None:
 # ── OllamaClient.check_model ───────────────────────────────────────────────
 
 
-class _RecordingReporter:
-    """Minimal Reporter implementation recording warnings for assertions."""
-
-    def __init__(self) -> None:
-        self.warnings: list[str] = []
-
-    def status(self, line: str) -> None:
-        _ = line
-
-    def warn(self, line: str) -> None:
-        self.warnings.append(line)
-
-    def error(self, line: str) -> None:
-        self.warnings.append(line)
-
-
 def _make_check_model_ollama(
     models: list[str], show_resp: object, ps_models: list[str] | None = None
 ) -> MagicMock:
@@ -750,37 +742,35 @@ def _make_check_model_ollama(
 
 
 @pytest.mark.use_case("Model_Category_Guidance")
-def test_check_model_warns_for_non_vision_model(monkeypatch) -> None:
+def test_check_model_reports_a_model_that_cannot_read_images(monkeypatch) -> None:
     """
     Given  an installed model whose capabilities contain no "vision"
     When   check_model is called
-    Then   a warning is reported through the reporter
+    Then   it returns the message about a model that cannot read scans
     """
     show_resp = MagicMock()
     show_resp.capabilities = ["completion"]
     mock_ollama = _make_check_model_ollama(["llama3:latest"], show_resp)
     monkeypatch.setitem(sys.modules, "ollama", mock_ollama)
 
-    reporter = _RecordingReporter()
-    OllamaClient("http://127.0.0.1:11434").check_model("llama3:latest", reporter)
-    assert any("may not support vision" in w for w in reporter.warnings)
+    findings = OllamaClient("http://127.0.0.1:11434").check_model("llama3:latest")
+    assert findings == (vision_not_supported("llama3:latest"),)
 
 
 @pytest.mark.use_case("Model_Category_Guidance")
-def test_check_model_no_warning_for_vision_model(monkeypatch) -> None:
+def test_check_model_says_nothing_about_a_vision_model(monkeypatch) -> None:
     """
     Given  an installed model with the "vision" capability
     When   check_model is called
-    Then   no vision warning is reported
+    Then   it returns nothing to say
     """
     show_resp = MagicMock()
     show_resp.capabilities = ["completion", "vision"]
     mock_ollama = _make_check_model_ollama(["qwen3-vl:8b"], show_resp)
     monkeypatch.setitem(sys.modules, "ollama", mock_ollama)
 
-    reporter = _RecordingReporter()
-    OllamaClient("http://127.0.0.1:11434").check_model("qwen3-vl:8b", reporter)
-    assert not any("may not support vision" in w for w in reporter.warnings)
+    findings = OllamaClient("http://127.0.0.1:11434").check_model("qwen3-vl:8b")
+    assert findings == ()
 
 
 def test_check_model_gives_up_on_a_server_that_never_answers(stalling_server) -> None:
@@ -792,9 +782,7 @@ def test_check_model_gives_up_on_a_server_that_never_answers(stalling_server) ->
     started = time.monotonic()
 
     with pytest.raises(OllamaUnreachableError):
-        OllamaClient(stalling_server, timeout=0.2).check_model(
-            "gemma4:e4b", reporter=FakeReporter()
-        )
+        OllamaClient(stalling_server, timeout=0.2).check_model("gemma4:e4b")
 
     assert time.monotonic() - started < 5.0
 
@@ -872,13 +860,15 @@ def test_chat_raises_when_the_answer_was_cut_off(monkeypatch) -> None:
     """
     Given  a stream whose last chunk reports done_reason="length"
     When   OllamaClient.chat() is called
-    Then   ResponseTruncatedError explaining the working memory is raised, not the partial text
+    Then   ResponseTruncatedError carrying the working-memory message is raised, not the partial text
     """
     mock_ollama = _make_chat_mock_with_done_reason(["Der Text bricht hier ab"], "length")
     monkeypatch.setitem(sys.modules, "ollama", mock_ollama)
 
-    with pytest.raises(ResponseTruncatedError, match="too long for the model's working memory"):
+    with pytest.raises(ResponseTruncatedError) as raised:
         OllamaClient("http://127.0.0.1:11434").chat("m", "hi")
+
+    assert message_of(raised.value) == context_truncated()
 
 
 def test_chat_with_stats_returns_the_cut_off_answer_and_its_marker(monkeypatch) -> None:
@@ -1012,11 +1002,12 @@ def test_chat_refuses_a_request_that_cannot_fit_the_context_window(monkeypatch) 
         "Ein Satz mit vielen Wörtern. " * 500
     )  # ~14.5k characters, ~4.8k tokens: twice that > 8192
 
-    with pytest.raises(ResponseTruncatedError, match="too long for the model's working memory"):
+    with pytest.raises(ResponseTruncatedError) as raised:
         OllamaClient("http://127.0.0.1:11434").chat(
             "m", too_long, options=proofreading_options(0.7, BASE_NUM_CTX)
         )
 
+    assert message_of(raised.value) == context_truncated()
     mock_ollama.Client.return_value.chat.assert_not_called()
 
 
@@ -1057,13 +1048,15 @@ def test_chat_reports_a_window_spent_on_thinking_as_cut_off_not_empty(monkeypatc
     """
     Given  a reasoning model whose whole window went into thinking: no text, done_reason="length"
     When   OllamaClient.chat() is called
-    Then   ResponseTruncatedError (working memory) is raised, not "model returned an empty response"
+    Then   ResponseTruncatedError carrying the working-memory message is raised, not the empty answer
     """
     mock_ollama = _make_chat_mock_with_done_reason([""], "length")
     monkeypatch.setitem(sys.modules, "ollama", mock_ollama)
 
-    with pytest.raises(ResponseTruncatedError, match="working memory"):
+    with pytest.raises(ResponseTruncatedError) as raised:
         OllamaClient("http://127.0.0.1:11434").chat("m", "hi")
+
+    assert message_of(raised.value) == context_truncated()
 
 
 def test_chat_still_reports_an_empty_answer_that_ended_normally(monkeypatch) -> None:
@@ -1245,22 +1238,25 @@ def test_a_snapshot_asks_the_server_once_for_the_models_it_holds(monkeypatch) ->
     assert snapshot.tags == ["gemma4:e4b", "glm-ocr:q8_0"]
     assert snapshot.digest_of("glm-ocr:q8_0") == "sha256:bbb"
     assert snapshot.sizes() == {"gemma4:e4b": 1_000_000_000, "glm-ocr:q8_0": 1_000_000_000}
-    assert snapshot.unreachable == ""
+    assert snapshot.unreachable is None
     assert mock_client.list.call_count == 1
 
 
 @pytest.mark.parametrize(
     ("error", "expected"),
     [
-        (ConnectionError("Connection refused"), "Cannot connect to Ollama"),
-        (TimeoutError("timeout"), "Connection timed out"),
-        (RuntimeError("The read operation timed out"), "Connection timed out"),
-        (RuntimeError("boom"), "Unexpected error contacting Ollama"),
+        (ConnectionError("Connection refused"), check_cannot_connect("http://127.0.0.1:11434")),
+        (TimeoutError("timeout"), check_timed_out("http://127.0.0.1:11434")),
+        (
+            RuntimeError("The read operation timed out"),
+            check_timed_out("http://127.0.0.1:11434"),
+        ),
+        (RuntimeError("boom"), check_unexpected(detail("boom"))),
     ],
     ids=["cannot-connect", "timed-out", "httpx-timed-out", "unexpected"],
 )
 def test_a_snapshot_of_a_server_that_cannot_be_asked_says_why(
-    monkeypatch, error: Exception, expected: str
+    monkeypatch, error: Exception, expected: Message
 ) -> None:
     """
     Given  a server whose model list cannot be read, for each kind of failure
@@ -1275,60 +1271,15 @@ def test_a_snapshot_of_a_server_that_cannot_be_asked_says_why(
 
     assert snapshot.tags == []
     assert snapshot.sizes() == {}
-    assert expected in snapshot.unreachable
+    assert snapshot.unreachable == expected
 
 
-# ── The statistics sink ────────────────────────────────────────────────────
-
-
-def test_the_sink_receives_the_statistics_of_a_request(monkeypatch) -> None:
+def test_the_client_keeps_no_sink_and_answers_with_its_statistics(monkeypatch) -> None:
     """
-    Given  a client with a statistics sink and a stream that reports its token counts
+    Given  the app's client
     When   chat() is called
-    Then   the sink is handed the model and the statistics, and the text comes back as before
-    """
-    mock_ollama = _make_chat_mock_with_done_reason(
-        ["Fertig."], "stop", prompt_eval_count=900, eval_count=120
-    )
-    monkeypatch.setitem(sys.modules, "ollama", mock_ollama)
-    seen: list[tuple[str, ChatStats]] = []
-
-    text = OllamaClient(
-        "http://127.0.0.1:11434", stats_sink=lambda model, stats: seen.append((model, stats))
-    ).chat("gemma4:e4b", "hi")
-
-    assert text == "Fertig."
-    assert len(seen) == 1
-    model, stats = seen[0]
-    assert model == "gemma4:e4b"
-    assert stats.prompt_eval_count == 900
-    assert stats.eval_count == 120
-
-
-def test_the_sink_also_sees_a_request_whose_answer_was_cut_off(monkeypatch) -> None:
-    """
-    Given  a stream that stops at the context window
-    When   chat() refuses the cut-off answer
-    Then   the sink was told about the request anyway: it cost the time the server reported
-    """
-    mock_ollama = _make_chat_mock_with_done_reason(["Der Text"], "length")
-    monkeypatch.setitem(sys.modules, "ollama", mock_ollama)
-    seen: list[ChatStats] = []
-
-    with pytest.raises(ResponseTruncatedError):
-        OllamaClient(
-            "http://127.0.0.1:11434", stats_sink=lambda _model, stats: seen.append(stats)
-        ).chat("m", "hi")
-
-    assert len(seen) == 1
-    assert seen[0].truncated is True
-
-
-def test_a_client_without_a_sink_still_answers(monkeypatch) -> None:
-    """
-    Given  a client built without a statistics sink
-    When   chat() is called
-    Then   the answer comes back and nothing else is needed
+    Then   the answer comes back with what the server reported of it, which is where a caller
+           reads what the request cost: the client keeps no sink to report it to
     """
     mock_ollama = _make_chat_mock_ollama(["Hallo", " Welt"])
     monkeypatch.setitem(sys.modules, "ollama", mock_ollama)

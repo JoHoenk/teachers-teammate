@@ -15,20 +15,17 @@ from pathlib import Path
 import threading
 
 from ...domain.formatted_text import TextFormat
+from ...domain.run_events import Events
 from ...domain.task_text import Segment, locate
 from ...domain.text import Text
 from ...exceptions import FileSkipped, RunStoppedError, StageError, StageErrorKind
 from ...messages import file_gone, input_read_failed, message_of
-from ...texts import report as report_text
 from ..engines import PageReadingService, ProofreadText, ScanPlaces
 from ..ports import (
     DocumentWriter,
     Evaluator,
     InputReader,
     NameHider,
-    OnOcrDoneFn,
-    OnStageStartedFn,
-    Reporter,
 )
 from ._freshness import CacheContext, CacheReconciliationService
 from ._names import NameHiding
@@ -53,8 +50,8 @@ class FileProcessorDeps:
     cache_service: CacheReconciliationService
     reader: InputReader
     """Reads what one file holds: the hash that keys the teacher's work on it, and its pages."""
-    reporter: Reporter
-    """Where the file's lines, its warnings and its failure go; a run words none of them."""
+    events: Events
+    """What the file says as it goes: which step began, when its pages are read."""
     writer: DocumentWriter
     """Writes the output files of this run: the Word document and the text files."""
     preprocess_service: PreprocessService
@@ -74,8 +71,6 @@ class FileProcessorDeps:
     """Whether scans are read.  Off, a file that needs text recognition is skipped; text files,
     PDFs with a text layer and files whose recognised text is already stored are not."""
     stop_event: threading.Event | None = None
-    on_ocr_done: OnOcrDoneFn | None = None
-    on_stage_started: OnStageStartedFn | None = None
     stats: RunStatsCollector | None = None
     """Turns the requests of each step into a sample of how fast this machine is; ``None``
     when nothing measures the run (a test, a tool)."""
@@ -90,24 +85,22 @@ class FileProcessor:
 
     def __init__(self, config: FileProcessorDeps) -> None:
         shared = StageShared(
-            reporter=config.reporter,
             sampler=StepSampler(config.stats),
             cache_service=config.cache_service,
             language=config.language,
+            events=config.events,
             stop_event=config.stop_event,
-            on_stage_started=config.on_stage_started,
         )
         self._shared = shared
         self._text_anonymizer = config.text_anonymizer
         self._correction = config.correction
-        self._names = NameHiding(anonymizer=config.anonymizer, reporter=config.reporter)
+        self._names = NameHiding(anonymizer=config.anonymizer, events=config.events)
         self._reading = ReadingStage(
             shared,
             preprocess_service=config.preprocess_service,
             page_reading=config.page_reading,
             scan_places=config.scan_places,
             recognize=config.recognize,
-            on_ocr_done=config.on_ocr_done,
         )
         self._proofreading = CorrectionStage(
             shared, correction=config.correction, names=self._names
@@ -150,7 +143,7 @@ class FileProcessor:
 
     def _read_only(self, file: Path) -> None:
         """Read *file* up to its transcription; a way out of it raises."""
-        self._reading.run(file, self._prepare_cache(file), announce=False)
+        self._reading.run(file, self._prepare_cache(file), in_reading_pass=True)
 
     def _process(self, file: Path) -> ProcessingResult:
         """Run every stage of *file*; a way out of it raises (see :meth:`process`)."""
@@ -162,7 +155,7 @@ class FileProcessor:
         # else would ask, so it runs here to fill the session cache the previews read.
         anonymized = self._names.lazy(texts.transcription.source)
         if self._correction is None and self._names.enabled and not self._shared.stopping():
-            anonymized("")  # the anonymized text file, not one stage's request
+            anonymized(None)  # the anonymized text file, not one stage's request
 
         proofread = self._proofreading.run(
             file, texts, reading.preview_img, reading.ctx, anonymized
@@ -185,7 +178,7 @@ class FileProcessor:
             review=proofread.review,
             anonymized_transcription=self._names.reusable_text(anonymized, self._text_anonymizer),
         )
-        return replace(result, answer_warning=proofread.stored_warning)
+        return replace(result, answer_warnings=proofread.warnings)
 
     def _guarded[T](self, work: Callable[[], T]) -> T | ProcessingResult:
         """Return what *work* returns, or the result each way out of a file ends in."""
@@ -228,7 +221,5 @@ class FileProcessor:
             )
         except OSError as exc:
             if isinstance(exc, FileNotFoundError) and not self._reader.is_present(file):
-                gone = file_gone()
-                self._shared.reporter.status(report_text.file_skipped(str(gone)))
-                raise FileSkipped(gone) from exc
+                raise FileSkipped(file_gone()) from exc
             raise stage_error(input_read_failed, exc, StageErrorKind.STORAGE) from exc

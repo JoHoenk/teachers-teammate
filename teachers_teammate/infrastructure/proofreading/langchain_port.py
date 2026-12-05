@@ -18,11 +18,10 @@ import time
 from typing import TYPE_CHECKING, Any, cast
 
 from ...application.ports import PortAnswer, StepRequest
+from ...domain.correction_prompts import ANSWER_NOT_STRUCTURED
 from ...domain.proofreading.result import FailureKind
 from ...domain.request_figures import RequestFigures
-from ...exceptions import TRUNCATED_MESSAGE
 from ...messages import message_of
-from ...texts.review import ANSWER_NOT_STRUCTURED
 
 if TYPE_CHECKING:
     from langchain_core.language_models import BaseChatModel
@@ -215,7 +214,7 @@ def invoke_langchain_structured[T](
     raw = answer.get("raw") if isinstance(answer, dict) else answer
     figures = _figures_of(raw, started=started)
     if answer_was_cut_off(raw):
-        return StructuredResult(error=TRUNCATED_MESSAGE, failure="truncated", figures=figures)
+        return StructuredResult(failure="truncated", figures=figures)
     parsed = answer.get("parsed") if isinstance(answer, dict) else answer
     if parsed is None:
         error = answer.get("parsing_error") if isinstance(answer, dict) else None
@@ -267,7 +266,7 @@ class LangChainPort:
             fallback="",
         )
         if answer.truncated:
-            return PortAnswer(failure="truncated", error=TRUNCATED_MESSAGE, figures=answer.figures)
+            return PortAnswer(failure="truncated", figures=answer.figures)
         if answer.cause is not None:
             return PortAnswer(failure="transport", cause=answer.cause, figures=answer.figures)
         return PortAnswer(raw=answer.text, figures=answer.figures)

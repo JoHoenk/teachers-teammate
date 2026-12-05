@@ -23,12 +23,13 @@ from PySide6.QtWidgets import (
 from ..composition import AppServices, inject_addon_packages_dir
 from ..domain.local_models import PRIVACY_ADDON_ID
 from ..exceptions import ModelDownloadCancelledError
+from ..messages import Message
 from ..texts import addons as txt
 from ..texts import dialogs as dlg
 from ..texts.models import MODEL_LABEL
 from . import _html, _theme
 from ._constants import _SPACY_MODEL_CHOICES
-from ._long_job import ABORTED, LongJobThread
+from ._long_job import ABORTED, Failure, LongJobThread, reason_text
 
 _logger = logging.getLogger(__name__)
 
@@ -59,8 +60,8 @@ class _InstallThread(LongJobThread):
     def work(self) -> None:
         self._service.addons.install_addon(self._addon, self.log_line.emit)
 
-    def error_text(self, exc: BaseException) -> str:
-        return txt.addon_error_text(exc)
+    def failure_message(self, exc: BaseException) -> Message:
+        return txt.addon_failure_message(exc)
 
 
 class AddonInstallerDialog(QDialog):
@@ -140,8 +141,8 @@ class AddonInstallerDialog(QDialog):
         self._close_btn.setText(txt.BUTTON_CLOSE)
         self.installed.emit(self._addon)
 
-    def _on_install_err(self, msg: str) -> None:
-        self._log.appendHtml(_html.error_line(dlg.ERROR_HEAD, msg))
+    def _on_install_err(self, reason: Failure) -> None:
+        self._log.appendHtml(_html.error_line(dlg.ERROR_HEAD, reason_text(reason)))
         sb = self._log.verticalScrollBar()
         sb.setValue(sb.maximum())
         self._install_btn.setEnabled(True)
@@ -278,8 +279,8 @@ class ReaderDownloadDialog(QDialog):
         self._cancel_btn.setEnabled(True)
         self.downloaded.emit()
 
-    def _on_err(self, message: str) -> None:
-        text = txt.DOWNLOAD_CANCELLED if message == ABORTED else message
+    def _on_err(self, reason: Failure) -> None:
+        text = txt.DOWNLOAD_CANCELLED if reason == ABORTED else reason_text(reason)
         self._status.setText(_html.error_line(dlg.ERROR_HEAD, text))
         self._start_btn.setEnabled(True)
         self._start_btn.setText(txt.BUTTON_RETRY)
@@ -326,8 +327,8 @@ class _ModelDownloadThread(LongJobThread):
             self._model, self._target, self.log_line.emit
         )
 
-    def error_text(self, exc: BaseException) -> str:
-        return txt.addon_error_text(exc)
+    def failure_message(self, exc: BaseException) -> Message:
+        return txt.addon_failure_message(exc)
 
 
 class SpacyModelDownloadDialog(QDialog):
@@ -419,8 +420,8 @@ class SpacyModelDownloadDialog(QDialog):
         self._close_btn.setText(txt.BUTTON_CLOSE)
         self.model_downloaded.emit(model)
 
-    def _on_download_err(self, msg: str) -> None:
-        self._log.appendHtml(_html.error_line(dlg.ERROR_HEAD, msg))
+    def _on_download_err(self, reason: Failure) -> None:
+        self._log.appendHtml(_html.error_line(dlg.ERROR_HEAD, reason_text(reason)))
         sb = self._log.verticalScrollBar()
         sb.setValue(sb.maximum())
         self._download_btn.setEnabled(True)

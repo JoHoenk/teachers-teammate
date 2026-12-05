@@ -73,9 +73,9 @@ def finish_process(
     that aborts the process with a crash dialog.  Then the process ends without cleaning up,
     after the logs were flushed.  Otherwise it is the normal ``sys.exit``.
     """
-    from ._worker import detached_workers_running  # noqa: PLC0415  # keeps start-up light
+    from ._long_job import long_jobs_running  # noqa: PLC0415  # keeps start-up light
 
-    if detached_workers_running():
+    if long_jobs_running():
         shutdown_logging()
         for stream in (sys.stdout, sys.stderr):
             try:

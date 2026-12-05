@@ -41,6 +41,14 @@ class NameStatus(StrEnum):
     """The list is not the service's own, so it cannot say the name is not served."""
 
 
+class ModelLabel(StrEnum):
+    """What a list says about one entry; the presentation words it."""
+
+    SUGGESTED = "suggested"
+    PINNED = "pinned"
+    OWN = "own"
+
+
 @dataclass(frozen=True)
 class ListedModel:
     """One model of a curated list: what to offer, and what to say about it."""
@@ -48,10 +56,13 @@ class ListedModel:
     id: str
     """What is stored in the settings and sent to the API."""
     group: ModelGroup = "current"
-    label: str = ""
-    """Short right-hand label next to the name, e.g. ``"pinned version"``."""
+    label: ModelLabel | None = None
+    """What the list says about this entry, if anything: the suggested one, a pinned version,
+    or one of the teacher's own models."""
     description: str = ""
     """The service's own one-line description, shown as the entry's tooltip."""
+    current_version: str = ""
+    """The version this entry's name stands for today, when the service names one."""
     context_tokens: int | None = None
     retires_on: date | None = None
     """The day the service stops serving this model (``None``: no known end)."""

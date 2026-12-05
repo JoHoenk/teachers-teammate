@@ -27,14 +27,16 @@ from ...domain.text import text_of
 from ...exceptions import StageError, StageErrorKind
 from ...messages import (
     Message,
+    docx_failed,
     log_failure,
     message_of,
     output_folder_not_created,
+    output_not_saved,
     output_overwrites_input,
     output_read_back_as_input,
     output_replaces_another,
+    text_files_failed,
 )
-from ...texts.run import docx_failed, output_not_saved, text_files_failed
 from ..ports import DocumentWriter, NameHider
 from ._results import ProcessingResult
 
@@ -122,7 +124,7 @@ class OutputWriter:
         texts: OutputTexts,
         preview_img: str,
         source_image: Path | None,
-        warnings: tuple[str, ...] = (),
+        warnings: tuple[Message, ...] = (),
         *,
         text_format: TextFormat,
         review: CorrectionReview | None = None,
@@ -130,14 +132,14 @@ class OutputWriter:
     ) -> ProcessingResult:
         """Write every planned output of *file*; return the result a teacher reads."""
 
-        def failed(message: str) -> StageError:
+        def failed(message: Message) -> StageError:
             return StageError(message, kind=StageErrorKind.OUTPUT)
 
         targets = self._planned_outputs(file)
         try:
             self._claim_outputs(file, targets)
         except ValueError as exc:
-            raise failed(output_not_saved(exc)) from exc
+            raise failed(output_not_saved(message_of(exc))) from exc
 
         saved: list[str] = []
         try:
@@ -160,13 +162,13 @@ class OutputWriter:
                 )
                 saved.append(self._shown(docx_file))
         except Exception as exc:  # python-docx / PIL errors vary widely; surface the message
-            raise failed(docx_failed(exc)) from exc
+            raise failed(docx_failed(message_of(exc))) from exc
         try:
             self._write_text_files(
                 targets, texts.transcription, text_format, saved, anonymized_transcription
             )
         except Exception as exc:  # NER / file-system errors vary; surface the message
-            raise failed(text_files_failed(exc, saved)) from exc
+            raise failed(text_files_failed(message_of(exc), ", ".join(saved))) from exc
         return ProcessingResult(
             True,
             saved=tuple(saved),

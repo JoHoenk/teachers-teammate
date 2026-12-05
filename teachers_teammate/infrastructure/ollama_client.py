@@ -12,7 +12,6 @@ import logging
 import threading
 from typing import TYPE_CHECKING, Any
 
-from ..application.ports import Reporter
 from ..domain.ollama_address import models_include, normalize_ollama_url
 from ..domain.ollama_discovery import WaitDetail, WaitKind
 from ..domain.ollama_snapshot import InstalledModel, ServerSnapshot
@@ -25,8 +24,12 @@ from ..exceptions import (
     stop_requested,
 )
 from ..messages import (
+    Message,
     cannot_connect,
     cannot_reach,
+    check_cannot_connect,
+    check_timed_out,
+    check_unexpected,
     connection_timed_out,
     contact_failed,
     empty_answer,
@@ -34,15 +37,10 @@ from ..messages import (
     kind_of,
     message_of,
     model_not_found,
+    model_not_loaded,
     model_pull_failed,
     no_models_installed,
     unreachable,
-)
-from ..texts.servers import (
-    check_cannot_connect,
-    check_timed_out,
-    check_unexpected,
-    model_not_loaded,
     vision_not_supported,
 )
 from .ollama_request import (
@@ -120,14 +118,14 @@ def _trouble_kind(exc: BaseException) -> str:
     return "timeout" if "timeout" in reason or "timed out" in reason else "other"
 
 
-def _trouble_message(base_url: str, exc: BaseException) -> str:
+def _trouble_message(base_url: str, exc: BaseException) -> Message:
     """Return the check line for a request to *base_url* that *exc* kept from being answered."""
     kind = _trouble_kind(exc)
     if kind == "connect":
         return check_cannot_connect(base_url)
     if kind == "timeout":
         return check_timed_out(base_url)
-    return check_unexpected(exc)
+    return check_unexpected(message_of(exc))
 
 
 class OllamaClient:
@@ -144,7 +142,8 @@ class OllamaClient:
         *,
         timeout: float | None = None,
         cancel_event: threading.Event | None = None,
-        stats_sink: Callable[[str, ChatStats], None] | None = None,
+        on_wait: Callable[[WaitDetail], None] | None = None,
+        on_first_token: Callable[[], None] | None = None,
     ) -> None:
         """Create the client of the server at *url*.
 
@@ -153,23 +152,22 @@ class OllamaClient:
                 timeout below).
             cancel_event: Makes a waiting request abandonable: the run or speed test the
                 teacher stopped.
-            stats_sink: Called as ``stats_sink(model, stats)`` after every chat request.
+            on_wait: Called with a :class:`WaitDetail` while a request waits for its first
+                token, so the run can say what the server is doing.
+            on_first_token: Called when a request's first token arrives: the run's clock starts
+                there, not when the request was sent, so a wait behind another model does not
+                move the bar.
         """
         self.base_url = normalize_ollama_url(url)
         self._timeout = _CONNECT_TIMEOUT if timeout is None else timeout
         #: When set, a chat request that is waiting is abandoned (the server stops generating)
         #: and raises :exc:`~teachers_teammate.exceptions.RunStoppedError`.
         self._cancel_event = cancel_event
-        #: Called as ``stats_sink(model, stats)`` after every chat request, with what the server
-        #: reported about it.  A run shares one client between all its stages, so one sink sees
-        #: every request of the run and can turn them into a measurement of the machine.
-        self._stats_sink = stats_sink
         #: Called with a :class:`WaitDetail` while a request waits for its first token, so the
         #: run can say what the server is doing.  ``None`` outside a run.
-        self.detail_sink: Callable[[WaitDetail], None] | None = None
-        #: Called when a request's first token arrives: the run's clock starts there, not when
-        #: the request was sent, so a wait behind another model does not move the bar.
-        self.first_token_sink: Callable[[], None] | None = None
+        self._on_wait = on_wait
+        #: Called when a request's first token arrives: the run's clock starts there.
+        self._on_first_token = on_first_token
         #: ``{model: expires_at}`` of the previous look at ``/api/ps``, which is what tells a
         #: generating model from an idle one.
         self._last_expiry: dict[str, str] = {}
@@ -328,13 +326,13 @@ class OllamaClient:
             return frozenset({"completion"})
         return None
 
-    def check_model(self, model_name: str, reporter: Reporter) -> None:
+    def check_model(self, model_name: str) -> tuple[Message, ...]:
         """Verify the server is reachable and *model_name* is available.
 
-        Also warns when the model does not appear vision-capable, and notes
-        when the model is not yet loaded (first request will be slow).  Both requests are bound
-        by the client's timeout, so a server that hangs fails the check instead of the run start.  Advisory
-        lines go through *reporter*, so adapters route them into the log file.
+        Returns what the caller should say about the model: that it does not appear
+        vision-capable, or that it is not loaded yet (the first request will be slow).  Both
+        requests are bound by the client's timeout, so a server that hangs fails the check
+        instead of the run start.
 
         Raises:
             :exc:`~teachers_teammate.exceptions.OllamaUnreachableError`: Server
@@ -360,20 +358,22 @@ class OllamaClient:
             avail_str = ", ".join(available)
             raise OllamaUnreachableError(model_not_found(model_name, avail_str))
 
+        findings: list[Message] = []
         try:
             capabilities = self.model_capabilities(model_name)
         except OllamaUnreachableError:
             capabilities = None  # introspection is best-effort; skip the advisory
         if capabilities is not None and "vision" not in capabilities:
-            reporter.warn(vision_not_supported(model_name))
+            findings.append(vision_not_supported(model_name))
 
         try:
             ps_resp = self._client().ps()
             running = [m.model for m in ps_resp.models if m.model]
             if running and model_name not in running:
-                reporter.warn(model_not_loaded(model_name))
+                findings.append(model_not_loaded(model_name))
         except Exception:  # noqa: BLE001  # older Ollama versions may not have /api/ps; the note is optional
             pass
+        return tuple(findings)
 
     # ── Generation ─────────────────────────────────────────────────────────
 
@@ -567,8 +567,8 @@ class OllamaClient:
                 return False
             if elapsed >= WAIT_DETAIL_AFTER_S and detail != reported:
                 reported = detail
-                if self.detail_sink is not None:
-                    self.detail_sink(detail)
+                if self._on_wait is not None:
+                    self._on_wait(detail)
             if detail.kind is not WaitKind.BUSY:
                 return False
             waited = True
@@ -618,23 +618,19 @@ class OllamaClient:
             self._cancel_event,
             on_abandon=lambda: cut_connection(client),
             waiting=waiting,
-            on_first_token=self.first_token_sink,
+            on_first_token=self._on_first_token,
         )
 
     def _answer_from_chunks(
         self, model: str, chunks: list[Any], *, waited: bool
     ) -> tuple[str, ChatStats]:
-        """Return the text of the answer and its statistics, and report the statistics."""
+        """Return the text of the answer and its statistics."""
         parts = [(chunk.message.content or "") for chunk in chunks if chunk.message]
         content = "".join(parts)
         # The last chunk carries the summary of the whole answer; earlier ones leave these unset.
         stats = chunk_stats(chunks[-1]) if chunks else ChatStats()
         if waited:
             stats = replace(stats, waited=True)
-        # Before the checks below: a request that is refused here still cost the time the
-        # server reported, and the sink decides for itself whether the numbers are usable.
-        if self._stats_sink is not None:
-            self._stats_sink(model, stats)
         # A reasoning model can spend the whole window on thinking it does not return: no text,
         # but a stop at the limit.  That is a cut-off answer, not an empty one -- say so.
         if not content.strip() and not stats.truncated:

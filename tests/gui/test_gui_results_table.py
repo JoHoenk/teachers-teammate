@@ -19,7 +19,7 @@ from teachers_teammate.messages import detail, recognition_off
 from teachers_teammate.gui import _theme
 from teachers_teammate.gui._export_menu import ExportKind
 from teachers_teammate.gui._results_table import ResultsTable
-from teachers_teammate.gui._types import FileDoneEvent, StageStatus
+from teachers_teammate.gui._types import StageStatus
 
 from ._service_stubs import stored_location
 
@@ -54,16 +54,13 @@ def test_a_warning_of_the_run_gives_way_when_the_stored_result_goes_stale(qtbot)
     table = _table(qtbot, _row(source_id, ocr=StageState.DONE, correction=StageState.DONE))
     table.mark_stage_running(source_id, "correction")
     table.add_result(
-        FileDoneEvent(
-            outcome=FileOutcome(
-                source_id=source_id,
-                name="a.png",
-                status=FileStatus.SAVED,
-                warnings=("kept the original",),
-            ),
-            ocr_s=0.0,
-            correction_s=1.0,
-        )
+        FileOutcome(
+            source_id=source_id,
+            name="a.png",
+            status=FileStatus.SAVED,
+            warnings=(detail("kept the original"),),
+        ),
+        1.0,
     )
     assert table.cellWidget(0, ResultsTable._COL_CORRECTION) is not None
 
@@ -99,15 +96,12 @@ def test_a_finished_file_shows_its_duration_and_keeps_the_store_row(qtbot) -> No
     table = _table(qtbot, _done_row())
 
     table.add_result(
-        FileDoneEvent(
-            outcome=FileOutcome(
-                source_id="/tmp/preview.png",
-                name="preview.png",
-                status=FileStatus.SAVED,
-            ),
-            ocr_s=1.2,
-            correction_s=0.3,
-        )
+        FileOutcome(
+            source_id="/tmp/preview.png",
+            name="preview.png",
+            status=FileStatus.SAVED,
+        ),
+        1.5,
     )
 
     duration = table.item(0, ResultsTable._COL_DURATION)
@@ -445,16 +439,13 @@ def test_results_table_failed_correction_shows_cross_with_tooltip(qtbot) -> None
 
     error_msg = "Correction failed: model 'typo-model' not found"
     table.add_result(
-        FileDoneEvent(
-            outcome=FileOutcome(
-                source_id="/tmp/doc.pdf",
-                name="doc.pdf",
-                status=FileStatus.FAILED,
-                error=detail(error_msg),
-            ),
-            ocr_s=1.5,
-            correction_s=0.0,
-        )
+        FileOutcome(
+            source_id="/tmp/doc.pdf",
+            name="doc.pdf",
+            status=FileStatus.FAILED,
+            error=detail(error_msg),
+        ),
+        1.5,
     )
 
     corr_cell = table.item(0, ResultsTable._COL_CORRECTION)
@@ -475,16 +466,13 @@ def test_results_table_failed_ocr_shows_cross_with_tooltip(qtbot) -> None:
 
     error_msg = "OCR failed: empty response"
     table.add_result(
-        FileDoneEvent(
-            outcome=FileOutcome(
-                source_id="/tmp/doc.pdf",
-                name="doc.pdf",
-                status=FileStatus.FAILED,
-                error=detail(error_msg),
-            ),
-            ocr_s=0.5,
-            correction_s=0.0,
-        )
+        FileOutcome(
+            source_id="/tmp/doc.pdf",
+            name="doc.pdf",
+            status=FileStatus.FAILED,
+            error=detail(error_msg),
+        ),
+        0.5,
     )
 
     ocr_cell = table.item(0, ResultsTable._COL_OCR)
@@ -636,16 +624,13 @@ def test_a_skipped_result_is_shown_as_skipped_not_as_a_failure(qtbot) -> None:
     table.mark_processing("/in/scan.png")
 
     table.add_result(
-        FileDoneEvent(
-            outcome=FileOutcome(
-                source_id="/in/scan.png",
-                name="scan.png",
-                status=FileStatus.SKIPPED,
-                error=recognition_off("scan.png"),
-            ),
-            ocr_s=0.0,
-            correction_s=0.0,
-        )
+        FileOutcome(
+            source_id="/in/scan.png",
+            name="scan.png",
+            status=FileStatus.SKIPPED,
+            error=recognition_off("scan.png"),
+        ),
+        0.0,
     )
 
     ocr = table.item(0, ResultsTable._COL_OCR)
@@ -684,17 +669,14 @@ def test_queued_scans_can_be_marked_skipped_before_the_run_and_unmarked_again(qt
     assert table.item(0, ResultsTable._COL_OCR).text() == "-"
 
 
-def _stopped_event(source: str, stage: str, **extra) -> FileDoneEvent:
-    return FileDoneEvent(
-        outcome=FileOutcome(
-            source_id=source,
-            name="essay.png",
-            status=FileStatus.STOPPED,
-            stopped_stage=stage,
-            **extra,
-        ),
-        ocr_s=1.0,
-        correction_s=0.0,
+def _stopped_outcome(source: str, stage: str, **extra) -> FileOutcome:
+    """Return the outcome of a file that "Stop now" left unfinished at *stage*."""
+    return FileOutcome(
+        source_id=source,
+        name="essay.png",
+        status=FileStatus.STOPPED,
+        stopped_stage=stage,
+        **extra,
     )
 
 
@@ -712,7 +694,7 @@ def test_a_stop_at_the_review_is_shown_in_the_review_cell(qtbot) -> None:
     )
     table.mark_stage_running("/e.png", "correction")
 
-    table.add_result(_stopped_event("/e.png", "evaluation"))
+    table.add_result(_stopped_outcome("/e.png", "evaluation"), 1.0)
 
     assert [table.item(0, col).text() for col in (1, 2, 3)] == ["✓", "✓", "stopped"]
     assert stopped_message("evaluation") in table.item(0, 3).toolTip()
@@ -729,7 +711,7 @@ def test_a_stop_at_the_review_does_not_blame_a_failed_proofreading(qtbot) -> Non
     table = _table(qtbot, _row("/e.png", "essay.png", ocr=StageState.DONE))
     table.mark_stage_running("/e.png", "correction")
 
-    table.add_result(_stopped_event("/e.png", "evaluation"))
+    table.add_result(_stopped_outcome("/e.png", "evaluation"), 1.0)
 
     assert [table.item(0, col).text() for col in (1, 2, 3)] == ["✓", "-", "stopped"]
 
@@ -755,7 +737,7 @@ def test_a_stopped_file_keeps_its_stored_review_badge(qtbot) -> None:
     )
     table.mark_processing("/e.png")
 
-    table.add_result(_stopped_event("/e.png", "evaluation"))
+    table.add_result(_stopped_outcome("/e.png", "evaluation"), 1.0)
 
     assert "1" in table.item(0, 2).text()
 
@@ -813,15 +795,12 @@ def test_a_finished_file_brings_its_checked_mark(qtbot) -> None:
     table = _table(qtbot, _row("/a.png", "a.png", checked="checked"))
 
     table.add_result(
-        FileDoneEvent(
-            outcome=FileOutcome(
-                source_id="/a.png",
-                name="a.png",
-                status=FileStatus.SAVED,
-            ),
-            ocr_s=1.0,
-            correction_s=0.0,
-        )
+        FileOutcome(
+            source_id="/a.png",
+            name="a.png",
+            status=FileStatus.SAVED,
+        ),
+        1.0,
     )
     table.update_row(_row("/a.png", "a.png", ocr=StageState.DONE, checked="checked"))
 
@@ -861,16 +840,13 @@ def test_a_failed_file_keeps_the_checked_mark_it_had(qtbot) -> None:
     table = _table(qtbot, _row("/a.png", "a.png", checked="checked"))
 
     table.add_result(
-        FileDoneEvent(
-            outcome=FileOutcome(
-                source_id="/a.png",
-                name="a.png",
-                status=FileStatus.FAILED,
-                error=detail("OCR failed"),
-            ),
-            ocr_s=1.0,
-            correction_s=0.0,
-        )
+        FileOutcome(
+            source_id="/a.png",
+            name="a.png",
+            status=FileStatus.FAILED,
+            error=detail("OCR failed"),
+        ),
+        1.0,
     )
 
     assert table.item(0, ResultsTable._COL_CHECKED).text() == "Checked"
@@ -886,15 +862,12 @@ def test_a_refresh_after_a_stage_run_keeps_the_row_it_showed(qtbot) -> None:
     table = _table(qtbot, _row("/a.png", "a.png", ocr=StageState.DONE))
     table.mark_stage_running("/a.png", "correction")
     table.add_result(
-        FileDoneEvent(
-            outcome=FileOutcome(
-                source_id="/a.png",
-                name="a.png",
-                status=FileStatus.SAVED,
-            ),
-            ocr_s=1.0,
-            correction_s=2.0,
-        )
+        FileOutcome(
+            source_id="/a.png",
+            name="a.png",
+            status=FileStatus.SAVED,
+        ),
+        3.0,
     )
     done = _row("/a.png", "a.png", ocr=StageState.DONE, correction=StageState.DONE, has_text=True)
 

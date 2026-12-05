@@ -16,13 +16,12 @@ from ...domain.engine_specs import ReadSpec
 from ...domain.hardware_profile import HardwareDetection
 from ...domain.local_models import READER_MODELS
 from ...domain.ocr_engines import engine_info
+from ...domain.run_events import Events, Remark
 from ...exceptions import ProviderNotAvailableError
+from ...messages import message_of, personal_info_not_removed
 from ...run_rules import resolve_run_windows
-from ...texts.addons import anonymizer_notice
-from ...texts.dialogs import cli_warning
-from ...texts.run import personal_info_not_removed
 from ..engines import ScanPlaces, reading_refusal
-from ..ports import NameHider, Reporter
+from ..ports import NameHider
 from ._parts import RunDependencies
 
 
@@ -39,7 +38,7 @@ class RunStages:
         config: Config,
         deps: RunDependencies,
         *,
-        reporter: Reporter,
+        events: Events,
         hardware: HardwareDetection | None = None,
     ) -> None:
         """Hold one run's settings, its ports, and the computer it runs on.
@@ -47,12 +46,12 @@ class RunStages:
         Args:
             config: This run's settings: the engine, the language, the windows, the debug folder.
             deps: What the root hands the run: its ports, its stores and its engines' builders.
-            reporter: Where this run's warnings go; the run's own, as the rest of its lines.
+            events: Where this run's notes go; the run's own, as the rest of its lines.
             hardware: The graphics card that runs Ollama; ``None`` keeps the base window.
         """
         self._config = config
         self._deps = deps
-        self._reporter = reporter
+        self._events = events
         self._hardware = hardware
 
     # ── what the run asks ─────────────────────────────────────────────────
@@ -105,7 +104,7 @@ class RunStages:
             if cfg.correction_enabled:
                 raise  # text would be sent unprotected: the run must not start
             # Nothing is sent anywhere, so the missing add-on only costs the preview cache.
-            self._reporter.warn(cli_warning(personal_info_not_removed(exc)))
+            self._events(Remark(message=personal_info_not_removed(message_of(exc))))
             return None
 
     def build_text_anonymizer(self, shared: NameHider | None = None) -> NameHider | None:
@@ -122,9 +121,9 @@ class RunStages:
 
         Privacy resolves the settings into the models and patterns an anonymizer loads, so a run,
         a comparison and a text export all hide the same names; its notice reaches the teacher
-        here, where a reporter is at hand.
+        here, where the run's events are at hand.
         """
         anonymizer, notice = self._deps.names_for(self._config)
         if notice is not None:
-            self._reporter.warn(anonymizer_notice(notice))
+            self._events(Remark(message=notice.message))
         return anonymizer

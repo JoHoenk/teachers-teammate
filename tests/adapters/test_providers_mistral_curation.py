@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from teachers_teammate.domain.model_listing import CuratedModels
+from teachers_teammate.domain.model_listing import CuratedModels, ModelLabel
 from teachers_teammate.infrastructure.providers._mistral_common import (
     curate_mistral_models,
 )
@@ -67,7 +67,7 @@ def test_dated_versions_are_labelled_and_sort_below_the_current_models() -> None
 
     pinned = [model for model in offered if model.group == "pinned"]
     assert _ids(pinned) == ["mistral-large-2411", "mistral-small-2506"]
-    assert {model.label for model in pinned} == {"pinned version"}
+    assert {model.label for model in pinned} == {ModelLabel.PINNED}
     last_current = max(index for index, model in enumerate(offered) if model.group == "current")
     first_pinned = min(index for index, model in enumerate(offered) if model.group == "pinned")
     assert first_pinned > last_current
@@ -91,8 +91,8 @@ def test_biggest_model_comes_first_and_the_default_model_is_marked_suggested() -
         "open-mistral-nemo",
     ]
     labels = {model.id: model.label for model in current}
-    assert labels["mistral-small-latest"] == "★ suggested"
-    assert labels["mistral-large-latest"] == ""
+    assert labels["mistral-small-latest"] is ModelLabel.SUGGESTED
+    assert labels["mistral-large-latest"] is None
 
 
 def test_deprecated_in_the_past_is_dropped_entirely() -> None:
@@ -154,7 +154,7 @@ def test_fine_tuned_models_are_listed_last_and_labelled() -> None:
     offered = _curated().offered
 
     assert offered[-1].id == "ft:mistral-small-latest:5f1c2b9e"
-    assert (offered[-1].group, offered[-1].label) == ("own", "your model")
+    assert (offered[-1].group, offered[-1].label) == ("own", ModelLabel.OWN)
 
 
 def test_description_and_context_size_are_kept_for_the_tooltip() -> None:
@@ -167,7 +167,8 @@ def test_description_and_context_size_are_kept_for_the_tooltip() -> None:
 
     small = offered["mistral-small-latest"]
     assert small.description.startswith("A small, fast model")
-    assert "Currently mistral-small-2506." in small.description
+    assert small.current_version == "mistral-small-2506"
+    assert offered["mistral-large-latest"].current_version == "mistral-large-2411"
     assert small.context_tokens == 131072
     assert offered["ministral-3b-2410"].description == ("A tiny model for simple, short texts.")
 

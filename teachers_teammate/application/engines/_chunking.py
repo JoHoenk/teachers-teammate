@@ -18,7 +18,7 @@ from ...domain.proofreading.result import CorrectionOutcome
 from ...domain.proofreading.review import CorrectionReview, fits, merge_reviews
 from ...domain.text import Text
 from ...domain.text_chunks import Chunk, split_for_budget
-from ...texts.review import CHUNK_FAILURE, EXPLANATIONS_MISSING
+from ...messages import Message, chunk_failure, explanations_missing
 from ..ports import Corrector
 
 
@@ -98,7 +98,7 @@ class ChunkingCorrector(Corrector):
                 return CorrectionOutcome(
                     text=transcription,
                     review=None,
-                    warning=outcome.warning or CHUNK_FAILURE,
+                    warnings=outcome.warnings or (chunk_failure(),),
                     failed=True,
                 )
             outcomes.append(outcome)
@@ -110,23 +110,22 @@ class ChunkingCorrector(Corrector):
             outcomes, [chunk.text for chunk in chunks], transcription, text_format
         )
         incomplete = lost or (bool(reviews) and len(reviews) < len(answerable))
-        warning = join_warnings(
-            *(outcome.warning for outcome in outcomes),
-            EXPLANATIONS_MISSING if incomplete else None,
+        warnings = join_warnings(
+            *(outcome.warnings for outcome in outcomes),
+            (explanations_missing(),) if incomplete else (),
         )
         return CorrectionOutcome(
             text=_join_text(outcomes, chunks),
             review=merged,
-            warning=warning,
+            warnings=warnings,
             left_out=sum(outcome.left_out for outcome in outcomes),
             fell_back=any(outcome.fell_back for outcome in outcomes),
         )
 
 
-def join_warnings(*warnings: str | None) -> str | None:
-    """Return the distinct warnings joined by a space, or ``None`` when there is none."""
-    seen = tuple(dict.fromkeys(warning for warning in warnings if warning))
-    return " ".join(seen) or None
+def join_warnings(*warnings: tuple[Message, ...]) -> tuple[Message, ...]:
+    """Return the distinct warnings of every piece, in the order they happened."""
+    return tuple(dict.fromkeys(warning for piece in warnings for warning in piece))
 
 
 def _join_text(outcomes: list[CorrectionOutcome], chunks: tuple[Chunk, ...]) -> str:

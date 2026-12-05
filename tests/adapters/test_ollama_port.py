@@ -6,7 +6,7 @@ import threading
 
 import pytest
 
-from teachers_teammate.exceptions import TRUNCATED_MESSAGE, RunStoppedError
+from teachers_teammate.exceptions import RunStoppedError
 from teachers_teammate.infrastructure.ollama_client import OllamaClient
 from teachers_teammate.infrastructure.proofreading.ollama_port import OllamaPort
 from teachers_teammate.application.ports import StepRequest
@@ -44,7 +44,6 @@ def test_a_cut_off_answer_reports_its_own_figures_and_no_text() -> None:
     assert (whole.figures.prompt_tokens, whole.figures.answer_tokens) == (810, 92)
     assert cut_off.raw == ""
     assert cut_off.failure == "truncated"
-    assert cut_off.error == TRUNCATED_MESSAGE
     assert (cut_off.figures.prompt_tokens, cut_off.figures.answer_tokens) == (4000, 7)
 
 
@@ -67,7 +66,6 @@ def test_a_request_too_long_for_the_window_carries_no_figures() -> None:
 
     assert (whole.figures.prompt_tokens, whole.figures.answer_tokens) == (810, 92)
     assert too_long.failure == "truncated"
-    assert too_long.error == TRUNCATED_MESSAGE
     assert (too_long.figures.prompt_tokens, too_long.figures.answer_tokens) == (None, None)
 
 

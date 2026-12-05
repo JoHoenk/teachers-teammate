@@ -16,6 +16,7 @@ from teachers_teammate.domain.correction_prompts import EXPLAIN_SYSTEM
 from teachers_teammate.domain.request_profile import RequestProfile
 from teachers_teammate.domain.text_chunks import Chunk
 from teachers_teammate.application.engines import ProofreadContext, TextFirstExchange
+from teachers_teammate.messages import detail
 from tests.fakes.fake_ollama import FakeOllama, ProofreadingAnswers
 from tests.fakes.fake_port import FakePort, answer
 from tools import evaluate
@@ -168,7 +169,7 @@ def test_a_text_whose_step_one_failed_stays_failed_and_sends_nothing() -> None:
     result = exchange.proofread(SOURCE, ProofreadContext(language="German", text_format="plain"))
 
     assert result.failed
-    assert result.warnings == ("The model dropped part of the text.",)
+    assert result.warnings == (detail("The model dropped part of the text."),)
     assert port.requests == []
 
 

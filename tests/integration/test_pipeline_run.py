@@ -26,12 +26,22 @@ import pytest
 
 from teachers_teammate.domain.evaluation import EvaluationOutcome
 from teachers_teammate.domain.proofreading.result import CorrectionOutcome
+from teachers_teammate.domain.run_events import (
+    FileDone,
+    FileStarted,
+    QueueReading,
+    ReadingDone,
+    RemarkKind,
+    StepSource,
+    StepStarted,
+)
 from teachers_teammate.domain.run_summary import FileOutcome, FileStatus
 from teachers_teammate.domain.setting_values import PreprocessMethod
 from teachers_teammate.domain.task_text import TaskTextFound
 from teachers_teammate.exceptions import OCRError, RunStoppedError, StageError, StageErrorKind
+from teachers_teammate.messages import Message, detail
 from teachers_teammate.infrastructure.file_discovery import FileDiscovery
-from teachers_teammate.application.ports import Corrector, NameHider, ProgressCallbacks
+from teachers_teammate.application.ports import Corrector, NameHider
 from teachers_teammate.domain.anonymization import AnonymizationMap
 from teachers_teammate.infrastructure.speed_store import SampleStore
 from teachers_teammate.infrastructure.onnx.store import ModelStore
@@ -42,7 +52,7 @@ from tests.conftest import make_config, pipeline_dependencies
 from tests.fakes.fake_corrector import FakeCorrector
 from tests.fakes.fake_ollama import UNREACHABLE_URL, FakeOllama
 from tests.fakes.fake_reader import mock_reader
-from tests.fakes.fake_reporter import FakeReporter
+from tests.fakes.recorded_events import RecordedEvents
 
 # ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -157,7 +167,7 @@ def test_pipeline_run_returns_1_on_ocr_failure(tmp_path: Path) -> None:
     _place_image(cfg.input_dir)
 
     mock_proc = mock_reader()
-    mock_proc.process_image.side_effect = OCRError("model crashed")
+    mock_proc.process_image.side_effect = OCRError(detail("model crashed"))
 
     with patch(
         "teachers_teammate.composition.PpOcrProcessor",
@@ -315,7 +325,7 @@ def test_pipeline_run_returns_1_when_any_file_fails(tmp_path: Path) -> None:
     _place_image(cfg.input_dir, "second.png")
 
     mock_proc = mock_reader()
-    mock_proc.process_image.side_effect = ["success text", OCRError("fail")]
+    mock_proc.process_image.side_effect = ["success text", OCRError(detail("fail"))]
 
     with patch(
         "teachers_teammate.composition.PpOcrProcessor",
@@ -356,14 +366,20 @@ def test_each_failing_stage_fails_its_own_file_and_the_run_goes_on(tmp_path: Pat
     _place_image(cfg.input_dir, "read.png")
 
     mock_ocr = mock_reader()
-    mock_ocr.process_image.side_effect = ["names here", "prose", OCRError("model crashed")]
+    mock_ocr.process_image.side_effect = [
+        "names here",
+        "prose",
+        OCRError(detail("model crashed")),
+    ]
 
     class _FailingCorrector(Corrector):
         """A provider that does not answer at all."""
 
         def correct(self, reading, language, *, text_format="plain") -> CorrectionOutcome:
             raise StageError(
-                "The model did not answer.", kind=StageErrorKind.PROVIDER, stage="correction"
+                detail("The model did not answer."),
+                kind=StageErrorKind.PROVIDER,
+                stage="correction",
             )
 
     class _FailingAnonymizer(NameHider):
@@ -377,7 +393,7 @@ def test_each_failing_stage_fails_its_own_file_and_the_run_goes_on(tmp_path: Pat
         def restore(self, text: str, mapping: AnonymizationMap) -> str:
             return text
 
-    outcomes: list[FileOutcome] = []
+    recorded = RecordedEvents()
     with (
         patch(
             "teachers_teammate.composition.PpOcrProcessor",
@@ -388,15 +404,16 @@ def test_each_failing_stage_fails_its_own_file_and_the_run_goes_on(tmp_path: Pat
         summary = RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
-            progress=ProgressCallbacks(on_file_done=outcomes.append),
             dependencies=pipeline_dependencies(
                 tmp_path,
+                events=recorded,
                 corrector=_FailingCorrector(),
                 anonymizer=lambda _config: (_FailingAnonymizer(), None),
             ),
         ).run()
 
     assert summary.failed == ("anonymize.png", "proofread.png", "read.png")
+    outcomes = [event.outcome for event in recorded.of(FileDone)]
     assert [outcome.status for outcome in outcomes] == [FileStatus.FAILED] * 3
     reasons = {outcome.name: str(outcome.error) for outcome in outcomes}
     assert reasons["read.png"] == "OCR failed (image): model crashed"
@@ -439,7 +456,7 @@ def test_pipeline_cache_reuses_ocr_when_input_hash_unchanged(tmp_path: Path) -> 
     assert first_rc == 0
 
     second_ocr = mock_reader()
-    second_ocr.process_image.side_effect = OCRError("should not be called")
+    second_ocr.process_image.side_effect = OCRError(detail("should not be called"))
     with patch(
         "teachers_teammate.composition.PpOcrProcessor",
         return_value=second_ocr,
@@ -520,10 +537,7 @@ def test_pipeline_reports_progress_and_keeps_original_for_the_automatic_preparat
     )
     page = _place_image(cfg.input_dir, "page.png", shadow=True)
 
-    lines: list[str] = []
-    reporter = MagicMock()
-    reporter.status.side_effect = lambda line: lines.append(line.strip())
-    stages: list[tuple[str, str]] = []
+    recorded = RecordedEvents()
 
     mock_ocr = mock_reader()
     mock_ocr.process_image.return_value = "text"
@@ -535,12 +549,7 @@ def test_pipeline_reports_progress_and_keeps_original_for_the_automatic_preparat
             RunBatch(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
-                dependencies=pipeline_dependencies(tmp_path, reporter=reporter),
-                progress=ProgressCallbacks(
-                    on_stage_started=lambda source_id, stage: stages.append(
-                        (Path(source_id).name, stage)
-                    )
-                ),
+                dependencies=pipeline_dependencies(tmp_path, events=recorded),
             )
             .run()
             .exit_code
@@ -548,15 +557,19 @@ def test_pipeline_reports_progress_and_keeps_original_for_the_automatic_preparat
 
     assert rc == 0
     narrative = [
-        line
-        for line in lines
-        if line.startswith("→") and ("Preprocessing" in line or "OCR" in line)
+        line.strip()
+        for line in recorded.texts()
+        if line.strip().startswith("→") and ("Preprocessing" in line or "OCR" in line)
     ]
     assert narrative[0] == "→ Preprocessing..."
     assert narrative[1].startswith("→ Preprocessing done:")
     assert "light" in narrative[1]
     assert narrative[2:] == ["→ Running OCR...", "→ OCR done (1 page(s))"]
-    assert stages == [("page.png", "preprocessing"), ("page.png", "ocr")]
+    assert [
+        (event.file.name, event.step)
+        for event in recorded.of(StepStarted)
+        if event.source is StepSource.RUN and event.file is not None
+    ] == [("page.png", "preprocessing"), ("page.png", "ocr")]
     state = StateRepository(resolve_artifact_dir(cfg.output_dir) / "state").load(page)
     assert state is not None
     assert state.preprocess_steps is not None
@@ -678,7 +691,7 @@ def test_pipeline_callbacks_are_invoked(tmp_path: Path) -> None:
     )
     _place_image(cfg.input_dir, "page.png")
 
-    started, ocr_done, file_done = [], [], []
+    recorded = RecordedEvents()
 
     mock_proc = mock_reader()
     mock_proc.process_image.return_value = "extracted"
@@ -690,17 +703,31 @@ def test_pipeline_callbacks_are_invoked(tmp_path: Path) -> None:
         RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
-            progress=ProgressCallbacks(
-                on_file_started=lambda _source_id, name, _idx, _total: started.append(name),
-                on_ocr_done=lambda _source_id, name: ocr_done.append(name),
-                on_file_done=lambda outcome: file_done.append((outcome.name, outcome.status)),
-            ),
-            dependencies=pipeline_dependencies(tmp_path),
+            dependencies=pipeline_dependencies(tmp_path, events=recorded),
         ).run()
 
-    assert started == ["page.png"]
-    assert ocr_done == ["page.png"]
-    assert file_done == [("page.png", FileStatus.SAVED)]
+    assert [event.file.name for event in recorded.of(FileStarted)] == ["page.png"]
+    assert [event.file.name for event in recorded.of(ReadingDone) if event.file is not None] == [
+        "page.png"
+    ]
+    assert [(event.outcome.name, event.outcome.status) for event in recorded.of(FileDone)] == [
+        ("page.png", FileStatus.SAVED)
+    ]
+
+
+def _reading_pass(recorded: RecordedEvents) -> list[tuple[str, str]]:
+    """Return what the run said about the reading pass, as ``(what, name)``, in order."""
+    said: list[tuple[str, str]] = []
+    for event in recorded.events:
+        if isinstance(event, QueueReading):
+            said.append(("read", event.file.name))
+        elif isinstance(event, FileStarted):
+            said.append(("turn", event.file.name))
+        elif (
+            isinstance(event, ReadingDone) and event.file is not None and not event.in_reading_pass
+        ):
+            said.append(("ocr", event.file.name))
+    return said
 
 
 def test_the_reading_pass_reports_each_file_and_reads_it_once(tmp_path: Path) -> None:
@@ -719,7 +746,7 @@ def test_the_reading_pass_reports_each_file_and_reads_it_once(tmp_path: Path) ->
     )
     for name in ("a.png", "b.png", "c.png"):
         _place_image(cfg.input_dir, name)
-    events: list[tuple[str, str]] = []
+    recorded = RecordedEvents()
     marked: list[list[str]] = []
 
     class _Marker:
@@ -737,16 +764,11 @@ def test_the_reading_pass_reports_each_file_and_reads_it_once(tmp_path: Path) ->
         summary = RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
-            progress=ProgressCallbacks(
-                on_read_first=lambda _id, name, _idx, _total: events.append(("read", name)),
-                on_file_started=lambda _id, name, _idx, _total: events.append(("turn", name)),
-                on_ocr_done=lambda _id, name: events.append(("ocr", name)),
-            ),
-            dependencies=pipeline_dependencies(tmp_path, task_text=_Marker()),
+            dependencies=pipeline_dependencies(tmp_path, events=recorded, task_text=_Marker()),
         ).run()
 
     assert summary.succeeded == ("a.png", "b.png", "c.png")
-    assert events == [
+    assert _reading_pass(recorded) == [
         ("read", "a.png"),
         ("read", "b.png"),
         ("read", "c.png"),
@@ -872,17 +894,7 @@ def test_pipeline_stop_after_file_finishes_the_first_image_and_reports_the_rest(
     _place_image(cfg.input_dir, "first.png")
     _place_image(cfg.input_dir, "second.png")
     stop_after = threading.Event()
-    lines: list[str] = []
-
-    class _Reporter:
-        def status(self, line: str) -> None:
-            lines.append(line)
-
-        def warn(self, line: str) -> None:
-            lines.append(line)
-
-        def error(self, line: str) -> None:
-            lines.append(line)
+    recorded = RecordedEvents()
 
     def read(*_args: object, **_kwargs: object) -> str:
         stop_after.set()
@@ -899,7 +911,7 @@ def test_pipeline_stop_after_file_finishes_the_first_image_and_reports_the_rest(
             cfg,
             FileDiscovery().collect_input_files(cfg),
             stop_after_file_event=stop_after,
-            dependencies=pipeline_dependencies(tmp_path, reporter=_Reporter()),
+            dependencies=pipeline_dependencies(tmp_path, events=recorded),
         ).run()
 
     assert summary.succeeded == ("first.png",)
@@ -909,8 +921,8 @@ def test_pipeline_stop_after_file_finishes_the_first_image_and_reports_the_rest(
     assert (cfg.output_dir / "first.txt").read_text(encoding="utf-8").strip() == (
         "text of the first page"
     )
-    assert "Done: 1 succeeded, 0 failed, 1 not started." in lines
-    assert "  - second.png" in lines
+    assert "Done: 1 succeeded, 0 failed, 1 not started." in recorded.texts()
+    assert "  - second.png" in recorded.texts()
 
 
 def test_pipeline_stop_now_during_ocr_keeps_nothing_half_done(tmp_path: Path) -> None:
@@ -930,7 +942,7 @@ def test_pipeline_stop_now_during_ocr_keeps_nothing_half_done(tmp_path: Path) ->
     )
     _place_image(cfg.input_dir, "page.png")
     stop = threading.Event()
-    events: list = []
+    recorded = RecordedEvents()
 
     def read(*_args: object, **_kwargs: object) -> str:
         stop.set()
@@ -947,14 +959,14 @@ def test_pipeline_stop_now_during_ocr_keeps_nothing_half_done(tmp_path: Path) ->
             cfg,
             FileDiscovery().collect_input_files(cfg),
             stop_event=stop,
-            progress=ProgressCallbacks(on_file_done=events.append),
-            dependencies=pipeline_dependencies(tmp_path),
+            dependencies=pipeline_dependencies(tmp_path, events=recorded),
         ).run()
 
     assert summary.stopped == ("page.png",)
     assert summary.failed == ()
     assert summary.exit_code == 0
-    assert [(e.status, e.stopped_stage) for e in events] == [(FileStatus.STOPPED, "ocr")]
+    stopped = [event.outcome for event in recorded.of(FileDone)]
+    assert [(e.status, e.stopped_stage) for e in stopped] == [(FileStatus.STOPPED, "ocr")]
     assert not (cfg.output_dir / "page.txt").exists()
 
     mock_proc.process_image.side_effect = None
@@ -1183,7 +1195,7 @@ def test_a_failing_model_check_ends_the_run_without_contacting_a_server(tmp_path
     class _RefusingClient(OllamaClient):
         """The app's client, whose model check says the server cannot be reached."""
 
-        def check_model(self, model_name: str, reporter: object) -> None:
+        def check_model(self, model_name: str) -> tuple[Message, ...]:
             """Say the server is not there, as a run's own client does."""
             checked.append(model_name)
             raise RuntimeError("Cannot connect to Ollama")
@@ -1248,7 +1260,6 @@ def test_the_runs_one_client_comes_from_the_factory_with_its_stop_event(tmp_path
     build = factory.only_build()
     assert build.url == cfg.ollama_url
     assert build.cancel_event is stop
-    assert build.stats_sink is not None
 
 
 # ── Engine selection ───────────────────────────────────────────────────────
@@ -1267,14 +1278,14 @@ def test_pipeline_refuses_online_ocr_engine(tmp_path: Path) -> None:
         docx_enabled=False,
     )
     _place_image(cfg.input_dir)
-    reporter = FakeReporter()
+    events = RecordedEvents()
 
     with patch("teachers_teammate.composition.build_llm") as mock_build:
         rc = (
             RunBatch(
                 cfg,
                 FileDiscovery().collect_input_files(cfg),
-                dependencies=pipeline_dependencies(tmp_path, reporter=reporter),
+                dependencies=pipeline_dependencies(tmp_path, events=events),
             )
             .run()
             .exit_code
@@ -1282,7 +1293,7 @@ def test_pipeline_refuses_online_ocr_engine(tmp_path: Path) -> None:
 
     assert rc == 1
     mock_build.assert_not_called()
-    assert any("not available" in line for line in reporter.errors)
+    assert any("not available" in line for line in events.errors())
 
 
 def test_pipeline_refuses_online_ocr_engine_even_for_text_files(tmp_path: Path) -> None:
@@ -1400,15 +1411,15 @@ def test_the_run_header_names_the_built_in_reader(tmp_path: Path) -> None:
     _place_image(cfg.input_dir)
     mock_proc = mock_reader()
     mock_proc.process_image.return_value = "text"
-    reporter = FakeReporter()
+    events = RecordedEvents()
     with patch("teachers_teammate.composition.PpOcrProcessor", return_value=mock_proc):
         RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
-            dependencies=pipeline_dependencies(tmp_path, reporter=reporter),
+            dependencies=pipeline_dependencies(tmp_path, events=events),
         ).run()
 
-    out = "\n".join(reporter.lines)
+    out = "\n".join(events.texts())
     assert "OCR engine    : Built-in reader (PP-OCRv6 small)" in out
     assert "OCR model" not in out
     assert "Ollama URL" not in out
@@ -1461,7 +1472,7 @@ def test_setup_services_evaluation_with_no_correction_warns(tmp_path: Path) -> N
     _place_image(cfg.input_dir)
     mock_proc = mock_reader()
     mock_proc.process_image.return_value = "text"
-    reporter = FakeReporter()
+    events = RecordedEvents()
     with patch(
         "teachers_teammate.composition.PpOcrProcessor",
         return_value=mock_proc,
@@ -1469,9 +1480,9 @@ def test_setup_services_evaluation_with_no_correction_warns(tmp_path: Path) -> N
         RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
-            dependencies=pipeline_dependencies(tmp_path, reporter=reporter),
+            dependencies=pipeline_dependencies(tmp_path, events=events),
         ).run()
-    assert any("evaluation" in line.lower() for line in reporter.lines)
+    assert any("evaluation" in line.lower() for line in events.warnings())
 
 
 # ── _cleanup_tmp ──────────────────────────────────────────────────────────
@@ -1557,7 +1568,7 @@ def test_check_ollama_prints_warning_for_non_vision_model(tmp_path: Path) -> Non
 
     mock_ocr = mock_reader()
     mock_ocr.process_image.return_value = "text"
-    reporter = FakeReporter()
+    events = RecordedEvents()
 
     with (
         patch.dict(sys.modules, {"ollama": mock_ollama_mod}),
@@ -1569,10 +1580,10 @@ def test_check_ollama_prints_warning_for_non_vision_model(tmp_path: Path) -> Non
         RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
-            dependencies=pipeline_dependencies(tmp_path, reporter=reporter),
+            dependencies=pipeline_dependencies(tmp_path, events=events),
         ).run()
 
-    assert any("vision" in line.lower() for line in reporter.warnings)
+    assert any("vision" in line.lower() for line in events.said(RemarkKind.WARNING))
 
 
 def test_check_ollama_warns_when_model_not_loaded(tmp_path: Path) -> None:
@@ -1580,7 +1591,7 @@ def test_check_ollama_warns_when_model_not_loaded(tmp_path: Path) -> None:
     Given  ocr_engine='ollama', model is available in Ollama but /api/ps shows
            a different model currently loaded in memory
     When   RunBatch.run() is called
-    Then   a NOTE about slow first request is printed to stderr
+    Then   a NOTE about the slow first request is said as a line of progress
     """
     cfg = make_config(
         tmp_path,
@@ -1615,7 +1626,7 @@ def test_check_ollama_warns_when_model_not_loaded(tmp_path: Path) -> None:
 
     mock_ocr = mock_reader()
     mock_ocr.process_image.return_value = "text"
-    reporter = FakeReporter()
+    events = RecordedEvents()
 
     with (
         patch.dict(sys.modules, {"ollama": mock_ollama_mod}),
@@ -1627,10 +1638,10 @@ def test_check_ollama_warns_when_model_not_loaded(tmp_path: Path) -> None:
         RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
-            dependencies=pipeline_dependencies(tmp_path, reporter=reporter),
+            dependencies=pipeline_dependencies(tmp_path, events=events),
         ).run()
 
-    assert any("not currently loaded" in line for line in reporter.warnings)
+    assert any("not currently loaded" in line for line in events.said(RemarkKind.STATUS))
 
 
 def test_check_ollama_no_warning_when_model_already_running(
@@ -1713,7 +1724,7 @@ def test_pipeline_banner_printed_with_config_file_path(tmp_path: Path) -> None:
     _place_image(cfg.input_dir)
     mock_proc = mock_reader()
     mock_proc.process_image.return_value = "text"
-    reporter = FakeReporter()
+    events = RecordedEvents()
     with patch(
         "teachers_teammate.composition.PpOcrProcessor",
         return_value=mock_proc,
@@ -1722,9 +1733,9 @@ def test_pipeline_banner_printed_with_config_file_path(tmp_path: Path) -> None:
             cfg,
             FileDiscovery().collect_input_files(cfg),
             config_file=tmp_path / "ocr.toml",
-            dependencies=pipeline_dependencies(tmp_path, reporter=reporter),
+            dependencies=pipeline_dependencies(tmp_path, events=events),
         ).run()
-    assert any("ocr.toml" in line for line in reporter.lines)
+    assert any("ocr.toml" in line for line in events.texts())
 
 
 # ── collect_files OSError ─────────────────────────────────────────────────
@@ -1760,7 +1771,7 @@ def test_pipeline_run_preview_only_prints_failed_files(tmp_path: Path) -> None:
         preprocess_method="none",
     )
     _place_image(cfg.input_dir, "broken.png")
-    reporter = FakeReporter()
+    events = RecordedEvents()
 
     with patch(
         "teachers_teammate.application.run._preview._prepare_one",
@@ -1769,10 +1780,10 @@ def test_pipeline_run_preview_only_prints_failed_files(tmp_path: Path) -> None:
         RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),
-            dependencies=pipeline_dependencies(tmp_path, reporter=reporter),
+            dependencies=pipeline_dependencies(tmp_path, events=events),
         ).run_preview_only()
 
-    assert any("broken.png" in line for line in reporter.errors)
+    assert any("broken.png" in line for line in events.said("error"))
 
 
 # ── Ollama model-check error tolerance (OllamaClient.check_model, via run()) ─
@@ -1896,7 +1907,7 @@ def test_pipeline_batch_failure_does_not_stop_remaining_files(tmp_path: Path) ->
     _place_image(cfg.input_dir, "second.png")
 
     mock_proc = mock_reader()
-    mock_proc.process_image.side_effect = [OCRError("fail on first"), "success text"]
+    mock_proc.process_image.side_effect = [OCRError(detail("fail on first")), "success text"]
 
     with patch(
         "teachers_teammate.composition.PpOcrProcessor",
@@ -2043,7 +2054,7 @@ def test_pipeline_ocr_and_correction_not_rerun_when_only_evaluation_config_chang
 
     cfg = dataclasses.replace(cfg, evaluate_prompt="prompt-v2")
     second_ocr = mock_reader()
-    second_ocr.process_image.side_effect = OCRError("OCR should be reused from cache")
+    second_ocr.process_image.side_effect = OCRError(detail("OCR should be reused from cache"))
     second_corrector = FakeCorrector(fail=AssertionError("correction should be reused from cache"))
     second_evaluator = MagicMock()
     second_evaluator.evaluate.return_value = EvaluationOutcome("eval-v2")
@@ -2334,7 +2345,7 @@ def test_a_second_run_keeps_the_pages_of_the_first(tmp_path: Path, sample_multip
     _run_scanned_pdf(cfg)
 
     second_ocr = mock_reader()
-    second_ocr.process_image.side_effect = OCRError("should not be called")
+    second_ocr.process_image.side_effect = OCRError(detail("should not be called"))
     with patch(
         "teachers_teammate.composition.PpOcrProcessor",
         return_value=second_ocr,

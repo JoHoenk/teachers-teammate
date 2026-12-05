@@ -88,7 +88,7 @@ def _config(tmp_path: Path, url: str, **overrides: object):
 def _engines(config, **overrides: Any) -> TextEngines:
     """Return the run's text engines for *config*, over a model folder inside the test."""
     values: dict[str, Any] = {
-        "reporter": MagicMock(),
+        "events": None,
         "samples": SampleStore(config.output_dir.parent / "samples.json"),
         "model_store": ModelStore(config.output_dir.parent / "models"),
     }
@@ -193,7 +193,7 @@ def test_a_run_and_a_comparison_send_the_same_requests(tmp_path: Path) -> None:
 
         unit = proofreading_unit(
             config,
-            reporter=MagicMock(),
+            events=None,
             samples=SampleStore(tmp_path / "samples.json"),
         )
         unit(TEXT, "plain")
@@ -225,7 +225,7 @@ def test_a_step_the_teacher_did_not_ask_is_not_sent(tmp_path: Path) -> None:
     state = StateRepository(resolve_artifact_dir(config.output_dir) / "state").load(source)
     assert len(chats) == len(CORRECTIONS_ONLY)
     assert state is not None
-    assert not state.answer_warning
+    assert not state.answer_warnings
 
 
 # ── where the requests go ───────────────────────────────────────────────────
@@ -605,7 +605,7 @@ def _reading_engines(refusal: str, reader: FakePageReader, preparer: FakePagePre
         online=lambda _provider, _model: False,
         notation=OcrOutputPostprocessor(),
         windows=RunWindows(proofreading=4096, evaluation=4096),
-        sinks=EngineSinks(reporter=MagicMock()),
+        sinks=EngineSinks(),
         pages=PagePorts(
             preparer=preparer,
             readers={ENGINE_OLLAMA: build, ENGINE_PPOCR: build},
@@ -661,7 +661,7 @@ def test_engines_without_page_ports_read_no_pages() -> None:
         online=lambda _provider, _model: False,
         notation=OcrOutputPostprocessor(),
         windows=RunWindows(proofreading=4096, evaluation=4096),
-        sinks=EngineSinks(reporter=MagicMock()),
+        sinks=EngineSinks(),
         pages=None,
     )
 

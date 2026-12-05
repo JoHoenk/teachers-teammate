@@ -900,7 +900,7 @@ def test_run_cli_stops_when_ollama_is_not_running(tmp_path: Path, capsys) -> Non
 
     issue = RequirementIssue(IssueKind.OLLAMA_NOT_RUNNING)
     service = _TextFlagsAppService(
-        preflight=RunPreflight(ollama_unreachable="Connection refused", ollama_issue=issue)
+        preflight=RunPreflight(ollama_unreachable=detail("Connection refused"), ollama_issue=issue)
     )
 
     rc = run_cli(argv=["-i", str(tmp_path), "--no-docx"], app_service=services_of(service))
@@ -1270,7 +1270,7 @@ def test_run_cli_over_no_files_does_not_ask_the_preflight(tmp_path: Path) -> Non
 
         def check_run_preflight(self, config, **kwargs) -> RunPreflight:
             asked.append(True)
-            return RunPreflight(ollama_unreachable="Connection refused")
+            return RunPreflight(ollama_unreachable=detail("Connection refused"))
 
     service = _FakeAppService()
 
@@ -1593,7 +1593,9 @@ def test_an_ollama_that_does_not_answer_names_the_address_flag() -> None:
     """
     from teachers_teammate.texts.cli import cli_issue_hint  # noqa: PLC0415
 
-    hint = cli_issue_hint(RequirementIssue(IssueKind.OLLAMA_UNREACHABLE, reason="timed out"))
+    hint = cli_issue_hint(
+        RequirementIssue(IssueKind.OLLAMA_UNREACHABLE, reason=detail("timed out"))
+    )
 
     assert "--ollama-url" in hint
 

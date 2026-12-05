@@ -377,11 +377,6 @@ py_library(
 )
 
 py_library(
-    name = "fake_reporter",
-    srcs = ["fakes/fake_reporter.py"],
-)
-
-py_library(
     name = "fake_settings_store",
     srcs = ["fakes/fake_settings_store.py"],
     deps = _INFRASTRUCTURE_LIB,
@@ -491,7 +486,7 @@ app_test(
     "adapters/test_language.py",
     data = ["//:requirements_addons_lock.txt"],
     env = {"ADDON_LOCK": "$(rlocationpath //:requirements_addons_lock.txt)"},
-    deps = _INFRASTRUCTURE_LIB,
+    deps = _INFRASTRUCTURE_LIB + _TEXTS_LIB,
 )
 
 app_test(
@@ -613,7 +608,7 @@ app_test(
 # The proofreading step of the engines: hiding the names, proofreading, restoring them.
 app_test(
     "services/test_proofread_text.py",
-    deps = _ENGINES_DEPS,
+    deps = _ENGINES_DEPS + _TEXTS_LIB,
 )
 
 app_test(
@@ -642,7 +637,7 @@ app_test(
 app_test(
     "domain/test_messages.py",
     data = ["//teachers_teammate:all_sources"],
-    deps = _DOMAIN_LIB + _TEXTS_LIB,
+    deps = _DOMAIN_LIB + _TEXTS_LIB + ["//tests:properties"],
 )
 
 app_test(
@@ -885,7 +880,7 @@ app_test(
 
 app_test(
     "adapters/test_ollama_client.py",
-    deps = _REQUESTS_DEPS + _INFRASTRUCTURE_LIB + [":fake_reporter"],
+    deps = _REQUESTS_DEPS + _INFRASTRUCTURE_LIB,
 )
 
 app_test(
@@ -915,8 +910,9 @@ app_test(
 
 app_test(
     "adapters/test_providers.py",
-    deps = _LANGCHAIN_DEPS + _INFRASTRUCTURE_LIB + ["@ocr_test_dependencies//ollama:pkg"] + [
+    deps = _LANGCHAIN_DEPS + _INFRASTRUCTURE_LIB + _TEXTS_LIB + [
         ":fake_ollama",
+        "@ocr_test_dependencies//ollama:pkg",
     ],
 )
 
@@ -993,15 +989,12 @@ app_test(
     deps = _COMPOSITION_LIB + _RUN_LIB + _PIPELINE_DEPS + _INFRASTRUCTURE_LIB + [
         ":fake_corrector",
         ":fake_page_reader",
-        ":fake_reporter",
     ],
 )
 
 app_test(
     "integration/test_pipeline_preview.py",
-    deps = _COMPOSITION_LIB + _RUN_LIB + _PIPELINE_DEPS + _INFRASTRUCTURE_LIB + [
-        ":fake_reporter",
-    ],
+    deps = _COMPOSITION_LIB + _RUN_LIB + _PIPELINE_DEPS + _INFRASTRUCTURE_LIB,
 )
 
 app_test(
@@ -1024,13 +1017,17 @@ app_test(
 )
 
 app_test(
+    "integration/test_run_narrative.py",
+    deps = _COMPOSITION_LIB + _RUN_LIB + _PIPELINE_DEPS + _INFRASTRUCTURE_LIB + [":fake_reader"],
+)
+
+app_test(
     "integration/test_pipeline_run.py",
     deps = _COMPOSITION_LIB + _RUN_LIB + _PIPELINE_DEPS + _INFRASTRUCTURE_LIB + ["@ocr_test_dependencies//ollama:pkg"] + [
         ":fake_client_factory",
         ":fake_corrector",
         ":fake_ollama",
         ":fake_reader",
-        ":fake_reporter",
     ],
 )
 
@@ -1396,7 +1393,7 @@ app_test(
         "//tools/licenses:artifact_checks_lib",
         "//tools/licenses:licenses_lib",
         "//tools/release:release_tools_lib",
-    ] + _INFRASTRUCTURE_LIB,
+    ] + _INFRASTRUCTURE_LIB + _TEXTS_LIB,
 )
 
 # Every @pytest.mark.use_case names a UseCase of docs/requirements: a renamed or invented name
@@ -1568,11 +1565,6 @@ app_test(
 )
 
 app_test(
-    "services/test_reporting.py",
-    deps = _APPLICATION_LIB,
-)
-
-app_test(
     "services/test_task_marks.py",
     deps = _RUN_LIB + _FORMAT_DEPS + _APPLICATION_LIB,
 )
@@ -1584,7 +1576,7 @@ app_test(
 
 app_test(
     "services/test_task_text_pass.py",
-    deps = _RUN_LIB,
+    deps = _RUN_LIB + _TEXTS_LIB,
 )
 
 app_test(
@@ -1600,7 +1592,6 @@ app_test(
     "services/test_run_service.py",
     deps = _COMPOSITION_LIB + _RUN_LIB + _PIPELINE_DEPS + _APPLICATION_LIB + ["@ocr_test_dependencies//ollama:pkg"] + [
         ":fake_ollama",
-        ":fake_reporter",
         ":service_helpers",
     ],
 )
@@ -1661,7 +1652,7 @@ app_test(
 # Every engine declares its own facts, and each answer the branches gave reads them back.
 app_test(
     "services/test_ocr_engines_properties.py",
-    deps = _COMPOSITION_LIB + _PIPELINE_DEPS + _APPLICATION_LIB + ["//tests:properties"] + [":fake_reporter"],
+    deps = _COMPOSITION_LIB + _PIPELINE_DEPS + _APPLICATION_LIB + ["//tests:properties"],
 )
 
 app_test(
@@ -2147,7 +2138,7 @@ app_test(
 # The comparison that writes an answer as it arrives: the chunking, the fallback and the failure.
 app_test(
     "tools/test_evaluation_comparison.py",
-    deps = _FORMAT_DEPS + [
+    deps = _FORMAT_DEPS + _TEXTS_LIB + [
         "//tools/evaluation:core",
         "//tools/evaluation:run",
     ],
@@ -2502,7 +2493,7 @@ app_test(
 
 app_test(
     "services/test_file_processor.py",
-    deps = _REQUESTS_DEPS + _ENGINES_DEPS + _ALIGN_DEPS + _RUN_LIB + _INFRASTRUCTURE_LIB + [
+    deps = _REQUESTS_DEPS + _ENGINES_DEPS + _ALIGN_DEPS + _RUN_LIB + _INFRASTRUCTURE_LIB + _TEXTS_LIB + [
         ":fake_document_writer",
         ":fake_input_reader",
         ":fake_page_reader",
@@ -2546,18 +2537,17 @@ app_test(
     deps = _RUN_LIB + ["//tests:properties"] + [
         ":fake_model_files",
         ":fake_page_reader",
-        ":fake_reporter",
     ],
 )
 
 app_test(
     "services/test_engines_for.py",
-    deps = _COMPOSITION_LIB + _PIPELINE_DEPS + _APPLICATION_LIB + [":fake_page_reader"] + [":fake_reporter"],
+    deps = _COMPOSITION_LIB + _PIPELINE_DEPS + _APPLICATION_LIB + [":fake_page_reader"],
 )
 
 app_test(
     "services/test_run_files.py",
-    deps = _FORMAT_DEPS + _REQUESTS_DEPS + _ALIGN_DEPS + _RUN_LIB + [":fake_reporter"],
+    deps = _FORMAT_DEPS + _REQUESTS_DEPS + _ALIGN_DEPS + _RUN_LIB + _TEXTS_LIB,
 )
 
 # A GUI test builds real widgets and a real window, and a loaded runner runs a dozen of them at
@@ -2726,6 +2716,22 @@ app_test(
         ":gui_harness",
         "//teachers_teammate:gui_layer_lib",
     ],
+)
+
+app_test(
+    "gui/test_gui_run_clock.py",
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+)
+
+app_test(
+    "gui/test_gui_run_controller.py",
+    size = "medium",
+    deps = _RUN_LIB + _MAIN_WINDOW_DEPS,
+)
+
+app_test(
+    "gui/test_gui_run_log.py",
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
 )
 
 app_test(
@@ -3084,7 +3090,6 @@ app_test(
     deps = _COMPOSITION_LIB + _RUN_LIB + _PIPELINE_DEPS + _INFRASTRUCTURE_LIB + [
         ":fake_corrector",
         ":fake_reader",
-        ":fake_reporter",
     ] + [":docx_text"],
 )
 

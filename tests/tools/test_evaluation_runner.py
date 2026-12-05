@@ -19,6 +19,7 @@ from teachers_teammate.application.ports import Corrector, ModelPort
 from teachers_teammate.domain.proofreading.result import CorrectionOutcome
 from teachers_teammate.domain.request_profile import RequestProfile
 from teachers_teammate.exceptions import StageError, StageErrorKind
+from teachers_teammate.messages import detail
 from tests._catalog import catalog_patched
 from tools.evaluation.core.modes import (
     ALL_STEPS,
@@ -696,7 +697,7 @@ def test_a_warm_up_that_fails_does_not_stop_the_run() -> None:
 
     class _Unreachable(Corrector):
         def correct(self, reading, language, *, text_format="plain") -> CorrectionOutcome:
-            raise StageError("no server", kind=StageErrorKind.PROVIDER, stage="correction")
+            raise StageError(detail("no server"), kind=StageErrorKind.PROVIDER, stage="correction")
 
     runner._warm_up(_Unreachable())
 
@@ -820,7 +821,7 @@ class _FailingOn(Corrector):
         if reading != self._fail_on:
             return CorrectionOutcome(text=reading)
         self._probe.down = self._outage
-        return CorrectionOutcome(text=reading, warning="Correction failed", failed=True)
+        return CorrectionOutcome(text=reading, warnings=(detail("Correction failed"),), failed=True)
 
 
 @pytest.mark.parametrize(("outage", "written"), [(True, 0), (False, 2)])

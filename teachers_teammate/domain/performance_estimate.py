@@ -513,7 +513,7 @@ class ProbeResult:
     """The proofreading model was evicted by the review model, so every file pays both loads."""
     gpu_found: bool = False
     """This computer has a graphics card, so a share of 0 means Ollama did not use it."""
-    error: str = ""
+    error: Message | None = None
     """One line when the server could not be reached at all."""
 
     def step(self, step: SpeedStep) -> StepResult | None:

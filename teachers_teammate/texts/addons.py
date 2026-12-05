@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from ..domain.anonymization import AnonymizerNotice, AnonymizerNoticeKind
 from ..domain.local_models import (
     HUGGING_FACE_HOST,
     PAGE_MODELS_NOT_DOWNLOADED,
@@ -20,8 +19,8 @@ from ..domain.ocr_engines import ENGINE_OLLAMA, ENGINE_PPOCR
 from ..exceptions import (
     AddonInstallError,
     AddonUpdateError,
-    InstallFailure,
 )
+from ..messages import Message, detail, message_of
 from .settings import WHERE_ADDONS
 
 #: The Add-ons page's tabs, in the order it shows them.
@@ -235,19 +234,18 @@ def addons_installed(count: int) -> str:
     return ADDONS_STATUS_INSTALLED.format(count=count)
 
 
-ADDONS_FAILURE: dict[InstallFailure, str] = {
-    InstallFailure.DISK_FULL: "There is not enough space on the disk.",
-    InstallFailure.FILE_IN_USE: "A file in the add-on folder is in use. Close the app and try again.",
-    InstallFailure.OFFLINE: "There is no internet connection.",
-    InstallFailure.NO_VERSION: (
-        "No version of this add-on fits this version of the app. Look for an app update."
-    ),
-    InstallFailure.MERGE_FAILED: (
-        "The add-on could not be put in the add-on folder. Check the free space and try again."
-    ),
-    InstallFailure.INSTALL_FAILED: "The installation failed.",
-    InstallFailure.DOWNLOAD_FAILED: "The model could not be downloaded.",
-}
+#: Why an install failed, one sentence each: the renderers of ``messages.addon_*``.
+ADDONS_DISK_FULL = "There is not enough space on the disk."
+ADDONS_FILE_IN_USE = "A file in the add-on folder is in use. Close the app and try again."
+ADDONS_OFFLINE = "There is no internet connection."
+ADDONS_NO_VERSION = (
+    "No version of this add-on fits this version of the app. Look for an app update."
+)
+ADDONS_MERGE_FAILED = (
+    "The add-on could not be put in the add-on folder. Check the free space and try again."
+)
+ADDONS_INSTALL_FAILED = "The installation failed."
+ADDONS_DOWNLOAD_FAILED = "The model could not be downloaded."
 
 
 def addon_error_text(error: BaseException) -> str:
@@ -264,8 +262,15 @@ def addon_error_text(error: BaseException) -> str:
             gone = ADDONS_GONE_ONE if len(error.gone) == 1 else ADDONS_GONE_MANY
         return f"{failures} {gone}"
     if isinstance(error, AddonInstallError):
-        return ADDONS_FAILURE[error.reason]
+        return str(message_of(error))
     return str(error)
+
+
+def addon_failure_message(error: BaseException) -> Message:
+    """Return the message of a failed add-on job: its own, or the sentences of its failures."""
+    if isinstance(error, AddonInstallError):
+        return message_of(error)
+    return detail(addon_error_text(error))
 
 
 def addons_failed(item: str, reason: str) -> str:
@@ -412,7 +417,7 @@ INSTALLED_MARK = "✓ Installed"
 def extra_model_language_unknown(document_language: str) -> str:
     """Return the warning for a computer whose language is not known: no extra model is used."""
     return (
-        "WARNING: the language of this computer could not be determined, so no "
+        "The language of this computer could not be determined, so no "
         f"extra detection model is used (the model for {document_language} is "
         "enough). Choose a model in the personal-info settings."
     )
@@ -423,7 +428,7 @@ def extra_model_missing(
 ) -> str:
     """Return the warning for the extra detection *model* that is not downloaded."""
     return (
-        f"WARNING: the extra detection model '{model}' for the language of this "
+        f"The extra detection model '{model}' for the language of this "
         f"computer ({system_language}) is not downloaded, so only '{primary}' is "
         f"used. Download it under Add-ons in the app, or with `python -m spacy "
         f"download {model}`, to catch names the {document_language} model misses."
@@ -433,15 +438,3 @@ def extra_model_missing(
 def package_pip_hint(pip: str) -> str:
     """Return the line that offers the pip command for the package *pip*."""
     return PACKAGE_PIP_HINT.format(pip=pip)
-
-
-def anonymizer_notice(notice: AnonymizerNotice) -> str:
-    """Return the warning for an automatic extra detection model that was left out."""
-    if notice.kind is AnonymizerNoticeKind.MODEL_MISSING:
-        return extra_model_missing(
-            notice.missing_model,
-            notice.system_language,
-            notice.primary_model,
-            notice.document_language,
-        )
-    return extra_model_language_unknown(notice.document_language)

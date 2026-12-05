@@ -128,6 +128,9 @@ job's summary and uploads the report. Nothing in it gates a merge.
 - **Proofreading step:** a pipeline test that scripts the corrector's answers hands in
   `tests/fakes/fake_corrector.py:FakeCorrector` through `proofreading_factory(corrector)`, which
   also stands in for the LangChain model; it records the texts it was asked for. A test of the exchange itself runs the real corrector against `FakeOllama`.
+- **A run's narrative:** `tests/fakes/recorded_events.py:RecordedEvents` is the run's event sink — it
+  keeps the list and hands out the events by type. A test checks events, not sentences; the lines a
+  teacher reads are held to the byte by `tests/integration/test_run_narrative.py`.
 - **Property:** an invariant, not an example. `hypothesis` draws the examples from a strategy in
   `tests/_properties.py` (`PLAIN`, `WORD`, `word_edits`, `word_replacements`); the profile that
   `tests/conftest.py` registers is derandomized, and under Bazel it writes no example database.

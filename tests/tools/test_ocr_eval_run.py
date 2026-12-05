@@ -265,7 +265,7 @@ def test_a_page_the_deadline_ended_is_cut_off_timed_and_kept(tmp_path: Path) -> 
     """
     set_root = _set(tmp_path / "pages")
     store, cache = tmp_path / "store", tmp_path / "cache"
-    looping = OCRDeadlineError("the answer was still being written after 900 s")
+    looping = OCRDeadlineError(detail("the answer was still being written after 900 s"))
 
     first = runner.execute(_plan(set_root, store, cache), engine=FakeEngine("Hallo Welt", looping))
     again = FakeEngine("Hallo Welt")
@@ -284,7 +284,7 @@ def test_a_longer_deadline_reads_a_page_the_shorter_one_ended_again(tmp_path: Pa
     """
     set_root = _set(tmp_path / "pages")
     store, cache = tmp_path / "store", tmp_path / "cache"
-    looping = OCRDeadlineError("the answer was still being written after 60 s")
+    looping = OCRDeadlineError(detail("the answer was still being written after 60 s"))
     runner.execute(
         _plan(set_root, store, cache, timeout=60.0), engine=FakeEngine("Hallo Welt", looping)
     )

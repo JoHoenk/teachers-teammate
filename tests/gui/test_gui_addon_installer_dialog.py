@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import threading
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -19,6 +20,7 @@ from teachers_teammate.gui._addon_installer_dialog import (
     AddonInstallerDialog,
     SpacyModelDownloadDialog,
 )
+from teachers_teammate.messages import detail
 
 from ._gui_harness import real_service
 
@@ -140,7 +142,7 @@ def test_spacy_dialog_on_err_reenables_controls(qtbot) -> None:
     dlg._download_btn.setEnabled(False)
     dlg._model_combo.setEnabled(False)
 
-    dlg._on_download_err("boom")
+    dlg._on_download_err(detail("boom"))
 
     assert "boom" in dlg._log.toPlainText()
     assert dlg._download_btn.isEnabled() is True
@@ -177,12 +179,12 @@ def test_install_thread_run_emits_finished_err_on_failure() -> None:
     service = MagicMock()
     service.install_addon.side_effect = RuntimeError("pip failed")
     thread = mod._InstallThread(services_of(service), PRIVACY_ADDON_ID)
-    err: list[str] = []
+    err: list[Any] = []
     thread.finished_err.connect(err.append)
 
     thread.run()
 
-    assert err == ["pip failed"]
+    assert err == [detail("pip failed")]
 
 
 @pytest.mark.gui

@@ -78,7 +78,7 @@ class OllamaOCRProcessor(PageReader):
         prompt = self._prompt or get_ocr_prompt(language)
         return PageReading(
             text=text,
-            figures=stats.figures(prompt_chars=len(prompt)),
+            figures=stats.figures(model=self._model, prompt_chars=len(prompt)),
         )
 
     def read_page(self, image: Path, language: str = "English") -> tuple[str, ChatStats]:

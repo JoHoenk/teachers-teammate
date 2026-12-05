@@ -26,6 +26,7 @@ from teachers_teammate.gui.check._masking import Masking
 from teachers_teammate.gui.check._side_panel import _SIDE_BY_SIDE_WIDTH
 from teachers_teammate.gui.check._page import CheckBody, CheckLayout, CheckPage, ViewKind
 from teachers_teammate.domain.document_view import DocumentStateView
+from teachers_teammate.messages import detail, render_all
 
 RAW = "Der bunte Hund bellt. Die Katze mauzt."
 CORRECTED = "Der braune Hund bellt. Die Katze mauzt."
@@ -67,7 +68,7 @@ def _document(
             text_format=text_format,
             answer_review=review,
             answer_text=machine,
-            answer_warning=warning,
+            answer_warnings=(detail(warning),) if warning else (),
             sent={},
             page_images=(),
             original_images=(),
@@ -110,7 +111,7 @@ def _retyped(
         raw=doc.transcription if raw is None else raw,
         corrected=doc.corrected if corrected is None else corrected,
         review=doc.review,
-        warning=doc.warning,
+        warning=render_all(doc.warnings),
         content_review=doc.content_review,
         machine=doc.answer_text,
     )

@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from ..messages import Message
+
 #: What reads each input suffix: ``"pdf"``, ``"image"`` or ``"text"``.
 INPUT_KINDS: dict[str, str] = {
     ".pdf": "pdf",
@@ -53,7 +55,7 @@ class InputPayload:
     source_image: Path | None = None
     text_origin: TextOrigin | None = None
     """Set when the units hold text that replaces OCR; ``None`` for image payloads."""
-    text_layer_note: str | None = None
+    text_layer_note: Message | None = None
     """For a PDF that fell back to OCR: why its text layer was not used (for the status log)."""
     page_images: tuple[Path, ...] = ()
     """Every page rendered for the scan, in page order, when the units are not images.

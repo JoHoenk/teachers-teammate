@@ -1,7 +1,7 @@
 """The one way a long job runs in the GUI.
 
-A pip install, a model download and an Ollama pull are subprocesses or streams: they report
-while they run, a window must not close before they ended, and one can be stopped only
+A pip install, a model download, an Ollama pull, a comparison and a run report while they
+run, a window must not close before they ended, and one can be stopped only
 between two chunks.  That whole shape lives here once; a subclass implements :meth:`work`
 only.
 
@@ -11,6 +11,7 @@ A one-shot query or fetch belongs on the shared pool instead (``gui/_background.
 from __future__ import annotations
 
 import atexit
+from enum import StrEnum
 import logging
 import threading
 from typing import Any
@@ -18,12 +19,22 @@ from typing import Any
 from PySide6.QtCore import QObject, Qt, QThread, Signal, Slot
 
 from ..exceptions import ModelDownloadCancelledError, RunStoppedError
-from ..messages import log_failure
+from ..messages import Message, log_failure, message_of
 
 _logger = logging.getLogger(__name__)
 
+
+class Stop(StrEnum):
+    """The one thing ``finished_err`` carries that is no failure."""
+
+    ABORTED = "aborted"
+
+
 #: What ``finished_err`` says about a job the teacher stopped.
-ABORTED = "aborted"
+ABORTED = Stop.ABORTED
+
+#: What ``finished_err`` carries: the failure's message, or :data:`ABORTED` for a stop.
+Failure = Message | Stop
 
 #: How long the application waits for the running jobs when it closes.
 _WAIT_MS = 3000
@@ -48,12 +59,13 @@ class LongJobThread(QThread):
     #: One line for the window's log.
     log_line = Signal(str)
     #: The job's own progress payload: ``(done, total)`` bytes for a download,
-    #: ``(status, done, total)`` for a pull.
+    #: ``(status, done, total)`` for a pull, a ``RunEvent`` for a run or a comparison.
     progress = Signal(object)
     #: The job ended; carries :attr:`result`.
     finished_ok = Signal(object)
-    #: The job failed, or was stopped (:data:`ABORTED`).
-    finished_err = Signal(str)
+    #: The job failed (:data:`Failure`: a message, worded when a window shows it), or was
+    #: stopped (:data:`ABORTED`).
+    finished_err = Signal(object)
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -75,9 +87,13 @@ class LongJobThread(QThread):
         """
         raise NotImplementedError
 
-    def error_text(self, exc: BaseException) -> str:
-        """Return the sentence a window shows for *exc*."""
-        return str(exc)
+    def failure_message(self, exc: BaseException) -> Message:
+        """Return what a window shows for *exc*: its message, never an error's own words.
+
+        A foreign error's words can quote the document that choked it, so a job that words its
+        failures differently overrides this.
+        """
+        return message_of(exc)
 
     # ── what a window drives ─────────────────────────────────────────────────────
 
@@ -86,9 +102,9 @@ class LongJobThread(QThread):
             self.result = self.work()
         except ModelDownloadCancelledError, RunStoppedError:
             self.finished_err.emit(ABORTED)
-        except Exception as exc:  # noqa: BLE001  # any failure reaches the window as a sentence
+        except Exception as exc:  # noqa: BLE001  # any failure reaches the window as a message
             log_failure(_logger, "A long job ended with an error", exc)
-            self.finished_err.emit(self.error_text(exc))
+            self.finished_err.emit(self.failure_message(exc))
         else:
             self.finished_ok.emit(self.result)
 
@@ -115,6 +131,16 @@ class LongJobThread(QThread):
     @Slot()
     def _release(self) -> None:
         _LIVE.discard(self)
+
+
+def reason_text(reason: Failure) -> str:
+    """Return the line a window shows for a finished job: a stop, or the failure's sentence."""
+    return str(reason)
+
+
+def long_jobs_running() -> bool:
+    """Return whether a long job is running now."""
+    return any(job.isRunning() for job in _LIVE)
 
 
 def wait_for_long_jobs() -> None:

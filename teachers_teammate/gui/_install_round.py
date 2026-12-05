@@ -23,8 +23,9 @@ from ..domain.install_item import (
     InstallItem,
     InstallKind,
 )
+from ..messages import Message
 from ..texts import addons as txt
-from ._long_job import LongJobThread
+from ._long_job import Failure, LongJobThread, reason_text
 
 #: The phases :meth:`InstallRound.abort` can stop: the downloads.  pip and the spaCy model
 #: download run to their end once started.
@@ -58,8 +59,8 @@ class _PipInstallThread(LongJobThread):
         self._svc.addons.install_packages(self._packages, self.log_line.emit)
         return self._packages
 
-    def error_text(self, exc: BaseException) -> str:
-        return txt.addon_error_text(exc)
+    def failure_message(self, exc: BaseException) -> Message:
+        return txt.addon_failure_message(exc)
 
 
 class _AddonUpdateThread(LongJobThread):
@@ -72,8 +73,8 @@ class _AddonUpdateThread(LongJobThread):
     def work(self) -> None:
         self._svc.addons.update_addons(self.log_line.emit)
 
-    def error_text(self, exc: BaseException) -> str:
-        return txt.addon_error_text(exc)
+    def failure_message(self, exc: BaseException) -> Message:
+        return txt.addon_failure_message(exc)
 
 
 class InstallRound(QObject):
@@ -438,8 +439,7 @@ class InstallRound(QObject):
         # Only connected while a manager pull is active, so _pull_manager is set.
         if self._pull_manager is None:
             return
-        self._disconnect_pull_manager()
-        self._on_error(message)
+        self._fail(message)
 
     def _pull_arrived(self, item: InstallItem) -> None:
         self.log_line.emit(txt.LOG_OLLAMA_DONE)
@@ -452,7 +452,11 @@ class InstallRound(QObject):
         self._current = item
         self.item_started.emit(item)
 
-    def _on_error(self, message: str) -> None:
+    def _on_error(self, reason: Failure) -> None:
+        self._fail(reason_text(reason))
+
+    def _fail(self, message: str) -> None:
+        """End the round with *message*, the line a job's failure or stop is shown as."""
         self._disconnect_pull_manager()
         self.failed.emit(self._current, message)
         self._finish()

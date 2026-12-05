@@ -60,6 +60,7 @@ from ...domain.teacher_work import (
     take_out,
     use_suggestion,
 )
+from ...messages import render_all
 from ...texts import check as check_text
 from ...texts import compare as compare_text
 from ...texts import review as txt
@@ -773,8 +774,8 @@ class CheckBody(QWidget):
                 reason=txt.SHOW_NAMES_TO_CHANGE if self._masking.enabled else "",
             )
             return
-        if doc.warning:
-            self.banner.show_message(doc.warning)
+        if doc.warnings:
+            self.banner.show_message(render_all(doc.warnings))
             return
         task = check_text.task_text_notice(len(doc.task_segments))
         if task:

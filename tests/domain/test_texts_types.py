@@ -14,6 +14,7 @@ from teachers_teammate.domain.data_location import (
 )
 from teachers_teammate.domain.requirements import IssueKind, RequirementIssue
 from teachers_teammate.domain.stages import Stage
+from teachers_teammate.messages import detail
 from teachers_teammate.texts import dialogs as dlg
 from teachers_teammate.texts import app as app_text
 from teachers_teammate.texts import menus
@@ -200,11 +201,11 @@ def test_an_issue_quotes_what_the_service_answered_when_there_is_an_answer() -> 
     When   the sentence for each is asked
     Then   the sentence is those words, not the fallback
     """
-    assert issue_text(RequirementIssue(IssueKind.OCR_NOT_ALLOWED, reason="Cloud model.")) == (
-        "Cloud model."
-    )
-    unreachable = RequirementIssue(IssueKind.OLLAMA_UNREACHABLE, reason="✗ Cannot connect")
-    assert issue_text(unreachable) == "✗ Cannot connect"
+    assert issue_text(
+        RequirementIssue(IssueKind.OCR_NOT_ALLOWED, reason=detail("Cloud model."))
+    ) == ("Cloud model.")
+    unreachable = RequirementIssue(IssueKind.OLLAMA_UNREACHABLE, reason=detail("Cannot connect"))
+    assert issue_text(unreachable) == "Cannot connect"
 
 
 @pytest.mark.parametrize(

@@ -11,6 +11,8 @@ from __future__ import annotations
 import dataclasses
 from enum import StrEnum
 
+from ..messages import Message
+
 
 class IssueKind(StrEnum):
     """What is missing, so the GUI can offer the fix without reading the sentence."""
@@ -56,7 +58,7 @@ class RequirementIssue:
     startable: bool = False
     #: What the service answered where the sentence quotes it: the refusal of text recognition,
     #: or the connection error of an Ollama that does not answer.
-    reason: str = ""
+    reason: Message | None = None
 
 
 @dataclasses.dataclass(frozen=True)

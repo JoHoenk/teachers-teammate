@@ -83,19 +83,6 @@ def _config(tmp_path: Path, url: str):
     )
 
 
-class _Quiet:
-    """A reporter that keeps nothing: the engines say what they are doing, nobody listens."""
-
-    def status(self, line: str) -> None:
-        """Drop one status line."""
-
-    def warn(self, line: str) -> None:
-        """Drop one warning."""
-
-    def error(self, line: str) -> None:
-        """Drop one error."""
-
-
 def _servers() -> OllamaServerService:
     """Return the app's server service over the real adapter, as the composition builds it."""
     return OllamaServerService(
@@ -122,7 +109,7 @@ def _run(cfg: Any, tmp_path: Path, paragraph: str) -> None:
 
 def _comparison(cfg: Any, tmp_path: Path, paragraph: str) -> None:
     """Proofread *paragraph* as a comparison does: the engines' unit, with no run around it."""
-    unit = proofreading_unit(cfg, reporter=_Quiet(), samples=SampleStore(tmp_path / "samples.json"))
+    unit = proofreading_unit(cfg, samples=SampleStore(tmp_path / "samples.json"))
     unit(paragraph, PLAIN)
 
 
@@ -140,7 +127,6 @@ def _speed_test(cfg: Any, tmp_path: Path) -> None:
         _ = choices
         return text_engines(
             cfg,
-            reporter=_Quiet(),
             samples=SampleStore(tmp_path / "speed-samples.json"),
             stop_event=stop_event,
             tmp_dir=tmp_dir,

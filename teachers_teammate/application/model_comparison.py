@@ -60,7 +60,7 @@ from ..domain.text import Text
 from ..exceptions import RunStoppedError, StageError
 from ..messages import (
     Message,
-    detail,
+    MessageKey,
     kind_of,
     log_failure,
     message_of,
@@ -73,13 +73,13 @@ from .ports import (
     OptionMarks,
     ProofreadAnswer,
     ProofreadUnitBuilder,
-    Reporter,
     RunSession,
 )
 from .stored_results import RunInProgressError
 
 if TYPE_CHECKING:
     from ..domain.key_facts import KeyFacts
+    from ..domain.run_events import Events
 
 _logger = logging.getLogger(__name__)
 
@@ -208,8 +208,8 @@ class JobHooks:
     stop_event: threading.Event | None = None
     """Set when the teacher pressed *Stop*."""
 
-    reporter: Reporter | None = None
-    """Where an answer's narrative goes; ``None`` uses the service's own reporter."""
+    events: Events | None = None
+    """Where an answer's narrative goes; ``None`` says nothing about the answers."""
 
     on_start: Callable[[Candidate], None] | None = None
     """Called with each model before it is asked."""
@@ -250,8 +250,8 @@ class ComparisonParts:
     ollama: OllamaServerService
     """The AI server, for the models it holds in memory and the digest of a model."""
 
-    reporter: Reporter
-    """Where a proofreading's narrative goes."""
+    events: Events | None = None
+    """Where a proofreading's narrative goes; ``None`` says nothing about it."""
 
 
 class ModelComparisonService:
@@ -266,7 +266,7 @@ class ModelComparisonService:
         self._facts = parts.facts
         self._run = parts.run
         self._ollama = parts.ollama
-        self._reporter = parts.reporter
+        self._events = parts.events
 
     # ── the document ───────────────────────────────────────────────────────
 
@@ -400,7 +400,7 @@ class ModelComparisonService:
         started = time.monotonic()
         try:
             unit = self._unit_for(
-                variant, reporter=hooks.reporter or self._reporter, stop_event=hooks.stop_event
+                variant, events=hooks.events or self._events, stop_event=hooks.stop_event
             )
             answer = unit(
                 source.text,
@@ -421,7 +421,11 @@ class ModelComparisonService:
         elapsed = time.monotonic() - started
         if answer.outcome.failed:
             # An answer the app cannot use is no answer: nothing is stored, and the row says why.
-            reason = detail(answer.outcome.warning or "")
+            reason = (
+                answer.outcome.warnings[0]
+                if answer.outcome.warnings
+                else Message(MessageKey.UNEXPECTED_ERROR)
+            )
             return ComparedRun(
                 candidate=candidate, failure=model_not_compared(candidate.model, reason)
             )
@@ -452,7 +456,7 @@ class ModelComparisonService:
             seconds=asked.seconds,
             fell_back=answer.outcome.fell_back,
             left_out=answer.outcome.left_out,
-            warning=answer.stored_warning,
+            warnings=answer.stored_warnings,
             sent=sent_record(
                 config, Stage.CORRECTION, names_hidden=answer.names_hidden, facts=self._facts
             ),

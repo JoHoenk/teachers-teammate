@@ -20,7 +20,7 @@ from teachers_teammate.infrastructure.ollama_client import (
 )
 from teachers_teammate.infrastructure.onnx.store import ModelStore
 from teachers_teammate.infrastructure.ppocr.detect import DetectorSettings
-from teachers_teammate.messages import MessageKey, message_of
+from teachers_teammate.messages import MessageKey, detail, message_of
 from tools.evaluation.run.measure import ServerProbe
 from tools.ocr_eval import engine, records
 
@@ -270,7 +270,7 @@ def test_a_page_the_engine_failed_is_the_engine_s_own_error(
     When   the reader reads it
     Then   the engine's own error comes back, not the stage's, so the run's policy for it answers
     """
-    scripted = FakePageReader(error=OCRError("the server went away"))
+    scripted = FakePageReader(error=OCRError(detail("the server went away")))
 
     with pytest.raises(OCRError, match="the server went away"):
         engine.Reader(_readings(fake, page=scripted)).read(_page(tmp_path), "German")

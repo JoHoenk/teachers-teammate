@@ -493,6 +493,15 @@ class AlignedUnclear:
 
 
 @dataclass(frozen=True)
+class ReviewCounts:
+    """How many changes and unclear places a review shows; all zero without one."""
+
+    listed: int = 0
+    unclear: int = 0
+    minor: int = 0
+
+
+@dataclass(frozen=True)
 class AlignedReview:
     """Display model: the current hunks with their notes, and the unclear spans."""
 
@@ -525,6 +534,11 @@ class AlignedReview:
     def unclear_count(self) -> int:
         """Number of unclear expressions (a stretch the model left out is none)."""
         return sum(1 for entry in self.unclear if not entry.note.left_out)
+
+    @property
+    def counts(self) -> ReviewCounts:
+        """The figures a one-line summary of the review is made of."""
+        return ReviewCounts(self.listed_count, self.unclear_count, self.minor_count)
 
 
 @dataclass(frozen=True)
@@ -591,26 +605,6 @@ def _first_sentence(note: EditNote, spans: tuple[tuple[int, int], ...]) -> int:
     if note.sentences and 0 <= note.sentences[0] < len(spans):
         return note.sentences[0]
     return sentence_index(spans, note.raw_start)
-
-
-def review_summary(aligned: AlignedReview | None, *, separator: str = ", ") -> str:
-    """Return a one-line count such as ``"7 changes, 2 unclear"`` (empty without a review).
-
-    The counts are those of the aligned review -- the listed hunks of the local diff, without the
-    spelling and punctuation ones the overview only mentions -- so every place that shows them
-    (CLI line, tab title, navigation bar, filter buttons) agrees.
-    """
-    if aligned is None:
-        return ""
-    changes = aligned.listed_count
-    unclear = aligned.unclear_count
-    if not changes and not unclear:
-        minor = aligned.minor_count
-        return f"{minor} minor {'correction' if minor == 1 else 'corrections'}" if minor else ""
-    parts = [f"{changes} {'change' if changes == 1 else 'changes'}"]
-    if unclear:
-        parts.append(f"{unclear} unclear")
-    return separator.join(parts)
 
 
 def align(

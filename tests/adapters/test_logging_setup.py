@@ -19,24 +19,10 @@ from teachers_teammate import __version__
 from teachers_teammate.infrastructure import logging_setup
 from teachers_teammate.application.run._files import run_files
 from teachers_teammate.application.run._results import ProcessingResult
-from teachers_teammate.application.ports import Reporter
 
 _logger = logging.getLogger("tests.logging_setup")
 
 pytestmark = pytest.mark.usefixtures("process_logging_untouched")
-
-
-class _QuietReporter(Reporter):
-    """A reporter that says nothing: the test reads the log file, not the run's lines."""
-
-    def status(self, line: str) -> None:
-        return None
-
-    def warn(self, line: str) -> None:
-        return None
-
-    def error(self, line: str) -> None:
-        return None
 
 
 def _file_handlers() -> list[logging.Handler]:
@@ -130,7 +116,7 @@ def test_an_unexpected_error_leaves_its_kind_and_frames_but_not_its_message(
         [tmp_path / "anna.png"],
         process_file=process,
         cleanup_tmp=lambda: None,
-        reporter=_QuietReporter(),
+        events=lambda _event: None,
     )
     logging.shutdown()
 

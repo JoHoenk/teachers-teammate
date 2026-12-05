@@ -17,11 +17,17 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from ...application.ports import PageReader
-from ...domain.local_models import PPOCR_SMALL_DET, PPOCR_SMALL_REC, READER_NOT_DOWNLOADED
+from ...domain.local_models import PPOCR_SMALL_DET, PPOCR_SMALL_REC
 from ...domain.page_layout import Box, PageReading, ReadLine
 from ...exceptions import ModelMissingError, OCRError, RunStoppedError, stop_requested
-from ...messages import image_unreadable, kind_of, message_of, reader_model_mismatch
-from ...texts.run import READER_PAGE_FAILED
+from ...messages import (
+    image_unreadable,
+    kind_of,
+    message_of,
+    reader_model_mismatch,
+    reader_not_downloaded,
+    reader_page_failed,
+)
 from ..image_io import read_image
 from ..onnx.runner import CvDnnNet, OnnxNet
 from .detect import DetectorSettings, detect
@@ -113,7 +119,7 @@ class PpOcrProcessor(PageReader):
             raise
         except Exception as exc:  # cv2.error and shape errors from the models
             _logger.warning("built-in reader failed on %s: %s", image, kind_of(exc))
-            raise OCRError(READER_PAGE_FAILED) from exc
+            raise OCRError(reader_page_failed()) from exc
         _logger.debug(
             "built-in reader: %d boxes, %d lines, detection %.2fs, recognition %.2fs",
             len(boxes),
@@ -136,7 +142,7 @@ class PpOcrProcessor(PageReader):
                 rec_path = self._store.file(PPOCR_SMALL_REC, "inference.onnx")
                 yml_path = self._store.file(PPOCR_SMALL_REC, "inference.yml")
             except ModelMissingError as exc:
-                raise ModelMissingError(READER_NOT_DOWNLOADED) from exc
+                raise ModelMissingError(reader_not_downloaded()) from exc
             try:
                 self._characters = load_characters(yml_path)
                 self._detector = self._net_factory(det_path)

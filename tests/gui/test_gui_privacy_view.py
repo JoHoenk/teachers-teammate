@@ -53,17 +53,8 @@ class _DummySignal:
 
 
 class _DummyWorker:
-    def __init__(self, _config, files=None, app_service=None) -> None:
-        self.log_line = _DummySignal()
-        self.file_started = _DummySignal()
-        self.read_first = _DummySignal()
-        self.stage_started = _DummySignal()
-        self.ocr_done = _DummySignal()
-        self.stage_detail = _DummySignal()
-        self.first_token = _DummySignal()
-        self.file_done = _DummySignal()
-        self.keep_awake_changed = _DummySignal()
-        self.run_finished = _DummySignal()
+    def __init__(self, _config, files=None, run_service=None) -> None:
+        self.progress = _DummySignal()
         self.stop_event = threading.Event()
         self.stop_after_file_event = threading.Event()
         self._running = False

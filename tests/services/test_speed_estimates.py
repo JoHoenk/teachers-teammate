@@ -52,6 +52,7 @@ from teachers_teammate.domain.speed_records import (
     StepRecord,
 )
 from teachers_teammate.infrastructure.speed_store import SampleStore, SpeedStore
+from teachers_teammate.messages import check_cannot_connect, detail
 
 from tests.fakes.fake_ollama_server import FakeOllamaServer, service_over, snapshot_of
 
@@ -489,7 +490,7 @@ def test_a_test_that_measured_nothing_stores_nothing(tmp_path: Path) -> None:
     When   the speed test runs
     Then   the store stays empty
     """
-    speed_test = _StubSpeedTest(ProbeResult(error="cannot connect to Ollama"))
+    speed_test = _StubSpeedTest(ProbeResult(error=detail("cannot connect to Ollama")))
     service, store, _server = _service(tmp_path, speed_test=speed_test)
 
     service.test_speed(_choices())
@@ -538,7 +539,7 @@ def test_a_last_answer_that_is_unreachable_keeps_the_one_held_before(tmp_path: P
                 StepResult(SpeedStep.PROOFREADING, "gemma4:e4b", StepOutcome.MEASURED, _speed()),
             ),
             facts=facts,
-            snapshot=ServerSnapshot(unreachable="✗ Cannot reach Ollama"),
+            snapshot=ServerSnapshot(unreachable=check_cannot_connect("http://127.0.0.1:11434")),
         )
     )
     service, _store, servers = _service(tmp_path, facts=facts, speed_test=speed_test)
@@ -621,13 +622,13 @@ def test_a_test_that_could_not_reach_the_server_stores_nothing(tmp_path: Path) -
     When   the speed test runs
     Then   the stored measurement is unchanged and the empty server facts are not cached
     """
-    speed_test = _StubSpeedTest(ProbeResult(error="Cannot connect to Ollama"))
+    speed_test = _StubSpeedTest(ProbeResult(error=detail("Cannot connect to Ollama")))
     service, store, _server = _service(tmp_path, speed_test=speed_test)
     store.save(_record())
 
     result = service.test_speed(_choices())
 
-    assert result.error
+    assert result.error is not None
     assert len(store.records()) == 1
     assert service.cached_server_facts(_URL) is None
 
@@ -886,7 +887,11 @@ def test_a_server_that_did_not_answer_makes_a_measurement_out_of_date(tmp_path: 
     """
     port = _server()
     service, store, servers = _service(tmp_path, server=port)
-    servers.hold(_URL, ServerSnapshot(unreachable="✗ Cannot connect to Ollama"), generation=0)
+    servers.hold(
+        _URL,
+        ServerSnapshot(unreachable=check_cannot_connect("http://127.0.0.1:11434")),
+        generation=0,
+    )
     store.save(_record())
 
     summary = service.speed_summary(_choices(reading_model=""))

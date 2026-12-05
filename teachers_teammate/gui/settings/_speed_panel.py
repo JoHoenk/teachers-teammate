@@ -52,12 +52,12 @@ from ...domain.hardware_profile import HardwareDetection
 from ...domain.model_catalog import find_spec
 from ...domain.model_tags import short_model_name
 from ...domain.performance_estimate import ProbeResult, SpeedStep, StepOutcome
-from ...messages import message_of
 from ...texts import review as txt
+from ...texts.messages import render
 from .. import _theme
 from .._background import LatestTask
 from .._hardware_profile_selector import HardwareProfileSelector
-from .._long_job import ABORTED, LongJobThread
+from .._long_job import ABORTED, Failure, LongJobThread, reason_text
 
 #: Left margin of the step rows, so they read as part of the heading above them.
 _ROW_INDENT = 12
@@ -146,10 +146,6 @@ class SpeedTestJob(LongJobThread):
                 step.value, model, number, total
             ),
         )
-
-    def error_text(self, exc: BaseException) -> str:
-        """Return the sentence the panel shows for *exc*: its message, in the text's words."""
-        return str(message_of(exc))
 
 
 class SpeedPanel(QWidget):
@@ -342,21 +338,21 @@ class SpeedPanel(QWidget):
     def _on_test_done(self, result: object) -> None:
         """Show what a test that ran measured, or why the server could not be reached."""
         self._set_running(False)
-        reason = result.error if isinstance(result, ProbeResult) else ""
-        if reason:
-            self._error.setText(txt.speed_test_failed(reason))
+        reason = result.error if isinstance(result, ProbeResult) else None
+        if reason is not None:
+            self._error.setText(txt.speed_test_failed(render(reason)))
             self._error.setVisible(True)
             return
         self._error.setVisible(False)
         self.refresh()
         self.measured.emit()
 
-    def _on_test_failed(self, reason: str) -> None:
+    def _on_test_failed(self, reason: Failure) -> None:
         """Say why a test ended without a measurement; a stopped one has nothing to explain."""
         self._set_running(False)
         if reason == ABORTED:
             return
-        self._error.setText(txt.speed_test_failed(reason))
+        self._error.setText(txt.speed_test_failed(reason_text(reason)))
         self._error.setVisible(True)
 
     def _on_job_ended(self) -> None:

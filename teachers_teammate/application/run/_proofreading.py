@@ -8,12 +8,11 @@ from pathlib import Path
 
 from ...domain.document_texts import DocumentTexts, answered
 from ...domain.proofreading.review import CorrectionReview, fitted_review
+from ...domain.run_events import StepSource, StepStarted
 from ...domain.stages import ProgressStage, Stage
 from ...domain.teacher_work import text_identity
 from ...exceptions import RunStoppedError
-from ...messages import kind_of
-from ...texts import report as report_text
-from ...texts.review import REVIEW_DOES_NOT_FIT
+from ...messages import Message, kind_of, review_does_not_fit
 from ..engines import ProofreadOutcome, ProofreadText
 from ._freshness import CacheContext
 from ._names import LazyAnonymization, NameHiding
@@ -25,7 +24,7 @@ _logger = logging.getLogger(__name__)
 
 def _served_review(
     ctx: CacheContext, texts: DocumentTexts, file: Path
-) -> tuple[CorrectionReview | None, list[str]]:
+) -> tuple[CorrectionReview | None, list[Message]]:
     """Return the stored review and the warnings its serving adds.
 
     A review whose words are no longer at the offsets it points at is dropped, by the same rule
@@ -38,7 +37,7 @@ def _served_review(
         _logger.warning(
             "Dropped the review of %s: it does not match the text it was made for", file.name
         )
-        return None, [REVIEW_DOES_NOT_FIT]
+        return None, [review_does_not_fit()]
     return review, []
 
 
@@ -48,15 +47,10 @@ class Proofread:
 
     review: CorrectionReview | None
     """The explanations that go with the corrected text, when the answer has any."""
-    warnings: tuple[str, ...]
+    warnings: tuple[Message, ...]
     """What is worth telling the teacher about this proofreading."""
     ctx: CacheContext
     """The cache state the proofreading left: the corrected text is in it."""
-
-    @property
-    def stored_warning(self) -> str:
-        """The warnings as the one sentence the cache and a result carry."""
-        return "; ".join(self.warnings)
 
 
 class CorrectionStage:
@@ -91,13 +85,12 @@ class CorrectionStage:
         # Before the anonymization: it is a full spaCy pass that a stop should not wait for.
         if self._shared.stopping():
             raise self._stop(preview_img, texts)
-        self._shared.reporter.status(report_text.RUNNING_CORRECTION)
         self._shared.notify(file, ProgressStage.CORRECTION)
         try:
             result = self._correction(
                 texts.transcription.source,
                 texts.format,
-                name=file.name,
+                file=file,
                 # What the document leaves alone: the printed lines come back unchanged instead
                 # of being sent and "corrected".
                 passages=ctx.task_marks,
@@ -113,13 +106,18 @@ class CorrectionStage:
 
     def _stored_correction(self, file: Path, texts: DocumentTexts, ctx: CacheContext) -> Proofread:
         """Return the answer of an earlier run, with the note that says where it comes from."""
-        if ctx.proofreading_kept:
-            self._shared.reporter.status(report_text.KEPT_PROOFREADING)
-        else:
-            self._shared.reporter.status(report_text.CACHED_CORRECTION)
+        kept = ctx.proofreading_kept
+        self._shared.events(
+            StepStarted(
+                step=Stage.CORRECTION,
+                source=StepSource.KEPT if kept else StepSource.STORED,
+                file=file,
+            )
+        )
         review, dropped = _served_review(ctx, texts, file)
-        warnings = [ctx.state.answer_warning] if ctx.state.answer_warning else []
-        return Proofread(review=review, warnings=tuple(warnings + dropped), ctx=ctx)
+        return Proofread(
+            review=review, warnings=ctx.state.answer_warnings + tuple(dropped), ctx=ctx
+        )
 
     def _stop(self, preview_img: str, texts: DocumentTexts) -> Stopped:
         """Return the stop that ends a file at the proofreading."""
@@ -139,7 +137,7 @@ class CorrectionStage:
         # the failed requests.)
         if result.text and not result.outcome.failed:
             ctx = self._store_correction(file, texts, ctx, result)
-        return Proofread(review=result.review, warnings=tuple(result.warnings), ctx=ctx)
+        return Proofread(review=result.review, warnings=result.warnings, ctx=ctx)
 
     def _store_correction(
         self, file: Path, texts: DocumentTexts, ctx: CacheContext, result: ProofreadOutcome
@@ -152,7 +150,7 @@ class CorrectionStage:
                 ctx,
                 answer_text=result.text,
                 answer_review=review,
-                answer_warning=result.stored_warning,
+                answer_warnings=result.stored_warnings,
                 # The text the proofreading was made from, stored with its result so the window
                 # can show what really went out, also when nothing was found to hide and the
                 # transcription changes later.  With hiding off it is the extracted text itself,
@@ -174,7 +172,7 @@ class CorrectionStage:
                     correction_done=True,
                     answer_text=result.text,
                     answer_review=review,
-                    answer_warning=result.stored_warning,
+                    answer_warnings=result.stored_warnings,
                     answer_source_hash=text_identity(texts.transcription.source),
                 ),
                 texts=answered(

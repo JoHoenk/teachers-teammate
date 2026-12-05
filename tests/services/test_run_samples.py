@@ -2,35 +2,36 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
-
 from teachers_teammate.domain.performance_estimate import SpeedStep
-from teachers_teammate.infrastructure.ollama_request import ChatStats
+from teachers_teammate.domain.request_figures import RequestFigures
 from teachers_teammate.infrastructure.speed_store import now_stamp
 from teachers_teammate.application.run._samples import LOAD_THRESHOLD_S, RunStatsCollector
 from teachers_teammate.domain.speed_records import RunSample, SampleKey
 
 _SERVER = "http://127.0.0.1:11434"
-_NANOS = 1_000_000_000
 
 
-def _stats(
+def _figures(
     *,
+    model: str = "gemma4:e4b",
     prompt_tokens: int = 1000,
     answer_tokens: int = 200,
     read_s: float = 0.5,
     write_s: float = 4.0,
     load_s: float = 0.0,
-) -> ChatStats:
-    """Return the statistics of one request that took the given times."""
-    return ChatStats(
+    waited: bool = False,
+) -> RequestFigures:
+    """Return the figures of one request that took the given times."""
+    return RequestFigures(
+        model=model,
+        waited=waited,
         done_reason="stop",
-        prompt_eval_count=prompt_tokens,
-        eval_count=answer_tokens,
-        total_duration=round((read_s + write_s + load_s) * _NANOS),
-        load_duration=round(load_s * _NANOS),
-        prompt_eval_duration=round(read_s * _NANOS),
-        eval_duration=round(write_s * _NANOS),
+        prompt_tokens=prompt_tokens,
+        answer_tokens=answer_tokens,
+        total_seconds=read_s + write_s + load_s,
+        load_seconds=load_s,
+        prompt_seconds=read_s,
+        answer_seconds=write_s,
     )
 
 
@@ -50,8 +51,12 @@ def test_one_step_of_requests_becomes_one_sample() -> None:
     """
     collector, seen = _collector()
     collector.begin(SpeedStep.PROOFREADING)
-    collector.record("gemma4:e4b", _stats(prompt_tokens=1000, answer_tokens=200, write_s=4.0))
-    collector.record("gemma4:e4b", _stats(prompt_tokens=500, answer_tokens=100, write_s=2.0))
+    collector.record(
+        _figures(model="gemma4:e4b", prompt_tokens=1000, answer_tokens=200, write_s=4.0)
+    )
+    collector.record(
+        _figures(model="gemma4:e4b", prompt_tokens=500, answer_tokens=100, write_s=2.0)
+    )
 
     sample = collector.finish(words=250, mode="review")
 
@@ -80,6 +85,20 @@ def test_a_step_that_sent_no_request_gives_no_sample() -> None:
     assert seen == []
 
 
+def test_a_request_that_names_no_model_of_this_computer_is_dropped() -> None:
+    """
+    Given  a step that sent one request to an online provider, whose figures name no model here
+    When   the step ends
+    Then   there is no sample: how fast this computer is, only a request to its own server says
+    """
+    collector, seen = _collector()
+    collector.begin(SpeedStep.PROOFREADING)
+    collector.record(_figures(model=""))
+
+    assert collector.finish(words=250, mode="review") is None
+    assert seen == []
+
+
 def test_a_request_outside_a_step_is_dropped() -> None:
     """
     Given  a request that arrives while no step is marked (the model check, the speed test)
@@ -87,7 +106,7 @@ def test_a_request_outside_a_step_is_dropped() -> None:
     Then   it belongs to no sample: the next step starts with an empty buffer
     """
     collector, seen = _collector()
-    collector.record("gemma4:e4b", _stats())
+    collector.record(_figures(model="gemma4:e4b"))
 
     assert collector.finish(words=250) is None
     assert seen == []
@@ -101,9 +120,9 @@ def test_a_new_step_forgets_what_the_previous_one_left() -> None:
     """
     collector, seen = _collector()
     collector.begin(SpeedStep.READING)
-    collector.record("qwen3:4b", _stats(prompt_tokens=1500, answer_tokens=600))
+    collector.record(_figures(model="qwen3:4b", prompt_tokens=1500, answer_tokens=600))
     collector.begin(SpeedStep.PROOFREADING)
-    collector.record("gemma4:e4b", _stats(prompt_tokens=1000, answer_tokens=200))
+    collector.record(_figures(model="gemma4:e4b", prompt_tokens=1000, answer_tokens=200))
 
     sample = collector.finish(words=250, mode="review")
 
@@ -120,7 +139,7 @@ def test_a_page_sample_carries_the_tokens_of_its_image() -> None:
     """
     collector, seen = _collector()
     collector.begin(SpeedStep.READING)
-    collector.record("qwen3:4b", _stats(prompt_tokens=1500, answer_tokens=600))
+    collector.record(_figures(model="qwen3:4b", prompt_tokens=1500, answer_tokens=600))
 
     sample = collector.finish(words=350)
 
@@ -137,7 +156,7 @@ def test_a_writing_sample_reports_no_image_tokens() -> None:
     """
     collector, _seen = _collector()
     collector.begin(SpeedStep.PROOFREADING)
-    collector.record("gemma4:e4b", _stats())
+    collector.record(_figures(model="gemma4:e4b"))
 
     sample = collector.finish(words=250, mode="text")
 
@@ -153,7 +172,7 @@ def test_a_load_over_a_second_is_reported() -> None:
     """
     collector, _seen = _collector()
     collector.begin(SpeedStep.PROOFREADING)
-    collector.record("gemma4:e4b", _stats(load_s=3.0))
+    collector.record(_figures(model="gemma4:e4b", load_s=3.0))
 
     sample = collector.finish(words=250, mode="review")
 
@@ -169,7 +188,7 @@ def test_a_short_load_is_noise() -> None:
     """
     collector, _seen = _collector()
     collector.begin(SpeedStep.PROOFREADING)
-    collector.record("gemma4:e4b", _stats(load_s=LOAD_THRESHOLD_S / 2))
+    collector.record(_figures(model="gemma4:e4b", load_s=LOAD_THRESHOLD_S / 2))
 
     sample = collector.finish(words=250, mode="review")
 
@@ -186,9 +205,9 @@ def test_a_request_that_waited_behind_another_model_reports_no_load() -> None:
     """
     collector, _seen = _collector()
     collector.begin(SpeedStep.PROOFREADING)
-    collector.record("gemma4:e4b", _stats(load_s=34.0, write_s=4.0, answer_tokens=200))
+    collector.record(_figures(model="gemma4:e4b", load_s=34.0, write_s=4.0, answer_tokens=200))
     collector.record(
-        "gemma4:e4b", replace(_stats(load_s=34.0, write_s=4.0, answer_tokens=200), waited=True)
+        _figures(model="gemma4:e4b", load_s=34.0, write_s=4.0, answer_tokens=200, waited=True)
     )
 
     sample = collector.finish(words=250, mode="review")
@@ -206,7 +225,7 @@ def test_a_request_without_durations_gives_no_sample() -> None:
     """
     collector, seen = _collector()
     collector.begin(SpeedStep.PROOFREADING)
-    collector.record("gemma4:e4b", ChatStats(done_reason="stop", eval_count=200))
+    collector.record(_figures(prompt_tokens=0, answer_tokens=200, read_s=0.0, write_s=0.0))
 
     assert collector.finish(words=250, mode="review") is None
     assert seen == []
@@ -220,7 +239,7 @@ def test_a_sample_holds_numbers_only() -> None:
     """
     collector, _seen = _collector()
     collector.begin(SpeedStep.PROOFREADING)
-    collector.record("gemma4:e4b", _stats())
+    collector.record(_figures(model="gemma4:e4b"))
 
     sample = collector.finish(words=250, mode="review")
 
@@ -243,7 +262,7 @@ def test_a_sink_that_cannot_write_does_not_fail_the_step() -> None:
 
     collector = RunStatsCollector(_SERVER, broken, now_stamp)
     collector.begin(SpeedStep.PROOFREADING)
-    collector.record("gemma4:e4b", _stats())
+    collector.record(_figures(model="gemma4:e4b"))
 
     sample = collector.finish(words=250, mode="review")
 
@@ -261,7 +280,7 @@ def test_the_server_is_stored_in_its_normalised_form() -> None:
         "127.0.0.1:11434/", lambda key, sample: seen.append((key, sample)), now_stamp
     )
     collector.begin(SpeedStep.PROOFREADING)
-    collector.record("gemma4:e4b", _stats())
+    collector.record(_figures(model="gemma4:e4b"))
 
     collector.finish(words=250, mode="review")
 
@@ -276,7 +295,7 @@ def test_a_discarded_step_gives_no_sample() -> None:
     """
     collector, seen = _collector()
     collector.begin(SpeedStep.PROOFREADING)
-    collector.record("gemma4:e4b", _stats())
+    collector.record(_figures(model="gemma4:e4b"))
 
     collector.discard()
     collector.begin(SpeedStep.REVIEW)

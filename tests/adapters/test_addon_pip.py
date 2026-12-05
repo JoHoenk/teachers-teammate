@@ -11,8 +11,18 @@ import sys
 
 import pytest
 
-from teachers_teammate.exceptions import AddonInstallError, AddonUpdateError, InstallFailure
 from teachers_teammate.domain.local_models import PRIVACY_ADDON_ID
+from teachers_teammate.exceptions import AddonInstallError, AddonUpdateError
+from teachers_teammate.messages import (
+    Message,
+    addon_disk_full,
+    addon_download_failed,
+    addon_file_in_use,
+    addon_install_failed,
+    addon_no_version,
+    addon_offline,
+    message_of,
+)
 from teachers_teammate.infrastructure import addon_folder, addon_pip
 from teachers_teammate.infrastructure.addon_pip import (
     download_spacy_model_subprocess,
@@ -121,7 +131,7 @@ def test_install_addon_subprocess_raises_on_nonzero_exit(tmp_path: Path) -> None
     with patch("subprocess.Popen", return_value=_FakeProc()):
         with pytest.raises(AddonInstallError) as raised:
             install_addon_subprocess(PRIVACY_ADDON_ID, tmp_path / "pkg", lambda _: None)
-    assert raised.value.reason is InstallFailure.INSTALL_FAILED
+    assert message_of(raised.value) == addon_install_failed()
 
 
 def test_a_failed_pip_run_writes_its_last_lines_to_the_log(tmp_path: Path, caplog) -> None:
@@ -255,7 +265,7 @@ def test_download_spacy_model_raises_on_nonzero_exit(tmp_path: Path) -> None:
     ):
         with pytest.raises(AddonInstallError) as raised:
             download_spacy_model_subprocess("en_core_web_sm", tmp_path / "pkg", lambda _: None)
-    assert raised.value.reason is InstallFailure.DOWNLOAD_FAILED
+    assert message_of(raised.value) == addon_download_failed()
 
 
 def test_download_spacy_model_raises_oserror_on_bad_target(tmp_path: Path) -> None:
@@ -786,7 +796,7 @@ def test_an_update_that_failed_for_a_reason_that_can_pass_keeps_the_old_copy(
     monkeypatch.setattr(addon_pip, "addon_constraints_path", lambda: frozen_bundle)
 
     def _install(_packages: list[str], _target: Path, _cb: object, **_kw: object) -> None:
-        raise AddonInstallError(InstallFailure.OFFLINE)
+        raise AddonInstallError(addon_offline())
 
     monkeypatch.setattr(addon_pip, "install_packages_subprocess", _install)
 
@@ -960,23 +970,23 @@ def test_an_install_never_writes_into_the_live_folder(tmp_path: Path) -> None:
         (
             "ERROR: Could not find a version that satisfies the requirement spacy\n"
             "ERROR: No matching distribution found for spacy\n",
-            InstallFailure.NO_VERSION,
+            addon_no_version(),
         ),
         (
             "WARNING: Retrying after connection broken by 'NewConnectionError(Failed to "
             "establish a new connection)'\nERROR: No matching distribution found for spacy\n",
-            InstallFailure.OFFLINE,
+            addon_offline(),
         ),
-        ("OSError: [Errno 28] No space left on device\n", InstallFailure.DISK_FULL),
-        ("PermissionError: [WinError 5] Access is denied: 'x.pyd'\n", InstallFailure.FILE_IN_USE),
+        ("OSError: [Errno 28] No space left on device\n", addon_disk_full()),
+        ("PermissionError: [WinError 5] Access is denied: 'x.pyd'\n", addon_file_in_use()),
         (
             "ERROR: these package versions have conflicting dependencies (connection pool)\n",
-            InstallFailure.INSTALL_FAILED,
+            addon_install_failed(),
         ),
     ],
 )
 def test_a_pip_failure_is_told_apart_by_what_pip_printed(
-    tmp_path: Path, output: str, reason: InstallFailure
+    tmp_path: Path, output: str, reason: Message
 ) -> None:
     """
     Given  pip failing with a typical message
@@ -993,4 +1003,4 @@ def test_a_pip_failure_is_told_apart_by_what_pip_printed(
         with pytest.raises(AddonInstallError) as raised:
             install_addon_subprocess(PRIVACY_ADDON_ID, tmp_path / "pkg", lambda _: None)
 
-    assert raised.value.reason is reason
+    assert message_of(raised.value) == reason

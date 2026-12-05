@@ -24,7 +24,7 @@ from teachers_teammate.domain.name_models import (
 )
 from teachers_teammate.infrastructure.spacy_models import SPACY_MODEL_PINS, spacy_model_url
 from teachers_teammate.infrastructure.system_locale import system_language, system_locale_code
-from teachers_teammate.texts.addons import anonymizer_notice
+from teachers_teammate.messages import MessageKey
 from tests.conftest import make_config
 
 # ── language_from_locale ───────────────────────────────────────────────────
@@ -146,7 +146,7 @@ def test_auto_missing_model_reports_the_model_and_skips() -> None:
     """
     Given  "auto:system" but the system language's model is not downloaded
     When   the anonymizer config is resolved
-    Then   no extra model is used, and the notice names the model in the teacher's words
+    Then   no extra model is used, and the notice names the model that is missing
     """
     resolved, notice = resolve_anonymizer_config(
         AnonymizerConfig(secondary_model=SECONDARY_MODEL_AUTO),
@@ -157,7 +157,9 @@ def test_auto_missing_model_reports_the_model_and_skips() -> None:
 
     assert resolved.secondary_model is None
     assert notice is not None and notice.kind is AnonymizerNoticeKind.MODEL_MISSING
-    assert "en_core_web_sm" in anonymizer_notice(notice)
+    said = notice.message
+    assert said.key is MessageKey.ANONYMIZER_EXTRA_MODEL_MISSING
+    assert said.args["model"] == "en_core_web_sm"
 
 
 def test_auto_without_system_language_reports_it_and_skips() -> None:
@@ -174,7 +176,9 @@ def test_auto_without_system_language_reports_it_and_skips() -> None:
 
     assert resolved.secondary_model is None
     assert notice is not None and notice.kind is AnonymizerNoticeKind.LANGUAGE_UNKNOWN
-    assert "could not be determined" in anonymizer_notice(notice)
+    said = notice.message
+    assert said.key is MessageKey.ANONYMIZER_EXTRA_MODEL_UNKNOWN
+    assert said.args["document_language"] == "German"
 
 
 def test_explicit_model_is_kept_even_when_missing() -> None:

@@ -34,6 +34,7 @@ from teachers_teammate.gui.check._side_panel import (
     _row_font,
 )
 from teachers_teammate.domain.document_view import DocumentStateView
+from teachers_teammate.messages import detail
 from teachers_teammate.texts import check as check_txt
 
 from ._wcag import contrast
@@ -77,7 +78,7 @@ def _document(
             text_format="plain",
             answer_text=machine,
             answer_review=review,
-            answer_warning=warning,
+            answer_warnings=(detail(warning),) if warning else (),
             sent={},
             page_images=(),
             original_images=(),

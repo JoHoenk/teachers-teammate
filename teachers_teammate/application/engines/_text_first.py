@@ -34,7 +34,6 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 import logging
-from typing import TYPE_CHECKING
 
 from ...domain.correction_policy import DEFAULT_LEVEL
 from ...domain.correction_prompts import (
@@ -76,21 +75,23 @@ from ...domain.proofreading.text_loss import LeftOut, Repaired, measure, repair
 from ...domain.proofreading.word_diff import Hunk, word_diff
 from ...domain.request_profile import RequestProfile
 from ...domain.text import Text
-from ...texts.review import (
-    ADDED_TEXT_WARNING,
-    CORRECT_FAILED,
-    EXPLANATIONS_MISSING,
-    FRAMING_WARNING,
-    LOST_TEXT_WARNING,
-    UNCLEAR_FAILED,
-    UNSTYLED_WARNING,
+from ...messages import (
+    Message,
+    added_text_warning,
+    context_truncated,
+    correct_failed,
     correction_failed,
-    left_out_warning,
-    left_out_warning_one,
+    explanations_missing,
+    framing_warning,
+    left_out,
+    left_out_one,
+    lost_text_warning,
+    unclear_failed,
+    unstyled_warning,
 )
 from ..ports import ModelPort, NotationReader, StepRequest
 from ._exchanges import ExchangeResult, ProofreadContext
-from ._runner import StepRunner
+from ._runner import StepAnswer, StepRunner
 from ._schemas import (
     UnclearAnswer,
     explain_notes,
@@ -98,9 +99,6 @@ from ._schemas import (
     parse_explain,
     parse_unclear,
 )
-
-if TYPE_CHECKING:
-    from ...messages import Message
 
 _logger = logging.getLogger(__name__)
 
@@ -144,7 +142,7 @@ class TextFirstExchange:
     def proofread(self, source: str, ctx: ProofreadContext) -> ExchangeResult:
         """Return the corrected text and its review for *source*."""
         reports: list[StepReport] = []
-        warnings: list[str] = []
+        warnings: list[Message] = []
         request_text, shield_map, document = _shielded(source, ctx.text_format)
         # A Markdown request already has one blank line between its blocks, and its answer
         # takes the source's block layout back from the shield.
@@ -152,13 +150,16 @@ class TextFirstExchange:
         answer, failure, left_out = self._correct(sent, ctx, reports)
         if answer is None:
             return ExchangeResult(
-                text=source, failed=True, warnings=(failure,), reports=tuple(reports)
+                text=source,
+                failed=True,
+                warnings=(failure,) if failure is not None else (),
+                reports=tuple(reports),
             )
         corrected, unstyled = self._restored(source, ctx.text_format, shield_map, document, answer)
         # After the answer is cleaned, which narrows a long run of blank lines of its own.
         corrected = restore_gaps(corrected, gaps)
         if unstyled:
-            warnings.append(UNSTYLED_WARNING)
+            warnings.append(unstyled_warning())
         if left_out:
             warnings.append(_left_out_warning(left_out))
         if ctx.corrections_only:
@@ -187,7 +188,7 @@ class TextFirstExchange:
         corrected: str,
         ctx: ProofreadContext,
         reports: list[StepReport],
-        warnings: list[str],
+        warnings: list[Message],
         left_out: Sequence[LeftOut],
     ) -> ExchangeResult:
         """Return *corrected* with the review steps ② and ③ make of it."""
@@ -295,7 +296,7 @@ class TextFirstExchange:
 
     def _correct(
         self, request_text: str, ctx: ProofreadContext, reports: list[StepReport]
-    ) -> tuple[str | None, str, tuple[LeftOut, ...]]:
+    ) -> tuple[str | None, Message | None, tuple[LeftOut, ...]]:
         """Return the corrected text, the stretches put back, and why not when there is no text.
 
         An answer that is not the text is asked for once more: a lead-in or a closing remark
@@ -310,25 +311,25 @@ class TextFirstExchange:
         outcome = self._runner.run(request, _plain_answer)
         reports.extend(outcome.reports)
         if outcome.value is None:
-            return None, _failed_warning(outcome.error, outcome.cause), ()
+            return None, _failed_warning(outcome), ()
         if not outcome.value.strip():
-            return None, CORRECT_FAILED, ()
+            return None, correct_failed(), ()
         problem = self._judge(request_text, outcome.value, reports, attempt=1)
         if problem is None:
-            return outcome.value, "", ()
+            return outcome.value, None, ()
         retry = self._runner.run(request, _plain_answer)
         reports.extend(retry.reports)
         if retry.value is None:
-            return None, retry.error or CORRECT_FAILED, ()
+            return None, _failed_warning(retry), ()
         if not retry.value.strip():
-            return None, CORRECT_FAILED, ()
+            return None, correct_failed(), ()
         problem = self._judge(request_text, retry.value, reports, attempt=2)
         if problem is None:
-            return retry.value, "", ()
+            return retry.value, None, ()
         repaired = _repaired(request_text, retry.value) if problem.lost_only else None
         if repaired is None:
             return None, problem.warning, ()
-        return repaired.text, "", repaired.left_out
+        return repaired.text, None, repaired.left_out
 
     def _judge(
         self, request_text: str, answer: str, reports: list[StepReport], *, attempt: int
@@ -351,7 +352,7 @@ class TextFirstExchange:
         _logger.warning(
             "Step ① answer %d was rejected (%s): %s",
             attempt,
-            rejection.warning,
+            rejection.warning.key,
             ", ".join(f"{name}={value}" for name, value in counters.items()),
         )
         return rejection
@@ -384,13 +385,13 @@ class TextFirstExchange:
         hunks: Sequence[Hunk],
         ctx: ProofreadContext,
         reports: list[StepReport],
-    ) -> tuple[dict[int, NoteAnswer], list[str]]:
+    ) -> tuple[dict[int, NoteAnswer], list[Message]]:
         """Return the note of every edit, and the warnings of the batches that failed."""
         if not found:
             return {}, []
         groups = sentence_groups(spans, found)
         notes: dict[int, NoteAnswer] = {}
-        warnings: list[str] = []
+        warnings: list[Message] = []
         for batch in batches(found, groups, ctx.profile.explain_batch):
             answered, warning = self._explain_batch(
                 batch, source, corrected, spans, hunks, ctx, reports
@@ -409,22 +410,22 @@ class TextFirstExchange:
         hunks: Sequence[Hunk],
         ctx: ProofreadContext,
         reports: list[StepReport],
-    ) -> tuple[dict[int, NoteAnswer], str]:
+    ) -> tuple[dict[int, NoteAnswer], Message | None]:
         """Return the notes of one batch, asking once more for the ids it left out."""
         ids = [edit.id for edit in batch.edits]
         answered, missing, failed = self._ask_explain(
             batch, ids, source, corrected, spans, hunks, ctx, reports
         )
         if failed:
-            return answered, EXPLANATIONS_MISSING
+            return answered, explanations_missing()
         if not missing:
-            return answered, ""
+            return answered, None
         follow = replace(batch, edits=tuple(edit for edit in batch.edits if edit.id in missing))
         more, still, failed = self._ask_explain(
             follow, sorted(missing), source, corrected, spans, hunks, ctx, reports
         )
         answered.update(more)
-        return answered, EXPLANATIONS_MISSING if failed or still else ""
+        return answered, explanations_missing() if failed or still else None
 
     def _ask_explain(
         self,
@@ -474,7 +475,7 @@ class TextFirstExchange:
         hunks: Sequence[Hunk],
         ctx: ProofreadContext,
         reports: list[StepReport],
-    ) -> tuple[tuple[UnclearNote, ...], list[str]]:
+    ) -> tuple[tuple[UnclearNote, ...], list[Message]]:
         """Return the unclear expressions of the corrected text, anchored on the student's text.
 
         The model quotes the corrected text; the quote is found there and mapped back through the
@@ -487,7 +488,7 @@ class TextFirstExchange:
         outcome = self._runner.run(request, parse_unclear)
         reports.extend(outcome.reports)
         if outcome.value is None:
-            return (), [UNCLEAR_FAILED]
+            return (), [unclear_failed()]
         items = outcome.value.unclear
         spans = find_spans(corrected_plain, [item.quote for item in items])
         notes: list[UnclearNote] = []
@@ -535,25 +536,26 @@ def _plain_answer(text: str) -> tuple[str, str]:
     return text, ""
 
 
-def _failed_warning(error: str, cause: Message | None) -> str:
+def _failed_warning(answer: StepAnswer[str]) -> Message:
     """Return what a step that gave no usable answer leaves the teacher reading.
 
     A request that never reached the model is worded here, where the step it belonged to is
     known: the connection reports only what failed, so the same failure reads as a proofreading
-    one in the exchange and as a review in the content review.  A warning the sender worded
-    itself stands as it is.
+    one in the exchange and as a review in the content review.
     """
-    if cause is not None:
-        return correction_failed(cause)
-    return error or CORRECT_FAILED
+    if answer.cause is not None:
+        return correction_failed(answer.cause)
+    if answer.failure == "truncated":
+        return context_truncated()
+    return correct_failed()
 
 
 @dataclass(frozen=True)
 class _Rejection:
     """Why an answer of step ① is not the text, and what the detector measured."""
 
-    warning: str
-    """The sentence the file fails with."""
+    warning: Message
+    """The message the file fails with."""
     counters: dict[str, int]
     """``words_in``, ``words_out``, ``cut_run`` and one flag per rule that fired."""
     lost_only: bool = False
@@ -564,7 +566,7 @@ def _answer_problem(request_text: str, answer: str) -> _Rejection | None:
     """Return why an answer must not be stored, ``None`` for a usable one."""
     hunks = word_diff(request_text.strip(), answer.strip())
     if framing_problem(request_text, answer, hunks) is not None:
-        return _Rejection(FRAMING_WARNING, {"rule_framing": 1})
+        return _Rejection(framing_warning(), {"rule_framing": 1})
     measured = measure(request_text, answer, hunks)
     if not measured.problem:
         return None
@@ -576,7 +578,7 @@ def _answer_problem(request_text: str, answer: str) -> _Rejection | None:
         "rule_run_lost": int(measured.run_lost),
         "rule_added": int(measured.added),
     }
-    warning = LOST_TEXT_WARNING if measured.lost else ADDED_TEXT_WARNING
+    warning = lost_text_warning() if measured.lost else added_text_warning()
     return _Rejection(warning, counters, lost_only=measured.lost and not measured.added)
 
 
@@ -592,12 +594,12 @@ def _repaired(request_text: str, answer: str) -> Repaired | None:
     return repaired
 
 
-def _left_out_warning(left_out: Sequence[LeftOut]) -> str:
+def _left_out_warning(parts: Sequence[LeftOut]) -> Message:
     """Return the warning for the stretches the answer left out, and the words they hold."""
-    words = sum(part.words for part in left_out)
-    if len(left_out) == 1:
-        return left_out_warning_one(words)
-    return left_out_warning(count=len(left_out), words=words)
+    words = sum(part.words for part in parts)
+    if len(parts) == 1:
+        return left_out_one(words)
+    return left_out(count=len(parts), words=words)
 
 
 def _left_out_notes(left_out: Sequence[LeftOut], raw_plain: str) -> list[UnclearNote]:

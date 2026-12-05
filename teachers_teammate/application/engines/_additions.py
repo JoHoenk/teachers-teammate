@@ -1,4 +1,4 @@
-"""What one job adds to the engines its settings describe, besides the reporter."""
+"""What one job adds to the engines its settings describe, besides the events."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class JobAdditions:
-    """What one job adds to the engines its settings describe, besides the reporter.
+    """What one job adds to the engines its settings describe, besides the events.
 
     All six are optional and most jobs add none of them: a comparison adds nothing, a run adds
     its stop, its anonymizer and its sample sink, the speed test listens to what every request

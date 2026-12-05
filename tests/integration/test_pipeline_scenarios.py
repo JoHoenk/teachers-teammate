@@ -22,6 +22,7 @@ from teachers_teammate.domain.formatted_text import normalize_text_format
 from teachers_teammate.domain.proofreading.edits import EditPart
 from teachers_teammate.domain.proofreading.result import CorrectionOutcome
 from teachers_teammate.domain.proofreading.review import CorrectionReview, EditNote, fits
+from teachers_teammate.messages import detail
 from teachers_teammate.domain.proofreading.word_diff import word_diff
 from teachers_teammate.domain.text import Text
 from teachers_teammate.exceptions import OCRError
@@ -370,7 +371,7 @@ def test_pipeline_reports_nonzero_exit_when_all_inputs_corrupt(tmp_path: Path) -
     corrupt_png.write_bytes(b"not a valid png")
 
     mock_ocr = MagicMock()
-    mock_ocr.process_image.side_effect = OCRError("corrupt image data")
+    mock_ocr.process_image.side_effect = OCRError(detail("corrupt image data"))
 
     with patch(
         "teachers_teammate.composition.PpOcrProcessor",

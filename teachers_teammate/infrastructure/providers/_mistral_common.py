@@ -25,6 +25,7 @@ from teachers_teammate.domain.model_listing import (
     CuratedModels,
     ListedModel,
     ModelGroup,
+    ModelLabel,
     ModelListing,
 )
 from teachers_teammate.domain.providers import PROVIDERS, ProviderInfo
@@ -33,12 +34,6 @@ from teachers_teammate.infrastructure.providers._helpers import (
     import_guard,
 )
 from teachers_teammate.messages import model_list_empty, model_list_no_key
-from teachers_teammate.texts.models import (
-    OWN_LABEL,
-    PINNED_LABEL,
-    SUGGESTED_LABEL,
-    current_version_note,
-)
 
 #: How the app names the service in a failure's sentence.
 _SERVICE = "Mistral"
@@ -115,7 +110,7 @@ def _offered(entries: list[dict[str, Any]], today: date) -> list[ListedModel]:
         if pinned is not None:
             current.append(_describe(pinned, str(pinned["id"]), None, group="pinned"))
     own = [
-        _describe(entry, str(entry["id"]), None, group="own", label=OWN_LABEL)
+        _describe(entry, str(entry["id"]), None, group="own", label=ModelLabel.OWN)
         for entry in entries
         if _usable(entry) and _is_fine_tuned(entry) and not _retired(entry, today)
     ]
@@ -292,22 +287,19 @@ def _describe(
     pinned: dict[str, Any] | None,
     *,
     group: ModelGroup = "current",
-    label: str = "",
+    label: ModelLabel | None = None,
 ) -> ListedModel:
     """Return the :class:`ListedModel` for *entry*, shown under *model_id*."""
-    description = str(entry.get("description") or "")
-    if pinned is not None:
-        note = current_version_note(str(pinned["id"]))
-        description = f"{description} {note}".strip()
-    if not label and group == "current" and model_id == DEFAULT_MODEL:
-        label = SUGGESTED_LABEL
-    elif not label and group == "pinned":
-        label = PINNED_LABEL
+    if label is None and group == "current" and model_id == DEFAULT_MODEL:
+        label = ModelLabel.SUGGESTED
+    elif label is None and group == "pinned":
+        label = ModelLabel.PINNED
     return ListedModel(
         id=model_id,
         group=group,
         label=label,
-        description=description,
+        description=str(entry.get("description") or ""),
+        current_version=str(pinned["id"]) if pinned is not None else "",
         context_tokens=_context_tokens(entry),
         retires_on=_as_date(entry.get("deprecation")),
         replacement=str(entry.get("deprecation_replacement_model") or ""),

@@ -32,8 +32,7 @@ from .._places import locate
 from teachers_teammate.application.ollama_server import OllamaServerService
 from teachers_teammate.application.stored_results import RunInProgressError
 from teachers_teammate.cache_keys import correction_key
-from teachers_teammate.messages import proofreading_not_compared
-from teachers_teammate.application.reporting import LoggingReporter
+from teachers_teammate.messages import detail, proofreading_not_compared
 from teachers_teammate.domain.context_budget import BASE_NUM_CTX, RunWindows
 from teachers_teammate.domain.data_location import DataLocation, StageLocation
 from teachers_teammate.domain.model_fit import ModelRating, Suitability
@@ -207,13 +206,13 @@ def _answer(text: str, *, names_hidden: int = 0, failed: bool = False) -> Proofr
         outcome=CorrectionOutcome(
             text=text,
             review=None,
-            warning="Die Antwort ist unbrauchbar." if failed else None,
+            warnings=(detail("Die Antwort ist unbrauchbar."),) if failed else (),
             failed=failed,
         ),
         text=text,
         review=None,
         warnings=(),
-        stored_warning="",
+        stored_warnings=(),
         pieces=1,
         names_hidden=names_hidden,
         sent_text=text,
@@ -271,7 +270,7 @@ class _UnitFor:
         #: The stop event every unit was built with, in order.
         self.stop_events: list[Any] = []
 
-    def __call__(self, config, *, reporter, stop_event=None) -> _Unit:
+    def __call__(self, config, *, events=None, stop_event=None) -> _Unit:
         self.stop_events.append(stop_event)
         return _Unit(self, config)
 
@@ -344,7 +343,6 @@ def _parts(
         facts=make_key_facts(),
         run=runs if runs is not None else _Runs(),
         ollama=ollama if ollama is not None else MagicMock(),
-        reporter=LoggingReporter(),
     )
 
 
@@ -611,7 +609,7 @@ def test_a_stored_answer_of_those_settings_counts_as_done(tmp_path: Path) -> Non
             seconds=12.0,
             fell_back=False,
             left_out=0,
-            warning="",
+            warnings=(),
             sent=None,
             digest="",
             exchange="",
@@ -650,7 +648,7 @@ def test_only_the_documents_own_proofreading_is_own(tmp_path: Path) -> None:
             seconds=1.0,
             fell_back=False,
             left_out=0,
-            warning="",
+            warnings=(),
             sent=None,
             digest="",
             exchange="",
@@ -830,7 +828,7 @@ def test_a_request_that_never_reached_the_model_is_a_rows_words(
     """
     config = _config(tmp_path)
     results = _Results()
-    failure = StageError("Der Server antwortet nicht.", kind=StageErrorKind.PROVIDER)
+    failure = StageError(detail("Der Server antwortet nicht."), kind=StageErrorKind.PROVIDER)
     service = _service(tmp_path, unit=_UnitFor(error=failure), results=results)
     source = _source()
     candidate = _candidate()
@@ -949,10 +947,10 @@ def test_a_missing_provider_package_is_a_runtime_error(tmp_path: Path) -> None:
         ComparisonParts(
             store=_Results(),
             option_marks=_Marks(),
-            unit_for=lambda config, *, reporter, stop_event=None: proofreading_unit(
+            unit_for=lambda config, *, events=None, stop_event=None: proofreading_unit(
                 config,
                 model_store=MagicMock(),
-                reporter=reporter,
+                events=events,
                 samples=SampleStore(tmp_path / "samples.json"),
                 client_factory=OllamaClient,
                 locate=locate,
@@ -963,7 +961,6 @@ def test_a_missing_provider_package_is_a_runtime_error(tmp_path: Path) -> None:
             facts=make_key_facts(),
             run=_Runs(),
             ollama=MagicMock(),
-            reporter=LoggingReporter(),
         )
     )
     source = _source()
@@ -987,10 +984,10 @@ def test_proofreading_switched_off_is_a_rows_words(tmp_path: Path) -> None:
             store=results,
             option_marks=_Marks(),
             # The unit as a run builds it, so the build itself is what refuses here.
-            unit_for=lambda config, *, reporter, stop_event=None: proofreading_unit(
+            unit_for=lambda config, *, events=None, stop_event=None: proofreading_unit(
                 config,
                 model_store=MagicMock(),
-                reporter=reporter,
+                events=events,
                 samples=SampleStore(tmp_path / "samples.json"),
                 client_factory=OllamaClient,
                 locate=locate,
@@ -1001,7 +998,6 @@ def test_proofreading_switched_off_is_a_rows_words(tmp_path: Path) -> None:
             facts=make_key_facts(),
             run=_Runs(),
             ollama=MagicMock(),
-            reporter=LoggingReporter(),
         )
     )
 
@@ -1036,7 +1032,7 @@ def test_the_comparison_shows_the_stored_answers_and_the_documents_own(tmp_path:
             seconds=20.0,
             fell_back=False,
             left_out=0,
-            warning="",
+            warnings=(),
             sent=None,
             digest="",
             exchange="",
@@ -1121,7 +1117,7 @@ def _result(config, text: str, *, repeat: int = 0) -> ComparedResult:
         seconds=20.0,
         fell_back=False,
         left_out=0,
-        warning="",
+        warnings=(),
         sent=None,
         digest="",
         exchange="",
@@ -1229,7 +1225,6 @@ def test_a_stop_event_that_is_set_ends_the_request_of_a_local_model(tmp_path: Pa
         unit = proofreading_unit(
             config,
             model_store=MagicMock(),
-            reporter=MagicMock(),
             samples=SampleStore(tmp_path / "samples.json"),
             client_factory=OllamaClient,
             locate=locate,

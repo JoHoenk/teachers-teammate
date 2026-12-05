@@ -35,7 +35,7 @@ def _document(
             preprocess_steps=(),
             text_format="plain",
             answer_review=None,
-            answer_warning="",
+            answer_warnings=(),
             sent={},
             page_images=(),
             original_images=(),

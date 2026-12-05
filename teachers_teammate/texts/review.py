@@ -139,10 +139,9 @@ REVIEW_UNMATCHED = (
 )
 
 
-def personal_info_still_hidden(tokens: Sequence[str]) -> str:
+def personal_info_still_hidden(shown: str, more: int) -> str:
     """Return the warning about stand-ins for personal data that are still in the text."""
-    shown = ", ".join(tokens[:3])
-    rest = f" and {len(tokens) - 3} more" if len(tokens) > 3 else ""
+    rest = f" and {more} more" if more else ""
     return (
         f"Personal info is still hidden in the text ({shown}{rest}). "
         "The AI changed those stand-ins; check them before you use the text."

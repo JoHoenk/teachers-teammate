@@ -21,6 +21,7 @@ from PySide6.QtWidgets import QApplication, QTabWidget, QWidget
 
 from ..application.check_document import CheckDocument
 from ..application.commands import WorkNotSavedError
+from ..application.queue import source_id_of
 from ..composition import AppServices
 from ..config import Config
 from ..domain.stages import Stage
@@ -500,7 +501,7 @@ class CheckController(QObject):
         except ValueError as exc:
             _logger.warning("Cannot store the edit of %s: %s", source.name, kind_of(exc))
             return
-        source_id = str(source.resolve())
+        source_id = source_id_of(source)
         try:
             if kind == _RAW:
                 view = self._services.commands.edit_transcription(

@@ -7,6 +7,7 @@ Every test here drives the real engines — the ones a run and a comparison get 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager
 import dataclasses
 import threading
 from pathlib import Path
@@ -15,13 +16,10 @@ import time
 from typing import Any
 import pytest
 
-from teachers_teammate.application import speed_test as speed_test_module
-from teachers_teammate.application.ollama_server import OllamaServerService
-from teachers_teammate.application.speed_estimates import SpeedChoices
-from teachers_teammate.application.speed_test import (
-    DrawPage,
-    EnginesFor,
-    Scratch,
+from teachers_teammate.settings_schema import DEFAULTS
+from teachers_teammate.application.ai_resources import (
+    OllamaServerService,
+    SpeedChoices,
     SpeedTest,
     SpeedTestParts,
 )
@@ -48,7 +46,7 @@ from teachers_teammate.infrastructure.ollama_client import (
 )
 from teachers_teammate.infrastructure.ollama_server_client import OllamaServerClient
 from teachers_teammate.infrastructure.proofreading import ollama_port
-from teachers_teammate.infrastructure.speed_store import SampleStore
+from teachers_teammate.infrastructure.speed_store import FileSpeedStore
 from teachers_teammate.infrastructure.test_page import draw_test_page
 
 from .._places import locate
@@ -145,9 +143,9 @@ def _speed_test(
     url: str,
     tmp_path: Path,
     *,
-    engines: EnginesFor | None = None,
-    draw_page: DrawPage = draw_test_page,
-    scratch: Scratch = tempfile.TemporaryDirectory,
+    engines: Callable[..., Any] | None = None,
+    draw_page: Callable[..., Path] = draw_test_page,
+    scratch: Callable[[], AbstractContextManager[str]] = tempfile.TemporaryDirectory,
     ocr_timeout: int = 120,
 ) -> SpeedTest:
     """Return the speed test over *url*, drawing its page and writing its files under *tmp_path*.
@@ -180,7 +178,7 @@ def _speed_test(
         _ = choices
         return text_engines(
             config,
-            samples=SampleStore(tmp_path / "samples.json"),
+            samples=FileSpeedStore(tmp_path),
             stop_event=stop_event,
             tmp_dir=tmp_dir,
             figures=figures,
@@ -523,7 +521,8 @@ def test_a_step_that_gets_no_answer_in_time_is_too_slow(
     Then   the step is too slow rather than failed: the machine, not the model, is the problem
     """
     monkeypatch.setattr(
-        speed_test_module, "DEFAULTS", {**speed_test_module.DEFAULTS, "ocr_timeout": 1}
+        "teachers_teammate.application.ai_resources._speed_test.DEFAULTS",
+        {**DEFAULTS, "ocr_timeout": 1},
     )
     # A long answer waits longer than the timeout; the test must not wait a minute for it.
     monkeypatch.setattr(ollama_port, "REVIEW_TIMEOUT_CAP", 0.0)

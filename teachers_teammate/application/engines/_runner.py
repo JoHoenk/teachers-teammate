@@ -38,8 +38,9 @@ class StepAnswer[T]:
     """The answer, converted to the domain; ``None`` on any failure."""
     failure: FailureKind = ""
     error: str = ""
-    """For ``invalid``, the reason to quote back to the model; for ``truncated``, why the answer
-    is unusable; for ``transport``, the complete warning when the sender had one already."""
+    """For ``invalid``, the reason to quote back to the model; for ``transport``, the complete
+    warning when the sender had one already.  Empty for ``truncated``: ``failure`` says why that
+    answer is unusable."""
     cause: Message | None = None
     """Why a ``transport`` request never got an answer; the step that sent it words this."""
     reports: tuple[StepReport, ...] = ()

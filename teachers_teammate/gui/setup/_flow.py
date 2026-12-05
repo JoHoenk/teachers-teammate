@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 
-from ...application.setup_plan import HandIn, ProofreadingPlace, SetupAnswers
+from ...application.ai_resources import HandIn, ProofreadingPlace, SetupAnswers
 
 
 class SetupPageId(StrEnum):

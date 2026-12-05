@@ -16,6 +16,7 @@ from PySide6.QtCore import QObject
 from PySide6.QtWidgets import QPushButton, QWidget
 
 from ..application.documents import WorkedOn
+from ..application.queue import source_id_of
 from ..application.run import RunPreflight
 from ..composition import AppServices
 from ..config import Config
@@ -251,7 +252,7 @@ class RunStartController(QObject):
         queue_was_empty = not queued_source_ids
         if queue_was_empty:
             queued_files = self._app_service.run.collect_input_files(config)
-            queued_source_ids = [str(file.resolve()) for file in queued_files]
+            queued_source_ids = [source_id_of(file) for file in queued_files]
             self._view.results_table.set_queue(
                 self._app_service.documents.queue_rows(config, queued_files)
             )
@@ -363,4 +364,4 @@ class RunStartController(QObject):
             show_failure(self._view.window, dlg.cache_invalidation_failed(list(failures)))
             return
 
-        self._hooks.run_controller.start(config, [str(file.resolve()) for file in files], files)
+        self._hooks.run_controller.start(config, [source_id_of(file) for file in files], files)

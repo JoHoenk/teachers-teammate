@@ -2,7 +2,7 @@
 
 ``OllamaProgram`` keeps nothing: it says where the program is, whether this platform may start it
 and how much room its disk has, and it starts it.  A test hands one of these to
-:class:`~teachers_teammate.application.ollama_server.OllamaServerService`, so the service's policy
+:class:`~teachers_teammate.application.ai_resources._servers.OllamaServerService`, so the service's policy
 — when the program is looked for, what it offers — stays the real one.
 """
 

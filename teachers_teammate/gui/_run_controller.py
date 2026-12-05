@@ -62,7 +62,6 @@ from ._chart_widget import ChartWidget
 from ._errors import show_notice
 from ._qt import present
 from ._results_table import ResultsTable
-from ._run_clock import RunClock, source_id_of
 from ._run_session import (
     PROGRESS_RESOLUTION,
     PROGRESS_TICK_MS,
@@ -181,7 +180,9 @@ class RunController(QObject):
         _theme.set_role(self.battery_note, _theme.Role.NOTE, _theme.Tone.WARNING)
         self.battery_note.setVisible(False)
         self._worker: WorkerLike | None = None
-        self._clock = RunClock()
+        #: Where each file of the running batch stands, by source id, as the run said it: a step
+        #: about that file names its place with it.
+        self._places: dict[str, tuple[int, int]] = {}
         self._reading_first = ""  # the file the reading pass is on, until it leaves it
         self._pages_task = LatestTask(self)
         #: Moves the bar and counts the time left down between two events of the run.
@@ -268,6 +269,7 @@ class RunController(QObject):
         # its result reloads it (without a tab switch), and a run that ends before reaching it
         # reloads it too. Documents the run leaves alone stay open for work.
         self._session.start(config, selected_source_ids)
+        self._places.clear()
         self._hooks.apply_lock()
         self.progress_bar.setRange(0, self._session.steps_total)
         self.progress_bar.setValue(0)
@@ -417,38 +419,35 @@ class RunController(QObject):
     def _on_event(self, event: RunEvent) -> None:  # noqa: PLR0912  # one branch per event shown
         """Show one thing the run said: a file, a step, a wait, or the end of the run.
 
-        What nothing shows here is still fed to the clock, which keeps the seconds of each file
-        from the events that carry a time.
+        A run times its own files, so the seconds a file took arrive with its ``FileDone``: what
+        is kept here is only where each file stands in the queue, which a line about it names.
         """
-        self._clock.feed(event)
         match event:
             case RunStarted():
                 if event.keep_awake is not None:
                     self._on_keep_awake(event.keep_awake)
             case QueueReading():
-                source_id = source_id_of(event.file)
-                self._on_read_first(source_id, event.file.name, event.number, event.total)
+                self._places[event.source_id] = (event.number, event.total)
+                self._on_read_first(event.source_id, event.file.name, event.number, event.total)
             case FileStarted():
-                self._on_file_started(
-                    source_id_of(event.file), event.file.name, event.number, event.total
-                )
+                self._places[event.source_id] = (event.number, event.total)
+                self._on_file_started(event.source_id, event.file.name, event.number, event.total)
             case StepStarted():
                 if event.source is StepSource.RUN and event.file is not None:
-                    source_id = source_id_of(event.file)
-                    number, total = self._clock.place(source_id)
-                    name = Path(source_id).name
-                    self._on_stage_started(source_id, name, event.step, number, total)
+                    number, total = self._places.get(event.source_id, (0, 0))
+                    self._on_stage_started(
+                        event.source_id, event.file.name, event.step, number, total
+                    )
             case ReadingDone():
                 if event.file is not None and not event.in_reading_pass:
-                    source_id = source_id_of(event.file)
-                    number, total = self._clock.place(source_id)
-                    self._on_ocr_done(source_id, Path(source_id).name, number, total)
+                    number, total = self._places.get(event.source_id, (0, 0))
+                    self._on_ocr_done(event.source_id, event.file.name, number, total)
             case Waiting():
                 if event.file is not None:
-                    self._on_stage_detail(source_id_of(event.file), event.detail)
+                    self._on_stage_detail(event.source_id, event.detail)
             case FirstToken():
                 if event.file is not None:
-                    self._on_first_token(source_id_of(event.file))
+                    self._on_first_token(event.source_id)
             case FileDone():
                 self._on_file_done(event)
             case RunFinished():
@@ -540,8 +539,9 @@ class RunController(QObject):
     def _on_file_done(self, event: FileDone) -> None:
         outcome = event.outcome
         source_id = outcome.source_id
-        ocr_s, correction_s = self._clock.take(source_id)
-        self._table.add_result(outcome, ocr_s + correction_s)
+        self._places.pop(source_id, None)
+        ocr_s, correction_s = event.seconds.reading, event.seconds.proofreading
+        self._table.add_result(outcome, event.seconds.total)
         self._hooks.enable_export()
         # A failed, skipped or stopped file is not a question: its row says why, and the final
         # line and the tray count them.  One box per failed file would cover the window.

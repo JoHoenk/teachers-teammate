@@ -42,6 +42,8 @@ class OCRWorker(LongJobThread):
         self._files = list(files)
         self._run_service = run_service
         self.stop_after_file_event = threading.Event()
+        #: The summary of the ``RunFinished`` this worker said, or ``None`` before it said one.
+        self._finished: RunSummary | None = None
 
     def request_stop(self, *, now: bool) -> None:
         """Ask the run to stop: after the file being processed, or (*now*) at its next step."""
@@ -50,8 +52,14 @@ class OCRWorker(LongJobThread):
             self.stop()
 
     def _said(self, event: RunEvent) -> None:
-        """Keep *event* in the log, then hand it to whoever shows the run."""
+        """Keep *event* in the log, then hand it to whoever shows the run.
+
+        A run that ends here is noted before it is shown: a window that fails while it shows the
+        end must not make this worker say a second one.
+        """
         write_lines(event)
+        if isinstance(event, RunFinished):
+            self._finished = event.summary
         self.progress.emit(event)
 
     def work(self) -> RunSummary:
@@ -67,7 +75,10 @@ class OCRWorker(LongJobThread):
             )
         except (Exception, SystemExit) as exc:  # noqa: BLE001  # catch SystemExit to prevent the worker thread from killing the GUI process; also catches unexpected exceptions
             log_failure(_logger, "The run ended with an error", exc)
+            if self._finished is not None:
+                # The run said its end before it raised: that one is the run's end, and its
+                # summary the one the window shows.
+                return self._finished
             summary = RunSummary(error=reported_run_message(exc))
-            # A run that raised said no end of its own.
             self.progress.emit(RunFinished(summary=summary))
             return summary

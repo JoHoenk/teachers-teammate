@@ -46,7 +46,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from PySide6.QtCore import QCoreApplication
 
-    from teachers_teammate.application.setup_plan import SetupAnswers, SetupPlan
+    from teachers_teammate.application.ai_resources import SetupAnswers, SetupPlan
     from teachers_teammate.composition import AppServices
     from teachers_teammate.gui.setup import SetupAssistant
 
@@ -189,7 +189,7 @@ def _check_qt() -> str | None:
 
 def _setup_answers(settings: Mapping[str, object]) -> SetupAnswers:
     """Return the answers the check walks the wizard with: handwritten pages, local proofreading."""
-    from teachers_teammate.application.setup_plan import (  # noqa: PLC0415
+    from teachers_teammate.application.ai_resources import (  # noqa: PLC0415
         HandIn,
         ProofreadingPlace,
         SetupAnswers,
@@ -207,7 +207,7 @@ def _setup_answers(settings: Mapping[str, object]) -> SetupAnswers:
 
 def _setup_plan_problem(plan: SetupPlan, frozen: bool) -> str | None:
     """Return what is wrong with *plan*, or ``None`` when it is what the defaults should give."""
-    from teachers_teammate.application.setup_plan import DownloadKind  # noqa: PLC0415
+    from teachers_teammate.application.ai_resources import DownloadKind  # noqa: PLC0415
     from teachers_teammate.domain.providers import OLLAMA_PROVIDER, is_self_hosted  # noqa: PLC0415
 
     if not plan.steps:

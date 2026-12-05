@@ -29,7 +29,7 @@ from teachers_teammate.application.model_comparison import (
     ModelComparisonService,
 )
 from .._places import locate
-from teachers_teammate.application.ollama_server import OllamaServerService
+from teachers_teammate.application.ai_resources import OllamaServerService
 from teachers_teammate.application.stored_results import RunInProgressError
 from teachers_teammate.cache_keys import correction_key
 from teachers_teammate.messages import detail, proofreading_not_compared
@@ -44,7 +44,7 @@ from teachers_teammate.domain.teacher_work import text_identity
 from teachers_teammate.exceptions import RunStoppedError, StageError, StageErrorKind
 from teachers_teammate.infrastructure.ollama_client import OllamaClient
 from teachers_teammate.infrastructure.ollama_server_client import OllamaServerClient
-from teachers_teammate.infrastructure.speed_store import SampleStore
+from teachers_teammate.infrastructure.speed_store import FileSpeedStore
 from teachers_teammate.application.engines import ProofreadOutcome
 from teachers_teammate.messages import MessageKey
 from tests.conftest import make_config, make_key_facts, proofreading_unit
@@ -951,7 +951,7 @@ def test_a_missing_provider_package_is_a_runtime_error(tmp_path: Path) -> None:
                 config,
                 model_store=MagicMock(),
                 events=events,
-                samples=SampleStore(tmp_path / "samples.json"),
+                samples=FileSpeedStore(tmp_path),
                 client_factory=OllamaClient,
                 locate=locate,
                 stop_event=stop_event,
@@ -988,7 +988,7 @@ def test_proofreading_switched_off_is_a_rows_words(tmp_path: Path) -> None:
                 config,
                 model_store=MagicMock(),
                 events=events,
-                samples=SampleStore(tmp_path / "samples.json"),
+                samples=FileSpeedStore(tmp_path),
                 client_factory=OllamaClient,
                 locate=locate,
                 stop_event=stop_event,
@@ -1225,7 +1225,7 @@ def test_a_stop_event_that_is_set_ends_the_request_of_a_local_model(tmp_path: Pa
         unit = proofreading_unit(
             config,
             model_store=MagicMock(),
-            samples=SampleStore(tmp_path / "samples.json"),
+            samples=FileSpeedStore(tmp_path),
             client_factory=OllamaClient,
             locate=locate,
             stop_event=event,

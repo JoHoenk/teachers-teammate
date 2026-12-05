@@ -102,10 +102,10 @@ class SettingsFile(QObject):
 
     def load_if_present(self) -> None:
         """Read the settings file, or ask the first-start questions when there is none."""
-        config_path = self._services.setup.resolve_config_path(None)
+        config_path = self._services.settings.resolve_config_path(None)
         self.restore_gui_state()
 
-        installer_choices = self._services.setup.first_start_settings(config_path)
+        installer_choices = self._services.settings.first_start_settings(config_path)
         if installer_choices is not None or config_path is None:
             # First start (no ocr.toml yet, or only what the installer wrote): the assistant
             # asks what only the teacher knows and works the models out from the answers.  It
@@ -229,7 +229,7 @@ class SettingsFile(QObject):
         out = (
             self._config_path
             if self._config_path is not None
-            else self._services.setup.default_config_path()
+            else self._services.settings.default_config_path()
         )
         if not self._may_replace(out, silent=silent_on_error):
             _logger.warning(win.settings_save_refused(out))

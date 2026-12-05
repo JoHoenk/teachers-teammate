@@ -15,7 +15,7 @@ from tests.fakes.fake_hardware_probe import FakeHardwareProbe, as_hardware_probe
 from tests.fakes.fake_ollama_server import FakeOllamaServer, service_over
 
 from .._places import locate
-from teachers_teammate.application.model_recommendations import ModelRecommendationService
+from teachers_teammate.application.ai_resources import ModelRecommendationService
 from teachers_teammate.domain.hardware_profile import (
     DetectionReason,
     HARDWARE_PROFILES,

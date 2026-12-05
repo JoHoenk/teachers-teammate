@@ -119,6 +119,16 @@ def document_stem(path: Path) -> str:
 _MAX_PATH = 1024
 
 
+def source_path_of(path: Path) -> str:
+    """Return the path the store knows a document by: the file's absolute path, links followed.
+
+    The store's counterpart of the queue's ``source_id_of`` (`application/queue.py`): the two
+    name one file and differ only in spelling (:func:`document_identity`).  It stands here rather
+    than beside the queue's because the layer table keeps an adapter from the application.
+    """
+    return str(path.resolve())
+
+
 def document_identity(path: Path) -> str:
     """Return the path a document is known by, as the volume spells it.
 
@@ -128,7 +138,7 @@ def document_identity(path: Path) -> str:
     spellings have to give one key, or the second run would read every page again and keep a
     second answer beside the first.
     """
-    return _spelled_as_stored(str(path.resolve()))
+    return _spelled_as_stored(source_path_of(path))
 
 
 def _spelled_as_stored(resolved: str) -> str:
@@ -339,7 +349,9 @@ def resolve_storage_root() -> StorageRoot:
     """Resolve a writable storage root using ordered policy candidates.
 
     Candidates are resolved lazily so an unusable platform cache dir (for example a
-    read-only home) is never touched when the override already works.
+    read-only home) is never touched when the override already works.  The answer's path is
+    absolute: the override may name the folder relative to where the app was started, and a
+    run says where it keeps its results, which is no relative phrase.
     """
     candidates: list[tuple[Callable[[], Path], str]] = []
     override = override_root()
@@ -351,7 +363,7 @@ def resolve_storage_root() -> StorageRoot:
     failures: list[str] = []
     for resolve, source in candidates:
         try:
-            candidate = resolve()
+            candidate = resolve().absolute()
         except OSError as exc:
             failures.append(f"{source}: {exc}")
             continue

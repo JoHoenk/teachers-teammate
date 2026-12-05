@@ -32,6 +32,7 @@ from ...domain.run_events import (
 from ...domain.run_summary import RunSummary
 from ...messages import kind_of, log_failure, reported_message
 from ..ports import OutputCache
+from ..queue import source_id_of
 from ._output import create_output_folder
 from ._parts import RunDependencies
 from ._preprocess import PreprocessService
@@ -47,19 +48,27 @@ def run_preview(
     dependencies: RunDependencies,
     stop_event: threading.Event | None = None,
 ) -> RunSummary:
-    """Prepare every page of *files* and report what the preparation did to each."""
+    """Prepare every page of *files* and report what the preparation did to each.
+
+    A preview that returns has said ``RunFinished``, a refused one and one over no files
+    included: a run ends once, and the caller ends it no other way.
+    """
     events = dependencies.events
     refusal = create_output_folder(dependencies.writer, config.output_dir)
     if refusal is not None:
         events(Remark(message=refusal, kind=RemarkKind.ERROR))
-        return RunSummary(error=refusal)
+        summary = RunSummary(error=refusal)
+        events(RunFinished(summary=summary))
+        return summary
     cache = dependencies.result_cache.for_output(config.output_dir, debug=config.debug)
     artifacts = cache.folder
 
     events(PreviewStarted(settings=settings_of(config), preview_dir=artifacts))
     if not files:
         events(NoSupportedFiles(suffixes=tuple(dependencies.reader.suffixes())))
-        return RunSummary()
+        summary = RunSummary()
+        events(RunFinished(summary=summary))
+        return summary
 
     # Nothing is read, so no reader is built and no reading is refused: only the preparation.
     preparer = dependencies.preparer_for(artifacts, config.debug)
@@ -94,7 +103,7 @@ def _each_file(
     for idx, file in enumerate(files, start=1):
         if stop_event and stop_event.is_set():
             break
-        events(FileStarted(file=file, number=idx, total=total))
+        events(FileStarted(file=file, number=idx, total=total, source_id=source_id_of(file)))
         try:
             _prepare_one(file, service, events)
         except Exception as exc:  # noqa: BLE001  # a page the preparation cannot make skips the file; the batch must go on

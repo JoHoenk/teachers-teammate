@@ -15,6 +15,7 @@ from PySide6.QtCore import QObject, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QWidget
 
+from ..application.queue import source_id_of
 from ..application.run import RunPreflight
 from ..composition import AppServices
 from ..domain.ollama_address import normalize_ollama_url
@@ -293,7 +294,7 @@ class ReadinessController(QObject):
         off = not panel.recognition_enabled()
         skipped = self._skipped_scans if off else set()
         self._table.set_skipped_sources(
-            {str(path.resolve()) for path in skipped}, run_text.needs_recognition()
+            {source_id_of(path) for path in skipped}, run_text.needs_recognition()
         )
         files = self._table.files()
         panel.show_recognition_note(

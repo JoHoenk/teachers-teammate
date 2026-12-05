@@ -8,8 +8,16 @@ from typing import Any
 import pytest
 from PySide6.QtWidgets import QWidget
 
+from teachers_teammate.application.queue import source_id_of
 from teachers_teammate.domain.data_location import SentRecord, StageLocation
-from teachers_teammate.domain.run_events import FileStarted, QueueReading, ReadingDone
+from teachers_teammate.domain.run_events import (
+    FileDone,
+    FileSeconds,
+    FileStarted,
+    QueueReading,
+    ReadingDone,
+)
+from teachers_teammate.domain.run_summary import FileOutcome, FileStatus
 from teachers_teammate.gui._chart_widget import ChartWidget
 from teachers_teammate.gui._results_table import ResultsTable
 from teachers_teammate.gui._run_controller import RunController, RunHooks
@@ -28,30 +36,27 @@ def _never_asked(_sent: SentRecord) -> StageLocation:
     raise AssertionError("no stored result is shown")
 
 
-@pytest.mark.gui
-def test_only_a_reading_in_a_files_turn_moves_on_to_the_proofreading(qtbot, tmp_path: Path) -> None:
-    """
-    Given  a two-step run over two files
-    When   the reading pass says a file is read, and later its turn says so too
-    Then   only the second one moves the bar
-    """
+def _started(
+    qtbot, tmp_path: Path, files: list[Path], session: RunSession | None = None
+) -> tuple[RunController, RunSession, DummyWorker]:
+    """Return a controller over *files*, its run's session, and the worker it started."""
     workers: list[DummyWorker] = []
 
     def build(*args: Any, **kwargs: Any) -> DummyWorker:
         workers.append(DummyWorker(*args, **kwargs))
         return workers[0]
 
-    files = [tmp_path / "a.png", tmp_path / "b.png"]
-    ids = [str(file.resolve()) for file in files]
+    ids = [source_id_of(file) for file in files]
     host = QWidget()
     qtbot.addWidget(host)
     table = ResultsTable(host, sent_location=_never_asked)
     table.set_queue([queue_row(source_id) for source_id in ids])
+    run = session or RunSession()
     controller = RunController(
         host,
         services=real_service(),
         table=table,
-        session=RunSession(),
+        session=run,
         chart=ChartWidget(),
         hooks=RunHooks(
             apply_lock=_nothing,
@@ -70,13 +75,45 @@ def test_only_a_reading_in_a_files_turn_moves_on_to_the_proofreading(qtbot, tmp_
         ),
     )
     controller.start(make_config(tmp_path, correction_enabled=True), ids, files)
-    said = workers[0].progress.emit
+    return controller, run, workers[0]
 
-    said(QueueReading(files[0], 1, 2))
-    said(ReadingDone(pages=1, file=files[0], in_reading_pass=True))
+
+@pytest.mark.gui
+def test_only_a_reading_in_a_files_turn_moves_on_to_the_proofreading(qtbot, tmp_path: Path) -> None:
+    """
+    Given  a two-step run over two files
+    When   the reading pass says a file is read, and later its turn says so too
+    Then   only the second one moves the bar
+    """
+    files = [tmp_path / "a.png", tmp_path / "b.png"]
+    controller, _session, worker = _started(qtbot, tmp_path, files)
+    said = worker.progress.emit
+
+    first = source_id_of(files[0])
+    said(QueueReading(files[0], 1, 2, source_id=first))
+    said(ReadingDone(pages=1, file=files[0], in_reading_pass=True, source_id=first))
     after_the_pass = controller.progress_bar.value()
-    said(FileStarted(files[0], 1, 2))
-    said(ReadingDone(pages=0, file=files[0]))
+    said(FileStarted(files[0], 1, 2, source_id=first))
+    said(ReadingDone(pages=0, file=files[0], source_id=first))
 
     assert after_the_pass == 0
     assert controller.progress_bar.value() > after_the_pass
+
+
+@pytest.mark.gui
+def test_a_files_seconds_are_the_runs_own(qtbot, tmp_path: Path) -> None:
+    """
+    Given  a run that says a file is done after four seconds of reading and six of proofreading
+    When   the window handles that
+    Then   the session keeps those seconds as they came, having measured none of its own
+    """
+    files = [tmp_path / "a.png"]
+    controller, session, worker = _started(qtbot, tmp_path, files)
+    outcome = FileOutcome(source_id=source_id_of(files[0]), name="a.png", status=FileStatus.SAVED)
+
+    worker.progress.emit(FileStarted(files[0], 1, 1, source_id=source_id_of(files[0])))
+    worker.progress.emit(FileDone(outcome=outcome, seconds=FileSeconds(4.0, 6.0)))
+
+    assert session.ocr_times == [4.0]
+    assert session.correction_times == [6.0]
+    assert controller.progress_bar.value() >= 0

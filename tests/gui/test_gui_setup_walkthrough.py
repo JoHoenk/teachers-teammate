@@ -1,7 +1,7 @@
 """The Setup Assistant walked end to end: the real wizard, the real service, a real server.
 
 What is real here: :class:`~teachers_teammate.gui.setup.SetupAssistant` and every page,
-:class:`~teachers_teammate.application.setup_plan.SetupService` (``setup_facts``,
+:class:`~teachers_teammate.application.ai_resources._setup.SetupService` (``setup_facts``,
 ``plan_setup``, ``ollama_status``, model listing and rating), the ``LatestTask`` thread pool,
 :class:`~teachers_teammate.gui._install_round.InstallRound`,
 :class:`~teachers_teammate.gui._pull_manager.PullManager`, the ``ollama`` client over
@@ -47,7 +47,7 @@ from teachers_teammate.composition import (
     Overrides,
     build_app_services,
 )
-from teachers_teammate.application.setup_plan import (
+from teachers_teammate.application.ai_resources import (
     DownloadKind,
     HandIn,
     PlannedDownload,

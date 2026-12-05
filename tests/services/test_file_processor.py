@@ -48,7 +48,7 @@ from teachers_teammate.application.engines import (
     TextFirstExchange,
 )
 from teachers_teammate.domain.request_figures import RequestFigures
-from teachers_teammate.infrastructure.speed_store import now_stamp
+from teachers_teammate.infrastructure.speed_store import FileSpeedStore
 from teachers_teammate.application.run import RunStatsCollector, StepSampler
 from teachers_teammate.domain.speed_records import RunSample, SampleKey
 from teachers_teammate.domain.document_state import DocumentState, document_texts_of
@@ -2666,7 +2666,9 @@ def _figures() -> RequestFigures:
 
 def _collector(samples: list[tuple[SampleKey, RunSample]]) -> RunStatsCollector:
     """Return a collector that keeps its samples in *samples*."""
-    return RunStatsCollector(_URL, lambda key, sample: samples.append((key, sample)), now_stamp)
+    return RunStatsCollector(
+        _URL, lambda key, sample: samples.append((key, sample)), FileSpeedStore().stamp
+    )
 
 
 def test_a_cached_correction_gives_no_sample(tmp_path: Path) -> None:
@@ -2783,7 +2785,7 @@ def test_a_sample_that_cannot_be_saved_does_not_fail_the_file(tmp_path: Path) ->
     def broken(_key: SampleKey, _sample: RunSample) -> None:
         raise OSError("disk full")
 
-    collector = RunStatsCollector(_URL, broken, now_stamp)
+    collector = RunStatsCollector(_URL, broken, FileSpeedStore().stamp)
     corrector = MagicMock()
 
     def correct(_text: str, _language: str, *, text_format: TextFormat = "plain") -> object:

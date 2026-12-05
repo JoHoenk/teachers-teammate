@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import pytest
 
-from teachers_teammate.application.setup_plan import HandIn, ProofreadingPlace, SetupAnswers
+from teachers_teammate.application.ai_resources import (
+    HandIn,
+    ProofreadingPlace,
+    SetupAnswers,
+)
 from teachers_teammate.gui.setup._flow import ORDER, SetupPageId, next_page
 
 

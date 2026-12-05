@@ -71,30 +71,133 @@ def _newest(record: SpeedRecord) -> str:
     return record.measured_at
 
 
-def now_stamp() -> str:
-    """Return the current time as the ISO 8601 stamp a record carries."""
-    return datetime.now(UTC).isoformat(timespec="seconds")
+class FileSpeedStore:
+    """Reads and writes the two files of the speed store; see the module docstring.
 
+    One object satisfies the ``SpeedStore`` port: the measurements and the samples are two files
+    of one folder, each read once per change and guarded by one lock, and both carry the same
+    stamp — a record the speed test saves and a sample a run writes describe one moment alike.
+    """
 
-class SampleStore:
-    """Reads and writes the samples file; see the module docstring."""
-
-    def __init__(self, path: Path | None = None) -> None:
+    def __init__(self, folder: Path | None = None) -> None:
         """Create the store.
 
         Args:
-            path: The file to use; ``<data root>/speed/samples.json`` when ``None``.
+            folder: The folder the two files live in; ``<data root>/speed`` when ``None``.
         """
-        self._path = path
+        self._folder = folder
         self._lock = threading.Lock()
-        self._memo: tuple[_Stamp | None, dict[SampleKey, list[RunSample]]] | None = None
+        self._records_memo: tuple[_Stamp | None, list[SpeedRecord]] | None = None
+        self._samples_memo: tuple[_Stamp | None, dict[SampleKey, list[RunSample]]] | None = None
 
     @property
-    def path(self) -> Path:
-        """Return the file the store reads and writes."""
-        if self._path is None:
-            self._path = resolve_data_folder("speed") / "samples.json"
-        return self._path
+    def folder(self) -> Path:
+        """Return the folder the two files live in."""
+        if self._folder is None:
+            self._folder = resolve_data_folder("speed")
+        return self._folder
+
+    @property
+    def measurements_path(self) -> Path:
+        """Return the file the speed test's measurements are written to."""
+        return self.folder / "measurements.json"
+
+    @property
+    def samples_path(self) -> Path:
+        """Return the file the samples of real runs are written to."""
+        return self.folder / "samples.json"
+
+    def stamp(self) -> str:
+        """Return the current time as the ISO 8601 stamp a record and a sample carry."""
+        return datetime.now(UTC).isoformat(timespec="seconds")
+
+    # ── the measurements: what the speed test found ────────────────────────
+
+    def records(self) -> tuple[SpeedRecord, ...]:
+        """Return every stored measurement, newest first."""
+        with self._lock:
+            return tuple(
+                sorted(self._read_records(), key=lambda item: item.measured_at, reverse=True)
+            )
+
+    def lookup(self, key: SpeedKey) -> StoredSpeed | None:
+        """Return the measurement for *key*, or ``None`` when nothing was measured for it.
+
+        The exact key wins.  Failing that, a measurement of the same model on the same server
+        comes back marked out of date, so the panel can show it with its date.
+        """
+        return self.lookup_many([key]).get(key.tag)
+
+    def lookup_many(self, keys: Sequence[SpeedKey]) -> dict[str, StoredSpeed]:
+        """Return the measurement of every key, keyed by tag, from one read of the file.
+
+        The rules are those of :meth:`lookup`.  A model list is filled in one go, so asking for
+        every tag at once must not read the file once per tag.
+        """
+        with self._lock:
+            stored = self._read_records()
+        found: dict[str, StoredSpeed] = {}
+        for key in keys:
+            exact = [item for item in stored if item.key == key]
+            if exact:
+                found[key.tag] = StoredSpeed(max(exact, key=_newest), current=True)
+                continue
+            same_model = [
+                item for item in stored if item.key.server == key.server and item.key.tag == key.tag
+            ]
+            if same_model:
+                found[key.tag] = StoredSpeed(max(same_model, key=_newest), current=False)
+        return found
+
+    def save(self, record: SpeedRecord) -> None:
+        """Store *record*, replacing an earlier measurement with the same key."""
+        with self._lock:
+            kept = [item for item in self._read_records() if item.key != record.key]
+            kept.append(record)
+            self._write_records(kept)
+
+    def _read_records(self) -> list[SpeedRecord]:
+        """Return the records in the file; ``[]`` when it is missing, unreadable or unknown.
+
+        The parsed file is kept with its stamp, so an unchanged file is parsed once.
+        """
+        stamp = _stamp(self.measurements_path)
+        if self._records_memo is not None and self._records_memo[0] == stamp:
+            return list(self._records_memo[1])
+        records = self._parse_records()
+        self._records_memo = (stamp, records)
+        return list(records)
+
+    def _parse_records(self) -> list[SpeedRecord]:
+        """Parse the measurements file, without the memo."""
+        path = self.measurements_path
+        data = JsonRecordFile(path, _POLICY).read().data
+        if data is None:
+            _logger.debug("speed store: no measurements file at %s to read", path)
+            return []
+        entries = data.get("measurements")
+        if not isinstance(entries, list):
+            return []
+        records: list[SpeedRecord] = []
+        for entry in entries:
+            record = _record_from_json(entry)
+            if record is None:
+                _logger.info("speed store: skipping an unreadable measurement in %s", path)
+                continue
+            records.append(record)
+        return records
+
+    def _write_records(self, records: list[SpeedRecord]) -> None:
+        """Write *records* to the measurements file, atomically."""
+        self._records_memo = None
+        JsonRecordFile(self.measurements_path, _POLICY).write(
+            {
+                "schema": SCHEMA,
+                "measurements": [_record_to_json(item) for item in records],
+            }
+        )
+
+    # ── the samples: what real runs measured ───────────────────────────────
 
     def samples(self, server: str, tag: str, step: SpeedStep) -> dict[str, tuple[RunSample, ...]]:
         """Return the samples of *tag* for *step*, grouped by mode, newest first.
@@ -109,7 +212,7 @@ class SampleStore:
             step: The step the samples belong to.
         """
         with self._lock:
-            stored = self._read()
+            stored = self._read_samples()
         grouped: dict[str, tuple[RunSample, ...]] = {}
         for key, samples in stored.items():
             if key.server == server and key.tag == tag and key.step is step:
@@ -123,34 +226,32 @@ class SampleStore:
         that compares several models needs.
         """
         with self._lock:
-            stored = self._read()
+            stored = self._read_samples()
         return {key: tuple(samples) for key, samples in stored.items() if key.server == server}
 
     def add(self, key: SampleKey, sample: RunSample) -> None:
         """Store *sample* under *key*, dropping the oldest beyond :data:`KEEP_SAMPLES`."""
         with self._lock:
-            stored = self._read()
+            stored = self._read_samples()
             kept = [*stored.get(key, ()), sample][-KEEP_SAMPLES:]
             stored[key] = kept
-            self._write(stored)
+            self._write_samples(stored)
 
-    # ── the file ───────────────────────────────────────────────────────────
-
-    def _read(self) -> dict[SampleKey, list[RunSample]]:
+    def _read_samples(self) -> dict[SampleKey, list[RunSample]]:
         """Return the samples in the file; ``{}`` when it is missing, unreadable or unknown.
 
         The parsed file is kept with its stamp, so an unchanged file is parsed once.
         """
-        stamp = _stamp(self.path)
-        if self._memo is not None and self._memo[0] == stamp:
-            return dict(self._memo[1])
-        stored = self._parse()
-        self._memo = (stamp, stored)
+        stamp = _stamp(self.samples_path)
+        if self._samples_memo is not None and self._samples_memo[0] == stamp:
+            return dict(self._samples_memo[1])
+        stored = self._parse_samples()
+        self._samples_memo = (stamp, stored)
         return dict(stored)
 
-    def _parse(self) -> dict[SampleKey, list[RunSample]]:
-        """Parse the file, without the memo."""
-        path = self.path
+    def _parse_samples(self) -> dict[SampleKey, list[RunSample]]:
+        """Parse the samples file, without the memo."""
+        path = self.samples_path
         data = JsonRecordFile(path, _POLICY).read().data
         if data is None:
             _logger.debug("speed store: no samples file at %s to read", path)
@@ -172,10 +273,10 @@ class SampleStore:
             stored[key] = sorted(merged, key=lambda sample: sample.at)[-KEEP_SAMPLES:]
         return stored
 
-    def _write(self, stored: dict[SampleKey, list[RunSample]]) -> None:
-        """Write *stored* to the file, atomically."""
-        self._memo = None
-        JsonRecordFile(self.path, _POLICY).write(
+    def _write_samples(self, stored: dict[SampleKey, list[RunSample]]) -> None:
+        """Write *stored* to the samples file, atomically."""
+        self._samples_memo = None
+        JsonRecordFile(self.samples_path, _POLICY).write(
             {
                 "schema": SCHEMA,
                 "samples": [
@@ -188,115 +289,6 @@ class SampleStore:
                     }
                     for key, samples in stored.items()
                 ],
-            }
-        )
-
-
-class SpeedStore:
-    """Reads and writes the measurements file; see the module docstring."""
-
-    def __init__(self, path: Path | None = None) -> None:
-        """Create the store.
-
-        Args:
-            path: The file to use; ``<data root>/speed/measurements.json`` when ``None``.
-        """
-        self._path = path
-        self._lock = threading.Lock()
-        self._memo: tuple[_Stamp | None, list[SpeedRecord]] | None = None
-
-    @property
-    def path(self) -> Path:
-        """Return the file the store reads and writes."""
-        if self._path is None:
-            self._path = resolve_data_folder("speed") / "measurements.json"
-        return self._path
-
-    # ── reading ────────────────────────────────────────────────────────────
-
-    def records(self) -> tuple[SpeedRecord, ...]:
-        """Return every stored measurement, newest first."""
-        with self._lock:
-            return tuple(sorted(self._read(), key=lambda item: item.measured_at, reverse=True))
-
-    def lookup(self, key: SpeedKey) -> StoredSpeed | None:
-        """Return the measurement for *key*, or ``None`` when nothing was measured for it.
-
-        The exact key wins.  Failing that, a measurement of the same model on the same server
-        comes back marked out of date, so the panel can show it with its date.
-        """
-        return self.lookup_many([key]).get(key.tag)
-
-    def lookup_many(self, keys: Sequence[SpeedKey]) -> dict[str, StoredSpeed]:
-        """Return the measurement of every key, keyed by tag, from one read of the file.
-
-        The rules are those of :meth:`lookup`.  A model list is filled in one go, so asking for
-        every tag at once must not read the file once per tag.
-        """
-        with self._lock:
-            stored = self._read()
-        found: dict[str, StoredSpeed] = {}
-        for key in keys:
-            exact = [item for item in stored if item.key == key]
-            if exact:
-                found[key.tag] = StoredSpeed(max(exact, key=_newest), current=True)
-                continue
-            same_model = [
-                item for item in stored if item.key.server == key.server and item.key.tag == key.tag
-            ]
-            if same_model:
-                found[key.tag] = StoredSpeed(max(same_model, key=_newest), current=False)
-        return found
-
-    # ── writing ────────────────────────────────────────────────────────────
-
-    def save(self, record: SpeedRecord) -> None:
-        """Store *record*, replacing an earlier measurement with the same key."""
-        with self._lock:
-            kept = [item for item in self._read() if item.key != record.key]
-            kept.append(record)
-            self._write(kept)
-
-    # ── the file ───────────────────────────────────────────────────────────
-
-    def _read(self) -> list[SpeedRecord]:
-        """Return the records in the file; ``[]`` when it is missing, unreadable or unknown.
-
-        The parsed file is kept with its stamp, so an unchanged file is parsed once.
-        """
-        stamp = _stamp(self.path)
-        if self._memo is not None and self._memo[0] == stamp:
-            return list(self._memo[1])
-        records = self._parse()
-        self._memo = (stamp, records)
-        return list(records)
-
-    def _parse(self) -> list[SpeedRecord]:
-        """Parse the file, without the memo."""
-        path = self.path
-        data = JsonRecordFile(path, _POLICY).read().data
-        if data is None:
-            _logger.debug("speed store: no measurements file at %s to read", path)
-            return []
-        entries = data.get("measurements")
-        if not isinstance(entries, list):
-            return []
-        records: list[SpeedRecord] = []
-        for entry in entries:
-            record = _record_from_json(entry)
-            if record is None:
-                _logger.info("speed store: skipping an unreadable measurement in %s", path)
-                continue
-            records.append(record)
-        return records
-
-    def _write(self, records: list[SpeedRecord]) -> None:
-        """Write *records* to the file, atomically."""
-        self._memo = None
-        JsonRecordFile(self.path, _POLICY).write(
-            {
-                "schema": SCHEMA,
-                "measurements": [_record_to_json(item) for item in records],
             }
         )
 

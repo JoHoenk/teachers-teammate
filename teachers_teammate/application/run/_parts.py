@@ -116,6 +116,9 @@ class RunDependencies:
     stem_of: Callable[[Path], str]
     #: Tells the time a speed sample was taken.
     clock: Callable[[], str]
+    #: The clock a file's seconds are measured with: monotonic, so a clock set back does not make
+    #: a file's time negative.
+    monotonic: Callable[[], float]
     #: What this computer adds to a cache key: the queue and the run key a result the same way.
     key_facts: KeyFacts
     #: Says whose computer the Ollama address is.  The app's one answer, so a stage and the

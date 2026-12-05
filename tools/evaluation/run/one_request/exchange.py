@@ -54,6 +54,13 @@ FALLBACK_WARNING = (
 _PROVIDER_ERROR = "Correction failed; keeping original text."
 """What a file says whose request never reached the model."""
 
+_TRUNCATED = "The text was too long for the model's working memory."
+"""What a record says whose answer the model's window cut off.
+
+The words a run stores for that answer, repeated here because the tools word nothing through
+``texts``: a record made here is comparable with a stored one only if it says the same.
+"""
+
 
 class OneRequestExchange:
     """The app's one-request proofreading, asked as any other exchange."""
@@ -191,7 +198,13 @@ class OneRequestExchange:
 
 
 def _failure(outcome: StepAnswer) -> str:
-    """Return what a file says whose request gave no answer: the reason, worded as it was."""
+    """Return what a file says whose request gave no answer: the reason, worded as it was.
+
+    A cut-off answer is asked about first: the port reports the failure alone, and the sentence
+    is the one a run stores for it, so a record made here stays comparable with a stored one.
+    """
+    if outcome.failure == "truncated":
+        return _TRUNCATED
     if outcome.error:
         return outcome.error
     if outcome.cause is not None:

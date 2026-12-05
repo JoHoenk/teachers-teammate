@@ -32,6 +32,10 @@ class FakeSettingsStore:
         self.copies_refused = copies_refused
         self._file = TomlSettingsFile()
 
+    def has_file(self, path: Path) -> bool:
+        """Say whether the file is there."""
+        return self._file.has_file(path)
+
     def load(self, path: Path) -> LoadedSettings:
         """Return the scripted settings or raise the scripted error, else read the file."""
         if self.load_error is not None:

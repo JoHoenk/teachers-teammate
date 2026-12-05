@@ -20,11 +20,12 @@ from teachers_teammate.application.ports import Corrector
 from teachers_teammate.domain.context_budget import BASE_NUM_CTX
 from teachers_teammate.domain.request_profile import DEFAULT_REQUEST_PROFILE, RequestProfile
 from teachers_teammate.exceptions import OllamaUnreachableError, StageError, StageErrorKind
-from teachers_teammate.messages import cannot_connect
+from teachers_teammate.messages import cannot_connect, detail
 from teachers_teammate.infrastructure.ollama_client import OllamaClient
 from teachers_teammate.infrastructure.ollama_request import ChatStats
 from teachers_teammate.infrastructure.onnx.store import ModelStore
-from teachers_teammate.infrastructure.speed_store import SampleStore
+from teachers_teammate.infrastructure.speed_store import FileSpeedStore
+from teachers_teammate.texts import run as run_text
 from teachers_teammate.tool_composition import tool_connections, tool_engines
 from tests.conftest import make_config, text_engines
 from tools.evaluation.core.modes import ALL_STEPS, Exchange, Step
@@ -163,7 +164,7 @@ def test_the_tools_spec_of_a_setup_is_the_one_a_run_builds(tmp_path: Path) -> No
     engines = text_engines(
         config,
         events=None,
-        samples=SampleStore(tmp_path / "samples.json"),
+        samples=FileSpeedStore(tmp_path),
         model_store=ModelStore(tmp_path / "m"),
     )
     run = engines.proofread_spec(config)
@@ -340,6 +341,18 @@ def _as_client(stand_in: _OneStepClient) -> OllamaClient:
     return cast(OllamaClient, stand_in)
 
 
+class _CutOffClient(_OneStepClient):
+    """A client whose answer the model's window cut off: the beginning of a text, not a text."""
+
+    def __init__(self) -> None:
+        super().__init__("Ich habe einen")
+
+    def chat_with_stats(self, model, prompt, *, system="", **_):
+        """Record the system prompt of the request, and answer a text the window ended."""
+        self.systems.append(system)
+        return self.corrected, ChatStats(done_reason="length")
+
+
 @pytest.mark.use_case("Model_Eval_Comparison")
 def test_a_correct_only_corrector_sends_step_one_alone_and_returns_the_text_without_a_review() -> (
     None
@@ -407,3 +420,22 @@ def test_a_correct_only_file_that_lost_text_keeps_the_count_of_what_was_put_back
     assert not outcome.failed
     assert first in outcome.text
     assert outcome.left_out == 1
+
+
+@pytest.mark.use_case("Model_Eval_Comparison")
+def test_a_cut_off_baseline_answer_is_worded_as_the_text_that_was_too_long() -> None:
+    """
+    Given  the one-request baseline and a model whose window cut its answer off
+    When   a text is proofread
+    Then   the failure is worded as the text that was too long, the sentence a run stores, and
+           not as a provider that could not be asked
+    """
+    corrector = _corrector(
+        Exchange.ONE_REQUEST_TEXT, (Step.CORRECT,), client=_as_client(_CutOffClient())
+    )
+
+    outcome = corrector.correct(_TEXT, "German", text_format="plain")
+
+    assert outcome.failed is True
+    assert outcome.text == _TEXT
+    assert outcome.warnings == (detail(run_text.CONTEXT_TRUNCATED),)

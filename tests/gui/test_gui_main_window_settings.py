@@ -16,9 +16,12 @@ from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QWidget
 from teachers_teammate.domain.setting_values import PreprocessMethod
 from teachers_teammate.composition import FileParts, build_app_services
 from teachers_teammate.application.queue import QueueRow, StageState
-from teachers_teammate.application.model_recommendations import ModelRecommendationService
+from teachers_teammate.application.ai_resources import (
+    ModelRecommendationService,
+    SetupService,
+)
 from teachers_teammate.application.run import RunChecks, RunPreflight
-from teachers_teammate.application.setup_plan import SetupService
+from teachers_teammate.application.settings import SettingsService
 from teachers_teammate.infrastructure.settings_store import TomlSettingsFile
 from teachers_teammate.settings_schema import LoadedSettings
 from teachers_teammate.exceptions import ConfigFileParseError
@@ -39,7 +42,7 @@ from teachers_teammate.gui._main_window import MainWindow
 from teachers_teammate.gui._readiness_controller import ReadinessController
 from teachers_teammate.gui._settings_file import SettingsFile
 from teachers_teammate.gui._setup_launcher import SetupLauncher
-from teachers_teammate.domain.run_events import FileDone
+from teachers_teammate.domain.run_events import FileSeconds, FileDone
 from teachers_teammate.gui.settings import SettingsPage, SettingsResult
 from teachers_teammate.gui.settings._page import (
     FOCUS_LOCAL_MODELS,
@@ -242,7 +245,7 @@ def test_ok_in_settings_persists_a_profile_change_to_ocr_toml(
     Then   the value is stored in the config panel and saved to ocr.toml
     """
     monkeypatch.setattr(
-        SetupService,
+        SettingsService,
         "default_config_path",
         lambda self: tmp_path / "ocr.toml",
     )
@@ -563,7 +566,8 @@ def test_the_redone_document_is_shown_again_when_its_result_arrives(
                 name="a.png",
                 status=FileStatus.SAVED,
                 warnings=(detail("saved"),),
-            )
+            ),
+            seconds=FileSeconds(),
         )
     )
 
@@ -837,7 +841,7 @@ def test_main_window_load_toml_if_present_loads_values(qtbot, monkeypatch, tmp_p
 
     monkeypatch.setattr(ReadinessController, "start_check", lambda self, **_kw: None)
     monkeypatch.setattr(
-        "teachers_teammate.application.setup_plan.SetupService.resolve_config_path",
+        "teachers_teammate.application.settings.SettingsService.resolve_config_path",
         lambda self, _: config_path,
     )
     win = MainWindow(app_service=build_app_services(files=FileParts(settings=_saved_setup())))
@@ -872,7 +876,7 @@ def test_the_setup_assistant_is_offered_once_after_an_update(qtbot, monkeypatch,
     monkeypatch.setattr(
         SetupLauncher, "open", lambda self, *, first_start=False: opened.append(True)
     )
-    monkeypatch.setattr(SetupService, "resolve_config_path", lambda self, _: config_path)
+    monkeypatch.setattr(SettingsService, "resolve_config_path", lambda self, _: config_path)
     saved = _saved_setup()
 
     first = MainWindow(app_service=build_app_services(files=FileParts(settings=saved)))
@@ -908,7 +912,7 @@ def test_main_window_load_toml_if_present_no_path(qtbot, monkeypatch) -> None:
     qtbot.addWidget(win)
 
     monkeypatch.setattr(
-        "teachers_teammate.application.setup_plan.SetupService.resolve_config_path",
+        "teachers_teammate.application.settings.SettingsService.resolve_config_path",
         lambda self, _: None,
     )
     win._settings_file._config_path = None
@@ -1125,7 +1129,7 @@ def _window_reading_config(qtbot, monkeypatch, config_path: Path) -> MainWindow:
     """Build a main window that reads *config_path* as its settings file."""
     no_update_check(monkeypatch)
     monkeypatch.setattr(ReadinessController, "start_check", lambda self, **_kw: None)
-    monkeypatch.setattr(SetupService, "resolve_config_path", lambda self, explicit: config_path)
+    monkeypatch.setattr(SettingsService, "resolve_config_path", lambda self, explicit: config_path)
 
     win = MainWindow(app_service=real_service(), worker_factory=DummyWorker)
     qtbot.addWidget(win)
@@ -1208,7 +1212,7 @@ def test_a_settings_file_from_the_installer_is_still_a_first_start(
         "exec",
         lambda self: opened.append(True) or QDialog.DialogCode.Rejected,
     )
-    monkeypatch.setattr(SetupService, "resolve_config_path", lambda self, explicit: settings)
+    monkeypatch.setattr(SettingsService, "resolve_config_path", lambda self, explicit: settings)
 
     win = MainWindow(app_service=real_service(), worker_factory=DummyWorker)
     qtbot.addWidget(win)
@@ -1270,9 +1274,9 @@ def test_existing_config_models_untouched(qtbot, monkeypatch, tmp_path: Path) ->
     detect_calls: list = []
     no_update_check(monkeypatch)
     monkeypatch.setattr(ReadinessController, "start_check", lambda self, **_kw: None)
-    monkeypatch.setattr(SetupService, "resolve_config_path", lambda self, explicit: config_path)
+    monkeypatch.setattr(SettingsService, "resolve_config_path", lambda self, explicit: config_path)
     monkeypatch.setattr(
-        SetupService,
+        SettingsService,
         "default_config_path",
         lambda self: config_path,
     )
@@ -1581,7 +1585,7 @@ def test_close_waits_for_background_tasks(main_window, monkeypatch, tmp_path: Pa
     When   it is closed
     Then   running background tasks get a bounded moment to finish
     """
-    monkeypatch.setattr(SetupService, "default_config_path", lambda self: tmp_path / "ocr.toml")
+    monkeypatch.setattr(SettingsService, "default_config_path", lambda self: tmp_path / "ocr.toml")
     waited: list[bool] = []
     monkeypatch.setattr(
         main_window_module, "wait_for_background_tasks", lambda *a, **k: waited.append(True)
@@ -1615,7 +1619,8 @@ def test_main_window_file_done_keeps_the_row_when_the_store_cannot_be_read(
                 source_id=source,
                 name="page.png",
                 status=FileStatus.SAVED,
-            )
+            ),
+            seconds=FileSeconds(),
         )
     )
 

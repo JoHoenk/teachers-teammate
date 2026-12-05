@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ...application.speed_estimates import (
+from ...application.ai_resources import (
     CLASS_SET_FILES,
     SpeedChoices,
     SpeedEstimateService,

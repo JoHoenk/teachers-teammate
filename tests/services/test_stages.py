@@ -97,6 +97,7 @@ def _deps(**overrides: Any) -> RunDependencies:
         "writer": _UNUSED,
         "stem_of": lambda path: path.stem,
         "clock": lambda: "2026-01-01T00:00:00",
+        "monotonic": lambda: 0.0,
         "key_facts": _UNUSED,
         "locate": locate,
         "llm_online": lambda *_args: False,

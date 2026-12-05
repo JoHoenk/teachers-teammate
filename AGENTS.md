@@ -31,13 +31,14 @@ Dependencies point inward: domain ← application ← infrastructure, presentati
 | composition root | `composition.py`, `gui/composition.py`, `gui/__main__.py`, `cli_composition.py`, `tool_composition.py`, `tool_files.py`, `__main__.py`, `frozen_entry.py`, `frozen_modes.py` | everything; the only modules that build concrete classes |
 
 - Where today's code crosses this table, `tests/architecture/test_layer_imports.py` lists the module
-  (`CROSSINGS`, `REACHES_OUT`, `UNAPPROVED_LIBRARIES`), and the application's two budgets count
-  it. The lists only shrink: new code adds no entry, a fix removes one.
-- The Bazel libraries build in the order `BAZEL_DEPS` names (`tests/architecture/test_layer_imports.py`);
-  it differs from the table above by the edges written there.
+  (`CROSSINGS`, `REACHES_OUT`, `UNAPPROVED_LIBRARIES`), and the application's lazy-import budget
+  counts it. The lists only shrink: new code adds no entry, a fix removes one.
+- The Bazel libraries build in the order `BAZEL_DEPS` names (`tests/architecture/test_layer_imports.py`),
+  the same frame as the table above.
 - An adapter names the port it satisfies, from `application/ports.py`. The text engines
   (`application/engines/`) are called through their `__init__` only.
-- A name has one home; no module re-exports a name it does not define.
+- A name has one home; no module re-exports a name it does not define. A component package's
+  `__init__` is its API and gathers what its own modules define.
 - A stage's contract is a `Protocol` in `application/ports.py`. The Run is `application/run/`:
   `RunBatch` runs the list, `FileProcessor` one file, `RunPreflight` what may start.
 

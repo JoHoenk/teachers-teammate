@@ -8,7 +8,7 @@ from teachers_teammate.application.queue import QueueRow, StageState
 from teachers_teammate.gui import _dialogs, _handles, _theme
 from teachers_teammate.gui import _run_controller as run_controller_module
 from teachers_teammate.gui import _run_session as run_session_module
-from teachers_teammate.domain.run_events import FileDone
+from teachers_teammate.domain.run_events import FileSeconds, FileDone
 from teachers_teammate.domain.run_summary import (
     FileOutcome,
     FileStatus,
@@ -111,7 +111,8 @@ def test_a_stopped_file_opens_no_error_dialog_and_shows_where_it_stopped(
                 name="scan.png",
                 status=FileStatus.STOPPED,
                 stopped_stage="ocr",
-            )
+            ),
+            seconds=FileSeconds(),
         )
     )
 
@@ -146,7 +147,8 @@ def test_a_stopped_file_keeps_the_tick_of_the_step_that_finished(main_window, mo
                 name="essay.png",
                 status=FileStatus.STOPPED,
                 stopped_stage="correction",
-            )
+            ),
+            seconds=FileSeconds(),
         )
     )
 

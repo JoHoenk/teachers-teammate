@@ -21,6 +21,7 @@ from ...domain.formatted_text import normalize_text_format
 from ...domain.task_text import TaskDocument, TaskTextFound, detect_task_text, new_passages
 from ...domain.text import Text
 from ..ports import DocumentCache, WorkLookup
+from ..queue import source_id_of
 
 
 class TaskTextService:
@@ -46,7 +47,7 @@ class TaskTextService:
             state = store.load_valid(file)
             if state is None or not state.reading.strip():
                 continue
-            name = str(file.resolve())
+            name = source_id_of(file)
             by_name[name] = file
             work = self._work.load(state.source_hash)
             documents.append(

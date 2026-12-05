@@ -1,7 +1,7 @@
 """The Ollama server port as a test scripts it: the answers it gives, and what it was asked.
 
 ``OllamaServer`` keeps nothing: it asks one address what it has, what a model can do and what is in
-memory.  A test hands one of these to :class:`~teachers_teammate.application.ollama_server.
+memory.  A test hands one of these to :class:`~teachers_teammate.application.ai_resources._servers.
 OllamaServerService` instead of patching the client, so no request leaves the test, each ask is
 recorded, and the service's own memory and policy stay the real ones.
 """
@@ -12,7 +12,7 @@ from collections.abc import Callable, Mapping
 import threading
 import time
 
-from teachers_teammate.application.ollama_server import OllamaServerService
+from teachers_teammate.application.ai_resources import OllamaServerService
 from teachers_teammate.application.ports import OllamaServer
 from teachers_teammate.domain.ollama_snapshot import InstalledModel, ServerSnapshot
 from teachers_teammate.domain.system_facts import ServerActivity

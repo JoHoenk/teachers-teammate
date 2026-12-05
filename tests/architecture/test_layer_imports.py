@@ -4,8 +4,7 @@ Two tables, and they answer two questions.  ``BAZEL_DEPS`` is the build as it is
 ``//teachers_teammate`` and the libraries it depends on, so a module's import stays inside what
 Bazel makes available to it and a test that lists only its layer finds everything it imports.
 ``ALLOWED`` is the frame of ``docs/architecture.md`` → "Layers": the layers and what each may
-import.  The two differ only by the edge still to be removed — ``application`` →
-``infrastructure`` — so a crossing of ``ALLOWED`` is a finding and a crossing of ``BAZEL_DEPS``
+import.  The two agree, so a crossing of ``ALLOWED`` is a finding and a crossing of ``BAZEL_DEPS``
 is a build that does not run.
 
 Where the code still crosses the target frame, ``CROSSINGS`` and ``REACHES_OUT`` name the module,
@@ -54,8 +53,8 @@ _CORE_MODULES = {
     "settings_schema",
 }
 _CLI_MODULES = {"cli", "cli_composition", "__main__"}
-#: Roots in the package folder that ``application_lib`` builds.
-_APPLICATION_ROOTS = {"tool_composition", "tool_files"}
+#: Roots in the package folder that ``composition_lib`` builds with ``composition.py``.
+_COMPOSITION_ROOTS = {"composition", "tool_composition", "tool_files"}
 
 
 def _own_parts(relative: Path) -> list[str]:
@@ -67,6 +66,7 @@ def _own_parts(relative: Path) -> list[str]:
 
 #: The application's own libraries, below its folder: the parts name the layer.
 _APPLICATION_LIBRARIES = {
+    ("application", "ai_resources"): "ai_resources",
     ("application", "ports"): "ports",
     ("application", "engines"): "engines",
     ("application", "run"): "run",
@@ -82,8 +82,8 @@ def _layer_of(parts: list[str], package: Path) -> str:
     library = _APPLICATION_LIBRARIES.get((first, parts[1] if len(parts) > 1 else ""))
     if library is not None:
         return library
-    # The composition root's one module, outside the layers it wires.
-    if parts and parts[0] == "composition":
+    # The composition root's modules, outside the layers they wire.
+    if parts and parts[0] in _COMPOSITION_ROOTS:
         return "composition"
     if (package / first).is_dir():
         return first
@@ -91,8 +91,6 @@ def _layer_of(parts: list[str], package: Path) -> str:
         return "core"
     if first in _CLI_MODULES:
         return "cli"
-    if first in _APPLICATION_ROOTS:
-        return "application"
     if first in {"frozen_entry", "frozen_modes"}:
         return "gui"
     raise AssertionError(f"{first} is in no layer: add it to teachers_teammate/BUILD and here")
@@ -234,10 +232,12 @@ BAZEL_DEPS: dict[str, frozenset[str]] = {
     "texts": frozenset({"domain", "pkg"}),
     "engines": frozenset({"core", "domain", "pkg", "ports"}),
     "infrastructure": frozenset({"core", "domain", "pkg", "ports"}),
-    "application": frozenset({"core", "domain", "engines", "infrastructure", "pkg", "ports"}),
-    "run": frozenset({"application", "core", "domain", "engines", "pkg", "ports"}),
+    "application": frozenset({"core", "domain", "engines", "pkg", "ports"}),
+    "ai_resources": frozenset({"application", "core", "domain", "engines", "pkg", "ports"}),
+    "run": frozenset({"ai_resources", "application", "core", "domain", "engines", "pkg", "ports"}),
     "composition": frozenset(
         {
+            "ai_resources",
             "application",
             "core",
             "domain",
@@ -251,6 +251,7 @@ BAZEL_DEPS: dict[str, frozenset[str]] = {
     ),
     "cli": frozenset(
         {
+            "ai_resources",
             "application",
             "composition",
             "core",
@@ -265,6 +266,7 @@ BAZEL_DEPS: dict[str, frozenset[str]] = {
     ),
     "gui": frozenset(
         {
+            "ai_resources",
             "application",
             "composition",
             "core",
@@ -307,9 +309,8 @@ def test_every_import_points_down_the_layers() -> None:
 # ── The target layers (docs/architecture.md → "Layers") ──────────────────────────────────────────
 
 #: Layer -> the layers it may import.  ``ports`` are the part of the application an adapter may
-#: name: the stage ABCs of ``application/ports.py``; a composition root wires them all.  The edge
-#: the code still makes against this table is the module list below — the AI resources reach
-#: ``infrastructure`` (``test_application_infrastructure_budget.py`` counts them).
+#: name: the stage ABCs of ``application/ports.py``; a composition root wires them all.  Where the
+#: code still crosses this table, the module list below names it.
 ALLOWED: dict[str, frozenset[str]] = {
     "domain": frozenset(),
     "ports": frozenset({"domain", "application"}),
@@ -345,8 +346,7 @@ _TARGET_OF_FOLDER = {
 }
 
 #: Where today's code crosses the target layers: crossing -> the modules that still make it.  Each
-#: set only shrinks.  ``application`` -> ``infrastructure`` is not here: it is counted name by name
-#: in ``test_application_infrastructure_budget.py``.
+#: set only shrinks.
 CROSSINGS: dict[tuple[str, str], frozenset[str]] = {
     # Windows handed ``AppServices``: each gets only the APIs it uses.
     ("presentation", "composition root"): frozenset(
@@ -456,7 +456,6 @@ _FILE_CALLS = frozenset(
 #: or ``files`` for file calls).  Each entry only shrinks.
 REACHES_OUT: dict[str, frozenset[str]] = {
     "application/api_keys.py": frozenset({"os"}),
-    "application/setup_plan.py": frozenset({"files"}),
     "application/stored_results.py": frozenset({"files", "shutil"}),
 }
 

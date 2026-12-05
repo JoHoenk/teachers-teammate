@@ -19,9 +19,9 @@ import functools
 from typing import TYPE_CHECKING, Any
 
 from .application import ports
+from .application.ai_resources import OllamaServerService
 from .application.data_flow import llm_online
 from .application.engines import EngineSinks, PagePorts, TextEngines, reading_refusal
-from .application.ollama_server import OllamaServerService
 from .application.ports import (
     InstalledModelFiles,
     ModelPort,

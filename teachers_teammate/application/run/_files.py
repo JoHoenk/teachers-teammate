@@ -8,15 +8,18 @@ from pathlib import Path
 import threading
 
 from ...domain.proofreading.review import ReviewCounts, align
-from ...domain.run_events import Events, FileDone, FileStarted
+from ...domain.run_events import Events, FileDone, FileSeconds, FileStarted
 from ...domain.run_summary import FileOutcome, FileStatus, RunSummary
 from ...messages import log_failure, unexpected_error
+from ..queue import source_id_of
 from ._results import ProcessingResult
 
 _logger = logging.getLogger(__name__)
 
 ProcessFileFn = Callable[[Path], ProcessingResult]
 CleanupFn = Callable[[], None]
+SecondsFn = Callable[[str], FileSeconds]
+SourceIdFn = Callable[[Path], str]
 
 
 def run_files(
@@ -27,6 +30,8 @@ def run_files(
     stop_event: threading.Event | None = None,
     stop_after_file_event: threading.Event | None = None,
     events: Events,
+    seconds: SecondsFn,
+    source_id: SourceIdFn = source_id_of,
 ) -> RunSummary:
     """Iterate *files*, calling *process_file* for each, and return the names by outcome.
 
@@ -38,6 +43,9 @@ def run_files(
     One file never ends the run: an error no stage expected fails that file alone, with its
     traceback in the log, and the next file runs.  A stop and an interrupt are not such an
     error and are left to the layers above.
+
+    *seconds* answers how long a file took, by its source id: the run keeps the time of its own
+    files, so every ``FileDone`` carries its own.
     """
     total = len(files)
     succeeded: list[str] = []
@@ -47,20 +55,18 @@ def run_files(
     not_started: list[str] = []
     try:
         for idx, file in enumerate(files, start=1):
-            source_id = str(file.resolve())
+            file_id = source_id(file)
             if (stop_event and stop_event.is_set()) or (
                 stop_after_file_event and stop_after_file_event.is_set()
             ):
                 not_started = [f.name for f in files[idx - 1 :]]
                 break
-            events(FileStarted(file=file, number=idx, total=total))
-            result = _process_one(process_file, file)
-            outcome = _outcome(source_id, file.name, result)
+            events(FileStarted(file=file, number=idx, total=total, source_id=file_id))
+            result, review = _process_one(process_file, file)
+            outcome = _outcome(file_id, file.name, result)
             events(
                 FileDone(
-                    outcome=outcome,
-                    saved=result.saved,
-                    review=_review_counts(result),
+                    outcome=outcome, saved=result.saved, review=review, seconds=seconds(file_id)
                 )
             )
             if outcome.status is FileStatus.STOPPED:
@@ -84,18 +90,20 @@ def run_files(
     )
 
 
-def _process_one(process_file: ProcessFileFn, file: Path) -> ProcessingResult:
-    """Return what *process_file* says about *file*, or a failure result for an unexpected error.
+def _process_one(process_file: ProcessFileFn, file: Path) -> tuple[ProcessingResult, ReviewCounts]:
+    """Return what *process_file* says about *file* and the figures of its review.
 
-    The safety net of the run: whatever a stage lets escape becomes this one file's failure, so
-    the files around it are processed and saved all the same.  ``KeyboardInterrupt`` and
-    ``SystemExit`` derive from ``BaseException`` and reach the caller as they should.
+    The safety net of the run: whatever a stage lets escape — counting the review's changes
+    included — becomes this one file's failure, so the files around it are processed and saved
+    all the same.  ``KeyboardInterrupt`` and ``SystemExit`` derive from ``BaseException`` and
+    reach the caller as they should.
     """
     try:
-        return process_file(file)
+        result = process_file(file)
+        return result, _review_counts(result)
     except Exception as exc:  # noqa: BLE001  # the net of the run: any stage may raise anything
         log_failure(_logger, f"Unexpected error while processing {file.name}", exc)
-        return ProcessingResult.failure(unexpected_error())
+        return ProcessingResult.failure(unexpected_error()), ReviewCounts()
 
 
 def _outcome(source_id: str, name: str, result: ProcessingResult) -> FileOutcome:
@@ -121,8 +129,10 @@ def _outcome(source_id: str, name: str, result: ProcessingResult) -> FileOutcome
 
 
 def _review_counts(result: ProcessingResult) -> ReviewCounts:
-    """Return the figures of *result*'s review, counted on the diff of the saved texts."""
-    if result.answer_review is None or result.transcription is None or result.corrected is None:
+    """Return the figures of the review of a saved *result*, counted on the diff of its texts."""
+    if not result.ok or result.transcription is None or result.corrected is None:
+        return ReviewCounts()
+    if result.answer_review is None:
         return ReviewCounts()
     aligned = align(result.transcription.plain, result.corrected.plain, result.answer_review)
     return aligned.counts

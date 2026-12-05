@@ -52,7 +52,7 @@ from teachers_teammate.infrastructure.onnx.store import ModelStore
 from teachers_teammate.application.run import RunBatch
 from teachers_teammate.infrastructure.proofreading.langchain_port import LangChainPort
 from teachers_teammate.infrastructure.proofreading.ollama_port import OllamaPort
-from teachers_teammate.infrastructure.speed_store import SampleStore
+from teachers_teammate.infrastructure.speed_store import FileSpeedStore
 from teachers_teammate.infrastructure.state_repository import StateRepository
 from teachers_teammate.run_rules import resolve_run_windows
 from teachers_teammate.infrastructure.storage_root import resolve_artifact_dir
@@ -89,7 +89,7 @@ def _engines(config, **overrides: Any) -> TextEngines:
     """Return the run's text engines for *config*, over a model folder inside the test."""
     values: dict[str, Any] = {
         "events": None,
-        "samples": SampleStore(config.output_dir.parent / "samples.json"),
+        "samples": FileSpeedStore(config.output_dir.parent),
         "model_store": ModelStore(config.output_dir.parent / "models"),
     }
     values.update(overrides)
@@ -194,7 +194,7 @@ def test_a_run_and_a_comparison_send_the_same_requests(tmp_path: Path) -> None:
         unit = proofreading_unit(
             config,
             events=None,
-            samples=SampleStore(tmp_path / "samples.json"),
+            samples=FileSpeedStore(tmp_path),
         )
         unit(TEXT, "plain")
         of_the_comparison = fake.chats()[len(of_the_run) :]

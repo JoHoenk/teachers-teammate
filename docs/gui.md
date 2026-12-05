@@ -523,7 +523,7 @@ computer, Proofreading, Names and personal information, Ready to set up, All set
 
 ### The plan is a pure function
 
-`application/setup_plan.py`: `build_setup_plan(answers, current, facts, rate=, best=,
+`application/ai_resources/_setup.py`: `build_setup_plan(answers, current, facts, rate=, best=,
 default_model=)` takes `SetupAnswers` (what the pages collected) and `SetupFacts` (what
 `SetupService.setup_facts()` measured: profile, memory, card, Ollama, installed tags, free disk,
 anonymization state, missing package) and returns a `SetupPlan`: Settings-window keys, main-window

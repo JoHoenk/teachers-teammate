@@ -11,9 +11,9 @@ from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QWidget
 from teachers_teammate.composition import FileParts, build_app_services
 from teachers_teammate.application.ports import SettingsStore
 from teachers_teammate.application.queue import QueueRow, StageState
-from teachers_teammate.application.model_recommendations import ModelRecommendationService
+from teachers_teammate.application.ai_resources import ModelRecommendationService
 from teachers_teammate.application.run import RunChecks, RunPreflight
-from teachers_teammate.application.setup_plan import SetupService
+from teachers_teammate.application.settings import SettingsService
 from teachers_teammate.domain.requirements import (
     IssueKind,
     MemoryShortfall,
@@ -117,9 +117,9 @@ def _make_first_start_window(qtbot, monkeypatch, tmp_path: Path, detection) -> M
     no_update_check(monkeypatch)
     monkeypatch.setattr(ReadinessController, "start_check", lambda self, **_kw: None)
     monkeypatch.setattr(SetupAssistant, "exec", lambda self: QDialog.DialogCode.Rejected)
-    monkeypatch.setattr(SetupService, "resolve_config_path", lambda self, explicit: None)
+    monkeypatch.setattr(SettingsService, "resolve_config_path", lambda self, explicit: None)
     monkeypatch.setattr(
-        SetupService,
+        SettingsService,
         "default_config_path",
         lambda self: tmp_path / "ocr.toml",
     )
@@ -377,7 +377,7 @@ def _settings_file_window(
     config_path.write_bytes(content)
     monkeypatch.setattr(ReadinessController, "start_check", lambda self, **_kw: None)
     monkeypatch.setattr(
-        "teachers_teammate.application.setup_plan.SetupService.resolve_config_path",
+        "teachers_teammate.application.settings.SettingsService.resolve_config_path",
         lambda self, _: config_path,
     )
     win = MainWindow(app_service=build_app_services(files=FileParts(settings=settings)))

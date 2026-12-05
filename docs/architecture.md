@@ -347,9 +347,16 @@ file left out is *skipped*; a stop is *stopped*. The steps before keep what they
 **Run events.** Domain values in the order a run sends them, one closed union `RunEvent`
 (`domain/run_events.py`). A run hands them to one callable, `events(event)`, with no policy
 around it. The CLI prints them and the GUI shows and logs them, both through one function,
-`texts/report.py:lines(event)`, so the two entry points cannot drift. An event carries no clock:
-whoever shows it keeps the time. A run that returns ends with `RunFinished`, a refused one
-included.
+`texts/report.py:lines(event)`, so the two entry points cannot drift. An event carries no clock,
+only the seconds a thing took: a duration is a fact, so the run keeps the time of its own files
+(`FileDone.seconds`, on the monotonic clock the root hands in) and the presentation keeps none.
+Every run and every preview that returns ends with `RunFinished`, also a refused one and one over
+no files.
+
+The events about one file carry its id (`source_id`), stamped once where they are said, so a row,
+a stored result and a run meet on one string: `source_id_of` (`application/queue.py`) makes it,
+the store's `source_path_of` (`infrastructure/storage_root.py`) is its counterpart, and no
+presentation resolves a path per event.
 
 | Event | Carries |
 |---|---|
@@ -360,22 +367,22 @@ included.
 | `NoSupportedFiles` | the suffixes a run would have read |
 | `QueueStarted` | how many files the reading pass reads |
 | `Remark` | a `Message`, the file it is about or none, whether it is a note, a warning or a failure |
-| `QueueReading` | file, number, total |
+| `QueueReading` | file, its id, number, total |
 | `QueueRead` | documents, files, worksheets |
 | `PreviewStarted` | the settings, where the pages go |
 | `PagePrepared` | file, page, the preparation steps that made it |
-| `FileStarted` | file, number, total |
-| `StepStarted` | step, where its text comes from |
+| `FileStarted` | file, its id, number, total |
+| `StepStarted` | step, where its text comes from, the file and its id |
 | `PagesPrepared` | file, steps applied, pages |
 | `TextLayerUnused` | why the PDF's text layer is not used |
 | `PlacingLines` | file |
 | `PageRead` | page *n* of *m* |
 | `TextInParts` | step, how many parts |
 | `NamesHidden` | step, how much was hidden, before a request of its own or the step's |
-| `ReadingDone` | file, pages, whether the reading pass read it |
-| `Waiting` | file, what the server is doing |
-| `FirstToken` | file |
-| `FileDone` | the outcome, the files saved, the review's counts |
+| `ReadingDone` | file, its id, pages, whether the reading pass read it |
+| `Waiting` | file, its id, what the server is doing |
+| `FirstToken` | file, its id |
+| `FileDone` | the outcome, the files saved, the review's counts, the file's seconds |
 | `RunFinished` | the summary, files left, the kept debug folder |
 
 ## AI resources
@@ -541,28 +548,27 @@ Where the code differs, a test holds the difference and it only shrinks:
 | Test | Holds |
 |---|---|
 | `tests/architecture/test_layer_imports.py` | `BAZEL_DEPS`: the libraries `teachers_teammate/BUILD` makes and what each depends on, so an import stays inside what the build hands a module; `ALLOWED`: the "May import" table of "Layers"; `TOOL_CROSSINGS` the same for the evaluation tools' row; `BUILD_TOOL_ADAPTERS` the shipped-file adapters of the build tools' row, each with its reason. `CROSSINGS`: the modules that still cross it. `UNAPPROVED_LIBRARIES`, `REACHES_OUT`: the inner modules that still import an outside library, or touch files, the environment or processes. `ALIASES`: the `NAME = imported` that a module still passes on |
-| `tests/architecture/test_application_infrastructure_budget.py` | the names each application module still imports from the infrastructure |
 | `tests/architecture/test_lazy_import_budget.py` | the lazy imports in the application |
 | `tests/architecture/test_names_have_one_home.py` | the windows and the command line that still ask a provider's kind (`is_self_hosted`) themselves |
-| `tests/architecture/test_component_apis.py` | `PRIVATE_USERS`, `RUN_PRIVATE_USERS`: the tests that import a private module of the engines, or of the run; `TRANSITIONAL`, `ROOT_ONLY`: the names the engines, or the run, export only for the composition root |
+| `tests/architecture/test_component_apis.py` | `PRIVATE_USERS`, `RUN_PRIVATE_USERS`, `AI_RESOURCES_PRIVATE_USERS`: the tests that import a private module of the engines, of the run, or of the AI resources; `TRANSITIONAL`, `ROOT_ONLY`, `AI_RESOURCES_ROOT_ONLY`: the names the engines, the run or the AI resources export only for the composition root; `API`, `RUN_API`, `AI_RESOURCES_API`: the names they export to the app and the tools, held to their `__all__`; each name of `RUN_API` and `AI_RESOURCES_API` has a caller in the app or the tools |
 
 | Component or part | Lives today in |
 |---|---|
 | Run | `application/run/` (the API in `__init__`); what it says is the events of `domain/run_events.py`, worded by `texts/report.py` |
 | Text engines | `application/engines/` (the API in `__init__`; the names it exports only for the run and the tools are listed in `tests/architecture/test_component_apis.py`); `infrastructure/preprocessing/recipes.py` (the *PagePreparer*), `infrastructure/ocr_formats/` (the *NotationReader*) |
 | Documents | `application/documents.py`, `commands.py`, `check_document.py`, `check_items.py`, `merged_view.py`, `queue.py`, `export.py`, `sent_text.py`; the view it hands a reader is the domain value `domain/document_view.py` |
-| Comparison | `application/model_comparison.py`, `compare_candidates.py` |
-| AI resources | `application/ollama_server.py`, `providers.py`, `reader.py`, `addons.py`, `model_recommendations.py`, `context_choice.py`, `speed_estimates.py`, `setup_plan.py` |
+| Comparison | `application/model_comparison.py`, `compare_candidates.py` (with `ModelAdvice`, `PageTimes` and `ProviderCatalogue`, its narrow views of the AI resources) |
+| AI resources | `application/ai_resources/` (the API in `__init__`, in six parts: `_servers`, `_providers`, `_downloads`, `_advice`, `_speed`, `_setup`, with the speed test in `_speed_test`) |
 | Privacy | `application/data_flow.py`, `anonymization.py`, `sending_answers.py` |
-| Settings & keys | `infrastructure/settings_store.py` (the file itself), `application/settings.py` (loading and saving it, for the window and the command line), `config.py` (values), `settings_schema.py` (keys), `application/api_keys.py`, the settings-file part of `setup_plan.py` and `gui/_settings_file.py` |
+| Settings & keys | `infrastructure/settings_store.py` (the file itself), `application/settings.py` (which file this start reads, loading and saving it, for the window and the command line), `config.py` (values), `settings_schema.py` (keys), `application/api_keys.py`, `gui/_settings_file.py` |
 | Housekeeping | `application/stored_results.py`, `releases.py`; the logging helpers of `composition.py` |
 | Ports | `application/ports.py` (a library of its own, so an adapter can name a port); `Corrector` and `Evaluator` among them |
 | `ModelPort` adapters | `infrastructure/proofreading/ollama_port.py`, `langchain_port.py`; `infrastructure/model_connections.py` opens them |
 | Composition root | `composition.py`, `gui/composition.py`, `gui/__main__.py`, `cli_composition.py`, `tool_composition.py` and `tool_files.py` (the evaluation tools'), `__main__.py`, `frozen_entry.py`, `frozen_modes.py` |
 | One-request baseline | `tools/evaluation/run/one_request/exchange.py`, an exchange the tools register |
-| Ollama ports | `OllamaServer`, `OllamaProgram` and `ServerDiscovery` in `application/ports.py`, each keeping nothing, over `infrastructure/ollama_server_client.py`, `ollama_install.py` and `ollama_discovery.py`; the memory and the policy are `OllamaServerService`'s, which names no infrastructure module |
-| Provider contract | `ProviderPlugin` in `infrastructure/llm_factory.py` (`PROVIDER`, `create`, `models`), which `LlmFactoryProviders` answers for *ProviderPlugins*; a listed model carries its `ModelLabel`, and the presentation words it |
-| Speed test | `application/speed_test.py`, a run's spec per step asked of the Text engines with the rates read off `RequestFigures`, whose `fault` says why a request got no answer; the page drawn by `infrastructure/test_page.py`; the server's facts and the warm-up asked through *OllamaServer* |
+| Ollama ports | `OllamaServer`, `OllamaProgram` and `ServerDiscovery` in `application/ports.py`, each keeping nothing, over `infrastructure/ollama_server_client.py`, `ollama_install.py` and `ollama_discovery.py`; the memory and the policy are `OllamaServerService`'s (`application/ai_resources/_servers.py`), which names no infrastructure module |
+| Provider contract | Declared in `domain/providers.py:PROVIDERS`, asked by `ProviderService` (`application/ai_resources/_providers.py`), which caches the model lists; the module is a `ProviderPlugin` in `infrastructure/llm_factory.py` (`PROVIDER`, `create`, `models`), which `LlmFactoryProviders` answers for *ProviderPlugins*; a listed model carries its `ModelLabel`, and the presentation words it |
+| Speed test | `application/ai_resources/_speed_test.py`, a run's spec per step asked of the Text engines with the rates read off `RequestFigures`, whose `fault` says why a request got no answer; the page drawn by `infrastructure/test_page.py`; the server's facts and the warm-up asked through *OllamaServer* |
 | Send acknowledgements | `sending_answers.json` in the config root, through `infrastructure/sending_answers_file.py` and `application/sending_answers.py`; `gui/_privacy_settings.py` words them |
 | Key fallback | `keys.json` in the config root, through `infrastructure/credential_store.py` |
 

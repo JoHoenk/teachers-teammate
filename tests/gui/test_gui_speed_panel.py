@@ -9,9 +9,8 @@ from typing import cast
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, Signal
 import pytest
 
-from teachers_teammate.application.speed_estimates import (
+from teachers_teammate.application.ai_resources import (
     SpeedChoices,
-    SpeedSource,
     SpeedSummary,
     StepEstimate,
     UnmeasuredStep,
@@ -25,6 +24,7 @@ from teachers_teammate.domain.ollama_snapshot import ServerSnapshot
 from teachers_teammate.domain.performance_estimate import (
     ProbeResult,
     SpeedBand,
+    SpeedSource,
     SpeedStep,
     StepOutcome,
     TimeRange,

@@ -246,39 +246,40 @@ _ENGINES_SRCS = [
     "application/engines/_text_first.py",
 ]
 
+# application/ai_resources/: the AI resources, one component with one API (its ``__init__``).
+# Above application/: it takes Privacy and the correction options through its constructor.
+_AI_RESOURCES_SRCS = [
+    "application/ai_resources/__init__.py",
+    "application/ai_resources/_advice.py",
+    "application/ai_resources/_downloads.py",
+    "application/ai_resources/_providers.py",
+    "application/ai_resources/_servers.py",
+    "application/ai_resources/_setup.py",
+    "application/ai_resources/_speed.py",
+    "application/ai_resources/_speed_test.py",
+]
+
 # application/: the service the adapters call; imports infrastructure/, domain/, core.
 _APPLICATION_SRCS = [
     "application/__init__.py",
-    "application/addons.py",
     "application/anonymization.py",
     "application/api_keys.py",
     "application/check_document.py",
     "application/check_items.py",
     "application/commands.py",
     "application/compare_candidates.py",
-    "application/context_choice.py",
     "application/correction_options.py",
     "application/data_flow.py",
     "application/documents.py",
     "application/export.py",
     "application/merged_view.py",
     "application/model_comparison.py",
-    "application/model_recommendations.py",
-    "application/ollama_server.py",
-    "application/providers.py",
     "application/queue.py",
-    "application/reader.py",
     "application/releases.py",
     "application/sending_answers.py",
     "application/sent_text.py",
     "application/settings.py",
-    "application/speed_estimates.py",
-    "application/speed_test.py",
     "application/stored_results.py",
-    "application/setup_plan.py",
-    # The composition roots of the evaluation tools.
-    "tool_composition.py",
-    "tool_files.py",
 ]
 
 # application/run/: the run.  One component with one API (its ``__init__``) and private modules
@@ -306,12 +307,17 @@ _RUN_SRCS = [
     "application/run/_stages.py",
     "application/run/_task_text.py",
     "application/run/_task_text_pass.py",
+    "application/run/_timing.py",
 ]
 
 # The composition root: builds every adapter once and hands the services down.  Outside the
 # layers, so it may name all of them.
 _COMPOSITION_SRCS = [
     "composition.py",
+    # The composition roots of the evaluation tools: a tool asks a model and handles a file the
+    # way the app does, so it builds the app's own adapters.
+    "tool_composition.py",
+    "tool_files.py",
 ]
 
 # The command-line adapter and the module entry point.
@@ -330,6 +336,7 @@ _OCR_SRCS = (
     _TEXTS_SRCS +
     _ENGINES_SRCS +
     _INFRASTRUCTURE_SRCS +
+    _AI_RESOURCES_SRCS +
     _APPLICATION_SRCS +
     _RUN_SRCS +
     _COMPOSITION_SRCS +
@@ -397,7 +404,6 @@ _GUI_SRCS = [
     "gui/_readiness_line.py",
     "gui/_results_step.py",
     "gui/_results_table.py",
-    "gui/_run_clock.py",
     "gui/_run_controller.py",
     "gui/_run_log.py",
     "gui/_run_session.py",
@@ -585,7 +591,20 @@ py_library(
         ":core_lib",
         ":domain_lib",
         ":engines_lib",
-        ":infrastructure_lib",
+        ":pkg_lib",
+        ":ports_lib",
+    ],
+)
+
+py_library(
+    name = "ai_resources_lib",
+    srcs = _AI_RESOURCES_SRCS,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":application_lib",
+        ":core_lib",
+        ":domain_lib",
+        ":engines_lib",
         ":pkg_lib",
         ":ports_lib",
     ],
@@ -596,6 +615,7 @@ py_library(
     srcs = _RUN_SRCS,
     visibility = ["//visibility:public"],
     deps = [
+        ":ai_resources_lib",
         ":application_lib",
         ":core_lib",
         ":domain_lib",
@@ -610,6 +630,7 @@ py_library(
     srcs = _COMPOSITION_SRCS,
     visibility = ["//visibility:public"],
     deps = [
+        ":ai_resources_lib",
         ":application_lib",
         ":core_lib",
         ":domain_lib",
@@ -627,6 +648,7 @@ py_library(
     srcs = _CLI_SRCS,
     visibility = ["//visibility:public"],
     deps = [
+        ":ai_resources_lib",
         ":application_lib",
         ":composition_lib",
         ":core_lib",
@@ -645,6 +667,7 @@ py_library(
     srcs = _GUI_SRCS,
     visibility = ["//visibility:public"],
     deps = [
+        ":ai_resources_lib",
         ":application_lib",
         ":composition_lib",
         ":core_lib",
@@ -664,6 +687,7 @@ py_library(
     name = "ocr_lib",
     visibility = ["//visibility:public"],
     deps = [
+        ":ai_resources_lib",
         ":application_lib",
         ":cli_lib",
         ":composition_lib",

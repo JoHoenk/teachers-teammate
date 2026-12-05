@@ -10,7 +10,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from teachers_teammate.application.model_recommendations import ModelRecommendationService
+from teachers_teammate.application.ai_resources import ModelRecommendationService
 from tests.gui._service_stubs import services_of
 
 

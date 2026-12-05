@@ -33,7 +33,7 @@ from PySide6.QtWidgets import QWidget
 
 from teachers_teammate.composition import build_app_services
 from teachers_teammate.composition import AppServices
-from teachers_teammate.application.ollama_server import OllamaServerService
+from teachers_teammate.application.ai_resources import OllamaServerService
 from teachers_teammate.application.queue import QueueRow, StageState
 from teachers_teammate.messages import detail
 from teachers_teammate.application.run import RunChecks, RunPreflight

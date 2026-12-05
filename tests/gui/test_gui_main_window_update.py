@@ -82,7 +82,7 @@ def test_the_update_switch_in_the_settings_file_decides_the_check(
     asked = record_update_checks(monkeypatch)
     monkeypatch.setattr(ReadinessController, "start_check", lambda self, **_kw: None)
     monkeypatch.setattr(
-        "teachers_teammate.application.setup_plan.SetupService.resolve_config_path",
+        "teachers_teammate.application.settings.SettingsService.resolve_config_path",
         lambda self, _: config_path,
     )
 

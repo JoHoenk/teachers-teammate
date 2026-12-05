@@ -16,9 +16,7 @@ from teachers_teammate.domain.speed_records import (
 from teachers_teammate.infrastructure.speed_store import (
     KEEP_SAMPLES,
     SCHEMA,
-    SampleStore,
-    SpeedStore,
-    now_stamp,
+    FileSpeedStore,
 )
 
 
@@ -71,7 +69,7 @@ def test_a_saved_measurement_comes_back_unchanged(tmp_path: Path) -> None:
     When   the measurement is looked up by its key
     Then   every field comes back as it was saved, and it counts as current
     """
-    store = SpeedStore(tmp_path / "measurements.json")
+    store = FileSpeedStore(tmp_path)
     store.save(_record())
 
     stored = store.lookup(_key())
@@ -95,12 +93,12 @@ def test_a_saved_measurement_is_written_in_the_bytes_of_before(tmp_path: Path) -
     Then   the file holds exactly the bytes this app has always written: two indented levels, the
            schema first, and every field of the measurement in its order
     """
-    store = SpeedStore(tmp_path / "measurements.json")
+    store = FileSpeedStore(tmp_path)
 
     store.save(_record())
 
     assert (
-        store.path.read_text(encoding="utf-8")
+        store.measurements_path.read_text(encoding="utf-8")
         == """{
   "schema": 1,
   "measurements": [
@@ -147,7 +145,7 @@ def test_a_missing_file_has_no_measurements(tmp_path: Path) -> None:
     When   it is asked for a measurement
     Then   it reports none rather than failing
     """
-    assert SpeedStore(tmp_path / "measurements.json").lookup(_key()) is None
+    assert FileSpeedStore(tmp_path).lookup(_key()) is None
 
 
 def test_saving_the_same_key_twice_keeps_one_measurement(tmp_path: Path) -> None:
@@ -156,7 +154,7 @@ def test_saving_the_same_key_twice_keeps_one_measurement(tmp_path: Path) -> None
     When   the same model is measured again
     Then   the newer measurement replaces the older one
     """
-    store = SpeedStore(tmp_path / "measurements.json")
+    store = FileSpeedStore(tmp_path)
     store.save(_record(measured_at="2026-11-13T10:00:00+00:00"))
     store.save(_record(measured_at="2026-11-14T10:00:00+00:00"))
 
@@ -170,7 +168,7 @@ def test_records_are_newest_first(tmp_path: Path) -> None:
     When   the records are listed
     Then   the newer one comes first
     """
-    store = SpeedStore(tmp_path / "measurements.json")
+    store = FileSpeedStore(tmp_path)
     store.save(_record(measured_at="2026-11-13T10:00:00+00:00"))
     store.save(_record(key=_key(tag="qwen3:4b"), measured_at="2026-11-14T10:00:00+00:00"))
 
@@ -186,7 +184,7 @@ def test_a_changed_digest_makes_the_measurement_out_of_date(tmp_path: Path) -> N
     When   it is looked up by the new key
     Then   it comes back marked out of date, so it is shown but never used for an estimate
     """
-    store = SpeedStore(tmp_path / "measurements.json")
+    store = FileSpeedStore(tmp_path)
     store.save(_record())
 
     stored = store.lookup(_key(digest="sha256:bbb"))
@@ -202,7 +200,7 @@ def test_a_changed_server_version_makes_the_measurement_out_of_date(tmp_path: Pa
     When   it is looked up for the current version
     Then   it comes back marked out of date
     """
-    store = SpeedStore(tmp_path / "measurements.json")
+    store = FileSpeedStore(tmp_path)
     store.save(_record())
 
     assert store.lookup(_key(ollama_version="0.41.0")).current is False
@@ -214,7 +212,7 @@ def test_a_changed_card_makes_the_measurement_out_of_date(tmp_path: Path) -> Non
     When   it is looked up for another card
     Then   it comes back marked out of date
     """
-    store = SpeedStore(tmp_path / "measurements.json")
+    store = FileSpeedStore(tmp_path)
     store.save(_record())
 
     assert store.lookup(_key(gpu="NVIDIA RTX 4090")).current is False
@@ -226,7 +224,7 @@ def test_another_server_has_no_measurement(tmp_path: Path) -> None:
     When   it is looked up for a server on the network
     Then   nothing is found, because another machine's speed says nothing about this one
     """
-    store = SpeedStore(tmp_path / "measurements.json")
+    store = FileSpeedStore(tmp_path)
     store.save(_record())
 
     assert store.lookup(_key(server="http://192.168.1.20:11434")) is None
@@ -238,7 +236,7 @@ def test_another_model_has_no_measurement(tmp_path: Path) -> None:
     When   another model is looked up
     Then   nothing is found
     """
-    store = SpeedStore(tmp_path / "measurements.json")
+    store = FileSpeedStore(tmp_path)
     store.save(_record())
 
     assert store.lookup(_key(tag="qwen3:4b")) is None
@@ -250,7 +248,7 @@ def test_a_current_measurement_wins_over_an_out_of_date_one(tmp_path: Path) -> N
     When   the current key is looked up
     Then   the current measurement is returned
     """
-    store = SpeedStore(tmp_path / "measurements.json")
+    store = FileSpeedStore(tmp_path)
     store.save(_record(key=_key(digest="sha256:old"), measured_at="2026-11-01T10:00:00+00:00"))
     store.save(_record(key=_key(digest="sha256:new"), measured_at="2026-11-13T10:00:00+00:00"))
 
@@ -266,7 +264,7 @@ def test_many_keys_are_answered_from_one_read(tmp_path: Path) -> None:
     When   both keys are looked up at once, together with a model that was never measured
     Then   the current one comes back current, the other out of date, and the third is absent
     """
-    store = SpeedStore(tmp_path / "measurements.json")
+    store = FileSpeedStore(tmp_path)
     store.save(_record())
     store.save(_record(key=_key(tag="qwen3:4b", digest="sha256:old")))
 
@@ -291,7 +289,7 @@ def test_an_unknown_schema_is_ignored(tmp_path: Path) -> None:
     path = tmp_path / "measurements.json"
     path.write_text(json.dumps({"schema": SCHEMA + 1, "measurements": []}), encoding="utf-8")
 
-    assert SpeedStore(path).records() == ()
+    assert FileSpeedStore(tmp_path).records() == ()
 
 
 def test_a_broken_file_is_ignored(tmp_path: Path) -> None:
@@ -303,7 +301,7 @@ def test_a_broken_file_is_ignored(tmp_path: Path) -> None:
     path = tmp_path / "measurements.json"
     path.write_text("{not json", encoding="utf-8")
 
-    assert SpeedStore(path).records() == ()
+    assert FileSpeedStore(tmp_path).records() == ()
     assert path.read_text(encoding="utf-8") == "{not json"
 
 
@@ -332,7 +330,7 @@ def test_an_unreadable_measurement_is_skipped(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    assert [item.key.tag for item in SpeedStore(path).records()] == ["gemma4:e4b"]
+    assert [item.key.tag for item in FileSpeedStore(tmp_path).records()] == ["gemma4:e4b"]
 
 
 def test_a_step_with_an_unknown_name_is_dropped(tmp_path: Path) -> None:
@@ -362,7 +360,7 @@ def test_a_step_with_an_unknown_name_is_dropped(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    record = SpeedStore(path).records()[0]
+    record = FileSpeedStore(tmp_path).records()[0]
 
     assert [item.step for item in record.steps] == [SpeedStep.REVIEW]
 
@@ -376,7 +374,7 @@ def test_the_write_leaves_no_temporary_file_behind(tmp_path: Path) -> None:
     When   the directory is listed
     Then   only the measurements file is there, with no temporary file beside it
     """
-    store = SpeedStore(tmp_path / "measurements.json")
+    store = FileSpeedStore(tmp_path)
     store.save(_record())
 
     assert [item.name for item in tmp_path.iterdir()] == ["measurements.json"]
@@ -389,7 +387,7 @@ def test_the_file_carries_its_schema_number(tmp_path: Path) -> None:
     Then   it names the schema, so a later version can tell what it is looking at
     """
     path = tmp_path / "measurements.json"
-    SpeedStore(path).save(_record())
+    FileSpeedStore(tmp_path).save(_record())
 
     assert json.loads(path.read_text(encoding="utf-8"))["schema"] == SCHEMA
 
@@ -402,22 +400,25 @@ def test_the_directory_is_created_on_the_first_save(tmp_path: Path) -> None:
     """
     path = tmp_path / "speed" / "measurements.json"
 
-    SpeedStore(path).save(_record())
+    FileSpeedStore(tmp_path / "speed").save(_record())
 
     assert path.exists()
 
 
-def test_the_default_path_lives_under_the_data_root(tmp_path: Path, monkeypatch) -> None:
+def test_the_default_folder_lives_under_the_data_root(tmp_path: Path, monkeypatch) -> None:
     """
     Given  a data root
-    When   the store is asked for its path
-    Then   the file sits in a ``speed`` directory below that root
+    When   the store is asked for its two files
+    Then   they sit in a ``speed`` directory below that root
     """
     from teachers_teammate.infrastructure import speed_store  # noqa: PLC0415
 
     monkeypatch.setattr(speed_store, "resolve_data_folder", lambda name: tmp_path / name)
 
-    assert SpeedStore().path == tmp_path / "speed" / "measurements.json"
+    store = FileSpeedStore()
+
+    assert store.measurements_path == tmp_path / "speed" / "measurements.json"
+    assert store.samples_path == tmp_path / "speed" / "samples.json"
 
 
 # ── the stamp ──────────────────────────────────────────────────────────────
@@ -425,11 +426,11 @@ def test_the_default_path_lives_under_the_data_root(tmp_path: Path, monkeypatch)
 
 def test_the_stamp_is_an_iso_timestamp_in_utc() -> None:
     """
-    Given  nothing
-    When   now_stamp() is called
+    Given  a store
+    When   its stamp is asked for
     Then   the result is an ISO 8601 timestamp that says it is UTC
     """
-    stamp = now_stamp()
+    stamp = FileSpeedStore().stamp()
 
     assert stamp.endswith("+00:00")
     assert "T" in stamp
@@ -470,7 +471,7 @@ def test_a_saved_sample_is_written_in_the_bytes_of_before(tmp_path: Path) -> Non
     Then   the file holds exactly the bytes this app has always written: two indented levels, the
            schema first, and every number of the sample in its order
     """
-    store = SampleStore(tmp_path / "samples.json")
+    store = FileSpeedStore(tmp_path)
 
     store.add(
         _sample_key(),
@@ -487,7 +488,7 @@ def test_a_saved_sample_is_written_in_the_bytes_of_before(tmp_path: Path) -> Non
     )
 
     assert (
-        store.path.read_text(encoding="utf-8")
+        store.samples_path.read_text(encoding="utf-8")
         == """{
   "schema": 1,
   "samples": [
@@ -520,7 +521,7 @@ def test_a_saved_sample_comes_back_unchanged(tmp_path: Path) -> None:
     When   the samples of that model and step are read back
     Then   the sample is there with all its numbers
     """
-    store = SampleStore(tmp_path / "samples.json")
+    store = FileSpeedStore(tmp_path)
     store.add(_sample_key(), _sample())
 
     stored = store.samples("http://127.0.0.1:11434", "gemma4:e4b", SpeedStep.PROOFREADING)
@@ -534,7 +535,7 @@ def test_the_samples_of_another_step_are_not_returned(tmp_path: Path) -> None:
     When   the proofreading samples are asked for
     Then   only that step's sample comes back
     """
-    store = SampleStore(tmp_path / "samples.json")
+    store = FileSpeedStore(tmp_path)
     store.add(_sample_key(step=SpeedStep.READING, mode=""), _sample())
     store.add(_sample_key(), _sample(write_tps=40.0))
 
@@ -550,7 +551,7 @@ def test_the_two_proofreading_modes_are_kept_apart(tmp_path: Path) -> None:
     When   the samples are read back
     Then   they are grouped by mode: their answer lengths cannot be averaged
     """
-    store = SampleStore(tmp_path / "samples.json")
+    store = FileSpeedStore(tmp_path)
     store.add(_sample_key(), _sample(write_tps=50.0))
     store.add(_sample_key(mode="text"), _sample(write_tps=60.0))
 
@@ -566,7 +567,7 @@ def test_only_the_last_samples_of_a_key_are_kept(tmp_path: Path) -> None:
     When   they are read back
     Then   the oldest are gone and the newest are there
     """
-    store = SampleStore(tmp_path / "samples.json")
+    store = FileSpeedStore(tmp_path)
     for index in range(KEEP_SAMPLES + 5):
         store.add(_sample_key(), _sample(write_tps=float(index)))
 
@@ -583,7 +584,7 @@ def test_a_missing_samples_file_has_no_samples(tmp_path: Path) -> None:
     When   samples are asked for
     Then   there are none and nothing raises
     """
-    store = SampleStore(tmp_path / "samples.json")
+    store = FileSpeedStore(tmp_path)
 
     assert store.samples("http://127.0.0.1:11434", "gemma4:e4b", SpeedStep.READING) == {}
 
@@ -596,7 +597,7 @@ def test_a_samples_file_with_another_schema_is_ignored(tmp_path: Path) -> None:
     """
     path = tmp_path / "samples.json"
     path.write_text(json.dumps({"schema": SCHEMA + 1, "samples": []}), encoding="utf-8")
-    store = SampleStore(path)
+    store = FileSpeedStore(tmp_path)
 
     assert store.samples("http://127.0.0.1:11434", "gemma4:e4b", SpeedStep.READING) == {}
 
@@ -608,7 +609,7 @@ def test_a_sample_holds_no_text(tmp_path: Path) -> None:
     Then   it holds numbers and a stamp only: no page, no file name, no essay
     """
     path = tmp_path / "samples.json"
-    store = SampleStore(path)
+    store = FileSpeedStore(tmp_path)
     store.add(_sample_key(), _sample())
 
     written = json.loads(path.read_text(encoding="utf-8"))
@@ -636,16 +637,15 @@ def test_an_unchanged_file_is_parsed_once(tmp_path: Path, monkeypatch) -> None:
     When   it is asked for the records many times
     Then   the file is parsed once, and a write by another store is still seen
     """
-    path = tmp_path / "measurements.json"
-    store = SpeedStore(path)
+    store = FileSpeedStore(tmp_path)
     store.save(_record())
     parsed: list[int] = []
-    original = store._parse
-    monkeypatch.setattr(store, "_parse", lambda: parsed.append(1) or original())
+    original = store._parse_records
+    monkeypatch.setattr(store, "_parse_records", lambda: parsed.append(1) or original())
 
     for _ in range(5):
         store.records()
-    SpeedStore(path).save(_record(key=_key(tag="mistral:latest")))
+    FileSpeedStore(tmp_path).save(_record(key=_key(tag="mistral:latest")))
     tags = {item.key.tag for item in store.records()}
 
     assert len(parsed) == 2
@@ -681,7 +681,7 @@ def test_a_sample_filed_under_a_typed_address_is_found_under_the_normalised_one(
         encoding="utf-8",
     )
 
-    found = SampleStore(path).samples(
+    found = FileSpeedStore(tmp_path).samples(
         "http://127.0.0.1:11434", "gemma4:e4b", SpeedStep.PROOFREADING
     )
 
@@ -703,7 +703,7 @@ def test_a_file_of_another_schema_is_kept_as_a_backup_before_it_is_written_over(
     newer = json.dumps({"schema": SCHEMA + 1, "measurements": ["future"]})
     path.write_text(newer, encoding="utf-8")
 
-    SpeedStore(path).save(_record())
+    FileSpeedStore(tmp_path).save(_record())
 
     assert (tmp_path / "measurements.json.bak").read_text(encoding="utf-8") == newer
     assert json.loads(path.read_text(encoding="utf-8"))["schema"] == SCHEMA
@@ -719,9 +719,9 @@ def test_a_samples_file_of_another_schema_is_kept_as_a_backup(tmp_path: Path) ->
     newer = json.dumps({"schema": SCHEMA + 1, "samples": ["future"]})
     path.write_text(newer, encoding="utf-8")
 
-    SampleStore(path).add(
+    FileSpeedStore(tmp_path).add(
         SampleKey("http://127.0.0.1:11434", "gemma4:e4b", SpeedStep.PROOFREADING, "review"),
-        RunSample(read_tps=1.0, write_tps=2.0, at=now_stamp()),
+        RunSample(read_tps=1.0, write_tps=2.0, at=FileSpeedStore().stamp()),
     )
 
     assert (tmp_path / "samples.json.bak").read_text(encoding="utf-8") == newer
@@ -733,8 +733,7 @@ def test_a_current_file_is_not_backed_up(tmp_path: Path) -> None:
     When   a second measurement is saved
     Then   no backup is made
     """
-    path = tmp_path / "measurements.json"
-    store = SpeedStore(path)
+    store = FileSpeedStore(tmp_path)
     store.save(_record())
 
     store.save(_record(key=_key(tag="mistral:latest")))

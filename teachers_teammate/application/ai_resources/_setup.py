@@ -18,22 +18,20 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from pathlib import Path
 from typing import Any
 
-from ..config import INSTALLER_SETTING_KEYS
-from ..domain.anonymization import SECONDARY_MODEL_AUTO
-from ..domain.data_location import STAGE_ANONYMIZATION
-from ..domain.hardware_profile import HardwareProfile, profile_setting
-from ..domain.local_models import (
+from ...domain.anonymization import SECONDARY_MODEL_AUTO
+from ...domain.data_location import STAGE_ANONYMIZATION
+from ...domain.hardware_profile import HardwareProfile, profile_setting
+from ...domain.local_models import (
     PAGE_MODELS_ADDON_ID,
     PAGE_MODELS_SIZE_GB,
     PRIVACY_ADDON_ID,
     READER_MODEL_NAME,
     READER_SIZE_GB,
 )
-from ..domain.model_catalog import OLLAMA_CATALOG, ModelCategory, find_spec
-from ..domain.model_fit import (
+from ...domain.model_catalog import OLLAMA_CATALOG, ModelCategory, find_spec
+from ...domain.model_fit import (
     DiskVerdict,
     ModelRating,
     ModelRole,
@@ -44,22 +42,20 @@ from ..domain.model_fit import (
     suitability_rank,
     writing_picks,
 )
-from ..domain.model_tags import normalize_tag
-from ..domain.ocr_engines import EngineInfo, engine_info, replacement_of
-from ..domain.ollama_address import ServerLocator
-from ..domain.ollama_discovery import OllamaState
-from ..domain.performance_estimate import SpeedBand
-from ..domain.providers import OLLAMA_PROVIDER, is_self_hosted
-from ..domain.stages import Stage
-from ..exceptions import ConfigFileParseError
-from ..settings_schema import DEFAULTS, LoadedSettings, normalize_preprocess_method
-from .addons import AddonService
-from .anonymization import AnonymizationService
-from .correction_options import review_has_own_model
-from .model_recommendations import ModelRecommendationService
-from .ollama_server import OllamaServerService
-from .providers import ProviderService
-from .reader import ReaderService
+from ...domain.model_tags import normalize_tag
+from ...domain.ocr_engines import EngineInfo, engine_info, replacement_of
+from ...domain.ollama_address import ServerLocator
+from ...domain.ollama_discovery import OllamaState
+from ...domain.performance_estimate import SpeedBand
+from ...domain.providers import OLLAMA_PROVIDER, is_self_hosted
+from ...domain.stages import Stage
+from ...settings_schema import DEFAULTS, normalize_preprocess_method
+from ..anonymization import AnonymizationService
+from ..correction_options import review_has_own_model
+from ._advice import ModelRecommendationService
+from ._downloads import AddonService, ReaderService
+from ._providers import ProviderService
+from ._servers import OllamaServerService
 
 
 class HandIn(StrEnum):
@@ -130,7 +126,7 @@ class SetupAnswers:
         """Return where the text goes: online, to another PC in the network, or nowhere.
 
         *ollama_here* is whether :attr:`ollama_url` is this computer (see
-        :meth:`~teachers_teammate.application.ollama_server.OllamaServerService.place`): only
+        :meth:`~teachers_teammate.application.ai_resources._servers.OllamaServerService.place`): only
         the caller can ask that.
         """
         if self.proofreading is ProofreadingPlace.ONLINE:
@@ -716,8 +712,6 @@ class ThisComputer:
     """Says whose computer an Ollama address is."""
     system_language: Callable[[], str | None]
     """Returns the language of the system, ``None`` when the app does not support it."""
-    read_settings: Callable[[Path], LoadedSettings]
-    """Reads a settings file: the settings store's ``load``."""
 
 
 class SetupService:
@@ -725,7 +719,7 @@ class SetupService:
 
     The rules are the functions of this module; this gathers the facts only the running app can
     answer (the Ollama server, the hardware, the installed packages) and hands them to
-    :func:`build_setup_plan`.  It also says which settings file a first start reads.
+    :func:`build_setup_plan`.
     """
 
     def __init__(
@@ -871,41 +865,3 @@ class SetupService:
             "faster": faster,
             "default_model": self._providers.default_model,
         }
-
-    # ── The settings file of this start ───────────────────────────────────
-
-    def default_config_path(self) -> Path:
-        """Return the default ``ocr.toml`` path inside the config root."""
-        from ..infrastructure.storage_root import (  # noqa: PLC0415
-            default_config_path,
-        )
-
-        return default_config_path()
-
-    def resolve_config_path(self, explicit: str | None) -> Path | None:
-        """Return the config file path to load, or ``None`` when none applies."""
-        from ..infrastructure.storage_root import (  # noqa: PLC0415
-            resolve_config_path,
-        )
-
-        return resolve_config_path(explicit)
-
-    def first_start_settings(self, path: Path | None) -> dict | None:
-        """Return what the installer chose when *path* is no saved setup yet, else ``None``.
-
-        A first start is a missing settings file, or one that holds only the keys the installer
-        writes (``INSTALLER_SETTING_KEYS``): the teacher has not set the app up then, and the
-        Setup Assistant must still run.  The dict carries those keys, so the first save does not
-        undo them.  The keys are the ones the file holds, also those the schema drops: a file
-        with a retired key was saved by an app that was set up.  A file that cannot be read is a
-        saved setup, so the caller reports it.
-        """
-        if path is None or not path.is_file():
-            return {}
-        try:
-            loaded = self._computer.read_settings(path)
-        except ConfigFileParseError:
-            return None  # the caller reads it again and warns about it
-        if loaded.keys <= INSTALLER_SETTING_KEYS:
-            return loaded.values
-        return None

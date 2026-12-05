@@ -10,7 +10,7 @@ from ...domain.anonymization import AnonymizationMap
 from ...domain.document_texts import DocumentTexts
 from ...domain.evaluation import EvaluationOutcome
 from ...domain.performance_estimate import SpeedStep
-from ...domain.run_events import StepSource, StepStarted
+from ...domain.run_events import StepSource
 from ...domain.stages import Stage
 from ...domain.text import text_of
 from ...exceptions import RunStoppedError
@@ -68,9 +68,7 @@ class ReviewStage:
 
         cache_state = ctx.state
         if cache_state.evaluation_done and cache_state.evaluation_text:
-            self._shared.events(
-                StepStarted(step=Stage.EVALUATION, source=StepSource.STORED, file=file)
-            )
+            self._shared.notify(file, Stage.EVALUATION, StepSource.STORED)
             return Reviewed(
                 text=cache_state.evaluation_text, warnings=cache_state.evaluation_warnings
             )
@@ -91,7 +89,7 @@ class ReviewStage:
         # Before the anonymization: it is a spaCy pass that a stop should not wait for.
         if self._shared.stopping():
             raise stopped()
-        self._shared.events(StepStarted(step=Stage.EVALUATION, source=StepSource.RUN, file=file))
+        self._shared.notify(file, Stage.EVALUATION)
         # The proofread text has its real names back, so hide them again: the review may
         # run on an online service just like proofreading.
         text_for_evaluation, anon_map = self._names.hide(

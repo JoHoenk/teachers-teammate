@@ -38,6 +38,10 @@ _TOML_ESCAPES = {
 class TomlSettingsFile:
     """The settings file a teacher saved: the values it holds, and the text it is written as."""
 
+    def has_file(self, path: Path) -> bool:
+        """Return whether *path* holds a settings file to read."""
+        return path.is_file()
+
     def load(self, path: Path) -> LoadedSettings:
         """Parse *path* as TOML and return the settings it holds, and what was changed about them.
 

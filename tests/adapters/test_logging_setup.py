@@ -16,6 +16,7 @@ import threading
 import pytest
 
 from teachers_teammate import __version__
+from teachers_teammate.domain.run_events import FileSeconds
 from teachers_teammate.infrastructure import logging_setup
 from teachers_teammate.application.run._files import run_files
 from teachers_teammate.application.run._results import ProcessingResult
@@ -117,6 +118,7 @@ def test_an_unexpected_error_leaves_its_kind_and_frames_but_not_its_message(
         process_file=process,
         cleanup_tmp=lambda: None,
         events=lambda _event: None,
+        seconds=lambda _source_id: FileSeconds(),
     )
     logging.shutdown()
 

@@ -44,11 +44,8 @@ if TYPE_CHECKING:
     from ..domain.document_texts import DocumentChange, DocumentTexts
     from ..domain.evaluation import EvaluationOutcome
     from ..domain.formatted_text import TextFormat
-    from ..domain.hardware_profile import HardwareDetection, HardwareProfileSetting
     from ..domain.input_payload import InputPayload
     from ..domain.local_models import LocalModel
-    from ..domain.model_catalog import ModelCategory, ModelUses
-    from ..domain.model_fit import ModelRating
     from ..domain.model_listing import ModelListing
     from ..domain.ollama_discovery import DiscoveredServer, WaitDetail
     from ..domain.ollama_snapshot import ServerSnapshot
@@ -56,13 +53,19 @@ if TYPE_CHECKING:
     from ..domain.page_layout import PageReading
     from ..domain.page_preparation import PreparationRecipe, PreparedPage
     from ..domain.pdf_text_layer import PdfTextLayerMode
-    from ..domain.performance_estimate import TimeRange
+    from ..domain.performance_estimate import SpeedStep
     from ..domain.proofreading.compared_result import ComparedResult
     from ..domain.proofreading.option_marks import OptionMark
     from ..domain.proofreading.result import CorrectionOutcome, FailureKind, StepName
     from ..domain.proofreading.review import CorrectionReview
     from ..domain.run_events import Events
-    from ..domain.speed_records import RunSample, SampleKey
+    from ..domain.speed_records import (
+        RunSample,
+        SampleKey,
+        SpeedKey,
+        SpeedRecord,
+        StoredSpeed,
+    )
     from ..domain.stages import Stage
     from ..domain.storage import StorageRoot
     from ..domain.system_facts import GpuInfo, GpuUsage, ServerActivity, SystemUsage
@@ -290,6 +293,10 @@ class SendingAnswers(Protocol):
 
 class SettingsStore(Protocol):
     """The settings file a teacher saved."""
+
+    def has_file(self, path: Path) -> bool:
+        """Return whether *path* holds a settings file to read."""
+        ...
 
     def load(self, path: Path) -> LoadedSettings:
         """Return the settings *path* holds, and what was changed about them.
@@ -734,90 +741,6 @@ class ProofreadUnitBuilder(Protocol):
         Setting *stop_event* abandons the request that is waiting, which raises
         :exc:`~teachers_teammate.exceptions.RunStoppedError`.
         """
-        ...
-
-
-class ModelAdvice(Protocol):
-    """What this computer makes of a model: the profile it is rated against, and the rating.
-
-    ``ModelRecommendationService`` implements it.  A comparison reads the ratings it already
-    worked out on the GUI thread, and classifies the models it lists only off that thread.
-    """
-
-    def cached_hardware_profile(
-        self, setting: HardwareProfileSetting, ollama_url: str
-    ) -> HardwareDetection | None:
-        """Resolve *setting* without probing this computer, or ``None`` while it is unknown."""
-        ...
-
-    def classify_ollama_models(
-        self, tags: Sequence[str], ollama_url: str, *, cached_only: bool = False
-    ) -> dict[str, ModelUses | None]:
-        """Return what each Ollama model tag may be used for, ``None`` when it is unknown."""
-        ...
-
-    def rate_for(
-        self,
-        tags: Sequence[str],
-        task: ModelCategory,
-        detection: HardwareDetection | None,
-        setting: HardwareProfileSetting,
-        ollama_url: str,
-        *,
-        cached_only: bool = False,
-    ) -> list[ModelRating]:
-        """Return a :class:`~teachers_teammate.domain.model_fit.ModelRating` per tag."""
-        ...
-
-
-class PageTimes(Protocol):
-    """What this computer measured on a server: the seconds a page takes with a model.
-
-    ``SpeedEstimateService`` implements it.  A comparison asks it for the models it lists, so a
-    row says how long a text will take before the teacher starts it.
-    """
-
-    def page_times(
-        self,
-        tags: Sequence[str],
-        category: ModelCategory,
-        ollama_url: str,
-        *,
-        hardware: HardwareDetection | None = None,
-        words: int = ...,
-    ) -> dict[str, TimeRange]:
-        """Return the measured seconds of *words* words of *tags*, keyed by tag.
-
-        A model that was never measured is left out.
-        """
-        ...
-
-
-class ProviderCatalogue(Protocol):
-    """The models to choose from: what is installed or listed, and whether a key is there.
-
-    ``ProviderService`` implements it.  ``get_cached_models`` is the list the app already holds,
-    which a window reads; ``list_provider_models`` may ask the provider, off the GUI thread.
-    """
-
-    def list_providers(self) -> list[str]:
-        """Return the available LLM providers."""
-        ...
-
-    def list_provider_models(self, provider: str, *, base_url: str = "") -> list[str]:
-        """Return the models of *provider*, asking for them when the held list has expired."""
-        ...
-
-    def get_cached_models(self, provider: str, *, base_url: str = "") -> list[str] | None:
-        """Return the model list of *provider* the app holds, or ``None`` when it holds none."""
-        ...
-
-    def provider_key_missing(self, provider: str) -> bool:
-        """Return whether *provider* needs an API key the app has none of."""
-        ...
-
-    def missing_provider_package(self, provider: str) -> str | None:
-        """Return the package *provider* needs but the app cannot import, else ``None``."""
         ...
 
 
@@ -1354,12 +1277,46 @@ class TaskTextMarker(Protocol):
 
 
 class SpeedStore(Protocol):
-    """Where the samples of a real run go: one per page or document, per model and step.
+    """Where measured speeds are kept: what the speed test found, and what real runs measured.
 
-    ``infrastructure.speed_store.SampleStore`` implements it, and it is the one store of the
-    process: the estimates read what a run writes.
+    ``infrastructure.speed_store.FileSpeedStore`` implements it over two files of the data root's
+    ``speed`` folder, and it is the one store of the process: a run writes samples, the speed test
+    writes a measurement, and the estimates read both.  The stamp is the store's too, because
+    what it writes is stamped by the moment the store holds.
     """
+
+    def records(self) -> tuple[SpeedRecord, ...]:
+        """Return every stored measurement, newest first."""
+        ...
+
+    def lookup(self, key: SpeedKey) -> StoredSpeed | None:
+        """Return the measurement for *key*, or ``None`` when nothing was measured for it.
+
+        A measurement of the same model and server comes back marked out of date, so a caller can
+        still show it with its date.
+        """
+        ...
+
+    def lookup_many(self, keys: Sequence[SpeedKey]) -> dict[str, StoredSpeed]:
+        """Return the measurement of every key, keyed by tag, from one read of the file."""
+        ...
+
+    def save(self, record: SpeedRecord) -> None:
+        """Store *record*, replacing an earlier measurement with the same key."""
+        ...
+
+    def samples(self, server: str, tag: str, step: SpeedStep) -> dict[str, tuple[RunSample, ...]]:
+        """Return the samples of *tag* for *step*, grouped by mode."""
+        ...
+
+    def server_samples(self, server: str) -> dict[SampleKey, tuple[RunSample, ...]]:
+        """Return every sample of *server*, keyed by what it belongs to."""
+        ...
 
     def add(self, key: SampleKey, sample: RunSample) -> None:
         """Record *sample* under *key*."""
+        ...
+
+    def stamp(self) -> str:
+        """Return the current time as the ISO 8601 stamp a record and a sample carry."""
         ...

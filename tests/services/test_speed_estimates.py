@@ -1,4 +1,4 @@
-"""Unit tests for teachers_teammate.application.speed_estimates."""
+"""Unit tests for teachers_teammate.application.ai_resources._speed."""
 
 from __future__ import annotations
 
@@ -10,15 +10,16 @@ from typing import Any, cast
 
 import pytest
 
-from teachers_teammate.application.ollama_server import OllamaServerService
-from teachers_teammate.application.speed_estimates import (
+from teachers_teammate.application.ai_resources import (
     CLASS_SET_FILES,
-    CLASS_SET_PAGES,
     MeasuringConditions,
+    OllamaServerService,
     SpeedChoices,
     SpeedEstimateService,
-    SpeedSource,
+    SpeedTest,
 )
+from teachers_teammate.application.ai_resources._speed import CLASS_SET_PAGES
+from teachers_teammate.application.ports import SpeedStore
 from teachers_teammate.domain.context_budget import BASE_NUM_CTX
 from teachers_teammate.domain.ollama_snapshot import ServerSnapshot
 from teachers_teammate.domain.hardware_profile import (
@@ -34,6 +35,7 @@ from teachers_teammate.domain.performance_estimate import (
     ModelSpeed,
     ProbeResult,
     SpeedBand,
+    SpeedSource,
     SpeedStep,
     StepOutcome,
     StepResult,
@@ -43,7 +45,6 @@ from teachers_teammate.domain.performance_estimate import (
 )
 from teachers_teammate.domain.proofreading.result import StepName
 from teachers_teammate.application.engines import exchange_cost
-from teachers_teammate.application.speed_test import SpeedTest
 from teachers_teammate.domain.speed_records import (
     RunSample,
     SampleKey,
@@ -51,7 +52,7 @@ from teachers_teammate.domain.speed_records import (
     SpeedRecord,
     StepRecord,
 )
-from teachers_teammate.infrastructure.speed_store import SampleStore, SpeedStore
+from teachers_teammate.infrastructure.speed_store import FileSpeedStore
 from teachers_teammate.messages import check_cannot_connect, detail
 
 from tests.fakes.fake_ollama_server import FakeOllamaServer, service_over, snapshot_of
@@ -173,7 +174,7 @@ def _answer(tokens: int) -> AnswerLength:
 
 
 def _add_samples(
-    samples: SampleStore,
+    samples: SpeedStore,
     step: SpeedStep,
     values: Sequence[RunSample],
     *,
@@ -229,7 +230,7 @@ class _NoSpeedTest:
 
 
 class _StubSpeedTest:
-    """A stand-in for :class:`~teachers_teammate.application.speed_test.SpeedTest`.
+    """A stand-in for :class:`~teachers_teammate.application.ai_resources._speed_test.SpeedTest`.
 
     It answers with one scripted result and records what it was asked, so a test of the service
     needs no server, no engine and no drawn page.
@@ -266,15 +267,15 @@ def _service(
     *,
     facts: ServerFacts | None = None,
     speed_test: _StubSpeedTest | None = None,
-    samples: SampleStore | None = None,
+    store: FileSpeedStore | None = None,
     server: FakeOllamaServer | None = None,
-) -> tuple[SpeedEstimateService, SpeedStore, OllamaServerService]:
+) -> tuple[SpeedEstimateService, FileSpeedStore, OllamaServerService]:
     """Return a service over a temporary store, with a fake server and the real server service.
 
-    Both stores live under *tmp_path*, so a test never reads the samples of the machine it runs
+    The store lives under *tmp_path*, so a test never reads the samples of the machine it runs
     on.  The third answer is the service that keeps what the server said, as the app builds it.
     """
-    store = SpeedStore(tmp_path / "measurements.json")
+    store = store if store is not None else FileSpeedStore(tmp_path)
     servers = service_over(server if server is not None else _server(facts))
     if facts is not None:
         # What the app holds once it looked at the server, which the summary reads.
@@ -283,7 +284,6 @@ def _service(
         effective_model=_effective_model,
         ollama=servers,
         store=store,
-        samples=samples if samples is not None else SampleStore(tmp_path / "samples.json"),
         speed_test=cast(SpeedTest, speed_test if speed_test is not None else _NoSpeedTest()),
         conditions=MeasuringConditions(now=_clock, on_battery=_plugged_in),
     )
@@ -598,12 +598,11 @@ def test_a_stopped_test_stores_nothing(tmp_path: Path) -> None:
         def run(self, *_args: object, **_kwargs: object) -> ProbeResult:
             raise RunStoppedError
 
-    store = SpeedStore(tmp_path / "measurements.json")
+    store = FileSpeedStore(tmp_path)
     service = SpeedEstimateService(
         effective_model=_effective_model,
         ollama=service_over(_server()),
         store=store,
-        samples=SampleStore(tmp_path / "samples.json"),
         speed_test=cast(SpeedTest, _StoppingSpeedTest()),
         conditions=MeasuringConditions(now=_clock, on_battery=_plugged_in),
     )
@@ -1011,8 +1010,8 @@ def test_three_samples_replace_the_exchange_answer_length(tmp_path: Path) -> Non
     Then   the per-page range is the curve through the runs at the page's length, well below the
            exchange's figure, because the run knows this class's error level and no test can
     """
-    samples = SampleStore(tmp_path / "samples.json")
-    service, _store, _server = _service(tmp_path, samples=samples)
+    samples = FileSpeedStore(tmp_path)
+    service, _store, _server = _service(tmp_path, store=samples)
     short = [_sample(answer_tokens=800), _sample(answer_tokens=1300, words=500)]
     _add_samples(samples, SpeedStep.PROOFREADING, short)
     below = service.speed_summary(_choices(reading_model="")).step(SpeedStep.PROOFREADING)
@@ -1073,8 +1072,8 @@ def test_the_samples_of_the_old_review_mode_are_ignored(tmp_path: Path) -> None:
     When   the summary is asked for
     Then   their rates count but their answer length does not: the exchange's figures apply
     """
-    samples = SampleStore(tmp_path / "samples.json")
-    service, _store, _server = _service(tmp_path, samples=samples)
+    samples = FileSpeedStore(tmp_path)
+    service, _store, _server = _service(tmp_path, store=samples)
     _add_samples(samples, SpeedStep.PROOFREADING, [_sample(answer_tokens=1000)] * 4, mode="review")
 
     row = service.speed_summary(_choices(reading_model="")).step(SpeedStep.PROOFREADING)
@@ -1091,8 +1090,8 @@ def test_ten_samples_narrow_the_range_to_the_percentiles(tmp_path: Path) -> None
     Then   the range still reaches the runaway at nine samples and no longer does at ten
     """
     on_line = [_sample(answer_tokens=1650), _sample(answer_tokens=2850, words=500)] * 4
-    samples = SampleStore(tmp_path / "samples.json")
-    service, _store, _server = _service(tmp_path, samples=samples)
+    samples = FileSpeedStore(tmp_path)
+    service, _store, _server = _service(tmp_path, store=samples)
     _add_samples(samples, SpeedStep.PROOFREADING, [*on_line, _sample(answer_tokens=4950)])
     nine = service.speed_summary(_choices(reading_model="")).step(SpeedStep.PROOFREADING)
     _add_samples(samples, SpeedStep.PROOFREADING, [_sample(answer_tokens=1650)])
@@ -1135,8 +1134,8 @@ def test_corrections_only_uses_the_answer_length_its_own_samples_measured(
     Then   the estimate follows the corrections-only samples, not the exchange's figure and not
            the full-run ones
     """
-    samples = SampleStore(tmp_path / "samples.json")
-    service, _store, _server = _service(tmp_path, samples=samples)
+    samples = FileSpeedStore(tmp_path)
+    service, _store, _server = _service(tmp_path, store=samples)
     _add_samples(
         samples,
         SpeedStep.PROOFREADING,
@@ -1169,8 +1168,8 @@ def test_a_full_run_ignores_the_samples_of_corrections_only(tmp_path: Path) -> N
     Then   the estimate keeps the exchange's own figures: one step's answer says nothing about
            the three steps' answers together
     """
-    samples = SampleStore(tmp_path / "samples.json")
-    service, _store, _server = _service(tmp_path, samples=samples)
+    samples = FileSpeedStore(tmp_path)
+    service, _store, _server = _service(tmp_path, store=samples)
     short = [_sample(answer_tokens=350), _sample(answer_tokens=450, words=500)] * 2
     _add_samples(samples, SpeedStep.PROOFREADING, short, mode="text")
     only_text = service.speed_summary(_choices(reading_model="")).step(SpeedStep.PROOFREADING)
@@ -1188,13 +1187,13 @@ def test_the_rate_is_the_median_of_the_samples(tmp_path: Path) -> None:
     When   the summary is asked for
     Then   the figure is the one the two quiet samples give, not the mean of all three
     """
-    samples = SampleStore(tmp_path / "samples.json")
-    service, _store, _server = _service(tmp_path, samples=samples)
+    samples = FileSpeedStore(tmp_path)
+    service, _store, _server = _service(tmp_path, store=samples)
     _add_samples(samples, SpeedStep.PROOFREADING, [_sample(), _sample(), _sample(write_tps=10.0)])
     busy = service.speed_summary(_choices(reading_model="")).step(SpeedStep.PROOFREADING)
 
-    quiet_samples = SampleStore(tmp_path / "quiet.json")
-    quiet_service, _store, _server = _service(tmp_path, samples=quiet_samples)
+    quiet_samples = FileSpeedStore(tmp_path / "quiet")
+    quiet_service, _store, _server = _service(tmp_path, store=quiet_samples)
     _add_samples(quiet_samples, SpeedStep.PROOFREADING, [_sample(), _sample(), _sample()])
     quiet = quiet_service.speed_summary(_choices(reading_model="")).step(SpeedStep.PROOFREADING)
 
@@ -1209,8 +1208,8 @@ def test_samples_win_over_a_stored_measurement(tmp_path: Path) -> None:
     When   the summary is asked for
     Then   the row reports the runs' figure and counts them, because that is what a run does
     """
-    samples = SampleStore(tmp_path / "samples.json")
-    service, store, _server = _service(tmp_path, samples=samples)
+    samples = FileSpeedStore(tmp_path)
+    service, store, _server = _service(tmp_path, store=samples)
     store.save(
         _record(
             steps=(
@@ -1237,8 +1236,8 @@ def test_most_samples_paying_a_load_marks_the_models_as_swapping(tmp_path: Path)
     When   the summary is asked for
     Then   it says the models evict each other, and how many seconds of loading a file pays
     """
-    samples = SampleStore(tmp_path / "samples.json")
-    service, _store, _server = _service(tmp_path, samples=samples)
+    samples = FileSpeedStore(tmp_path)
+    service, _store, _server = _service(tmp_path, store=samples)
     _add_samples(
         samples,
         SpeedStep.REVIEW,
@@ -1258,8 +1257,8 @@ def test_a_minority_of_loads_does_not_mark_the_models_as_swapping(tmp_path: Path
     When   the summary is asked for
     Then   the models are not reported as evicting each other, because they mostly stay loaded
     """
-    samples = SampleStore(tmp_path / "samples.json")
-    service, _store, _server = _service(tmp_path, samples=samples)
+    samples = FileSpeedStore(tmp_path)
+    service, _store, _server = _service(tmp_path, store=samples)
     _add_samples(
         samples,
         SpeedStep.REVIEW,
@@ -1279,8 +1278,8 @@ def test_the_summary_counts_the_documents_the_samples_came_from(tmp_path: Path) 
     When   the summary is asked for
     Then   it counts three documents, so the panel can say where its figure comes from
     """
-    samples = SampleStore(tmp_path / "samples.json")
-    service, _store, _server = _service(tmp_path, samples=samples)
+    samples = FileSpeedStore(tmp_path)
+    service, _store, _server = _service(tmp_path, store=samples)
     _add_samples(samples, SpeedStep.PROOFREADING, [_sample(), _sample(), _sample()])
 
     summary = service.speed_summary(_choices(reading_model=""))
@@ -1295,8 +1294,8 @@ def test_the_summary_counts_pages_when_only_text_recognition_ran(tmp_path: Path)
     When   the summary is asked for
     Then   it counts three pages, because no document went through the writing model
     """
-    samples = SampleStore(tmp_path / "samples.json")
-    service, _store, _server = _service(tmp_path, samples=samples)
+    samples = FileSpeedStore(tmp_path)
+    service, _store, _server = _service(tmp_path, store=samples)
     _add_samples(
         samples,
         SpeedStep.READING,
@@ -1434,8 +1433,8 @@ def test_the_machine_factor_comes_from_real_runs_too(tmp_path: Path) -> None:
 
     spec = find_spec("gemma4:e4b")
     assert spec is not None and spec.reference_speed is not None
-    samples = SampleStore(tmp_path / "samples.json")
-    service, _store, _server = _service(tmp_path, samples=samples)
+    samples = FileSpeedStore(tmp_path)
+    service, _store, _server = _service(tmp_path, store=samples)
     _add_samples(
         samples,
         SpeedStep.PROOFREADING,
@@ -1499,8 +1498,8 @@ def test_page_times_of_a_long_list_read_the_samples_once(tmp_path: Path, monkeyp
     When   the page times are asked for
     Then   the samples file is read once, not once per tag, and the sampled tag has its time
     """
-    samples = SampleStore(tmp_path / "samples.json")
-    service, _store, _server = _service(tmp_path, samples=samples)
+    samples = FileSpeedStore(tmp_path)
+    service, _store, _server = _service(tmp_path, store=samples)
     _add_samples(samples, SpeedStep.PROOFREADING, [_sample()] * 3)
     reads: list[int] = []
     original = samples.server_samples

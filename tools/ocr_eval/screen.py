@@ -29,7 +29,7 @@ import tempfile
 
 from PIL import Image, ImageDraw, ImageFont
 
-from teachers_teammate.application.ollama_server import OllamaServerService
+from teachers_teammate.application.ai_resources import OllamaServerService
 from teachers_teammate.domain.ollama_snapshot import ServerSnapshot
 from teachers_teammate.exceptions import OllamaUnreachableError
 from teachers_teammate.messages import cannot_reach

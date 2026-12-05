@@ -6,7 +6,7 @@ from pathlib import Path
 
 from teachers_teammate.domain.performance_estimate import TimeRange
 from teachers_teammate.domain.run_summary import FileOutcome, FileStatus
-from teachers_teammate.domain.stages import ProgressStage, Stage
+from teachers_teammate.domain.stages import ProgressStage, Stage, Stage
 from teachers_teammate.gui._run_session import RunSession, StopStage
 from tests.conftest import make_config
 
@@ -240,3 +240,35 @@ def test_the_end_of_the_reading_counts_one_step_of_the_file(tmp_path: Path) -> N
     assert session.file_steps_done == 1
     session.file_started("/q/b.png", "b.png", 2, 2)
     assert session.file_steps_done == 0
+
+
+def test_the_content_review_does_not_restart_the_pace(tmp_path: Path) -> None:
+    """
+    Given  a run whose reading of a file runs from ten seconds
+    When   the content review of that file starts
+    Then   the progress line keeps what it said and the clock keeps running from the reading
+    """
+    config = make_config(tmp_path, correction_enabled=False)
+    session = RunSession()
+    session.start(config, ["/q/a.png"])
+    session.file_started("/q/a.png", "a.png", 1, 1)
+    session.stage_started("a.png", ProgressStage.OCR, 1, 1, 10.0)
+    before = (
+        session.progress_base,
+        session.file_label,
+        session.stage_label,
+        session.step,
+        session.file_steps_done,
+    )
+
+    text = session.stage_started("a.png", Stage.EVALUATION, 1, 1, 30.0)
+
+    assert text is None
+    assert session.pace._work_started_at == 10.0
+    assert (
+        session.progress_base,
+        session.file_label,
+        session.stage_label,
+        session.step,
+        session.file_steps_done,
+    ) == before

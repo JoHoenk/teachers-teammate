@@ -14,7 +14,7 @@ import dataclasses
 from PySide6.QtCore import QObject
 from PySide6.QtWidgets import QCheckBox, QWidget
 
-from ..application.providers import ProviderService
+from ..application.ai_resources import ProviderService
 from ..application.run import RunChecks
 from ..config import Config
 from ..domain.install_item import InstallItem

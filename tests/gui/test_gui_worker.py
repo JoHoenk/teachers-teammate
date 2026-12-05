@@ -11,6 +11,7 @@ import pytest
 from teachers_teammate.gui._long_job import LongJobThread
 from teachers_teammate.gui._worker import OCRWorker
 from teachers_teammate.domain.run_events import (
+    FileSeconds,
     FileDone,
     FileStarted,
     FirstToken,
@@ -46,15 +47,20 @@ class _DummyAppService:
         _ = stop_event
         _ = stop_after_file_event
         source_id = Path("/tmp/a.png")
-        events(FileStarted(source_id, 1, 1))
-        events(StepStarted(ProgressStage.PREPROCESSING, StepSource.RUN, source_id))
-        events(StepStarted(ProgressStage.OCR, StepSource.RUN, source_id))
-        events(FirstToken(source_id))
+        events(FileStarted(source_id, 1, 1, source_id=str(source_id)))
+        events(
+            StepStarted(
+                ProgressStage.PREPROCESSING, StepSource.RUN, source_id, source_id=str(source_id)
+            )
+        )
+        events(StepStarted(ProgressStage.OCR, StepSource.RUN, source_id, source_id=str(source_id)))
+        events(FirstToken(source_id, source_id=str(source_id)))
         events(
             FileDone(
                 FileOutcome(
                     str(source_id), "a.png", FileStatus.SAVED, warnings=(detail("a remark"),)
-                )
+                ),
+                seconds=FileSeconds(),
             )
         )
         summary = RunSummary(succeeded=("a.png",))
@@ -277,7 +283,8 @@ def test_ocr_worker_file_done_event_carries_the_stopped_flag(qtbot, tmp_path: Pa
                         "a.png",
                         FileStatus.STOPPED,
                         stopped_stage="correction",
-                    )
+                    ),
+                    seconds=FileSeconds(),
                 )
             )
             return RunSummary(stopped=("a.png",))
@@ -293,3 +300,31 @@ def test_ocr_worker_file_done_event_carries_the_stopped_flag(qtbot, tmp_path: Pa
     assert [(e.outcome.status, e.outcome.stopped_stage) for e in recorded.of(FileDone)] == [
         (FileStatus.STOPPED, "correction")
     ]
+
+
+@pytest.mark.gui
+def test_a_run_that_raises_after_its_end_ends_the_events_once(qtbot, tmp_path: Path) -> None:
+    """
+    Given  a run service that says the run's end and then raises
+    When   run() is invoked
+    Then   the worker shows one RunFinished, not a second one of its own, and its result is the
+           summary the run said
+    """
+    said = RunSummary(succeeded=("a.png",))
+
+    class _RaisedAfterItsEnd:
+        def run_selected(self, _config, _files, *, events: Callable[[RunEvent], None], **_kwargs):
+            events(RunFinished(summary=said))
+            raise RuntimeError("the log could not be written")
+
+    worker = OCRWorker(
+        make_config(tmp_path),
+        [Path("/tmp/a.png")],
+        run_service=services_of(_RaisedAfterItsEnd()).run,
+    )
+    recorded = _events_of(worker)
+
+    worker.run()
+
+    assert recorded.kinds() == ["RunFinished"]
+    assert worker.result is said

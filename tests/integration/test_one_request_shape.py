@@ -19,9 +19,12 @@ from typing import Any
 
 import pytest
 
-from teachers_teammate.application.ollama_server import OllamaServerService
-from teachers_teammate.application.speed_estimates import SpeedChoices
-from teachers_teammate.application.speed_test import SpeedTest, SpeedTestParts
+from teachers_teammate.application.ai_resources import (
+    OllamaServerService,
+    SpeedChoices,
+    SpeedTest,
+    SpeedTestParts,
+)
 from teachers_teammate.domain.context_budget import BASE_NUM_CTX
 from teachers_teammate.domain.formatted_text import PLAIN
 from teachers_teammate.domain.speed_test_texts import sample_paragraph
@@ -29,7 +32,7 @@ from teachers_teammate.infrastructure.file_discovery import FileDiscovery
 from teachers_teammate.infrastructure.ollama_client import WARMUP_ANSWER_TOKENS, OllamaClient
 from teachers_teammate.infrastructure.ollama_server_client import OllamaServerClient
 from teachers_teammate.application.run import RunBatch
-from teachers_teammate.infrastructure.speed_store import SampleStore
+from teachers_teammate.infrastructure.speed_store import FileSpeedStore
 from teachers_teammate.infrastructure.test_page import draw_test_page
 from teachers_teammate.tool_composition import tool_engines
 from tests._places import locate
@@ -109,7 +112,7 @@ def _run(cfg: Any, tmp_path: Path, paragraph: str) -> None:
 
 def _comparison(cfg: Any, tmp_path: Path, paragraph: str) -> None:
     """Proofread *paragraph* as a comparison does: the engines' unit, with no run around it."""
-    unit = proofreading_unit(cfg, samples=SampleStore(tmp_path / "samples.json"))
+    unit = proofreading_unit(cfg, samples=FileSpeedStore(tmp_path))
     unit(paragraph, PLAIN)
 
 
@@ -127,7 +130,7 @@ def _speed_test(cfg: Any, tmp_path: Path) -> None:
         _ = choices
         return text_engines(
             cfg,
-            samples=SampleStore(tmp_path / "speed-samples.json"),
+            samples=FileSpeedStore(tmp_path / "speed"),
             stop_event=stop_event,
             tmp_dir=tmp_dir,
             figures=figures,

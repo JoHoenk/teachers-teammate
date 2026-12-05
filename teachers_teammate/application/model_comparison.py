@@ -38,7 +38,7 @@ import logging
 from pathlib import Path
 import threading
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from .. import __version__
 from ..cache_keys import sent_record, with_task_text
@@ -47,6 +47,7 @@ from ..domain.data_location import StageLocation
 from ..domain.document_view import DocumentStateView
 from ..domain.formatted_text import TextFormat, normalize_text_format
 from ..domain.model_fit import Suitability
+from ..domain.ollama_snapshot import ServerSnapshot
 from ..domain.performance_estimate import TimeRange
 from ..domain.proofreading.compared_result import ComparedResult
 from ..domain.proofreading.model_comparison import Comparison, Option, Version, compare
@@ -54,6 +55,7 @@ from ..domain.proofreading.option_marks import OptionMark, Verdict, identity
 from ..domain.proofreading.text_loss import words as count_words
 from ..domain.providers import is_self_hosted
 from ..domain.stages import Stage
+from ..domain.system_facts import ServerActivity
 from ..domain.task_text import passage_parts
 from ..domain.teacher_work import text_identity
 from ..domain.text import Text
@@ -67,7 +69,6 @@ from ..messages import (
     model_not_compared,
     proofreading_not_compared,
 )
-from .ollama_server import OllamaServerService
 from .ports import (
     CompareResults,
     OptionMarks,
@@ -218,6 +219,29 @@ class JobHooks:
     """Called with what each model's attempt came to, as soon as it is over."""
 
 
+class ServerMemory(Protocol):
+    """What Comparison needs of the AI server: a model's digest, its memory, and freeing it.
+
+    ``OllamaServerService`` implements it.  A comparison reads it to tell a new answer from a
+    stale one, to see which models occupy the card while it asks another, and to free the ones
+    it no longer needs.
+    """
+
+    def snapshot(
+        self, url: str, *, max_age: float = ..., timeout: float | None = None
+    ) -> ServerSnapshot:
+        """Return what the server at *url* has, asking it when the held answer is too old."""
+        ...
+
+    def activity(self, url: str, model: str = "") -> ServerActivity:
+        """Return what the server at *url* holds in memory."""
+        ...
+
+    def unload(self, url: str, model: str) -> None:
+        """Drop *model* out of the server's memory at *url*."""
+        ...
+
+
 @dataclass(frozen=True)
 class ComparisonParts:
     """What a comparison is built from: where it stores, what it asks, and what it reads.
@@ -247,7 +271,7 @@ class ComparisonParts:
     run: RunSession
     """The run in progress: a comparison counts as one and refuses while one is going."""
 
-    ollama: OllamaServerService
+    ollama: ServerMemory
     """The AI server, for the models it holds in memory and the digest of a model."""
 
     events: Events | None = None

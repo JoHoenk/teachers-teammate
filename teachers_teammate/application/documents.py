@@ -39,7 +39,7 @@ from .correction_options import proofreading_prompts
 from .data_flow import DataFlowService
 from .merged_view import reconciled_view
 from .ports import DocumentStore
-from .queue import QueueRow, StoredStages, queue_row
+from .queue import QueueRow, StoredStages, queue_row, source_id_of
 from .sent_text import (
     Anonymize,
     CorrectionInstructions,
@@ -146,7 +146,7 @@ class DocumentQueries:
                 )
             else:
                 view = merged_view.merged_view(
-                    to_view(file, state, source_id=str(file.resolve())), state, stored.texts
+                    to_view(file, state, source_id=source_id_of(file)), state, stored.texts
                 )
             yield file, state, self._sent_verdict(view, current_privacy)
 

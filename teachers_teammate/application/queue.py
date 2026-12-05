@@ -32,6 +32,15 @@ class StageState(StrEnum):
     """A result made with other settings, kept because the teacher worked on it."""
 
 
+def source_id_of(file: Path) -> str:
+    """Return the path the queue, the store and a run all key one document by.
+
+    A document is its absolute path: two files of the same name in two folders are two documents,
+    and a run started in one folder and the store that reads its results must agree on the key.
+    """
+    return str(file.resolve())
+
+
 @dataclass(frozen=True)
 class QueueRow:
     """One file of the queue, as the store says it is now."""
@@ -61,7 +70,7 @@ class QueueRow:
     @classmethod
     def empty(cls, source: Path) -> QueueRow:
         """Return the row of a file the store knows nothing about."""
-        return cls(source_id=str(source.resolve()), name=source.name, text_format=PLAIN)
+        return cls(source_id=source_id_of(source), name=source.name, text_format=PLAIN)
 
     @property
     def path(self) -> Path:

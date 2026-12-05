@@ -11,7 +11,7 @@ from teachers_teammate.application.ai_resources import (
     OllamaServerService,
     SpeedSummary,
 )
-from teachers_teammate.application.queue import QueueRow, StageState
+from teachers_teammate.application.documents import QueueEntry, StageState
 from teachers_teammate.application.run import RunChecks, RunPreflight
 from teachers_teammate.domain.requirements import (
     IssueKind,
@@ -53,7 +53,7 @@ from ._gui_harness import (
     no_privacy_prompt,
     no_update_check,
     pretend_a_run_is_going,
-    queue_row,
+    queue_entry,
     real_service,
     record_notices,
     record_update_checks,
@@ -239,7 +239,7 @@ def test_the_line_says_checking_only_when_the_first_answer_is_slow(
     monkeypatch.setattr(RunChecks, "check_run_preflight", slow)
     panel = ready_window._config_panel
     panel._selection.set_folder(tmp_path)  # no scan of the folder: the queue is the queue below
-    ready_window._results_table.set_queue([queue_row(str(tmp_path / "a.png"), "a.png")])
+    ready_window._results_table.set_queue([queue_entry(str(tmp_path / "a.png"), "a.png")])
     ready_window._results_table.selectRow(0)
 
     ready_window._readiness_controller.start_check()
@@ -477,7 +477,7 @@ def test_the_check_asks_for_the_engine_only_when_a_page_is_to_be_read(
     assert asks_for_engine() is True
     ready_window._results_table.set_queue(
         [
-            queue_row(str(path.resolve()), path.name, ocr=StageState.DONE, has_text=True)
+            queue_entry(str(path.resolve()), path.name, ocr=StageState.DONE, has_text=True)
             for path in (tmp_path / "a.txt", tmp_path / "b.png")
         ]
     )
@@ -607,10 +607,10 @@ def test_a_skipped_file_opens_no_error_dialog_and_is_counted_apart(
     source = "/tmp/scan.png"
     monkeypatch.setattr(
         main_window._app_service.documents,
-        "queue_rows",
-        lambda *_a, **_k: [queue_row(source, "scan.png")],
+        "queue_entries",
+        lambda *_a, **_k: [queue_entry(source, "scan.png")],
     )
-    main_window._results_table.set_queue([queue_row(source, "scan.png")])
+    main_window._results_table.set_queue([queue_entry(source, "scan.png")])
 
     main_window._run_controller._on_file_done(
         FileDone(
@@ -661,8 +661,8 @@ def test_the_note_counts_the_scans_the_check_found_and_marks_their_rows(
     scan, note = tmp_path / "scan.png", tmp_path / "note.txt"
     ready_window._results_table.set_queue(
         [
-            queue_row(str(scan.resolve()), "scan.png"),
-            queue_row(str(note.resolve()), "note.txt"),
+            queue_entry(str(scan.resolve()), "scan.png"),
+            queue_entry(str(note.resolve()), "note.txt"),
         ]
     )
     ready_window._config_panel._recognition_enabled.setChecked(False)

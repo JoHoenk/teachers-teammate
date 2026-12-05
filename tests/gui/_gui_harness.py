@@ -34,10 +34,10 @@ from PySide6.QtWidgets import QWidget
 from teachers_teammate.composition import build_app_services
 from teachers_teammate.composition import AppServices
 from teachers_teammate.application.ai_resources import OllamaServerService
-from teachers_teammate.application.queue import QueueRow, StageState
+from teachers_teammate.application.documents import QueueEntry, StageState
 from teachers_teammate.messages import detail
 from teachers_teammate.application.run import RunChecks, RunPreflight
-from teachers_teammate.application.stored_results import StoredSummary
+from teachers_teammate.domain.storage import StoredSummary
 from teachers_teammate.domain.anonymization import AnonymizerConfig
 from teachers_teammate.domain.formatted_text import PLAIN, TextFormat
 from teachers_teammate.domain.hardware_profile import (
@@ -475,7 +475,7 @@ def real_service() -> AppServices:
 # ── The main window, as the window's tests build it ───────────────────────────
 
 
-def queue_row(
+def queue_entry(
     source_id: str,
     name: str = "",
     *,
@@ -486,9 +486,9 @@ def queue_row(
     has_scan: bool = False,
     text_format: TextFormat = PLAIN,
     **extra: Any,
-) -> QueueRow:
-    """Return a queue row for *source_id*, named after the file unless told otherwise."""
-    return QueueRow(
+) -> QueueEntry:
+    """Return a :class:`QueueEntry` for *source_id*, named after the file unless told otherwise."""
+    return QueueEntry(
         source_id=source_id,
         name=name or Path(source_id).name,
         ocr=ocr,
@@ -680,7 +680,7 @@ def stored(main_window, monkeypatch, tmp_path: Path):
             source_ids.append(str(source))
         main_window._results_table.set_queue(
             [
-                queue_row(
+                queue_entry(
                     source_id,
                     name,
                     ocr=StageState.DONE if raw else StageState.NONE,

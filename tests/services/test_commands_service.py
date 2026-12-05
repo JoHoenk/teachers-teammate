@@ -7,7 +7,7 @@ from pathlib import Path
 import shutil
 from unittest.mock import MagicMock, patch
 import pytest
-from teachers_teammate.application.commands import DocumentCommands, WorkNotSavedError
+from teachers_teammate.application.documents import DocumentCommands, WorkNotSavedError
 from teachers_teammate.domain.document_state import document_texts_of, OcrResult, task_text_of
 from teachers_teammate.domain.freshness import stage_hashes
 from teachers_teammate.domain.proofreading.carry import ReadingFix

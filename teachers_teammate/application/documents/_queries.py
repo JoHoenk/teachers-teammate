@@ -1,7 +1,7 @@
-"""What the store says about the teacher's documents: the queue, the Check tab, the work.
+"""What the store says about the teacher's documents: the queue, one document, the work.
 
 One query per question, all of them read-only.  The texts a document has are never copied into
-a row: an action that needs them asks for the view, so the queue cannot drift from the store.
+an entry: an action that needs them asks for the view, so the queue cannot drift from the store.
 """
 
 from __future__ import annotations
@@ -12,53 +12,37 @@ from dataclasses import dataclass, replace
 import functools
 from pathlib import Path
 
-from ..cache_keys import correction_key, expected_hashes, privacy_key, with_task_text
-from ..config import Config
-from ..domain.context_budget import RunWindows
-from ..domain.correction_policy import DEFAULT_LEVEL
-from ..domain.correction_prompts import notes_block, parameters
-from ..domain.document_state import DocumentState, task_text
-from ..domain.document_view import DocumentStateView, to_view
-from ..domain.formatted_text import TextFormat, normalize_text_format
-from ..domain.freshness import (
+from ...cache_keys import correction_key, expected_hashes, privacy_key, with_task_text
+from ...config import Config
+from ...domain.context_budget import RunWindows
+from ...domain.correction_policy import DEFAULT_LEVEL
+from ...domain.correction_prompts import notes_block, parameters
+from ...domain.document_state import DocumentState, task_text
+from ...domain.document_view import DocumentStateView, to_view
+from ...domain.formatted_text import TextFormat, normalize_text_format
+from ...domain.freshness import (
     ExpectedHashes,
     correction_kept_over_settings,
     first_stale_stage_for_hashes,
     stage_hashes,
 )
-from ..domain.key_facts import KeyFacts
-from ..domain.proofreading import edit_agreement, word_diff
-from ..domain.review_prompts import review_system
-from ..domain.stages import Stage
-from ..domain.text import Text
-from ..settings_schema import DEFAULTS
-from . import check_document, merged_view
-from .anonymization import AnonymizationService
-from .check_document import CheckDocument, check_document_of
-from .correction_options import proofreading_prompts
-from .data_flow import DataFlowService
-from .merged_view import reconciled_view
-from .ports import DocumentStore
-from .queue import QueueRow, StoredStages, queue_row, source_id_of
-from .sent_text import (
+from ...domain.key_facts import KeyFacts
+from ...domain.review_prompts import review_system
+from ...domain.stages import Stage
+from ...settings_schema import DEFAULTS
+from ..anonymization import AnonymizationService
+from ..correction_options import proofreading_prompts
+from ..data_flow import DataFlowService
+from ..ports import DocumentStore
+from ._check import CheckDocument, check_document_of
+from ._merged import merged_view, reconciled_view
+from ._queue import QueueEntry, StoredStages, queue_entry, source_id_of
+from ._sent import (
     Anonymize,
     CorrectionInstructions,
     SentTexts,
     describe_sent_texts,
 )
-
-
-def forget_texts() -> None:
-    """Empty every in-memory cache of student text.
-
-    What *Delete stored results* calls, beside the results the privacy service keeps: the parsed
-    texts, the aligned reviews, the diffs and the offset maps built from the texts.
-    """
-    Text.parse.cache_clear()
-    word_diff.forget_texts()
-    edit_agreement.forget_texts()
-    check_document.forget_texts()
-    merged_view.forget_texts()
 
 
 @dataclass(frozen=True)
@@ -90,7 +74,7 @@ class WorkedOn:
 
 
 class DocumentQueries:
-    """Read the store: the queue's rows, the Check tab's document, the work a run would touch."""
+    """Read the store: the queue's entries, one document, the work a run would touch."""
 
     def __init__(
         self,
@@ -145,31 +129,31 @@ class DocumentQueries:
                     ),
                 )
             else:
-                view = merged_view.merged_view(
+                view = merged_view(
                     to_view(file, state, source_id=source_id_of(file)), state, stored.texts
                 )
             yield file, state, self._sent_verdict(view, current_privacy)
 
-    def queue_rows(self, config: Config, files: Sequence[Path]) -> list[QueueRow]:
+    def queue_entries(self, config: Config, files: Sequence[Path]) -> list[QueueEntry]:
         """Return what the queue shows for *files*, read from the store.
 
-        One row per file, in the order given: the stage states the next run would find, and
-        what the document has.  The texts themselves are not part of a row; an action that
+        One entry per file, in the order given: the stage states the next run would find, and
+        what the document has.  The texts themselves are not part of an entry; an action that
         needs them reads the document (:meth:`load_view`), so the queue holds no copy that
         could drift from the store.
         """
-        rows: list[QueueRow] = []
+        entries: list[QueueEntry] = []
         for file, state, view in self._documents(config, files, reconciled=True):
             if state is None or view is None:
-                rows.append(QueueRow.empty(file))
+                entries.append(QueueEntry.empty(file))
                 continue
             stored = StoredStages(
                 ocr=state.ocr_done,
                 correction=state.correction_done,
                 evaluation=state.evaluation_done,
             )
-            rows.append(queue_row(view, stored))
-        return rows
+            entries.append(queue_entry(view, stored))
+        return entries
 
     def load_view(self, config: Config, source: Path) -> DocumentStateView | None:
         """Return the view of *source*, with the texts the document has now."""
@@ -178,11 +162,11 @@ class DocumentQueries:
         return None
 
     def check_document(self, config: Config, source: Path) -> CheckDocument | None:
-        """Return everything the Check tab shows about *source*, or ``None`` without state.
+        """Return everything checking *source* shows, or ``None`` without state.
 
-        One query for the whole tab: the texts, the review aligned with them, the items the list
-        numbers, the pages of the scan and how the results were sent.  The window asks for it
-        once per document and once per stored edit, so nothing else assembles that state.  With
+        One query for the whole document: the texts, the review aligned with them, the items the
+        list numbers, the pages of the scan and how the results were sent.  The window asks for
+        it once per document and once per stored edit, so nothing else assembles that state.  With
         ``scan_marks`` off the scan marks nothing, whatever places the reading kept.
         """
         view = self.load_view(config, source)
@@ -316,14 +300,14 @@ class DocumentQueries:
     def describe_sent_texts(self, config: Config, view: DocumentStateView) -> SentTexts:
         """Return what every step that leaves this computer receives, exactly as sent.
 
-        Uses the shared anonymizer (and so its cache), so opening the dialog costs one spaCy
+        Uses the shared anonymizer (and so its cache), so asking costs one spaCy
         pass per text and settings for the whole session — the same result a run sends.  The
-        prompts are built with the code the stages use, so the dialog cannot drift from them.
+        prompts are built with the code the stages use, so the answer cannot drift from them.
 
         Args:
             config: The live settings; decides the steps and the prompts.
             view: The document as it is now: the texts a run would send, and how the results
-                that are already stored were sent, so the dialog can say what really went out
+                that are already stored were sent, so a view can say what really went out
                 next to what would go next.
         """
         flow = self._data_flow.describe_data_flow(config)
@@ -343,7 +327,7 @@ class DocumentQueries:
     def _sent_text_anonymizer(self, config: Config) -> Anonymize | None:
         """Return the anonymizer for this config — the shared, caching one — or ``None``.
 
-        ``None`` when personal-info removal is off: nothing is hidden then, so the dialog
+        ``None`` when personal-info removal is off: nothing is hidden then, so a view
         must show the text as written.
         """
 
@@ -357,7 +341,7 @@ class DocumentQueries:
         """Return what the proofreading requests are told besides the text.
 
         The prompts come from the exchange and the lines from the functions that build the user
-        message, so the dialog shows what a run really sends: the prompts are fixed, and the
+        message, so this is what a run really sends: the prompts are fixed, and the
         languages, the level and the notes are the rest of what the model is told.
         """
         lines = parameters(

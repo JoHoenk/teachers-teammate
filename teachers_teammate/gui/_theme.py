@@ -43,7 +43,7 @@ from PySide6.QtWidgets import (
 import qdarkstyle
 from qdarkstyle.dark.palette import DarkPalette
 
-from ..application.check_items import ItemKind
+from ..application.documents import ItemKind
 
 # ── The ground ────────────────────────────────────────────────────────────────
 

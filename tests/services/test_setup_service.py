@@ -86,7 +86,7 @@ def test_the_setup_plan_comes_from_the_facts_and_the_ratings() -> None:
 
     assert plan.settings["ocr_model"] == "qwen2.5vl:7b"
     assert plan.settings["correction_model"] == "gemma4:e4b"
-    assert plan.panel["recognition_enabled"] is True
+    assert plan.batch["recognition_enabled"] is True
     assert [download.name for download in plan.downloads] == [
         "page_models",
         "qwen2.5vl:7b",

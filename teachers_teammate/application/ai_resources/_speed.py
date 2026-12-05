@@ -225,7 +225,7 @@ class SpeedChoices:
 
 @dataclass(frozen=True)
 class StepEstimate:
-    """One row of the panel: a step, its model, and how long one page takes."""
+    """One estimate: a step, its model, and how long one page takes."""
 
     step: SpeedStep
     model: str
@@ -304,8 +304,8 @@ class SpeedSummary:
 
     def band_of(self, step: SpeedStep) -> SpeedBand | None:
         """Return the band of *step*, or ``None`` when the step has no estimate."""
-        row = self.step(step)
-        return None if row is None else row.band
+        found = self.step(step)
+        return None if found is None else found.band
 
     def unmeasured_step(self, step: SpeedStep) -> UnmeasuredStep | None:
         """Return the unmeasured row of *step*, or ``None`` when the step was measured."""
@@ -321,8 +321,8 @@ class SpeedSummary:
         if not self.steps:
             return None
         total = TimeRange(0.0, 0.0)
-        for row in self.steps:
-            total = total + row.per_page
+        for estimate in self.steps:
+            total = total + estimate.per_page
         return total
 
     @property
@@ -334,14 +334,14 @@ class SpeedSummary:
         if not self.steps:
             return None
         total = TimeRange(0.0, 0.0)
-        for row in self.steps:
-            total = total + row.next_page
+        for estimate in self.steps:
+            total = total + estimate.next_page
         return total
 
 
 @dataclass
-class _Rows:
-    """The rows of one speed summary, with what the measured ones say about the whole run."""
+class _Estimates:
+    """The estimates of one speed summary, with what the measured ones say about the whole run."""
 
     estimates: list[StepEstimate] = field(default_factory=list)
     unmeasured: list[UnmeasuredStep] = field(default_factory=list)
@@ -577,31 +577,31 @@ class SpeedEstimateService:
         """
         url = normalize_ollama_url(choices.ollama_url)
         facts = self.cached_server_facts(url)
-        rows = self._rows(choices, url=url, facts=facts, hardware=hardware, words=words)
+        found = self._estimates(choices, url=url, facts=facts, hardware=hardware, words=words)
         # A run that paid a model load for most of its documents is a run whose models evict
         # each other: that is what the teacher sees as "every file takes longer than the last".
-        swaps = rows.swaps or _most_loaded(rows.run_samples)
+        swaps = found.swaps or _most_loaded(found.run_samples)
         return SpeedSummary(
-            steps=tuple(rows.estimates),
-            unmeasured=tuple(rows.unmeasured),
+            steps=tuple(found.estimates),
+            unmeasured=tuple(found.unmeasured),
             class_set=(
                 None
-                if rows.unmeasured
-                else _class_set(rows.estimates, swaps=swaps, load_s=rows.load_s)
+                if found.unmeasured
+                else _class_set(found.estimates, swaps=swaps, load_s=found.load_s)
             ),
-            measured_at=rows.measured_at,
-            on_battery=rows.on_battery,
-            shared=rows.shared,
+            measured_at=found.measured_at,
+            on_battery=found.on_battery,
+            shared=found.shared,
             swaps=swaps,
-            swap_load_s=sum(rows.load_s) if swaps else 0.0,
-            out_of_date=rows.out_of_date,
-            card_not_used=rows.card_unused,
-            too_slow=rows.too_slow,
-            sample_count=rows.documents or rows.pages,
-            sample_pages=not rows.documents,
+            swap_load_s=sum(found.load_s) if swaps else 0.0,
+            out_of_date=found.out_of_date,
+            card_not_used=found.card_unused,
+            too_slow=found.too_slow,
+            sample_count=found.documents or found.pages,
+            sample_pages=not found.documents,
         )
 
-    def _rows(
+    def _estimates(
         self,
         choices: SpeedChoices,
         *,
@@ -609,11 +609,11 @@ class SpeedEstimateService:
         facts: ServerFacts | None,
         hardware: HardwareDetection | None,
         words: int,
-    ) -> _Rows:
-        """Return a row per step that runs, measured where there is a measurement to show."""
+    ) -> _Estimates:
+        """Return an estimate per step that runs, measured where there is a measurement to show."""
         # ``machine_factors`` reads the whole store, so it is worked out on first need and once.
         factors_of = functools.cache(self.machine_factors)
-        rows = _Rows()
+        found = _Estimates()
         for step, tag in _steps_of(choices):
             by_mode = self._store.samples(url, tag, step)
             samples = [sample for group in by_mode.values() for sample in group]
@@ -625,7 +625,7 @@ class SpeedEstimateService:
             if speed is None:
                 # The row stays: a step that runs here but was never measured still takes time,
                 # and a class set that left it out would promise a figure that is too short.
-                rows.unmeasured.append(
+                found.unmeasured.append(
                     UnmeasuredStep(
                         step=step,
                         model=tag,
@@ -633,7 +633,7 @@ class SpeedEstimateService:
                     )
                 )
                 continue
-            rows.estimates.append(
+            found.estimates.append(
                 _estimate(
                     step,
                     tag,
@@ -644,10 +644,10 @@ class SpeedEstimateService:
                     corrections_only=choices.correction_output == CorrectionOutput.TEXT,
                 )
             )
-            rows.note(
+            found.note(
                 step, speed, stored, samples, from_runs=from_runs, facts=facts, hardware=hardware
             )
-        return rows
+        return found
 
     def _lookup_key(
         self,
@@ -1009,16 +1009,16 @@ def _message(record: SpeedRecord, step: SpeedStep) -> str:
 
 
 def _class_set(
-    rows: list[StepEstimate], *, swaps: bool, load_s: Sequence[float]
+    estimates: list[StepEstimate], *, swaps: bool, load_s: Sequence[float]
 ) -> TimeRange | None:
-    """Return how long a class set takes with *rows*, or ``None`` when there is no estimate."""
-    if not rows:
+    """Return how long a class set takes with *estimates*, or ``None`` when there is no estimate."""
+    if not estimates:
         return None
     return batch_time(
         CLASS_SET_FILES,
         CLASS_SET_PAGES,
-        [row.per_page for row in rows],
-        further=[row.next_page for row in rows],
+        [estimate.per_page for estimate in estimates],
+        further=[estimate.next_page for estimate in estimates],
         swaps=swaps,
         load_s=load_s,
     )

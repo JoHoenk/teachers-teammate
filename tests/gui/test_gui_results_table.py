@@ -10,7 +10,7 @@ import pytest
 from PySide6.QtCore import QItemSelectionModel, QPoint
 from PySide6.QtWidgets import QMenu
 
-from teachers_teammate.application.queue import QueueRow, StageState
+from teachers_teammate.application.documents import QueueEntry, StageState
 from teachers_teammate.domain.proofreading.review import CorrectionReview, UnclearNote
 from teachers_teammate.domain.run_summary import FileOutcome, FileStatus
 from teachers_teammate.texts import review as txt
@@ -24,13 +24,13 @@ from teachers_teammate.gui._types import StageStatus
 from ._service_stubs import stored_location
 
 
-def _row(source_id: str = "/tmp/a.png", name: str = "a.png", **extra: Any) -> QueueRow:
+def _row(source_id: str = "/tmp/a.png", name: str = "a.png", **extra: Any) -> QueueEntry:
     """Return a queue row as the store would report it."""
     extra.setdefault("text_format", "plain")
-    return QueueRow(source_id=source_id, name=name, **extra)
+    return QueueEntry(source_id=source_id, name=name, **extra)
 
 
-def _table(qtbot, *rows: QueueRow) -> ResultsTable:
+def _table(qtbot, *rows: QueueEntry) -> ResultsTable:
     """Return a table showing *rows*."""
     table = ResultsTable(sent_location=stored_location)
     qtbot.addWidget(table)
@@ -38,7 +38,7 @@ def _table(qtbot, *rows: QueueRow) -> ResultsTable:
     return table
 
 
-def _done_row(source_id: str = "/tmp/preview.png", name: str = "preview.png") -> QueueRow:
+def _done_row(source_id: str = "/tmp/preview.png", name: str = "preview.png") -> QueueEntry:
     """Return a row whose document has a transcription, so it can be opened."""
     return _row(source_id, name, ocr=StageState.DONE, has_text=True)
 
@@ -957,7 +957,7 @@ def test_a_row_without_a_state_has_no_page_to_open(qtbot, tmp_path: Path) -> Non
     Then   the row is pending, has no text and cannot be opened
     """
     source = tmp_path / "new.png"
-    table = _table(qtbot, QueueRow.empty(source))
+    table = _table(qtbot, QueueEntry.empty(source))
 
     assert table.item(0, ResultsTable._COL_OCR).text() == "-"
     assert not table.has_text(str(source.resolve()))

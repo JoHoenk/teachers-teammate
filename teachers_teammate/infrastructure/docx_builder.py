@@ -64,7 +64,6 @@ _COMMENTS_CT = "application/vnd.openxmlformats-officedocument.wordprocessingml.c
 _COMMENTS_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments"
 _W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 _COMMENTS_AUTHOR = "Teacher's Teammate"
-_BODY_PT = BODY_PT
 _HEADING_PT = 12
 _LIST_INDENT_PT = 14
 _MUTED_COLOUR = RGBColor(0x66, 0x66, 0x66)
@@ -559,12 +558,12 @@ class DocxDocumentCreator:
             if block.kind == "figure":
                 run = para.add_run(xml_safe_text(f"[{block.text.strip() or 'image'}]"))
                 run.italic = True
-                run.font.size = Pt(_BODY_PT)
+                run.font.size = Pt(BODY_PT)
                 run.font.color.rgb = _MUTED_COLOUR
                 continue
             for span in block.spans:
                 bold = block.kind == "heading"
-                size = _HEADING_PT if block.kind == "heading" else _BODY_PT
+                size = _HEADING_PT if block.kind == "heading" else BODY_PT
                 run = self._add_run(para, span.text, span.style, bold=bold, size=size)
                 if id(block) in greyed:
                     run.italic = True
@@ -587,7 +586,7 @@ class DocxDocumentCreator:
         style: Style = Style.NONE,
         *,
         bold: bool = False,
-        size: int = _BODY_PT,
+        size: int = BODY_PT,
     ) -> Any:
         run = para.add_run(xml_safe_text(text))
         run.font.size = Pt(size)
@@ -642,10 +641,10 @@ class DocxDocumentCreator:
             para = doc.add_paragraph()
             bold = para.add_run(f"{number}. ")
             bold.bold = True
-            bold.font.size = Pt(_BODY_PT)
+            bold.font.size = Pt(BODY_PT)
             corrected = para.add_run(xml_safe_text(sentence.text))
             corrected.italic = True
-            corrected.font.size = Pt(_BODY_PT)
+            corrected.font.size = Pt(BODY_PT)
             for note in sentence.notes:
                 bullet = doc.add_paragraph(style="List Bullet")
                 self._add_run(bullet, _explanation_line(note, labels))

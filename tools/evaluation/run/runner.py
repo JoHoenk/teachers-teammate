@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from teachers_teammate.application.ports import Corrector
+from teachers_teammate.domain.context_budget import BASE_NUM_CTX
 from teachers_teammate.domain.formatted_text import PLAIN
 from teachers_teammate.exceptions import StageError
 
@@ -210,7 +211,7 @@ def header_of(  # noqa: PLR0913  # one argument per fact the header records
         languages=matrix.languages,
         temperature=temperature,
         profile=matrix.profile_of(model, temperature),
-        num_ctx=protocol.NUM_CTX,
+        num_ctx=BASE_NUM_CTX,
         timeout=matrix.timeout,
         seed=seed,
         repeat=repeat,

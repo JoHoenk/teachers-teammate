@@ -2,8 +2,9 @@
 
 A key the teacher saved in Settings is kept by the store (the system's keychain, or a file of
 the app's own that only the user can read); a key typed into the open Settings window stays in
-this object.  ``os.environ`` is only read: a key exported before the app started is found just
-the same, and the window says where it came from.  Nothing a child process inherits sees a key
+this object.  The environment is only read, through the callable the composition root hands in: a
+key exported before the app started is found just the same, and the window says where it came
+from.  Nothing a child process inherits sees a key
 the teacher gave this app, and neither does a library that reads the environment on its own.
 
 The store is asked on first use of a key and the answer is remembered, ``"no key"`` included: a
@@ -15,8 +16,7 @@ Which providers there are, and what each one's key is called, is the domain's ta
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-import os
+from collections.abc import Callable, Iterable
 
 from ..domain.credentials import KeyLocation
 from ..domain.providers import PROVIDERS, provider_info
@@ -26,8 +26,11 @@ from .ports import LegacyKeyStore, SecretStore
 class ApiKeys:
     """The API keys of the online AI services: what the app holds, the environment, the store."""
 
-    def __init__(self, store: SecretStore) -> None:
+    def __init__(self, store: SecretStore, environment: Callable[[str], str | None]) -> None:
         self._store = store
+        #: The environment's answer for a variable's name — ``os.environ.get`` where the root
+        #: builds this, so this layer reads no environment of its own.
+        self._environment = environment
         #: The window store an earlier version kept plain-text keys in, once one is handed over.
         self._legacy: LegacyKeyStore | None = None
         #: The keys the app holds, by environment-variable name.  A name that is here wins over
@@ -46,7 +49,7 @@ class ApiKeys:
         """Return the key for *env_key*: what the app holds, else the environment's, else the stored."""
         if env_key in self._held:
             return self._held[env_key]
-        from_environment = os.environ.get(env_key, "").strip()
+        from_environment = (self._environment(env_key) or "").strip()
         if from_environment:
             return from_environment
         if env_key not in self._stored:
@@ -67,7 +70,7 @@ class ApiKeys:
 
     def set_outside_app(self, env_key: str) -> bool:
         """Return whether *env_key* is set in the environment, i.e. outside the app."""
-        return env_key not in self._held and bool(os.environ.get(env_key, "").strip())
+        return env_key not in self._held and bool((self._environment(env_key) or "").strip())
 
     # ── the store ─────────────────────────────────────────────────────────────
 

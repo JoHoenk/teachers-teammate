@@ -48,9 +48,10 @@ class AnonymizationResultCache:
     Kept in memory only, and it is only a speed-up: it is not where a result's sent text
     lives.  The text a proofreading was really made from (and its placeholder map) is stored
     with that result (``DocumentState``, see ``SentRecord``), so a lost entry here costs one
-    more spaCy pass, never a different answer.  Every access takes the cache's own lock: a run, a preview
-    and a dialog share one cache, and a lookup (which reorders the entries) must not meet an
-    eviction half-way.  The spaCy pass itself is serialized separately by the callers.
+    more spaCy pass, never a different answer.  Every access takes the cache's own lock: a run, a
+    preview and a look at what is sent share one cache, and a lookup (which reorders the entries)
+    must not meet an eviction half-way.  The spaCy pass itself is serialized separately by the
+    callers.
     """
 
     def __init__(self, capacity: int = DEFAULT_CACHE_CAPACITY) -> None:
@@ -250,7 +251,7 @@ class AnonymizationService:
     ) -> AnonymizerConfig:
         """Return *config* with *literal* hidden from now on, or with *literal* left as written.
 
-        *Hide this* and *Don't hide this* of the Check tab change no text and no plan: they
+        *Hide this* and *Don't hide this* change no text and no plan: they
         write one rule of the anonymizer's settings, so the next send obeys them.
         """
         return config_hiding(config, literal) if hide else config_keeping(config, literal)

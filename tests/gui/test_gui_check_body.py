@@ -9,8 +9,8 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence, QTextCursor
 from PySide6.QtWidgets import QMenu, QToolTip
 
-from teachers_teammate.application.check_document import CheckDocument, check_document_of
-from teachers_teammate.application.check_items import ItemKind
+from teachers_teammate.application.documents import CheckDocument, ItemKind
+from teachers_teammate.application.documents._check import check_document_of
 from teachers_teammate.domain.data_location import SentRecord, SentStatus
 from teachers_teammate.domain.proofreading.carry import ReadingFix
 from teachers_teammate.domain.proofreading.edits import edits

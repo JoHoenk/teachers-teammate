@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QWidget
 
 from teachers_teammate.domain.setting_values import PreprocessMethod
 from teachers_teammate.composition import FileParts, build_app_services
-from teachers_teammate.application.queue import QueueRow, StageState
+from teachers_teammate.application.documents import QueueEntry, StageState
 from teachers_teammate.application.ai_resources import (
     ModelRecommendationService,
     SetupService,
@@ -72,7 +72,7 @@ from ._gui_harness import (
     no_privacy_prompt,
     no_update_check,
     pretend_a_run_is_going,
-    queue_row,
+    queue_entry,
     real_service,
     record_notices,
     record_update_checks,
@@ -1605,13 +1605,17 @@ def test_main_window_file_done_keeps_the_row_when_the_store_cannot_be_read(
     """
     source = "/tmp/page.png"
     main_window._results_table.set_queue(
-        [queue_row(source, "page.png", ocr=StageState.DONE, has_text=True, text_format="markdown")]
+        [
+            queue_entry(
+                source, "page.png", ocr=StageState.DONE, has_text=True, text_format="markdown"
+            )
+        ]
     )
 
-    def _unreadable(*_args: object, **_kwargs: object) -> list[QueueRow]:
+    def _unreadable(*_args: object, **_kwargs: object) -> list[QueueEntry]:
         raise OSError("the state folder is gone")
 
-    monkeypatch.setattr(main_window._app_service.documents, "queue_rows", _unreadable)
+    monkeypatch.setattr(main_window._app_service.documents, "queue_entries", _unreadable)
 
     main_window._run_controller._on_file_done(
         FileDone(
@@ -1637,7 +1641,11 @@ def test_main_window_file_started_keeps_the_text_format_of_the_shown_texts(main_
     """
     source = "/tmp/rerun.png"
     main_window._results_table.set_queue(
-        [queue_row(source, "rerun.png", ocr=StageState.DONE, has_text=True, text_format="markdown")]
+        [
+            queue_entry(
+                source, "rerun.png", ocr=StageState.DONE, has_text=True, text_format="markdown"
+            )
+        ]
     )
 
     main_window._run_controller._on_file_started(source, "rerun.png", 1, 1)

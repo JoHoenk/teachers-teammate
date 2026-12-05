@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QWidget
 
 from teachers_teammate.composition import FileParts, build_app_services
 from teachers_teammate.application.ports import SettingsStore
-from teachers_teammate.application.queue import QueueRow, StageState
+from teachers_teammate.application.documents import QueueEntry, StageState
 from teachers_teammate.application.ai_resources import ModelRecommendationService
 from teachers_teammate.application.run import RunChecks, RunPreflight
 from teachers_teammate.application.settings import SettingsService
@@ -46,7 +46,7 @@ from ._gui_harness import (
     no_privacy_prompt,
     no_update_check,
     pretend_a_run_is_going,
-    queue_row,
+    queue_entry,
     real_service,
     record_notices,
     record_update_checks,
@@ -133,7 +133,7 @@ def _make_first_start_window(qtbot, monkeypatch, tmp_path: Path, detection) -> M
 
 def _queue_a(main_window) -> None:
     """Queue /tmp/a.png without a scan of the folder."""
-    main_window._results_table.set_queue([queue_row("/tmp/a.png")])
+    main_window._results_table.set_queue([queue_entry("/tmp/a.png")])
     main_window._results_table.selectRow(0)
 
 
@@ -205,7 +205,7 @@ def _queue_with_text(window: MainWindow, folder: Path, texts: dict[str, str]) ->
     cfg = make_config(folder.parent)
     window._config_panel.to_config = lambda: cfg  # ty: ignore[invalid-assignment]
     ids = [str(folder / name) for name in texts]
-    rows: list[QueueRow] = []
+    rows: list[QueueEntry] = []
     for source_id, name, text in zip(ids, texts, texts.values(), strict=True):
         source = Path(source_id)
         # A test may have written the file already; its content is what the work is keyed by.
@@ -214,7 +214,7 @@ def _queue_with_text(window: MainWindow, folder: Path, texts: dict[str, str]) ->
         if text:
             store_document(cfg, source, raw=text)
         rows.append(
-            queue_row(
+            queue_entry(
                 source_id,
                 name,
                 ocr=StageState.DONE if text else StageState.NONE,

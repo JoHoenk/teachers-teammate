@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from PySide6.QtWidgets import QWidget
 
-from teachers_teammate.application.queue import source_id_of
+from teachers_teammate.application.documents import source_id_of
 from teachers_teammate.domain.data_location import SentRecord, StageLocation
 from teachers_teammate.domain.run_events import (
     FileDone,
@@ -24,7 +24,7 @@ from teachers_teammate.gui._run_controller import RunController, RunHooks
 from teachers_teammate.gui._run_session import RunSession
 from tests.conftest import make_config
 
-from ._gui_harness import DummyWorker, queue_row, real_service
+from ._gui_harness import DummyWorker, queue_entry, real_service
 
 
 def _nothing(*_args: Any, **_kwargs: Any) -> None:
@@ -50,7 +50,7 @@ def _started(
     host = QWidget()
     qtbot.addWidget(host)
     table = ResultsTable(host, sent_location=_never_asked)
-    table.set_queue([queue_row(source_id) for source_id in ids])
+    table.set_queue([queue_entry(source_id) for source_id in ids])
     run = session or RunSession()
     controller = RunController(
         host,

@@ -6,11 +6,9 @@ import pytest
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QLabel
 
-from teachers_teammate.application.queue import QueueRow, StageState
-from teachers_teammate.application.sent_text import (
+from teachers_teammate.application.documents import QueueEntry, SentText, SentTexts, StageState
+from teachers_teammate.application.documents._sent import (
     CorrectionInstructions,
-    SentText,
-    SentTexts,
     describe_sent_texts,
 )
 from teachers_teammate.domain.proofreading.review import CorrectionReview, UnclearNote
@@ -286,9 +284,9 @@ def _row(
     sent: dict[str, SentStatus] | None = None,
     unclear_count: int = 0,
     review: CorrectionReview | None = None,
-) -> QueueRow:
+) -> QueueEntry:
     """Return a queue row of a proofread file, as the store would report it."""
-    return QueueRow(
+    return QueueEntry(
         source_id=source_id,
         name=name,
         ocr=StageState.DONE,

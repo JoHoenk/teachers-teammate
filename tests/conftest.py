@@ -307,11 +307,13 @@ def make_config(tmp_path: Path, **overrides: object):
     return Config(**defaults)
 
 
-def make_api_keys(store: SecretStore) -> ApiKeys:
-    """Return the app's keys over *store*."""
+def make_api_keys(
+    store: SecretStore, environment: Callable[[str], str | None] = os.environ.get
+) -> ApiKeys:
+    """Return the app's keys over *store*, reading *environment* for the exported keys."""
     from teachers_teammate.application.api_keys import ApiKeys  # noqa: PLC0415
 
-    return ApiKeys(store)
+    return ApiKeys(store, environment)
 
 
 def make_key_facts():
@@ -348,7 +350,9 @@ def pipeline_dependencies(tmp_path: Path, **fields: object):
     from teachers_teammate.infrastructure.input_files import InputFiles  # noqa: PLC0415
     from teachers_teammate.infrastructure.key_facts import MachineKeyFacts  # noqa: PLC0415
     from teachers_teammate.infrastructure.onnx.store import ModelStore  # noqa: PLC0415
+    from teachers_teammate.infrastructure.preview_image_store import PreviewImageStore  # noqa: PLC0415
     from teachers_teammate.infrastructure.result_cache import ResultFolders  # noqa: PLC0415
+    from teachers_teammate.infrastructure.state_repository import StateRepository  # noqa: PLC0415
     from teachers_teammate.infrastructure.speed_store import FileSpeedStore  # noqa: PLC0415
 
     model_store = cast(ModelStore, fields.pop("model_store", None) or ModelStore())
@@ -366,7 +370,11 @@ def pipeline_dependencies(tmp_path: Path, **fields: object):
         llm=cast(Any, fields.pop("llm", None) or unkeyed_llm),
         reader=cast(Any, fields.pop("reader", None) or InputFiles()),
         writer=cast(Any, fields.pop("writer", None) or OutputFiles()),
-        result_cache=cast(Any, fields.pop("result_cache", None) or ResultFolders()),
+        result_cache=cast(
+            Any,
+            fields.pop("result_cache", None)
+            or ResultFolders(documents=StateRepository, pages=PreviewImageStore),
+        ),
         samples=cast(Any, fields.pop("samples", None) or FileSpeedStore(tmp_path)),
         work_store=cast(Any, fields.pop("work_store", None) or teacher_work_store()),
         model_files=model_store,

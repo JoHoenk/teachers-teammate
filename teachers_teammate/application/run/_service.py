@@ -23,8 +23,8 @@ from ...domain.run_events import Events, Remark, RemarkKind, RunFinished
 from ...domain.run_summary import KeepAwakeState, RunSummary
 from ...messages import Message, log_failure, run_not_ready
 from ..ai_resources import ModelRecommendationService
+from ..documents import source_id_of
 from ..ports import InputReader, KeepAwake
-from ..queue import source_id_of
 from ._parts import RunDependencies
 from ._preflight import RunChecks
 from ._session import RunBatch

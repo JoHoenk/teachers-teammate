@@ -7,7 +7,8 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import QComboBox, QLineEdit, QTextEdit
 
-from teachers_teammate.application.check_document import CheckDocument, check_document_of
+from teachers_teammate.application.documents import CheckDocument
+from teachers_teammate.application.documents._check import check_document_of
 from teachers_teammate.domain.teacher_work import WorkStatus
 from teachers_teammate.texts import review as txt
 from teachers_teammate.gui._export_menu import ExportKind

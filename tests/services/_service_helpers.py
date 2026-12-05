@@ -19,7 +19,7 @@ from teachers_teammate.composition import (
     Overrides,
     build_app_services,
 )
-from teachers_teammate.application.commands import DocumentCommands
+from teachers_teammate.application.documents import DocumentCommands
 from teachers_teammate.application.ports import (
     AddonPackages,
     HardwareProbe,

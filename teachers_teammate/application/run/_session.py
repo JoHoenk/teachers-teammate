@@ -52,6 +52,7 @@ from ...messages import (
     message_of,
     text_in_input_folder,
 )
+from ..documents import source_id_of
 from ..engines import JobAdditions, ProofreadText, TextEngines
 from ..ports import (
     DocumentWriter,
@@ -60,7 +61,6 @@ from ..ports import (
     OutputCache,
     RunClient,
 )
-from ..queue import source_id_of
 from . import _preview
 from ._file import FileProcessor, FileProcessorDeps
 from ._files import run_files as _run_files_coordinator

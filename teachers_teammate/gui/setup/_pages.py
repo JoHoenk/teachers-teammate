@@ -1018,7 +1018,7 @@ class SummaryPage(SetupPage):
         self._headline.setText(SUMMARY_TITLE)
         self._rows.set_rows(
             summary_rows(plan, self._place_of, key_missing=self._key_missing(plan)),
-            str(plan.panel.get("language", "")),
+            str(plan.batch.get("language", "")),
         )
         self._show_downloads(plan)
         self._later.setVisible(True)
@@ -1201,7 +1201,7 @@ class DonePage(SetupPage):
         values = dict(self._context.settings)
         if plan is not None:
             values.update(plan.settings)
-            values.update(plan.panel)
+            values.update(plan.batch)
         return values
 
     def _ollama_url(self) -> str:

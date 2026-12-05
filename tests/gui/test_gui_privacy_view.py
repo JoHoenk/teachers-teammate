@@ -7,7 +7,7 @@ import threading
 from pathlib import Path
 
 import pytest
-from teachers_teammate.application.queue import QueueRow, StageState
+from teachers_teammate.application.documents import QueueEntry, StageState
 from teachers_teammate.application.anonymization import AnonymizationService
 from teachers_teammate.application.run import RunChecks
 from teachers_teammate.gui import _main_window as main_window_module
@@ -111,7 +111,7 @@ def _open_document(
     )
     main_window._results_table.set_queue(
         [
-            QueueRow(
+            QueueEntry(
                 source_id=str(source),
                 name="page.png",
                 ocr=StageState.DONE if raw else StageState.NONE,

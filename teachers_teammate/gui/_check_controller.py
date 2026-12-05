@@ -19,9 +19,7 @@ from PySide6.QtCore import QObject, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QApplication, QTabWidget, QWidget
 
-from ..application.check_document import CheckDocument
-from ..application.commands import WorkNotSavedError
-from ..application.queue import source_id_of
+from ..application.documents import CheckDocument, WorkNotSavedError, source_id_of
 from ..composition import AppServices
 from ..config import Config
 from ..domain.stages import Stage

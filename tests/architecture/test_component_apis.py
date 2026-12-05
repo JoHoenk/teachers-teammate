@@ -1,17 +1,19 @@
 """A component is called through its ``__init__``: the private modules stay inside.
 
-``application/engines/``, ``application/run/`` and ``application/ai_resources/`` are three
-components with one API each: the ``__init__`` names what a caller may use — the registry, the
-builders, the exchange; the run service, the checks, the preflight; the AI resources, their
-services and the values they hand over.  A module of its own that nobody outside calls is free to
-change shape, so the app, the tools and the tests import the package and never ``run._session``.
-``PRIVATE_USERS``, ``RUN_PRIVATE_USERS`` and ``AI_RESOURCES_PRIVATE_USERS`` list the tests that do
-reach inside, because they test the parts themselves; the lists only shrink, and only the last two
-say what each one reaches for.
+``application/engines/``, ``application/run/``, ``application/ai_resources/`` and
+``application/documents/`` are four components with one API each: the ``__init__`` names what a
+caller may use — the registry, the builders, the exchange; the run service, the checks, the
+preflight; the AI resources, their services and the values they hand over; the documents, the
+three services, the values a reader shows and the item rules.  A module of its own that nobody
+outside calls is free to change shape, so the app, the tools and the tests import the package and
+never ``run._session``.  ``PRIVATE_USERS``, ``RUN_PRIVATE_USERS``, ``AI_RESOURCES_PRIVATE_USERS``
+and ``DOCUMENTS_PRIVATE_USERS`` list the tests that do reach inside, because they test the parts
+themselves; the lists only shrink, and all but the first say what each one reaches for.
 
 A component also exports what the composition root alone assembles: ``TRANSITIONAL`` for the
 engines, ``ROOT_ONLY`` for the run, ``AI_RESOURCES_ROOT_ONLY`` for the AI resources.  No app or tool
-module outside the composition root imports those; a test may.
+module outside the composition root imports those; a test may.  The documents assemble nothing for
+the root: what they export is the whole of what a caller may use.
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ from tests.architecture.test_layer_imports import COMPOSITION_MODULES
 ENGINES = f"{PACKAGE}.application.engines"
 RUN = f"{PACKAGE}.application.run"
 AI_RESOURCES = f"{PACKAGE}.application.ai_resources"
+DOCUMENTS = f"{PACKAGE}.application.documents"
 
 #: The tests that import a private module of the engines: they test the engine's own parts.  A new
 #: entry needs a reason, and the list only shrinks.
@@ -456,16 +459,132 @@ def test_only_a_composition_module_imports_a_root_only_name() -> None:
     assert violations == {}, "only a composition module assembles a run: take the API instead"
 
 
+#: The tests that import a private module of the documents, and the name each reaches for: they
+#: build or drive a part the package's own services go through.  The list only shrinks, and no
+#: entry stays without a reason.
+DOCUMENTS_PRIVATE_USERS: dict[str, str] = {
+    "tests/gui/test_gui_check_body.py": "_check.check_document_of, a check of a hand-built view",
+    "tests/gui/test_gui_check_page.py": "_check.check_document_of, a check of a hand-built view",
+    "tests/gui/test_gui_scan_link.py": "_check.check_document_of, a check of a hand-built view",
+    "tests/gui/test_gui_side_panel.py": "_check.check_document_of, a check of a hand-built view",
+    "tests/gui/test_gui_text_views.py": "_check.check_document_of, a check of a hand-built view",
+    "tests/gui/test_gui_what_is_sent.py": (
+        "_sent.describe_sent_texts, the rule behind the box of *What was read*, built by hand"
+    ),
+    "tests/services/test_check_document.py": (
+        "_check, the part itself, and _merged.merged_view, the view it is asked about"
+    ),
+    "tests/services/test_check_items.py": "_check_items.check_items, the part itself",
+    "tests/services/test_merged_view.py": "_merged, the part itself",
+    "tests/services/test_sent_text.py": "_sent, the part itself",
+    "tests/services/test_stored_results.py": "_check and _merged, their caches filled and emptied",
+}
+
+
+#: What the documents offer the window, the command line and the run
+#: (``docs/architecture.md`` → "Documents"), in the eight parts the package's docstring names: the
+#: three services, the values and errors a caller reads, and the rules the item list goes by.
+DOCUMENTS_API = frozenset(
+    {
+        # The queries, the writes and the export
+        "DocumentCommands",
+        "DocumentQueries",
+        "ExportService",
+        "NothingToExport",
+        "WorkedOn",
+        "WorkNotSavedError",
+        "WouldOverwriteInput",
+        "DocxExport",
+        # Checking one document
+        "CheckDocument",
+        "mark_for_cursor",
+        "mark_in_view",
+        # The items a review lists
+        "MODEL_KINDS",
+        "CheckItem",
+        "ItemKind",
+        "countable_keys",
+        "counts_for_looked_at",
+        "first_unseen",
+        "is_minor_correction",
+        "minor_corrections",
+        "next_unseen",
+        # The queue
+        "QueueEntry",
+        "StageState",
+        "source_id_of",
+        # What was sent
+        "SentKind",
+        "SentText",
+        "SentTexts",
+        "SentView",
+        "sent_view_of",
+        # The package's own memory
+        "forget",
+    }
+)
+
+
+def test_only_the_tests_listed_reach_inside_the_documents() -> None:
+    """
+    Given  the modules of the app outside ``application/documents/``, of the tools and of the tests
+    When   their imports of the documents are read, also the ones inside functions
+    Then   each names the package and no private module of it, except in the listed tests
+    """
+    violations = {
+        name: sorted(found)
+        for name, found in _reach_inside(DOCUMENTS).items()
+        if name not in DOCUMENTS_PRIVATE_USERS
+    }
+
+    assert violations == {}, (
+        "these modules import a private documents module, not the package's API"
+    )
+
+
+def test_the_list_of_tests_that_reach_inside_the_documents_is_all_of_them() -> None:
+    """
+    Given  the tests ``DOCUMENTS_PRIVATE_USERS`` lists and the tests that import a private one
+    When   the two are held against each other
+    Then   they are the same set, so a test that stops reaching inside leaves the list with it
+    """
+    reaching = set(_reach_inside(DOCUMENTS))
+
+    assert sorted(set(DOCUMENTS_PRIVATE_USERS) - reaching) == [], (
+        "these tests no longer reach inside: drop them"
+    )
+
+
+def test_every_documents_private_user_says_what_it_reaches_for() -> None:
+    """
+    Given  the tests that reach inside the documents
+    When   their entries are read
+    Then   each says what it reaches for, so a reader sees why the package's inside is needed
+    """
+    silent = [name for name, reason in DOCUMENTS_PRIVATE_USERS.items() if not reason.strip()]
+
+    assert silent == [], "every entry names what it reaches for"
+
+
+def test_the_documents_export_their_api() -> None:
+    """
+    Given  the documents' ``__all__``
+    When   it is held against the names the window, the command line and the run may use
+    Then   it is exactly them: nothing is exported for the root alone, and no name is missing
+    """
+    assert _exported_of(DOCUMENTS) == DOCUMENTS_API
+
+
 @pytest.mark.parametrize(
     ("component", "api"),
-    [(RUN, RUN_API), (AI_RESOURCES, AI_RESOURCES_API)],
-    ids=["run", "ai_resources"],
+    [(RUN, RUN_API), (AI_RESOURCES, AI_RESOURCES_API), (DOCUMENTS, DOCUMENTS_API)],
+    ids=["run", "ai_resources", "documents"],
 )
 def test_every_api_name_has_a_caller_in_the_app_or_the_tools(
     component: str, api: frozenset[str]
 ) -> None:
     """
-    Given  the API of the run or of the AI resources
+    Given  the API of the run, the AI resources or the documents
     When   the app's and the tools' imports of the package are read
     Then   each name is imported somewhere: a name only a test asks for leaves the API
     """

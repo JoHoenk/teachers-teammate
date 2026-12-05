@@ -93,11 +93,9 @@ from PySide6.QtWidgets import (
 )
 
 from teachers_teammate import __version__
-from teachers_teammate.application.check_document import CheckDocument
-from teachers_teammate.application.check_items import ItemKind
+from teachers_teammate.application.documents import CheckDocument, ItemKind, StageState
 from teachers_teammate.application.run import RunService
 from teachers_teammate.composition import AppServices, build_app_services
-from teachers_teammate.application.queue import StageState
 from teachers_teammate.config import Config
 from teachers_teammate.domain.local_models import PRIVACY_ADDON_ID
 from teachers_teammate.domain.providers import OLLAMA_PROVIDER
@@ -130,6 +128,7 @@ from teachers_teammate.gui._worker import OCRWorker
 from teachers_teammate.gui.composition import build_main_window
 from teachers_teammate.gui.settings import SettingsPage, SettingsWindow
 from teachers_teammate.application.engines._schemas import Category
+from teachers_teammate.infrastructure.preview_image_store import PreviewImageStore
 from teachers_teammate.infrastructure.result_cache import ResultFolders
 from teachers_teammate.infrastructure.state_repository import StateRepository
 from teachers_teammate.infrastructure.storage_root import compare_root, resolve_data_folder
@@ -417,7 +416,9 @@ def _page(words: str) -> Image.Image:
 
 def _state_store(config: Config) -> StateRepository:
     """Return the store of *config*'s document results, as the app keeps them."""
-    cache = ResultFolders().for_output(config.output_dir, debug=config.debug)
+    cache = ResultFolders(documents=StateRepository, pages=PreviewImageStore).for_output(
+        config.output_dir, debug=config.debug
+    )
     return cast(StateRepository, cache.documents)
 
 
@@ -2180,7 +2181,7 @@ class Walk:
             raise _Failed("Export stays disabled after the restart")
         same = [
             (row.name, row.ocr, row.has_text)
-            for row in self._service.documents.queue_rows(
+            for row in self._service.documents.queue_entries(
                 self._config(), [Path(one) for one in table.queued_source_ids()]
             )
         ]

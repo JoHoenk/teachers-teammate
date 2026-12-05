@@ -13,13 +13,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from teachers_teammate.domain.proofreading.review import CHANGE_CATEGORIES
-
 UNLABELLED = "unlabelled"
 """Name of the group that holds the reference changes no annotated edit could be found for."""
-
-CATEGORIES: tuple[str, ...] = CHANGE_CATEGORIES
-"""The app's categories, imported so a new one is added in one place."""
 
 _CLOSED_CLASS = frozenset(
     {"DET", "PREP", "ADP", "PRON", "PART", "CONJ", "SCONJ", "AUX", "CONTR", "MORPH"}
@@ -125,7 +120,6 @@ def category_of(code: str) -> str:
 
 
 __all__ = [
-    "CATEGORIES",
     "UNLABELLED",
     "ReferenceLabel",
     "category_of",

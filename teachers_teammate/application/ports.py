@@ -67,7 +67,7 @@ if TYPE_CHECKING:
         StoredSpeed,
     )
     from ..domain.stages import Stage
-    from ..domain.storage import StorageRoot
+    from ..domain.storage import StorageRoot, StoredSummary
     from ..domain.system_facts import GpuInfo, GpuUsage, ServerActivity, SystemUsage
     from ..domain.task_text import TaskTextFound
     from ..domain.teacher_work import TeacherWork
@@ -584,13 +584,17 @@ class WorkLookup(Protocol):
 
     ``infrastructure.teacher_work_store.TeacherWorkStore`` implements it.  A run and the task-text
     pass read one document's work; a reader that changes it writes through here; *Delete stored
-    results* asks for the folder, because the work is the one thing that only goes when the
+    results* asks it to delete the work, because that is the one thing that only goes when the
     teacher says so by name.
     """
 
     @property
     def root(self) -> Path:
         """Return the folder this store keeps its files in."""
+        ...
+
+    def delete_all(self) -> None:
+        """Delete every document's work; the folder stays for the next correction."""
         ...
 
     def load(self, source_hash: str) -> TeacherWork | None:
@@ -991,8 +995,8 @@ class DocumentCache(Protocol):
 
     ``infrastructure.state_repository.StateRepository`` implements it.  Every write returns the
     record as it is stored, so a caller works on the state the next step reads.  A run's steps
-    write through it, and so does the window: the queue, the Check tab and the teacher's own
-    writes reach a document's state through this one port.
+    write through it, and so do the teacher's own writes: a document's state is reached through
+    this one port.
     """
 
     def load_valid(self, input_file: Path) -> DocumentState | None:
@@ -1137,6 +1141,27 @@ class PreviewPages(Protocol):
         ...
 
 
+class StoredFiles(Protocol):
+    """Results kept for earlier runs, as *Delete stored results* and the retention see them.
+
+    ``infrastructure.result_cache.ResultFolders`` and ``infrastructure.compare_store.CompareStore``
+    implement it.  Every method raises ``StorageResolutionError`` when this computer has no
+    writable place for them; a file that cannot be read or removed is logged and left.
+    """
+
+    def summary(self) -> StoredSummary:
+        """Return how many documents are stored, and the bytes of every stored file."""
+        ...
+
+    def delete(self) -> None:
+        """Delete everything stored."""
+        ...
+
+    def expire(self, cutoff: float) -> int:
+        """Delete what was last written before *cutoff*; return how many results went."""
+        ...
+
+
 class OutputCache(NamedTuple):
     """One output folder's results: the stores, and the folder its pages are written into."""
 
@@ -1146,13 +1171,13 @@ class OutputCache(NamedTuple):
     """The folder the run keeps its intermediate images in, beside the stored pages."""
 
 
-class ResultCache(Protocol):
+class ResultCache(StoredFiles, Protocol):
     """The results a run stores: one cache per output folder, and where every one of them is.
 
     ``infrastructure.result_cache.ResultFolders`` implements it over ``StateRepository``,
     ``PreviewImageStore`` and the artifacts root.  The run asks for the folder it writes into; a
-    reader asks for the same folder's documents and creates nothing; *Delete stored results* asks
-    for the root, and empties every folder below it.
+    reader asks for the same folder's documents and creates nothing; *Delete stored results*
+    asks it to delete all of them.
     """
 
     def for_output(self, output_dir: Path, *, debug: bool) -> OutputCache:

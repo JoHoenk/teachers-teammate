@@ -16,7 +16,7 @@ from PySide6.QtCore import QObject
 from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWidgets import QPushButton, QStyle, QWidget
 
-from ..application.export import DocxExport, NothingToExport, WouldOverwriteInput
+from ..application.documents import DocxExport, NothingToExport, WouldOverwriteInput
 from ..composition import AppServices
 from ..messages import log_failure, message_of
 from ..texts import dialogs as dlg

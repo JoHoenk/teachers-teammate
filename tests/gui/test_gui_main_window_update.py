@@ -8,8 +8,7 @@ from teachers_teammate.domain.stages import Stage
 import pytest
 from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QWidget
 
-from teachers_teammate.application.queue import QueueRow, StageState
-from teachers_teammate.application.documents import WorkedOn
+from teachers_teammate.application.documents import QueueEntry, StageState, WorkedOn
 from teachers_teammate.gui import _dialogs, _handles, _theme
 from teachers_teammate.gui._main_window import MainWindow
 from teachers_teammate.gui._readiness_controller import ReadinessController
@@ -27,7 +26,7 @@ from ._gui_harness import (
     no_privacy_prompt,
     no_update_check,
     pretend_a_run_is_going,
-    queue_row,
+    queue_entry,
     real_service,
     record_notices,
     record_update_checks,

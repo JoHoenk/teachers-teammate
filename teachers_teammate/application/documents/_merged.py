@@ -1,12 +1,12 @@
 """The one place a stored document becomes the view a reader shows.
 
 The cache holds the machine's texts; the teacher's work holds theirs.  Every reader — the queue,
-the Check tab, Export, Copy, *What is sent* — shows the document as it is *now*, which is the
+checking a document, Export, Copy, *What is sent* — shows the document as it is *now*, which is the
 merge of the two.  That merge happens here and nowhere else: nothing outside the cache's own code
 reads the texts of a ``DocumentState``.
 
 A stored review that no longer quotes the words it points at in the transcription is dropped here,
-with one logged warning, so the queue, the Check tab and Export all see the same document.
+with one logged warning, so the queue, checking a document and Export all see the same one.
 """
 
 from __future__ import annotations
@@ -16,19 +16,19 @@ from functools import lru_cache
 import logging
 from pathlib import Path
 
-from ..domain.document_state import DocumentState, reset_fields
-from ..domain.document_texts import DocumentTexts
-from ..domain.document_view import DocumentStateView, to_view
-from ..domain.freshness import (
+from ...domain.document_state import DocumentState, reset_fields
+from ...domain.document_texts import DocumentTexts
+from ...domain.document_view import DocumentStateView, to_view
+from ...domain.freshness import (
     ExpectedHashes,
     correction_kept_over_settings,
     first_stale_stage_for_hashes,
     stage_hashes,
 )
-from ..domain.proofreading.review import CorrectionReview, fitted_review
-from ..domain.stages import Stage
-from ..domain.text import Text
-from .queue import source_id_of
+from ...domain.proofreading.review import CorrectionReview, fitted_review
+from ...domain.stages import Stage
+from ...domain.text import Text
+from ._queue import source_id_of
 
 _logger = logging.getLogger(__name__)
 

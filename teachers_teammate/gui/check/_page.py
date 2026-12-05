@@ -40,14 +40,17 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ...application.check_document import (
+from ...application.documents import (
     CheckDocument,
+    CheckItem,
+    ItemKind,
     SentKind,
     SentView,
+    countable_keys,
     mark_in_view,
+    minor_corrections,
     sent_view_of,
 )
-from ...application.check_items import CheckItem, ItemKind, countable_keys, minor_corrections
 from ...domain.page_layout import Mark
 from ...domain.proofreading.carry import ReadingFix
 from ...domain.proofreading.quotes import map_forward

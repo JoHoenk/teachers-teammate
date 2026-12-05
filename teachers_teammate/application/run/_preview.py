@@ -31,8 +31,8 @@ from ...domain.run_events import (
 )
 from ...domain.run_summary import RunSummary
 from ...messages import kind_of, log_failure, reported_message
+from ..documents import source_id_of
 from ..ports import OutputCache
-from ..queue import source_id_of
 from ._output import create_output_folder
 from ._parts import RunDependencies
 from ._preprocess import PreprocessService

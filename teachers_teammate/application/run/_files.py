@@ -11,7 +11,7 @@ from ...domain.proofreading.review import ReviewCounts, align
 from ...domain.run_events import Events, FileDone, FileSeconds, FileStarted
 from ...domain.run_summary import FileOutcome, FileStatus, RunSummary
 from ...messages import log_failure, unexpected_error
-from ..queue import source_id_of
+from ..documents import source_id_of
 from ._results import ProcessingResult
 
 _logger = logging.getLogger(__name__)

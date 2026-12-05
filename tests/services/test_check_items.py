@@ -1,19 +1,19 @@
-"""Unit tests for the items the Check tab lists (``application/check_items.py``)."""
+"""Unit tests for the items a review lists (``application/documents/_check_items.py``)."""
 
 from __future__ import annotations
 
 import pytest
 
-from teachers_teammate.application.check_items import (
+from teachers_teammate.application.documents import (
     CheckItem,
     ItemKind,
-    check_items,
     countable_keys,
     counts_for_looked_at,
     first_unseen,
     minor_corrections,
     next_unseen,
 )
+from teachers_teammate.application.documents._check_items import check_items
 from teachers_teammate.domain.proofreading.edits import Edit, EditPart, edits
 from teachers_teammate.domain.proofreading.review import (
     CorrectionReview,

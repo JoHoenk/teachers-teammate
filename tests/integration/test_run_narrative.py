@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 import pytest
 
-from teachers_teammate.application.queue import source_id_of
+from teachers_teammate.application.documents import source_id_of
 from teachers_teammate.application.run import RunBatch
 from teachers_teammate.domain.run_events import (
     FileStarted,

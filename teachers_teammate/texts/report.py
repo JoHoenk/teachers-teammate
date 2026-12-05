@@ -51,7 +51,6 @@ from .app import NAME
 from .dialogs import cli_error, cli_warning
 
 LINE = "=" * 64
-TITLE = NAME
 PREVIEW_TITLE = f"{NAME} — Preview (preprocess only)"
 
 # ── The banner ────────────────────────────────────────────────────────────────
@@ -484,7 +483,7 @@ def _run_started(event: RunStarted) -> tuple[Line, ...]:
     said: list[Line] = []
     if event.storage is not None:
         said.append(_status(storage_root(event.storage.path, event.storage.source)))
-    said += [_status(LINE), _status(TITLE), _status(LINE)]
+    said += [_status(LINE), _status(NAME), _status(LINE)]
     if event.config_file is not None:
         said.append(_status(row(CONFIG_FILE, event.config_file)))
     if not cfg.recognition:

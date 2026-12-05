@@ -174,9 +174,9 @@ def test_a_first_start_with_nothing_installed_proposes_the_best_models_with_thei
     assert plan.settings["ocr_model"] == "qwen2.5vl:7b"
     assert plan.settings["correction_provider"] == "ollama"
     assert plan.settings["correction_model"] == "gemma4:e4b"
-    assert plan.panel["recognition_enabled"] is True
-    assert plan.panel["correction_enabled"] is True
-    assert plan.panel["language"] == "German"
+    assert plan.batch["recognition_enabled"] is True
+    assert plan.batch["correction_enabled"] is True
+    assert plan.batch["language"] == "German"
 
     models = _downloads(plan, DownloadKind.OLLAMA_MODEL)
     assert [(d.name, d.stage, d.size_gb, d.possible) for d in models] == [
@@ -264,7 +264,7 @@ def test_typed_pages_turn_recognition_off_and_leave_the_reading_model_alone() ->
     """
     plan = _plan(answers=_answers(hand_in=HandIn.TYPED))
 
-    assert plan.panel["recognition_enabled"] is False
+    assert plan.batch["recognition_enabled"] is False
     assert "ocr_model" not in plan.settings
     assert all(step.stage != Stage.OCR for step in plan.steps)
     assert all(download.stage != Stage.OCR for download in plan.downloads)
@@ -451,7 +451,7 @@ def test_proofreading_off_leaves_the_correction_and_review_keys_alone() -> None:
     """
     plan = _plan(answers=_answers(proofreading=ProofreadingPlace.OFF))
 
-    assert plan.panel["correction_enabled"] is False
+    assert plan.batch["correction_enabled"] is False
     assert "correction_provider" not in plan.settings
     assert "correction_model" not in plan.settings
     assert "evaluate_provider" not in plan.settings
@@ -473,7 +473,7 @@ def test_online_proofreading_with_names_turns_removal_on_and_adds_name_detection
         facts=_facts(name_detection=False, spacy_installed=True),
     )
 
-    assert plan.panel["anonymization_enabled"] is True
+    assert plan.batch["anonymization_enabled"] is True
     assert [
         (d.kind, d.name, d.stage) for d in plan.downloads if d.stage == STAGE_ANONYMIZATION
     ] == [(DownloadKind.SPACY_MODEL, "de_core_news_sm", STAGE_ANONYMIZATION)]
@@ -612,7 +612,7 @@ def test_removal_that_is_on_already_is_not_turned_on_again() -> None:
         facts=_facts(removal_on=True, name_detection=True),
     )
 
-    assert "anonymization_enabled" not in plan.panel
+    assert "anonymization_enabled" not in plan.batch
     assert all(download.stage != STAGE_ANONYMIZATION for download in plan.downloads)
     assert _step(plan, STAGE_ANONYMIZATION).installed is True
 
@@ -628,7 +628,7 @@ def test_a_teacher_who_keeps_removal_off_changes_nothing() -> None:
         facts=_facts(name_detection=False, spacy_installed=False),
     )
 
-    assert "anonymization_enabled" not in plan.panel
+    assert "anonymization_enabled" not in plan.batch
     assert all(download.stage != STAGE_ANONYMIZATION for download in plan.downloads)
     assert all(step.stage != STAGE_ANONYMIZATION for step in plan.steps)
 
@@ -896,7 +896,7 @@ def test_proofreading_on_another_pc_can_remove_names_before_the_text_leaves() ->
         facts=_facts(name_detection=False, ollama_here=False),
     )
 
-    assert plan.panel["anonymization_enabled"] is True
+    assert plan.batch["anonymization_enabled"] is True
     assert _step(plan, STAGE_ANONYMIZATION).view_only is False
     assert [d.kind for d in plan.downloads if d.stage == STAGE_ANONYMIZATION] == [
         DownloadKind.SPACY_MODEL
@@ -911,7 +911,7 @@ def test_with_everything_on_this_computer_removal_is_never_turned_on() -> None:
     """
     plan = _plan(answers=_answers(remove_names=True))
 
-    assert "anonymization_enabled" not in plan.panel
+    assert "anonymization_enabled" not in plan.batch
     assert not any(step.stage == STAGE_ANONYMIZATION for step in plan.steps)
 
 
@@ -925,7 +925,7 @@ def test_hiding_names_in_the_app_asks_for_name_detection_and_the_view_only() -> 
     plan = _plan(answers=_answers(hide_names=True), facts=_facts(name_detection=False))
 
     assert plan.display_anonymized is True
-    assert "anonymization_enabled" not in plan.panel
+    assert "anonymization_enabled" not in plan.batch
     assert _step(plan, STAGE_ANONYMIZATION).view_only is True
     assert [d.kind for d in plan.downloads if d.stage == STAGE_ANONYMIZATION] == [
         DownloadKind.SPACY_MODEL

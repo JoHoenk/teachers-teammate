@@ -15,8 +15,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject
 from PySide6.QtWidgets import QPushButton, QWidget
 
-from ..application.documents import WorkedOn
-from ..application.queue import source_id_of
+from ..application.documents import WorkedOn, source_id_of
 from ..application.run import RunPreflight
 from ..composition import AppServices
 from ..config import Config
@@ -254,7 +253,7 @@ class RunStartController(QObject):
             queued_files = self._app_service.run.collect_input_files(config)
             queued_source_ids = [source_id_of(file) for file in queued_files]
             self._view.results_table.set_queue(
-                self._app_service.documents.queue_rows(config, queued_files)
+                self._app_service.documents.queue_entries(config, queued_files)
             )
 
         if not queued_source_ids:

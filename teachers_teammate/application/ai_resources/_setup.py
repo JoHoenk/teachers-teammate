@@ -265,7 +265,7 @@ class PlannedStep:
     model: str
     #: How the model fits this computer; ``None`` for a step that runs no model of ours.
     rating: ModelRating | None = None
-    #: The model is already there, so nothing is downloaded for this row.
+    #: The model is already there, so nothing is downloaded for this step.
     installed: bool = False
     #: The step keeps what it had: another reading method, or a review with its own model.
     kept: bool = False
@@ -282,8 +282,8 @@ class SetupPlan:
     settings: dict[str, Any]
     #: Main-window keys (``language``, ``recognition_enabled``, ``correction_enabled``,
     #: ``anonymization_enabled`` — only ever set to ``True``).
-    panel: dict[str, Any]
-    #: One per summary row.
+    batch: dict[str, Any]
+    #: One per step of the run.
     steps: tuple[PlannedStep, ...]
     downloads: tuple[PlannedDownload, ...]
     #: The content review keeps its own service and model.
@@ -400,26 +400,26 @@ def _reading_plan(
     rate: Callable[[str, ModelCategory], ModelRating],
     best: Callable[[ModelCategory], str],
 ) -> tuple[dict[str, Any], list[PlannedStep], str]:
-    """Return the reading settings, its summary row and the model it proposes."""
+    """Return the reading settings, its summary step and the model it proposes."""
     if answers.hand_in is not HandIn.HANDWRITTEN:
         return {}, [], ""
     reader = _engine_with_files(current)
     if reader is not None:
         # A reader that is chosen is kept like any working choice (its files are downloaded
         # when they are missing); the assistant never proposes to switch to the reader.
-        row = PlannedStep(
+        step = PlannedStep(
             stage=Stage.OCR,
             provider=reader.id,
             model=READER_MODEL_NAME,
             installed=facts.reader_installed,
             kept=True,
         )
-        return {}, [row], ""
+        return {}, [step], ""
     tag, rating, installed = _propose(_current(current, "ocr_model"), "ocr", facts, rate, best)
-    row = PlannedStep(
+    step = PlannedStep(
         stage=Stage.OCR, provider=OLLAMA_PROVIDER, model=tag, rating=rating, installed=installed
     )
-    return {"ocr_model": tag}, [row], tag
+    return {"ocr_model": tag}, [step], tag
 
 
 def _proofreading_plan(
@@ -430,12 +430,12 @@ def _proofreading_plan(
     best: Callable[[ModelCategory], str],
     faster: Callable[[ModelCategory], str | None],
 ) -> tuple[dict[str, Any], list[PlannedStep], str, str]:
-    """Return the proofreading settings, its row and the ``(provider, model)`` pair."""
+    """Return the proofreading settings, its step and the ``(provider, model)`` pair."""
     place = answers.proofreading
     if place is ProofreadingPlace.LOCAL and answers.local_model:
         # The teacher named the model: it is used as chosen, and pulled when it is missing.
         tag = answers.local_model
-        row = PlannedStep(
+        step = PlannedStep(
             stage=Stage.CORRECTION,
             provider=OLLAMA_PROVIDER,
             model=tag,
@@ -444,7 +444,7 @@ def _proofreading_plan(
         )
         return (
             {"correction_provider": OLLAMA_PROVIDER, "correction_model": tag},
-            [row],
+            [step],
             OLLAMA_PROVIDER,
             tag,
         )
@@ -458,7 +458,7 @@ def _proofreading_plan(
         swapped = _faster_choice((tag, rating, installed), facts, rate, faster)
         if swapped is not None:
             tag, rating, installed = swapped
-        row = PlannedStep(
+        step = PlannedStep(
             stage=Stage.CORRECTION,
             provider=OLLAMA_PROVIDER,
             model=tag,
@@ -467,14 +467,14 @@ def _proofreading_plan(
         )
         return (
             {"correction_provider": OLLAMA_PROVIDER, "correction_model": tag},
-            [row],
+            [step],
             OLLAMA_PROVIDER,
             tag,
         )
     if place is ProofreadingPlace.ONLINE:
         provider, model = answers.online_choice
-        row = PlannedStep(stage=Stage.CORRECTION, provider=provider, model=model)
-        return {"correction_provider": provider, "correction_model": model}, [row], provider, model
+        step = PlannedStep(stage=Stage.CORRECTION, provider=provider, model=model)
+        return {"correction_provider": provider, "correction_model": model}, [step], provider, model
     return {}, [PlannedStep(stage=Stage.CORRECTION, provider="", model="")], "", ""
 
 
@@ -484,28 +484,28 @@ def _review_plan(
     current: Mapping[str, Any],
     default_model: Callable[[str], str],
 ) -> tuple[dict[str, Any], list[PlannedStep], bool]:
-    """Return the review settings, its row and whether the review keeps its own model."""
+    """Return the review settings, its step and whether the review keeps its own model."""
     kept = review_has_own_model(
         current, lambda provider, model: model.strip() or default_model(provider)
     )
     if kept or place is ProofreadingPlace.OFF:
-        row = PlannedStep(
+        step = PlannedStep(
             stage=Stage.EVALUATION,
             provider=_current(current, "evaluate_provider"),
             model=_current(current, "evaluate_model"),
             kept=kept,
         )
-        return {}, [row], kept
+        return {}, [step], kept
     provider, model = pair
     review_model = model or default_model(provider)
-    row = PlannedStep(stage=Stage.EVALUATION, provider=provider, model=review_model)
-    return {"evaluate_provider": provider, "evaluate_model": review_model}, [row], kept
+    step = PlannedStep(stage=Stage.EVALUATION, provider=provider, model=review_model)
+    return {"evaluate_provider": provider, "evaluate_model": review_model}, [step], kept
 
 
 def _names_plan(
     answers: SetupAnswers, facts: SetupFacts, current: Mapping[str, Any]
 ) -> tuple[dict[str, Any], dict[str, Any], list[PlannedStep], bool]:
-    """Return the settings, the panel keys, the names rows and whether name detection is wanted.
+    """Return the settings, per-batch keys, names steps and whether name detection is wanted.
 
     Name detection is wanted for the removal before text is sent online, and for hiding the
     names in this app's texts; only the removal changes what a run sends.  An extra language
@@ -518,8 +518,8 @@ def _names_plan(
     removal = case is not PrivacyCase.THIS_COMPUTER and answers.remove_names
     if not (removal or answers.hide_names):
         return {}, {}, [], False
-    panel = {"anonymization_enabled": True} if removal and not facts.removal_on else {}
-    row = PlannedStep(
+    batch = {"anonymization_enabled": True} if removal and not facts.removal_on else {}
+    step = PlannedStep(
         stage=STAGE_ANONYMIZATION,
         provider="",
         model=facts.spacy_model,
@@ -528,11 +528,11 @@ def _names_plan(
     )
     extra = extra_names_model(answers, facts)
     if not extra:
-        return {}, panel, [row], True
+        return {}, batch, [step], True
     saved = str(current.get("anonymizer_secondary_model") or SECONDARY_MODEL_AUTO)
     automatic = extra == facts.system_spacy_model and saved == SECONDARY_MODEL_AUTO
     chosen = SECONDARY_MODEL_AUTO if automatic else extra
-    return {"anonymizer_secondary_model": chosen}, panel, [row], True
+    return {"anonymizer_secondary_model": chosen}, batch, [step], True
 
 
 def extra_names_model(answers: SetupAnswers, facts: SetupFacts) -> str:
@@ -642,36 +642,38 @@ def build_setup_plan(
     when it has none, and *default_model* names the model *provider* runs with by default.
     """
     settings: dict[str, Any] = {}
-    panel: dict[str, Any] = {"language": answers.language}
+    batch: dict[str, Any] = {"language": answers.language}
     steps: list[PlannedStep] = []
 
     if answers.local_ai_shown:
         settings["ollama_url"] = answers.ollama_url
         settings["hardware_profile"] = answers.hardware_profile
 
-    panel["recognition_enabled"] = answers.hand_in is HandIn.HANDWRITTEN
-    reading_settings, reading_rows, reading_tag = _reading_plan(answers, current, facts, rate, best)
+    batch["recognition_enabled"] = answers.hand_in is HandIn.HANDWRITTEN
+    reading_settings, reading_steps, reading_tag = _reading_plan(
+        answers, current, facts, rate, best
+    )
     settings.update(reading_settings)
-    steps += reading_rows
+    steps += reading_steps
 
     place = answers.proofreading
-    panel["correction_enabled"] = place is not ProofreadingPlace.OFF
-    correction_settings, correction_rows, provider, model = _proofreading_plan(
+    batch["correction_enabled"] = place is not ProofreadingPlace.OFF
+    correction_settings, correction_steps, provider, model = _proofreading_plan(
         answers, current, facts, rate, best, faster
     )
     settings.update(correction_settings)
-    steps += correction_rows
+    steps += correction_steps
 
-    review_settings, review_rows, review_kept = _review_plan(
+    review_settings, review_steps, review_kept = _review_plan(
         place, (provider, model), current, default_model
     )
     settings.update(review_settings)
-    steps += review_rows
+    steps += review_steps
 
-    names_settings, names_panel, names_rows, names_wanted = _names_plan(answers, facts, current)
+    names_settings, names_batch, names_steps, names_wanted = _names_plan(answers, facts, current)
     settings.update(names_settings)
-    panel.update(names_panel)
-    steps += names_rows
+    batch.update(names_batch)
+    steps += names_steps
 
     downloads = _downloads_plan(
         facts,
@@ -693,7 +695,7 @@ def build_setup_plan(
     )
     return SetupPlan(
         settings=settings,
-        panel=panel,
+        batch=batch,
         steps=tuple(steps),
         downloads=tuple(downloads),
         review_kept=review_kept,
@@ -820,7 +822,7 @@ class SetupService:
         facts = self.setup_facts(answers, current)
         tools = self._plan_tools(answers, facts)
         plan = build_setup_plan(answers, current, facts, **tools)
-        step = next((row for row in plan.steps if row.stage == Stage.CORRECTION), None)
+        step = next((step for step in plan.steps if step.stage == Stage.CORRECTION), None)
         choices = build_model_choices(
             facts, suggested=step.model if step is not None else "", rate=tools["rate"]
         )

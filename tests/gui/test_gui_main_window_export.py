@@ -7,8 +7,12 @@ import threading
 
 import pytest
 
-from teachers_teammate.application.queue import QueueRow, StageState
-from teachers_teammate.application.export import NothingToExport, WouldOverwriteInput
+from teachers_teammate.application.documents import (
+    NothingToExport,
+    QueueEntry,
+    StageState,
+    WouldOverwriteInput,
+)
 from teachers_teammate.domain.hardware_profile import (
     DetectionReason,
     HardwareDetection,
@@ -30,7 +34,7 @@ from ._gui_harness import (
     no_privacy_prompt,
     no_update_check,
     pretend_a_run_is_going,
-    queue_row,
+    queue_entry,
     real_service,
     record_notices,
     record_update_checks,
@@ -574,7 +578,7 @@ def test_main_window_probes_this_computer_in_the_background_for_the_cache_keys(
     monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
     service = main_window._app_service
     loads: list[int] = []
-    monkeypatch.setattr(service.documents, "queue_rows", lambda *_a, **_k: loads.append(1) or [])
+    monkeypatch.setattr(service.documents, "queue_entries", lambda *_a, **_k: loads.append(1) or [])
     probed = False
     detect_threads: list[threading.Thread] = []
 
@@ -620,7 +624,7 @@ def test_main_window_does_not_probe_again_and_again_when_the_probe_fails(
 
     main_window._refresh_queue_from_inputs()
     main_window._results_table.set_queue(
-        [queue_row(source_id, "page.png", ocr=StageState.DONE, has_text=True)]
+        [queue_entry(source_id, "page.png", ocr=StageState.DONE, has_text=True)]
     )
     main_window._results_table.selectRow(0)
     main_window._check_controller.load(source_id)

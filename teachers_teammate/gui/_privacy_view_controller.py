@@ -16,8 +16,7 @@ from typing import Any
 from PySide6.QtCore import QObject
 from PySide6.QtWidgets import QDialog, QLabel, QVBoxLayout, QWidget
 
-from ..application.check_document import SentKind
-from ..application.sent_text import SentTexts
+from ..application.documents import SentKind, SentTexts
 from ..composition import AppServices
 from ..domain.anonymization import AnonymizerConfig
 from ..messages import message_of

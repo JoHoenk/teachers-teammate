@@ -17,3 +17,13 @@ class StorageRoot:
     path: Path
     source: str
     """``"override"``, ``"platform"``, … — the candidate policy that answered."""
+
+
+@dataclass(frozen=True)
+class StoredSummary:
+    """How much the app keeps for earlier runs."""
+
+    documents: int
+    """The documents that have a stored result."""
+    bytes_taken: int
+    """The space their files take, in bytes."""

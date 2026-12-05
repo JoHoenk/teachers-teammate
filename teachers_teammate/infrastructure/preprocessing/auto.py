@@ -322,7 +322,9 @@ class Flatten:
             _logger.warning(
                 "Flattening the page failed, the page is used as it is: %s", kind_of(exc)
             )
-            return StepResult(image, acted=False, reason=f"the flatten model failed: {exc}")
+            return StepResult(
+                image, acted=False, reason=f"the flatten model failed: {kind_of(exc)}"
+            )
 
 
 @dataclass
@@ -343,7 +345,7 @@ class Turn:
             _logger.warning(
                 "Finding the page's turn failed, the page is used as it is: %s", kind_of(exc)
             )
-            return StepResult(image, acted=False, reason=f"the turn model failed: {exc}")
+            return StepResult(image, acted=False, reason=f"the turn model failed: {kind_of(exc)}")
         if degrees == 0 or confidence < TURN_MIN_CONFIDENCE:
             return StepResult(image, acted=False, reason=f"{degrees}° at {confidence:.2f}")
         return StepResult(

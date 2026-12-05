@@ -24,7 +24,6 @@ from teachers_teammate.domain.correction_policy import (
 from teachers_teammate.domain.formatted_text import TextFormat
 from teachers_teammate.domain.proofreading.word_diff import similarity
 
-from .answer_format import ANSWER_FORMAT_VERSION
 from .sentence_review import (
     ChangeNote,
     CorrectionReview,
@@ -34,10 +33,6 @@ from .sentence_review import (
 
 if TYPE_CHECKING:
     from teachers_teammate.application.ports import NotationReader
-
-CONTRACT_VERSION = ANSWER_FORMAT_VERSION
-"""Bumped (in ``answer_format.py``) whenever the answer format or the schema changes: it is
-part of the evaluation protocol."""
 
 
 class Change(BaseModel):

@@ -154,7 +154,7 @@ the *document's* language, not the app's, and stay with the Word writer. The rul
 |---|---|---|
 | **Run** | Preflight, the task-text pass, the per-file workflow with its freshness check, preview | run activity, PDF text-layer answers |
 | **Text engines** | Reading a page and proofreading a text, the same for every caller | — |
-| **Documents** | The queue, the Check view, the teacher's edits and marks, export | parsed texts, diffs, Check views |
+| **Documents** | The queue, the Check view, the teacher's edits and marks, export (`application/documents/`) | Check views |
 | **Comparison** | Several writing models on one text; the teacher's verdicts | — |
 | **AI resources** | Ollama server, providers and their models, reader model files, add-ons, hardware and ratings, context window, speed test and estimates, setup plan | server snapshots, capabilities, provider model lists, hardware probe, speed memo |
 | **Privacy** | Where each step runs; name hiding and its rules; what is sent | anonymizers, anonymization results |
@@ -182,9 +182,9 @@ the newest release, the log folder and its detail.
 | OllamaProgram | found, can start, start, the free space its models go on | AI resources | Ollama install | OS |
 | ServerDiscovery | Ollama servers on this computer, and on the local network on a user action | AI resources | discovery | local network |
 | ProviderPlugins | an online provider's model list | AI resources | provider plug-ins | online services |
-| ResultCache | per-document results and page images, by output folder | Run, Documents, Housekeeping | state repository, preview image store | Cache root `artifacts/` |
-| TeacherWork | load and update by source hash | Run (read), Documents | teacher work store | Data root `work/` |
-| CompareResults | answers per text and model | Comparison, Housekeeping | compare store | Cache root `compare/` |
+| ResultCache | per-document results and page images, by output folder; their size, deleting and expiry (*StoredFiles*) | Run, Documents, Housekeeping | state repository, preview image store | Cache root `artifacts/` |
+| TeacherWork | load and update by source hash; delete all | Run (read), Documents, Housekeeping | teacher work store | Data root `work/` |
+| CompareResults | answers per text and model; the store is also *StoredFiles* | Comparison, Housekeeping | compare store | Cache root `compare/` |
 | OptionMarks | verdicts per text | Comparison | option mark store | Data root `compare_marks/` |
 | SpeedStore | samples and measurements | Run (write), AI resources | speed store | Data root `speed/` |
 | SettingsStore | read and write `ocr.toml`; keep a broken copy | Settings & keys | TOML settings file | Config root |
@@ -229,16 +229,21 @@ keeps it through `QSettings`.
 | Anonymizers | Privacy | language, resolved settings | until the name models change | — |
 | Anonymization results | Privacy | settings, text hash | bounded LRU | **personal data** |
 | API keys held | Settings & keys | provider | process | **secrets** |
-| Parsed texts, diffs, Check views | Documents | text, notation | bounded LRUs | **student text** |
+| Text memos: parsed texts, diffs | domain | text, notation | bounded LRUs | **student text** |
+| Check views | Documents | the document, what the store says | bounded LRU | **student text** |
 | Run activity | Run | — | while a run or a comparison is going | — |
 | PDF text-layer answers | Run | file, size, time, mode | until *Delete stored results* | file names |
 | Host names, WSL hosts | Privacy | — | process | — |
-| Queue rows, open document | GUI | — | window | student text |
+| Queue entries, open document | GUI | — | window | student text |
 
 Memory that holds student text, personal data or secrets has one owner, which clears it on *Delete
 stored results* and on a settings change that makes it wrong. API keys are the exception: *Delete
 stored results* leaves them, because a key is the teacher's own setup and not something a run
 wrote — *Remove key* on the Settings page deletes it.
+
+The text memos have no component owner: they are memos of pure functions of the domain, keyed by
+value, so a settings change cannot make one wrong, and every component fills them (a run
+proofreads, a check diffs). `domain/text_memos.forget()` clears them, beside Documents' own.
 
 ## Text engines
 
@@ -354,9 +359,10 @@ Every run and every preview that returns ends with `RunFinished`, also a refused
 no files.
 
 The events about one file carry its id (`source_id`), stamped once where they are said, so a row,
-a stored result and a run meet on one string: `source_id_of` (`application/queue.py`) makes it,
-the store's `source_path_of` (`infrastructure/storage_root.py`) is its counterpart, and no
-presentation resolves a path per event.
+a stored result and a run meet on one string: `source_id_of`
+(`application/documents/_queue.py`) makes it, the store's `source_path_of`
+(`infrastructure/storage_root.py`) is its counterpart, and no presentation resolves a path per
+event.
 
 | Event | Carries |
 |---|---|
@@ -547,28 +553,20 @@ Where the code differs, a test holds the difference and it only shrinks:
 
 | Test | Holds |
 |---|---|
-| `tests/architecture/test_layer_imports.py` | `BAZEL_DEPS`: the libraries `teachers_teammate/BUILD` makes and what each depends on, so an import stays inside what the build hands a module; `ALLOWED`: the "May import" table of "Layers"; `TOOL_CROSSINGS` the same for the evaluation tools' row; `BUILD_TOOL_ADAPTERS` the shipped-file adapters of the build tools' row, each with its reason. `CROSSINGS`: the modules that still cross it. `UNAPPROVED_LIBRARIES`, `REACHES_OUT`: the inner modules that still import an outside library, or touch files, the environment or processes. `ALIASES`: the `NAME = imported` that a module still passes on |
-| `tests/architecture/test_lazy_import_budget.py` | the lazy imports in the application |
-| `tests/architecture/test_names_have_one_home.py` | the windows and the command line that still ask a provider's kind (`is_self_hosted`) themselves |
-| `tests/architecture/test_component_apis.py` | `PRIVATE_USERS`, `RUN_PRIVATE_USERS`, `AI_RESOURCES_PRIVATE_USERS`: the tests that import a private module of the engines, of the run, or of the AI resources; `TRANSITIONAL`, `ROOT_ONLY`, `AI_RESOURCES_ROOT_ONLY`: the names the engines, the run or the AI resources export only for the composition root; `API`, `RUN_API`, `AI_RESOURCES_API`: the names they export to the app and the tools, held to their `__all__`; each name of `RUN_API` and `AI_RESOURCES_API` has a caller in the app or the tools |
+| `tests/architecture/test_layer_imports.py` | the `deps` of `teachers_teammate/BUILD`: every import stays inside its library's; `ALLOWED`: the "May import" table of "Layers"; `CROSSINGS`: the modules that still cross it — the windows handed `AppServices`, which the lane takes one window at a time; no inner module touches files, the environment or processes; `TOOL_CROSSINGS`: the evaluation tool that still reaches the infrastructure, with its reason; `BUILD_TOOL_ADAPTERS`: the shipped-file adapters of the build tools' row, each with its reason |
+| `tests/architecture/test_no_hidden_defaults.py` | no module builds a store or the Ollama client for itself; `TOOL_NOTATION_DEFAULTS`: the function of the tools that still guesses a text's notation |
+| `tests/architecture/test_names_have_one_home.py` | `_STAGE_WORDS_LEFT`: the stage words still spelled outside `domain/stages.py`; `_SELF_HOSTED_REFERENCES_LEFT`: the windows and the command line that still ask a provider's kind (`is_self_hosted`) themselves |
+| `tests/architecture/test_plugin_id_branches.py` | `_PROVIDER_LITERALS_LEFT`, `_REFERENCES_LEFT`: the module that still writes a plug-in's id or asks its kind by name |
+| `tests/architecture/test_component_apis.py` | `PRIVATE_USERS`, `RUN_PRIVATE_USERS`, `AI_RESOURCES_PRIVATE_USERS`, `DOCUMENTS_PRIVATE_USERS`: the tests that import a private module of a component, and what each reaches for; `TRANSITIONAL`, `ROOT_ONLY`, `AI_RESOURCES_ROOT_ONLY`: the names a component exports only for the composition root; `API`, `RUN_API`, `AI_RESOURCES_API`, `DOCUMENTS_API`: the names it exports to the app and the tools, held to their `__all__`; each name of the exported API has a caller in the app or the tools |
+
+The parts that are not a package yet, and where they live today:
 
 | Component or part | Lives today in |
 |---|---|
-| Run | `application/run/` (the API in `__init__`); what it says is the events of `domain/run_events.py`, worded by `texts/report.py` |
-| Text engines | `application/engines/` (the API in `__init__`; the names it exports only for the run and the tools are listed in `tests/architecture/test_component_apis.py`); `infrastructure/preprocessing/recipes.py` (the *PagePreparer*), `infrastructure/ocr_formats/` (the *NotationReader*) |
-| Documents | `application/documents.py`, `commands.py`, `check_document.py`, `check_items.py`, `merged_view.py`, `queue.py`, `export.py`, `sent_text.py`; the view it hands a reader is the domain value `domain/document_view.py` |
 | Comparison | `application/model_comparison.py`, `compare_candidates.py` (with `ModelAdvice`, `PageTimes` and `ProviderCatalogue`, its narrow views of the AI resources) |
-| AI resources | `application/ai_resources/` (the API in `__init__`, in six parts: `_servers`, `_providers`, `_downloads`, `_advice`, `_speed`, `_setup`, with the speed test in `_speed_test`) |
 | Privacy | `application/data_flow.py`, `anonymization.py`, `sending_answers.py` |
 | Settings & keys | `infrastructure/settings_store.py` (the file itself), `application/settings.py` (which file this start reads, loading and saving it, for the window and the command line), `config.py` (values), `settings_schema.py` (keys), `application/api_keys.py`, `gui/_settings_file.py` |
 | Housekeeping | `application/stored_results.py`, `releases.py`; the logging helpers of `composition.py` |
-| Ports | `application/ports.py` (a library of its own, so an adapter can name a port); `Corrector` and `Evaluator` among them |
-| `ModelPort` adapters | `infrastructure/proofreading/ollama_port.py`, `langchain_port.py`; `infrastructure/model_connections.py` opens them |
-| Composition root | `composition.py`, `gui/composition.py`, `gui/__main__.py`, `cli_composition.py`, `tool_composition.py` and `tool_files.py` (the evaluation tools'), `__main__.py`, `frozen_entry.py`, `frozen_modes.py` |
-| One-request baseline | `tools/evaluation/run/one_request/exchange.py`, an exchange the tools register |
-| Ollama ports | `OllamaServer`, `OllamaProgram` and `ServerDiscovery` in `application/ports.py`, each keeping nothing, over `infrastructure/ollama_server_client.py`, `ollama_install.py` and `ollama_discovery.py`; the memory and the policy are `OllamaServerService`'s (`application/ai_resources/_servers.py`), which names no infrastructure module |
-| Provider contract | Declared in `domain/providers.py:PROVIDERS`, asked by `ProviderService` (`application/ai_resources/_providers.py`), which caches the model lists; the module is a `ProviderPlugin` in `infrastructure/llm_factory.py` (`PROVIDER`, `create`, `models`), which `LlmFactoryProviders` answers for *ProviderPlugins*; a listed model carries its `ModelLabel`, and the presentation words it |
-| Speed test | `application/ai_resources/_speed_test.py`, a run's spec per step asked of the Text engines with the rates read off `RequestFigures`, whose `fault` says why a request got no answer; the page drawn by `infrastructure/test_page.py`; the server's facts and the warm-up asked through *OllamaServer* |
 | Send acknowledgements | `sending_answers.json` in the config root, through `infrastructure/sending_answers_file.py` and `application/sending_answers.py`; `gui/_privacy_settings.py` words them |
 | Key fallback | `keys.json` in the config root, through `infrastructure/credential_store.py` |
 

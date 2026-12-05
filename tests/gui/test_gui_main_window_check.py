@@ -10,8 +10,7 @@ import pytest
 from PySide6.QtGui import QAction, QShortcut
 from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QWidget
 
-from teachers_teammate.application.queue import QueueRow, StageState
-from teachers_teammate.application.documents import WorkedOn
+from teachers_teammate.application.documents import QueueEntry, StageState, WorkedOn
 from teachers_teammate.gui import _dialogs, _handles, _theme
 from teachers_teammate.domain.run_events import FileSeconds, FileDone
 from teachers_teammate.domain.run_summary import (
@@ -32,7 +31,7 @@ from ._gui_harness import (
     no_privacy_prompt,
     no_update_check,
     pretend_a_run_is_going,
-    queue_row,
+    queue_entry,
     real_service,
     record_notices,
     record_update_checks,
@@ -56,7 +55,7 @@ def test_main_window_file_done_records_txt_artifacts(main_window) -> None:
     When   _on_file_done is called with raw text output paths
     Then   the result row is recorded and selected paths expose the txt artifact
     """
-    main_window._results_table.set_queue([queue_row("/tmp/note.txt", "note.txt")])
+    main_window._results_table.set_queue([queue_entry("/tmp/note.txt", "note.txt")])
 
     main_window._run_controller._on_file_done(
         FileDone(
@@ -83,7 +82,7 @@ def test_main_window_file_done_reloads_the_open_document(main_window, monkeypatc
     Then   it is loaded again, so the tab shows the new result
     """
     seen: list[str] = []
-    main_window._results_table.set_queue([queue_row("/tmp/page.png", "page.png")])
+    main_window._results_table.set_queue([queue_entry("/tmp/page.png", "page.png")])
     main_window._results_table.selectRow(0)
     main_window._check_controller._open = "/tmp/page.png"
 
@@ -123,7 +122,7 @@ def test_main_window_file_done_shows_how_the_finished_results_were_sent(
     source = tmp_path / "page.png"
     source.write_bytes(b"x")
     source_id = str(source)
-    main_window._results_table.set_queue([queue_row(source_id, "page.png")])
+    main_window._results_table.set_queue([queue_entry(source_id, "page.png")])
     main_window._results_table.mark_stage_running(source_id, "correction")
     view = DocumentStateView(
         source_id=source_id,
@@ -146,9 +145,9 @@ def test_main_window_file_done_shows_how_the_finished_results_were_sent(
     monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
     monkeypatch.setattr(
         main_window._app_service.documents,
-        "queue_rows",
+        "queue_entries",
         lambda *_a, **_k: [
-            queue_row(
+            queue_entry(
                 source_id,
                 "page.png",
                 ocr=StageState.DONE,
@@ -185,7 +184,7 @@ def test_main_window_file_done_leaves_another_open_document_alone(main_window, m
     """
     seen: list[str] = []
     main_window._results_table.set_queue(
-        [queue_row("/tmp/a.png", "a.png"), queue_row("/tmp/b.png", "b.png")]
+        [queue_entry("/tmp/a.png", "a.png"), queue_entry("/tmp/b.png", "b.png")]
     )
     main_window._check_controller._open = "/tmp/a.png"
     monkeypatch.setattr(main_window._check_controller, "load", seen.append)

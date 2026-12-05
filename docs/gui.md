@@ -209,7 +209,7 @@ Tab 0 is *Documents* (workflow panel, results list), tab 1 *Check*
 
 ### One query feeds the page
 
-`DocumentQueries.check_document(config, source)` (`application/check_document.py`) returns a
+`DocumentQueries.check_document(config, source)` (`application/documents/_queries.py`) returns a
 `CheckDocument`: both texts and their plain forms, the aligned review, the numbered items, the scan
 pages, how results were sent (`sent`) and the preparation (`preprocess`). `CheckController` asks
 for it once per document (`load`) and once per stored edit and never assembles that state itself.
@@ -355,8 +355,8 @@ A checkable button in the Check header (`CheckPage.checked_toggled`, `refresh_ch
   Looked-at is never undone.
 - *Next* (`SidePanel.choose_next`) chooses the next counting row in list order, wrapping; a document
   opens at the first. With a filter it stays inside it. `counts_for_looked_at`, `next_unseen` and
-  `first_unseen` (`application/check_items.py`) are pure and keyed, so list and footer agree. A card
-  action does not move the choice.
+  `first_unseen` (`application/documents/_check_items.py`) are pure and keyed, so list and footer
+  agree. A card action does not move the choice.
 
 ### The strip above the texts
 
@@ -635,9 +635,9 @@ cached per language and refreshed on `data_flow_changed` and after an install.
 
 ### What the box of *What was read* holds
 
-`application/check_document.py:sent_view_of()` is the one rule behind the box, and it answers with a
-`SentView`: the text, the placeholders inside it, the map behind them, why (`SentKind`), and whether
-the text has words the student crossed out.
+`application/documents/_sent.py:sent_view_of()` is the one rule behind the box, and it answers with
+a `SentView`: the text, the placeholders inside it, the map behind them, why (`SentKind`), and
+whether the text has words the student crossed out.
 
 | Situation | `SentKind` | The box holds |
 |---|---|---|
@@ -718,8 +718,8 @@ in its first tab (`SendingDataTab`); changes apply on OK.
 
 ## "What is sent for this file"
 
-`application/sent_text.py` answers *which text does the service read?* without spaCy, a model or a
-widget:
+`application/documents/_sent.py` answers *which text does the service read?* without spaCy, a model
+or a widget:
 
 - `describe_sent_texts(flow, *, transcription, corrected, anonymize, preview_extracted,
   correction, evaluation_prompt)` walks `DataFlow.outbound` and returns a `SentText` per step:

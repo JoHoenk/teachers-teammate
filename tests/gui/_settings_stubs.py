@@ -25,7 +25,7 @@ from teachers_teammate.application.ai_resources._setup import (
     build_model_choices,
     build_setup_plan,
 )
-from teachers_teammate.application.stored_results import StoredSummary
+from teachers_teammate.domain.storage import StoredSummary
 from teachers_teammate.domain.data_location import DataRegion, StageLocation
 from teachers_teammate.domain.install_item import InstallItem, InstallKind
 from teachers_teammate.domain.hardware_profile import HardwareDetection, HardwareProfile

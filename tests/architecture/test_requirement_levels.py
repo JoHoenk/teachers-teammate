@@ -25,7 +25,7 @@ from tests._repo import repo_root, suite_test_files
 from ._test_targets import calls
 
 #: The layers above the adapter: a test of these runs the app, not one piece of it.
-ABOVE_ADAPTER = frozenset({"application", "cli", "gui"})
+ABOVE_ADAPTER = frozenset({"application", "documents", "cli", "gui"})
 
 #: The folders whose tests run the app or a tool whole, whatever layer they list.
 END_TO_END = frozenset({"integration", "tools"})

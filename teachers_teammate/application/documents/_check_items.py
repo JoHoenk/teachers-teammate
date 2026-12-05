@@ -1,4 +1,4 @@
-"""The items the Check tab lists: one per thing the text marks.
+"""The items checking a document lists: one per thing the text marks.
 
 The review is a list of hunks; a teacher reads a list of *things that happened to the text*.  The
 two are not the same: an edit of several hunks (a moved word, a phrase reworded) is one thing, a
@@ -15,7 +15,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import Enum
 
-from ..domain.proofreading.review import (
+from ...domain.proofreading.review import (
     MINOR_CATEGORIES,
     AlignedChange,
     AlignedReview,
@@ -135,7 +135,7 @@ def minor_corrections(items: Sequence[CheckItem]) -> tuple[CheckItem, ...]:
 
 
 def counts_for_looked_at(item: CheckItem) -> bool:
-    """Whether *item* is a row the teacher has to look at.
+    """Whether *item* is an item the teacher has to look at.
 
     Their own changes are not something to look at — they made them.
     """
@@ -143,38 +143,38 @@ def counts_for_looked_at(item: CheckItem) -> bool:
 
 
 def countable_keys(items: Sequence[CheckItem]) -> tuple[str, ...]:
-    """Return the keys the "looked at" count counts: one per row that counts.
+    """Return the keys the "looked at" count counts: one per item that counts.
 
-    The keys are those of the rows the list shows, so the count and the list never disagree.
+    The keys are those of the items the list shows, so the count and the list never disagree.
     """
     return tuple(item.key for item in items if counts_for_looked_at(item))
 
 
-def next_unseen(rows: Sequence[str], looked_at: frozenset[str], after: str) -> str:
-    """Return the first row after *after* that was not looked at, wrapping to the top.
+def next_unseen(keys: Sequence[str], looked_at: frozenset[str], after: str) -> str:
+    """Return the first item after *after* that was not looked at, wrapping to the top.
 
-    *rows* are the keys of the rows that count for looked-at, in list order.  *after* is the key
-    of the chosen row; a key the rows do not have — the teacher's own change, which is not a
-    correction to walk to — starts the walk at the top.  ``""`` when every row was looked at.
+    *keys* are those of the items that count for looked-at, in list order.  *after* is the key
+    of the chosen item; a key they do not have — the teacher's own change, which is not a
+    correction to walk to — starts the walk at the top.  ``""`` when every item was looked at.
     """
-    if not rows:
+    if not keys:
         return ""
-    start = rows.index(after) + 1 if after in rows else 0
-    for key in (*rows[start:], *rows[:start]):
+    start = keys.index(after) + 1 if after in keys else 0
+    for key in (*keys[start:], *keys[:start]):
         if key not in looked_at:
             return key
     return ""
 
 
-def first_unseen(rows: Sequence[str], looked_at: frozenset[str]) -> str:
-    """Return the first row that was not looked at, or the first row when all were.
+def first_unseen(keys: Sequence[str], looked_at: frozenset[str]) -> str:
+    """Return the first item that was not looked at, or the first one when all were.
 
-    ``""`` when there is no row at all.
+    ``""`` when there is no item at all.
     """
-    for key in rows:
+    for key in keys:
         if key not in looked_at:
             return key
-    return rows[0] if rows else ""
+    return keys[0] if keys else ""
 
 
 def _change_items(changes: Sequence[AlignedChange]) -> list[tuple[int, CheckItem]]:

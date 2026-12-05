@@ -13,16 +13,16 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..config import Config
-from ..domain.anonymization import AnonymizerConfig
-from ..domain.document_view import DocumentStateView
-from ..domain.formatted_text import PLAIN, normalize_text_format
-from ..domain.output_document import TEXT, WORD, OutputDocument
-from ..domain.output_files import feeds_inputs, output_path
-from ..domain.text import Text
-from .anonymization import AnonymizationService
-from .documents import DocumentQueries
-from .ports import DocumentWriter
+from ...config import Config
+from ...domain.anonymization import AnonymizerConfig
+from ...domain.document_view import DocumentStateView
+from ...domain.formatted_text import PLAIN, normalize_text_format
+from ...domain.output_document import TEXT, WORD, OutputDocument
+from ...domain.output_files import feeds_inputs, output_path
+from ...domain.text import Text
+from ..anonymization import AnonymizationService
+from ..ports import DocumentWriter
+from ._queries import DocumentQueries
 
 
 class NothingToExport(ValueError):

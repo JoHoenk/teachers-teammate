@@ -7,7 +7,7 @@ import html
 
 from PySide6.QtWidgets import QSplitter, QTextBrowser, QVBoxLayout, QWidget
 
-from ...application.check_items import ItemKind
+from ...application.documents import ItemKind
 from ...domain.proofreading.model_comparison import Comparison
 from ...texts import compare as txt
 from .. import _html, _theme

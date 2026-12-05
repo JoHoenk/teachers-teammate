@@ -9,7 +9,8 @@ import sys
 
 import pytest
 
-from teachers_teammate.exceptions import AddonInstallError, InstallFailure
+from teachers_teammate.exceptions import AddonInstallError
+from teachers_teammate.messages import addon_merge_failed, message_of
 from teachers_teammate.infrastructure import addon_folder, addon_staging
 from teachers_teammate.infrastructure.storage_root import app_data_folder
 
@@ -169,7 +170,7 @@ def test_a_package_that_cannot_be_put_anywhere_is_an_error_and_leaves_no_half_co
     with pytest.raises(AddonInstallError) as raised:
         addon_staging.merge_staged_packages(staging, live, None)
 
-    assert raised.value.reason is InstallFailure.MERGE_FAILED
+    assert message_of(raised.value) == addon_merge_failed()
     assert not any(live.rglob("*.py"))
     assert not (live / "spacy-3.8.0.dist-info").exists()
     assert not (tmp_path / "packages.pending" / "spacy-3.8.0.dist-info").exists()

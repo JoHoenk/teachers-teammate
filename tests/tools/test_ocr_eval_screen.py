@@ -8,6 +8,7 @@ import pytest
 
 from teachers_teammate.application.ollama_server import OllamaServerService
 from teachers_teammate.domain.ollama_snapshot import ServerSnapshot
+from teachers_teammate.messages import check_cannot_connect
 from teachers_teammate.exceptions import OllamaUnreachableError
 from tools.ocr_eval import candidates, cli, screen
 from tools.ocr_eval.engine import Answer, Ask
@@ -121,7 +122,7 @@ def test_a_server_that_cannot_be_asked_is_refused_with_its_own_line():
     When   the candidates are checked
     Then   the check is refused with the line the server's own answer gave, not an empty table
     """
-    unreachable = ServerSnapshot(unreachable="✗ Cannot connect to Ollama at http://127.0.0.1:11434")
+    unreachable = ServerSnapshot(unreachable=check_cannot_connect("http://127.0.0.1:11434"))
     servers = service_over(FakeOllamaServer(answer=unreachable))
 
     with pytest.raises(OllamaUnreachableError, match="Cannot connect to Ollama"):

@@ -13,10 +13,9 @@ from dataclasses import dataclass, field
 import logging
 from pathlib import Path
 
+from ...domain.run_events import Events, QueueRead, QueueStarted
 from ...domain.task_text import TaskTextFound
 from ...messages import log_failure, unexpected_error
-from ...texts import report as report_text
-from ..ports import Reporter
 from ._results import ProcessingResult
 
 _logger = logging.getLogger(__name__)
@@ -51,7 +50,7 @@ def mark_task_text(
     read: ReadFn,
     mark: MarkFn,
     stopping: StoppingFn,
-    reporter: Reporter,
+    events: Events,
     started: StartedFn | None = None,
 ) -> ReadingPass:
     """Read *files* first, mark the printed text they share, and say what was found.
@@ -60,7 +59,7 @@ def mark_task_text(
     after this file" lets the one being read finish), nothing is marked or proofread, and the
     caller's run reports every file as not started.
     """
-    reporter.status(report_text.reading_the_queue(len(files)))
+    events(QueueStarted(files=len(files)))
     unread: dict[Path, ProcessingResult] = {}
     for index, file in enumerate(files, start=1):
         if stopping():
@@ -79,5 +78,5 @@ def mark_task_text(
         unread[file] = result
     found = mark(files)
     if found.documents:
-        reporter.status(report_text.task_text_found(found.documents, len(files), found.worksheets))
+        events(QueueRead(documents=found.documents, files=len(files), worksheets=found.worksheets))
     return ReadingPass(found, unread)

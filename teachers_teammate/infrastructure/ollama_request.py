@@ -111,17 +111,21 @@ class ChatStats:
         """Whether the model stopped because it ran out of context, not because it was done."""
         return self.done_reason == "length"
 
-    def figures(self, *, prompt_chars: int = 0, seconds: float | None = None) -> RequestFigures:
+    def figures(
+        self, *, model: str, prompt_chars: int = 0, seconds: float | None = None
+    ) -> RequestFigures:
         """Return what this answer cost, as a request port reports it.
 
         The server's own durations are kept apart — reading the request, writing the answer,
-        loading the model — because each measures something different.  *seconds* is what the
-        whole request took on this computer, the wait for the server included; ``None`` takes
-        the server's own total, which is what a caller without a clock has.  *prompt_chars* is
-        the size of the request that was sent, in characters: tokens over it is one token's worth
-        of text.
+        loading the model — because each measures something different.  *model* is the tag the
+        request was sent to.  *seconds* is what the whole request took on this computer, the wait
+        for the server included; ``None`` takes the server's own total, which is what a caller
+        without a clock has.  *prompt_chars* is the size of the request that was sent, in
+        characters: tokens over it is one token's worth of text.
         """
         return RequestFigures(
+            model=model,
+            waited=self.waited,
             done_reason=self.done_reason,
             prompt_tokens=self.prompt_eval_count,
             answer_tokens=self.eval_count,

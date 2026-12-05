@@ -21,6 +21,7 @@ from teachers_teammate.exceptions import StageError, StageErrorKind
 from teachers_teammate.application.engines import ChunkingCorrector
 from teachers_teammate.application.ports import Corrector
 from teachers_teammate.texts.review import EXPLANATIONS_MISSING
+from teachers_teammate.messages import MessageKey, detail
 from tools.evaluation.core.performance import Performance, RequestStats
 from tools.evaluation.core.records import Answer, TestRecord
 from tools.evaluation.run.comparison import WritingModelComparison
@@ -74,7 +75,7 @@ class _ScriptedCorrector(Corrector):
             text=self._text,
             review=self._review,
             failed=self._failed,
-            warning=self._warning or None,
+            warnings=(detail(self._warning),) if self._warning else (),
             fell_back=self._fell_back,
             left_out=self._left_out,
         )
@@ -277,7 +278,9 @@ class _FallingBackCorrector(_BudgetedCorrector):
         self._answered += 1
         outcome = super().correct(reading, language, text_format=text_format)
         if self._answered == 1:
-            return CorrectionOutcome(text=outcome.text, warning=FALLBACK_WARNING, fell_back=True)
+            return CorrectionOutcome(
+                text=outcome.text, warnings=(detail(FALLBACK_WARNING),), fell_back=True
+            )
         return outcome
 
 
@@ -298,7 +301,9 @@ def test_a_piece_that_fell_back_flags_the_answer_although_the_warnings_are_joine
 
     answer = _single(_comparison(corrector).run([_RECORD], model="gemma4:e4b", temperature=0.2))
 
-    assert EXPLANATIONS_MISSING in answer.warning, "the warnings of the pieces are joined"
+    assert MessageKey.EXPLANATIONS_MISSING in answer.warning, (
+        "the warnings of the pieces are joined"
+    )
     assert answer.fallback is True
     assert answer.failed is False
 
@@ -328,7 +333,7 @@ class _Unreachable(Corrector):
         self, reading: str, language: str, *, text_format: TextFormat = "plain"
     ) -> CorrectionOutcome:
         """Raise the failure of the proofreading stage."""
-        raise StageError("no server", kind=StageErrorKind.PROVIDER, stage="correction")
+        raise StageError(detail("no server"), kind=StageErrorKind.PROVIDER, stage="correction")
 
 
 @pytest.mark.use_case("Model_Eval_Comparison")

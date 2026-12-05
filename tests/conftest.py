@@ -24,6 +24,7 @@ from tests._places import locate
 from tests._qt_events import deliver_queued_events
 from tests.fakes.key_file import KeyFile
 from tests.fakes.memory_settings import MemorySettings
+from tests.fakes.recorded_events import RecordedEvents
 
 if TYPE_CHECKING:
     from teachers_teammate.application.api_keys import ApiKeys
@@ -32,12 +33,13 @@ if TYPE_CHECKING:
     from teachers_teammate.domain.hardware_profile import HardwareDetection
     from teachers_teammate.domain.ollama_address import ServerLocator
     from teachers_teammate.domain.request_figures import RequestFigures
+    from teachers_teammate.domain.run_events import Events, Remark
     from teachers_teammate.infrastructure.onnx.store import ModelStore
     from teachers_teammate.infrastructure.speed_store import SampleStore
     from langchain_core.language_models import BaseChatModel
     from teachers_teammate.composition import AnonymizerBuilder
     from teachers_teammate.infrastructure.teacher_work_store import TeacherWorkStore
-    from teachers_teammate.application.ports import OllamaClientFactory, Reporter, SecretStore
+    from teachers_teammate.application.ports import OllamaClientFactory, SecretStore
     from teachers_teammate.infrastructure.ollama_client import OllamaClient
 
 # Use headless Qt in CI/local Bazel test runs unless explicitly overridden.
@@ -338,7 +340,6 @@ def pipeline_dependencies(tmp_path: Path, **fields: object):
     from dataclasses import replace  # noqa: PLC0415
 
     from teachers_teammate.application.engines import exchange_identity  # noqa: PLC0415
-    from teachers_teammate.application.reporting import LoggingReporter  # noqa: PLC0415
     from teachers_teammate.composition import (  # noqa: PLC0415
         EngineParts,
         RunPorts,
@@ -352,7 +353,6 @@ def pipeline_dependencies(tmp_path: Path, **fields: object):
     from teachers_teammate.infrastructure.speed_store import SampleStore  # noqa: PLC0415
 
     model_store = cast(ModelStore, fields.pop("model_store", None) or ModelStore())
-    reporter = cast("Reporter", fields.pop("reporter", None) or LoggingReporter())
     task_text = fields.pop("task_text", None)
     # What a test stands in for one of the engines: a page reader, a corrector, a review.
     engines = EngineParts(
@@ -373,7 +373,11 @@ def pipeline_dependencies(tmp_path: Path, **fields: object):
         model_files=model_store,
         engines=engines,
     )
-    dependencies = run_dependencies(ports, reporter=reporter, task_text=cast(Any, task_text))
+    dependencies = run_dependencies(
+        ports,
+        events=cast(Any, fields.pop("events", None)) or RecordedEvents(),
+        task_text=cast(Any, task_text),
+    )
     # What a test replaces besides the ports is a field of the run's dependencies: a stand-in
     # corrector, a client factory, the locator the test's servers are placed by.
     fields.setdefault("locate", locate)
@@ -426,7 +430,7 @@ def app_anonymizer() -> AnonymizerBuilder:
 def text_engines(  # noqa: PLR0913  # one keyword per part a run hands the engines
     config: Config,
     *,
-    reporter: Reporter,
+    events: Events | None = None,
     samples: SampleStore,
     stop_event: threading.Event | None = None,
     model_store: ModelStore | None = None,
@@ -439,12 +443,12 @@ def text_engines(  # noqa: PLR0913  # one keyword per part a run hands the engin
 ) -> TextEngines:
     """Return the text engines of *config*, built as a comparison builds them.
 
-    One client carries the stop event and the sample sink, and the engines are put together by
-    the one builder a run and a comparison ask
-    (:func:`~teachers_teammate.composition.run_dependencies`).  Building contacts no server.
-    *tmp_dir* gives the engines page ports (a comparison passes ``None``), and *figures* is told
-    what every request cost, as the speed test asks.  *seams* replaces one of the parts the root
-    hands in (``llm``, ``anonymizer``, ``page_reader``, ``client_factory``).
+    One client carries the stop event, and the engines are put together by the one builder a run
+    and a comparison ask (:func:`~teachers_teammate.composition.run_dependencies`).  Building
+    contacts no server.  *tmp_dir* gives the engines page ports (a comparison passes ``None``),
+    and *figures* is told what every request cost — the run's samples, unless a test asks for the
+    speed test's.  *seams* replaces one of the parts the root hands in (``llm``, ``anonymizer``,
+    ``page_reader``, ``client_factory``).
     """
     from teachers_teammate.application.engines import (  # noqa: PLC0415
         JobAdditions,
@@ -466,7 +470,6 @@ def text_engines(  # noqa: PLR0913  # one keyword per part a run hands the engin
     from teachers_teammate.infrastructure.onnx.store import ModelStore  # noqa: PLC0415
     from teachers_teammate.infrastructure.speed_store import now_stamp  # noqa: PLC0415
     from teachers_teammate.run_rules import resolve_run_windows  # noqa: PLC0415
-    from teachers_teammate.texts.addons import anonymizer_notice  # noqa: PLC0415
 
     stand_in = seams.pop("page_reader", None)
     unknown = set(seams) - {"llm", "anonymizer"}
@@ -474,14 +477,12 @@ def text_engines(  # noqa: PLR0913  # one keyword per part a run hands the engin
     anonymizer = cast(Any, seams.pop("anonymizer", None) or app_anonymizer())
     store = model_store or ModelStore()
     collector = RunStatsCollector(config.ollama_url, samples.add, now_stamp)
-    client = (client_factory or OllamaClient)(
-        config.ollama_url, cancel_event=stop_event, stats_sink=collector.record
-    )
+    client = (client_factory or OllamaClient)(config.ollama_url, cancel_event=stop_event)
     names = None
     if config.anonymization_enabled:
         names, notice = anonymizer(config)
-        if notice is not None:
-            reporter.warn(anonymizer_notice(notice))
+        if notice is not None and events is not None:
+            events(Remark(message=notice.message))
     job = EngineJob(
         client=client,
         tmp_dir=tmp_dir,
@@ -497,7 +498,7 @@ def text_engines(  # noqa: PLR0913  # one keyword per part a run hands the engin
             stop_event=stop_event,
             names=names,
             sampler=StepSampler(collector),
-            figures=figures,
+            figures=figures or collector.record,
         ),
         windows=resolve_run_windows(config, hardware),
         timeout=float(config.ocr_timeout),
@@ -514,7 +515,7 @@ def text_engines(  # noqa: PLR0913  # one keyword per part a run hands the engin
             model_files=store,
             engines=EngineParts(page_reader=stand_in),
         ),
-        reporter=reporter,
+        events=events or RecordedEvents(),
     )
     return dependencies.engines_for(job)
 

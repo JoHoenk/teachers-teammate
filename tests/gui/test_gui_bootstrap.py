@@ -127,15 +127,15 @@ def test_main_window_close_saves_settings_and_stops_threads(qtbot, monkeypatch) 
 
 
 @pytest.mark.gui
-def test_finish_process_exits_normally_without_a_detached_worker(monkeypatch) -> None:
+def test_finish_process_exits_normally_without_a_live_long_job(monkeypatch) -> None:
     """
-    Given  no worker left running after its window closed
+    Given  no long job still running after its window closed
     When   the process is finished with code 3
     Then   the normal exit function gets the code and no hard exit happens
     """
-    from teachers_teammate.gui import _worker  # noqa: PLC0415
+    from teachers_teammate.gui import _long_job  # noqa: PLC0415
 
-    monkeypatch.setattr(_worker, "_DETACHED", [])
+    monkeypatch.setattr(_long_job, "_LIVE", set())
     exits: list[int] = []
     hard: list[int] = []
 
@@ -146,19 +146,19 @@ def test_finish_process_exits_normally_without_a_detached_worker(monkeypatch) ->
 
 
 @pytest.mark.gui
-def test_finish_process_hard_exits_while_a_detached_worker_runs(monkeypatch) -> None:
+def test_finish_process_hard_exits_while_a_long_job_runs(monkeypatch) -> None:
     """
-    Given  a detached worker that is still running (destroying it would abort the process)
+    Given  a long job that is still running (destroying it would abort the process)
     When   the process is finished with code 0
     Then   the process ends without the normal exit, which would destroy the thread
     """
-    from teachers_teammate.gui import _worker  # noqa: PLC0415
+    from teachers_teammate.gui import _long_job  # noqa: PLC0415
 
     class _Running:
         def isRunning(self) -> bool:
             return True
 
-    monkeypatch.setattr(_worker, "_DETACHED", [_Running()])
+    monkeypatch.setattr(_long_job, "_LIVE", {_Running()})
     exits: list[int] = []
     hard: list[int] = []
 
@@ -169,19 +169,19 @@ def test_finish_process_hard_exits_while_a_detached_worker_runs(monkeypatch) -> 
 
 
 @pytest.mark.gui
-def test_a_detached_worker_that_finished_does_not_force_a_hard_exit(monkeypatch) -> None:
+def test_a_long_job_that_finished_does_not_force_a_hard_exit(monkeypatch) -> None:
     """
-    Given  a detached worker that has finished meanwhile
+    Given  a long job that has finished meanwhile
     When   the process is finished
     Then   the normal exit is used
     """
-    from teachers_teammate.gui import _worker  # noqa: PLC0415
+    from teachers_teammate.gui import _long_job  # noqa: PLC0415
 
     class _Done:
         def isRunning(self) -> bool:
             return False
 
-    monkeypatch.setattr(_worker, "_DETACHED", [_Done()])
+    monkeypatch.setattr(_long_job, "_LIVE", {_Done()})
     exits: list[int] = []
 
     finish_process(0, exit_fn=exits.append, hard_exit=lambda _c: exits.append(-1))

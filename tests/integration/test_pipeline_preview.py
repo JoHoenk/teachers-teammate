@@ -19,7 +19,7 @@ from teachers_teammate.infrastructure.preview_image_store import PreviewImageSto
 from teachers_teammate.infrastructure.storage_root import document_stem, resolve_artifact_dir
 from teachers_teammate.texts import report as report_text
 from tests.conftest import make_config, pipeline_dependencies
-from tests.fakes.fake_reporter import FakeReporter
+from tests.fakes.recorded_events import RecordedEvents
 
 
 @pytest.mark.use_case("Preview_Preprocessing")
@@ -88,17 +88,17 @@ def test_a_preview_run_says_it_skipped_the_preparation_of_a_text_file(tmp_path: 
     """
     cfg = make_config(tmp_path, correction_enabled=False, docx_enabled=False)
     (cfg.input_dir / "note.txt").write_text("plain text content", encoding="utf-8")
-    reporter = FakeReporter()
+    events = RecordedEvents()
 
     summary = RunBatch(
         cfg,
         FileDiscovery().collect_input_files(cfg),
-        dependencies=pipeline_dependencies(tmp_path, reporter=reporter),
+        dependencies=pipeline_dependencies(tmp_path, events=events),
     ).run_preview_only()
 
     assert summary.exit_code == 0
     assert summary.succeeded == ("note.txt",)
-    assert report_text.PREPROCESSING_SKIPPED_TEXT in reporter.lines
+    assert report_text.PREPROCESSING_TEXT_INPUT in events.texts()
 
 
 @pytest.mark.use_case("Preview_Preprocessing")
@@ -111,15 +111,15 @@ def test_a_preview_over_no_file_shows_its_banner_and_says_which_files_it_reads(
     Then   the run shows the preview's banner, then names the supported file types
     """
     cfg = make_config(tmp_path, correction_enabled=False, docx_enabled=False)
-    reporter = FakeReporter()
+    events = RecordedEvents()
 
     summary = RunBatch(
-        cfg, [], dependencies=pipeline_dependencies(tmp_path, reporter=reporter)
+        cfg, [], dependencies=pipeline_dependencies(tmp_path, events=events)
     ).run_preview_only()
 
     assert summary.exit_code == 0
-    assert report_text.PREVIEW_TITLE in reporter.lines
-    assert "PDF" in reporter.lines[-1]
+    assert report_text.PREVIEW_TITLE in events.texts()
+    assert "PDF" in events.texts()[-1]
 
 
 @pytest.mark.use_case("Service_Availability_Check")
@@ -134,13 +134,13 @@ def test_a_preview_whose_output_folder_cannot_be_made_does_not_start(tmp_path: P
     cfg = dataclasses.replace(cfg, output_dir=tmp_path / "taken" / "out")
     source = cfg.input_dir / "note.txt"
     source.write_text("text", encoding="utf-8")
-    reporter = FakeReporter()
+    events = RecordedEvents()
 
     summary = RunBatch(
-        cfg, [source], dependencies=pipeline_dependencies(tmp_path, reporter=reporter)
+        cfg, [source], dependencies=pipeline_dependencies(tmp_path, events=events)
     ).run_preview_only()
 
     assert summary.error is not None
     assert summary.error.key is MessageKey.OUTPUT_FOLDER_NOT_CREATED
-    assert reporter.errors == [str(summary.error)]
+    assert events.errors() == [str(summary.error)]
     assert summary.succeeded == ()

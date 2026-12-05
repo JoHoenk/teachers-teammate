@@ -24,23 +24,43 @@ from ...config import Config
 from ...domain.ocr_engines import reads_with_model
 from ...domain.ollama_discovery import WaitDetail
 from ...domain.output_files import output_folder_problem
+from ...domain.run_events import (
+    FileDone,
+    FilesQueued,
+    FileStarted,
+    FirstToken,
+    NoSupportedFiles,
+    QueueReading,
+    Remark,
+    RemarkKind,
+    RunEvent,
+    RunFinished,
+    RunStarted,
+    ServerCheck,
+    StepBuilt,
+    Waiting,
+)
 from ...domain.run_summary import KeepAwakeState, RunSummary
+from ...domain.stages import Stage
 from ...domain.storage import StorageRoot
 from ...domain.task_text import MIN_DOCUMENTS
 from ...exceptions import OllamaUnreachableError, ProviderNotAvailableError
-from ...messages import Message, kind_of, message_of, text_in_input_folder
-from ...texts import report as report_text
+from ...messages import (
+    Message,
+    evaluation_needs_correction,
+    kind_of,
+    message_of,
+    text_in_input_folder,
+)
 from ..engines import JobAdditions, ProofreadText, TextEngines
 from ..ports import (
     DocumentWriter,
     Evaluator,
     NameHider,
     OutputCache,
-    ProgressCallbacks,
-    Reporter,
     RunClient,
 )
-from . import _preview, _report
+from . import _preview
 from ._file import FileProcessor, FileProcessorDeps
 from ._files import run_files as _run_files_coordinator
 from ._freshness import CacheReconciliationService
@@ -49,6 +69,7 @@ from ._parts import EngineJob, RunDependencies
 from ._preprocess import PreprocessService
 from ._results import ProcessingResult
 from ._samples import RunStatsCollector, StepSampler
+from ._settings import settings_of
 from ._stages import RunStages
 from ._task_text_pass import mark_task_text
 
@@ -90,9 +111,6 @@ class RunBatch:
     dependencies:
         What the run is given from outside: its stores, its ports and its engines' builder;
         see :class:`~teachers_teammate.application.run._parts.RunDependencies`.
-    progress:
-        Optional per-file progress hooks; see
-        :class:`~teachers_teammate.application.ports.ProgressCallbacks`.
     """
 
     def __init__(
@@ -104,27 +122,36 @@ class RunBatch:
         stop_after_file_event: threading.Event | None = None,
         config_file: Path | None = None,
         dependencies: RunDependencies,
-        progress: ProgressCallbacks | None = None,
     ) -> None:
         self._config = config
         self._files = list(files)
         self._config_file = config_file
         self._stop_event = stop_event
         self._stop_after_file_event = stop_after_file_event
-        self._progress = progress or ProgressCallbacks()
         #: The file the run is on, so a note from the Ollama client can name it.
-        self._current_source_id = ""
+        self._current_file: Path | None = None
+        self._debug_folder: Path | None = None
         deps = dependencies
         self._deps = deps
         self._keep_awake: KeepAwakeState | None = deps.keep_awake
-        self._battery_warning = deps.battery_warning
-        self._reporter: Reporter = deps.reporter
         self._hardware = deps.hardware
-        self._stages = RunStages(config, deps, reporter=deps.reporter, hardware=deps.hardware)
+        self._stages = RunStages(config, deps, events=deps.events, hardware=deps.hardware)
 
     # ── public ────────────────────────────────────────────────────────────
 
     def run(self) -> RunSummary:
+        """Run the batch, and end what the run says with its summary, whatever it is."""
+        summary = self._run()
+        self._emit(
+            RunFinished(
+                summary=summary,
+                files_left=len(summary.not_started),
+                debug_folder=self._debug_folder,
+            )
+        )
+        return summary
+
+    def _run(self) -> RunSummary:
         """Execute the full pipeline and return what happened to each file.
 
         A stopped run is no failure: ``exit_code`` is ``1`` only when a file failed or the run
@@ -134,7 +161,7 @@ class RunBatch:
             self._deps.writer, self._config.output_dir
         )
         if refusal is not None:
-            self._reporter.error(str(refusal))
+            self._refused(refusal)
             return RunSummary(error=refusal)
         start = self._prepare_run()
         # One client for the whole run, built before the model check so that check can be
@@ -147,16 +174,22 @@ class RunBatch:
             file_processor = self._setup_services(start.tmp_dir, start.cache, client, run_stats)
         except (ValueError, RuntimeError, ProviderNotAvailableError) as exc:
             said = message_of(exc)
-            self._reporter.error(str(said))
+            self._refused(said)
             return RunSummary(error=said)
         files = self._files
         if not files:
-            return _report.no_files(self._deps.reader, self._reporter)
-        self._reporter.status(report_text.files_to_process(len(files)))
+            self._emit(NoSupportedFiles(suffixes=tuple(self._deps.reader.suffixes())))
+            return RunSummary()
+        self._emit(FilesQueued(count=len(files)))
         unread = self._mark_task_text(files, file_processor)
-        summary = self._run_files(files, file_processor, start.tmp_dir, start.cache, unread=unread)
-        _report.summary(summary, self._reporter)
+        summary = self._run_files(files, file_processor, start.cache, unread=unread)
+        if self._config.debug:
+            self._debug_folder = start.tmp_dir
         return summary
+
+    def _refused(self, said: Message) -> None:
+        """Say why this run does not start, or the file with it: the command line and the log."""
+        self._emit(Remark(message=said, kind=RemarkKind.ERROR))
 
     def _refuse_folders(self) -> Message | None:
         """Return why a run may not write there, or ``None`` when both folders are fine."""
@@ -174,17 +207,16 @@ class RunBatch:
     def _prepare_run(self) -> _RunStart:
         """Open the run's cache, and say where the teacher's work is kept."""
         cfg = self._config
-        reporter = self._reporter
         cache = self._deps.result_cache.for_output(cfg.output_dir, debug=cfg.debug)
         tmp_dir = cache.folder
         storage: StorageRoot = self._deps.result_cache.storage()
-        reporter.status(report_text.storage_root(storage.path.resolve(), storage.source))
-        _report.banner(
-            cfg,
-            reporter,
-            config_file=self._config_file,
-            keep_awake=self._keep_awake,
-            battery_warning=self._battery_warning,
+        self._emit(
+            RunStarted(
+                settings=settings_of(cfg),
+                config_file=self._config_file,
+                keep_awake=self._keep_awake,
+                storage=storage,
+            )
         )
         return _RunStart(tmp_dir, cache)
 
@@ -198,12 +230,12 @@ class RunBatch:
         if not (cfg.recognition_enabled and reads_with_model(cfg.ocr.engine)):
             return None
         try:
-            client.check_model(cfg.ocr.model, self._reporter)
+            findings = client.check_model(cfg.ocr.model)
         except (RuntimeError, OllamaUnreachableError) as exc:
             said = message_of(exc)
-            self._reporter.error(str(said))
+            self._refused(said)
             return said
-        self._reporter.status(report_text.OLLAMA_CHECKED)
+        self._emit(ServerCheck(findings=tuple(findings)))
         return None
 
     def run_preview_only(self) -> RunSummary:
@@ -225,7 +257,6 @@ class RunBatch:
         self,
         files: list[Path],
         file_processor: FileProcessor,
-        tmp_dir: Path,
         cache: OutputCache,
         *,
         unread: dict[Path, ProcessingResult],
@@ -239,12 +270,10 @@ class RunBatch:
         return _run_files_coordinator(
             files,
             process_file=process,
-            cleanup_tmp=lambda: self._cleanup_tmp(tmp_dir, cache),
+            cleanup_tmp=lambda: self._cleanup_tmp(cache),
             stop_event=self._stop_event,
             stop_after_file_event=self._stop_after_file_event,
-            on_file_started=self._on_file_started,
-            on_file_done=self._progress.on_file_done,
-            reporter=self._reporter,
+            events=self._emit,
         )
 
     def _mark_task_text(
@@ -265,7 +294,7 @@ class RunBatch:
             read=file_processor.read,
             mark=lambda queued: marker.mark_a_queue(self._config, queued),
             stopping=self._stopping,
-            reporter=self._reporter,
+            events=self._emit,
             started=self._on_read_first,
         ).unread
 
@@ -277,46 +306,47 @@ class RunBatch:
         )
 
     def _on_read_first(self, file: Path, idx: int, total: int) -> None:
-        """Remember which file the reading pass is on, then pass the event on."""
-        self._current_source_id = str(file.resolve())
-        if self._progress.on_read_first is not None:
-            self._progress.on_read_first(self._current_source_id, file.name, idx, total)
+        """Remember which file the reading pass is on, then say it."""
+        self._emit(QueueReading(file=file, number=idx, total=total))
 
-    def _on_file_started(self, source_id: str, name: str, idx: int, total: int) -> None:
-        """Remember which file the run is on, then pass the event on."""
-        self._current_source_id = source_id
-        if self._progress.on_file_started is not None:
-            self._progress.on_file_started(source_id, name, idx, total)
+    def _emit(self, event: RunEvent) -> None:
+        """Say *event*, following which file the run is on."""
+        match event:
+            case FileStarted() | QueueReading():
+                self._current_file = event.file
+            case FileDone():
+                self._current_file = None
+        self._deps.events(event)
 
-    def _on_ollama_detail(self, detail: WaitDetail) -> None:
-        """Pass what the server is doing with the request to the run's progress hooks."""
-        if self._progress.on_stage_detail is not None:
-            self._progress.on_stage_detail(self._current_source_id, detail)
+    def _waiting(self, detail: WaitDetail) -> None:
+        """Say what the server is doing with the request that has no answer yet."""
+        self._emit(Waiting(detail=detail, file=self._current_file))
 
-    def _on_ollama_first_token(self) -> None:
+    def _first_token(self) -> None:
         """Say that the model began answering: the run's clock starts here, not at the request."""
-        if self._progress.on_first_token is not None:
-            self._progress.on_first_token(self._current_source_id)
+        self._emit(FirstToken(file=self._current_file))
 
     def _ollama_client(self) -> tuple[RunClient, RunStatsCollector]:
-        """Return the one client every Ollama stage shares, and the collector it reports to.
+        """Return the one client every Ollama stage shares, and the collector it fills.
 
         It comes from the factory composition passes in, with this run's stop event — so "Stop
-        now" abandons the request being made, whichever stage made it — and with the collector
-        as its sink, so one sink sees the whole run and can turn each step into a sample of how
-        fast this machine is.
+        now" abandons the request being made, whichever stage made it.  What each request costs
+        is read off its answer, so the run's figures reach the collector through the engines and
+        the client keeps no sink of its own.
         """
         cfg = self._config
         run_stats = RunStatsCollector(
             cfg.ollama_url, self._deps.samples.add, clock=self._deps.clock
         )
-        client = self._deps.client_factory(
-            cfg.ollama_url, cancel_event=self._stop_event, stats_sink=run_stats.record
-        )
         # The client is the only place that sees a request waiting for the server, so it is where
-        # the run learns what the server is doing and when the answer really began.
-        client.detail_sink = self._on_ollama_detail
-        client.first_token_sink = self._on_ollama_first_token
+        # the run learns what the server is doing and when the answer really began: it is built
+        # with the run's two notes, not told them afterwards.
+        client = self._deps.client_factory(
+            cfg.ollama_url,
+            cancel_event=self._stop_event,
+            on_wait=self._waiting,
+            on_first_token=self._first_token,
+        )
         return client, run_stats
 
     def _setup_services(
@@ -331,8 +361,7 @@ class RunBatch:
         stages = self._stages
 
         anonymizer = stages.build_anonymizer_for_run()
-        sampler = StepSampler(run_stats)
-        job = self._engine_job(tmp_dir, ollama_client, anonymizer, sampler)
+        job = self._engine_job(tmp_dir, ollama_client, anonymizer, run_stats)
         engines = self._deps.engines_for(job)
         page_reading = engines.reader(engines.read_spec(cfg))
 
@@ -373,9 +402,7 @@ class RunBatch:
                 scan_places=stages.build_scan_places(self._stop_event),
                 recognize=cfg.recognition_enabled,
                 stop_event=self._stop_event,
-                on_ocr_done=self._progress.on_ocr_done,
-                on_stage_started=self._progress.on_stage_started,
-                reporter=self._reporter,
+                events=self._emit,
                 stats=run_stats,
             )
         )
@@ -385,7 +412,7 @@ class RunBatch:
         tmp_dir: Path,
         client: RunClient,
         anonymizer: NameHider | None,
-        sampler: StepSampler | None,
+        stats: RunStatsCollector,
     ) -> EngineJob:
         """Return what this run's engines are assembled from: its client and what it carries."""
         cfg = self._config
@@ -398,7 +425,8 @@ class RunBatch:
             added=JobAdditions(
                 stop_event=self._stop_event,
                 names=anonymizer,
-                sampler=sampler,
+                sampler=StepSampler(stats),
+                figures=stats.record,
             ),
             windows=stages.resolved_windows(),
             timeout=float(cfg.ocr_timeout),
@@ -415,20 +443,19 @@ class RunBatch:
         correction = None
         if cfg.correction_enabled:
             correction = engines.proofreader(engines.proofread_spec(cfg))
-            self._reporter.status(report_text.CORRECTION_LLM_BUILT)
+            self._emit(StepBuilt(step=Stage.CORRECTION))
         evaluation = None
         if cfg.evaluation_enabled:
             if correction is None:
                 # A review judges a corrected text; without one there is nothing to review.
-                self._reporter.warn(report_text.EVALUATION_NEEDS_CORRECTION)
+                self._emit(Remark(message=evaluation_needs_correction()))
             else:
                 evaluation = engines.reviewer(engines.review_spec(cfg))
-                self._reporter.status(report_text.EVALUATION_LLM_BUILT)
+                self._emit(StepBuilt(step=Stage.EVALUATION))
         return correction, evaluation
 
-    def _cleanup_tmp(self, tmp_dir: Path, cache: OutputCache) -> None:
+    def _cleanup_tmp(self, cache: OutputCache) -> None:
         if self._config.debug:
-            self._reporter.status(report_text.debug_files_kept(tmp_dir))
             return
         try:
             cache.pages.cleanup_intermediate_images()

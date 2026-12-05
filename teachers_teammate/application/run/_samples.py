@@ -1,10 +1,10 @@
 """Turning the requests of a real run into samples of how fast this machine is.
 
 The speed test measures a model on a test page; a real run measures it on the teacher's own
-documents, which is the evidence that matters.  The Ollama client reports what the server said
-about every request (the *stats sink* the composition root gives the client), and this collector
-groups those reports by the step that sent them: one sample per page for text recognition, one per
-document for proofreading and for the content review.
+documents, which is the evidence that matters.  Every answer carries what its request cost
+(``RequestFigures``), and the engines of a run hand those figures on as they arrive; this collector
+groups them by the step that sent them: one sample per page for text recognition, one per document
+for proofreading and for the content review.
 
 A step that sent no request - a result taken from the cache - gives no sample.  That is the
 point: a cached page says nothing about how fast the machine is today.
@@ -18,9 +18,9 @@ import threading
 
 from ...domain.ollama_address import normalize_ollama_url
 from ...domain.performance_estimate import SpeedStep
+from ...domain.request_figures import RequestFigures
 from ...domain.speed_records import RunSample, SampleKey
 from ...messages import kind_of
-from ..ports import RequestStats
 
 _logger = logging.getLogger(__name__)
 
@@ -28,19 +28,18 @@ _logger = logging.getLogger(__name__)
 #: it the figure is noise: Ollama reports a few milliseconds even for a model it just used.
 LOAD_THRESHOLD_S = 1.0
 
-_NANOS_PER_S = 1_000_000_000
-
 
 class RunStatsCollector:
     """Collects the statistics of one step's requests and turns them into one sample.
 
     The pipeline marks which step is running (:meth:`begin`) and, when the step ends, asks for
-    the sample (:meth:`finish`).  The Ollama client hands every request's statistics to
-    :meth:`record`; a request that arrives while no step is marked - the model check, the speed
-    test - is dropped, because it belongs to no page and no document.
+    the sample (:meth:`finish`).  The engines hand every request's figures to :meth:`record`; a
+    request that arrives while no step is marked - the model check - is dropped, because it
+    belongs to no page and no document.  So is the figures of an online provider, which names no
+    model of this computer.
 
     One collector serves the whole run, and a run processes one file at a time, so the buffer
-    holds the requests of exactly one step.  The lock is there because the client may report
+    holds the requests of exactly one step.  The lock is there because a page may be reported
     from the thread that reads the answer, not from the one that started the step.
     """
 
@@ -65,14 +64,14 @@ class RunStatsCollector:
         self._lock = threading.Lock()
         self._step: SpeedStep | None = None
         self._tag = ""
-        self._stats: list[RequestStats] = []
+        self._figures: list[RequestFigures] = []
 
     def begin(self, step: SpeedStep) -> None:
         """Mark *step* as running, forgetting whatever an earlier step left behind."""
         with self._lock:
             self._step = step
             self._tag = ""
-            self._stats = []
+            self._figures = []
 
     def discard(self) -> None:
         """Forget the step that is running: its requests say nothing about the machine.
@@ -82,16 +81,16 @@ class RunStatsCollector:
         would be counted into the answer length of the mode that finally answered.
         """
         with self._lock:
-            self._step, self._tag, self._stats = None, "", []
+            self._step, self._tag, self._figures = None, "", []
 
-    def record(self, model: str, stats: RequestStats) -> None:
-        """Take the statistics of one request (the Ollama client's sink)."""
+    def record(self, figures: RequestFigures) -> None:
+        """Take what one request cost (the engines' figures sink)."""
         with self._lock:
-            if self._step is None:
+            if self._step is None or not figures.model:
                 return
             if not self._tag:
-                self._tag = model
-            self._stats.append(stats)
+                self._tag = figures.model
+            self._figures.append(figures)
 
     def finish(self, *, words: int = 0, mode: str = "") -> RunSample | None:
         """Return the sample of the step that just ended, and hand it to the sink.
@@ -107,11 +106,11 @@ class RunStatsCollector:
             the median.
         """
         with self._lock:
-            step, tag, stats = self._step, self._tag, self._stats
-            self._step, self._tag, self._stats = None, "", []
-        if step is None or not tag or not stats:
+            step, tag, figures = self._step, self._tag, self._figures
+            self._step, self._tag, self._figures = None, "", []
+        if step is None or not tag or not figures:
             return None
-        sample = _sample_of(step, stats, words=words, clock=self._clock)
+        sample = _sample_of(step, figures, words=words, clock=self._clock)
         if sample is None:
             return None
         if self._sink is not None:
@@ -152,27 +151,29 @@ class StepSampler:
 
 
 def _sample_of(
-    step: SpeedStep, stats: list[RequestStats], *, words: int, clock: Callable[[], str]
+    step: SpeedStep, figures: list[RequestFigures], *, words: int, clock: Callable[[], str]
 ) -> RunSample | None:
-    """Return the sample the requests *stats* of *step* add up to, or ``None`` without a rate."""
-    read_tokens = sum(item.prompt_eval_count for item in stats)
-    read_ns = sum(item.prompt_eval_duration for item in stats)
-    answer_tokens = sum(item.eval_count for item in stats)
-    write_ns = sum(item.eval_duration for item in stats)
-    if read_tokens <= 0 or read_ns <= 0 or answer_tokens <= 0 or write_ns <= 0:
+    """Return the sample the requests *figures* of *step* add up to, or ``None`` without a rate."""
+    read_tokens = sum(item.prompt_tokens or 0 for item in figures)
+    read_s = sum(item.prompt_seconds for item in figures)
+    answer_tokens = sum(item.answer_tokens or 0 for item in figures)
+    write_s = sum(item.answer_seconds for item in figures)
+    if read_tokens <= 0 or read_s <= 0 or answer_tokens <= 0 or write_s <= 0:
         return None
     # A request that waited behind another model reports that wait as loading time, so it says
     # nothing about how long this model takes to load: the sample keeps its speed, not its load.
-    load_ns = 0 if any(item.waited for item in stats) else max(item.load_duration for item in stats)
+    load_s = (
+        0.0 if any(item.waited for item in figures) else max(item.load_seconds for item in figures)
+    )
     return RunSample(
-        read_tps=read_tokens / (read_ns / _NANOS_PER_S),
-        write_tps=answer_tokens / (write_ns / _NANOS_PER_S),
-        load_s=load_ns / _NANOS_PER_S if load_ns >= LOAD_THRESHOLD_S * _NANOS_PER_S else 0.0,
+        read_tps=read_tokens / read_s,
+        write_tps=answer_tokens / write_s,
+        load_s=load_s if load_s >= LOAD_THRESHOLD_S else 0.0,
         # A page request is the image plus a short instruction, so what the server read is
         # mostly the image: the closest figure for its size that a run can report.
         image_tokens=read_tokens if step is SpeedStep.READING else 0,
         answer_tokens=answer_tokens,
         words=words,
-        pieces=len(stats),
+        pieces=len(figures),
         at=clock(),
     )

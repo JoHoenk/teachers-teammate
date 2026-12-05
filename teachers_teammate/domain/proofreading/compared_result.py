@@ -13,15 +13,20 @@ Pure: no I/O, no Qt, no provider imports.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from ...messages import Message, detail, message_from_record, message_record
 from ..data_location import SentRecord
 from .model_comparison import Version
 from .review import CorrectionReview
 
-FORMAT = "compare-result/1"
+FORMAT = "compare-result/2"
 """The shape of a stored compared result; a newer app writes another one."""
+
+_SENTENCE_WARNING_FORMAT = "compare-result/1"
+"""The format that keeps its warning as one sentence; read, never written."""
 
 
 def stem_of(key: str, repeat: int) -> str:
@@ -68,8 +73,8 @@ class ComparedResult:
     left_out: int
     """Stretches of the text the model left out and the app put back."""
 
-    warning: str
-    """What the teacher should know about the answer; ``""`` for a clean one."""
+    warnings: tuple[Message, ...]
+    """What the teacher should know about the answer; ``()`` for a clean one."""
 
     sent: SentRecord | None
     """How the text was sent, or ``None`` when the answer needed no request."""
@@ -119,7 +124,7 @@ class ComparedResult:
             "seconds": self.seconds,
             "fell_back": self.fell_back,
             "left_out": self.left_out,
-            "warning": self.warning,
+            "warnings": [message_record(message) for message in self.warnings],
             "sent": self.sent.to_dict() if self.sent is not None else None,
             "digest": self.digest,
             "exchange": self.exchange,
@@ -135,13 +140,17 @@ class ComparedResult:
         A record of another shape, of another app version's format, or without the text it
         belongs to says nothing a comparison could use, so it is treated as no result at all.
         """
-        if not isinstance(data, dict) or data.get("format") != FORMAT:
+        data = _record_of(data)
+        if data is None:
             return None
         texts = [data.get(name, "") for name in ("text_sha", "key", "provider", "model")]
-        texts += [data.get(name, "") for name in ("language", "text", "warning", "digest")]
+        texts += [data.get(name, "") for name in ("language", "text", "digest")]
         if not all(isinstance(value, str) for value in texts):
             return None
-        text_sha, key, provider, model, language, text, warning, digest = texts
+        text_sha, key, provider, model, language, text, digest = texts
+        warnings = data.get("warnings", [])
+        if not isinstance(warnings, list):
+            return None
         if not (text_sha and key and text):
             return None
         review = data.get("review")
@@ -166,7 +175,7 @@ class ComparedResult:
             seconds=float(seconds),
             fell_back=bool(data.get("fell_back", False)),
             left_out=left_out,
-            warning=warning,
+            warnings=_warnings_of(warnings),
             sent=SentRecord.from_dict(data.get("sent")),
             digest=digest,
             exchange=str(data.get("exchange", "")),
@@ -174,3 +183,25 @@ class ComparedResult:
             created=float(created),
             repeat=repeat,
         )
+
+
+def _record_of(data: object) -> dict | None:
+    """Return *data* as a record of :data:`FORMAT`, or ``None`` when it cannot be read as one.
+
+    A record that keeps its warning as a sentence is read as the message that says it.
+    """
+    if not isinstance(data, dict):
+        return None
+    if data.get("format") != _SENTENCE_WARNING_FORMAT:
+        return data if data.get("format") == FORMAT else None
+    said = data.get("warning", "")
+    if not isinstance(said, str):
+        return None
+    warnings = [message_record(detail(said))] if said else []
+    return {**data, "format": FORMAT, "warnings": warnings}
+
+
+def _warnings_of(records: Sequence[object]) -> tuple[Message, ...]:
+    """Return the remarks *records* holds: one this version cannot word is left out."""
+    said = (message_from_record(record) for record in records)
+    return tuple(message for message in said if message is not None)

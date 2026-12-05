@@ -7,12 +7,10 @@ import logging
 from pathlib import Path
 import threading
 
-from ...domain.proofreading.review import align, review_summary
+from ...domain.proofreading.review import ReviewCounts, align
+from ...domain.run_events import Events, FileDone, FileStarted
 from ...domain.run_summary import FileOutcome, FileStatus, RunSummary
 from ...messages import log_failure, unexpected_error
-from ...texts import report as report_text
-from ...texts.run import RESULTS_CACHED
-from ..ports import OnFileDoneFn, OnFileStartedFn, Reporter
 from ._results import ProcessingResult
 
 _logger = logging.getLogger(__name__)
@@ -28,9 +26,7 @@ def run_files(
     cleanup_tmp: CleanupFn,
     stop_event: threading.Event | None = None,
     stop_after_file_event: threading.Event | None = None,
-    on_file_started: OnFileStartedFn | None = None,
-    on_file_done: OnFileDoneFn | None = None,
-    reporter: Reporter,
+    events: Events,
 ) -> RunSummary:
     """Iterate *files*, calling *process_file* for each, and return the names by outcome.
 
@@ -56,26 +52,22 @@ def run_files(
                 stop_after_file_event and stop_after_file_event.is_set()
             ):
                 not_started = [f.name for f in files[idx - 1 :]]
-                reporter.status(report_text.stopped_with_files_left(len(not_started)))
                 break
-            reporter.status(report_text.processing(idx, total, file.name))
-            if on_file_started:
-                on_file_started(source_id, file.name, idx, total)
+            events(FileStarted(file=file, number=idx, total=total))
             result = _process_one(process_file, file)
             outcome = _outcome(source_id, file.name, result)
-            if on_file_done:
-                on_file_done(outcome)
+            events(
+                FileDone(
+                    outcome=outcome,
+                    saved=result.saved,
+                    review=_review_counts(result),
+                )
+            )
             if outcome.status is FileStatus.STOPPED:
                 stopped.append(file.name)
             elif outcome.status is FileStatus.SKIPPED:
-                # A skip is worded by the app: no document's words are in it.
-                _logger.info("%s", result.message)
                 skipped.append(file.name)
             elif outcome.status is FileStatus.SAVED:
-                reporter.status(report_text.saved(_saved_line(result)))
-                summary = _review_line(result)
-                if summary:
-                    reporter.status(report_text.step(summary))
                 for warning in outcome.warnings:
                     _logger.warning("%s", warning)
                 succeeded.append(file.name)
@@ -90,11 +82,6 @@ def run_files(
         stopped=tuple(stopped),
         not_started=tuple(not_started),
     )
-
-
-def _saved_line(result: ProcessingResult) -> str:
-    """Return what the run says it wrote for *result*: the files, or that nothing was written."""
-    return ", ".join(result.saved) or RESULTS_CACHED
 
 
 def _process_one(process_file: ProcessFileFn, file: Path) -> ProcessingResult:
@@ -133,9 +120,9 @@ def _outcome(source_id: str, name: str, result: ProcessingResult) -> FileOutcome
     )
 
 
-def _review_line(result: ProcessingResult) -> str:
-    """Return ``"7 changes, 2 unclear"`` for *result*, counted on the diff of the saved texts."""
+def _review_counts(result: ProcessingResult) -> ReviewCounts:
+    """Return the figures of *result*'s review, counted on the diff of the saved texts."""
     if result.answer_review is None or result.transcription is None or result.corrected is None:
-        return ""
+        return ReviewCounts()
     aligned = align(result.transcription.plain, result.corrected.plain, result.answer_review)
-    return review_summary(aligned)
+    return aligned.counts

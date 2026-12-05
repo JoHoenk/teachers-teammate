@@ -26,6 +26,7 @@ from teachers_teammate.domain.ollama_snapshot import (
 )
 from teachers_teammate.domain.system_facts import LoadedModel, ServerActivity
 from teachers_teammate.exceptions import OCRError, OllamaUnreachableError
+from teachers_teammate.messages import check_cannot_connect, detail
 
 from ..fakes.fake_ollama_program import FakeOllamaProgram
 from ..fakes.fake_ollama_server import FakeOllamaServer, service_over, snapshot_of
@@ -129,7 +130,7 @@ def test_the_status_asks_with_its_own_timeout_and_holds_a_whole_answer() -> None
 @pytest.mark.parametrize(
     "answer",
     [
-        ServerSnapshot(unreachable="✗ Cannot connect"),
+        ServerSnapshot(unreachable=check_cannot_connect("http://127.0.0.1:11434")),
         _serving("qwen3:8b", version=""),
     ],
     ids=["no answer in time", "no version in time"],
@@ -162,7 +163,9 @@ def test_ollama_status_looks_for_the_program_only_when_nothing_answered() -> Non
     When   ollama_status is asked
     Then   it says not running and offers to start it, and the version stays empty
     """
-    port = FakeOllamaServer(answer=ServerSnapshot(unreachable="✗ Cannot connect"))
+    port = FakeOllamaServer(
+        answer=ServerSnapshot(unreachable=check_cannot_connect("http://127.0.0.1:11434"))
+    )
     program = FakeOllamaProgram(found=True, startable=True)
 
     status = service_over(port, program=program).ollama_status("http://127.0.0.1:11434")
@@ -178,7 +181,9 @@ def test_ollama_status_says_what_it_found_where_it_could_not_start_it() -> None:
     When   ollama_status is asked
     Then   it says not found and offers no button, since there is nothing to start
     """
-    port = FakeOllamaServer(answer=ServerSnapshot(unreachable="✗ Cannot connect"))
+    port = FakeOllamaServer(
+        answer=ServerSnapshot(unreachable=check_cannot_connect("http://127.0.0.1:11434"))
+    )
 
     status = service_over(port, program=FakeOllamaProgram(found=False)).ollama_status(
         "http://127.0.0.1:11434"
@@ -341,12 +346,12 @@ def test_a_server_that_did_not_answer_replaces_what_was_held(
     Then   the held answer is the unreachable one, so a reader can tell "gone" from "not asked"
     """
     svc.snapshot("http://127.0.0.1:11434")
-    port.answer = ServerSnapshot(unreachable="✗ Cannot connect to Ollama")
+    port.answer = ServerSnapshot(unreachable=check_cannot_connect("http://127.0.0.1:11434"))
 
     gone = svc.snapshot("http://127.0.0.1:11434", max_age=0)
 
     assert gone.tags == []
-    assert gone.unreachable
+    assert gone.unreachable is not None
     assert svc.cached_snapshot("http://127.0.0.1:11434") is gone
 
 
@@ -365,7 +370,7 @@ def test_an_answer_with_no_model_is_held_but_asked_again(
     empty = svc.snapshot("http://127.0.0.1:11434", max_age=0)
     svc.snapshot("http://127.0.0.1:11434")
 
-    assert (empty.tags, empty.unreachable) == ([], "")
+    assert (empty.tags, empty.unreachable) == ([], None)
     assert svc.cached_snapshot("http://127.0.0.1:11434").tags == []
     assert port.calls == 3
 
@@ -413,7 +418,7 @@ def test_a_pull_that_failed_forgets_the_server_too(
     Then   nothing is held for it any more, because a failed pull may have installed part of it
     """
     svc.snapshot("http://127.0.0.1:11434")
-    port.pull_error = OCRError("the download broke")
+    port.pull_error = OCRError(detail("the download broke"))
 
     with pytest.raises(OCRError):
         svc.pull_ollama_model("http://127.0.0.1:11434", "broken:latest")
@@ -450,7 +455,9 @@ def test_capabilities_of_a_server_that_is_gone_end_the_asking() -> None:
     Then   the service says it is unreachable after the one request for its models, which ran
            with that timeout, and never asks what a model can do
     """
-    port = FakeOllamaServer(answer=ServerSnapshot(unreachable="✗ Cannot connect to Ollama"))
+    port = FakeOllamaServer(
+        answer=ServerSnapshot(unreachable=check_cannot_connect("http://127.0.0.1:11434"))
+    )
     svc = service_over(port)
 
     with pytest.raises(OllamaUnreachableError):

@@ -17,8 +17,20 @@ import threading
 from typing import Any
 
 from ..domain.addon_packages import ADDON_CHECK_MODULE, ADDON_PACKAGES, requirement_name
-from ..exceptions import AddonInstallError, AddonUpdateError, InstallFailure
-from ..messages import addons_update_needs_install, kind_of
+from ..exceptions import AddonInstallError, AddonUpdateError
+from ..messages import (
+    Message,
+    MessageKey,
+    addon_disk_full,
+    addon_download_failed,
+    addon_file_in_use,
+    addon_install_failed,
+    addon_no_version,
+    addon_offline,
+    addons_update_needs_install,
+    kind_of,
+    message_of,
+)
 from .addon_folder import (
     distributions,
     drop_addon_distribution,
@@ -60,13 +72,13 @@ _PIP_NO_VERSION_CHECK = "--disable-pip-version-check"
 
 #: Failures that say nothing about the installed copy: the same update can work later.
 _RETRYABLE = frozenset(
-    {InstallFailure.OFFLINE, InstallFailure.DISK_FULL, InstallFailure.FILE_IN_USE}
+    {MessageKey.ADDON_OFFLINE, MessageKey.ADDON_DISK_FULL, MessageKey.ADDON_FILE_IN_USE}
 )
 
 
 def _is_retryable(error: RuntimeError) -> bool:
     """Return whether *error* is one a later try can get past, so the old copy stays."""
-    return isinstance(error, AddonInstallError) and error.reason in _RETRYABLE
+    return isinstance(error, AddonInstallError) and message_of(error).key in _RETRYABLE
 
 
 def update_installed_addons(progress_cb: Callable[[str], None]) -> None:
@@ -155,8 +167,8 @@ def pip_policy_arguments() -> list[str]:
 #: What a failed pip run most often is, read from pip's own output, in this order: the first
 #: group that matches wins.  Being offline comes before a missing version, because pip ends an
 #: offline run with "No matching distribution found" after its retries.
-_PIP_FAILURE_HINTS: tuple[tuple[tuple[str, ...], InstallFailure], ...] = (
-    (("no space left", "not enough space", "errno 28"), InstallFailure.DISK_FULL),
+_PIP_FAILURE_HINTS: tuple[tuple[tuple[str, ...], Message], ...] = (
+    (("no space left", "not enough space", "errno 28"), addon_disk_full()),
     (
         (
             "permission denied",
@@ -165,7 +177,7 @@ _PIP_FAILURE_HINTS: tuple[tuple[tuple[str, ...], InstallFailure], ...] = (
             "zugriff verweigert",
             "being used by another process",
         ),
-        InstallFailure.FILE_IN_USE,
+        addon_file_in_use(),
     ),
     (
         (
@@ -181,13 +193,13 @@ _PIP_FAILURE_HINTS: tuple[tuple[tuple[str, ...], InstallFailure], ...] = (
             "proxyerror",
             "certificate verify failed",
         ),
-        InstallFailure.OFFLINE,
+        addon_offline(),
     ),
-    (("could not find a version", "no matching distribution"), InstallFailure.NO_VERSION),
+    (("could not find a version", "no matching distribution"), addon_no_version()),
 )
 
 
-def _failure_reason(lines: list[str], fallback: InstallFailure) -> InstallFailure:
+def _failure_message(lines: list[str], fallback: Message) -> Message:
     """Return why a pip run failed, read from its output; *fallback* if unknown."""
     text = " ".join(lines).lower()
     for needles, reason in _PIP_FAILURE_HINTS:
@@ -230,7 +242,7 @@ def _install_into_staging(
     arguments: list[str],
     target: Path,
     progress_cb: Callable[[str], None],
-    fallback: InstallFailure,
+    fallback: Message,
 ) -> None:
     """Run pip with *arguments* into a fresh staging folder, then merge it into *target*.
 
@@ -243,7 +255,7 @@ def _install_into_staging(
     try:
         code, lines = _run_pip([*arguments, "--target", str(staging)], progress_cb)
         if code != 0:
-            raise AddonInstallError(_failure_reason(lines, fallback))
+            raise AddonInstallError(_failure_message(lines, fallback))
         merge_staged_packages(staging, target, addon_constraints_path())
     finally:
         shutil.rmtree(staging, ignore_errors=True)
@@ -295,7 +307,7 @@ def install_packages_subprocess(
                 ],
                 target,
                 progress_cb,
-                InstallFailure.INSTALL_FAILED,
+                addon_install_failed(),
             )
             return
         code, lines = _run_pip(
@@ -312,7 +324,7 @@ def install_packages_subprocess(
             progress_cb,
         )
     if code != 0:
-        raise AddonInstallError(_failure_reason(lines, InstallFailure.INSTALL_FAILED))
+        raise AddonInstallError(_failure_message(lines, addon_install_failed()))
 
 
 def install_addon_subprocess(
@@ -379,4 +391,4 @@ def download_spacy_model_subprocess(
         ]
 
     with _PIP_LOCK:
-        _install_into_staging(arguments, target, progress_cb, InstallFailure.DOWNLOAD_FAILED)
+        _install_into_staging(arguments, target, progress_cb, addon_download_failed())

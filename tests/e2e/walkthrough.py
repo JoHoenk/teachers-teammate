@@ -95,6 +95,7 @@ from PySide6.QtWidgets import (
 from teachers_teammate import __version__
 from teachers_teammate.application.check_document import CheckDocument
 from teachers_teammate.application.check_items import ItemKind
+from teachers_teammate.application.run import RunService
 from teachers_teammate.composition import AppServices, build_app_services
 from teachers_teammate.application.queue import StageState
 from teachers_teammate.config import Config
@@ -105,6 +106,14 @@ from teachers_teammate.domain.output_files import DOCX_SUFFIX, output_path
 from teachers_teammate.domain.proofreading.option_marks import Verdict
 from teachers_teammate.domain.proofreading.review import CorrectionReview
 from teachers_teammate.domain.requirements import IssueKind
+from teachers_teammate.domain.run_events import (
+    FileDone,
+    FileStarted,
+    QueueReading,
+    RunFinished,
+    StepSource,
+    StepStarted,
+)
 from teachers_teammate.domain.run_summary import FileStatus, RunStatus, RunSummary
 from teachers_teammate.domain.stages import ProgressStage
 from teachers_teammate.gui import _handles
@@ -116,7 +125,8 @@ from teachers_teammate.gui._main_window import MainWindow, _app_icon
 from teachers_teammate.gui._qsettings import app_settings
 from teachers_teammate.gui._results_table import ResultsTable
 from teachers_teammate.gui._settings_file import APP_VERSION_KEY
-from teachers_teammate.gui._worker import OCRWorker, detached_workers_running
+from teachers_teammate.gui._long_job import long_jobs_running
+from teachers_teammate.gui._worker import OCRWorker
 from teachers_teammate.gui.composition import build_main_window
 from teachers_teammate.gui.settings import SettingsPage, SettingsWindow
 from teachers_teammate.application.engines._schemas import Category
@@ -823,10 +833,9 @@ class Warnings(logging.Handler):
 
 @dataclasses.dataclass(frozen=True)
 class _StopPoint:
-    """Where a run is to be stopped: the signal, which emission, and how often Stop is clicked."""
+    """Where a run is to be stopped: which event, and how often Stop is clicked."""
 
-    signal: str
-    when: Callable[[tuple[Any, ...]], bool]
+    when: Callable[[Any], bool]
     clicks: int
 
 
@@ -863,50 +872,46 @@ class Recorder(QObject):
         self._stop_point = None
         self.worker = None
 
-    def arm_stop_point(
-        self, signal: str, *, when: Callable[[tuple[Any, ...]], bool], clicks: int
-    ) -> None:
-        """Click Stop *clicks* times when *signal* carries an emission *when* accepts."""
-        self._stop_point = _StopPoint(signal, when, clicks)
+    def arm_stop_point(self, *, when: Callable[[Any], bool], clicks: int) -> None:
+        """Click Stop *clicks* times when the run says an event *when* accepts."""
+        self._stop_point = _StopPoint(when, clicks)
 
-    def build(self, config: Config, files: Sequence[Path], *, app_service: AppServices) -> Any:
+    def build(self, config: Config, files: Sequence[Path], *, run_service: RunService) -> Any:
         """Build the real worker and listen to it first; the window's factory is this method."""
-        worker = OCRWorker(config, files, app_service=app_service)
-        worker.file_started.connect(self._on_file_started)
-        worker.stage_started.connect(self._on_stage_started)
-        worker.file_done.connect(self._on_file_done)
-        worker.run_finished.connect(self._on_run_finished)
+        worker = OCRWorker(config, files, run_service=run_service)
+        worker.progress.connect(self._on_event)
         self.worker = worker
-        point = self._stop_point
-        if point is not None:
-            signal = getattr(worker, point.signal)
-            signal.connect(self._stop_here, Qt.ConnectionType.BlockingQueuedConnection)
+        if self._stop_point is not None:
+            worker.progress.connect(self._stop_here, Qt.ConnectionType.BlockingQueuedConnection)
         return worker
 
-    def _on_file_started(self, source_id: str, _name: str, _index: int, _total: int) -> None:
-        self.started.append(source_id)
+    def _on_event(self, event: Any) -> None:
+        """Keep what a step of the walk reads back: the files, the steps, and how they ended."""
+        if isinstance(event, QueueReading):
+            self.started.append(str(event.file.resolve()))
+        elif isinstance(event, FileStarted):
+            self.started.append(str(event.file.resolve()))
+        elif (
+            isinstance(event, StepStarted)
+            and event.source is StepSource.RUN
+            and event.file is not None
+        ):
+            self.stages.setdefault(str(event.file.resolve()), []).append(str(event.step))
+        elif isinstance(event, FileDone):
+            self.outcomes.append(event.outcome)
+        elif isinstance(event, RunFinished):
+            self.summary = event.summary
 
-    def _on_stage_started(
-        self, source_id: str, _name: str, stage: str, _index: int, _total: int
-    ) -> None:
-        self.stages.setdefault(source_id, []).append(str(stage))
-
-    def _on_file_done(self, event: Any) -> None:
-        self.outcomes.append(event.outcome)
-
-    def _on_run_finished(self, summary: Any) -> None:
-        self.summary = summary
-
-    def _stop_here(self, *args: Any) -> None:
+    def _stop_here(self, event: Any) -> None:
         """The worker waits here while the GUI clicks Stop, so the stop has a fixed place."""
         point = self._stop_point
-        if point is None or not point.when(args):
+        if point is None or not point.when(event):
             return
         self._stop_point = None
         worker = self.worker
         if worker is not None:
             try:
-                getattr(worker, point.signal).disconnect(self._stop_here)
+                worker.progress.disconnect(self._stop_here)
             except RuntimeError, TypeError:
                 pass  # already gone with the worker
         for _ in range(point.clicks):
@@ -1059,7 +1064,7 @@ class Walk:
             "step": self._current,
             "worker_running": bool(worker is not None and worker.isRunning()),
             "run_summary_seen": self._recorder.summary is not None,
-            "detached_workers_running": detached_workers_running(),
+            "long_jobs_running": long_jobs_running(),
             "background_tasks": background_activity(),
             "python_threads": sorted(thread.name for thread in threading.enumerate()),
         }
@@ -2069,7 +2074,10 @@ class Walk:
         )
         self._recorder.begin()
         self._recorder.arm_stop_point(
-            "read_first", when=lambda args, second=order[1]: args[0] == second, clicks=1
+            when=lambda event, second=order[1]: (
+                isinstance(event, QueueReading) and str(event.file.resolve()) == second
+            ),
+            clicks=1,
         )
         self._rerun_recognition()
         summary = self._wait_run("the stopped run")
@@ -2098,8 +2106,12 @@ class Walk:
         pdf = self._source(PDF_NAME)
         self._recorder.begin()
         self._recorder.arm_stop_point(
-            "stage_started",
-            when=lambda args: args[0] == pdf and str(args[2]) == ProgressStage.PREPROCESSING,
+            when=lambda event: (
+                isinstance(event, StepStarted)
+                and event.file is not None
+                and str(event.file.resolve()) == pdf
+                and event.step is ProgressStage.PREPROCESSING
+            ),
             clicks=2,
         )
         self._rerun_recognition(pdf)
@@ -2138,7 +2150,7 @@ class Walk:
         self._settle(lambda: not self._window.isVisible(), "the window to close", UI_S)
         if not wait_for_background_tasks(BACKGROUND_MS):
             raise _Failed("a background task is still running after the window closed")
-        if detached_workers_running():
+        if long_jobs_running():
             raise _Failed("a worker is still running after the window closed")
         if not (self._root / "gui-settings.ini").is_file():
             raise _Failed("the window wrote no gui-settings.ini under the root")
@@ -2279,7 +2291,7 @@ class Walk:
         self._settle(lambda: not self._window.isVisible(), "the window to close", UI_S)
         if not wait_for_background_tasks(BACKGROUND_MS):
             raise _Failed("a background task is still running after the window closed")
-        if detached_workers_running():
+        if long_jobs_running():
             raise _Failed("a worker is still running after the window closed")
         self._check_guards()
 

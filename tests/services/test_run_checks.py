@@ -15,6 +15,7 @@ from teachers_teammate.domain.output_files import FolderProblem
 from teachers_teammate.domain.requirements import IssueKind, RequirementIssue
 from teachers_teammate.domain.document_texts import document_texts, fix_reading
 from teachers_teammate.domain.text import text_of
+from teachers_teammate.messages import check_cannot_connect, detail
 from teachers_teammate.run_rules import ollama_models
 from teachers_teammate.texts.issues import issue_text
 from tests.conftest import fake_reader_store, make_config
@@ -36,6 +37,8 @@ from ._service_helpers import (
     _serving,
     reader_models_in_place,
 )
+
+_URL = "http://127.0.0.1:11434"
 
 
 @pytest.fixture(autouse=True)
@@ -428,14 +431,14 @@ def test_preflight_reports_unreachable_ollama(tmp_path: Path) -> None:
     When   the run preflight is computed
     Then   it carries the connection message and nothing else
     """
-    server = _server_answers([], "✗ Cannot connect to Ollama")
+    server = _server_answers([], check_cannot_connect(_URL))
     svc = _make_svc(ollama=server)
     cfg = _ollama_config(tmp_path)
 
     result = svc.run_checks.check_run_preflight(cfg)
     assert server.calls == 1  # one timeout, not one per question
     assert result.blocked is True
-    assert result.ollama_unreachable == "✗ Cannot connect to Ollama"
+    assert result.ollama_unreachable == check_cannot_connect(_URL)
     assert result.missing_models == ()
 
 
@@ -447,7 +450,7 @@ def test_a_local_address_without_a_program_says_ollama_was_not_found(
     When   the run preflight is computed
     Then   the blocker says Ollama wasn't found, so the fix offers the download page
     """
-    server = _server_answers([], "✗ Cannot connect to Ollama")
+    server = _server_answers([], check_cannot_connect(_URL))
     svc = _make_svc(ollama=server, program=FakeOllamaProgram(found=False))
     cfg = _ollama_config(tmp_path)
 
@@ -468,7 +471,7 @@ def test_a_local_address_with_a_program_says_ollama_is_not_running(
     When   the run preflight is computed
     Then   the blocker says Ollama isn't running, and only Windows and macOS offer to start it
     """
-    server = _server_answers([], "✗ Cannot connect to Ollama")
+    server = _server_answers([], check_cannot_connect(_URL))
     program = FakeOllamaProgram(found=True, startable=startable)
     svc = _make_svc(ollama=server, program=program)
     cfg = _ollama_config(tmp_path)
@@ -487,7 +490,7 @@ def test_an_address_on_another_computer_is_only_unreachable(tmp_path: Path) -> N
     When   the run preflight is computed
     Then   the blocker stays "unreachable": nothing can be installed or started here
     """
-    server = _server_answers([], "✗ Cannot connect to Ollama")
+    server = _server_answers([], check_cannot_connect(_URL))
     svc = _make_svc(ollama=server)
     cfg = _ollama_config(tmp_path, ollama_url="http://192.168.1.20:11434")
 
@@ -509,7 +512,7 @@ def test_preflight_lists_missing_models(tmp_path: Path) -> None:
 
     result = svc.run_checks.check_run_preflight(cfg)
     assert result.missing_models == ("qwen3.5:9b",)
-    assert result.ollama_unreachable == ""
+    assert result.ollama_unreachable is None
 
 
 def test_preflight_connected_server_without_models_reports_all_missing(tmp_path: Path) -> None:
@@ -522,7 +525,7 @@ def test_preflight_connected_server_without_models_reports_all_missing(tmp_path:
     cfg = _ollama_config(tmp_path)
 
     result = svc.run_checks.check_run_preflight(cfg)
-    assert result.ollama_unreachable == ""
+    assert result.ollama_unreachable is None
     assert result.missing_models == ("qwen3-vl:8b", "qwen3.5:9b")
 
 
@@ -569,11 +572,14 @@ def test_stage_requirements_distinguish_no_models_from_not_running(tmp_path: Pat
     assert [issue_text(i) for i in issues] == ["No model is downloaded in Ollama yet."]
     assert issues[0].kind is IssueKind.NO_OLLAMA_MODEL
 
-    server.answer = _serving([], "✗ Cannot connect to Ollama")
+    server.answer = _serving([], check_cannot_connect(_URL))
     issues = svc.run_checks.check_stage_requirements(cfg, "correction")
     # One more ask, not one per question of the check.
     assert server.calls == 2
-    assert [issue_text(i) for i in issues] == ["✗ Cannot connect to Ollama"]
+    assert [issue_text(i) for i in issues] == [
+        "Cannot connect to Ollama at http://127.0.0.1:11434 — is it running? "
+        "Use “Start Ollama” to start it."
+    ]
     assert issues[0].kind is IssueKind.OLLAMA_UNREACHABLE
 
 
@@ -598,7 +604,7 @@ def test_unreachable_server_is_asked_again_on_the_next_check(tmp_path: Path) -> 
     When   it has been started and the preflight is computed again
     Then   the failure was not cached and the run may start
     """
-    server = _server_answers([], "✗ Cannot connect to Ollama")
+    server = _server_answers([], check_cannot_connect(_URL))
     svc = _make_svc(ollama=server)
     cfg = _ollama_config(tmp_path)
 
@@ -960,7 +966,7 @@ def test_the_blocker_is_the_first_unmet_requirement_in_one_shape() -> None:
     stage, found = blocker(ocr_not_allowed="Cloud model.")
     assert (stage, found.kind) == ("ocr", IssueKind.OCR_NOT_ALLOWED)
     assert issue_text(found) == "Cloud model."
-    stage, found = blocker(ollama_unreachable="✗ down")
+    stage, found = blocker(ollama_unreachable=detail("down"))
     assert (stage, found.kind) == ("", IssueKind.OLLAMA_UNREACHABLE)
     stage, found = blocker(missing_models=("a:1", "b:2"))
     assert (stage, found.kind, found.models) == ("", IssueKind.MODEL_MISSING, ("a:1", "b:2"))

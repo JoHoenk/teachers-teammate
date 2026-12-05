@@ -13,8 +13,6 @@ from pathlib import Path
 import tempfile
 import time
 from typing import Any
-from unittest.mock import MagicMock
-
 import pytest
 
 from teachers_teammate.application import speed_test as speed_test_module
@@ -182,7 +180,6 @@ def _speed_test(
         _ = choices
         return text_engines(
             config,
-            reporter=MagicMock(),
             samples=SampleStore(tmp_path / "samples.json"),
             stop_event=stop_event,
             tmp_dir=tmp_dir,
@@ -388,7 +385,7 @@ def test_a_server_that_cannot_be_reached_says_why(tmp_path: Path) -> None:
 
     result = speed_test.run(_choices(UNREACHABLE_URL), hardware=_hardware())
 
-    assert result.error
+    assert result.error is not None
     assert result.steps == ()
 
 
@@ -639,7 +636,7 @@ def test_a_server_lost_during_the_test_ends_it_with_the_reason(
 
     result = speed_test.run(_choices(fake.url), hardware=_hardware(), on_progress=lose)
 
-    assert result.error
+    assert result.error is not None
     assert result.steps == ()
 
 

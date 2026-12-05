@@ -39,10 +39,10 @@ class ProcessingResult:
     """The text a teacher reads: the teacher's own where they edited it, else the machine's
     answer.  ``None`` until something was proofread."""
     evaluation_text: str = ""
-    warnings: tuple[str, ...] = ()
+    warnings: tuple[Message, ...] = ()
     answer_review: CorrectionReview | None = None
     """Explanations and unclear expressions of the proofreading, ``None`` without a review."""
-    answer_warning: str = ""
+    answer_warnings: tuple[Message, ...] = ()
     """Why this file has no review (e.g. the fallback to corrections-only); empty when none."""
     skipped: bool = False
     """The file was left out on purpose (a scan while text recognition is off): neither a
@@ -75,7 +75,7 @@ class ProcessingResult:
         transcription: Text | None = None,
         corrected: Text | None = None,
         answer_review: CorrectionReview | None = None,
-        answer_warning: str = "",
+        answer_warnings: tuple[Message, ...] = (),
     ) -> ProcessingResult:
         """Return the result of a file stopped at *stage*, carrying only what is stored.
 
@@ -87,7 +87,7 @@ class ProcessingResult:
             transcription=transcription,
             corrected=corrected,
             answer_review=answer_review,
-            answer_warning=answer_warning,
+            answer_warnings=answer_warnings,
             stopped=True,
             stopped_stage=stage,
         )
@@ -112,7 +112,7 @@ def stopped_result(
     transcription: Text | None = None,
     corrected: Text | None = None,
     answer_review: CorrectionReview | None = None,
-    answer_warning: str = "",
+    answer_warnings: tuple[Message, ...] = (),
 ) -> Stopped:
     """Return the stop that ends a file at *stage*.
 
@@ -126,6 +126,6 @@ def stopped_result(
             transcription=transcription,
             corrected=corrected,
             answer_review=answer_review,
-            answer_warning=answer_warning,
+            answer_warnings=answer_warnings,
         )
     )

@@ -26,6 +26,7 @@ from teachers_teammate.gui._results_table import ResultsTable
 from teachers_teammate.gui._run_session import RunSession
 from teachers_teammate.gui.check import CheckLayout, CopyKind
 from teachers_teammate.domain.run_summary import RunSummary
+from teachers_teammate.messages import detail
 from teachers_teammate.infrastructure.state_repository import (
     StateRepository,
     compute_file_hash,
@@ -300,7 +301,7 @@ def test_check_controller_correction_edit_keeps_the_stored_warning_banner(
     repo = StateRepository(resolve_artifact_dir(cfg.output_dir) / "state")
     state = repo.load(source)
     assert state is not None
-    repo.save(source, dataclasses.replace(state, answer_warning="No explanations."))
+    repo.save(source, dataclasses.replace(state, answer_warnings=(detail("No explanations."),)))
 
     main_window._check_controller.on_corrected_text_edited("corr edited")
 

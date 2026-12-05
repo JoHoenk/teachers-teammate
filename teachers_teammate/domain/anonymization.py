@@ -17,6 +17,11 @@ from enum import StrEnum
 import re
 import unicodedata
 
+from ..messages import (
+    Message,
+    anonymizer_extra_model_language_unknown,
+    anonymizer_extra_model_missing,
+)
 from .name_models import spacy_model_for
 from .offset_map import OffsetMap
 
@@ -432,6 +437,18 @@ class AnonymizerNotice:
     """The model of :attr:`system_language` that is not downloaded."""
     primary_model: str = ""
     """The model the first pass loads; the second one would stand next to it."""
+
+    @property
+    def message(self) -> Message:
+        """Return what a run tells the teacher about the extra model it left out."""
+        if self.kind is AnonymizerNoticeKind.MODEL_MISSING:
+            return anonymizer_extra_model_missing(
+                self.missing_model,
+                self.system_language,
+                self.primary_model,
+                self.document_language,
+            )
+        return anonymizer_extra_model_language_unknown(self.document_language)
 
 
 def resolve_anonymizer_config(

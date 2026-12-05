@@ -8,17 +8,12 @@ from teachers_teammate.domain.performance_estimate import TimeRange
 from teachers_teammate.domain.run_summary import FileOutcome, FileStatus
 from teachers_teammate.domain.stages import ProgressStage, Stage
 from teachers_teammate.gui._run_session import RunSession, StopStage
-from teachers_teammate.gui._types import FileDoneEvent
 from tests.conftest import make_config
 
 
-def _done(source_id: str, name: str) -> FileDoneEvent:
-    """Return the event of a file that was read and corrected."""
-    return FileDoneEvent(
-        outcome=FileOutcome(source_id=source_id, name=name, status=FileStatus.SAVED),
-        ocr_s=2.0,
-        correction_s=3.0,
-    )
+def _done(source_id: str, name: str) -> FileOutcome:
+    """Return the outcome of a file that was read and corrected."""
+    return FileOutcome(source_id=source_id, name=name, status=FileStatus.SAVED)
 
 
 def test_a_run_counts_two_steps_per_file_when_it_proofreads(tmp_path: Path) -> None:
@@ -162,7 +157,7 @@ def test_a_finished_file_counts_and_frees_its_row(tmp_path: Path) -> None:
     session.start(config, ["/q/a.png", "/q/b.png"])
     session.file_started("/q/a.png", "a.png", 1, 2)
 
-    session.file_done(_done("/q/a.png", "a.png"))
+    session.file_done(_done("/q/a.png", "a.png"), 2.0, 3.0)
 
     assert session.names == ["a.png"]
     assert session.ocr_times == [2.0]
@@ -182,7 +177,7 @@ def test_a_finished_run_leaves_nothing_behind(tmp_path: Path) -> None:
     session = RunSession()
     session.start(config, ["/q/a.png"])
     session.start_pace(TimeRange(1.0, 2.0), 1)
-    session.file_done(_done("/q/a.png", "a.png"))
+    session.file_done(_done("/q/a.png", "a.png"), 2.0, 3.0)
 
     session.finished()
 

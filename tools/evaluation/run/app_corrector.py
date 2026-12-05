@@ -23,6 +23,7 @@ from teachers_teammate.domain.engine_specs import ProofreadSpec, steps_of
 from teachers_teammate.domain.formatted_text import PLAIN
 from teachers_teammate.domain.proofreading.result import CorrectionOutcome
 from teachers_teammate.domain.providers import OLLAMA_PROVIDER
+from teachers_teammate.messages import Message, MessageKey, plain_text
 from teachers_teammate.tool_composition import tool_notation
 
 from ..core.modes import ALL_STEPS, Exchange, Setup, Step
@@ -161,7 +162,7 @@ class EngineCorrector(Corrector):
         return CorrectionOutcome(
             text=answer.text,
             review=answer.review,
-            warning="\n".join(answer.warnings) or None,
+            warnings=answer.warnings,
             failed=answer.outcome.failed,
             left_out=answer.outcome.left_out,
             fell_back=answer.outcome.fell_back,
@@ -261,6 +262,22 @@ def _context(language: str, text_format: TextFormat, profile: RequestProfile) ->
     )
 
 
+def warning_text(message: Message) -> str:
+    """Return one remark as a run file holds it: a foreign failure's own words, or its key.
+
+    The tools word no sentence of their own here: what the app said it failed with is passed on
+    as it stands, and a remark of the app's own is named by its key and the values it carries.
+    """
+    if message.key is MessageKey.DETAIL:
+        return str(message.args.get("text", ""))
+    return plain_text(message)
+
+
+def warnings_text(warnings: tuple[Message, ...]) -> str:
+    """Return what a run file says of an answer's remarks, one per line."""
+    return "\n".join(warning_text(warning) for warning in warnings)
+
+
 @dataclass(frozen=True)
 class ExchangeRun:
     """What one run of the exchange produced, as the tools read it."""
@@ -299,7 +316,7 @@ def run_exchange(
         text=result.text,
         failed=result.failed,
         review=result.review,
-        warnings=result.warnings,
+        warnings=tuple(warning_text(warning) for warning in result.warnings),
         left_out=result.left_out,
     )
 

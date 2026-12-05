@@ -634,11 +634,12 @@ def test_addon_smoke_test_names_a_failed_install_and_a_failed_name_detection(
     When   the add-on smoke test runs
     Then   both failures are listed
     """
-    from teachers_teammate.exceptions import AddonInstallError, InstallFailure  # noqa: PLC0415
+    from teachers_teammate.exceptions import AddonInstallError  # noqa: PLC0415
+    from teachers_teammate.messages import addon_offline  # noqa: PLC0415
     from teachers_teammate.infrastructure import addon_pip  # noqa: PLC0415
 
     def offline(*_args: object, **_kwargs: object) -> None:
-        raise AddonInstallError(InstallFailure.OFFLINE)
+        raise AddonInstallError(addon_offline())
 
     def no_spacy() -> None:
         raise ImportError("spacy is installed but cannot be loaded: packaging.requirements")
@@ -651,7 +652,7 @@ def test_addon_smoke_test_names_a_failed_install_and_a_failed_name_detection(
 
     assert exit_code == 1
     assert json.loads(out.read_text(encoding="utf-8"))["failed"] == [
-        "install privacy: offline",
+        "install privacy: There is no internet connection.",
         "name detection: ImportError: spacy is installed but cannot be loaded: "
         "packaging.requirements",
     ]

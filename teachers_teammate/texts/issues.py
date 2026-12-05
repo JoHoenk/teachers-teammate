@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from ..domain.requirements import IssueKind, RequirementIssue
 from .dialogs import TEXT_IN_INPUT_FOLDER
+from .messages import render
 
 NOTHING_TO_READ = (
     "Text recognition is switched off, and none of these files has text to use without it."
@@ -88,7 +89,9 @@ def issue_text(issue: RequirementIssue) -> str:
     if template is None:
         # A refusal or a connection error: the service's answer is the sentence, and it is the
         # one place that knows what it looked at.
-        return issue.reason or _QUOTING[issue.kind]
+        if issue.reason is not None:
+            return render(issue.reason)
+        return _QUOTING[issue.kind]
     name = issue.name or _UNNAMED.get(issue.kind, "")
     return template.format(name=name, model=issue.models[0] if issue.models else "")
 

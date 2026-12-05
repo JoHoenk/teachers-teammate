@@ -31,12 +31,7 @@ from ...domain.request_figures import RequestFigures
 from ...domain.request_profile import RequestProfile
 from ...domain.stages import Stage
 from ...exceptions import StageError, StageErrorKind
-from ...texts.review import (
-    EXPLANATIONS_MISSING,
-    PROOFREADING_FAILED,
-    PROOFREADING_NO_ANSWER,
-    UNCLEAR_FAILED,
-)
+from ...messages import Message, MessageKey, proofreading_failed, proofreading_no_answer
 from ..ports import Corrector, ModelPort, NotationReader
 from ._exchanges import Exchange, ProofreadContext, build_exchange
 
@@ -44,7 +39,9 @@ if TYPE_CHECKING:
     from ...domain.formatted_text import TextFormat
 
 
-_PARTIAL_WARNINGS: frozenset[str] = frozenset({EXPLANATIONS_MISSING, UNCLEAR_FAILED})
+_PARTIAL_WARNINGS: frozenset[MessageKey] = frozenset(
+    {MessageKey.EXPLANATIONS_MISSING, MessageKey.UNCLEAR_FAILED}
+)
 """The warnings of the steps whose failure costs part of the answer instead of the file."""
 
 
@@ -95,21 +92,24 @@ class ExchangeCorrector(Corrector):
         if self._on_figures is not None:
             for report in result.reports:
                 self._on_figures(report.figures)
-        warning = "\n".join(result.warnings) or None
+        warnings = result.warnings
         if result.failed:
             if any(report.failure == "transport" for report in result.reports):
                 raise StageError(
-                    warning or PROOFREADING_NO_ANSWER,
+                    warnings[0] if warnings else proofreading_no_answer(),
                     kind=StageErrorKind.PROVIDER,
                     stage=Stage.CORRECTION,
                 )
             return CorrectionOutcome(
-                text=transcription, review=None, warning=warning or PROOFREADING_FAILED, failed=True
+                text=transcription,
+                review=None,
+                warnings=warnings or (proofreading_failed(),),
+                failed=True,
             )
         return CorrectionOutcome(
             text=result.text,
             review=result.review,
-            warning=warning,
+            warnings=warnings,
             left_out=result.left_out,
             # A repaired answer is shorter than a complete one, like one whose step ② failed.
             fell_back=_partial(result.warnings) or result.left_out > 0,
@@ -120,14 +120,14 @@ class ExchangeCorrector(Corrector):
         return self._exchange.max_text_chars(self._context(language, text_format))
 
 
-def _partial(warnings: tuple[str, ...]) -> bool:
+def _partial(warnings: tuple[Message, ...]) -> bool:
     """Whether step ② or ③ ended without its answer.
 
     The answer then lacks what that step was asked for, so it is shorter than a complete one:
     the speed sample of such a file would undercount the answer length and is dropped.  The
     exchange's own warnings say so; a failed request that a retry recovered does not count.
     """
-    return any(warning in _PARTIAL_WARNINGS for warning in warnings)
+    return any(warning.key in _PARTIAL_WARNINGS for warning in warnings)
 
 
 class _NullPort:

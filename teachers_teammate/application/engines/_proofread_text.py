@@ -25,6 +25,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 import logging
+from pathlib import Path
 from typing import Protocol
 
 from ...domain.anonymization import (
@@ -37,19 +38,22 @@ from ...domain.formatted_text import TextFormat
 from ...domain.performance_estimate import SpeedStep
 from ...domain.proofreading.result import CorrectionOutcome
 from ...domain.proofreading.review import CorrectionReview, fits
+from ...domain.run_events import Events, NamesHidden, TextInParts
 from ...domain.stages import Stage
 from ...domain.task_text import Kind, Segment, locate, normalise
 from ...domain.text import Text
 from ...exceptions import AnonymizerError, RunStoppedError
 from ...messages import (
+    Message,
+    explanations_missing,
     kind_of,
     message_of,
     personal_info_removal_failed,
     personal_info_restore_failed,
+    personal_info_still_hidden,
+    review_unmatched,
 )
-from ...texts import report as report_text
-from ...texts.review import EXPLANATIONS_MISSING, REVIEW_UNMATCHED, personal_info_still_hidden
-from ..ports import Corrector, NameHider, Reporter
+from ..ports import Corrector, NameHider
 from ._chunking import join_warnings, merged_review
 
 _logger = logging.getLogger(__name__)
@@ -59,8 +63,8 @@ def hide_personal_info(
     anonymizer: NameHider | None,
     text: str,
     *,
-    stage: Stage | str = "",
-    reporter: Reporter,
+    stage: Stage | None = None,
+    events: Events | None = None,
     before_model: bool = False,
 ) -> tuple[str, AnonymizationMap]:
     """Hide personal data in *text* before a model sees it (no-op without an anonymizer).
@@ -80,11 +84,11 @@ def hide_personal_info(
     try:
         anonymized, anon_map = anonymizer.anonymize(text)
     except Exception as exc:  # spaCy and name-model errors vary; report them per file
-        raise AnonymizerError(personal_info_removal_failed(message_of(exc)), stage=stage) from exc
-    if before_model:
-        reporter.status(report_text.anonymized_before(stage))
-    else:
-        reporter.status(report_text.personal_info_removed(len(anon_map)))
+        raise AnonymizerError(
+            personal_info_removal_failed(message_of(exc)), stage=stage or ""
+        ) from exc
+    if events is not None:
+        events(NamesHidden(step=stage, hidden=len(anon_map), before_model=before_model))
     return anonymized, anon_map
 
 
@@ -109,10 +113,12 @@ def restore_personal_info(
         raise AnonymizerError(personal_info_restore_failed(message_of(exc)), stage=stage) from exc
 
 
-def names_left_hidden(text: str, anon_map: AnonymizationMap) -> str:
-    """Return the warning about personal data still hidden in *text*, or ``""``."""
-    left = leftover_placeholders(text, anon_map)
-    return personal_info_still_hidden(left) if left else ""
+def names_left_hidden(text: str, anon_map: AnonymizationMap) -> Message | None:
+    """Return the warning about personal data still hidden in *text*, or ``None``."""
+    left = tuple(leftover_placeholders(text, anon_map))
+    if not left:
+        return None
+    return personal_info_still_hidden(shown=", ".join(left[:3]), more=max(0, len(left) - 3))
 
 
 def restore_review(
@@ -183,10 +189,10 @@ class ProofreadOutcome:
     review: CorrectionReview | None
     """The explanations with the real names back, or ``None`` when they were dropped."""
 
-    warnings: tuple[str, ...]
+    warnings: tuple[Message, ...]
     """What the teacher should know: the answer's own warning, a dropped review, names left."""
 
-    stored_warning: str
+    stored_warnings: tuple[Message, ...]
     """The part of :attr:`warnings` that belongs to a stored result."""
 
     pieces: int | None
@@ -242,13 +248,13 @@ class ProofreadText:
         anonymizer: NameHider | None,
         language: str,
         *,
-        reporter: Reporter,
+        events: Events | None = None,
         sampler: SpeedSampler | None = None,
     ) -> None:
         self._corrector = corrector
         self._anonymizer = anonymizer
         self._language = language
-        self._reporter = reporter
+        self._events = events
         self._sampler = sampler
 
     def __call__(
@@ -256,7 +262,7 @@ class ProofreadText:
         text: str,
         text_format: TextFormat,
         *,
-        name: str = "",
+        file: Path | None = None,
         stop_requested: Callable[[], bool] | None = None,
         hide: Callable[[str, TextFormat], tuple[str, AnonymizationMap]] | None = None,
         passages: Sequence[str] = (),
@@ -267,7 +273,8 @@ class ProofreadText:
         Args:
             text: The transcription to proofread.
             text_format: Notation of *text*.
-            name: The document's name, for the log lines only; empty in a comparison.
+            file: The document, named in the log lines and the events; ``None`` in a
+                comparison.
             stop_requested: Asked before the request and after the hiding, so a run that the
                 teacher stopped does not wait for a full pass over the names.
             hide: The hiding, when the caller already has the text with its names replaced — a
@@ -284,9 +291,10 @@ class ProofreadText:
         """
         if stop_requested is not None and stop_requested():
             raise RunStoppedError()
+        name = "" if file is None else file.name
         if hide is None:
             sent_text, sent_map = hide_personal_info(
-                self._anonymizer, text, stage=Stage.CORRECTION, reporter=self._reporter
+                self._anonymizer, text, stage=Stage.CORRECTION, events=self._events
             )
         else:
             sent_text, sent_map = hide(text, text_format)
@@ -294,8 +302,8 @@ class ProofreadText:
         # A text that goes out in several pieces cannot be changed across a piece boundary;
         # say so before the requests start, so the teacher knows what to expect.
         pieces = self._requests_of(parts, sent_text, text_format)
-        if pieces is not None and pieces > 1:
-            self._reporter.status(report_text.proofreading_in_parts(name, pieces))
+        if self._events is not None and pieces is not None and pieces > 1:
+            self._events(TextInParts(parts=pieces, step=Stage.CORRECTION, file=file))
         if stop_requested is not None and stop_requested():  # the hiding may have taken a while
             raise RunStoppedError()
         if parts is None:
@@ -412,7 +420,7 @@ class ProofreadText:
                 return CorrectionOutcome(
                     text=whole,
                     review=None,
-                    warning=outcome.warning,
+                    warnings=outcome.warnings,
                     failed=True,
                 )
             outcomes.append(outcome)
@@ -474,18 +482,18 @@ class ProofreadText:
             for placeholder, original in sent_map.items()
             if placeholder in kept_text
         }
-        warnings: list[str] = [outcome.warning] if outcome.warning else []
+        warnings: list[Message] = list(outcome.warnings)
         if unmatched:
-            warnings.append(REVIEW_UNMATCHED)
+            warnings.append(review_unmatched())
         left_hidden = names_left_hidden(corrected, sent_map)
-        if left_hidden:
+        if left_hidden is not None:
             warnings.append(left_hidden)
         return ProofreadOutcome(
             outcome=outcome,
             text=corrected,
             review=review,
             warnings=tuple(warnings),
-            stored_warning="; ".join(w for w in (outcome.warning, left_hidden) if w),
+            stored_warnings=join_warnings(outcome.warnings, (left_hidden,) if left_hidden else ()),
             pieces=pieces,
             names_hidden=len(kept_map),
             sent_text=kept_text,
@@ -508,14 +516,14 @@ def _combined(
     reviews = [outcome.review for outcome in answerable if outcome.review is not None]
     merged, lost = merged_review(outcomes, [part.text for part in parts], whole, text_format)
     incomplete = lost or (bool(reviews) and len(reviews) < len(answerable))
-    warning = join_warnings(
-        *(outcome.warning for outcome in outcomes),
-        EXPLANATIONS_MISSING if incomplete else None,
+    warnings = join_warnings(
+        *(outcome.warnings for outcome in outcomes),
+        (explanations_missing(),) if incomplete else (),
     )
     return CorrectionOutcome(
         text="".join(outcome.text for outcome in outcomes),
         review=merged,
-        warning=warning,
+        warnings=warnings,
         left_out=sum(outcome.left_out for outcome in outcomes),
         fell_back=any(outcome.fell_back for outcome in outcomes),
     )

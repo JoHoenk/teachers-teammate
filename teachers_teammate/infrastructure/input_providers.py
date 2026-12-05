@@ -30,8 +30,13 @@ from ..domain.pdf_text_layer import (
     use_text_layer,
 )
 from ..domain.plain_text import decode_text, is_printable, printable_text, xml_safe_text
-from ..messages import kind_of
-from ..texts.run import PDF_NO_PAGES, text_layer_page_note
+from ..messages import (
+    Message,
+    kind_of,
+    pdf_no_pages,
+    pdf_text_layer_ignored,
+    pdf_text_layer_page,
+)
 
 _logger = logging.getLogger(__name__)
 
@@ -280,7 +285,7 @@ class PdfInputProvider(InputProvider):
         pdf = pdfium.PdfDocument(str(file_path))
         try:
             page_count = len(pdf)
-            text_layer_note: str | None = "text layer ignored (mode: never)"
+            text_layer_note: Message | None = pdf_text_layer_ignored()
             if self._text_layer != "never":
                 texts: list[str] = []
                 measured: list[PageTextStats] = []
@@ -310,10 +315,10 @@ class PdfInputProvider(InputProvider):
                     )
                 # The scan stops at the first page that rules the text layer out: the last one.
                 text_layer_note = (
-                    PDF_NO_PAGES
+                    pdf_no_pages()
                     if not measured
-                    else text_layer_page_note(
-                        len(measured), unusable_text_reason(measured[-1]) or ""
+                    else pdf_text_layer_page(
+                        len(measured), str(unusable_text_reason(measured[-1]) or "")
                     )
                 )
 

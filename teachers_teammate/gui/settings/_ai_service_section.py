@@ -41,6 +41,8 @@ from ...texts.models import (
     USE_SUGGESTION,
     asking_for_models_text,
     checking_models_text,
+    model_label,
+    model_tooltip,
     retiring_model_text,
     saved_model_not_offered_text,
 )
@@ -716,7 +718,11 @@ class AiServiceSection(QWidget):
         """
         groups: list[list[ModelItem]] = [
             [
-                ModelItem(text=model.id, label=model.label, tooltip=model.description)
+                ModelItem(
+                    text=model.id,
+                    label=model_label(model.label),
+                    tooltip=model_tooltip(model.description, model.current_version),
+                )
                 for model in listing.details
                 if model.group == group
             ]

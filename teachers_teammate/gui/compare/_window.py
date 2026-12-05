@@ -17,7 +17,7 @@ from dataclasses import dataclass
 import logging
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QComboBox,
@@ -35,13 +35,14 @@ from ...application.model_comparison import (
     CompareSource,
     ModelComparisonService,
 )
-from ...application.reporting import LoggingReporter
 from ...config import Config
 from ...domain.proofreading.model_comparison import Comparison, Option
 from ...domain.proofreading.option_marks import Verdict
+from ...domain.run_events import RemarkKind, RunEvent
 from ...messages import log_failure
 from ...texts import compare as txt
 from ...texts import dialogs as dlg
+from ...texts import report as report_text
 from ...texts.messages import render
 from .. import _dialogs, _theme
 from .._background import LatestTask
@@ -55,7 +56,8 @@ from .._handles import (
     COMPARE_USE_BUTTON,
     COMPARE_WINDOW,
 )
-from .._long_job import ABORTED
+from .._long_job import ABORTED, Failure, reason_text
+from .._run_log import log_lines
 from ._changes import ChangesPanel
 from ._job import CompareJob
 from ._models import ModelsPanel
@@ -106,33 +108,6 @@ class CompareHooks:
     ``False`` when the teacher declines, so nothing is asked."""
 
 
-class _Reporter(QObject):
-    """Carries the narrative of a proofreading to the window's progress line.
-
-    The unit reports from the job's thread; the line lives on the GUI thread, so the signal is
-    queued.  Warnings and errors go to the log, as a run's do: a model's row says what became of
-    it, and the log file keeps the rest.
-    """
-
-    said = Signal(str)
-
-    def __init__(self, parent: QObject) -> None:
-        super().__init__(parent)
-        self._log = LoggingReporter()
-
-    def status(self, line: str) -> None:
-        """Show a progress line of the answer that is being made."""
-        self.said.emit(line)
-
-    def warn(self, line: str) -> None:
-        """Write a warning of the answer down."""
-        self._log.warn(line)
-
-    def error(self, line: str) -> None:
-        """Write a failure of the answer down."""
-        self._log.error(line)
-
-
 class CompareWindow(QWidget):
     """The models of this computer, the answers stored for one text, and how they differ."""
 
@@ -150,8 +125,6 @@ class CompareWindow(QWidget):
         self._lists = LatestTask(self, network=True)
         self._models_pending = False
         self._listed: tuple[Candidate, ...] = ()
-        self._reporter = _Reporter(self)
-        self._reporter.said.connect(self._on_line)
         self.setWindowTitle(txt.TITLE)
         self.setObjectName(COMPARE_WINDOW)
         self._build()
@@ -444,10 +417,10 @@ class CompareWindow(QWidget):
             source,
             candidates,
             repeat=repeat,
-            reporter=self._reporter,
             parent=self,
         )
         self._job.line.connect(self._on_line)
+        self._job.progress.connect(self._on_event)
         self._job.row_done.connect(self._on_row_done)
         self._job.finished_ok.connect(lambda _result: self._on_job_done())
         self._job.finished_err.connect(self._on_job_failed)
@@ -458,6 +431,17 @@ class CompareWindow(QWidget):
         self._stop_btn.setEnabled(False)
         if self._job is not None:
             self._job.stop()
+
+    def _on_event(self, event: RunEvent) -> None:
+        """Show a progress line of the answer being made; keep a warning and a failure in the log.
+
+        A model's row says what became of it, and the log file keeps the rest.
+        """
+        lines = report_text.lines(event)
+        for line in lines:
+            if line.level is RemarkKind.STATUS:
+                self._on_line(line.text)
+        log_lines([line for line in lines if line.level is not RemarkKind.STATUS])
 
     def _on_row_done(self, ran: ComparedRun) -> None:
         """Say what became of one model, and show the answers stored so far."""
@@ -481,14 +465,14 @@ class CompareWindow(QWidget):
         self._end_job()
         self._hooks.say(txt.compare_done(self._name()))
 
-    def _on_job_failed(self, text: str) -> None:
+    def _on_job_failed(self, reason: Failure) -> None:
         """Show why the job ended early; the teacher's stop is not a failure of the app."""
         self._end_job()
-        if text == ABORTED:
+        if reason == ABORTED:
             self._line.setText(txt.STOPPED)
             self._hooks.say(txt.compare_stopped(self._name()))
         else:
-            self._line.setText(text)
+            self._line.setText(reason_text(reason))
 
     def _end_job(self) -> None:
         """Let the window be used again: the models that were not asked say so."""

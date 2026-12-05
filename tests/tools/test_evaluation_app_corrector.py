@@ -162,7 +162,7 @@ def test_the_tools_spec_of_a_setup_is_the_one_a_run_builds(tmp_path: Path) -> No
     )
     engines = text_engines(
         config,
-        reporter=MagicMock(),
+        events=None,
         samples=SampleStore(tmp_path / "samples.json"),
         model_store=ModelStore(tmp_path / "m"),
     )
@@ -360,7 +360,7 @@ def test_a_correct_only_corrector_sends_step_one_alone_and_returns_the_text_with
     assert client.systems == [CORRECT_SYSTEM]
     assert outcome.text == "Ich habe einen Hund."
     assert outcome.review is None
-    assert outcome.warning is None
+    assert outcome.warnings == ()
     assert not outcome.failed
 
 

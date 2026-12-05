@@ -24,6 +24,7 @@ from ..domain.hardware_profile import (
 )
 from ..domain.model_catalog import ModelCategory, ModelUses
 from ..domain.model_fit import ModelRole, Suitability
+from ..domain.model_listing import ModelLabel
 from ..messages import Message
 from .app import NAME
 from .review import REMOVE_PERSONAL_INFO
@@ -671,10 +672,27 @@ SUGGESTED_LABEL = "★ suggested"
 PINNED_LABEL = "pinned version"
 OWN_LABEL = "your model"
 
+_LABELS = {
+    ModelLabel.SUGGESTED: SUGGESTED_LABEL,
+    ModelLabel.PINNED: PINNED_LABEL,
+    ModelLabel.OWN: OWN_LABEL,
+}
+
+
+def model_label(label: ModelLabel | None) -> str:
+    """Return the short right-hand label of a model entry, if it has one."""
+    return _LABELS[label] if label is not None else ""
+
 
 def current_version_note(model_id: str) -> str:
     """Return the note that names the version a model's name stands for today."""
     return f"Currently {model_id}."
+
+
+def model_tooltip(description: str, current_version: str) -> str:
+    """Return an entry's tooltip: the service's description and the version behind the name."""
+    note = current_version_note(current_version) if current_version else ""
+    return f"{description} {note}".strip()
 
 
 # ── The privacy line under the AI models page's service list ──────────────────

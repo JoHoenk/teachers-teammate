@@ -18,7 +18,7 @@ this session, and a path under the home folder is written as ``~``, so a log can
 
 A line holds file names, stage names and exception text — never a document's text, a prompt or
 an access key (``tests/architecture/test_log_lines_carry_no_text.py`` guards that).  A sentence a
-teacher reads is not logged either: that is the ``Reporter``'s, from ``texts/``.
+teacher reads is not logged either: that is the teacher-facing line's, from ``texts/``.
 """
 
 from __future__ import annotations

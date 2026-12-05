@@ -41,7 +41,7 @@ def test_a_snapshot_lists_the_models_and_the_version(fake: FakeOllama) -> None:
     snapshot = _adapter().snapshot(fake.url)
 
     assert snapshot.tags == ["qwen3:8b", "gemma3:12b"]
-    assert (snapshot.version, snapshot.unreachable) == (fake.version, "")
+    assert (snapshot.version, snapshot.unreachable) == (fake.version, None)
 
 
 def test_every_snapshot_asks_the_server_again(fake: FakeOllama) -> None:
@@ -69,7 +69,7 @@ def test_a_server_that_cannot_be_asked_says_so_in_the_answer() -> None:
     snapshot = _adapter().snapshot(UNREACHABLE_URL, timeout=1)
 
     assert snapshot.tags == []
-    assert snapshot.unreachable
+    assert snapshot.unreachable is not None
 
 
 def test_a_timeout_reaches_the_request(fake: FakeOllama) -> None:

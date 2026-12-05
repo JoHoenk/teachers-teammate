@@ -29,7 +29,7 @@ from teachers_teammate.domain.install_item import InstallItem, InstallKind
 from teachers_teammate.domain.hardware_profile import HardwareDetection, HardwareProfile
 from teachers_teammate.domain.model_catalog import ModelCategory
 from teachers_teammate.domain.model_fit import ModelRole, best_model, writing_picks
-from teachers_teammate.domain.model_listing import ListedModel, ModelListing
+from teachers_teammate.domain.model_listing import ListedModel, ModelLabel, ModelListing
 from teachers_teammate.domain.name_models import (
     FALLBACK_SPACY_MODEL,
     SPACY_MODELS,
@@ -317,10 +317,15 @@ def commit_key(row, value: str) -> None:
 def curated_listing() -> ModelListing:
     """Return a curated Mistral answer: two current models, a pinned one, a fine-tuned one."""
     details = (
-        ListedModel("mistral-small-latest", "current", "★ suggested", "Small and fast."),
+        ListedModel(
+            "mistral-small-latest",
+            "current",
+            label=ModelLabel.SUGGESTED,
+            description="Small and fast.",
+        ),
         ListedModel("mistral-large-latest", "current"),
-        ListedModel("mistral-small-2506", "pinned", "pinned version"),
-        ListedModel("ft:mistral-small-latest:5f1c", "own", "your model"),
+        ListedModel("mistral-small-2506", "pinned", label=ModelLabel.PINNED),
+        ListedModel("ft:mistral-small-latest:5f1c", "own", label=ModelLabel.OWN),
     )
     return ModelListing(
         [model.id for model in details],

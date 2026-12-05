@@ -33,6 +33,7 @@ COMMON_SRCS = [
     "fakes/fake_sending_answers.py",
     "fakes/key_file.py",
     "fakes/memory_settings.py",
+    "fakes/recorded_events.py",
 ]
 
 #: What every test needs: the proofreading steps' schemas are pydantic models, the app reads its

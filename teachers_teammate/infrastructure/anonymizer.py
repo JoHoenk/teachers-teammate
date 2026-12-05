@@ -25,7 +25,7 @@ from ..domain.anonymization import (
 from ..domain.formatted_text import INLINE_TAG_ALTERNATION
 from ..domain.name_models import spacy_model_for
 from ..exceptions import AnonymizerError
-from ..texts.run import personal_info_pattern_invalid
+from ..messages import message_of, personal_info_pattern_invalid
 from . import system_locale
 from .spacy_models import SpacyModels
 
@@ -114,7 +114,7 @@ def _compiled_pattern(tag: str, pattern: str) -> re.Pattern[str]:
     try:
         return re.compile(pattern)
     except re.error as exc:
-        raise AnonymizerError(personal_info_pattern_invalid(tag, exc)) from exc
+        raise AnonymizerError(personal_info_pattern_invalid(tag, message_of(exc))) from exc
 
 
 @dataclass(frozen=True)

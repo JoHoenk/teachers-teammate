@@ -35,6 +35,7 @@ from .domain.ocr_engines import LOCAL_OCR_ENGINES
 from .domain.output_files import folder_problem
 from .domain.pdf_text_layer import PDF_TEXT_LAYER_MODES
 from .domain.providers import OLLAMA_PROVIDER, default_model
+from .domain.run_events import RemarkKind, RunEvent
 from .domain.stages import Stage
 from .exceptions import ConfigFileNotFoundError, ConfigFileParseError, ModelDownloadError
 from .messages import message_of
@@ -51,9 +52,9 @@ from .texts import addons as addon_text
 from .texts import check as check_text
 from .texts import cli as cli_text
 from .texts import dialogs as dlg
+from .texts import report as report_text
 from .texts import run as run_text
 from .texts.issues import issue_text
-from .texts.run import BATTERY_WARNING
 
 
 def _bounded_int(
@@ -633,24 +634,14 @@ def _preflight_exit(
     return None
 
 
-class StdoutReporter:
-    """The command line's console: ``status`` → stdout, ``warn``/``error`` → stderr.
+class _Console:
+    """The command line's console: what a run says goes to the terminal, line by line."""
 
-    The seam itself is :class:`~teachers_teammate.application.ports.Reporter`.  The window logs the
-    run's lines; here they go to the terminal.
-    """
-
-    def status(self, line: str) -> None:
-        """Show a line of progress."""
-        print(line, flush=True)
-
-    def warn(self, line: str) -> None:
-        """Show a warning."""
-        print(line, file=sys.stderr, flush=True)
-
-    def error(self, line: str) -> None:
-        """Show a failure."""
-        print(dlg.cli_error(line), file=sys.stderr, flush=True)
+    def __call__(self, event: RunEvent) -> None:
+        """Show *event*: a line of progress on stdout, a warning or a failure on stderr."""
+        for line in report_text.lines(event):
+            stream = sys.stdout if line.level is RemarkKind.STATUS else sys.stderr
+            print(line.text, file=stream, flush=True)
 
 
 def _folder_exit(args: argparse.Namespace, *, input_text: str, output_text: str) -> int | None:
@@ -724,9 +715,9 @@ def run_cli(
     )
 
     files = service.run.collect_input_files(config)
-    reporter = StdoutReporter()
+    said = _Console()
     if args.preview_only:
-        return service.run.run_preview_only(config, files, reporter=reporter).exit_code
+        return service.run.run_preview_only(config, files, events=said).exit_code
     # The one answer to "can this run start?", the same one the window asks.  A run over no
     # file says so itself, without asking a server or a key first.
     if files:
@@ -742,8 +733,7 @@ def run_cli(
         config,
         files,
         config_file=config_path,
-        reporter=reporter,
-        battery_warning=BATTERY_WARNING,
+        events=said,
     ).exit_code
 
 

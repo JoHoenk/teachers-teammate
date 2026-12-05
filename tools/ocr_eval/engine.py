@@ -33,6 +33,7 @@ from teachers_teammate.domain.request_figures import RequestFigures
 from teachers_teammate.domain.request_profile import OCR_TEMPERATURE
 from teachers_teammate.exceptions import OCRError, StageError
 from teachers_teammate.infrastructure.ppocr.detect import DetectorSettings
+from teachers_teammate.messages import message_of
 from teachers_teammate.tool_composition import (
     ToolRequests,
     tool_engines,
@@ -196,7 +197,7 @@ def readings_for(
         page_reader: Stands in for every engine's reader (a test's); ``None`` builds the app's.
     """
     figures = Figures()
-    client = tool_reading_client(url, figures.add)
+    client = tool_reading_client(url)
     detector = settings or DetectorSettings()
     pages = tool_page_ports(
         url,
@@ -207,7 +208,7 @@ def readings_for(
         page_reader=page_reader,
     )
     return Readings(
-        engines=tool_engines(url, client=client, wrap=wrap, pages=pages),
+        engines=tool_engines(url, client=client, wrap=wrap, pages=pages, figures=figures.add),
         requests=tool_requests(url),
         probe=probe or ServerProbe(url),
         figures=figures,
@@ -428,7 +429,7 @@ def _engine_error(exc: StageError) -> OCRError:
     cause = exc.__cause__
     if isinstance(cause, OCRError):
         return cause
-    return OCRError(exc.args[0] if exc.args else "")
+    return OCRError(message_of(exc))
 
 
 def _peak_memory_mb() -> int:

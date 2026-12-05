@@ -84,7 +84,7 @@ COMPLEX_FUNCTIONS: dict[str, int] = {
 WIDE_FUNCTIONS: dict[str, int] = {
     "teachers_teammate/application/model_recommendations.py"
     "::ModelRecommendationService.rate_ollama_models": 9,
-    "teachers_teammate/application/run/_service.py::RunService.run_selected": 9,
+    "teachers_teammate/application/run/_service.py::RunService.run_selected": 7,
     "teachers_teammate/application/speed_estimates.py::SpeedChoices._of": 9,
     "teachers_teammate/gui/_check_controller.py::CheckController.__init__": 9,
     "teachers_teammate/gui/_ocr_config_selector.py::OcrConfigSelector.__init__": 9,

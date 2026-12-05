@@ -14,10 +14,10 @@ from ..config import Config
 from ..domain.model_tags import short_model_name
 from ..domain.performance_estimate import TimeRange
 from ..domain.providers import is_self_hosted
+from ..domain.run_summary import FileOutcome
 from ..domain.stages import ProgressStage
 from ..texts import check as check_text
 from ._run_status import RunPace, RunProgress
-from ._types import FileDoneEvent
 
 
 class StopStage(Enum):
@@ -252,14 +252,13 @@ class RunSession:
         self.stage_label = check_text.PROGRESS_CORRECTING
         self.wait_shown = False
 
-    def file_done(self, event: FileDoneEvent) -> None:
+    def file_done(self, outcome: FileOutcome, ocr_s: float, correction_s: float) -> None:
         """Record one finished file: what it is called, how long it took, how far the bar is."""
-        outcome = event.outcome
         source_id = outcome.source_id
         self.names.append(outcome.name)
-        self.ocr_times.append(event.ocr_s)
-        self.correction_times.append(event.correction_s)
-        self.pace.file_done(event.total_s, self.pages.get(source_id, 1))
+        self.ocr_times.append(ocr_s)
+        self.correction_times.append(correction_s)
+        self.pace.file_done(ocr_s + correction_s, self.pages.get(source_id, 1))
         self.pending.discard(source_id)
         if self.current == source_id:
             self.current = ""

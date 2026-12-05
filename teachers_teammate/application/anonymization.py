@@ -292,7 +292,7 @@ class AnonymizationService:
         """Log *notice* unless the same settings were reported before.
 
         One diagnostic line, said once: the sentence a teacher reads for it is worded in
-        ``texts/addons.py`` by the run, which has a reporter.
+        ``texts/messages.py`` by whoever words the remark.
         """
         key = repr(notice)
         if key not in self._warned:

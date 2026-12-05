@@ -30,7 +30,7 @@ from teachers_teammate.infrastructure.preprocessing.recipes import RecipePrepare
 from teachers_teammate.infrastructure.speed_store import SampleStore
 from tests.conftest import make_config, text_engines
 from tests.fakes.fake_page_reader import FakePageReader
-from tests.fakes.fake_reporter import FakeReporter
+from tests.fakes.recorded_events import RecordedEvents
 
 
 def _dependencies(tmp_path: Path, *, store: ModelStore):
@@ -46,7 +46,7 @@ def _dependencies(tmp_path: Path, *, store: ModelStore):
             online=lambda _provider, _model, _url: False,
             model_files=store,
         ),
-        reporter=FakeReporter(),
+        events=RecordedEvents(),
     )
 
 
@@ -54,7 +54,7 @@ def _engines(config: Config, *, store: ModelStore, tmp_dir: Path | None = None, 
     """The engines of a run with *config*, over a model folder inside the test."""
     return text_engines(
         config,
-        reporter=parts.pop("reporter", FakeReporter()),
+        events=parts.pop("events", None),
         samples=SampleStore(config.output_dir.parent / "samples.json"),
         model_store=store,
         tmp_dir=tmp_dir,

@@ -15,6 +15,7 @@ from teachers_teammate.domain.freshness import (
     should_invalidate_preview_artifact,
 )
 from teachers_teammate.domain.pdf_text_layer import (
+    TextLayerFault,
     MAX_IMAGE_COVERAGE,
     MIN_FREEHAND_PATHS,
     PageTextStats,
@@ -345,20 +346,18 @@ def test_parse_pdf_text_layer(value: object, expected: str | None) -> None:
 @pytest.mark.parametrize(
     ("stats", "expected"),
     [
-        pytest.param(PageTextStats(0, 0.0, 0.0), "no embedded text", id="no_text"),
-        pytest.param(PageTextStats(5, 1.0, 0.0), "too little embedded text", id="little_text"),
-        pytest.param(PageTextStats(500, 0.2, 0.0), "embedded text is garbled", id="garbled"),
-        pytest.param(
-            PageTextStats(500, 1.0, 1.0), "contains images (scanned or pasted)", id="images"
-        ),
+        pytest.param(PageTextStats(0, 0.0, 0.0), TextLayerFault.NO_TEXT, id="no_text"),
+        pytest.param(PageTextStats(5, 1.0, 0.0), TextLayerFault.TOO_LITTLE_TEXT, id="little_text"),
+        pytest.param(PageTextStats(500, 0.2, 0.0), TextLayerFault.GARBLED, id="garbled"),
+        pytest.param(PageTextStats(500, 1.0, 1.0), TextLayerFault.IMAGES, id="images"),
         pytest.param(
             PageTextStats(500, 1.0, 0.0, has_content_annotations=True),
-            "contains annotations or form fields",
+            TextLayerFault.ANNOTATIONS,
             id="annotations",
         ),
         pytest.param(
             PageTextStats(500, 1.0, 0.0, freehand_path_count=MIN_FREEHAND_PATHS),
-            "contains hand-drawn strokes",
+            TextLayerFault.FREEHAND,
             id="strokes",
         ),
         pytest.param(PageTextStats(500, 1.0, 0.0), None, id="usable"),

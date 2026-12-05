@@ -10,7 +10,7 @@ from teachers_teammate.domain.engine_specs import CORRECTIONS_ONLY, ProofreadSpe
 from teachers_teammate.domain.proofreading.review import align, fits
 from teachers_teammate.exceptions import StageError, StageErrorKind
 from teachers_teammate.application.engines import ChunkingCorrector
-from teachers_teammate.messages import detail
+from teachers_teammate.messages import correct_failed, detail, explanations_missing
 from teachers_teammate.application.engines import ExchangeCorrector, TextFirstExchange
 from teachers_teammate.application.engines._corrector import build_exchange_corrector
 from tests.fakes.fake_port import FakePort, answer, explain, transport
@@ -88,7 +88,7 @@ def test_an_unusable_answer_is_an_outcome_that_keeps_the_source() -> None:
     assert outcome.failed is True
     assert outcome.text == SOURCE
     assert outcome.review is None
-    assert outcome.warning
+    assert outcome.warnings == (correct_failed(),)
 
 
 def test_a_long_text_is_split_by_the_budget_of_the_exchange() -> None:
@@ -156,7 +156,7 @@ def test_a_failed_explain_batch_marks_the_answer_as_partial() -> None:
     assert outcome.text == CORRECTED
     assert outcome.failed is False
     assert outcome.fell_back is True
-    assert outcome.warning is not None
+    assert outcome.warnings == (explanations_missing(),)
 
 
 def test_a_stop_during_the_explanations_reaches_the_caller() -> None:
@@ -190,8 +190,9 @@ def test_only_the_failure_warnings_of_steps_two_and_three_mark_an_answer_partial
     Then   only the failure warnings of steps ② and ③ count, not a formatting warning.
     """
     from teachers_teammate.application.engines._corrector import _partial  # noqa: PLC0415
+    from teachers_teammate.messages import unclear_failed, unstyled_warning  # noqa: PLC0415
 
     assert _partial(()) is False
-    assert _partial(("Part of the text lost its formatting.",)) is False
-    assert _partial(("Unclear wording could not be checked for this text.",)) is True
-    assert _partial(("Explanations are missing for part of the text.",)) is True
+    assert _partial((unstyled_warning(),)) is False
+    assert _partial((unclear_failed(),)) is True
+    assert _partial((explanations_missing(),)) is True

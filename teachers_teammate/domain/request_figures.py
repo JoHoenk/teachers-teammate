@@ -1,9 +1,8 @@
 """What one request to a model cost, as the server reported it.
 
 Every answer a model port returns carries them.  A step's report reads the token counts and the
-seconds today; a run's speed samples still come from the Ollama client's own statistics until the
-run's narrative becomes events.  A request that says nothing fills the fields with ``None`` rather
-than with zeroes that look measured.
+seconds; a run's speed samples are these figures of the requests its steps sent.  A request that
+says nothing fills the fields with ``None`` rather than with zeroes that look measured.
 
 Rates are not here: a speed is ``tokens / seconds``, computed where it is needed, so a reader that
 wants one does not have to guess which figures it may divide.
@@ -36,6 +35,13 @@ def fault_of(error: BaseException | None) -> RequestFault:
 class RequestFigures:
     """One request's numbers: how it ended, what it read and wrote, and how long each part took."""
 
+    model: str = ""
+    """The model the request was sent to, as the server knows it: ``""`` when the adapter does not
+    name one, which is what an online provider's figures say — a sample of this computer is only
+    ever the figures of a request to a server it can reach itself."""
+    waited: bool = False
+    """The request waited behind another model of the server, so ``load_seconds`` counts that wait
+    as well and is no measurement of loading."""
     done_reason: str = ""
     """Why the model stopped: ``"stop"`` for a complete answer, ``"length"`` when it ran out of
     room.  ``""`` when the server does not say."""

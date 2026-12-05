@@ -2,25 +2,34 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import logging
 from pathlib import Path
 
 import pytest
 
-from teachers_teammate.gui._worker import (
-    OCRWorker,
+from teachers_teammate.gui._long_job import LongJobThread
+from teachers_teammate.gui._worker import OCRWorker
+from teachers_teammate.domain.run_events import (
+    FileDone,
+    FileStarted,
+    FirstToken,
+    RunEvent,
+    RunFinished,
+    StepSource,
+    StepStarted,
 )
 from teachers_teammate.domain.run_summary import (
     FileOutcome,
     FileStatus,
-    KeepAwakeState,
     RunStatus,
     RunSummary,
 )
-from teachers_teammate.messages import MessageKey
+from teachers_teammate.domain.stages import ProgressStage
+from teachers_teammate.messages import MessageKey, detail
 from tests.conftest import make_config
+from tests.fakes.recorded_events import RecordedEvents
 
-from ._gui_harness import real_service
 from ._service_stubs import services_of
 
 
@@ -32,73 +41,75 @@ class _DummyAppService:
         *,
         stop_event=None,
         stop_after_file_event=None,
-        reporter=None,
-        progress=None,
-        battery_warning="",
+        events: Callable[[RunEvent], None],
     ) -> RunSummary:
         _ = stop_event
         _ = stop_after_file_event
-        _ = reporter
-        _ = battery_warning
-        source_id = "/tmp/a.png"
-        if progress is not None:
-            if progress.on_keep_awake:
-                progress.on_keep_awake(KeepAwakeState(enabled=True, held=True, on_battery=False))
-            if progress.on_file_started:
-                progress.on_file_started(source_id, "a.png", 1, 1)
-            if progress.on_stage_started:
-                progress.on_stage_started(source_id, "preprocessing")
-                progress.on_stage_started(source_id, "ocr")
-            if progress.on_ocr_done:
-                progress.on_ocr_done(source_id, "a.png")
-            if progress.on_file_done:
-                progress.on_file_done(
-                    FileOutcome(source_id, "a.png", FileStatus.SAVED, warnings=("a remark",))
+        source_id = Path("/tmp/a.png")
+        events(FileStarted(source_id, 1, 1))
+        events(StepStarted(ProgressStage.PREPROCESSING, StepSource.RUN, source_id))
+        events(StepStarted(ProgressStage.OCR, StepSource.RUN, source_id))
+        events(FirstToken(source_id))
+        events(
+            FileDone(
+                FileOutcome(
+                    str(source_id), "a.png", FileStatus.SAVED, warnings=(detail("a remark"),)
                 )
-        return RunSummary(succeeded=("a.png",))
+            )
+        )
+        summary = RunSummary(succeeded=("a.png",))
+        events(RunFinished(summary=summary))
+        return summary
+
+
+def _events_of(worker: OCRWorker) -> RecordedEvents:
+    """Connect *worker*'s one signal to a recorder and return the recorder."""
+    recorded = RecordedEvents()
+    worker.progress.connect(recorded)
+    return recorded
 
 
 @pytest.mark.gui
-def test_ocr_worker_emits_lifecycle_signals(qtbot, tmp_path: Path) -> None:
+def test_ocr_worker_passes_every_event_of_the_run_on(qtbot, tmp_path: Path) -> None:
     """
-    Given  an OCRWorker with a pipeline that emits one started/ocr-done/file-done cycle
+    Given  an OCRWorker with a run that says a few things and then ends
     When   run() is invoked
-    Then   file_started, ocr_done, file_done, keep_awake_changed and run_finished are emitted
+    Then   every event of the run arrives, in order, and one RunFinished ends it
     """
     cfg = make_config(tmp_path)
-    worker = OCRWorker(cfg, [Path("/tmp/a.png")], app_service=services_of(_DummyAppService()))
-
-    seen: dict[str, int] = {"started": 0, "ocr": 0, "done": 0, "awake": 0, "finished": 0}
-    worker.file_started.connect(lambda *_: seen.__setitem__("started", seen["started"] + 1))
-    worker.ocr_done.connect(lambda *_: seen.__setitem__("ocr", seen["ocr"] + 1))
-    worker.file_done.connect(lambda *_: seen.__setitem__("done", seen["done"] + 1))
-    worker.keep_awake_changed.connect(lambda *_: seen.__setitem__("awake", seen["awake"] + 1))
-    worker.run_finished.connect(lambda *_: seen.__setitem__("finished", seen["finished"] + 1))
+    worker = OCRWorker(cfg, [Path("/tmp/a.png")], run_service=services_of(_DummyAppService()).run)
+    recorded = _events_of(worker)
 
     worker.run()
     qtbot.wait(10)
 
-    assert seen == {"started": 1, "ocr": 1, "done": 1, "awake": 1, "finished": 1}
+    assert recorded.kinds() == [
+        "FileStarted",
+        "StepStarted",
+        "StepStarted",
+        "FirstToken",
+        "FileDone",
+        "RunFinished",
+    ]
 
 
 @pytest.mark.gui
-def test_ocr_worker_emits_stage_started_with_file_position(qtbot, tmp_path: Path) -> None:
+def test_ocr_worker_names_the_steps_of_a_file(qtbot, tmp_path: Path) -> None:
     """
-    Given  a pipeline that reports the preprocessing and OCR stages for a file
+    Given  a run that begins the preprocessing and the reading of one file
     When   run() is invoked
-    Then   stage_started is emitted for each stage with the file name and its idx/total
+    Then   each StepStarted event carries its step and the file
     """
     cfg = make_config(tmp_path)
-    worker = OCRWorker(cfg, [Path("/tmp/a.png")], app_service=services_of(_DummyAppService()))
-    stages: list[tuple] = []
-    worker.stage_started.connect(lambda *args: stages.append(args))
+    worker = OCRWorker(cfg, [Path("/tmp/a.png")], run_service=services_of(_DummyAppService()).run)
+    recorded = _events_of(worker)
 
     worker.run()
     qtbot.wait(10)
 
-    assert stages == [
-        ("/tmp/a.png", "a.png", "preprocessing", 1, 1),
-        ("/tmp/a.png", "a.png", "ocr", 1, 1),
+    assert [(e.step, e.file) for e in recorded.of(StepStarted)] == [
+        (ProgressStage.PREPROCESSING, Path("/tmp/a.png")),
+        (ProgressStage.OCR, Path("/tmp/a.png")),
     ]
 
 
@@ -121,7 +132,7 @@ def test_ocr_worker_passes_its_files(qtbot, tmp_path: Path) -> None:
     worker = OCRWorker(
         cfg,
         [Path("/tmp/a.png"), Path("/tmp/b.png")],
-        app_service=services_of(_CaptureAppService()),
+        run_service=services_of(_CaptureAppService()).run,
     )
 
     worker.run()
@@ -138,7 +149,7 @@ def test_ocr_worker_logs_a_crashed_run_and_reports_it(
     Given  an OCRWorker whose application service run path raises
     When   run() is invoked
     Then   the log file holds the error's type and frames but not its message, and
-           run_finished carries a failed RunSummary worded as a run that broke off
+           the closing event carries a failed RunSummary worded as a run that broke off
     """
     quoted = "boom over page forty-two"
 
@@ -147,15 +158,14 @@ def test_ocr_worker_logs_a_crashed_run_and_reports_it(
             raise RuntimeError(quoted)
 
     cfg = make_config(tmp_path)
-    worker = OCRWorker(cfg, [Path("/tmp/a.png")], app_service=services_of(_RaiseAppService()))
-
-    summaries: list[RunSummary] = []
-    worker.run_finished.connect(summaries.append)
+    worker = OCRWorker(cfg, [Path("/tmp/a.png")], run_service=services_of(_RaiseAppService()).run)
+    recorded = _events_of(worker)
 
     with caplog.at_level(logging.ERROR, logger="teachers_teammate.gui._worker"):
         worker.run()
         qtbot.wait(10)
 
+    summaries = [event.summary for event in recorded.of(RunFinished)]
     assert [(s.status, s.error.key if s.error else None) for s in summaries] == [
         (RunStatus.FAILED, MessageKey.RUN_BROKE_OFF)
     ]
@@ -172,19 +182,38 @@ def test_ocr_worker_file_done_event_carries_the_outcome(qtbot, tmp_path: Path) -
     """
     Given  a pipeline that reports a saved file with a remark
     When   run() is invoked
-    Then   the file_done event carries the run's outcome, not a copy of it
+    Then   the FileDone event carries the run's outcome, not a copy of it
     """
     worker = OCRWorker(
-        make_config(tmp_path), [Path("/tmp/a.png")], app_service=services_of(_DummyAppService())
+        make_config(tmp_path), [Path("/tmp/a.png")], run_service=services_of(_DummyAppService()).run
     )
-    events: list = []
-    worker.file_done.connect(events.append)
+    recorded = _events_of(worker)
 
     worker.run()
     qtbot.wait(10)
 
-    assert [event.outcome.status for event in events] == [FileStatus.SAVED]
-    assert [event.outcome.warnings for event in events] == [("a remark",)]
+    assert [event.outcome.status for event in recorded.of(FileDone)] == [FileStatus.SAVED]
+    assert [event.outcome.warnings for event in recorded.of(FileDone)] == [(detail("a remark"),)]
+
+
+@pytest.mark.gui
+def test_ocr_worker_is_a_long_job_that_carries_its_summary(tmp_path: Path) -> None:
+    """
+    Given  an OCRWorker
+    When   it runs to its end
+    Then   it is a LongJobThread whose result and finished_ok carry the run's summary
+    """
+    worker = OCRWorker(
+        make_config(tmp_path), [Path("/tmp/a.png")], run_service=services_of(_DummyAppService()).run
+    )
+    assert isinstance(worker, LongJobThread)
+    summaries: list[RunSummary] = []
+    worker.finished_ok.connect(summaries.append)
+
+    worker.run()
+
+    assert worker.result == RunSummary(succeeded=("a.png",))
+    assert summaries == [worker.result]
 
 
 @pytest.mark.gui
@@ -195,7 +224,7 @@ def test_ocr_worker_request_stop_sets_the_right_events(tmp_path: Path) -> None:
     Then   the first sets only the stop-after-file event, the second also "Stop now"
     """
     worker = OCRWorker(
-        make_config(tmp_path), [Path("/tmp/a.png")], app_service=services_of(_DummyAppService())
+        make_config(tmp_path), [Path("/tmp/a.png")], run_service=services_of(_DummyAppService()).run
     )
 
     worker.request_stop(now=False)
@@ -221,7 +250,7 @@ def test_ocr_worker_passes_both_stop_events_to_the_service(qtbot, tmp_path: Path
             return RunSummary()
 
     worker = OCRWorker(
-        make_config(tmp_path), [Path("/tmp/a.png")], app_service=services_of(_Capture())
+        make_config(tmp_path), [Path("/tmp/a.png")], run_service=services_of(_Capture()).run
     )
 
     worker.run()
@@ -236,31 +265,31 @@ def test_ocr_worker_file_done_event_carries_the_stopped_flag(qtbot, tmp_path: Pa
     """
     Given  a pipeline that reports a file as stopped
     When   run() is invoked
-    Then   the file_done event has stopped set and is no success
+    Then   the FileDone event has stopped set and is no success
     """
 
     class _Stopped(_DummyAppService):
-        def run_selected(self, _config, _files, *, progress=None, **_kwargs) -> RunSummary:
-            assert progress is not None and progress.on_file_done is not None
-            progress.on_file_done(
-                FileOutcome(
-                    "/tmp/a.png",
-                    "a.png",
-                    FileStatus.STOPPED,
-                    stopped_stage="correction",
+        def run_selected(self, _config, _files, *, events: Callable[[RunEvent], None], **_kwargs):
+            events(
+                FileDone(
+                    FileOutcome(
+                        "/tmp/a.png",
+                        "a.png",
+                        FileStatus.STOPPED,
+                        stopped_stage="correction",
+                    )
                 )
             )
             return RunSummary(stopped=("a.png",))
 
     worker = OCRWorker(
-        make_config(tmp_path), [Path("/tmp/a.png")], app_service=services_of(_Stopped())
+        make_config(tmp_path), [Path("/tmp/a.png")], run_service=services_of(_Stopped()).run
     )
-    events: list = []
-    worker.file_done.connect(events.append)
+    recorded = _events_of(worker)
 
     worker.run()
     qtbot.wait(10)
 
-    assert [(e.outcome.status, e.outcome.stopped_stage) for e in events] == [
+    assert [(e.outcome.status, e.outcome.stopped_stage) for e in recorded.of(FileDone)] == [
         (FileStatus.STOPPED, "correction")
     ]

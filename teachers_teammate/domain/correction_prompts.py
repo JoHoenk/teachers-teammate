@@ -197,6 +197,11 @@ def correct_system(variant: str = "") -> str:
         raise ValueError(f"no step ① prompt variant {variant!r} (known: {known})") from None
 
 
+#: What a provider says when a structured answer does not have the shape it asked for; the
+#: reason is quoted back to the model, so it is prompt text, not a sentence for the teacher.
+ANSWER_NOT_STRUCTURED = "the answer did not match the required structure"
+
+
 def repair_message(error: str) -> str:
     """Return what is appended to a request to ask for the same answer again, valid this time.
 

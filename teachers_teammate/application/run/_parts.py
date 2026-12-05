@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from ...domain.hardware_profile import HardwareDetection
     from ...domain.key_facts import KeyFacts
     from ...domain.ollama_address import ServerLocator
+    from ...domain.run_events import Events
     from ...domain.run_summary import KeepAwakeState
     from ..engines import JobAdditions, TextEngines
     from ..ports import (
@@ -32,7 +33,6 @@ if TYPE_CHECKING:
         OllamaClientFactory,
         PagePreparer,
         PageReader,
-        Reporter,
         ResultCache,
         RunClient,
         SpeedStore,
@@ -86,8 +86,8 @@ if TYPE_CHECKING:
 class RunDependencies:
     """What a run is given from outside; a run builds none of these itself."""
 
-    #: Where the run's narrative and its warnings go.  Required: a run has no line of its own.
-    reporter: Reporter
+    #: What the run says as it works, as the events its adapters word: a run has no line of its own.
+    events: Events
     #: The files a run reads: the ones a folder holds, and what one of them holds.
     reader: InputReader
     #: The results a run stores, one cache per output folder.
@@ -130,8 +130,5 @@ class RunDependencies:
     #: Whether the computer is kept awake for this run; the banner says so, and warns when the
     #: run is on battery power.
     keep_awake: KeepAwakeState | None = None
-    #: The sentence the banner and the window warn with on battery power; the adapter passes it,
-    #: so the run's warning and the window say the same line.
-    battery_warning: str = ""
     #: The hardware of the computer that runs Ollama; sizes the context window of local models.
     hardware: HardwareDetection | None = None

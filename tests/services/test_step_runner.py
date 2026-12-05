@@ -8,7 +8,6 @@ from pydantic import BaseModel
 
 from teachers_teammate.domain.context_budget import ContextBudget
 from teachers_teammate.domain.request_figures import RequestFigures
-from teachers_teammate.exceptions import TRUNCATED_MESSAGE
 from teachers_teammate.application.ports import PortAnswer, StepRequest
 from teachers_teammate.application.engines import StepRunner
 from tests.fakes.fake_port import FakePort, answer, cut_off, invalid, transport
@@ -75,7 +74,8 @@ def test_a_cut_off_answer_that_stays_cut_off_fails_the_step() -> None:
     """
     Given  a port whose answers are cut off
     When   the runner sends the request with two tries
-    Then   the step fails as truncated after exactly two requests, with the warning to show
+    Then   the step fails as truncated after exactly two requests, with no wording of the
+           port's own: the step says what a cut-off answer means
     """
     port = FakePort(cut_off(), cut_off())
 
@@ -83,7 +83,7 @@ def test_a_cut_off_answer_that_stays_cut_off_fails_the_step() -> None:
 
     assert outcome.value is None
     assert outcome.failure == "truncated"
-    assert outcome.error == TRUNCATED_MESSAGE
+    assert outcome.error == ""
     assert len(port.requests) == 2
 
 

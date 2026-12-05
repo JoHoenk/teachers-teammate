@@ -1,4 +1,4 @@
-"""What every stage of one file shares: the reporter, the stop, the cache and the language.
+"""What every stage of one file shares: the events, the stop, the cache and the language.
 
 A stage takes these once and then only what it does itself.  It raises
 :class:`~teachers_teammate.application.run._results.Stopped` when the teacher
@@ -13,10 +13,10 @@ from dataclasses import dataclass
 from pathlib import Path
 import threading
 
+from ...domain.run_events import Events, StepSource, StepStarted
 from ...domain.stages import ProgressStage
 from ...exceptions import StageError, StageErrorKind, stop_requested
 from ...messages import Message, message_of
-from ..ports import OnStageStartedFn, Reporter
 from ._freshness import CacheReconciliationService
 from ._samples import StepSampler
 
@@ -32,17 +32,15 @@ def stage_error(
 class StageShared:
     """The parts of one file's processing that every stage asks for."""
 
-    reporter: Reporter
     sampler: StepSampler
     cache_service: CacheReconciliationService
     language: str
+    events: Events
     stop_event: threading.Event | None = None
-    on_stage_started: OnStageStartedFn | None = None
 
     def notify(self, file: Path, stage: ProgressStage) -> None:
-        """Say that *stage* of *file* has started."""
-        if self.on_stage_started:
-            self.on_stage_started(str(file.resolve()), stage)
+        """Say that *stage* of *file* has started, run now."""
+        self.events(StepStarted(step=stage, source=StepSource.RUN, file=file))
 
     def stopping(self) -> bool:
         """Whether the teacher pressed "Stop now" (the other Stop only keeps new files away)."""

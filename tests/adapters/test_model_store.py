@@ -23,6 +23,7 @@ from teachers_teammate.infrastructure.onnx.store import (
     default_bundled_models_dir,
     default_models_dir,
 )
+from teachers_teammate.messages import download_too_large, message_of
 
 _BODIES = {"a.bin": b"alpha" * 1000, "b.yml": b"beta: 1\n"}
 
@@ -135,8 +136,10 @@ def test_a_body_longer_than_the_file_stops_the_download(tmp_path: Path) -> None:
     oversized = dict(_BODIES, **{"a.bin": _BODIES["a.bin"] + b"more" * 3000})
     store = ModelStore(tmp_path, http_get=_getter(oversized))
 
-    with pytest.raises(ModelDownloadError, match="more data than the file holds"):
+    with pytest.raises(ModelDownloadError) as raised:
         store.download([model])
+
+    assert message_of(raised.value) == download_too_large("a.bin")
 
     assert not store.is_installed(model)
     assert not list(store.folder(model).glob("*.part"))

@@ -13,14 +13,21 @@ from collections.abc import Callable
 import inspect
 import logging
 from pathlib import Path
+import json
 from typing import Any
 
 import pytest
+from hypothesis import given, settings
 
 from teachers_teammate import messages
+from teachers_teammate.domain.pdf_text_layer import TextLayerFault
+from teachers_teammate.domain.proofreading.review import ReviewCounts
+from teachers_teammate.domain.run_events import RemarkKind, ServerCheck
 from teachers_teammate.domain.stages import Stage
-from teachers_teammate.messages import Message, MessageKey
+from teachers_teammate.messages import Message, MessageKey, detail
 from teachers_teammate.texts import messages as wording
+from teachers_teammate.texts.report import lines, review_line
+from tests._properties import MESSAGES
 from tests._repo import repo_root
 
 #: The public functions of ``messages.py`` that are not a factory for one key.
@@ -29,7 +36,9 @@ _NOT_FACTORIES = frozenset(
         "kind_of",
         "log_failure",
         "log_once",
+        "message_from_record",
         "message_of",
+        "message_record",
         "plain_text",
         "reported_message",
         "reported_run_message",
@@ -138,16 +147,29 @@ def test_the_value_of_a_key_only_grows() -> None:
     assert {key.name: key.value for key in MessageKey} == {
         "DETAIL": "detail",
         "ADDONS_UPDATE_NEEDS_INSTALL": "addons_update_needs_install",
+        "ADDON_DISK_FULL": "addon_disk_full",
+        "ADDON_FILE_IN_USE": "addon_file_in_use",
+        "ADDON_OFFLINE": "addon_offline",
+        "ADDON_NO_VERSION": "addon_no_version",
+        "ADDON_MERGE_FAILED": "addon_merge_failed",
+        "ADDON_INSTALL_FAILED": "addon_install_failed",
+        "ADDON_DOWNLOAD_FAILED": "addon_download_failed",
         "SPACY_REQUIRED": "spacy_required",
         "SPACY_NOT_LOADABLE": "spacy_not_loadable",
         "PROVIDER_NOT_LOADED": "provider_not_loaded",
         "UNKNOWN_PROVIDER_ERROR": "unknown_provider_error",
         "DOWNLOAD_CANCELLED": "download_cancelled",
         "DOWNLOAD_DAMAGED": "download_damaged",
+        "DOWNLOAD_TOO_LARGE": "download_too_large",
+        "PDF_NO_PAGES": "pdf_no_pages",
+        "PDF_TEXT_LAYER_IGNORED": "pdf_text_layer_ignored",
+        "PDF_TEXT_LAYER_PAGE": "pdf_text_layer_page",
         "MODELS_NOT_DOWNLOADED": "models_not_downloaded",
         "READER_MODEL_MISMATCH": "reader_model_mismatch",
         "PACKAGE_NOT_INSTALLED": "package_not_installed",
         "MODEL_PULL_FAILED": "model_pull_failed",
+        "READER_PAGE_FAILED": "reader_page_failed",
+        "READER_NOT_DOWNLOADED": "reader_not_downloaded",
         "MODEL_LIST_NO_KEY": "model_list_no_key",
         "MODEL_LIST_KEY_REFUSED": "model_list_key_refused",
         "MODEL_LIST_NO_CONNECTION": "model_list_no_connection",
@@ -167,6 +189,7 @@ def test_the_value_of_a_key_only_grows() -> None:
         "OUTPUT_OVERWRITES_INPUT": "output_overwrites_input",
         "OUTPUT_READ_BACK_AS_INPUT": "output_read_back_as_input",
         "OUTPUT_REPLACES_ANOTHER": "output_replaces_another",
+        "PERSONAL_INFO_PATTERN_INVALID": "personal_info_pattern_invalid",
         "PERSONAL_INFO_REMOVAL_FAILED": "personal_info_removal_failed",
         "PERSONAL_INFO_RESTORE_FAILED": "personal_info_restore_failed",
         "PREPROCESSING_FAILED": "preprocessing_failed",
@@ -176,6 +199,28 @@ def test_the_value_of_a_key_only_grows() -> None:
         "OCR_FAILED": "ocr_failed",
         "INPUT_WITHOUT_CONTENT": "input_without_content",
         "INPUT_WITHOUT_UNITS": "input_without_units",
+        "FRAMING_WARNING": "framing_warning",
+        "LOST_TEXT_WARNING": "lost_text_warning",
+        "ADDED_TEXT_WARNING": "added_text_warning",
+        "UNSTYLED_WARNING": "unstyled_warning",
+        "EXPLANATIONS_MISSING": "explanations_missing",
+        "CORRECT_FAILED": "correct_failed",
+        "UNCLEAR_FAILED": "unclear_failed",
+        "PROOFREADING_FAILED": "proofreading_failed",
+        "PROOFREADING_NO_ANSWER": "proofreading_no_answer",
+        "CHUNK_FAILURE": "chunk_failure",
+        "CORRECTION_FAILED": "correction_failed",
+        "LEFT_OUT": "left_out",
+        "LEFT_OUT_ONE": "left_out_one",
+        "TOO_LONG_FOR_REVIEW": "too_long_for_review",
+        "EVALUATION_FAILED": "evaluation_failed",
+        "REVIEW_UNMATCHED": "review_unmatched",
+        "PERSONAL_INFO_STILL_HIDDEN": "personal_info_still_hidden",
+        "CONTEXT_TRUNCATED": "context_truncated",
+        "REVIEW_DOES_NOT_FIT": "review_does_not_fit",
+        "OUTPUT_NOT_SAVED": "output_not_saved",
+        "DOCX_FAILED": "docx_failed",
+        "TEXT_FILES_FAILED": "text_files_failed",
         "EMPTY_ANSWER": "empty_answer",
         "EMPTY_ANSWER_CUT_OFF": "empty_answer_cut_off",
         "ANSWER_ABANDONED": "answer_abandoned",
@@ -188,6 +233,11 @@ def test_the_value_of_a_key_only_grows() -> None:
         "NO_FIRST_TOKEN": "no_first_token",
         "NO_MODELS_INSTALLED": "no_models_installed",
         "UNREACHABLE": "unreachable",
+        "CHECK_CANNOT_CONNECT": "check_cannot_connect",
+        "CHECK_TIMED_OUT": "check_timed_out",
+        "CHECK_UNEXPECTED": "check_unexpected",
+        "VISION_NOT_SUPPORTED": "vision_not_supported",
+        "MODEL_NOT_LOADED": "model_not_loaded",
         "MODEL_NOT_COMPARED": "model_not_compared",
         "PROOFREADING_NOT_COMPARED": "proofreading_not_compared",
         "MARKS_NOT_REPLACED": "marks_not_replaced",
@@ -205,6 +255,10 @@ def test_the_value_of_a_key_only_grows() -> None:
         "RUN_NOT_READY": "run_not_ready",
         "UNEXPECTED_ERROR": "unexpected_error",
         "CONFIG_FILE_NOT_UTF8": "config_file_not_utf8",
+        "EVALUATION_NEEDS_CORRECTION": "evaluation_needs_correction",
+        "PERSONAL_INFO_NOT_REMOVED": "personal_info_not_removed",
+        "ANONYMIZER_EXTRA_MODEL_MISSING": "anonymizer_extra_model_missing",
+        "ANONYMIZER_EXTRA_MODEL_UNKNOWN": "anonymizer_extra_model_unknown",
     }
 
 
@@ -249,6 +303,170 @@ def test_a_run_that_may_not_write_there_names_the_problem() -> None:
         "Text files cannot be saved in the input folder: the next run would read them as new "
         "documents. Choose a different output folder."
     )
+
+
+def test_a_proofreading_says_what_it_made_of_its_answer() -> None:
+    """
+    Given  the remarks a proofreading makes about an answer it could not use, or kept only in part
+    When   each is shown
+    Then   it reads as it was released, because a stored result keeps it
+    """
+    assert str(messages.framing_warning()) == (
+        "The model answered with a remark around the text; keeping original text."
+    )
+    assert str(messages.lost_text_warning()) == (
+        "The model dropped part of the text; keeping original text."
+    )
+    assert str(messages.added_text_warning()) == (
+        "The model added text of its own; keeping original text."
+    )
+    assert str(messages.correct_failed()) == "Proofreading failed; keeping original text."
+    assert str(messages.proofreading_failed()) == (
+        "Proofreading failed; keeping the original text."
+    )
+    assert str(messages.proofreading_no_answer()) == (
+        "Proofreading failed; the model did not answer."
+    )
+    assert str(messages.chunk_failure()) == (
+        "Proofreading part of the text failed; keeping the original text."
+    )
+    assert str(messages.unstyled_warning()) == "Part of the text lost its formatting."
+    assert str(messages.explanations_missing()) == (
+        "Explanations are missing for part of the text."
+    )
+    assert str(messages.unclear_failed()) == ("Unclear wording could not be checked for this text.")
+
+
+def test_a_request_that_failed_says_which_step_it_was() -> None:
+    """
+    Given  a request of step ① and one of a content review that failed in transport
+    When   each warning is shown
+    Then   it names the step and the cause the transport gave it
+    """
+    assert str(messages.correction_failed(detail("connection timed out"))) == (
+        "Correction failed (connection timed out)."
+    )
+    assert str(messages.evaluation_failed(detail("cannot connect"))) == (
+        "Evaluation failed (cannot connect)."
+    )
+
+
+def test_a_review_says_what_it_left_out_of_the_text() -> None:
+    """
+    Given  a review that passed over passages, kept a stand-in, or could not be placed
+    When   each remark is shown
+    Then   it counts what it left and reads as it was released
+    """
+    assert str(messages.left_out(2, 5)) == (
+        "The AI did not proofread 2 passages (5 words); they stand as the student wrote them."
+    )
+    assert str(messages.left_out_one(5)) == (
+        "The AI did not proofread a passage (5 words); it stands as the student wrote it."
+    )
+    assert str(messages.personal_info_still_hidden("Mara", 2)) == (
+        "Personal info is still hidden in the text (Mara and 2 more). The AI changed those "
+        "stand-ins; check them before you use the text."
+    )
+    assert str(messages.review_unmatched()) == (
+        "The explanations could not be matched to the names in the text and were left out."
+    )
+    assert str(messages.too_long_for_review()) == (
+        "The text is too long for a content review with a local model."
+    )
+    assert str(messages.context_truncated()) == (
+        "The text was too long for the model's working memory."
+    )
+
+
+def test_a_run_says_what_it_could_not_store_or_write() -> None:
+    """
+    Given  a stored review that no longer fits the text, and output files that could not be written
+    When   each message is shown
+    Then   it names what failed and why, as it was released
+    """
+    assert str(messages.review_does_not_fit()) == (
+        "The stored proofreading no longer matches the text; its explanations were left out."
+    )
+    reason = detail("disk full")
+    assert str(messages.output_not_saved(reason)) == "Output files not saved: disk full"
+    assert str(messages.docx_failed(reason)) == "DOCX creation failed: disk full"
+    assert str(messages.text_files_failed(reason, "a.md")) == (
+        "Text file creation failed: disk full (already saved: a.md)"
+    )
+
+
+def test_the_built_in_reader_and_the_personal_info_list_say_what_they_ran_into() -> None:
+    """
+    Given  a page the built-in reader could not read, its missing model files and a pattern that
+           does not compile
+    When   each message is shown
+    Then   it says what to do, or names the pattern and the reason
+    """
+    assert str(messages.reader_page_failed()) == (
+        "The built-in reader could not process this page."
+    )
+    assert str(messages.reader_not_downloaded()) == (
+        "The built-in reader is not downloaded yet. Download it in the app's Add-ons settings, "
+        "or run: teachers-teammate --download-reader"
+    )
+    assert str(messages.personal_info_pattern_invalid("NAME", detail("bad group"))) == (
+        "Personal info pattern 'NAME' is not valid: bad group"
+    )
+
+
+def test_a_check_says_why_a_server_could_not_be_asked() -> None:
+    """
+    Given  a server that refused the connection, one that answered too late, and one that
+           failed in a way it cannot name
+    When   each message is shown
+    Then   it says what to do about a server, and quotes the reason it was given
+    """
+    assert str(messages.check_cannot_connect("http://host:11434")) == (
+        "Cannot connect to Ollama at http://host:11434 — is it running? "
+        "Use “Start Ollama” to start it."
+    )
+    assert str(messages.check_timed_out("http://host:11434")) == (
+        "Connection timed out at http://host:11434 — check URL and network"
+    )
+    assert str(messages.check_unexpected(detail("boom"))) == (
+        "Unexpected error contacting Ollama: boom"
+    )
+
+
+def test_a_run_says_what_it_made_of_the_model_that_reads_pages() -> None:
+    """
+    Given  a model that cannot read images, and one that is not in memory yet
+    When   each message is shown
+    Then   it warns about scans that may come out poor, or says the first page will be slow
+    """
+    assert str(messages.vision_not_supported("llama3")) == (
+        "Model 'llama3' may not support vision — it cannot read scans. OCR results may be poor."
+    )
+    assert str(messages.model_not_loaded("llava")) == (
+        "NOTE: 'llava' is not currently loaded in Ollama — "
+        "the first OCR request will be slow while the model loads."
+    )
+
+
+def test_an_add_on_install_says_why_it_failed() -> None:
+    """
+    Given  an install that failed for each reason the app can name
+    When   each message is shown
+    Then   it says what happened and what to do about it
+    """
+    assert str(messages.addon_disk_full()) == "There is not enough space on the disk."
+    assert str(messages.addon_file_in_use()) == (
+        "A file in the add-on folder is in use. Close the app and try again."
+    )
+    assert str(messages.addon_offline()) == "There is no internet connection."
+    assert str(messages.addon_no_version()) == (
+        "No version of this add-on fits this version of the app. Look for an app update."
+    )
+    assert str(messages.addon_merge_failed()) == (
+        "The add-on could not be put in the add-on folder. Check the free space and try again."
+    )
+    assert str(messages.addon_install_failed()) == "The installation failed."
+    assert str(messages.addon_download_failed()) == "The model could not be downloaded."
 
 
 def test_a_message_without_a_language_prints_its_key_and_data() -> None:
@@ -302,6 +520,46 @@ def test_a_message_keeps_its_own_copy_of_its_data() -> None:
     assert hash(built) == hash(message)
     assert built.args["url"] == "http://host"
     assert len({built, message}) == 1
+
+
+@settings(max_examples=25, deadline=None)
+@given(MESSAGES)
+def test_a_stored_message_reads_back_as_itself(message: Message) -> None:
+    """
+    Given  a message of any key, with data of every kind one carries
+    When   a store writes it as a record and reads that record back
+    Then   it is the message that went in, nested messages included
+    """
+    assert messages.message_from_record(messages.message_record(message)) == message
+
+
+@settings(max_examples=25, deadline=None)
+@given(MESSAGES)
+def test_a_stored_message_survives_the_json_it_is_written_as(message: Message) -> None:
+    """
+    Given  a message of any key
+    When   the record is written as JSON text and read back
+    Then   it is the message that went in: a message holds only what JSON holds
+    """
+    written = json.dumps(messages.message_record(message))
+
+    assert messages.message_from_record(json.loads(written)) == message
+
+
+def test_a_record_of_a_key_this_version_does_not_know_reads_as_none(caplog) -> None:
+    """
+    Given  a record naming a key that no version of the app has
+    When   a store reads it
+    Then   it is no message, and a line says so without naming the key it could not word
+    """
+    with caplog.at_level(logging.WARNING, logger="teachers_teammate.messages"):
+        read = messages.message_from_record({"key": "a_sentence_of_a_later_version", "args": {}})
+
+    assert read is None
+    assert [line.getMessage() for line in caplog.records] == [
+        "A stored remark names a sentence this version cannot word"
+    ]
+    assert "a_sentence_of_a_later_version" not in caplog.text
 
 
 def test_the_message_an_error_carries_comes_back() -> None:
@@ -497,15 +755,16 @@ def test_a_failure_nobody_wrote_is_written_by_log_once_once(caplog) -> None:
 
 
 def _imported_names() -> set[str]:
-    """Return every name the sources outside ``domain`` and ``texts`` import from ``messages``.
+    """Return every name the sources outside ``texts`` import from ``messages``.
 
     A name that only looks the same (a local variable, a function of ``texts``) is not a use.
+    A value of ``domain`` builds its own message, so ``domain`` counts.
     """
     imported: set[str] = set()
     package = repo_root() / "teachers_teammate"
     for path in package.rglob("*.py"):
         relative = path.relative_to(package).as_posix()
-        if relative.startswith(("domain/", "texts/")):
+        if relative.startswith("texts/"):
             continue
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if (
@@ -613,3 +872,54 @@ def test_a_run_that_broke_off_words_a_foreign_error_as_the_run_sentence() -> Non
     assert messages.reported_run_message(RuntimeError(worded)) == worded
     foreign = messages.reported_run_message(RuntimeError("Anna wrote this"))
     assert foreign == messages.run_broke_off()
+
+
+@pytest.mark.parametrize(
+    ("counts", "line"),
+    [
+        (ReviewCounts(), ""),
+        (ReviewCounts(minor=1), "1 minor correction"),
+        (ReviewCounts(minor=3), "3 minor corrections"),
+        (ReviewCounts(listed=1, minor=2), "1 change"),
+        (ReviewCounts(listed=7, unclear=2), "7 changes, 2 unclear"),
+        (ReviewCounts(unclear=1), "0 changes, 1 unclear"),
+    ],
+)
+def test_a_files_review_is_summed_up_in_one_line(counts: ReviewCounts, line: str) -> None:
+    """
+    Given  the counts of a file's review
+    When   they are worded
+    Then   minor corrections are named only when nothing else is, and no counts say nothing
+    """
+    assert review_line(counts) == line
+
+
+def test_every_reason_against_a_text_layer_has_its_words() -> None:
+    """
+    Given  every reason a page can rule out a PDF's text layer
+    When   the notes are shown
+    Then   each names the page, and no two read the same
+    """
+    said = [str(messages.pdf_text_layer_page(2, fault)) for fault in TextLayerFault]
+
+    assert all(note.startswith("page 2: ") for note in said)
+    assert len(set(said)) == len(TextLayerFault)
+
+
+def test_the_server_check_words_a_warning_once_and_a_note_as_progress() -> None:
+    """
+    Given  a model that cannot read images and is not in memory yet
+    When   the run's server check is worded
+    Then   one warning carries one prefix, and the note is a line of progress
+    """
+    findings = (messages.vision_not_supported("m"), messages.model_not_loaded("m"))
+
+    said = lines(ServerCheck(findings=findings))
+
+    assert [line.level for line in said] == [
+        RemarkKind.WARNING,
+        RemarkKind.STATUS,
+        RemarkKind.STATUS,
+    ]
+    assert said[0].text.startswith("WARNING: Model 'm'")
+    assert said[1].text.startswith("NOTE: 'm'")

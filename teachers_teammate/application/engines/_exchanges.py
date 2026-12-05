@@ -21,6 +21,7 @@ from ...domain.formatted_text import TextFormat
 from ...domain.proofreading.result import ExchangeCost, StepName, StepReport
 from ...domain.proofreading.review import CorrectionReview
 from ...domain.request_profile import RequestProfile
+from ...messages import Message
 from ..ports import ModelPort, NotationReader
 
 
@@ -68,7 +69,7 @@ class ExchangeResult:
     """The corrected text, in the notation of the source."""
     review: CorrectionReview | None = None
     """The explanations and the unclear expressions, or ``None`` when there are none."""
-    warnings: tuple[str, ...] = ()
+    warnings: tuple[Message, ...] = ()
     """What the teacher should know about this file, in the order it happened."""
     failed: bool = False
     """``True``: keep the source text and store nothing — a half-corrected text is never stored."""

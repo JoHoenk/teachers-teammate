@@ -29,6 +29,7 @@ from teachers_teammate.domain.formatted_text import TextFormat
 from teachers_teammate.domain.proofreading.result import ExchangeCost, StepName, StepReport
 from teachers_teammate.domain.proofreading.review import CorrectionReview
 from teachers_teammate.domain.request_profile import RequestProfile
+from teachers_teammate.messages import Message, detail
 
 from ...core.modes import Step
 from .correction import request_messages
@@ -161,7 +162,7 @@ class OneRequestExchange:
         if outcome.failure == "transport":
             return ExchangeResult(
                 text=source,
-                warnings=(_failure(outcome),),
+                warnings=(detail(_failure(outcome)),),
                 failed=True,
                 reports=outcome.reports,
             )
@@ -225,11 +226,11 @@ def _placed(
     corrected, unplaced = splice(source, sentences.sentences)
     if sentences.sentences and len(unplaced) == len(sentences.sentences):
         return None
-    warnings: tuple[str, ...] = ()
+    warnings: tuple[Message, ...] = ()
     if unplaced:
         count = len(unplaced)
         noun = "suggestion" if count == 1 else "suggestions"
-        warnings = (f"{count} {noun} could not be placed in the text.",)
+        warnings = (detail(f"{count} {noun} could not be placed in the text."),)
     review: CorrectionReview = edit_review(source, corrected, sentences, text_format)
     return ExchangeResult(text=corrected, review=review, warnings=warnings, reports=reports)
 
@@ -246,13 +247,13 @@ def _text_result(
         merged = FALLBACK_WARNING if warning is None else f"{FALLBACK_WARNING} {warning}"
         return ExchangeResult(
             text=text,
-            warnings=(merged,),
+            warnings=(detail(merged),),
             failed=warning is not None,
             reports=reports,
         )
     return ExchangeResult(
         text=text,
-        warnings=(warning,) if warning else (),
+        warnings=(detail(warning),) if warning else (),
         failed=warning is not None,
         reports=reports,
     )

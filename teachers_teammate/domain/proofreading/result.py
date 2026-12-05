@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Literal
 
+from ...messages import Message
 from ..request_figures import RequestFigures
 from .review import CorrectionReview
 
@@ -145,7 +146,8 @@ class CorrectionOutcome:
 
     text: str
     review: CorrectionReview | None = None
-    warning: str | None = None
+    warnings: tuple[Message, ...] = ()
+    """What the teacher should know about this proofreading, in the order it happened."""
     failed: bool = False
     """``True`` when the model answered unusably (or a tool's one-request corrector failed) and
     *text* is the unchanged source: such an outcome is reported but never stored as a finished

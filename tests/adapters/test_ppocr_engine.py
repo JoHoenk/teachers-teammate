@@ -14,8 +14,13 @@ from teachers_teammate.domain.local_models import LocalModel
 from teachers_teammate.exceptions import ModelMissingError, OCRError, RunStoppedError
 from teachers_teammate.infrastructure.ppocr.detect import DetectorSettings
 from teachers_teammate.infrastructure.ppocr.engine import PpOcrProcessor
-from teachers_teammate.messages import MessageKey
-from teachers_teammate.texts.run import READER_PAGE_FAILED
+from teachers_teammate.messages import (
+    MessageKey,
+    detail,
+    message_of,
+    reader_not_downloaded,
+    reader_page_failed,
+)
 
 _CHARS = ["a", "b", "c"]  # classes: blank, a, b, c, space → 5
 
@@ -33,7 +38,7 @@ class _FakeStore:
     def file(self, _model: LocalModel, name: str) -> Path:
         """Return the planted file, or raise as the real store does."""
         if self._missing:
-            raise ModelMissingError("not downloaded")
+            raise ModelMissingError(detail("not downloaded"))
         return self._folder / name
 
 
@@ -224,8 +229,10 @@ def test_missing_models_raise_model_missing(tmp_path: Path) -> None:
     """
     reader = _reader(tmp_path, _FakeRecogniser([1]), missing=True)
 
-    with pytest.raises(ModelMissingError, match="not downloaded"):
+    with pytest.raises(ModelMissingError) as raised:
         reader.process_image(_page(tmp_path))
+
+    assert message_of(raised.value) == reader_not_downloaded()
 
 
 def test_wrong_class_count_raises_ocr_error(tmp_path: Path) -> None:
@@ -302,4 +309,4 @@ def test_a_failing_net_raises_the_one_sentence_the_teacher_can_read(tmp_path: Pa
     with pytest.raises(OCRError) as raised:
         reader.process_image(_page(tmp_path))
 
-    assert str(raised.value) == READER_PAGE_FAILED
+    assert message_of(raised.value) == reader_page_failed()

@@ -11,7 +11,6 @@ from __future__ import annotations
 import json
 
 from teachers_teammate.domain.context_budget import ContextBudget
-from teachers_teammate.exceptions import TRUNCATED_MESSAGE
 from teachers_teammate.application.ports import PortAnswer, StepRequest
 from teachers_teammate.messages import Message, detail
 
@@ -35,7 +34,7 @@ def explain(*notes: tuple[int, str, str]) -> str:
 
 def cut_off() -> PortAnswer:
     """Return an answer the context window cut off."""
-    return PortAnswer(failure="truncated", error=TRUNCATED_MESSAGE)
+    return PortAnswer(failure="truncated")
 
 
 def transport(cause: Message | None = None) -> PortAnswer:

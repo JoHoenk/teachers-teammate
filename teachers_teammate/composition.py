@@ -64,7 +64,6 @@ from .application.ports import (
 from .application.providers import ProviderService
 from .application.reader import ReaderService
 from .application.releases import ReleaseService
-from .application.reporting import LoggingReporter
 from .application.run import (
     CheckServices,
     EngineJob,
@@ -84,6 +83,7 @@ from .application.speed_test import SpeedTest, SpeedTestParts, windows_of
 from .application.stored_results import StoredResults
 from .cache_keys import correction_key
 from .domain.ocr_engines import ENGINE_OLLAMA, ENGINE_PPOCR
+from .domain.run_events import Events, Remark
 from .infrastructure import logging_setup, power, qt_log, system_locale
 from .infrastructure.addon_imports import inject_packages_dir
 from .infrastructure.addon_staging import prepare_packages_dir_once
@@ -127,7 +127,6 @@ from .infrastructure.teacher_work_store import TeacherWorkStore
 from .infrastructure.test_page import draw_test_page
 from .run_rules import resolve_run_windows
 from .settings_schema import DEFAULTS, LogDetail
-from .texts.addons import anonymizer_notice
 from .texts.issues import issue_text
 
 if TYPE_CHECKING:
@@ -142,7 +141,6 @@ if TYPE_CHECKING:
         NotationReader,
         PageReader,
         ProofreadingUnit,
-        Reporter,
     )
     from .config import Config
     from .domain.anonymization import AnonymizerNotice
@@ -520,7 +518,7 @@ def _speed_test_parts(parts: _Parts, providers: ProviderService) -> SpeedTestPar
             job,
             model_files=parts.model_store,
             llm=_llm_with_keys(parts.keys),
-            reporter=LoggingReporter(),
+            events=None,
             engines=EngineParts(),
         )
 
@@ -702,7 +700,7 @@ class RunPorts:
 def run_dependencies(
     ports: RunPorts,
     *,
-    reporter: Reporter,
+    events: Events,
     task_text: TaskTextMarker | None = None,
 ) -> RunDependencies:
     """Assemble what one run is handed: its ports, its stores and the builder of its engines.
@@ -715,7 +713,7 @@ def run_dependencies(
     model_files = ports.model_files or ModelStore()
     llm = ports.llm or _llm_with_keys(ApiKeys(CredentialStore()))
     return RunDependencies(
-        reporter=reporter,
+        events=events,
         reader=ports.reader or InputFiles(),
         result_cache=ports.result_cache or ResultFolders(),
         samples=ports.samples or SampleStore(),
@@ -725,7 +723,7 @@ def run_dependencies(
             _engines_for,
             model_files=model_files,
             llm=llm,
-            reporter=reporter,
+            events=events,
             engines=ports.engines or EngineParts(),
         ),
         preparer_for=lambda tmp_dir, save_steps: _build_page_preparer(
@@ -751,7 +749,7 @@ def _engines_for(
     *,
     model_files: ModelStore,
     llm: LlmBuilder,
-    reporter: Reporter,
+    events: Events | None,
     engines: EngineParts,
 ) -> TextEngines:
     """Assemble one job's text engines, as a run, the comparison and the speed test ask them.
@@ -784,7 +782,7 @@ def _engines_for(
         llm=llm,
         notation=OcrOutputPostprocessor(),
         pages=pages,
-        reporter=reporter,
+        events=events,
         engines=engines,
     )
 
@@ -841,7 +839,7 @@ def _text_engines(
     llm: LlmBuilder,
     notation: NotationReader,
     pages: PagePorts | None,
-    reporter: Reporter,
+    events: Events | None,
     engines: EngineParts,
 ) -> TextEngines:
     """Return one job's text engines: the connections, windows, sinks and page ports it asks."""
@@ -850,7 +848,7 @@ def _text_engines(
         online=job.online,
         notation=notation,
         windows=job.windows,
-        sinks=EngineSinks(reporter=reporter, sampler=job.added.sampler, figures=job.added.figures),
+        sinks=EngineSinks(events=events, sampler=job.added.sampler, figures=job.added.figures),
         pages=pages,
         additions=replace(job.added, corrector=engines.corrector, evaluator=engines.evaluator),
     )
@@ -955,11 +953,11 @@ def _run(
         model_files=parts.model_store,
     )
 
-    def dependencies(*, reporter: Reporter) -> RunDependencies:
+    def dependencies(*, events: Events) -> RunDependencies:
         """Return what one run is handed: its stores, its ports and its engines' builder."""
         return run_dependencies(
             ports,
-            reporter=reporter,
+            events=events,
             task_text=TaskTextService(
                 state_store_factory=lambda config: parts.result_cache.documents_of(
                     config.output_dir
@@ -1028,7 +1026,7 @@ def _comparison(
             facts=facts,
             run=run,
             ollama=parts.servers,
-            reporter=LoggingReporter(),
+            events=None,
         )
     )
     candidates = ComparisonCandidates(
@@ -1056,27 +1054,27 @@ def _proofreading_unit(
     """
 
     def unit_for(
-        config: Config, *, reporter: Reporter, stop_event: threading.Event | None = None
+        config: Config, *, events: Events | None = None, stop_event: threading.Event | None = None
     ) -> ProofreadingUnit:
         """Return the unit that proofreads one text with *config*, as a run's does."""
         collector = RunStatsCollector(config.ollama_url, parts.samples.add, now_stamp)
-        # What the server reports about a request becomes a sample of this machine's speed, as a
-        # run's does, so the AI models page learns every model the teacher tried.
-        client = OllamaClient(
-            config.ollama_url, cancel_event=stop_event, stats_sink=collector.record
-        )
+        client = OllamaClient(config.ollama_url, cancel_event=stop_event)
         names = None
         if config.anonymization_enabled:
             names, notice = anonymizer(config)
-            if notice is not None:
-                reporter.warn(anonymizer_notice(notice))
+            if notice is not None and events is not None:
+                events(Remark(message=notice.message))
         job = EngineJob(
             client=client,
             # A comparison reads no pages, so it has no page ports and nothing to refuse.
             tmp_dir=None,
             save_steps=False,
             refusal=lambda _spec: "",
-            added=JobAdditions(names=names, sampler=StepSampler(collector)),
+            # What the answers report becomes samples of this machine's speed, as a run's do, so
+            # the AI models page learns every model the teacher tried.
+            added=JobAdditions(
+                names=names, sampler=StepSampler(collector), figures=collector.record
+            ),
             # The window a run with these settings would use: the key computed here is its key.
             windows=resolve_run_windows(
                 config,
@@ -1089,7 +1087,7 @@ def _proofreading_unit(
             job,
             model_files=parts.model_store,
             llm=_llm_with_keys(parts.keys),
-            reporter=reporter,
+            events=events,
             engines=EngineParts(),
         )
         return engines.proofreader(engines.proofread_spec(config))

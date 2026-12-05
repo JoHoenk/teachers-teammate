@@ -74,7 +74,7 @@ def _document(
             preprocess_steps=(),
             text_format=text_format,
             answer_review=review,
-            answer_warning="",
+            answer_warnings=(),
             sent={},
             page_images=tuple(str(page) for page in pages),
             original_images=(),

@@ -33,7 +33,7 @@ from ..domain.ollama_discovery import (
 from ..domain.ollama_snapshot import SNAPSHOT_TTL_S, ServerSnapshot
 from ..domain.system_facts import ServerActivity, generating
 from ..exceptions import OllamaUnreachableError
-from ..messages import cannot_reach, detail
+from ..messages import cannot_reach
 
 if TYPE_CHECKING:
     from .ports import OllamaProgram, OllamaServer, ServerDiscovery
@@ -197,8 +197,8 @@ class OllamaServerService:
             snapshot = self.cached_snapshot(key)
         else:
             snapshot = self.snapshot(key, timeout=timeout)
-            if snapshot.unreachable:
-                raise OllamaUnreachableError(cannot_reach(key, detail(snapshot.reason)))
+            if snapshot.unreachable is not None:
+                raise OllamaUnreachableError(cannot_reach(key, snapshot.unreachable))
         digest = "" if snapshot is None else snapshot.digest_of(tag)
         if digest:
             with self._lock:
@@ -256,7 +256,7 @@ class OllamaServerService:
         normalized = normalize_ollama_url(url)
         generation = self.generation(normalized)
         snapshot = self._server.snapshot(normalized, timeout=STATUS_TIMEOUT_S)
-        answered = not snapshot.unreachable
+        answered = snapshot.unreachable is None
         if answered and snapshot.version:
             self.hold(normalized, snapshot, generation=generation)
         server = self._locate(normalized)

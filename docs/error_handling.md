@@ -30,6 +30,19 @@ for an `OSError`, its `errno` and `strerror` — and nothing else. An expected e
 foreign one (`detail`) logs the bare key, not the foreign words. Either line names the kinds
 of the errors it was raised from, so the root cause stays visible.
 
+## A remark is a message
+
+Everything a run says besides a file's outcome — a remark, a warning, something that did not work —
+is a `Message`: a key and its data, never a sentence. It travels as one through the engines and the
+run, and the values they hand on carry it (`FileOutcome`, `Evaluation`, `CorrectionOutcome`, the
+document state's `answer_warnings` and `evaluation_warnings`). It is stored as one, through
+`messages.message_record` and `messages.message_from_record`; a key's value becomes a file format,
+so a released key never changes. Only `texts` words it.
+
+A remark therefore holds no document text: its key and the counts, languages and names its factory
+takes. A sentence stored before keys existed reads back as `detail(text)` and shows as it
+did.
+
 ## Nothing is lost
 
 `start_logging()` (`infrastructure/logging_setup.py`) installs the nets of the process, once:
@@ -117,7 +130,8 @@ setting, and an override holds for the whole session. The General page offers No
 `errors` is reachable by the flag and the environment.
 
 The window keeps no pane of log lines: a run's story is kept in the file alone (logger
-`RUN_LOGGER`), where a `Reporter` line is status at INFO, warning at WARNING and error at ERROR.
+`RUN_LOGGER`, `gui/_run_log.py`), where a line is written at the level it carries — status at
+INFO, warning at WARNING, error at ERROR — so a warning is not lost among the successes.
 What the teacher watches of a run is the progress bar, the rows and the status bar, which shows
 the last success line — a document saved, a stored result expired.
 

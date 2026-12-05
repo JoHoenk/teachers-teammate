@@ -32,6 +32,7 @@ from teachers_teammate.domain.formatted_text import PLAIN
 from teachers_teammate.domain.offset_map import OffsetMap
 from teachers_teammate.domain.proofreading.result import ExchangeKind
 from teachers_teammate.domain.providers import OLLAMA_PROVIDER
+from teachers_teammate.messages import detail
 from teachers_teammate.tool_composition import tool_connections, tool_notation
 
 from ..core import axes
@@ -250,7 +251,7 @@ class ReplayExchange:
         entry = self._stored[source]
         if entry.failed:
             return ExchangeResult(
-                text=source, failed=True, warnings=(entry.warning,) if entry.warning else ()
+                text=source, failed=True, warnings=(detail(entry.warning),) if entry.warning else ()
             )
         result = self._inner.review(source, entry.corrected, ctx)
         return replace(result, left_out=entry.left_out) if entry.left_out else result

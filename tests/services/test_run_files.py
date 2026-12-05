@@ -15,14 +15,15 @@ from teachers_teammate.domain.proofreading.review import (
     EditNote,
     UnclearNote,
 )
+from teachers_teammate.domain.run_events import FileDone, FileStarted
 from teachers_teammate.domain.run_summary import RunStatus, RunSummary
 from teachers_teammate.domain.run_summary import FileOutcome, FileStatus
 from teachers_teammate.domain.text import Text
 from teachers_teammate.domain.text import text_of
-from teachers_teammate.messages import detail
+from teachers_teammate.messages import MessageKey, detail
 from teachers_teammate.application.run._files import run_files
 from teachers_teammate.application.run._results import ProcessingResult
-from tests.fakes.fake_reporter import FakeReporter
+from tests.fakes.recorded_events import RecordedEvents
 
 # ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -58,7 +59,7 @@ def test_run_files_all_succeed(tmp_path: Path) -> None:
         [f1, f2],
         process_file=_success,
         cleanup_tmp=MagicMock(),
-        reporter=FakeReporter(),
+        events=RecordedEvents(),
     )
     assert summary.succeeded == ("a.png", "b.png")
     assert summary.failed == ()
@@ -84,7 +85,7 @@ def test_run_files_one_failure(tmp_path: Path) -> None:
         [f1, f2],
         process_file=process,
         cleanup_tmp=MagicMock(),
-        reporter=FakeReporter(),
+        events=RecordedEvents(),
     )
 
     assert "ok.png" in summary.succeeded
@@ -107,24 +108,25 @@ def test_run_files_an_unexpected_error_fails_only_its_file(
             raise ValueError("the stage broke")
         return _success(path)
 
-    done: list[FileOutcome] = []
+    done = RecordedEvents()
     with caplog.at_level(logging.ERROR):
         summary = run_files(
             files,
             process_file=process,
             cleanup_tmp=MagicMock(),
-            on_file_done=done.append,
-            reporter=FakeReporter(),
+            events=done,
         )
 
     assert summary.succeeded == ("one.png", "three.png")
     assert summary.failed == ("two.png",)
-    assert [event.status for event in done] == [
+    outcomes = [event.outcome for event in done.of(FileDone)]
+    assert [outcome.status for outcome in outcomes] == [
         FileStatus.SAVED,
         FileStatus.FAILED,
         FileStatus.SAVED,
     ]
-    assert done[1].error is not None and str(done[1].error).startswith("An unexpected error")
+    error = outcomes[1].error
+    assert error is not None and error.key is MessageKey.UNEXPECTED_ERROR
     assert any("the stage broke" in line for line in caplog.text.splitlines())
 
 
@@ -146,7 +148,7 @@ def test_run_files_leaves_a_control_exception_to_the_caller(
             [tmp_path / "a.png"],
             process_file=process,
             cleanup_tmp=MagicMock(),
-            reporter=FakeReporter(),
+            events=RecordedEvents(),
         )
 
 
@@ -154,7 +156,7 @@ def test_run_files_a_skipped_file_is_neither_succeeded_nor_failed(tmp_path: Path
     """
     Given  two files and process_file reports the second as skipped
     When   run_files is called
-    Then   the second is listed under skipped only, and on_file_done carries the status
+    Then   the second is listed under skipped only, and its FileDone carries the status
     """
     f1 = tmp_path / "text.txt"
     f2 = tmp_path / "scan.png"
@@ -164,14 +166,13 @@ def test_run_files_a_skipped_file_is_neither_succeeded_nor_failed(tmp_path: Path
             return ProcessingResult(False, detail("Needs text recognition"), skipped=True)
         return _success(path)
 
-    done: list = []
+    done = RecordedEvents()
 
     summary = run_files(
         [f1, f2],
         process_file=process,
         cleanup_tmp=MagicMock(),
-        on_file_done=done.append,
-        reporter=FakeReporter(),
+        events=done,
     )
 
     assert (summary.succeeded, summary.failed, summary.skipped) == (
@@ -179,62 +180,61 @@ def test_run_files_a_skipped_file_is_neither_succeeded_nor_failed(tmp_path: Path
         (),
         ("scan.png",),
     )
-    assert [event.status for event in done] == [FileStatus.SAVED, FileStatus.SKIPPED]
+    assert [event.outcome.status for event in done.of(FileDone)] == [
+        FileStatus.SAVED,
+        FileStatus.SKIPPED,
+    ]
 
 
-# ── Callbacks ─────────────────────────────────────────────────────────────
+# ── What the run says ─────────────────────────────────────────────────────
 
 
 @pytest.mark.use_case("Batch_OCR_Processing")
-def test_run_files_on_file_started_called_per_file(tmp_path: Path) -> None:
+def test_run_files_says_which_file_it_starts(tmp_path: Path) -> None:
     """
-    Given  two files and an on_file_started callback
+    Given  two files
     When   run_files is called
-    Then   on_file_started is called with (source_id, name, idx, total) for each file
+    Then   one FileStarted event per file names the file, its place and how many there are
     """
     f1 = tmp_path / "x.png"
     f2 = tmp_path / "y.png"
-    on_started = MagicMock()
+    events = RecordedEvents()
 
     run_files(
         [f1, f2],
         process_file=_success,
         cleanup_tmp=MagicMock(),
-        on_file_started=on_started,
-        reporter=FakeReporter(),
+        events=events,
     )
 
-    assert on_started.call_count == 2
-    first_call_args = on_started.call_args_list[0][0]
-    source_id, name, idx, total = first_call_args
-    assert name == "x.png"
-    assert idx == 1
-    assert total == 2
+    assert [(event.file.name, event.number, event.total) for event in events.of(FileStarted)] == [
+        ("x.png", 1, 2),
+        ("y.png", 2, 2),
+    ]
 
 
 @pytest.mark.use_case("Batch_OCR_Processing")
-def test_run_files_on_file_done_called_per_file(tmp_path: Path) -> None:
+def test_run_files_says_how_each_file_ended(tmp_path: Path) -> None:
     """
-    Given  two files and an on_file_done callback
+    Given  one file that is saved with the document it wrote
     When   run_files is called
-    Then   on_file_done is called once per file with a FileOutcome
+    Then   one FileDone event carries the outcome and the files that were written
     """
     f1 = tmp_path / "doc.png"
-    on_done = MagicMock()
+    events = RecordedEvents()
 
     run_files(
         [f1],
         process_file=_success,
         cleanup_tmp=MagicMock(),
-        on_file_done=on_done,
-        reporter=FakeReporter(),
+        events=events,
     )
 
-    assert on_done.call_count == 1
-    result = on_done.call_args[0][0]
-    assert isinstance(result, FileOutcome)
-    assert result.name == "doc.png"
-    assert result.status is FileStatus.SAVED
+    done = events.of(FileDone)
+    assert len(done) == 1
+    assert done[0].outcome.name == "doc.png"
+    assert done[0].outcome.status is FileStatus.SAVED
+    assert done[0].saved == ("doc.docx",)
 
 
 # ── Stop event ─────────────────────────────────────────────────────────────
@@ -257,7 +257,7 @@ def test_run_files_stop_event_set_skips_all_files(tmp_path: Path) -> None:
         process_file=process_file,
         cleanup_tmp=MagicMock(),
         stop_event=stop,
-        reporter=FakeReporter(),
+        events=RecordedEvents(),
     )
 
     process_file.assert_not_called()
@@ -277,7 +277,7 @@ def test_run_files_stop_after_file_lets_the_current_file_finish(tmp_path: Path) 
     """
     files = [tmp_path / "a.png", tmp_path / "b.png", tmp_path / "c.png"]
     stop_after = threading.Event()
-    reporter = MagicMock()
+    events = RecordedEvents()
 
     def process(path: Path) -> ProcessingResult:
         stop_after.set()
@@ -288,13 +288,14 @@ def test_run_files_stop_after_file_lets_the_current_file_finish(tmp_path: Path) 
         process_file=process,
         cleanup_tmp=MagicMock(),
         stop_after_file_event=stop_after,
-        reporter=reporter,
+        events=events,
     )
 
     assert summary.succeeded == ("a.png",)
     assert summary.not_started == ("b.png", "c.png")
     assert summary.status is RunStatus.STOPPED
-    reporter.status.assert_any_call("\nStopped by user: 2 file(s) not started.")
+    # One file's turn began, and the two left over never started.
+    assert [event.file.name for event in events.of(FileStarted)] == ["a.png"]
 
 
 def test_run_files_stop_on_the_last_file_after_it_finished_is_done(tmp_path: Path) -> None:
@@ -314,7 +315,7 @@ def test_run_files_stop_on_the_last_file_after_it_finished_is_done(tmp_path: Pat
         process_file=process,
         cleanup_tmp=MagicMock(),
         stop_after_file_event=stop_after,
-        reporter=FakeReporter(),
+        events=RecordedEvents(),
     )
 
     assert summary.status is RunStatus.DONE
@@ -324,13 +325,13 @@ def test_run_files_a_stopped_file_is_neither_succeeded_nor_failed(tmp_path: Path
     """
     Given  two files and process_file reports the first as stopped by "Stop now"
     When   run_files is called
-    Then   it is listed under stopped only, no error is logged, on_file_done carries the status,
+    Then   it is listed under stopped only, no error is logged, its FileDone carries the status,
            and the second file is not started
     """
     f1 = tmp_path / "a.png"
     f2 = tmp_path / "b.png"
     stop = threading.Event()
-    done: list = []
+    done = RecordedEvents()
 
     def process(path: Path) -> ProcessingResult:
         stop.set()
@@ -347,16 +348,16 @@ def test_run_files_a_stopped_file_is_neither_succeeded_nor_failed(tmp_path: Path
         process_file=process,
         cleanup_tmp=MagicMock(),
         stop_event=stop,
-        on_file_done=done.append,
-        reporter=FakeReporter(),
+        events=done,
     )
 
     assert summary.stopped == ("a.png",)
     assert summary.failed == ()
     assert summary.not_started == ("b.png",)
     assert summary.status is RunStatus.STOPPED
-    assert [event.status for event in done] == [FileStatus.STOPPED]
-    assert done[0].stopped_stage == "proofreading"
+    stopped = [event.outcome for event in done.of(FileDone)]
+    assert [outcome.status for outcome in stopped] == [FileStatus.STOPPED]
+    assert stopped[0].stopped_stage == "proofreading"
 
 
 # ── cleanup_tmp always called ──────────────────────────────────────────────
@@ -375,7 +376,7 @@ def test_run_files_cleanup_called_after_success(tmp_path: Path) -> None:
         [f],
         process_file=_success,
         cleanup_tmp=cleanup,
-        reporter=FakeReporter(),
+        events=RecordedEvents(),
     )
 
     cleanup.assert_called_once()
@@ -396,7 +397,7 @@ def test_run_files_cleanup_called_even_when_stopped(tmp_path: Path) -> None:
         process_file=MagicMock(),
         cleanup_tmp=cleanup,
         stop_event=stop,
-        reporter=FakeReporter(),
+        events=RecordedEvents(),
     )
 
     cleanup.assert_called_once()
@@ -414,7 +415,7 @@ def test_run_files_empty_list_returns_empty_and_cleans_up(tmp_path: Path) -> Non
         [],
         process_file=MagicMock(),
         cleanup_tmp=cleanup,
-        reporter=FakeReporter(),
+        events=RecordedEvents(),
     )
 
     assert summary == RunSummary()
@@ -423,12 +424,12 @@ def test_run_files_empty_list_returns_empty_and_cleans_up(tmp_path: Path) -> Non
 
 def test_run_files_reports_the_outcome_without_the_texts(tmp_path: Path) -> None:
     """
-    Given  a file whose result carries Markdown text and an on_file_done callback
+    Given  a file whose result carries Markdown text
     When   run_files is called
-    Then   the FileOutcome it receives names the file and its status, and carries no text
+    Then   the FileDone it says names the file and its status, and carries no text
     """
     f1 = tmp_path / "doc.png"
-    on_done = MagicMock()
+    events = RecordedEvents()
 
     def _markdown(_file: Path) -> ProcessingResult:
         return ProcessingResult(
@@ -439,12 +440,12 @@ def test_run_files_reports_the_outcome_without_the_texts(tmp_path: Path) -> None
         [f1],
         process_file=_markdown,
         cleanup_tmp=MagicMock(),
-        on_file_done=on_done,
-        reporter=FakeReporter(),
+        events=events,
     )
 
-    on_done.assert_called_once()
-    result = on_done.call_args[0][0]
+    done = events.of(FileDone)
+    assert len(done) == 1
+    result = done[0].outcome
     assert isinstance(result, FileOutcome)
     assert result.source_id == str(f1.resolve())
     assert result.status is FileStatus.SAVED
@@ -456,8 +457,8 @@ def test_run_files_reports_the_counts_of_the_diff_not_of_the_notes(tmp_path: Pat
     Given  a result whose single note explains an edit that the word diff splits in two hunks,
            plus one unclear expression
     When   run_files(
-               reporter=FakeReporter(),
-           ) reports the file
+               events=RecordedEvents(),
+                  ) reports the file
     Then   the summary line counts the two hunks and the unclear expression
     """
     review = CorrectionReview(
@@ -488,13 +489,13 @@ def test_run_files_reports_the_counts_of_the_diff_not_of_the_notes(tmp_path: Pat
         corrected=Text.plain_text("She met her friends."),
         answer_review=review,
     )
-    reporter = MagicMock()
+    events = RecordedEvents()
 
     run_files(
         [tmp_path / "doc.png"],
         process_file=lambda _p: result,
         cleanup_tmp=lambda: None,
-        reporter=reporter,
+        events=events,
     )
 
-    reporter.status.assert_any_call("       \u2192 2 changes, 1 unclear")
+    assert "       \u2192 2 changes, 1 unclear" in events.texts()

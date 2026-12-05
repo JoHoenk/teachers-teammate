@@ -134,7 +134,7 @@ def test_an_answer_without_explanations_is_stored_with_a_warning(
     assert state is not None
     assert state.correction_done is True
     assert state.answer_text == CORRECTED
-    assert state.answer_warning
+    assert state.answer_warnings
 
 
 @pytest.mark.use_case("Config_Aware_Cache_Reuse")

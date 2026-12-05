@@ -9,6 +9,7 @@ import pytest
 
 from teachers_teammate.exceptions import ModelDownloadCancelledError
 from teachers_teammate.gui import _long_job
+from teachers_teammate.messages import Message, detail
 
 
 class _Job(_long_job.LongJobThread):
@@ -21,8 +22,8 @@ class _Job(_long_job.LongJobThread):
     def work(self) -> Any:
         return self._work(self)
 
-    def error_text(self, exc: BaseException) -> str:
-        return f"the job failed: {exc}"
+    def failure_message(self, exc: BaseException) -> Message:
+        return detail(f"the job failed: {exc}")
 
 
 @pytest.fixture(autouse=True)
@@ -54,11 +55,11 @@ def test_a_finished_job_carries_its_result(qtbot) -> None:
 
 
 @pytest.mark.gui
-def test_a_failed_job_reports_the_sentence_of_its_error_text(qtbot) -> None:
+def test_a_failed_job_reports_the_message_it_makes_of_the_failure(qtbot) -> None:
     """
     Given  a job whose work raises
     When   it runs
-    Then   finished_err carries the sentence the job makes of the failure, and nothing
+    Then   finished_err carries the message the job makes of the failure, and nothing
            reported success
     """
 
@@ -73,8 +74,19 @@ def test_a_failed_job_reports_the_sentence_of_its_error_text(qtbot) -> None:
 
     job.run()
 
-    assert errors == ["the job failed: no such model"]
+    assert errors == [detail("the job failed: no such model")]
     assert results == []
+
+
+@pytest.mark.gui
+def test_a_failure_is_worded_where_it_is_shown() -> None:
+    """
+    Given  a failure a job reports and a stop
+    When   a window makes the line it shows for it
+    Then   the failure's message is worded and a stop says "aborted"
+    """
+    assert _long_job.reason_text(detail("download failed")) == "download failed"
+    assert _long_job.reason_text(_long_job.ABORTED) == _long_job.ABORTED
 
 
 @pytest.mark.gui

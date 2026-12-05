@@ -9,9 +9,9 @@ change keeps are in `CONTRIBUTING.md`; the explanations in {doc}`development` an
 Add the contract to `application/ports.py`, implement it in `infrastructure/` and build it in the
 composition root. What runs per file is a `<name>.py` in `application/run/` (`_reading.py`,
 `_proofreading.py`, `_review.py`, `_output.py`), which `FileProcessor.process()` calls in order;
-each stage takes what it uses plus `StageShared` (reporter, stop event, stage callback, cache
-service, language) and returns its result as a frozen dataclass from its module. A stage that
-cannot do its work raises `StageError` with its `kind` and `stage`
+each stage takes what it uses plus `StageShared` (the event sink, the stop event, the sampler, the
+cache service, the language) and returns its result as a frozen dataclass from its module. A stage
+that cannot do its work raises `StageError` with its `Message`, its `kind` and its `stage`
 (`exceptions.py`); `FileProcessor.process()` has the one `except` that turns it into a `FAILED`
 file, and turns `Stopped` into a stopped result. What a stage produced with a remark is an outcome,
 not an exception. The name a teacher reads for it goes into `texts/app.py:STAGE_TITLES`; the layers
@@ -87,7 +87,8 @@ name is needed as a value only through `OLLAMA_PROVIDER`.
 
 `Config.recognition_enabled` is not part of `OcrConfig`, so no cache key changes. Off:
 `RecognitionSwitchedOffError` → `ProcessingResult.skipped` → `RunSummary.skipped` →
-`FileDoneEvent.skipped`. Gate anything that needs the OCR model/engine on it.
+`FileDone(outcome.status is FileStatus.SKIPPED)`. Gate anything that needs the OCR model/engine on
+it.
 `RunChecks` (`application/run/_preflight.py`) works out what a run can use; it opens PDFs,
 so background thread only. See {doc}`development` → "Text recognition switch".
 
@@ -120,6 +121,17 @@ so background thread only. See {doc}`development` → "Text recognition switch".
 ("Stop now"); `OllamaClient(cancel_event=)` cancels the request; `RunStoppedError` is a fast exit
 only, the event is the truth. Wording in `gui/_run_status.py`. See {doc}`development` →
 "Stopping a run and run outcomes"
+
+## A run event
+
+What a run says while it works is a domain value: a frozen dataclass in `domain/run_events.py`,
+listed in its `RunEvent` union, sent through the one `events` callable the run is handed. It
+carries facts, never a sentence and no clock. Its line is one branch under `texts/report.py:lines`,
+which also names the level (status, warning, error), and that one function words the command line
+and the window alike. `lines` and the window's dispatch name every event, so `ty` fails on one
+that is missing. Hold it in the golden of `tests/integration/test_run_narrative.py`: one fake
+run's lines, in order, to the byte. Which events a run sends is in {doc}`architecture` →
+"Run events".
 
 ## Task text (the printed text of a worksheet)
 

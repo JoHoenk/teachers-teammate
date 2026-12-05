@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -11,8 +12,11 @@ from teachers_teammate.domain.performance_estimate import SpeedStep
 from teachers_teammate.domain.proofreading.edits import EditPart, edits
 from teachers_teammate.domain.proofreading.result import CorrectionOutcome
 from teachers_teammate.domain.proofreading.review import CorrectionReview, edit_note
+from teachers_teammate.domain.stages import Stage
 from teachers_teammate.domain.text import Text
 from teachers_teammate.exceptions import AnonymizerError, RunStoppedError
+from teachers_teammate.messages import personal_info_still_hidden
+from teachers_teammate.texts import report as report_text
 from teachers_teammate.application.engines import (
     ProofreadText,
     hide_personal_info,
@@ -110,20 +114,18 @@ class _NamingAnonymizer(NameHider):
         return text
 
 
-class _Reporter:
-    """Records the status lines a proofreading writes."""
+class _Events:
+    """Records the events a proofreading sends, so a test can read them back."""
 
     def __init__(self) -> None:
-        self.lines: list[str] = []
+        self.sent: list[Any] = []
 
-    def status(self, line: str) -> None:
-        self.lines.append(line)
+    def __call__(self, event: Any) -> None:
+        self.sent.append(event)
 
-    def warn(self, line: str) -> None:
-        self.lines.append(line)
-
-    def error(self, line: str) -> None:
-        self.lines.append(line)
+    def lines(self) -> list[str]:
+        """Return the lines the events word, in order."""
+        return [line.text for event in self.sent for line in report_text.lines(event)]
 
 
 class _Sampler:
@@ -154,7 +156,7 @@ def test_without_an_anonymizer_the_text_goes_out_as_it_is() -> None:
     Then   the model saw the student's text and nothing was hidden or restored
     """
     corrector = _Corrector(CorrectionOutcome(STUDENT))
-    unit = ProofreadText(corrector, None, "German", reporter=_Reporter())
+    unit = ProofreadText(corrector, None, "German", events=_Events())
 
     result = unit(STUDENT, text_format="plain")
 
@@ -171,7 +173,7 @@ def test_the_names_are_hidden_before_the_model_and_back_in_the_answer() -> None:
     Then   the model saw the placeholder and the answer has the name back
     """
     corrector = _Corrector(CorrectionOutcome(SENT))
-    unit = ProofreadText(corrector, _Anonymizer(), "German", reporter=_Reporter())
+    unit = ProofreadText(corrector, _Anonymizer(), "German", events=_Events())
 
     result = unit(STUDENT, text_format="plain")
 
@@ -186,15 +188,15 @@ def test_hiding_is_reported_before_the_request() -> None:
     When   the text is proofread
     Then   the report says how many places were hidden
     """
-    reporter = _Reporter()
+    events = _Events()
     unit = ProofreadText(
-        _Corrector(CorrectionOutcome(SENT)), _Anonymizer(), "German", reporter=reporter
+        _Corrector(CorrectionOutcome(SENT)), _Anonymizer(), "German", events=events
     )
 
     unit(STUDENT, text_format="plain")
 
-    assert len(reporter.lines) == 1
-    assert "Personal info removed (1 items)" in reporter.lines[0]
+    assert len(events.lines()) == 1
+    assert "Personal info removed (1 items)" in events.lines()[0]
 
 
 def test_the_review_gets_the_names_back_at_the_right_offsets() -> None:
@@ -207,7 +209,7 @@ def test_the_review_gets_the_names_back_at_the_right_offsets() -> None:
     corrector = _Corrector(
         CorrectionOutcome(corrected, _review(SENT, corrected, "word_choice", "Zeitangabe."))
     )
-    unit = ProofreadText(corrector, _Anonymizer(), "German", reporter=_Reporter())
+    unit = ProofreadText(corrector, _Anonymizer(), "German", events=_Events())
 
     result = unit(STUDENT, text_format="plain")
 
@@ -247,7 +249,7 @@ def test_a_failing_restore_ends_the_file_with_its_sentence() -> None:
         _Corrector(CorrectionOutcome(SENT)),
         _Anonymizer(restore_fails=True),
         "German",
-        reporter=_Reporter(),
+        events=_Events(),
     )
 
     with pytest.raises(AnonymizerError) as raised:
@@ -267,13 +269,13 @@ def test_a_placeholder_the_answer_keeps_is_reported() -> None:
         _Corrector(CorrectionOutcome("[PERSON_1] geht heim, sagte PERSON_1.")),
         _Anonymizer(),
         "German",
-        reporter=_Reporter(),
+        events=_Events(),
     )
 
     result = unit(STUDENT, text_format="plain")
 
-    assert result.warnings
-    assert result.stored_warning == result.warnings[-1]
+    assert result.warnings == (personal_info_still_hidden("[PERSON_1]", 0),)
+    assert result.stored_warnings == result.warnings
 
 
 def test_a_stopped_run_never_reaches_the_model() -> None:
@@ -283,7 +285,7 @@ def test_a_stopped_run_never_reaches_the_model() -> None:
     Then   the stop ends it, and no request is sent
     """
     corrector = _Corrector(CorrectionOutcome(SENT))
-    unit = ProofreadText(corrector, _Anonymizer(), "German", reporter=_Reporter())
+    unit = ProofreadText(corrector, _Anonymizer(), "German", events=_Events())
 
     with pytest.raises(RunStoppedError):
         unit(STUDENT, stop_requested=lambda: True, text_format="plain")
@@ -297,15 +299,15 @@ def test_a_long_text_says_how_many_requests_it_takes_before_they_start() -> None
     When   the text is proofread
     Then   the report says so before the request, and the outcome carries the count
     """
-    reporter = _Reporter()
+    events = _Events()
     unit = ProofreadText(
-        _Corrector(CorrectionOutcome(STUDENT), pieces=3), None, "German", reporter=reporter
+        _Corrector(CorrectionOutcome(STUDENT), pieces=3), None, "German", events=events
     )
 
-    result = unit(STUDENT, name="Lena.txt", text_format="plain")
+    result = unit(STUDENT, file=Path("Lena.txt"), text_format="plain")
 
     assert result.pieces == 3
-    assert "Proofreading Lena.txt in 3 parts" in reporter.lines[0]
+    assert "Proofreading Lena.txt in 3 parts" in events.lines()[0]
 
 
 def test_a_finished_answer_records_its_sample_in_the_mode_it_used() -> None:
@@ -319,7 +321,7 @@ def test_a_finished_answer_records_its_sample_in_the_mode_it_used() -> None:
         _Corrector(CorrectionOutcome(STUDENT)),
         None,
         "German",
-        reporter=_Reporter(),
+        events=_Events(),
         sampler=sampler,
     )
 
@@ -340,7 +342,7 @@ def test_a_fallen_back_answer_records_no_sample() -> None:
         _Corrector(CorrectionOutcome(STUDENT, fell_back=True)),
         None,
         "German",
-        reporter=_Reporter(),
+        events=_Events(),
         sampler=sampler,
     )
 
@@ -357,7 +359,7 @@ def test_hiding_twice_is_the_callers_choice() -> None:
     """
     anonymizer = _Anonymizer()
     unit = ProofreadText(
-        _Corrector(CorrectionOutcome(SENT)), anonymizer, "German", reporter=_Reporter()
+        _Corrector(CorrectionOutcome(SENT)), anonymizer, "German", events=_Events()
     )
 
     result = unit(STUDENT, hide=lambda _text, _format: (SENT, dict(NAMES)), text_format="plain")
@@ -373,7 +375,7 @@ def test_a_name_outside_a_mapping_is_no_warning() -> None:
     When   the warning of names left hidden is asked for
     Then   there is none
     """
-    assert names_left_hidden("Lena geht heim.", {}) == ""
+    assert names_left_hidden("Lena geht heim.", {}) is None
 
 
 def test_the_hiding_of_one_text_is_one_function() -> None:
@@ -382,12 +384,14 @@ def test_the_hiding_of_one_text_is_one_function() -> None:
     When   the hiding is taken directly
     Then   the text and its mapping come back, and the report says what was hidden
     """
-    reporter = _Reporter()
+    events = _Events()
 
-    text, mapping = hide_personal_info(_Anonymizer(), STUDENT, reporter=reporter)
+    text, mapping = hide_personal_info(
+        _Anonymizer(), STUDENT, stage=Stage.CORRECTION, events=events
+    )
 
     assert (text, mapping) == (SENT, NAMES)
-    assert "Personal info removed (1 items)" in reporter.lines[0]
+    assert "Personal info removed (1 items)" in events.lines()[0]
 
 
 def test_restoring_without_a_mapping_leaves_the_text_alone() -> None:
@@ -416,7 +420,7 @@ def test_the_printed_text_never_reaches_the_model() -> None:
     Then   the model sees only the student's stretches, and the task line comes back unchanged
     """
     corrector = _Echo()
-    unit = ProofreadText(corrector, None, "German", reporter=_Reporter())
+    unit = ProofreadText(corrector, None, "German", events=_Events())
     text = f"Gymnasium Musterstadt\n{TASK}\nLena geht heim."
 
     result = unit(text, passages=(TASK,), text_format="plain")
@@ -433,7 +437,7 @@ def test_a_name_inside_the_task_is_hidden_from_the_model_too() -> None:
     Then   the model is sent the student's mention only, and both names are back in the answer
     """
     corrector = _Echo()
-    unit = ProofreadText(corrector, _NamingAnonymizer(), "German", reporter=_Reporter())
+    unit = ProofreadText(corrector, _NamingAnonymizer(), "German", events=_Events())
     task = f"{TASK} Lena liest den Text!"
     text = f"Gymnasium Musterstadt\n{task}\nLena geht heim."
 
@@ -451,15 +455,15 @@ def test_the_requests_count_the_student_stretches_only() -> None:
     When   the text is proofread
     Then   the count is the sum of the stretches, and the run says it goes in parts
     """
-    reporter = _Reporter()
+    events = _Events()
     corrector = _Echo(pieces=1)
-    unit = ProofreadText(corrector, None, "German", reporter=reporter)
+    unit = ProofreadText(corrector, None, "German", events=events)
     text = f"Gymnasium Musterstadt\n{TASK}\nLena geht heim."
 
     result = unit(text, passages=(TASK,), text_format="plain")
 
     assert result.pieces == 2
-    assert any("parts" in line for line in reporter.lines)
+    assert any("parts" in line for line in events.lines())
 
 
 class _Fixing(Corrector):
@@ -498,7 +502,7 @@ def test_a_markdown_text_sends_its_student_lines_with_their_markup() -> None:
     Then   the task line is not sent, the bold word goes out and comes back as it was written
     """
     corrector = _Echo()
-    unit = ProofreadText(corrector, None, "German", reporter=_Reporter())
+    unit = ProofreadText(corrector, None, "German", events=_Events())
     text = f"# Gymnasium Musterstadt\n\n{TASK}\n\nLena geht **heim**."
 
     result = unit(text, "markdown", passages=(TASK,))
@@ -515,7 +519,7 @@ def test_a_markdown_text_of_several_pages_is_cut_at_its_lines() -> None:
            with the student's lines
     """
     corrector = _Echo()
-    unit = ProofreadText(corrector, None, "German", reporter=_Reporter())
+    unit = ProofreadText(corrector, None, "German", events=_Events())
     text = f"Page 1:\n\n{TASK}\n\nLena geht **heim**.\n\nPage 2:\n\nNoch ein Satz."
 
     result = unit(text, "markdown", passages=(TASK,))
@@ -531,7 +535,7 @@ def test_a_markdown_label_with_its_fill_in_goes_out_whole() -> None:
     Then   the line goes out whole, so no cut falls inside the bold label
     """
     corrector = _Echo()
-    unit = ProofreadText(corrector, None, "German", reporter=_Reporter())
+    unit = ProofreadText(corrector, None, "German", events=_Events())
     text = f"{TASK}\n\n**Name:** Lena\n\nLena geht heim."
 
     result = unit(text, "markdown", passages=(f"{TASK}\nName:",))
@@ -547,7 +551,7 @@ def test_the_reviews_of_the_student_stretches_join_in_one() -> None:
     When   the text is proofread
     Then   one review holds both explanations at their places, and none is said to be missing
     """
-    unit = ProofreadText(_Fixing(), None, "German", reporter=_Reporter())
+    unit = ProofreadText(_Fixing(), None, "German", events=_Events())
     text = f"Lena geht **heim**.\n\n{TASK}\n\nBen geht auch."
 
     result = unit(text, "markdown", passages=(TASK,))
@@ -565,7 +569,7 @@ def test_the_sample_counts_the_words_that_were_sent() -> None:
     Then   the run's sample counts the three words the model read
     """
     sampler = _Sampler()
-    unit = ProofreadText(_Echo(), None, "German", reporter=_Reporter(), sampler=sampler)
+    unit = ProofreadText(_Echo(), None, "German", events=_Events(), sampler=sampler)
 
     unit(f"{TASK} Bitte\n{STUDENT}", passages=(f"{TASK} Bitte",), text_format="plain")
 
@@ -580,7 +584,7 @@ def test_a_text_that_is_all_print_makes_no_sample() -> None:
     """
     sampler = _Sampler()
     corrector = _Echo()
-    unit = ProofreadText(corrector, None, "German", reporter=_Reporter(), sampler=sampler)
+    unit = ProofreadText(corrector, None, "German", events=_Events(), sampler=sampler)
 
     result = unit(TASK, passages=(TASK,), text_format="plain")
 

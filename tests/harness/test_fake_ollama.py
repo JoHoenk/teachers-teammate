@@ -245,10 +245,12 @@ def test_a_request_queued_behind_another_model_says_so_before_it_answers(
     fake.install("a:1b")
     fake.install("b:1b")
     fake.busy_with("a:1b", 0.8)
-    client = OllamaClient(fake.url)
     events: list[tuple[str, object]] = []
-    client.detail_sink = lambda detail: events.append(("detail", detail))
-    client.first_token_sink = lambda: events.append(("token", None))
+    client = OllamaClient(
+        fake.url,
+        on_wait=lambda detail: events.append(("detail", detail)),
+        on_first_token=lambda: events.append(("token", None)),
+    )
 
     answer, stats = client.chat_with_stats("b:1b", "hi")
 
@@ -271,11 +273,11 @@ def test_a_model_already_in_memory_says_nothing(fake: FakeOllama, quick_wait: No
     """
     fake.install("b:1b")
     fake.busy_with("b:1b", 0.8)
-    client = OllamaClient(fake.url)
     details: list[object] = []
-    client.detail_sink = details.append
     tokens: list[str] = []
-    client.first_token_sink = lambda: tokens.append("token")
+    client = OllamaClient(
+        fake.url, on_wait=details.append, on_first_token=lambda: tokens.append("token")
+    )
 
     answer, stats = client.chat_with_stats("b:1b", "hi")
 
@@ -296,9 +298,8 @@ def test_a_model_that_is_loading_is_reported_as_loading(fake: FakeOllama, quick_
     """
     fake.install("b:1b")
     fake.loading_for("b:1b", 0.8)
-    client = OllamaClient(fake.url)
     details: list[object] = []
-    client.detail_sink = details.append
+    client = OllamaClient(fake.url, on_wait=details.append)
 
     answer, stats = client.chat_with_stats("b:1b", "hi")
 

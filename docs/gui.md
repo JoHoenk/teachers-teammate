@@ -471,9 +471,9 @@ through `ComparisonCandidates`, reads and asks through `ModelComparisonService`,
   ticked models. Per model it emits `line` and `row_done(ComparedRun)`, so a row gets its state
   (running with the step, done with the time, the model's `Message`, `STOPPED`) while the job goes
   on. A stop ends the job with `RunStoppedError`; the window shows `STOPPED`, not a failure.
-- `_Reporter` carries the unit's progress lines to the label under the buttons through a queued
-  signal, since the job reports from its own thread. Warnings and errors go to the log, never to a
-  dialog: a model's row says what became of it.
+- `_Lines` words the unit's events (`texts/report.py:lines`) and carries the progress lines to the
+  label under the buttons through a queued signal, since the job reports from its own thread.
+  Warnings and errors go to the log, never to a dialog: a model's row says what became of it.
 - *Run again* asks the chosen model once more and keeps both answers (`CompareJob(repeat=...)`,
   `ModelComparisonService.next_repeat()`): the *Overview* then says how many of its changes came in both
   runs and how many in one only, and *Changes* writes "(only once)" beside a wording one answer
@@ -770,9 +770,9 @@ run_streaming(fetch, on_item, on_done, owner=self)              # items as they 
 - The main window waits a bounded moment on close (`wait_for_background_tasks`). In GUI tests,
   `neutralize_gui_threads` keeps smoke tests offline.
 
-**A long job** (pip install, model download, Ollama pull: reports progress, must outlive its
-window, stops only between chunks): subclass `LongJobThread` (`gui/_long_job.py`) and implement
-`work()`:
+**A long job** (a pip install, a model download, an Ollama pull, a comparison, a run: reports
+progress, must outlive its window, stops only between chunks): subclass `LongJobThread`
+(`gui/_long_job.py`) and implement `work()`:
 
 ```python
 class _PipInstallThread(LongJobThread):
@@ -781,12 +781,15 @@ class _PipInstallThread(LongJobThread):
 ```
 
 - The base provides `log_line`, `progress`, `finished_ok`, `finished_err`, a stop event and
-  `stop()`. A stopped job raises `ModelDownloadCancelledError` and reports `ABORTED`.
+  `stop()`. What `work()` returns is `finished_ok`'s payload; a failure is `finished_err`'s
+  `Message`, worded by the window, and a stop reports `ABORTED`.
 - It holds every started job until it ends (destroying a running `QThread` aborts the process); the
   app waits a bounded moment on close (`wait_for_long_jobs`).
+- The run worker is one (`OCRWorker`): its `work()` returns the `RunSummary` and its events travel
+  through `progress`, one event at a time. It keeps two stops, `request_stop(now=...)`, because a
+  run stops after the file being processed or at that file's next step.
 
-`tests/architecture/test_thread_kinds.py` refuses any other `QThread` subclass, except `OCRWorker`,
-which runs and stops as a whole.
+`tests/architecture/test_thread_kinds.py` refuses any other `QThread` subclass.
 
 ## The theme
 

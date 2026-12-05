@@ -32,7 +32,7 @@ from PIL import Image, ImageDraw, ImageFont
 from teachers_teammate.application.ollama_server import OllamaServerService
 from teachers_teammate.domain.ollama_snapshot import ServerSnapshot
 from teachers_teammate.exceptions import OllamaUnreachableError
-from teachers_teammate.messages import cannot_reach, detail
+from teachers_teammate.messages import cannot_reach
 
 from . import candidates
 from .engine import Engine
@@ -156,8 +156,8 @@ def presences(servers: OllamaServerService, url: str, tags: Sequence[str]) -> tu
         OllamaUnreachableError: the server cannot be asked, so no row would say anything.
     """
     snapshot = servers.snapshot(url, timeout=_SNAPSHOT_TIMEOUT_S)
-    if snapshot.unreachable:
-        raise OllamaUnreachableError(cannot_reach(url, detail(snapshot.reason)))
+    if snapshot.unreachable is not None:
+        raise OllamaUnreachableError(cannot_reach(url, snapshot.unreachable))
     return tuple(_presence(servers, url, snapshot, tag) for tag in tags)
 
 

@@ -14,7 +14,6 @@ from ...domain.context_budget import BASE_NUM_CTX, ContextBudget
 from ...domain.request_figures import RequestFigures, fault_of
 from ...domain.request_profile import proofreading_options
 from ...exceptions import (
-    TRUNCATED_MESSAGE,
     OCRDeadlineError,
     OCRError,
     ResponseTruncatedError,
@@ -33,13 +32,16 @@ REVIEW_TIMEOUT_CAP = 600.0
 """Upper bound in seconds for a request whose answer is long, whatever the text length is."""
 
 
-def _figures_of(req: StepRequest, stats: ChatStats, *, seconds: float) -> RequestFigures:
+def _figures_of(
+    req: StepRequest, stats: ChatStats, *, model: str, seconds: float
+) -> RequestFigures:
     """Return what the server reported of *req*'s answer, and this computer's clock.
 
     The characters of the request are counted here, where the request is: they are what turns
-    the server's tokens back into the length of a text a run sent.
+    the server's tokens back into the length of a text a run sent.  *model* is the tag the request
+    named, which is what a run files its speed samples under.
     """
-    return stats.figures(prompt_chars=len(req.system) + len(req.user), seconds=seconds)
+    return stats.figures(model=model, prompt_chars=len(req.system) + len(req.user), seconds=seconds)
 
 
 def _review_timeout(base_timeout: float, text: str) -> float:
@@ -126,11 +128,15 @@ class OllamaPort:
             # took — is this request's own.
             return PortAnswer(
                 failure="truncated",
-                error=TRUNCATED_MESSAGE,
-                figures=_figures_of(req, stats, seconds=time.perf_counter() - started),
+                figures=_figures_of(
+                    req, stats, model=self._model, seconds=time.perf_counter() - started
+                ),
             )
         return PortAnswer(
-            raw=text, figures=_figures_of(req, stats, seconds=time.perf_counter() - started)
+            raw=text,
+            figures=_figures_of(
+                req, stats, model=self._model, seconds=time.perf_counter() - started
+            ),
         )
 
     @staticmethod
@@ -145,7 +151,6 @@ class OllamaPort:
         return PortAnswer(
             failure="truncated",
             cause=cause,
-            error=TRUNCATED_MESSAGE,
             figures=RequestFigures(total_seconds=time.perf_counter() - started),
         )
 

@@ -23,7 +23,7 @@ WINDOW_NAMES = frozenset({"main_window", "window", "win", "app_window"})
 WINDOW_READS = 1105
 """How often a GUI test reads a private attribute of the window: ``main_window._worker``."""
 
-SENTENCE_LITERALS = 353
+SENTENCE_LITERALS = 354
 """How often a GUI test asserts on a sentence it writes itself: three words or more."""
 
 #: Three words are what makes a string a sentence rather than a name, a key or a path.

@@ -17,14 +17,25 @@ from pathlib import Path
 import threading
 
 from ...config import Config
+from ...domain.run_events import (
+    Events,
+    FilesQueued,
+    FileStarted,
+    NoSupportedFiles,
+    PagePrepared,
+    PagesPrepared,
+    PreviewStarted,
+    Remark,
+    RemarkKind,
+    RunFinished,
+)
 from ...domain.run_summary import RunSummary
 from ...messages import kind_of, log_failure, reported_message
-from ...texts import report as report_text
-from ..ports import OutputCache, Reporter
-from . import _report
+from ..ports import OutputCache
 from ._output import create_output_folder
 from ._parts import RunDependencies
 from ._preprocess import PreprocessService
+from ._settings import settings_of
 
 _logger = logging.getLogger(__name__)
 
@@ -37,17 +48,18 @@ def run_preview(
     stop_event: threading.Event | None = None,
 ) -> RunSummary:
     """Prepare every page of *files* and report what the preparation did to each."""
-    reporter = dependencies.reporter
+    events = dependencies.events
     refusal = create_output_folder(dependencies.writer, config.output_dir)
     if refusal is not None:
-        reporter.error(str(refusal))
+        events(Remark(message=refusal, kind=RemarkKind.ERROR))
         return RunSummary(error=refusal)
     cache = dependencies.result_cache.for_output(config.output_dir, debug=config.debug)
     artifacts = cache.folder
 
-    _report.preview_banner(config, reporter, artifacts)
+    events(PreviewStarted(settings=settings_of(config), preview_dir=artifacts))
     if not files:
-        return _report.no_files(dependencies.reader, reporter)
+        events(NoSupportedFiles(suffixes=tuple(dependencies.reader.suffixes())))
+        return RunSummary()
 
     # Nothing is read, so no reader is built and no reading is refused: only the preparation.
     preparer = dependencies.preparer_for(artifacts, config.debug)
@@ -59,58 +71,50 @@ def run_preview(
         ocr=config.ocr,
     )
     try:
-        summary = _each_file(service, files, reporter, stop_event)
+        summary, left = _each_file(service, files, events, stop_event)
     finally:
         _cleanup(cache)
-    _report.preview_summary(summary, reporter, artifacts)
+    events(RunFinished(summary=summary, files_left=left, preview_dir=artifacts))
     return summary
 
 
 def _each_file(
     service: PreprocessService,
     files: Sequence[Path],
-    reporter: Reporter,
+    events: Events,
     stop_event: threading.Event | None,
-) -> RunSummary:
-    """Prepare every file, and return the names sorted by what happened to them."""
+) -> tuple[RunSummary, int]:
+    """Prepare every file, and return the names sorted by what happened, and those left over."""
     total = len(files)
-    reporter.status(report_text.files_to_preprocess(total))
+    events(FilesQueued(count=total, preview=True))
 
     succeeded: list[str] = []
     failed: list[str] = []
+    prepared = 0
     for idx, file in enumerate(files, start=1):
         if stop_event and stop_event.is_set():
-            reporter.status(report_text.STOPPED_BY_USER)
             break
-        reporter.status(report_text.processing(idx, total, file.name))
+        events(FileStarted(file=file, number=idx, total=total))
         try:
-            _prepare_one(file, service, reporter)
+            _prepare_one(file, service, events)
         except Exception as exc:  # noqa: BLE001  # a page the preparation cannot make skips the file; the batch must go on
             log_failure(_logger, f"preview of {file.name}", exc)
-            reporter.error(_failure_line(file, exc))
+            events(Remark(message=reported_message(exc), file=file, kind=RemarkKind.ERROR))
             failed.append(file.name)
         else:
             succeeded.append(file.name)
-    return RunSummary(succeeded=tuple(succeeded), failed=tuple(failed))
+        prepared += 1
+    return RunSummary(succeeded=tuple(succeeded), failed=tuple(failed)), total - prepared
 
 
-def _failure_line(file: Path, error: BaseException) -> str:
-    """Return the row of a file whose preparation failed.
-
-    A foreign error's own words can quote the page that choked it, so they stay in the log's
-    frames: the teacher reads the app's own sentence instead.
-    """
-    return f"{file.name}: {reported_message(error)}"
-
-
-def _prepare_one(file: Path, service: PreprocessService, reporter: Reporter) -> None:
+def _prepare_one(file: Path, service: PreprocessService, events: Events) -> None:
     """Prepare one file's pages and report what each page went through."""
     prepared = service.preprocess_input(file)
     if prepared.reading_hint is not None:
-        reporter.status(report_text.PREPROCESSING_SKIPPED_TEXT)
+        events(PagesPrepared(file=file, pages=0))
         return
     for out_path, page_steps in zip(prepared.ocr_inputs, prepared.steps_per_page, strict=False):
-        reporter.status(report_text.prepared_page(out_path.name, ", ".join(page_steps)))
+        events(PagePrepared(file=file, page=out_path.name, steps=tuple(page_steps)))
 
 
 def _cleanup(cache: OutputCache) -> None:

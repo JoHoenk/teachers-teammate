@@ -12,7 +12,10 @@ from pathlib import Path
 
 from teachers_teammate.domain.data_location import SentRecord
 from teachers_teammate.domain.proofreading.compared_result import ComparedResult
+import pytest
+
 from teachers_teammate.infrastructure.compare_store import CompareStore
+from teachers_teammate.messages import Message, detail
 
 TEXT_SHA = "a1b2c3"
 
@@ -36,7 +39,7 @@ def _result(
         seconds=41.5,
         fell_back=False,
         left_out=1,
-        warning="Zwei Stellen fehlten.",
+        warnings=(detail("Zwei Stellen fehlten."),),
         sent=SentRecord(
             provider="ollama",
             model=model,
@@ -78,7 +81,7 @@ def test_a_file_of_another_shape_is_no_result(tmp_path: Path) -> None:
     store = CompareStore(tmp_path)
     folder = tmp_path / TEXT_SHA
     folder.mkdir(parents=True)
-    other = json.dumps({"format": "compare-result/2"})
+    other = json.dumps({"format": "compare-result/3"})
     (folder / "other.json").write_text(other, encoding="utf-8")
     (folder / "broken.json").write_text("{not json", encoding="utf-8")
 
@@ -87,6 +90,41 @@ def test_a_file_of_another_shape_is_no_result(tmp_path: Path) -> None:
 
     assert (folder / "other.json").read_text(encoding="utf-8") == other
     assert (folder / "broken.json").read_text(encoding="utf-8") == "{not json"
+
+
+@pytest.mark.parametrize(
+    ("sentence", "warnings"),
+    [("Zwei Stellen fehlten.", (detail("Zwei Stellen fehlten."),)), ("", ())],
+)
+def test_a_result_that_keeps_its_warning_as_a_sentence_is_read(
+    tmp_path: Path, sentence: str, warnings: tuple[Message, ...]
+) -> None:
+    """
+    Given  a stored result of the format that keeps the warning as one sentence
+    When   the results of that text are read
+    Then   it is a result, its sentence read as the message that says it
+    """
+    store = CompareStore(tmp_path)
+    folder = tmp_path / TEXT_SHA
+    folder.mkdir(parents=True)
+    before = json.dumps(
+        {
+            "format": "compare-result/1",
+            "text_sha": TEXT_SHA,
+            "key": "key-1",
+            "provider": "ollama",
+            "model": "gemma3:12b",
+            "language": "de",
+            "text": "Der Hund ist laut.",
+            "warning": sentence,
+        }
+    )
+    (folder / "key-1.json").write_text(before, encoding="utf-8")
+
+    result = store.load(TEXT_SHA, "key-1")
+
+    assert result is not None
+    assert result.warnings == warnings
 
 
 def test_a_saved_result_is_written_in_the_bytes_of_before(tmp_path: Path) -> None:
@@ -108,7 +146,7 @@ def test_a_saved_result_is_written_in_the_bytes_of_before(tmp_path: Path) -> Non
  "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
  "exchange": "exchange-1",
  "fell_back": false,
- "format": "compare-result/1",
+ "format": "compare-result/2",
  "key": "key-1",
  "language": "de",
  "left_out": 1,
@@ -127,7 +165,14 @@ def test_a_saved_result_is_written_in_the_bytes_of_before(tmp_path: Path) -> Non
  },
  "text": "Der Hund ist laut.",
  "text_sha": "a1b2c3",
- "warning": "Zwei Stellen fehlten."
+ "warnings": [
+  {
+   "args": {
+    "text": "Zwei Stellen fehlten."
+   },
+   "key": "detail"
+  }
+ ]
 }"""
     )
 

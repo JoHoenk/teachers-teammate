@@ -78,6 +78,7 @@ py_binary(
     visibility = ["//visibility:public"],
     deps = [
         "//teachers_teammate:application_lib",
+        "//teachers_teammate:texts_lib",
         "//tools/ocr_eval:pages",
         "@ocr_test_dependencies//numpy:pkg",
         "@ocr_test_dependencies//opencv_python_headless:pkg",
@@ -125,6 +126,7 @@ py_library(
     visibility = ["//visibility:public"],
     deps = [
         "//teachers_teammate:application_lib",
+        "//teachers_teammate:texts_lib",
         "//tools/evaluation:core",
         "//tools/ocr_eval:pages",
         "@ocr_test_dependencies//numpy:pkg",

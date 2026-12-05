@@ -15,7 +15,7 @@ from teachers_teammate.domain.page_preparation import PreparationRecipe, Prepare
 from teachers_teammate.domain.setting_values import PreprocessMethod
 from teachers_teammate.exceptions import OCRError, RunStoppedError, StageError, StageErrorKind
 from teachers_teammate.infrastructure.ocr_formats import OcrOutputPostprocessor
-from teachers_teammate.messages import MessageKey
+from teachers_teammate.messages import MessageKey, detail
 from tests.fakes.fake_page_reader import FakePagePreparer, FakePageReader
 
 _BOX = ((0.1, 0.1), (0.9, 0.1), (0.9, 0.2), (0.1, 0.2))
@@ -211,7 +211,7 @@ def test_a_page_the_engine_could_not_read_names_the_image(tmp_path: Path) -> Non
     Then   the failure is the reader's, names no page number — the error is about the image —
            and carries the engine's reason
     """
-    service, _reader = _service(error=OCRError("timeout"))
+    service, _reader = _service(error=OCRError(detail("timeout")))
 
     with pytest.raises(StageError) as raised:
         service.read_pages([tmp_path / "doc.png"])
@@ -230,7 +230,7 @@ def test_a_page_the_engine_could_not_read_is_numbered_in_a_longer_document(tmp_p
     When   they are read
     Then   the failure names page 2
     """
-    service, _reader = _service(error=OCRError("read error"), error_on=2)
+    service, _reader = _service(error=OCRError(detail("read error")), error_on=2)
 
     with pytest.raises(StageError) as raised:
         service.read_pages([tmp_path / "p1.png", tmp_path / "p2.png"])
@@ -250,7 +250,7 @@ def test_a_page_the_engine_failed_while_stopping_is_a_stop(tmp_path: Path) -> No
         stop.set()
 
     service, _reader = _service(
-        error=OCRError("connection closed"), on_read=press_stop, stop_event=stop
+        error=OCRError(detail("connection closed")), on_read=press_stop, stop_event=stop
     )
 
     with pytest.raises(RunStoppedError):

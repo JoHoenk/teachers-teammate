@@ -20,11 +20,9 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 import threading
-from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
+from typing import TYPE_CHECKING, NamedTuple, Protocol
 
-from ..domain.ollama_discovery import WaitDetail
 from ..domain.request_figures import RequestFigures
-from ..domain.run_summary import FileOutcome, KeepAwakeState
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -52,7 +50,7 @@ if TYPE_CHECKING:
     from ..domain.model_catalog import ModelCategory, ModelUses
     from ..domain.model_fit import ModelRating
     from ..domain.model_listing import ModelListing
-    from ..domain.ollama_discovery import DiscoveredServer
+    from ..domain.ollama_discovery import DiscoveredServer, WaitDetail
     from ..domain.ollama_snapshot import ServerSnapshot
     from ..domain.output_document import OutputDocument
     from ..domain.page_layout import PageReading
@@ -63,6 +61,7 @@ if TYPE_CHECKING:
     from ..domain.proofreading.option_marks import OptionMark
     from ..domain.proofreading.result import CorrectionOutcome, FailureKind, StepName
     from ..domain.proofreading.review import CorrectionReview
+    from ..domain.run_events import Events
     from ..domain.speed_records import RunSample, SampleKey
     from ..domain.stages import Stage
     from ..domain.storage import StorageRoot
@@ -197,11 +196,12 @@ class OllamaClientFactory[C](Protocol):
     ``OllamaClient`` is the only implementation and the root hands the class itself to everything
     that asks, so no second protocol names a factory.  A caller names the part of the client it
     drives: :class:`RunClient` for a run, ``OllamaClient`` for the server adapter.  A run builds a
-    client per start rather than taking one, because the stop event and the statistics sink it
-    puts in the client are the run's own and exist only once it runs.
+    client per start rather than taking one, because the stop event and the two notes it puts in
+    the client are the run's own and exist only once it runs.
 
     *cancel_event* makes a waiting request abandonable, *timeout* bounds one that must answer,
-    *stats_sink* is told what every chat request cost.
+    *on_wait* what a request is waiting for and *on_first_token* that its answer began.  What a
+    request cost is read off its answer (``RequestFigures``), so the client keeps no sink.
     """
 
     def __call__(
@@ -210,64 +210,27 @@ class OllamaClientFactory[C](Protocol):
         *,
         cancel_event: threading.Event | None = None,
         timeout: float | None = None,
-        stats_sink: Callable[[str, Any], None] | None = None,
+        on_wait: Callable[[WaitDetail], None] | None = None,
+        on_first_token: Callable[[], None] | None = None,
     ) -> C: ...
 
 
 class RunClient(Protocol):
-    """The part of an Ollama client a run drives: the model check and the two sinks.
+    """The part of an Ollama client a run drives: the check of the model that reads its pages.
 
     ``infrastructure/ollama_client.py:OllamaClient`` implements it, built through
     ``OllamaClientFactory``.  A run asks the server whether the model that reads its pages is
-    there; the two sinks say what a request is waiting for and when its answer began.
+    there; what a request waits for and when its answer began are given to the client as it is
+    built.
     """
 
-    #: Told how a request waits: the server is loading a model, or busy with another one.
-    detail_sink: Callable[[Any], None] | None
-    #: Called when a request's first token arrives: the run's clock starts there.
-    first_token_sink: Callable[[], None] | None
+    def check_model(self, model_name: str) -> tuple[Message, ...]:
+        """Return what to say about *model_name*, and raise when the server cannot be asked.
 
-    def check_model(self, model_name: str, reporter: Reporter) -> None:
-        """Raise when *model_name* is not on the server, and warn when it is not vision-capable."""
-
-
-class RequestStats(Protocol):
-    """What the server reported about one request: its tokens, its seconds, and why it ended.
-
-    ``infrastructure/ollama_request.py:ChatStats`` implements it.  A run turns a step's reports
-    into a speed sample; what the figures are *called* is the adapter's, and the app only reads
-    them.
-    """
-
-    @property
-    def prompt_eval_count(self) -> int:
-        """Tokens of the request the server read."""
-        ...
-
-    @property
-    def eval_count(self) -> int:
-        """Tokens of the answer it wrote."""
-        ...
-
-    @property
-    def load_duration(self) -> int:
-        """Nanoseconds it spent loading the model; near zero when it was already in memory."""
-        ...
-
-    @property
-    def prompt_eval_duration(self) -> int:
-        """Nanoseconds it spent reading the request."""
-        ...
-
-    @property
-    def eval_duration(self) -> int:
-        """Nanoseconds it spent writing the answer."""
-        ...
-
-    @property
-    def waited(self) -> bool:
-        """The request waited behind another model, so ``load_duration`` counts that wait too."""
-        ...
+        Raises:
+            :exc:`~teachers_teammate.exceptions.OllamaUnreachableError`: the server is not
+                reachable, or the model is not on it.
+        """
 
 
 class ProviderPlugins(Protocol):
@@ -725,7 +688,7 @@ class ProofreadAnswer(Protocol):
         ...
 
     @property
-    def stored_warning(self) -> str:
+    def stored_warnings(self) -> tuple[Message, ...]:
         """What a stored result keeps of the answer: its warning and names left hidden."""
         ...
 
@@ -743,7 +706,7 @@ class ProofreadingUnit(Protocol):
         text: str,
         text_format: TextFormat,
         *,
-        name: str = "",
+        file: Path | None = None,
         passages: Sequence[str] = (),
         not_task: Sequence[str] = (),
         stop_requested: Callable[[], bool] | None = None,
@@ -760,9 +723,13 @@ class ProofreadUnitBuilder(Protocol):
     """Builds the unit that proofreads one text with one model: a run's, or a comparison's."""
 
     def __call__(
-        self, config: Config, *, reporter: Reporter, stop_event: threading.Event | None = None
+        self,
+        config: Config,
+        *,
+        events: Events | None = None,
+        stop_event: threading.Event | None = None,
     ) -> ProofreadingUnit:
-        """Return the unit of *config*, writing its narrative and its warnings to *reporter*.
+        """Return the unit of *config*, saying what it does as the *events* of one job.
 
         Setting *stop_event* abandons the request that is waiting, which raises
         :exc:`~teachers_teammate.exceptions.RunStoppedError`.
@@ -903,9 +870,8 @@ class PortAnswer:
     for, and a log line or a stored warning never carries a foreign error's own words.
     """
     error: str = ""
-    """For ``invalid``, the reason to quote back to the model; for ``truncated``, why the answer
-    is unusable; for ``transport``, the complete warning when the sender has one — a step an
-    experiment deliberately did not send — and ``""`` when *cause* is to be worded."""
+    """For ``invalid``, the reason to quote back to the model; ``""`` otherwise.  Never teacher
+    wording: a step words a failure itself."""
     parsed: object | None = None
     """The answer the provider already validated, when it did; the runner uses it as it is."""
     figures: RequestFigures = field(default_factory=RequestFigures)
@@ -979,7 +945,7 @@ class Corrector(Protocol):
         On success, :attr:`CorrectionOutcome.review` holds the per-change explanations and
         the unclear expressions; it is ``None`` in corrections-only mode.  A partial answer — a
         corrections-only fallback, a piece whose explanations are missing — is a result whose
-        :attr:`CorrectionOutcome.warning` says so.  An answer that cannot be used is an outcome
+        :attr:`CorrectionOutcome.warnings` say so.  An answer that cannot be used is an outcome
         with :attr:`CorrectionOutcome.failed` set: the unchanged text and the reason.
 
         Raises:
@@ -1191,7 +1157,7 @@ class DocumentCache(Protocol):
         *,
         evaluation_text: str,
         eval_config_hash: str,
-        evaluation_warning: str = "",
+        evaluation_warnings: tuple[Message, ...] = (),
         sent: SentRecord | None = None,
     ) -> DocumentState:
         """Store a content review of *input_file*."""
@@ -1373,59 +1339,6 @@ class DocumentWriter(Protocol):
             OSError: the folder cannot be created.
         """
         ...
-
-
-class Reporter(Protocol):
-    """Sink for the run's narrative: its progress lines, its warnings and its errors."""
-
-    def status(self, line: str) -> None:
-        """Report a normal progress line."""
-
-    def warn(self, line: str) -> None:
-        """Report an advisory/warning line."""
-
-    def error(self, line: str) -> None:
-        """Report a line about something that went wrong."""
-
-
-OnFileStartedFn = Callable[[str, str, int, int], None]  # (source_id, name, idx, total)
-OnStageStartedFn = Callable[[str, str], None]  # (source_id, stage)
-OnOcrDoneFn = Callable[[str, str], None]  # (source_id, name)
-OnReadFirstFn = Callable[[str, str, int, int], None]  # (source_id, name, idx, total)
-OnStageDetailFn = Callable[[str, WaitDetail], None]  # (source_id, what the server is doing)
-OnFirstTokenFn = Callable[[str], None]  # (source_id)
-OnFileDoneFn = Callable[[FileOutcome], None]
-
-
-@dataclass(frozen=True)
-class ProgressCallbacks:
-    """Structured per-file progress hooks for adapters (GUI); every hook is optional.
-
-    ``on_file_started(source_id, name, idx, total)`` fires at the start of each file.
-    ``on_stage_started(source_id, stage)`` fires when a file enters a
-    :class:`~teachers_teammate.domain.stages.ProgressStage` (not when that stage is served from
-    the cache).
-    ``on_ocr_done(source_id, name)`` fires after OCR, before correction.
-    ``on_read_first(source_id, name, idx, total)`` fires when the reading pass, which reads the
-    queue before anything is proofread, starts on a file; its turn later starts with
-    ``on_file_started`` as usual.
-    ``on_file_done(outcome)`` fires with a :class:`FileOutcome` after a file completes
-    (saved, failed, skipped or stopped).
-    ``on_keep_awake(state)`` fires once at the start of a run with a
-    :class:`~teachers_teammate.domain.run_summary.KeepAwakeState`.
-    ``on_stage_detail(source_id, detail)`` fires while a request to Ollama has no answer yet,
-    with what the server is doing instead.  ``on_first_token(source_id)`` fires when the model
-    begins answering, which is where the run's clock starts.
-    """
-
-    on_file_started: OnFileStartedFn | None = None
-    on_stage_started: OnStageStartedFn | None = None
-    on_ocr_done: OnOcrDoneFn | None = None
-    on_read_first: OnReadFirstFn | None = None
-    on_file_done: OnFileDoneFn | None = None
-    on_keep_awake: Callable[[KeepAwakeState], None] | None = None
-    on_stage_detail: OnStageDetailFn | None = None
-    on_first_token: OnFirstTokenFn | None = None
 
 
 class TaskTextMarker(Protocol):

@@ -28,6 +28,7 @@ from teachers_teammate.domain.model_catalog import ModelCategory, ModelUses
 from teachers_teammate.domain.model_fit import best_model
 from teachers_teammate.domain.providers import default_model
 from teachers_teammate.domain.system_facts import GpuInfo
+from teachers_teammate.messages import detail
 
 _URL = "http://127.0.0.1:11434"
 _REMOTE_URL = "http://192.168.1.50:11434"
@@ -304,7 +305,7 @@ def test_unreachable_server_is_asked_once_not_per_model() -> None:
     from teachers_teammate.exceptions import OllamaUnreachableError  # noqa: PLC0415
 
     def down(_tag: str) -> frozenset[str] | None:
-        raise OllamaUnreachableError("down")
+        raise OllamaUnreachableError(detail("down"))
 
     server = FakeOllamaServer(capabilities=down)
     service = _service(server=server)

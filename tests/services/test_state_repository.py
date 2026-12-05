@@ -32,12 +32,14 @@ from teachers_teammate.domain.teacher_work import (
 )
 from teachers_teammate.domain.freshness import compute_config_hash
 from teachers_teammate.infrastructure.state_repository import (
+    SCHEMA_VERSION,
     StateRepository,
     compute_file_hash,
 )
 from teachers_teammate.infrastructure import storage_root
 from teachers_teammate.domain.text import text_of
 from teachers_teammate.infrastructure.storage_root import document_stem
+from teachers_teammate.messages import detail, message_record
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────
@@ -883,19 +885,19 @@ def test_a_saved_state_is_written_in_the_bytes_of_before(tmp_path: Path) -> None
     assert (
         repo.state_path_for_input(source).read_text(encoding="utf-8")
         == """{
-  "schema_version": 4,
+  "schema_version": 5,
   "source_path": "/essays/scan.png",
   "source_hash": "hash-1",
   "source_image": "",
   "reading": "",
   "answer_text": "",
   "answer_review": null,
-  "answer_warning": "",
+  "answer_warnings": [],
   "sent_text": "",
   "sent_map": null,
   "sent": null,
   "evaluation_text": "",
-  "evaluation_warning": "",
+  "evaluation_warnings": [],
   "evaluation_sent": null,
   "text_format": "plain",
   "reading_layout": [],
@@ -1014,7 +1016,7 @@ def test_a_record_of_the_previous_schema_is_upgraded_on_load(tmp_path: Path) -> 
     """
     Given  a version-3 state file, written before the texts were renamed
     When   load() is called
-    Then   every value is under its new name, and the record says it is version 4
+    Then   every value is under its new name, and the record says the version this app writes
     """
     source = _source_file(tmp_path)
     repo = _repo(tmp_path)
@@ -1025,18 +1027,82 @@ def test_a_record_of_the_previous_schema_is_upgraded_on_load(tmp_path: Path) -> 
     state = repo.load(source)
 
     assert state is not None
-    assert state.schema_version == 4
+    assert state.schema_version == SCHEMA_VERSION
     assert state.reading == LEGACY_READING
     assert state.text_format == "markdown"
     assert state.answer_text == LEGACY_ANSWER
     assert state.answer_review == CorrectionReview().to_dict()
-    assert state.answer_warning == "Die Erklärungen fehlen."
+    assert state.answer_warnings == (detail("Die Erklärungen fehlen."),)
     assert state.sent_text == "Der <PERSON_1> bellt laut."
     assert state.sent_map == {"<PERSON_1>": "braune Hund"}
     assert state.sent == _sent().to_dict()
     assert state.answer_source_hash == text_identity(LEGACY_READING)
     assert state.task_passages == ["Gymnasium Musterstadt"]
     assert stored_layout(state)
+
+
+def test_a_record_of_the_sentence_schema_reads_its_remark_as_that_sentence(
+    tmp_path: Path,
+) -> None:
+    """
+    Given  a version-4 state file, written while a remark was still one English sentence
+    When   load() is called
+    Then   the remark is the message that says it, in the same words a teacher read before
+    """
+    source = _source_file(tmp_path)
+    repo = _repo(tmp_path)
+    record = _legacy_v4_record(source)
+    record["answer_warning"] = "Die Erklärungen fehlen."
+    record["evaluation_warning"] = "Personennamen blieben verborgen."
+    repo.state_path_for_input(source).parent.mkdir(parents=True, exist_ok=True)
+    repo.state_path_for_input(source).write_text(json.dumps(record), encoding="utf-8")
+
+    state = repo.load(source)
+
+    assert state is not None
+    assert state.schema_version == SCHEMA_VERSION
+    assert state.answer_warnings == (detail("Die Erklärungen fehlen."),)
+    assert state.evaluation_warnings == (detail("Personennamen blieben verborgen."),)
+
+
+def test_a_record_of_the_sentence_schema_without_a_remark_has_none(tmp_path: Path) -> None:
+    """
+    Given  a version-4 state file whose two remark fields are empty
+    When   load() is called
+    Then   the remarks are empty lists of messages
+    """
+    source = _source_file(tmp_path)
+    repo = _repo(tmp_path)
+    record = _legacy_v4_record(source)
+    repo.state_path_for_input(source).parent.mkdir(parents=True, exist_ok=True)
+    repo.state_path_for_input(source).write_text(json.dumps(record), encoding="utf-8")
+
+    state = repo.load(source)
+
+    assert state is not None
+    assert state.answer_warnings == ()
+    assert state.evaluation_warnings == ()
+
+
+def _legacy_v4_record(source: Path) -> dict:
+    """Return a state record as version 4 wrote it: its remarks as one sentence each."""
+    return {
+        "schema_version": 4,
+        "source_path": str(source.resolve()),
+        "source_hash": compute_file_hash(source),
+        "reading": LEGACY_READING,
+        "text_format": "markdown",
+        "answer_text": LEGACY_ANSWER,
+        "answer_review": CorrectionReview().to_dict(),
+        "answer_warning": "",
+        "evaluation_text": "",
+        "evaluation_warning": "",
+        "ocr_done": True,
+        "correction_done": True,
+        "evaluation_done": False,
+        "ocr_config_hash": "ocr",
+        "correction_config_hash": "corr",
+    }
 
 
 def test_the_corrections_of_an_upgraded_record_still_apply(tmp_path: Path) -> None:
@@ -1964,7 +2030,7 @@ def _full_state(repo: StateRepository, source: Path) -> DocumentState:
         correction_done=True,
         answer_text="corrected",
         answer_review={"edits": []},
-        answer_warning="warning",
+        answer_warnings=(detail("warning"),),
         sent_text="sent",
         sent_map={"<PERSON_1>": "Anna"},
         sent=_sent().to_dict(),
@@ -2006,7 +2072,13 @@ def test_a_record_with_the_dropped_fields_still_serves_its_results(tmp_path: Pat
     """
     repo = _repo(tmp_path)
     src = _source_file(tmp_path)
-    data = dataclasses.asdict(_full_state(repo, src))
+    state = _full_state(repo, src)
+    data = dataclasses.asdict(
+        dataclasses.replace(state, answer_warnings=(), evaluation_warnings=())
+    )
+    # The remarks are records of their own, so the test writes them as the store does.
+    data["answer_warnings"] = [message_record(m) for m in state.answer_warnings]
+    data["evaluation_warnings"] = []
     data["correction_invalidated"] = True
     data["evaluation_invalidated"] = True
     data["ocr_prompt"] = "Transcribe."

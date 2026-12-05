@@ -33,6 +33,7 @@ from ...domain.pdf_text_layer import PdfTextLayerMode, normalize_pdf_text_layer
 from ...domain.providers import is_self_hosted
 from ...domain.requirements import IssueKind, MemoryShortfall, RequirementIssue
 from ...domain.stages import Stage
+from ...messages import Message, detail
 from ...run_rules import ollama_models, resolve_run_windows, uses_ollama, window_of_model
 from ..addons import AddonService
 from ..anonymization import AnonymizationService
@@ -57,8 +58,8 @@ class RunPreflight:
     #: Why text recognition may not run with these settings ("" when it may), e.g. an
     #: Ollama cloud model: pages must be read on a computer the user controls.
     ocr_not_allowed: str = ""
-    #: Why Ollama cannot be used ("" when it is reachable or not needed).
-    ollama_unreachable: str = ""
+    #: Why Ollama cannot be used (``None`` when it is reachable or not needed).
+    ollama_unreachable: Message | None = None
     #: What is wrong with Ollama when it does not answer: not found, not running, or
     #: unreachable (``None`` when it answered or is not needed).
     ollama_issue: RequirementIssue | None = None
@@ -115,9 +116,9 @@ class RunPreflight:
             return Stage.OCR, RequirementIssue(IssueKind.NOTHING_TO_READ)
         if self.ocr_not_allowed:
             return Stage.OCR, RequirementIssue(
-                IssueKind.OCR_NOT_ALLOWED, reason=self.ocr_not_allowed
+                IssueKind.OCR_NOT_ALLOWED, reason=detail(self.ocr_not_allowed)
             )
-        if self.ollama_unreachable:
+        if self.ollama_unreachable is not None:
             return "", self.ollama_issue or RequirementIssue(
                 IssueKind.OLLAMA_UNREACHABLE, reason=self.ollama_unreachable
             )
@@ -394,10 +395,12 @@ class RunChecks:
             ollama_wait=self._ollama_wait(config) if memory else WaitDetail(),
         )
 
-    def _installed_ollama_models(self, url: str, *, fresh: bool = False) -> tuple[list[str], str]:
+    def _installed_ollama_models(
+        self, url: str, *, fresh: bool = False
+    ) -> tuple[list[str], Message | None]:
         """Return ``(installed, unreachable)`` for the Ollama server at *url*.
 
-        *unreachable* is ``""`` when the server answered — also when it has no model
+        *unreachable* is ``None`` when the server answered — also when it has no model
         downloaded yet — and the connection message otherwise.  *fresh* asks the server even
         though it answered a moment ago, which is what the CLI and the Run button do.  Either
         way the answer costs one request however many questions of the check read it, so an
@@ -409,7 +412,7 @@ class RunChecks:
             answer = self._ollama.snapshot(url)
         return answer.tags, answer.unreachable
 
-    def _ollama_issue(self, url: str, message: str) -> RequirementIssue:
+    def _ollama_issue(self, url: str, message: Message) -> RequirementIssue:
         """Return what is wrong with Ollama at *url*: not found, not running, or unreachable.
 
         A local address that does not answer is told apart by looking for the program: a

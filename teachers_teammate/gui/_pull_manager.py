@@ -12,7 +12,7 @@ from typing import cast
 from PySide6.QtCore import QObject, Signal
 
 from ..composition import AppServices
-from ._long_job import LongJobThread
+from ._long_job import Failure, LongJobThread, reason_text
 
 
 class PullManager(QObject):
@@ -106,7 +106,7 @@ class PullManager(QObject):
         if self._queue:
             self._begin(self._current_url, self._queue.pop(0))
 
-    def _on_finished_err(self, msg: str) -> None:
+    def _on_finished_err(self, reason: Failure) -> None:
         self._thread = None
         self._queue.clear()
-        self.error.emit(msg)
+        self.error.emit(reason_text(reason))

@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
+from ..messages import Message
 from .data_location import SentRecord
 from .document_texts import DocumentTexts, document_texts
 from .formatted_text import TextFormat, normalize_text_format
@@ -67,8 +68,8 @@ class CorrectionRecord:
     """The settings the proofreading ran under."""
     answer_review: dict | None = None
     """The review of a structured answer (``CorrectionReview.to_dict``), or ``None``."""
-    answer_warning: str = ""
-    """Why the review is missing or incomplete."""
+    answer_warnings: tuple[Message, ...] = ()
+    """Why the review is missing or incomplete; empty when there is nothing to say."""
     sent_text: str = ""
     """The text the proofreading was made from, with its placeholder map, when names were
     hidden (``""`` when the text that was sent is the reading itself)."""
@@ -134,7 +135,7 @@ class DocumentState:
     answer_review: dict | None = None
     # Why ``answer_review`` is missing or incomplete (e.g. the fallback to corrections only,
     # or suggestions that could not be placed); replayed when the cached correction is reused.
-    answer_warning: str = ""
+    answer_warnings: tuple[Message, ...] = ()
     # The text the stored proofreading was made from, with its placeholder map, and how it was
     # sent (``SentRecord.to_dict()``).  Only when names were hidden: with hiding off the text
     # that was sent is ``reading`` itself, and an edit of ``reading`` clears the result, so
@@ -145,7 +146,7 @@ class DocumentState:
     sent: dict | None = None
     evaluation_text: str = ""
     # What the content review's run reported, replayed when the cached review is reused.
-    evaluation_warning: str = ""
+    evaluation_warnings: tuple[Message, ...] = ()
     # How the stored content review was sent (``SentRecord.to_dict()``).  Its text is not
     # stored: the content review is being redesigned, and what it sends is stored with that.
     evaluation_sent: dict | None = None
@@ -274,8 +275,8 @@ def reset_policy_from_stage(stage: str) -> ResetPolicy:
 #: The fields that describe the preview artifact.  They are cleared together: a page image
 #: without its steps, or the other way round, says nothing true.
 _PREVIEW_FIELDS: Mapping[str, object] = {
-    "page_images": (),
-    "original_images": (),
+    "page_images": [],
+    "original_images": [],
     "source_image": "",
     "preprocess_steps": None,
     "preview_config_hash": "",
@@ -283,8 +284,8 @@ _PREVIEW_FIELDS: Mapping[str, object] = {
 
 #: What a reset of each stage clears.  One entry per stage, so a field added to
 #: ``DocumentState`` for a stage belongs here — ``tests/services/test_state_repository.py`` fails
-#: on a stage field the table does not name.  ``()`` stands for an empty list;
-#: :func:`fresh` makes it a new one.
+#: on a stage field the table does not name.  ``[]`` stands for a new empty list, ``()`` for an
+#: empty tuple; :func:`fresh` makes both.
 _CLEARED: Mapping[Stage, Mapping[str, object]] = {
     Stage.OCR: {
         **_PREVIEW_FIELDS,
@@ -292,7 +293,7 @@ _CLEARED: Mapping[Stage, Mapping[str, object]] = {
         "ocr_config_hash": "",
         "reading": "",
         "text_format": "plain",
-        "reading_layout": (),
+        "reading_layout": [],
         "layout_version": 0,
         "layout_source": "",
     },
@@ -302,7 +303,7 @@ _CLEARED: Mapping[Stage, Mapping[str, object]] = {
         "answer_source_hash": "",
         "answer_text": "",
         "answer_review": None,
-        "answer_warning": "",
+        "answer_warnings": (),
         "sent_text": "",
         "sent_map": None,
         "sent": None,
@@ -311,17 +312,23 @@ _CLEARED: Mapping[Stage, Mapping[str, object]] = {
         "evaluation_done": False,
         "eval_config_hash": "",
         "evaluation_text": "",
-        "evaluation_warning": "",
+        "evaluation_warnings": (),
         "evaluation_sent": None,
     },
 }
 
 
 def fresh(fields: Mapping[str, object]) -> dict[str, object]:
-    """Return *fields* with a new list for every ``()`` placeholder."""
-    return {
-        name: list(value) if isinstance(value, tuple) else value for name, value in fields.items()
-    }
+    """Return *fields* with a new copy of every sequence placeholder."""
+    cleared: dict[str, object] = {}
+    for name, value in fields.items():
+        if isinstance(value, list):
+            cleared[name] = list(value)
+        elif isinstance(value, tuple):
+            cleared[name] = tuple(value)
+        else:
+            cleared[name] = value
+    return cleared
 
 
 def cleared_fields(stage: Stage) -> dict[str, object]:

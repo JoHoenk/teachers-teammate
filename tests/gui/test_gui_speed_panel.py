@@ -30,6 +30,7 @@ from teachers_teammate.domain.performance_estimate import (
     TimeRange,
 )
 from teachers_teammate.exceptions import RunStoppedError
+from teachers_teammate.messages import detail
 from teachers_teammate.texts import review as txt
 from teachers_teammate.gui._hardware_profile_selector import HardwareProfileSelector
 from teachers_teammate.gui._long_job import wait_for_long_jobs
@@ -692,7 +693,7 @@ def test_a_server_that_could_not_be_reached_shows_the_error(qtbot) -> None:
     Then   the panel shows the reason instead of nothing
     """
     service = _FakeService(
-        _summary(), _choices(), result=ProbeResult(error="Cannot connect to Ollama")
+        _summary(), _choices(), result=ProbeResult(error=detail("Cannot connect to Ollama"))
     )
     panel = _panel(qtbot, service)
 

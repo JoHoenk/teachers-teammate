@@ -35,6 +35,7 @@ from teachers_teammate.composition import build_app_services
 from teachers_teammate.composition import AppServices
 from teachers_teammate.application.ollama_server import OllamaServerService
 from teachers_teammate.application.queue import QueueRow, StageState
+from teachers_teammate.messages import detail
 from teachers_teammate.application.run import RunChecks, RunPreflight
 from teachers_teammate.application.stored_results import StoredSummary
 from teachers_teammate.domain.anonymization import AnonymizerConfig
@@ -516,18 +517,10 @@ class DummySignal:
 
 
 class DummyWorker:
-    def __init__(self, _config, files=None, app_service=None) -> None:
-        self.file_started = DummySignal()
-        self.read_first = DummySignal()
-        self.stage_started = DummySignal()
-        self.ocr_done = DummySignal()
-        self.stage_detail = DummySignal()
-        self.first_token = DummySignal()
-        self.file_done = DummySignal()
-        self.keep_awake_changed = DummySignal()
-        self.run_finished = DummySignal()
+    def __init__(self, _config, files=None, run_service=None) -> None:
+        self.progress = DummySignal()
         self.files = list(files or [])
-        self.app_service = app_service
+        self.run_service = run_service
         self.stop_event = threading.Event()
         self.stop_after_file_event = threading.Event()
         self._running = False
@@ -647,7 +640,7 @@ def store_document(
             reading=raw,
             answer_text=corrected,
             answer_review=review.to_dict() if review is not None else None,
-            answer_warning=warning,
+            answer_warnings=(detail(warning),) if warning else (),
             text_format=text_format,
             ocr_done=bool(raw),
             correction_done=bool(corrected),

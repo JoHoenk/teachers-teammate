@@ -15,8 +15,8 @@ import shutil
 import time
 
 from ..domain.addon_packages import normalise
-from ..exceptions import AddonInstallError, InstallFailure
-from ..messages import kind_of
+from ..exceptions import AddonInstallError
+from ..messages import addon_merge_failed, kind_of
 from .addon_folder import (
     distributions,
     drop_redundant_shared_packages,
@@ -181,7 +181,7 @@ def merge_staged_packages(staging: Path, live: Path, constraints: Path | None) -
             failed.append(name)
     if failed:
         _logger.error("Could not install %s into %s", ", ".join(failed), live)
-        raise AddonInstallError(InstallFailure.MERGE_FAILED)
+        raise AddonInstallError(addon_merge_failed())
     return pending
 
 

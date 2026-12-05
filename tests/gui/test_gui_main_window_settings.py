@@ -6,6 +6,7 @@ import logging
 import math
 from pathlib import Path
 from teachers_teammate.domain.install_item import InstallItem, InstallKind
+from teachers_teammate.messages import detail
 
 import pytest
 from PySide6.QtCore import Qt
@@ -38,7 +39,7 @@ from teachers_teammate.gui._main_window import MainWindow
 from teachers_teammate.gui._readiness_controller import ReadinessController
 from teachers_teammate.gui._settings_file import SettingsFile
 from teachers_teammate.gui._setup_launcher import SetupLauncher
-from teachers_teammate.gui._types import FileDoneEvent
+from teachers_teammate.domain.run_events import FileDone
 from teachers_teammate.gui.settings import SettingsPage, SettingsResult
 from teachers_teammate.gui.settings._page import (
     FOCUS_LOCAL_MODELS,
@@ -556,15 +557,13 @@ def test_the_redone_document_is_shown_again_when_its_result_arrives(
     main_window._run_controller.start(make_config(Path("/tmp")), [a])
 
     main_window._run_controller._on_file_done(
-        FileDoneEvent(
-            outcome=FileOutcome(
+        FileDone(
+            FileOutcome(
                 source_id=a,
                 name="a.png",
                 status=FileStatus.SAVED,
-                warnings=("saved",),
-            ),
-            ocr_s=0.1,
-            correction_s=0.1,
+                warnings=(detail("saved"),),
+            )
         )
     )
 
@@ -1611,14 +1610,12 @@ def test_main_window_file_done_keeps_the_row_when_the_store_cannot_be_read(
     monkeypatch.setattr(main_window._app_service.documents, "queue_rows", _unreadable)
 
     main_window._run_controller._on_file_done(
-        FileDoneEvent(
-            outcome=FileOutcome(
+        FileDone(
+            FileOutcome(
                 source_id=source,
                 name="page.png",
                 status=FileStatus.SAVED,
-            ),
-            ocr_s=0.0,
-            correction_s=0.0,
+            )
         )
     )
 

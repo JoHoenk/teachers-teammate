@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Literal
 
 PdfTextLayerMode = Literal["auto", "always", "never"]
@@ -55,6 +56,17 @@ class PageTextStats:
     freehand_path_count: int = 0
 
 
+class TextLayerFault(StrEnum):
+    """What rules out the text layer of a page.  A value is stored, so it never changes."""
+
+    NO_TEXT = "no_text"
+    TOO_LITTLE_TEXT = "too_little_text"
+    GARBLED = "garbled"
+    IMAGES = "images"
+    ANNOTATIONS = "annotations"
+    FREEHAND = "freehand"
+
+
 def parse_pdf_text_layer(value: object) -> PdfTextLayerMode | None:
     """Return *value* as a :data:`PdfTextLayerMode` (case/whitespace folded), else ``None``."""
     if not isinstance(value, str):
@@ -81,20 +93,20 @@ def page_has_usable_text(stats: PageTextStats) -> bool:
     )
 
 
-def unusable_text_reason(stats: PageTextStats) -> str | None:
+def unusable_text_reason(stats: PageTextStats) -> TextLayerFault | None:
     """Return why *stats* rule out the text layer in ``auto`` mode, or ``None`` if usable."""
     if stats.char_count == 0:
-        return "no embedded text"
+        return TextLayerFault.NO_TEXT
     if stats.char_count < MIN_CHARS_PER_PAGE:
-        return "too little embedded text"
+        return TextLayerFault.TOO_LITTLE_TEXT
     if stats.printable_ratio < MIN_PRINTABLE_RATIO:
-        return "embedded text is garbled"
+        return TextLayerFault.GARBLED
     if stats.image_coverage > MAX_IMAGE_COVERAGE:
-        return "contains images (scanned or pasted)"
+        return TextLayerFault.IMAGES
     if stats.has_content_annotations:
-        return "contains annotations or form fields"
+        return TextLayerFault.ANNOTATIONS
     if stats.freehand_path_count >= MIN_FREEHAND_PATHS:
-        return "contains hand-drawn strokes"
+        return TextLayerFault.FREEHAND
     return None
 
 

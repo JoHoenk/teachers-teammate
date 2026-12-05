@@ -8,7 +8,7 @@ from teachers_teammate.application.queue import QueueRow, StageState
 from teachers_teammate.gui import _dialogs, _handles, _theme
 from teachers_teammate.gui import _run_controller as run_controller_module
 from teachers_teammate.gui import _run_session as run_session_module
-from teachers_teammate.gui._types import FileDoneEvent
+from teachers_teammate.domain.run_events import FileDone
 from teachers_teammate.domain.run_summary import (
     FileOutcome,
     FileStatus,
@@ -105,15 +105,13 @@ def test_a_stopped_file_opens_no_error_dialog_and_shows_where_it_stopped(
     main_window._results_table.mark_processing(source)
 
     main_window._run_controller._on_file_done(
-        FileDoneEvent(
-            outcome=FileOutcome(
+        FileDone(
+            FileOutcome(
                 source_id=source,
                 name="scan.png",
                 status=FileStatus.STOPPED,
                 stopped_stage="ocr",
-            ),
-            ocr_s=1.0,
-            correction_s=0.0,
+            )
         )
     )
 
@@ -142,15 +140,13 @@ def test_a_stopped_file_keeps_the_tick_of_the_step_that_finished(main_window, mo
     main_window._results_table.mark_stage_running(source, "correction")
 
     main_window._run_controller._on_file_done(
-        FileDoneEvent(
-            outcome=FileOutcome(
+        FileDone(
+            FileOutcome(
                 source_id=source,
                 name="essay.png",
                 status=FileStatus.STOPPED,
                 stopped_stage="correction",
-            ),
-            ocr_s=1.0,
-            correction_s=0.0,
+            )
         )
     )
 
@@ -231,25 +227,28 @@ def test_closing_during_a_run_stops_at_once_and_does_not_wait_for_the_run(
     assert worker.stop_event.is_set() is True
     assert waits == [run_controller_module.CLOSE_GRACE_MS]
     assert run_controller_module.CLOSE_GRACE_MS <= 5000
-    assert worker.file_done._subs == []
+    assert worker.progress._subs == []
 
 
 @pytest.mark.gui
-def test_closing_detaches_a_worker_that_does_not_stop_in_time(main_window, monkeypatch) -> None:
+def test_closing_waits_once_for_a_worker_that_does_not_stop_in_time(
+    main_window, monkeypatch
+) -> None:
     """
     Given  a worker that is still running after the grace period (an online service)
     When   the window is closed
-    Then   the worker is detached, so the running thread is not destroyed with the window
+    Then   the close is accepted without a second wait, and the worker stays a live long job, so
+           the running thread is not destroyed with the window
     """
     worker = _running_worker(main_window)
-    detached: list = []
+    waits: list[int] = []
     monkeypatch.setattr(main_window, "_confirm_close_during_run", lambda: True)
-    monkeypatch.setattr(worker, "wait", lambda _ms: False)
-    monkeypatch.setattr(run_controller_module, "detach_running_worker", detached.append)
+    monkeypatch.setattr(worker, "wait", lambda ms: waits.append(ms) or False)
 
     main_window.closeEvent(_SpontaneousClose())
 
-    assert detached == [worker]
+    assert waits == [run_controller_module.CLOSE_GRACE_MS]
+    assert worker.progress._subs == []
 
 
 @pytest.mark.gui

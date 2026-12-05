@@ -10,6 +10,9 @@ reading the notation back is a round trip.
 
 ``OCR_ENGINES`` draws an engine the app offers, with the model and the server address a run would
 read it with, so a property holds over every engine's declared facts.
+
+``MESSAGES`` draws a message of any key, with data of every kind one carries, so what a store
+writes of a message and reads back is a round trip.
 """
 
 from __future__ import annotations
@@ -18,6 +21,7 @@ import hypothesis.strategies as st
 
 from teachers_teammate.domain.formatted_text import Block, FormattedDocument, Span, Style
 from teachers_teammate.domain.ocr_engines import ENGINES
+from teachers_teammate.messages import Arg, Message, MessageKey
 
 #: One word of a plain text: letters, optionally followed by one mark of punctuation.
 WORD = st.from_regex(r"[A-Za-zÄÖÜäöüß]{1,8}[.,!?]?", fullmatch=True)
@@ -190,3 +194,40 @@ OCR_MODELS = st.sampled_from(["", "llava:11b", "gpt-oss:120b-cloud"])
 OLLAMA_ADDRESSES = st.sampled_from(
     ["http://127.0.0.1:11434", "http://192.168.1.5:11434", "https://ollama.com"]
 )
+
+
+# ── The messages a store keeps ───────────────────────────────────────────────
+
+#: The whole numbers, sizes and counts a message carries.
+_COUNTS = st.integers(min_value=-1_000, max_value=1_000_000)
+
+#: The seconds, temperatures and factors a message carries.
+_REALS = st.floats(allow_nan=False, allow_infinity=False, width=32)
+
+#: The own words of an error the app did not write.
+_TEXTS = st.text(max_size=20)
+
+
+def messages(depth: int = 2) -> st.SearchStrategy[Message]:
+    """Draw a message of any key, with the data of every kind a key may carry.
+
+    A key's data is not the key's: a message is drawn with arguments of every kind, so the codec
+    is asked about nested messages, lists of them and plain values alike.
+    """
+    value: st.SearchStrategy[Arg] = st.one_of(
+        _TEXTS, _COUNTS, _REALS, st.none(), messages(depth - 1) if depth else st.nothing()
+    )
+    if depth:
+        value = st.one_of(value, st.tuples(messages(depth - 1), messages(depth - 1)))
+    keys = st.sampled_from(sorted(MessageKey))
+    return st.builds(
+        Message,
+        key=keys,
+        args=st.dictionaries(
+            st.sampled_from(["text", "name", "reason", "page", "seconds"]), value, max_size=3
+        ),
+    )
+
+
+#: A message of any key: what a store writes and reads back.
+MESSAGES = messages()

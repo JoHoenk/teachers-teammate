@@ -77,14 +77,14 @@ def tool_connections(
     )
 
 
-def tool_reading_client(ollama_url: str, figures: Figures) -> OllamaClient:
-    """Return the client a tool reads pages with: the app's, reporting what every answer cost.
+def tool_reading_client(ollama_url: str) -> OllamaClient:
+    """Return the client a tool reads pages with: the app's own, so a tool imports no adapter.
 
-    A page is read through the app's own client, not a model port, so this is where a tool hears
-    of the answer: the sink hands it the domain's ``RequestFigures``, never the adapter's own
-    statistics.  Opening a client contacts no server.
+    A page is read through the app's client, not a model port; what an answer cost reaches the
+    tool as the engines' figures (:func:`tool_engines`), never through a sink of the client's.
+    Opening a client contacts no server.
     """
-    return OllamaClient(ollama_url, stats_sink=_figures_sink(figures))
+    return OllamaClient(ollama_url)
 
 
 def tool_servers() -> OllamaServerService:
@@ -134,7 +134,7 @@ class ToolRequests:
             think=think,
             timeout=timeout,
         )
-        return stats.figures()
+        return stats.figures(model=model)
 
     def warm_up(
         self,
@@ -354,16 +354,6 @@ class _UnsentClient(OllamaClient):
         return self._answer(sent), ChatStats()
 
 
-def _figures_sink(figures: Figures) -> Callable[[str, ChatStats], None]:
-    """Return the client's sink that reports every answer as the domain's figures."""
-
-    def sink(model: str, stats: ChatStats) -> None:
-        del model  # a measured run reads one model at a time
-        figures(stats.figures())
-
-    return sink
-
-
 class _PreparedByTheTool:
     """The tools' own preparation: a page arrives here already prepared, or as the app gives it."""
 
@@ -399,19 +389,6 @@ def engines_over(
         online=online,
         notation=tool_notation(),
         windows=RunWindows(proofreading=window, evaluation=window),
-        sinks=EngineSinks(reporter=_SilentReporter(), figures=figures),
+        sinks=EngineSinks(figures=figures),
         pages=pages,
     )
-
-
-class _SilentReporter:
-    """A reporter that says nothing: a tool prints its own progress."""
-
-    def status(self, line: str) -> None:
-        """Drop a progress line."""
-
-    def warn(self, line: str) -> None:
-        """Drop a warning line."""
-
-    def error(self, line: str) -> None:
-        """Drop an error line."""

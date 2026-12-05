@@ -24,6 +24,7 @@ from teachers_teammate.domain.document_view import DocumentStateView, to_view
 from teachers_teammate.application.merged_view import merged_view
 from teachers_teammate.domain.document_state import DocumentState, document_texts_of
 from teachers_teammate.domain.text import Text
+from teachers_teammate.messages import detail
 
 RAW = "Der bunte Hund bellt laut."
 CORRECTED = "Der braune Hund bellt laut."
@@ -57,7 +58,7 @@ def _view(**overrides: object) -> DocumentStateView:
         "preprocess_steps": ("grayscale",),
         "text_format": "plain",
         "answer_review": _review(),
-        "answer_warning": "",
+        "answer_warnings": (),
         "sent": {},
         "page_images": ("/tmp/Anna_prepared.png",),
         "original_images": ("/tmp/Anna_original.png",),
@@ -160,7 +161,7 @@ def test_a_warning_makes_unknown_hunks_unexplained() -> None:
     When   the Check tab's data is built
     Then   a change the review does not know is a correction without explanation
     """
-    doc = check_document_of(_view(answer_warning="Die Erklärungen fehlen."))
+    doc = check_document_of(_view(answer_warnings=(detail("Die Erklärungen fehlen."),)))
 
     assert [item.kind for item in doc.items] == [ItemKind.CORRECTION]
 

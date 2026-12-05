@@ -5,7 +5,7 @@ from __future__ import annotations
 from enum import StrEnum
 import threading
 
-from .messages import Message
+from .messages import Message, MessageKey, context_truncated
 
 
 class PipelineError(Exception):
@@ -16,6 +16,10 @@ class PipelineError(Exception):
     one ``except`` and the coordinator around it one safety net.  A stop
     (:exc:`RunStoppedError`) and a file that is left out (:exc:`FileSkipped`) are no failures.
     """
+
+
+#: What a failure says when nothing more is known: the one message a stage error cannot lack.
+_UNEXPECTED = Message(MessageKey.UNEXPECTED_ERROR)
 
 
 class StageErrorKind(StrEnum):
@@ -38,12 +42,16 @@ class StageErrorKind(StrEnum):
 class StageError(PipelineError):
     """A stage could not do its work, so the file ends before its outputs are written.
 
-    ``str(exc)`` is the sentence a teacher reads: the row of the file and the dialog show it.
-    :attr:`kind` says what failed, :attr:`stage` where.
+    It carries the :class:`~teachers_teammate.messages.Message` a teacher reads — the row of the
+    file and the dialog word it.  :attr:`kind` says what failed, :attr:`stage` where.
     """
 
     def __init__(
-        self, message: Message | str = "", *, kind: StageErrorKind, stage: str = ""
+        self,
+        message: Message = _UNEXPECTED,
+        *,
+        kind: StageErrorKind,
+        stage: str = "",
     ) -> None:
         super().__init__(message)
         self.kind = kind
@@ -76,7 +84,12 @@ class OCRError(StageError):
     an error (``None`` for connection failures, timeouts and empty responses).
     """
 
-    def __init__(self, message: Message | str = "", *, status_code: int | None = None) -> None:
+    def __init__(
+        self,
+        message: Message = _UNEXPECTED,
+        *,
+        status_code: int | None = None,
+    ) -> None:
         super().__init__(message, kind=StageErrorKind.ENGINE, stage="ocr")
         self.status_code = status_code
 
@@ -84,7 +97,7 @@ class OCRError(StageError):
 class AnonymizerError(StageError):
     """Hiding or restoring personal data failed (spaCy, a name model, a text over its limit)."""
 
-    def __init__(self, message: Message | str = "", *, stage: str = "") -> None:
+    def __init__(self, message: Message = _UNEXPECTED, *, stage: str = "") -> None:
         super().__init__(message, kind=StageErrorKind.ANONYMIZER, stage=stage)
 
 
@@ -157,21 +170,16 @@ class OCRDeadlineError(OCRError):
     """
 
 
-#: The one user-facing sentence for an answer the context window cut off, so the warning a
-#: teacher reads and the exception that carries it cannot drift apart.
-TRUNCATED_MESSAGE = "The text was too long for the model's working memory."
-
-
 class ResponseTruncatedError(OCRError):
     """Raised when a model stopped because its context was full (``done_reason == "length"``).
 
     The answer that arrived is only the beginning of one: the model never reached the end of
     the text it was asked about, so the tail of the text is missing.  Callers must not use such
-    an answer — ``str(exc)`` is the user-facing reason, :data:`TRUNCATED_MESSAGE`.
+    an answer; the error carries the message that says why.
     """
 
-    def __init__(self, message: str = TRUNCATED_MESSAGE) -> None:
-        super().__init__(message)
+    def __init__(self, message: Message | None = None) -> None:
+        super().__init__(message if message is not None else context_truncated())
 
 
 class ConfigFileNotFoundError(FileNotFoundError):
@@ -240,24 +248,8 @@ class RecognitionSwitchedOffError(PipelineInputError):
     """
 
 
-class InstallFailure(StrEnum):
-    """Why an install failed.  The GUI turns each into a sentence (``texts`` owns the wording)."""
-
-    DISK_FULL = "disk_full"
-    FILE_IN_USE = "file_in_use"
-    OFFLINE = "offline"
-    NO_VERSION = "no_version"
-    MERGE_FAILED = "merge_failed"
-    INSTALL_FAILED = "install_failed"
-    DOWNLOAD_FAILED = "download_failed"
-
-
 class AddonInstallError(RuntimeError):
-    """An add-on install failed for a known *reason*; ``str()`` is for the log, not a teacher."""
-
-    def __init__(self, reason: InstallFailure) -> None:
-        super().__init__(reason.value)
-        self.reason = reason
+    """An add-on install failed; it carries the :class:`~teachers_teammate.messages.Message` why."""
 
 
 class AddonUpdateError(RuntimeError):

@@ -32,7 +32,7 @@ from teachers_teammate.infrastructure.state_repository import (
 from teachers_teammate.infrastructure.storage_root import resolve_artifact_dir
 from tests.conftest import make_config, pipeline_dependencies, teacher_work_store
 from tests.fakes.fake_corrector import FakeCorrector
-from tests.fakes.fake_reporter import FakeReporter
+from tests.fakes.recorded_events import RecordedEvents
 from tests.fakes.fake_reader import mock_reader
 
 
@@ -80,12 +80,12 @@ def _run(
     *,
     corrector: Corrector | None = None,
     evaluator: MagicMock | None = None,
-    reporter: FakeReporter | None = None,
+    events: RecordedEvents | None = None,
 ) -> int:
     """Run the pipeline with *corrector* proofreading and *evaluator* as the content review."""
     parts: dict[str, object] = {"corrector": corrector, "evaluator": evaluator}
-    if reporter is not None:
-        parts["reporter"] = reporter
+    if events is not None:
+        parts["events"] = events
     return (
         RunBatch(
             cfg,
@@ -214,15 +214,15 @@ def test_a_changed_proofreading_setting_keeps_corrections_the_teacher_worked_on(
     _look_at(first, looked, ["edit:1"])
 
     corrector.rearm(CorrectionOutcome("proofread"))
-    reporter = FakeReporter()
+    events = RecordedEvents()
     changed = _proofreading_config(tmp_path, correction_model="other-model")
-    assert _run(changed, corrector=corrector, reporter=reporter) == 0
+    assert _run(changed, corrector=corrector, events=events) == 0
 
     assert len(corrector.requests) == 1
     assert corrector.texts == ["teh looked essay"]
     assert any(
         "Proofreading kept: you worked on it (made with other settings)" in line
-        for line in reporter.lines
+        for line in events.texts()
     )
     assert _state_for(changed, worked).answer_text == "proofread"
 

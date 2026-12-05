@@ -18,18 +18,20 @@ from teachers_teammate.application.engines import (
     TextFirstExchange,
     exchange_identity,
 )
-from teachers_teammate.messages import detail
-from teachers_teammate.application.engines._text_first import EXPLAIN_EDITS_CHARS
-from teachers_teammate.texts.review import (
-    ADDED_TEXT_WARNING,
-    CORRECT_FAILED,
-    EXPLANATIONS_MISSING,
-    FRAMING_WARNING,
-    LOST_TEXT_WARNING,
-    UNCLEAR_FAILED,
-    left_out_warning,
-    left_out_warning_one,
+from teachers_teammate.messages import (
+    added_text_warning,
+    context_truncated,
+    correct_failed,
+    correction_failed,
+    detail,
+    explanations_missing,
+    framing_warning,
+    left_out,
+    left_out_one,
+    lost_text_warning,
+    unclear_failed,
 )
+from teachers_teammate.application.engines._text_first import EXPLAIN_EDITS_CHARS
 from tests.fakes.fake_port import FakePort, answer, cut_off, explain, invalid, transport
 from teachers_teammate.infrastructure.ocr_formats import OcrOutputPostprocessor
 
@@ -175,7 +177,7 @@ def test_an_online_answer_cut_off_at_its_limit_fails_the_file() -> None:
     )
     from langchain_core.messages import AIMessage  # noqa: PLC0415
 
-    from teachers_teammate.exceptions import TRUNCATED_MESSAGE  # noqa: PLC0415
+    from teachers_teammate.messages import context_truncated  # noqa: PLC0415
     from teachers_teammate.infrastructure.proofreading.langchain_port import (  # noqa: PLC0415
         LangChainPort,
     )
@@ -190,7 +192,7 @@ def test_an_online_answer_cut_off_at_its_limit_fails_the_file() -> None:
     assert result.failed is True
     assert result.text == SOURCE
     assert result.review is None
-    assert result.warnings == (TRUNCATED_MESSAGE,)
+    assert result.warnings == (context_truncated(),)
 
 
 def test_an_unreachable_server_fails_the_file() -> None:
@@ -204,7 +206,7 @@ def test_an_unreachable_server_fails_the_file() -> None:
     result = TextFirstExchange(port, notation=NOTATION).proofread(SOURCE, _ctx())
 
     assert result.failed is True
-    assert result.warnings == ("Correction failed (connection refused).",)
+    assert result.warnings == (correction_failed(detail("connection refused")),)
 
 
 def test_a_lead_in_is_asked_for_once_more() -> None:
@@ -239,7 +241,7 @@ def test_a_lead_in_twice_fails_the_file() -> None:
     result = TextFirstExchange(port, notation=NOTATION).proofread(SOURCE, _ctx())
 
     assert result.failed is True
-    assert result.warnings == (FRAMING_WARNING,)
+    assert result.warnings == (framing_warning(),)
 
 
 def test_a_dropped_paragraph_is_asked_for_once_more() -> None:
@@ -283,7 +285,7 @@ def test_a_dropped_paragraph_twice_is_put_back_and_the_file_is_stored() -> None:
     assert result.failed is False
     assert result.text == LONG_CORRECTED
     assert result.left_out == 1
-    assert left_out_warning_one(11) in result.warnings
+    assert left_out_one(11) in result.warnings
     assert result.review is not None
     [note] = [note for note in result.review.unclear if note.left_out]
     assert note.expression == "Er ist nett und spielt gern im Garten mit meinem Bruder."
@@ -313,7 +315,7 @@ def test_several_stretches_left_out_are_counted_in_one_warning() -> None:
     assert result.failed is False
     assert result.text == source
     assert result.left_out == 2
-    assert left_out_warning(count=2, words=28) in result.warnings
+    assert left_out(2, 28) in result.warnings
     assert result.review is not None
     assert [note.expression for note in result.review.unclear if note.left_out] == [first, last]
 
@@ -332,7 +334,7 @@ def test_a_cut_too_short_to_repair_still_fails_the_file() -> None:
 
     assert result.failed is True
     assert result.text == SHORT_CUTS_SOURCE
-    assert result.warnings == (LOST_TEXT_WARNING,)
+    assert result.warnings == (lost_text_warning(),)
 
 
 def test_a_text_that_is_whole_after_the_repair_is_not_asked_about_again() -> None:
@@ -430,7 +432,7 @@ def test_text_the_model_added_twice_fails_the_file_with_its_own_warning() -> Non
     result = TextFirstExchange(port, notation=NOTATION).proofread(LONG_SOURCE, _ctx())
 
     assert result.failed is True
-    assert result.warnings == (ADDED_TEXT_WARNING,)
+    assert result.warnings == (added_text_warning(),)
 
 
 def test_a_short_text_that_gains_a_full_stop_is_not_a_dropped_or_added_text() -> None:
@@ -467,7 +469,7 @@ def test_an_unusable_explanation_only_warns() -> None:
 
     assert result.failed is False
     assert result.text == CORRECTED
-    assert EXPLANATIONS_MISSING in result.warnings
+    assert explanations_missing() in result.warnings
     assert result.review is not None
     assert result.review.edits[0].explanation == ""
 
@@ -563,7 +565,7 @@ def test_an_unusable_unclear_answer_only_warns() -> None:
     result = TextFirstExchange(port, notation=NOTATION).proofread(SOURCE, _ctx())
 
     assert result.failed is False
-    assert UNCLEAR_FAILED in result.warnings
+    assert unclear_failed() in result.warnings
 
 
 def test_markdown_marks_and_crossed_out_words_survive() -> None:
@@ -689,7 +691,7 @@ def test_an_empty_correction_fails_the_file() -> None:
 
     assert result.failed is True
     assert result.text == SOURCE
-    assert result.warnings == (CORRECT_FAILED,)
+    assert result.warnings == (correct_failed(),)
 
 
 def test_the_sampling_values_of_a_step_reach_its_request_only() -> None:

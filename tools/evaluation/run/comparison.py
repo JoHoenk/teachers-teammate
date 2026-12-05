@@ -22,15 +22,21 @@ from teachers_teammate.application.ports import Corrector
 from teachers_teammate.domain.formatted_text import PLAIN
 from teachers_teammate.domain.proofreading.result import CorrectionOutcome
 from teachers_teammate.exceptions import StageError
+from teachers_teammate.messages import message_of
 
 from ..core.languages import LANGUAGE_NAMES
 from ..core.modes import Step
 from ..core.performance import Performance
 from ..core.records import Answer, text_id
-from .app_corrector import CorrectorFactory, pieces_of
+from .app_corrector import CorrectorFactory, pieces_of, warning_text, warnings_text
 
 if TYPE_CHECKING:
     from ..core.records import TestRecord
+
+
+def _warnings_text(outcome: CorrectionOutcome) -> str:
+    """Return what the run file says of an answer's remarks, one per line."""
+    return warnings_text(outcome.warnings)
 
 
 class Instrumentation(Protocol):
@@ -116,11 +122,12 @@ class WritingModelComparison:
         except StageError as exc:
             # A proofreading that did not happen is a row in the run file, not the end of the
             # run: the answer keeps the source and says what the stage reported.
-            outcome, failure = CorrectionOutcome(text=record.source), str(exc)
+            outcome = CorrectionOutcome(text=record.source)
+            failure = warning_text(message_of(exc))
         if outcome.failed and not failure:
             # The tools' own single-request correctors report a failed call in the outcome
             # instead of raising it.
-            failure = outcome.warning or ""
+            failure = _warnings_text(outcome)
         seconds = self._clock() - started
         performance = self._instrumentation.end() if self._instrumentation is not None else None
         failed = bool(failure) or outcome.failed
@@ -131,7 +138,7 @@ class WritingModelComparison:
             output=outcome.text,
             failed=failed,
             fallback=outcome.fell_back,
-            warning=failure or outcome.warning or "",
+            warning=failure or _warnings_text(outcome),
             left_out=outcome.left_out,
             step_one_answers=_step_one_answers(performance) if kept else (),
             review=outcome.review,

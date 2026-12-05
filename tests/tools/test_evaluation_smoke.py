@@ -30,7 +30,12 @@ from teachers_teammate.exceptions import (
     OllamaUnreachableError,
 )
 from teachers_teammate.infrastructure.ollama_request import ChatStats
-from teachers_teammate.messages import answer_abandoned, cannot_connect, no_first_token
+from teachers_teammate.messages import (
+    answer_abandoned,
+    cannot_connect,
+    detail,
+    no_first_token,
+)
 
 from tools import verify_model_catalog
 from tools.evaluation.checks import gate1_answers, gate_one, structured_check
@@ -140,7 +145,7 @@ def _text_ok(name: str) -> Answer:
 
 def _failing(_prompt: str) -> tuple[str, ChatStats]:
     """Fail the request, as a model that is not pulled or does not fit the card does."""
-    raise OCRError("the request did not come back")
+    raise OCRError(detail("the request did not come back"))
 
 
 def _unreachable(_prompt: str) -> tuple[str, ChatStats]:

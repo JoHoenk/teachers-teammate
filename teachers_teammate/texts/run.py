@@ -8,11 +8,16 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ..domain.local_models import READER_NOT_DOWNLOADED
+from ..domain.pdf_text_layer import TextLayerFault
 from ..domain.stages import Stage
 from .app import stage_title
 
 #: What the banner and the main window say when a run starts on battery power.
 BATTERY_WARNING = "Running on battery: plug in the charger, and keep the lid open."
+
+#: What a run says when a review is asked for without a proofreading, and is left off.
+EVALUATION_NEEDS_CORRECTION = "Evaluation requires correction; disabling evaluation."
 
 
 def scans_skipped_note(count: int) -> str:
@@ -189,28 +194,37 @@ def personal_info_restore_failed(reason: str) -> str:
     return f"PII restore failed: {reason}"
 
 
-def personal_info_pattern_invalid(tag: str, reason: BaseException) -> str:
+def personal_info_pattern_invalid(tag: str, reason: str) -> str:
     """Return what a run says about a pattern of the personal-info list that does not compile."""
     return f"Personal info pattern '{tag}' is not valid: {reason}"
 
 
-def output_not_saved(reason: BaseException) -> str:
+def reader_not_downloaded() -> str:
+    """Return what the built-in reader says while its model files are not downloaded."""
+    return READER_NOT_DOWNLOADED
+
+
+#: What an answer says when the model's working memory cut it off.
+CONTEXT_TRUNCATED = "The text was too long for the model's working memory."
+
+
+def output_not_saved(reason: str) -> str:
     """Return what a run says about output files it refused to write."""
     return f"Output files not saved: {reason}"
 
 
-def docx_failed(reason: BaseException) -> str:
+def docx_failed(reason: str) -> str:
     """Return what a run says about a Word document it could not create."""
     return f"DOCX creation failed: {reason}"
 
 
-def text_files_failed(reason: BaseException, saved: list[str]) -> str:
+def text_files_failed(reason: str, saved: str) -> str:
     """Return what a run says about text files it could not write, naming what was saved."""
-    already = f" (already saved: {', '.join(saved)})" if saved else ""
+    already = f" (already saved: {saved})" if saved else ""
     return f"Text file creation failed: {reason}{already}"
 
 
-def personal_info_not_removed(reason: BaseException) -> str:
+def personal_info_not_removed(reason: str) -> str:
     """Return what a run says when personal information is not removed, and nothing is sent."""
     return f"{reason}; personal info is not removed in this run."
 
@@ -270,13 +284,22 @@ def run_done_tray(done: int, skipped: int = 0) -> str:
 # ── What an input file says about its own text layer, and a cached result ─────
 
 PDF_NO_PAGES = "PDF has no pages"
+PDF_TEXT_LAYER_IGNORED = "text layer ignored (mode: never)"
 NO_EMBEDDED_TEXT = "no embedded text"
-RESULTS_CACHED = "results cached (no output files)"
+
+_TEXT_LAYER_FAULTS: dict[str, str] = {
+    TextLayerFault.NO_TEXT: NO_EMBEDDED_TEXT,
+    TextLayerFault.TOO_LITTLE_TEXT: "too little embedded text",
+    TextLayerFault.GARBLED: "embedded text is garbled",
+    TextLayerFault.IMAGES: "contains images (scanned or pasted)",
+    TextLayerFault.ANNOTATIONS: "contains annotations or form fields",
+    TextLayerFault.FREEHAND: "contains hand-drawn strokes",
+}
 
 
 def text_layer_page_note(page: int, reason: str) -> str:
     """Return why the text layer of a PDF is not used: the *page* that ruled it out."""
-    return f"page {page}: {reason or NO_EMBEDDED_TEXT}"
+    return f"page {page}: {_TEXT_LAYER_FAULTS.get(reason, NO_EMBEDDED_TEXT)}"
 
 
 # ── A file the run leaves out, and one it cannot process ─────────────────────

@@ -10,6 +10,7 @@ from teachers_teammate.domain.proofreading.review import (
     AlignedReview,
     CorrectionReview,
     EditNote,
+    ReviewCounts,
     UnclearNote,
     align,
     edit_note,
@@ -18,7 +19,6 @@ from teachers_teammate.domain.proofreading.review import (
     fits,
     merge_reviews,
     note_sentence,
-    review_summary,
 )
 
 SOURCE = "Ich habe ein grosse Hund gesehen."
@@ -307,24 +307,15 @@ def test_edit_note_takes_the_numbers_of_its_edit() -> None:
     assert note.optional is False
 
 
-def test_the_summary_counts_the_listed_hunks() -> None:
+def test_the_counts_are_those_of_the_listed_hunks() -> None:
     """
     Given  an aligned review whose one edit is two hunks of the diff
-    When   its summary is taken
-    Then   it counts the hunks a teacher sees
+    When   its counts are taken
+    Then   they count the hunks a teacher sees
     """
     aligned = align(SOURCE, CORRECTED, _review())
 
-    assert review_summary(aligned) == "2 changes"
-
-
-def test_the_summary_of_no_review_is_empty() -> None:
-    """
-    Given  no aligned review
-    When   its summary is taken
-    Then   it is empty
-    """
-    assert review_summary(None) == ""
+    assert aligned.counts == ReviewCounts(listed=2)
 
 
 def test_a_spelling_change_is_minor_and_not_listed() -> None:

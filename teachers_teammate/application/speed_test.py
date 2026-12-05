@@ -63,7 +63,13 @@ from ..exceptions import (
     StageErrorKind,
     stop_requested,
 )
-from ..messages import message_of, speed_no_token_counts_page, speed_no_token_counts_paragraph
+from ..messages import (
+    Message,
+    MessageKey,
+    message_of,
+    speed_no_token_counts_page,
+    speed_no_token_counts_paragraph,
+)
 from ..settings_schema import DEFAULTS
 from .engines import TextEngines
 from .ollama_server import OllamaServerService
@@ -184,9 +190,11 @@ class SpeedTest:
         # One answer tells "unreachable" from "no model installed": a server that cannot be
         # reached must not look like a test that found every model missing.
         snapshot = self._parts.ollama.snapshot(url)
-        if snapshot.unreachable:
-            _logger.info("speed test: server unreachable: %s", snapshot.reason)
-            return ProbeResult(on_battery=on_battery, gpu_found=gpu_found, error=snapshot.reason)
+        if snapshot.unreachable is not None:
+            _logger.info("speed test: server unreachable: %s", snapshot.unreachable)
+            return ProbeResult(
+                on_battery=on_battery, gpu_found=gpu_found, error=snapshot.unreachable
+            )
         installed = snapshot.tags
         before = snapshot.facts(loaded=self._parts.ollama.activity(url).loaded)
         tested = {normalize_tag(tag) for tag in choices.models()}
@@ -205,7 +213,7 @@ class SpeedTest:
                 facts=before,
                 on_battery=on_battery,
                 gpu_found=gpu_found,
-                error=str(message_of(exc)),
+                error=message_of(exc),
             )
         after_snapshot = self._parts.ollama.snapshot(url)
         after = after_snapshot.facts(loaded=self._parts.ollama.activity(url).loaded)
@@ -369,7 +377,7 @@ class SpeedTest:
             # every step's failure is read the same way.
             if run.measured.last.fault:
                 raise StageError(
-                    outcome.warning or "",
+                    outcome.warning or Message(MessageKey.UNEXPECTED_ERROR),
                     kind=StageErrorKind.PROVIDER,
                     stage=Stage.EVALUATION,
                 )

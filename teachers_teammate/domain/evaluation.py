@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ..messages import Message
+
 
 @dataclass(frozen=True)
 class EvaluationOutcome:
@@ -15,6 +17,6 @@ class EvaluationOutcome:
     """
 
     text: str = ""
-    warning: str | None = None
+    warning: Message | None = None
     """Why the review is not what it could be (the request failed, or the text did not fit the
     window); ``None`` when there is nothing to say."""

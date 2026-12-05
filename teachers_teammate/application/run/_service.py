@@ -19,10 +19,11 @@ import threading
 
 from ...config import Config
 from ...domain.requirements import RequirementIssue
+from ...domain.run_events import Events, Remark, RemarkKind, RunFinished
 from ...domain.run_summary import KeepAwakeState, RunSummary
 from ...messages import Message, log_failure, run_not_ready
 from ..model_recommendations import ModelRecommendationService
-from ..ports import InputReader, KeepAwake, ProgressCallbacks, Reporter
+from ..ports import InputReader, KeepAwake
 from ._parts import RunDependencies
 from ._preflight import RunChecks
 from ._session import RunBatch
@@ -101,9 +102,7 @@ class RunService:
         config_file: Path | None = None,
         stop_event: threading.Event | None = None,
         stop_after_file_event: threading.Event | None = None,
-        reporter: Reporter,
-        progress: ProgressCallbacks | None = None,
-        battery_warning: str = "",
+        events: Events,
     ) -> RunSummary:
         """Run *files* and return what happened to each.
 
@@ -112,8 +111,10 @@ class RunService:
 
         The computer is kept awake for the whole run unless ``config.keep_awake`` is off.
         *stop_event* stops at once (the Ollama request being made is cancelled);
-        *stop_after_file_event* lets the file being processed finish and starts no other.  The
-        *reporter* is where the run's lines and warnings go: a run has no line of its own.
+        *stop_after_file_event* lets the file being processed finish and starts no other, and
+        *events* is where the run says what happened: a run has no sentence of its own.
+
+        A run that returns has said ``RunFinished``, a refused one included.
 
         A run that an unmet requirement stops starts nothing: no folder is made, no client is
         built and the computer is not kept awake.
@@ -121,8 +122,10 @@ class RunService:
         with self.running():
             refusal = self._refusal(config, files)
             if refusal is not None:
-                reporter.error(str(refusal))
-                return RunSummary(error=refusal)
+                events(Remark(message=refusal, kind=RemarkKind.ERROR))
+                summary = RunSummary(error=refusal)
+                events(RunFinished(summary=summary))
+                return summary
             # Off means nothing is asked of the system: neither held nor available, as on a
             # platform without a tool.
             ask = self._parts.keep_awake if config.keep_awake else None
@@ -134,15 +137,12 @@ class RunService:
                     available=ask is not None,
                     on_battery=self._parts.on_battery(),
                 )
-                if progress is not None and progress.on_keep_awake is not None:
-                    progress.on_keep_awake(awake)
                 dependencies = replace(
-                    self._parts.run(reporter=reporter),
+                    self._parts.run(events=events),
                     hardware=self._recommendations.resolve_hardware_profile(
                         config.hardware_profile, config.ollama_url
                     ),
                     keep_awake=awake,
-                    battery_warning=battery_warning,
                 )
                 return RunBatch(
                     config,
@@ -151,7 +151,6 @@ class RunService:
                     stop_after_file_event=stop_after_file_event,
                     config_file=config_file,
                     dependencies=dependencies,
-                    progress=progress,
                 ).run()
 
     def _refusal(self, config: Config, files: Sequence[Path]) -> Message | None:
@@ -185,7 +184,7 @@ class RunService:
         config: Config,
         files: Sequence[Path],
         *,
-        reporter: Reporter,
+        events: Events,
         stop_event: threading.Event | None = None,
     ) -> RunSummary:
         """Prepare *files* and return what happened to each; nothing is read or proofread."""
@@ -194,7 +193,7 @@ class RunService:
                 config,
                 files,
                 stop_event=stop_event,
-                dependencies=self._parts.run(reporter=reporter),
+                dependencies=self._parts.run(events=events),
             ).run_preview_only()
 
     def collect_input_files(self, config: Config) -> list[Path]:

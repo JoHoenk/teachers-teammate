@@ -300,11 +300,13 @@ and a write by the run's worker is still seen.  A file with another schema is re
 it is moved to `<name>.bak` before this version writes over it, so an older app never destroys
 what a newer one measured.  Server addresses are normalised on write and on read.
 
-`RunStatsCollector` (`application/run/_samples.py`) writes the samples: the pipeline hands it to
-the Ollama client as `stats_sink`, so every request of a run is seen.  It sums the requests of one
-page or one document into one `RunSample`, and counts a load only from `LOAD_THRESHOLD_S` up,
-so a model that was in memory does not look like one that had to be loaded.  Collecting statistics
-never fails a document: a sink that cannot write (full or read-only disk) is logged and skipped.
+`RunStatsCollector` (`application/run/_samples.py`) writes the samples: it is the engines' figures
+sink (`EngineSinks.figures`), so every request of a run is seen, as the answer reports it.  It sums
+the requests of one page or one document into one `RunSample`, and counts a load only from
+`LOAD_THRESHOLD_S` up, so a model that was in memory does not look like one that had to be loaded.
+A figure that names no model is dropped: an online provider's request is no sample of this
+computer.  Collecting statistics never fails a document: a store that cannot write (full or
+read-only disk) is logged and skipped.
 A step that failed, or whose answer came back without a review (`CorrectionOutcome.fell_back`: a
 report of step ② or ③ failed, so the answer lacks part of what was asked), is discarded: the
 requests of the failed attempt would be counted into the answer length of the mode that finally
@@ -458,10 +460,15 @@ The result of a run is `domain/run_summary.py:RunSummary`: `succeeded`, `failed`
 `stopped` (interrupted by Stop now), `not_started` and `error` (the run could not start).
 `status` is failed > stopped > done, and `exit_code` is `1` only for failed.  `run_files()`
 (`application/run/_files.py`), `RunBatch.run()` and `RunService.run_selected()` return it;
-`OCRWorker.run_finished` carries it to the GUI, and `gui/_run_status.py:describe_run`
-holds all the wording (progress text, tray message).  A stopped file is neither a success nor
-a failure, like a skipped one: `ProcessingResult.stopped` -> `FileOutcome(status=STOPPED)` ->
-`FileDoneEvent`, shown as a grey row with "stopped" in the cut-short step.
+`OCRWorker.work()` returns it, so the worker's `finished_ok` carries it to the GUI, and
+`gui/_run_status.py:describe_run` holds all the wording (progress text, tray message).  A stopped
+file is neither a success nor a failure, like a skipped one: `ProcessingResult.stopped` ->
+`FileOutcome(status=STOPPED)` -> `FileDone`, shown as a grey row with "stopped" in the cut-short
+step.
+
+While it works, a run says what it does in events (`domain/run_events.py`), told to one callable;
+that is the only channel it has.  The worker writes each to the log (`gui/_run_log.py`) and hands it
+to the window through its `progress` signal, so nothing in the application knows who shows a line.
 
 Rules that keep a stop honest:
 
@@ -491,9 +498,9 @@ Rules that keep a stop honest:
 * **Closing the window** (`MainWindow.closeEvent`): a spontaneous close during a run asks first
   (`MainWindow` asks first; File → Quit asks the same), then
   `request_stop(now=True)`, disconnects the worker's signals (no dialog on a hidden window) and
-  waits at most `CLOSE_GRACE_MS`.  A worker still running after that is detached
-  (`_worker.detach_running_worker`) and `_app_bootstrap.finish_process` ends the process with
-  `os._exit` instead of destroying a running `QThread` (which aborts).
+  waits at most `CLOSE_GRACE_MS`.  A long job still running after that stays in `_LIVE`
+  (`gui/_long_job.py`) and `_app_bootstrap.finish_process` ends the process with `os._exit` instead
+  of destroying a running `QThread` (which aborts).
   `StateRepository.save` writes a temporary file and swaps it in (`os.replace`), because the
   process may now end during a save.
 
@@ -522,8 +529,7 @@ is `RunService.run_selected()`, around the whole `pipeline.run()` (GUI and
 CLI both go through it), so it is released on errors and on Stop alike.  `Config.keep_awake`
 (default on; `--allow-sleep` / `--keep-awake`; Settings → General) switches it; it is in no
 cache key.  The service reports a `KeepAwakeState` (held or refused, on battery or not,
-`psutil.sensors_battery()`) to the banner and to `ProgressCallbacks.on_keep_awake`, which the
-main window shows under the progress bar.  Tests never block real sleep: `tests/conftest.py`
+`psutil.sensors_battery()`) in `RunStarted`, which the main window shows under the progress bar.  Tests never block real sleep: `tests/conftest.py`
 makes `default_keep_awake()` return nothing; `build_app_services(keep_awake=None)` says there is
 no way at all, and a test that cares passes its own `KeepAwake`.  Manual checks (not
 automatable): `powercfg /requests` on
@@ -1681,8 +1687,8 @@ class ContextBudget:
 `ensure_prompt_fits()` delegates here, and the caller hands the allowance in (`answer_tokens`,
 `None` means "as large as the request"): `OllamaClient.chat()` for the requests of a stage that
 reads a text, and `OllamaPort` itself for proofreading and the content review, which read the
-statistics of the answer instead. Over the limit a proofreading request warns `TRUNCATED_MESSAGE`
-and a content review its own sentence, `TOO_LONG_FOR_REVIEW_WARNING`.
+statistics of the answer instead. Over the limit a proofreading request warns
+`MessageKey.CONTEXT_TRUNCATED` and a content review `MessageKey.TOO_LONG_FOR_REVIEW`.
 When both stages use the same model they get the same `num_ctx` (see below), so no reload
 happens between them.
 
@@ -1887,8 +1893,9 @@ app cannot read is never reported as cut off.  `LangChainPort.ask_text()` maps i
 `"truncated"` failure as the server does, so a cut-off online answer is reported on both paths and
 never stored as complete.
 
-`OllamaPort` turns the error into the failure kind `"truncated"`, with the warning
-`TRUNCATED_MESSAGE`, and reports no token figures for it: a partial answer has none of its own. What it costs
+`OllamaPort` turns the error into the failure kind `"truncated"`, whose warning is
+`messages.context_truncated()`, and reports no token figures for it: a partial answer has none of
+its own. What it costs
 depends on the step: a cut-off ① fails the file and the source is kept (a half-corrected text is
 never stored), while a cut-off ② or ③ only costs that part of the review — the corrected text is
 stored and a warning says what is missing. A provider error (`"transport"`) fails the file at
@@ -1910,11 +1917,11 @@ a document's text, a prompt, a model's answer or an access key. An unexpected er
 and its frames, not its message, which can quote the text it choked on
 (`tests/architecture/test_log_lines_carry_no_text.py` fails on a forbidden name in a line and on
 `.exception`). A
-sentence a teacher reads is not a log line: that is the `Reporter`'s, from `texts/`.
+sentence a teacher reads is not a log line: that is `texts/report.py`'s, from the run's events.
 
 `_logger.warning(…)` is non-fatal and the work goes on; `_logger.debug(…)` is a detail nobody
-acts on. The GUI worker writes the run's own lines through `LoggingReporter`, into this file; the
-window shows the last of a run's successes in its status bar and keeps no pane of lines.
+acts on. The window writes the run's own lines from its events (`texts/report.py:lines`), into this
+file; it shows the last of a run's successes in its status bar and keeps no pane of lines.
 
 A handler that swallows a failure — its body only `pass`, `continue` or a constant `return` —
 writes a line or carries a comment saying why nothing happens

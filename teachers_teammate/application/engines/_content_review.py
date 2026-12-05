@@ -9,14 +9,12 @@ exactly the same messages, and both report a cut-off answer the same way.  It is
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from ...domain.formatted_text import TextFormat
     from ...domain.request_figures import RequestFigures
-    from ...messages import Message
     from ..ports import ModelPort
 
 from ...domain.context_budget import EVALUATION_ANSWER_TOKENS
@@ -24,8 +22,8 @@ from ...domain.evaluation import EvaluationOutcome
 from ...domain.ocr_text import clean_llm_answer
 from ...domain.proofreading.result import FailureKind
 from ...domain.review_prompts import review_message, review_system
+from ...messages import Message, evaluation_failed, too_long_for_review, unexpected_error
 from ...settings_schema import DEFAULTS
-from ...texts.review import TOO_LONG_FOR_REVIEW_WARNING, evaluation_failed
 from ..ports import Evaluator, StepRequest
 
 
@@ -68,21 +66,16 @@ class PortEvaluator(Evaluator):
         if answer.failure:
             # A review is optional: one that could not be written is a warning on the file, and
             # the proofreading it was asked about is stored all the same.
-            return EvaluationOutcome(
-                warning=_warning_of(answer.failure, answer.error, answer.cause)
-            )
+            return EvaluationOutcome(warning=_warning_of(answer.failure, answer.cause))
         return EvaluationOutcome(text=clean_llm_answer(answer.raw))
 
 
-def _warning_of(failure: FailureKind, error: str, cause: Message | None) -> str:
+def _warning_of(failure: FailureKind, cause: Message | None) -> Message:
     """Return what a teacher is told about a review that did not come back whole.
 
     A request that never reached the model is worded here, as a review: the connection reports
-    only what failed.  A cut-off answer says why it cannot be reviewed instead, and an answer the
-    provider refused keeps the reason it gave.
+    only what failed.  A cut-off answer says why it cannot be reviewed instead.
     """
     if failure == "truncated":
-        return TOO_LONG_FOR_REVIEW_WARNING
-    if cause is not None:
-        return evaluation_failed(cause)
-    return error
+        return too_long_for_review()
+    return evaluation_failed(cause if cause is not None else unexpected_error())

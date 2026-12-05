@@ -71,6 +71,7 @@ _DOMAIN_SRCS = [
     "domain/plain_text.py",
     "domain/prompt_text.py",
     "domain/review_prompts.py",
+    "domain/run_events.py",
     "domain/releases.py",
     "domain/request_figures.py",
     "domain/request_profile.py",
@@ -268,7 +269,6 @@ _APPLICATION_SRCS = [
     "application/queue.py",
     "application/reader.py",
     "application/releases.py",
-    "application/reporting.py",
     "application/sending_answers.py",
     "application/sent_text.py",
     "application/settings.py",
@@ -296,12 +296,12 @@ _RUN_SRCS = [
     "application/run/_preview.py",
     "application/run/_proofreading.py",
     "application/run/_reading.py",
-    "application/run/_report.py",
     "application/run/_results.py",
     "application/run/_review.py",
     "application/run/_samples.py",
     "application/run/_service.py",
     "application/run/_session.py",
+    "application/run/_settings.py",
     "application/run/_shared.py",
     "application/run/_stages.py",
     "application/run/_task_text.py",
@@ -397,7 +397,9 @@ _GUI_SRCS = [
     "gui/_readiness_line.py",
     "gui/_results_step.py",
     "gui/_results_table.py",
+    "gui/_run_clock.py",
     "gui/_run_controller.py",
+    "gui/_run_log.py",
     "gui/_run_session.py",
     "gui/_run_start.py",
     "gui/_run_status.py",
@@ -558,7 +560,6 @@ py_library(
         ":domain_lib",
         ":pkg_lib",
         ":ports_lib",
-        ":texts_lib",
         # rapidfuzz: the character alignment that places a scan's lines in its text.
         "@ocr_test_dependencies//rapidfuzz:pkg",
     ],
@@ -573,7 +574,6 @@ py_library(
         ":domain_lib",
         ":pkg_lib",
         ":ports_lib",
-        ":texts_lib",
     ],
 )
 
@@ -602,7 +602,6 @@ py_library(
         ":engines_lib",
         ":pkg_lib",
         ":ports_lib",
-        ":texts_lib",
     ],
 )
 

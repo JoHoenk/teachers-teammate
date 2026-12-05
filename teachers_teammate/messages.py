@@ -13,6 +13,9 @@ without the wording.
 A failure is logged by :func:`log_failure`, the one place that tells an expected error — one
 carrying a message — from a bug.  :func:`log_once` is the same call for an error another catch
 point may have written already.
+
+A store keeps a message with :func:`message_record` and reads it back with
+:func:`message_from_record`: the key's value becomes part of the file, so it never changes.
 """
 
 from __future__ import annotations
@@ -25,6 +28,8 @@ from pathlib import Path
 import traceback
 from types import MappingProxyType
 
+_logger = logging.getLogger(__name__)
+
 
 class MessageKey(StrEnum):
     """The sentence a message stands for.  A value names that sentence, so it never changes."""
@@ -34,16 +39,26 @@ class MessageKey(StrEnum):
 
     # ── The reading engines, their downloads and the Add-ons page ─────────────────
     ADDONS_UPDATE_NEEDS_INSTALL = "addons_update_needs_install"
+    ADDON_DISK_FULL = "addon_disk_full"
+    ADDON_FILE_IN_USE = "addon_file_in_use"
+    ADDON_OFFLINE = "addon_offline"
+    ADDON_NO_VERSION = "addon_no_version"
+    ADDON_MERGE_FAILED = "addon_merge_failed"
+    ADDON_INSTALL_FAILED = "addon_install_failed"
+    ADDON_DOWNLOAD_FAILED = "addon_download_failed"
     SPACY_REQUIRED = "spacy_required"
     SPACY_NOT_LOADABLE = "spacy_not_loadable"
     PROVIDER_NOT_LOADED = "provider_not_loaded"
     UNKNOWN_PROVIDER_ERROR = "unknown_provider_error"
     DOWNLOAD_CANCELLED = "download_cancelled"
     DOWNLOAD_DAMAGED = "download_damaged"
+    DOWNLOAD_TOO_LARGE = "download_too_large"
     MODELS_NOT_DOWNLOADED = "models_not_downloaded"
     READER_MODEL_MISMATCH = "reader_model_mismatch"
     PACKAGE_NOT_INSTALLED = "package_not_installed"
     MODEL_PULL_FAILED = "model_pull_failed"
+    READER_PAGE_FAILED = "reader_page_failed"
+    READER_NOT_DOWNLOADED = "reader_not_downloaded"
 
     # ── A service's model list ────────────────────────────────────────────────────
     MODEL_LIST_NO_KEY = "model_list_no_key"
@@ -80,6 +95,7 @@ class MessageKey(StrEnum):
     OUTPUT_OVERWRITES_INPUT = "output_overwrites_input"
     OUTPUT_READ_BACK_AS_INPUT = "output_read_back_as_input"
     OUTPUT_REPLACES_ANOTHER = "output_replaces_another"
+    PERSONAL_INFO_PATTERN_INVALID = "personal_info_pattern_invalid"
     PERSONAL_INFO_REMOVAL_FAILED = "personal_info_removal_failed"
     PERSONAL_INFO_RESTORE_FAILED = "personal_info_restore_failed"
     PREPROCESSING_FAILED = "preprocessing_failed"
@@ -89,6 +105,41 @@ class MessageKey(StrEnum):
     OCR_FAILED = "ocr_failed"
     INPUT_WITHOUT_CONTENT = "input_without_content"
     INPUT_WITHOUT_UNITS = "input_without_units"
+    PDF_NO_PAGES = "pdf_no_pages"
+    PDF_TEXT_LAYER_IGNORED = "pdf_text_layer_ignored"
+    PDF_TEXT_LAYER_PAGE = "pdf_text_layer_page"
+
+    # ── What a proofreading and a content review say about their answers ──────────
+    FRAMING_WARNING = "framing_warning"
+    LOST_TEXT_WARNING = "lost_text_warning"
+    ADDED_TEXT_WARNING = "added_text_warning"
+    UNSTYLED_WARNING = "unstyled_warning"
+    EXPLANATIONS_MISSING = "explanations_missing"
+    CORRECT_FAILED = "correct_failed"
+    UNCLEAR_FAILED = "unclear_failed"
+    PROOFREADING_FAILED = "proofreading_failed"
+    PROOFREADING_NO_ANSWER = "proofreading_no_answer"
+    CHUNK_FAILURE = "chunk_failure"
+    CORRECTION_FAILED = "correction_failed"
+    LEFT_OUT = "left_out"
+    LEFT_OUT_ONE = "left_out_one"
+    TOO_LONG_FOR_REVIEW = "too_long_for_review"
+    EVALUATION_FAILED = "evaluation_failed"
+    REVIEW_UNMATCHED = "review_unmatched"
+    PERSONAL_INFO_STILL_HIDDEN = "personal_info_still_hidden"
+    CONTEXT_TRUNCATED = "context_truncated"
+
+    # ── What a run says while it works ───────────────────────────────────────────
+    EVALUATION_NEEDS_CORRECTION = "evaluation_needs_correction"
+    PERSONAL_INFO_NOT_REMOVED = "personal_info_not_removed"
+    ANONYMIZER_EXTRA_MODEL_MISSING = "anonymizer_extra_model_missing"
+    ANONYMIZER_EXTRA_MODEL_UNKNOWN = "anonymizer_extra_model_unknown"
+
+    # ── What a run says about a stored review and its own output ──────────────────
+    REVIEW_DOES_NOT_FIT = "review_does_not_fit"
+    OUTPUT_NOT_SAVED = "output_not_saved"
+    DOCX_FAILED = "docx_failed"
+    TEXT_FILES_FAILED = "text_files_failed"
 
     # ── A server and the answers it gives ─────────────────────────────────────────
     EMPTY_ANSWER = "empty_answer"
@@ -103,6 +154,13 @@ class MessageKey(StrEnum):
     NO_FIRST_TOKEN = "no_first_token"
     NO_MODELS_INSTALLED = "no_models_installed"
     UNREACHABLE = "unreachable"
+
+    # ── A server that did not answer a check, as one line ────────────────────────
+    CHECK_CANNOT_CONNECT = "check_cannot_connect"
+    CHECK_TIMED_OUT = "check_timed_out"
+    CHECK_UNEXPECTED = "check_unexpected"
+    VISION_NOT_SUPPORTED = "vision_not_supported"
+    MODEL_NOT_LOADED = "model_not_loaded"
 
     # ── Comparing writing models on one text ─────────────────────────────────────
     MODEL_NOT_COMPARED = "model_not_compared"
@@ -311,6 +369,70 @@ def render_all(messages: Iterable[Message]) -> str:
     return SEPARATOR.join(str(message) for message in messages)
 
 
+# ── What a store writes ───────────────────────────────────────────────────────
+
+
+def message_record(message: Message) -> dict[str, object]:
+    """Return *message* as the JSON-ready dict a store writes: its key, and what it carries."""
+    return {
+        "key": str(message.key),
+        "args": {name: _record_value(value) for name, value in message.args.items()},
+    }
+
+
+def message_from_record(data: object) -> Message | None:
+    """Return the message *data* holds, or ``None`` when this version cannot read it.
+
+    A record names its sentence by the key's value, so a key this version does not know is a
+    sentence it cannot word: it reads as nothing, and a line says so without naming the key.
+    """
+    try:
+        return _message_of(data)
+    except _Unreadable:
+        # A key and its args say what the sentence is; neither belongs in a log line.
+        _logger.warning("A stored remark names a sentence this version cannot word")
+        return None
+
+
+class _Unreadable(Exception):
+    """A record that does not hold a message this version can read."""
+
+
+def _message_of(data: object) -> Message:
+    """Return the message *record* holds, refusing one this version cannot read."""
+    if not isinstance(data, dict):
+        raise _Unreadable("not a record")
+    key = data.get("key")
+    args = data.get("args", {})
+    if not isinstance(key, str) or not isinstance(args, dict):
+        raise _Unreadable(f"{key!r}")
+    try:
+        known = MessageKey(key)
+    except ValueError as exc:
+        raise _Unreadable(key) from exc
+    return Message(known, {name: _arg_from_record(value) for name, value in args.items()})
+
+
+def _arg_from_record(value: object) -> Arg:
+    """Return what one argument of a record holds."""
+    if isinstance(value, list):
+        return tuple(_message_of(item) for item in value)
+    if isinstance(value, dict):
+        return _message_of(value)
+    if isinstance(value, str | int | float) or value is None:
+        return value
+    raise _Unreadable(f"a {type(value).__name__}")
+
+
+def _record_value(value: Arg) -> object:
+    """Return *value* as a record holds it."""
+    if isinstance(value, Message):
+        return message_record(value)
+    if isinstance(value, tuple):
+        return [message_record(item) for item in value]
+    return value
+
+
 # ── The base cases ────────────────────────────────────────────────────────────
 
 
@@ -325,6 +447,41 @@ def detail(text: str) -> Message:
 def addons_update_needs_install() -> Message:
     """Return the refusal to update add-ons in a bundled copy of the app."""
     return Message(MessageKey.ADDONS_UPDATE_NEEDS_INSTALL)
+
+
+def addon_disk_full() -> Message:
+    """Return what an install says when the disk has no room for it."""
+    return Message(MessageKey.ADDON_DISK_FULL)
+
+
+def addon_file_in_use() -> Message:
+    """Return what an install says when a file of the add-on folder is in use."""
+    return Message(MessageKey.ADDON_FILE_IN_USE)
+
+
+def addon_offline() -> Message:
+    """Return what an install says when there is no internet connection."""
+    return Message(MessageKey.ADDON_OFFLINE)
+
+
+def addon_no_version() -> Message:
+    """Return what an install says when no version of the add-on fits this app."""
+    return Message(MessageKey.ADDON_NO_VERSION)
+
+
+def addon_merge_failed() -> Message:
+    """Return what an install says when the add-on could not be put in its folder."""
+    return Message(MessageKey.ADDON_MERGE_FAILED)
+
+
+def addon_install_failed() -> Message:
+    """Return what an install that failed for no nameable reason says."""
+    return Message(MessageKey.ADDON_INSTALL_FAILED)
+
+
+def addon_download_failed() -> Message:
+    """Return what a download of a model that failed says."""
+    return Message(MessageKey.ADDON_DOWNLOAD_FAILED)
 
 
 def spacy_required() -> Message:
@@ -363,9 +520,24 @@ def download_damaged(name: str) -> Message:
     return Message(MessageKey.DOWNLOAD_DAMAGED, {"name": name})
 
 
+def download_too_large(name: str) -> Message:
+    """Return what a download says when the answer is bigger than the file it should be."""
+    return Message(MessageKey.DOWNLOAD_TOO_LARGE, {"name": name})
+
+
 def models_not_downloaded(repo: str) -> Message:
     """Return what the app says about the model files of *repo* while they are missing."""
     return Message(MessageKey.MODELS_NOT_DOWNLOADED, {"repo": repo})
+
+
+def reader_page_failed() -> Message:
+    """Return what the built-in reader says about a page it could not read."""
+    return Message(MessageKey.READER_PAGE_FAILED)
+
+
+def reader_not_downloaded() -> Message:
+    """Return what the built-in reader says while its model files are not downloaded."""
+    return Message(MessageKey.READER_NOT_DOWNLOADED)
 
 
 def reader_model_mismatch(reason: Message | None = None) -> Message:
@@ -446,6 +618,41 @@ def run_not_ready(sentence: str, *, stage: str = "") -> Message:
     requirement belongs to, ``""`` when it belongs to the run itself.
     """
     return Message(MessageKey.RUN_NOT_READY, {"sentence": sentence, "stage": stage})
+
+
+# ── What a run says while it works ────────────────────────────────────────
+
+
+def evaluation_needs_correction() -> Message:
+    """What a run says when a review is asked for without a proofreading, and is left off."""
+    return Message(MessageKey.EVALUATION_NEEDS_CORRECTION)
+
+
+def personal_info_not_removed(reason: Message) -> Message:
+    """What a run says when personal information is not removed, and nothing is sent."""
+    return Message(MessageKey.PERSONAL_INFO_NOT_REMOVED, {"reason": reason})
+
+
+def anonymizer_extra_model_missing(
+    model: str, system_language: str, primary: str, document_language: str
+) -> Message:
+    """What a run says about the extra detection *model* that is not downloaded."""
+    return Message(
+        MessageKey.ANONYMIZER_EXTRA_MODEL_MISSING,
+        {
+            "model": model,
+            "system_language": system_language,
+            "primary": primary,
+            "document_language": document_language,
+        },
+    )
+
+
+def anonymizer_extra_model_language_unknown(document_language: str) -> Message:
+    """What a run says when the language of this computer is unknown, so no extra model is used."""
+    return Message(
+        MessageKey.ANONYMIZER_EXTRA_MODEL_UNKNOWN, {"document_language": document_language}
+    )
 
 
 # ── A run that does not start, and a file it cannot use ────────────────────
@@ -534,6 +741,11 @@ def output_replaces_another(shown: str, owner: str) -> Message:
     return Message(MessageKey.OUTPUT_REPLACES_ANOTHER, {"shown": shown, "owner": owner})
 
 
+def personal_info_pattern_invalid(tag: str, reason: Message) -> Message:
+    """Return what a run says about a pattern of the personal-info list that does not compile."""
+    return Message(MessageKey.PERSONAL_INFO_PATTERN_INVALID, {"tag": tag, "reason": reason})
+
+
 def personal_info_removal_failed(reason: Message) -> Message:
     """Return what a run says about a file whose personal data could not be hidden."""
     return Message(MessageKey.PERSONAL_INFO_REMOVAL_FAILED, {"reason": reason})
@@ -577,6 +789,140 @@ def input_without_content(name: str) -> Message:
 def input_without_units(name: str) -> Message:
     """Return what a run says about an input file that yielded no unit at all."""
     return Message(MessageKey.INPUT_WITHOUT_UNITS, {"name": name})
+
+
+def pdf_no_pages() -> Message:
+    """Return what a run says about a PDF that has no pages."""
+    return Message(MessageKey.PDF_NO_PAGES)
+
+
+def pdf_text_layer_ignored() -> Message:
+    """Return why a PDF's text layer is not read: the setting says never."""
+    return Message(MessageKey.PDF_TEXT_LAYER_IGNORED)
+
+
+def pdf_text_layer_page(page: int, reason: str) -> Message:
+    """Return why a PDF's text layer is not used: the *page* that ruled it out, and why.
+
+    *reason* is a ``TextLayerFault`` value.
+    """
+    return Message(MessageKey.PDF_TEXT_LAYER_PAGE, {"page": page, "reason": reason})
+
+
+# ── What a proofreading and a content review say about their answers ───────
+
+
+def framing_warning() -> Message:
+    """Return why step ① kept the original text: its answer carried a remark around it."""
+    return Message(MessageKey.FRAMING_WARNING)
+
+
+def lost_text_warning() -> Message:
+    """Return why step ① kept the original text: its answer dropped part of it."""
+    return Message(MessageKey.LOST_TEXT_WARNING)
+
+
+def added_text_warning() -> Message:
+    """Return why step ① kept the original text: its answer wrote text of its own."""
+    return Message(MessageKey.ADDED_TEXT_WARNING)
+
+
+def unstyled_warning() -> Message:
+    """Return what a Markdown text says when its answer could not be restored everywhere."""
+    return Message(MessageKey.UNSTYLED_WARNING)
+
+
+def explanations_missing() -> Message:
+    """Return what a file says when step ② left part of its edits unexplained."""
+    return Message(MessageKey.EXPLANATIONS_MISSING)
+
+
+def correct_failed() -> Message:
+    """Return why a file kept its original text: step ① gave no usable answer."""
+    return Message(MessageKey.CORRECT_FAILED)
+
+
+def unclear_failed() -> Message:
+    """Return what a file says when step ③ did not answer."""
+    return Message(MessageKey.UNCLEAR_FAILED)
+
+
+def proofreading_failed() -> Message:
+    """Return what a file says when its proofreading failed without saying why."""
+    return Message(MessageKey.PROOFREADING_FAILED)
+
+
+def proofreading_no_answer() -> Message:
+    """Return what a file says when its proofreading request got no answer at all."""
+    return Message(MessageKey.PROOFREADING_NO_ANSWER)
+
+
+def chunk_failure() -> Message:
+    """Return why a text proofread in pieces kept its original text: one piece failed."""
+    return Message(MessageKey.CHUNK_FAILURE)
+
+
+def correction_failed(reason: Message) -> Message:
+    """Return the warning of a proofreading request that failed in transport."""
+    return Message(MessageKey.CORRECTION_FAILED, {"reason": reason})
+
+
+def left_out(count: int, words: int) -> Message:
+    """Return the warning about *count* passages of *words* words the AI did not proofread."""
+    return Message(MessageKey.LEFT_OUT, {"count": count, "words": words})
+
+
+def left_out_one(words: int) -> Message:
+    """Return the same warning for one passage."""
+    return Message(MessageKey.LEFT_OUT_ONE, {"words": words})
+
+
+def too_long_for_review() -> Message:
+    """Return what a content review says when the text does not fit a local model's window."""
+    return Message(MessageKey.TOO_LONG_FOR_REVIEW)
+
+
+def evaluation_failed(reason: Message) -> Message:
+    """Return the warning of a content review request that failed in transport."""
+    return Message(MessageKey.EVALUATION_FAILED, {"reason": reason})
+
+
+def review_unmatched() -> Message:
+    """Return why a review of an anonymized text was left out: it did not match the real names."""
+    return Message(MessageKey.REVIEW_UNMATCHED)
+
+
+def personal_info_still_hidden(shown: str, more: int) -> Message:
+    """Return the warning about *shown* stand-ins still in the text, and *more* besides them."""
+    return Message(MessageKey.PERSONAL_INFO_STILL_HIDDEN, {"shown": shown, "more": more})
+
+
+def context_truncated() -> Message:
+    """Return what an answer says when the model's working memory cut it off."""
+    return Message(MessageKey.CONTEXT_TRUNCATED)
+
+
+# ── What a run says about a stored review and its own output ───────────────
+
+
+def review_does_not_fit() -> Message:
+    """Return why a run dropped the explanations of a stored proofreading."""
+    return Message(MessageKey.REVIEW_DOES_NOT_FIT)
+
+
+def output_not_saved(reason: Message) -> Message:
+    """Return what a run says about the files it refused to write, and why."""
+    return Message(MessageKey.OUTPUT_NOT_SAVED, {"reason": reason})
+
+
+def docx_failed(reason: Message) -> Message:
+    """Return what a run says about a Word document it could not create, and why."""
+    return Message(MessageKey.DOCX_FAILED, {"reason": reason})
+
+
+def text_files_failed(reason: Message, saved: str) -> Message:
+    """Return what a run says about the text files it could not write, and what was saved."""
+    return Message(MessageKey.TEXT_FILES_FAILED, {"reason": reason, "saved": saved})
 
 
 # ── A server and the answers it gives ──────────────────────────────────────
@@ -640,6 +986,31 @@ def no_models_installed(url: str) -> Message:
 def unreachable(url: str, reason: Message) -> Message:
     """Return what a proofreading request says about the server it cannot reach."""
     return Message(MessageKey.UNREACHABLE, {"url": url, "reason": reason})
+
+
+def check_cannot_connect(url: str) -> Message:
+    """Return what a check says about a server it cannot open a connection to."""
+    return Message(MessageKey.CHECK_CANNOT_CONNECT, {"url": url})
+
+
+def check_timed_out(url: str) -> Message:
+    """Return what a check says about a server that answered too late."""
+    return Message(MessageKey.CHECK_TIMED_OUT, {"url": url})
+
+
+def check_unexpected(reason: Message) -> Message:
+    """Return what a check says about a server that failed in a way it cannot name."""
+    return Message(MessageKey.CHECK_UNEXPECTED, {"reason": reason})
+
+
+def vision_not_supported(model: str) -> Message:
+    """Return what a run warns about a model that cannot read images."""
+    return Message(MessageKey.VISION_NOT_SUPPORTED, {"model": model})
+
+
+def model_not_loaded(model: str) -> Message:
+    """Return what a run notes about a model that is not in memory yet."""
+    return Message(MessageKey.MODEL_NOT_LOADED, {"model": model})
 
 
 # ── Comparing writing models on one text ────────────────────────────────────

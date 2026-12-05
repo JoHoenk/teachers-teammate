@@ -16,9 +16,10 @@ from teachers_teammate.domain.proofreading.review import (
 from teachers_teammate.domain.text import Text
 from teachers_teammate.domain.text_chunks import split_for_budget
 from teachers_teammate.exceptions import StageError, StageErrorKind
+from teachers_teammate.messages import Message, added_text_warning, chunk_failure, detail
 from teachers_teammate.application.engines import ChunkingCorrector
 from teachers_teammate.application.ports import Corrector
-from teachers_teammate.texts.review import CHUNK_FAILURE, EXPLANATIONS_MISSING
+from teachers_teammate.messages import explanations_missing
 
 _SENTENCE = "Das ist ein deutscher Satz. "
 
@@ -100,12 +101,14 @@ class _RecordingCorrector(Corrector):
         index = len(self.calls)
         self.calls.append(reading)
         if index in self._failing:
-            raise StageError("server unreachable", kind=StageErrorKind.PROVIDER, stage="correction")
+            raise StageError(
+                detail("server unreachable"), kind=StageErrorKind.PROVIDER, stage="correction"
+            )
         if index in self._without_review:
             return CorrectionOutcome(
                 text=reading.upper(),
                 review=None,
-                warning=self._fallback_warning,
+                warnings=(detail(self._fallback_warning),) if self._fallback_warning else (),
                 fell_back=True,
             )
         return CorrectionOutcome(text=reading.upper(), review=_review_of(reading, text_format))
@@ -262,8 +265,7 @@ def test_a_piece_whose_review_does_not_fit_loses_it_and_warns() -> None:
 
     assert outcome.failed is False
     assert outcome.review is None
-    assert outcome.warning is not None
-    assert EXPLANATIONS_MISSING in outcome.warning
+    assert outcome.warnings == (explanations_missing(),)
 
 
 @pytest.mark.use_case("AI_Proofreading_Correction")
@@ -289,9 +291,9 @@ def test_one_failed_piece_fails_the_whole_file() -> None:
 class _Unusable(Corrector):
     """A corrector whose second piece comes back as an unusable answer, not as an error."""
 
-    def __init__(self, warning: str | None) -> None:
+    def __init__(self, warnings: tuple[Message, ...]) -> None:
         self.calls: list[str] = []
-        self._warning = warning
+        self._warnings = warnings
 
     def max_text_chars(self, language: str, *, text_format: TextFormat = "plain") -> int | None:
         """Return the budget the text is split by."""
@@ -303,7 +305,7 @@ class _Unusable(Corrector):
         """Answer the first piece, and return the source with ``failed`` for the second."""
         self.calls.append(reading)
         if len(self.calls) == 2:
-            return CorrectionOutcome(text=reading, warning=self._warning, failed=True)
+            return CorrectionOutcome(text=reading, warnings=self._warnings, failed=True)
         return CorrectionOutcome(text=reading.upper())
 
 
@@ -316,14 +318,14 @@ def test_a_piece_with_an_unusable_answer_fails_the_whole_text_with_the_original(
            and the pieces after the failed one are not sent
     """
     text = _german_text()
-    inner = _Unusable("The model added text of its own; keeping original text.")
+    inner = _Unusable((added_text_warning(),))
 
     outcome = ChunkingCorrector(inner).correct(text, "German", text_format="plain")
 
     assert outcome.failed is True
     assert outcome.text == text
     assert outcome.review is None
-    assert outcome.warning == "The model added text of its own; keeping original text."
+    assert outcome.warnings == (added_text_warning(),)
     assert len(inner.calls) == 2
 
 
@@ -334,12 +336,12 @@ def test_an_unusable_piece_without_a_reason_says_the_file_failed() -> None:
     When   it is proofread through the chunking corrector
     Then   the warning is the chunking failure message, so the teacher is not left without one
     """
-    outcome = ChunkingCorrector(_Unusable(None)).correct(
+    outcome = ChunkingCorrector(_Unusable(())).correct(
         _german_text(), "German", text_format="plain"
     )
 
     assert outcome.failed is True
-    assert outcome.warning == CHUNK_FAILURE
+    assert outcome.warnings == (chunk_failure(),)
 
 
 def test_a_failure_without_a_message_reaches_the_caller_unchanged() -> None:
@@ -355,7 +357,7 @@ def test_a_failure_without_a_message_reaches_the_caller_unchanged() -> None:
             self, reading: str, language: str, *, text_format: TextFormat = "plain"
         ) -> CorrectionOutcome:
             self.calls.append(reading)
-            raise StageError("", kind=StageErrorKind.PROVIDER, stage="correction")
+            raise StageError(kind=StageErrorKind.PROVIDER, stage="correction")
 
     with pytest.raises(StageError):
         ChunkingCorrector(_Silent()).correct(text, "German", text_format="plain")
@@ -374,8 +376,7 @@ def test_a_piece_that_fell_back_to_text_mode_only_warns() -> None:
     outcome = corrector.correct(text, "German", text_format="plain")
 
     assert outcome.failed is False
-    assert outcome.warning is not None
-    assert EXPLANATIONS_MISSING in outcome.warning
+    assert explanations_missing() in outcome.warnings
     assert outcome.review is not None
     assert len(outcome.review.edits) == 2  # the two pieces that answered
 
@@ -394,7 +395,7 @@ def test_corrections_only_mode_never_warns_about_missing_explanations() -> None:
 
     assert outcome.failed is False
     assert outcome.review is None
-    assert outcome.warning is None
+    assert outcome.warnings == ()
 
 
 def test_a_non_positive_budget_disables_the_split() -> None:

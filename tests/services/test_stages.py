@@ -28,15 +28,15 @@ from teachers_teammate.domain.hardware_profile import (
 )
 from teachers_teammate.domain.local_models import READER_MODELS
 from teachers_teammate.domain.ocr_engines import engine_info
+from teachers_teammate.domain.run_events import Remark
 from teachers_teammate.exceptions import ProviderNotAvailableError
 from teachers_teammate.messages import detail, personal_info_setup_failed
-from teachers_teammate.texts.addons import anonymizer_notice
 from tests._places import locate
 from tests._properties import OCR_ENGINES
 from tests.conftest import make_config
 from tests.fakes.fake_model_files import FakeModelFiles
 from tests.fakes.fake_page_reader import FakePageReader
-from tests.fakes.fake_reporter import FakeReporter
+from tests.fakes.recorded_events import RecordedEvents
 
 _UNUSED: Any = cast(Any, None)
 """The parts of a run these decisions never ask: the run's session builds them, not its stages."""
@@ -83,7 +83,7 @@ class _Names:
 def _deps(**overrides: Any) -> RunDependencies:
     """What a run is handed in these tests: the ports its decisions ask, ``None`` for the rest."""
     values: dict[str, Any] = {
-        "reporter": FakeReporter(),
+        "events": RecordedEvents(),
         "reader": _UNUSED,
         "result_cache": _UNUSED,
         "samples": _UNUSED,
@@ -107,11 +107,10 @@ def _deps(**overrides: Any) -> RunDependencies:
 
 def _stages(config: Config, **overrides: Any) -> RunStages:
     """One run's decisions, over the parts these tests hand in."""
-    reporter = overrides.pop("reporter", FakeReporter())
+    events = overrides.pop("events", RecordedEvents())
     hardware = overrides.pop("hardware", None)
-    return RunStages(
-        config, _deps(reporter=reporter, **overrides), reporter=reporter, hardware=hardware
-    )
+    deps = _deps(events=events, **overrides)
+    return RunStages(config, deps, events=events, hardware=hardware)
 
 
 # ── the places of a scan's lines ─────────────────────────────────────────────
@@ -128,7 +127,7 @@ def test_the_built_in_reader_is_not_built_alongside_itself(tmp_path: Path) -> No
     places_reader = _PlacesReader()
     deps = _deps(model_files=FakeModelFiles(READER_MODELS), places_reader=places_reader)
 
-    places = RunStages(config, deps, reporter=FakeReporter()).build_scan_places()
+    places = RunStages(config, deps, events=RecordedEvents()).build_scan_places()
 
     assert places is not None
     assert places._alongside is None
@@ -153,7 +152,7 @@ def test_no_places_when_the_run_keeps_none(tmp_path: Path, overrides: dict) -> N
     places_reader = _PlacesReader()
     deps = _deps(model_files=FakeModelFiles(READER_MODELS), places_reader=places_reader)
 
-    assert RunStages(config, deps, reporter=FakeReporter()).build_scan_places() is None
+    assert RunStages(config, deps, events=RecordedEvents()).build_scan_places() is None
     assert places_reader.calls == []
 
 
@@ -169,7 +168,7 @@ def test_no_reader_alongside_an_online_reader_when_its_models_are_absent(
     places_reader = _PlacesReader()
     deps = _deps(model_files=FakeModelFiles(), places_reader=places_reader)
 
-    assert RunStages(config, deps, reporter=FakeReporter()).build_scan_places() is None
+    assert RunStages(config, deps, events=RecordedEvents()).build_scan_places() is None
     assert places_reader.calls == []
 
 
@@ -185,7 +184,7 @@ def test_the_built_in_reader_reads_alongside_an_online_reader(tmp_path: Path) ->
     config = make_config(tmp_path, ocr_engine="ollama")
     stop = threading.Event()
 
-    places = RunStages(config, deps, reporter=FakeReporter()).build_scan_places(stop)
+    places = RunStages(config, deps, events=RecordedEvents()).build_scan_places(stop)
 
     assert places is not None
     assert places._alongside is reader
@@ -277,13 +276,13 @@ def test_the_anonymizer_is_built_for_the_runs_own_settings(tmp_path: Path) -> No
     assert names.asked == [config]
 
 
-def test_the_anonymizers_notice_reaches_the_runs_reporter(tmp_path: Path) -> None:
+def test_the_anonymizers_notice_reaches_the_runs_events(tmp_path: Path) -> None:
     """
     Given  an anonymizer builder that says an automatic extra model was left out
     When   the run builds its anonymizer
-    Then   the run's reporter carries the sentence, worded by ``texts``
+    Then   the run says a remark carrying that notice
     """
-    reporter = FakeReporter()
+    events = RecordedEvents()
     notice = AnonymizerNotice(
         AnonymizerNoticeKind.MODEL_MISSING,
         document_language="German",
@@ -292,12 +291,12 @@ def test_the_anonymizers_notice_reaches_the_runs_reporter(tmp_path: Path) -> Non
     )
     config = make_config(tmp_path, anonymization_enabled=True)
     anonymizer = MagicMock(spec=NameHider)
-    stages = _stages(config, names_for=_Names((anonymizer, notice)), reporter=reporter)
+    stages = _stages(config, names_for=_Names((anonymizer, notice)), events=events)
 
     built = stages.build_anonymizer_for_run()
 
     assert built is anonymizer
-    assert reporter.warnings == [anonymizer_notice(notice)]
+    assert events.of(Remark) == [Remark(message=notice.message)]
 
 
 def test_anonymizer_is_built_when_only_anonymization_is_on(tmp_path: Path) -> None:
@@ -347,15 +346,13 @@ def test_missing_spacy_without_proofreading_warns_and_continues(tmp_path: Path) 
     When   build_anonymizer_for_run() is called
     Then   no error is raised (nothing is sent anywhere) and a warning says names stay
     """
-    reporter = FakeReporter()
+    events = RecordedEvents()
     config = make_config(tmp_path, correction_enabled=False, anonymization_enabled=True)
 
-    built = _stages(
-        config, names_for=_missing_add_on(), reporter=reporter
-    ).build_anonymizer_for_run()
+    built = _stages(config, names_for=_missing_add_on(), events=events).build_anonymizer_for_run()
 
     assert built is None
-    assert "No module named 'spacy'" in reporter.warnings[0]
+    assert "No module named 'spacy'" in events.warnings()[0]
 
 
 def test_missing_spacy_with_proofreading_stops_the_run(tmp_path: Path) -> None:

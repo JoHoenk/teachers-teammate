@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from enum import StrEnum
 from typing import TypedDict
-
-from ..domain.run_summary import FileOutcome
 
 
 class StageStatus(StrEnum):
@@ -16,25 +13,6 @@ class StageStatus(StrEnum):
     RUNNING = "▶"
     DONE = "✓"
     ERROR = "✗"
-
-
-@dataclass(frozen=True)
-class FileDoneEvent:
-    """One completed file — emitted by ``OCRWorker.file_done`` and rendered by the GUI.
-
-    The run's own result (:class:`~teachers_teammate.domain.run_summary.FileOutcome`) plus the
-    two durations the worker measured; the texts are not carried, a row that needs one reads
-    the document from the store.
-    """
-
-    outcome: FileOutcome
-    ocr_s: float
-    correction_s: float
-
-    @property
-    def total_s(self) -> float:
-        """Wall-clock seconds for the whole file (OCR + correction)."""
-        return self.ocr_s + self.correction_s
 
 
 class SettingsDict(TypedDict, total=False):

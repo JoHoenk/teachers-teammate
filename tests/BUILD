@@ -3132,6 +3132,13 @@ app_test(
 )
 
 app_test(
+    "integration/test_ppocr_golden_reading.py",
+    data = _READER_MODEL_DATA,
+    env = _READER_MODEL_ENV,
+    deps = _CV_DEPS + _IMAGE_DEPS + _INFRASTRUCTURE_LIB,
+)
+
+app_test(
     "tools/test_no_retired_engines.py",
     data = ["//teachers_teammate:all_sources"],
     deps = _PKG_LIB,

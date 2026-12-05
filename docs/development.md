@@ -606,7 +606,9 @@ character list from `inference.yml` (a base dependency).
 
 **`READER_VERSION`** (`domain/local_models.py`) is bumped whenever detection, recognition,
 reading order or joining changes what the reader returns; it is part of the cache identity, so
-stored pages are read again.
+stored pages are read again.  `test_ppocr_golden_reading.py` (`needs_reader_models`) holds one
+drawn page's reading — its lines, their confidence, each box's text and corners — and fails on a
+change beyond its tolerance until the golden is taken again and the version bumped.
 
 ### The lines of a page
 
@@ -942,11 +944,11 @@ SHA-256.  `READER_MODELS` are the reader's two sets.
 - **Pinning a new revision**: change `revision` and the per-file size/sha256 in
   `domain/local_models.py` *and* the matching `http_file` urls and hashes in `MODULE.bazel`,
   then run `//tests:test_ppocr_models` (it checks the numbers in the new `inference.yml`) and
-  bump `READER_VERSION` if the output changes.  The models are Apache-2.0 (PaddlePaddle) and are
-  shipped inside the bundle, so they are `bundle` rows of `third_party_licenses/inventory.csv`
-  and their attribution and license text live in
-  `third_party_licenses/curated/paddlepaddle-models/` — no wheel carries them.  The **page
-  models** of the automatic image preparation (`PAGE_MODELS`) are pinned the
+  `//tests:test_ppocr_golden_reading`; bump `READER_VERSION` and take the golden again if the
+  output changes.  The models are Apache-2.0 (PaddlePaddle) and are shipped inside the bundle, so
+  they are `bundle` rows of `third_party_licenses/inventory.csv` and their attribution and license
+  text live in `third_party_licenses/curated/paddlepaddle-models/` — no wheel carries them.  The
+  **page models** of the automatic image preparation (`PAGE_MODELS`) are pinned the
   same way; their four `http_file`s are `doc_ori_*` and `uvdoc_*`, their test helpers
   `conftest.page_models_store()` and `fake_page_models_store()`, and a new revision means a
   bump of `AUTO_VERSION` (`domain/local_models.py`) and a look at `test_page_models.py`.

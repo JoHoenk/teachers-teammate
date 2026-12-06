@@ -27,17 +27,16 @@ def _no_spacy_discovery(monkeypatch) -> None:
     monkeypatch.setattr(_anonymizer_config_widget, "LatestTask", InertLatestTask)
 
 
-def _make_dialog(qtbot, config=None, app_service=None, sample_text=""):
+def _make_dialog(qtbot, config=None, service=None, sample_text=""):
     """Create an AnonymizerConfigWidget whose spaCy model discovery never reports.
 
     The service it is given reports no installed model, and the answer is handed in by the
     test, so they are deterministic.
     """
-    svc = app_service or MagicMock()
-    svc.anonymization = svc
+    svc = service or MagicMock()
     svc.list_installed_spacy_models.return_value = []
     cfg = config if config is not None else AnonymizerConfig()
-    dlg = AnonymizerConfigWidget("English", cfg, svc, sample_text=sample_text)
+    dlg = AnonymizerConfigWidget("English", cfg, svc, svc, sample_text=sample_text)
     qtbot.addWidget(dlg)
     return dlg
 
@@ -171,9 +170,8 @@ def test_dialog_secondary_model_combo_selects_installed_model(qtbot) -> None:
     cfg = AnonymizerConfig(secondary_model="xx_ent_wiki_sm")
 
     svc = MagicMock()
-    svc.anonymization = svc
     svc.list_installed_spacy_models.return_value = installed
-    dlg = AnonymizerConfigWidget("English", cfg, svc)
+    dlg = AnonymizerConfigWidget("English", cfg, svc, svc)
     qtbot.addWidget(dlg)
     # Simulate async fetch completion
     dlg._on_spacy_models_fetched(installed)
@@ -191,9 +189,8 @@ def test_dialog_secondary_model_falls_back_to_none_when_not_installed(qtbot) -> 
     cfg = AnonymizerConfig(secondary_model="missing_model_sm")
 
     svc = MagicMock()
-    svc.anonymization = svc
     svc.list_installed_spacy_models.return_value = []
-    dlg = AnonymizerConfigWidget("English", cfg, svc)
+    dlg = AnonymizerConfigWidget("English", cfg, svc, svc)
     qtbot.addWidget(dlg)
     dlg._on_spacy_models_fetched([])
 
@@ -241,7 +238,7 @@ def test_dialog_secondary_auto_entry_says_none_for_the_same_language(qtbot) -> N
     """
     dlg = _make_dialog(qtbot)
     # English document, English system: the primary model already covers it.
-    dlg._app_service.anonymization.spacy_model_for_language.return_value = "en_core_web_sm"
+    dlg._anonymization.spacy_model_for_language.return_value = "en_core_web_sm"
     with patch.object(AnonymizerConfigWidget, "_system_spacy_model", return_value="en_core_web_sm"):
         dlg._on_spacy_models_fetched(["en_core_web_sm"])
 
@@ -318,9 +315,8 @@ def test_dialog_anonymizer_config_property(qtbot) -> None:
     cfg = AnonymizerConfig(secondary_model="xx_ent_wiki_sm", patterns=(("ID", r"\d+"),))
 
     svc = MagicMock()
-    svc.anonymization = svc
     svc.list_installed_spacy_models.return_value = installed
-    dlg = AnonymizerConfigWidget("English", cfg, svc)
+    dlg = AnonymizerConfigWidget("English", cfg, svc, svc)
     qtbot.addWidget(dlg)
     dlg._on_spacy_models_fetched(installed)
 
@@ -389,11 +385,10 @@ def test_dialog_combos_disabled_while_loading(qtbot) -> None:
     Then   both model combos are disabled (showing the loading placeholder)
     """
     svc = MagicMock()
-    svc.anonymization = svc
     svc.list_installed_spacy_models.return_value = []
     cfg = AnonymizerConfig()
     # Do NOT call _on_spacy_models_fetched — simulate thread still running
-    dlg = AnonymizerConfigWidget("English", cfg, svc)
+    dlg = AnonymizerConfigWidget("English", cfg, svc, svc)
     qtbot.addWidget(dlg)
 
     assert not dlg._primary_model.isEnabled()
@@ -511,9 +506,8 @@ def test_dialog_run_preview_populates_output_and_mapping(qtbot) -> None:
     Then   the output box and mapping table reflect the result
     """
     svc = MagicMock()
-    svc.anonymization = svc
     svc.anonymize_text.return_value = ("Dear <NAME_0>", {"<NAME_0>": "Alice"})
-    dlg = _make_dialog(qtbot, app_service=svc)
+    dlg = _make_dialog(qtbot, service=svc)
     dlg._sample_input.setPlainText("Dear Alice")
 
     dlg._run_preview()
@@ -528,8 +522,7 @@ def test_dialog_run_preview_populates_output_and_mapping(qtbot) -> None:
 def test_dialog_run_preview_empty_input_is_noop(qtbot) -> None:
     """Given blank sample input / When _run_preview runs / Then the service is not called."""
     svc = MagicMock()
-    svc.anonymization = svc
-    dlg = _make_dialog(qtbot, app_service=svc)
+    dlg = _make_dialog(qtbot, service=svc)
     dlg._sample_input.setPlainText("   ")
 
     dlg._run_preview()
@@ -545,9 +538,8 @@ def test_dialog_run_preview_shows_spacy_missing_on_import_error(qtbot) -> None:
     Then   the shared spaCy-missing message is shown
     """
     svc = MagicMock()
-    svc.anonymization = svc
     svc.anonymize_text.side_effect = ImportError("no spacy")
-    dlg = _make_dialog(qtbot, app_service=svc)
+    dlg = _make_dialog(qtbot, service=svc)
     dlg._sample_input.setPlainText("Dear Alice")
 
     dlg._run_preview()
@@ -563,10 +555,9 @@ def test_dialog_run_preview_auto_opens_download_on_oserror(qtbot) -> None:
     Then   _open_download_dialog is called with the needed model name
     """
     svc = MagicMock()
-    svc.anonymization = svc
     svc.anonymize_text.side_effect = OSError("model missing")
     svc.spacy_model_for_language.return_value = "en_core_web_sm"
-    dlg = _make_dialog(qtbot, app_service=svc)
+    dlg = _make_dialog(qtbot, service=svc)
     dlg._sample_input.setPlainText("Dear Alice")
 
     with (
@@ -589,10 +580,9 @@ def test_dialog_run_preview_shows_text_error_when_not_available(qtbot) -> None:
     Then   a text error is shown (no dialog opened)
     """
     svc = MagicMock()
-    svc.anonymization = svc
     svc.anonymize_text.side_effect = OSError("model missing")
     svc.spacy_model_for_language.return_value = "en_core_web_sm"
-    dlg = _make_dialog(qtbot, app_service=svc)
+    dlg = _make_dialog(qtbot, service=svc)
     dlg._sample_input.setPlainText("Dear Alice")
 
     with (
@@ -619,10 +609,8 @@ def test_dialog_on_download_model_warns_when_addon_missing(qtbot) -> None:
     Then   the notice that spaCy is missing is shown and no download dialog opens
     """
     svc = MagicMock()
-    svc.anonymization = svc
-    svc.addons = svc
     svc.is_addon_available.return_value = False
-    dlg = _make_dialog(qtbot, app_service=svc)
+    dlg = _make_dialog(qtbot, service=svc)
     shown: list[Notice] = []
 
     with patch.object(_dialogs, "notify", lambda _parent, notice: shown.append(notice)):
@@ -639,7 +627,7 @@ def test_dialog_on_model_downloaded_refreshes_combos(qtbot) -> None:
     Then   both secondary and primary combos are refreshed
     """
     dlg = _make_dialog(qtbot)
-    dlg._app_service.anonymization.list_installed_spacy_models.return_value = ["xx_ent_wiki_sm"]
+    dlg._anonymization.list_installed_spacy_models.return_value = ["xx_ent_wiki_sm"]
 
     dlg._on_model_downloaded("xx_ent_wiki_sm")
     # Simulate the async fetch completing
@@ -776,7 +764,6 @@ def test_shutdown_drops_a_running_model_discovery(qtbot, monkeypatch) -> None:
     started = threading.Event()
     release = threading.Event()
     svc = MagicMock()
-    svc.anonymization = svc
 
     def installed() -> list[str]:
         started.set()
@@ -784,7 +771,7 @@ def test_shutdown_drops_a_running_model_discovery(qtbot, monkeypatch) -> None:
         return ["xx_ent_wiki_sm"]
 
     svc.list_installed_spacy_models.side_effect = installed
-    dlg = AnonymizerConfigWidget("English", AnonymizerConfig(), svc)
+    dlg = AnonymizerConfigWidget("English", AnonymizerConfig(), svc, svc)
     qtbot.addWidget(dlg)
     assert started.wait(5), "the spaCy models were never asked for"
 
@@ -821,7 +808,7 @@ def test_primary_model_survives_save_and_reload(qtbot, tmp_path) -> None:
     reloaded.load_from_dict(TomlSettingsFile().load(config_path).values)
 
     assert reloaded.build_anonymizer_config().primary_model == "de_core_news_sm"
-    assert reloaded.to_config().anonymizer_primary_model == "de_core_news_sm"
+    assert reloaded.to_config().anonymizer.primary_model == "de_core_news_sm"
 
 
 @pytest.mark.gui
@@ -842,7 +829,7 @@ def test_primary_auto_is_not_persisted_as_a_model(qtbot, tmp_path) -> None:
     panel.update_anonymizer_config(AnonymizerConfig(primary_model=None))
 
     assert panel.build_anonymizer_config().primary_model is None
-    assert panel.to_config().anonymizer_primary_model is None
+    assert panel.to_config().anonymizer.primary_model is None
 
 
 def _panel_with_dirs(qtbot, tmp_path):
@@ -887,7 +874,7 @@ def test_unchanged_default_patterns_are_stored_as_none(qtbot, tmp_path) -> None:
     panel.update_anonymizer_config(AnonymizerConfig())
 
     assert panel._settings_dict["anonymizer_patterns"] is None
-    assert panel.to_config().anonymizer_patterns is None
+    assert panel.to_config().anonymizer.patterns is None
 
 
 @pytest.mark.gui
@@ -903,7 +890,7 @@ def test_empty_pattern_list_survives_save_and_reload(qtbot, tmp_path) -> None:
 
     panel = _panel_with_dirs(qtbot, tmp_path)
     panel.update_anonymizer_config(AnonymizerConfig(patterns=()))
-    assert panel.to_config().anonymizer_patterns == []
+    assert panel.to_config().anonymizer.patterns == ()
     config_path = tmp_path / "ocr.toml"
     config_path.write_text(TomlSettingsFile().dump(panel.to_dict()), encoding="utf-8")
 
@@ -912,7 +899,7 @@ def test_empty_pattern_list_survives_save_and_reload(qtbot, tmp_path) -> None:
     reloaded.load_from_dict(TomlSettingsFile().load(config_path).values)
 
     assert reloaded.build_anonymizer_config().patterns == ()
-    assert reloaded.to_config().anonymizer_patterns == []
+    assert reloaded.to_config().anonymizer.patterns == ()
 
 
 # ── The hide and keep lists ───────────────────────────────────────────────

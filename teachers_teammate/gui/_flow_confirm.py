@@ -10,8 +10,8 @@ from collections.abc import Sequence
 
 from PySide6.QtWidgets import QWidget
 
-from ..application.model_comparison import Candidate
-from ..composition import AppServices
+from ..application.data_flow import DataFlowService
+from ..application.model_comparison import Candidate, ModelComparisonService
 from ..config import Config
 from ..domain.data_location import DataFlow
 from ..texts import app as app_text
@@ -48,7 +48,9 @@ def confirm_data_flow(
 
 def confirm_comparison_flow(
     window: QWidget,
-    services: AppServices,
+    *,
+    data_flow: DataFlowService,
+    comparison: ModelComparisonService,
     acknowledgements: FlowAcknowledgements,
     config: Config,
     candidates: Sequence[Candidate],
@@ -60,9 +62,7 @@ def confirm_comparison_flow(
     """
     asked: set[str] = set()
     for candidate in candidates:
-        flow = services.data_flow.describe_data_flow(
-            services.comparison.data_flow_config(config, candidate)
-        )
+        flow = data_flow.describe_data_flow(comparison.data_flow_config(config, candidate))
         if flow.fingerprint in asked:
             continue
         asked.add(flow.fingerprint)

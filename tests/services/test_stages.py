@@ -33,7 +33,7 @@ from teachers_teammate.exceptions import ProviderNotAvailableError
 from teachers_teammate.messages import detail, personal_info_setup_failed
 from tests._places import locate
 from tests._properties import OCR_ENGINES
-from tests.conftest import make_config
+from tests.conftest import config_kwargs, make_config
 from tests.fakes.fake_model_files import FakeModelFiles
 from tests.fakes.fake_page_reader import FakePageReader
 from tests.fakes.recorded_events import RecordedEvents
@@ -200,16 +200,16 @@ def test_an_engine_that_marks_its_own_lines_needs_no_second_reading(engine: str)
     Then   an engine that marks its own lines needs no second reading, and the other gets none
     """
     config = Config(
-        input_dir=Path("input"),
-        output_dir=Path("output"),
-        recursive=False,
-        debug=False,
-        ocr=OcrConfig(engine=engine),
-        language="English",
-        ollama_url="http://127.0.0.1:11434",
-        correction_enabled=False,
-        correction_provider="openai",
-        correction_model="",
+        **config_kwargs(
+            input_dir=Path("input"),
+            output_dir=Path("output"),
+            ocr=OcrConfig(engine=engine),
+            language="English",
+            ollama_url="http://127.0.0.1:11434",
+            correction_enabled=False,
+            correction_provider="openai",
+            correction_model="",
+        )
     )
 
     places = _stages(config).build_scan_places()

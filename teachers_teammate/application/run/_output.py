@@ -85,10 +85,10 @@ class OutputPlan:
     def of(cls, config: Config) -> OutputPlan:
         """Return what a run over *config* writes beside each file."""
         return cls(
-            write_docx=config.docx_enabled,
-            write_text=config.text_enabled,
-            docx_layout=config.docx_format,
-            labels_language=config.explanation_language or config.language,
+            write_docx=config.output.docx_enabled,
+            write_text=config.output.text_enabled,
+            docx_layout=config.output.docx_format,
+            labels_language=config.proofreading.explanation_language or config.language,
             input_dir=config.input_dir,
             recursive=config.recursive,
         )

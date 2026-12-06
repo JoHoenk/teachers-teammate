@@ -370,7 +370,7 @@ The three system prompts (`CORRECT_SYSTEM`, `EXPLAIN_SYSTEM`, `UNCLEAR_SYSTEM`,
 travel in the user message. Step ① variants: `CORRECT_VARIANTS`, adopted per model on its spec
 (`OllamaModelSpec.step_one_prompt`), hashed into the cache key by `prompt_identity()`. A step's key
 is what travels; the heading a teacher reads over its prompt is
-`texts/review.py:PROMPT_STEP_TITLES`. Answer schemas of steps ② and ③:
+`texts/prompts.py:PROMPT_STEP_TITLES`. Answer schemas of steps ② and ③:
 `application/engines/_schemas.py`; retry and repair rules:
 `application/engines/_runner.py:StepRunner`. See {doc}`development` → "Request profiles:
 temperatures and prompts per model"

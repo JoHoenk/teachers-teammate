@@ -48,7 +48,7 @@ from teachers_teammate.infrastructure.onnx.store import ModelStore
 from teachers_teammate.application.run import RunBatch
 from teachers_teammate.infrastructure.state_repository import StateRepository
 from teachers_teammate.infrastructure.storage_root import document_stem, resolve_artifact_dir
-from tests.conftest import make_config, pipeline_dependencies
+from tests.conftest import make_config, pipeline_dependencies, with_settings
 from tests.fakes.fake_corrector import FakeCorrector
 from tests.fakes.fake_ollama import UNREACHABLE_URL, FakeOllama
 from tests.fakes.fake_reader import mock_reader
@@ -2052,7 +2052,7 @@ def test_pipeline_ocr_and_correction_not_rerun_when_only_evaluation_config_chang
 
     assert first_rc == 0
 
-    cfg = dataclasses.replace(cfg, evaluate_prompt="prompt-v2")
+    cfg = with_settings(cfg, evaluate_prompt="prompt-v2")
     second_ocr = mock_reader()
     second_ocr.process_image.side_effect = OCRError(detail("OCR should be reused from cache"))
     second_corrector = FakeCorrector(fail=AssertionError("correction should be reused from cache"))

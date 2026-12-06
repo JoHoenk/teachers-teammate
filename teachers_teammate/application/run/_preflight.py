@@ -206,7 +206,7 @@ class RunChecks:
         the next time.
         """
         return output_folder_problem(
-            writes_text_files=config.writes_text_files,
+            writes_text_files=config.output.writes_text_files,
             output_dir=config.output_dir.resolve(),
             input_dir=config.input_dir.resolve(),
             recursive=config.recursive,
@@ -333,7 +333,7 @@ class RunChecks:
             result = dataclasses.replace(
                 result,
                 worked_on=self._documents.worked_on_documents(
-                    config, files, run_proofreads=config.correction_enabled
+                    config, files, run_proofreads=config.proofreading.enabled
                 ),
             )
         return result
@@ -381,11 +381,11 @@ class RunChecks:
                 return RunPreflight(missing_models=tuple(missing))
 
         stages: list[str] = [Stage.OCR] if recognition and config.recognition_enabled else []
-        if config.anonymization_enabled or config.text_anonymized_enabled:
+        if config.anonymizer.enabled or config.output.text_anonymized_enabled:
             stages.append("anonymizer")
-        if config.correction_enabled:
+        if config.proofreading.enabled:
             stages.append(Stage.CORRECTION)
-        if config.evaluation_enabled:
+        if config.review.enabled:
             stages.append(Stage.EVALUATION)
         for stage in stages:
             issues = self.check_stage_requirements(config, stage)
@@ -523,18 +523,26 @@ class RunChecks:
         correction text (cached, or computed first).
         """
         if stage == Stage.OCR:
+            # Asking for this stage by hand overrides the "Recognize text" tick.
             return dataclasses.replace(
                 config,
-                # Asking for this stage by hand overrides the "Recognize text" tick.
                 recognition_enabled=True,
-                correction_enabled=False,
-                evaluation_enabled=False,
-                anonymization_enabled=False,
+                proofreading=dataclasses.replace(config.proofreading, enabled=False),
+                anonymizer=dataclasses.replace(config.anonymizer, enabled=False),
+                review=dataclasses.replace(config.review, enabled=False),
             )
         if stage == Stage.CORRECTION:
-            return dataclasses.replace(config, correction_enabled=True, evaluation_enabled=False)
+            return dataclasses.replace(
+                config,
+                proofreading=dataclasses.replace(config.proofreading, enabled=True),
+                review=dataclasses.replace(config.review, enabled=False),
+            )
         if stage == Stage.EVALUATION:
-            return dataclasses.replace(config, evaluation_enabled=True, correction_enabled=True)
+            return dataclasses.replace(
+                config,
+                proofreading=dataclasses.replace(config.proofreading, enabled=True),
+                review=dataclasses.replace(config.review, enabled=True),
+            )
         return config
 
     def check_stage_requirements(self, config: Config, stage: str) -> list[RequirementIssue]:
@@ -565,12 +573,12 @@ class RunChecks:
     def _llm_stage_issues(self, config: Config, stage: str) -> list[RequirementIssue]:
         """Return what proofreading or the content review still needs (package, key, model)."""
         provider = (
-            config.correction_provider if stage == Stage.CORRECTION else config.evaluate_provider
+            config.proofreading.provider if stage == Stage.CORRECTION else config.review.provider
         )
         model = (
-            (config.effective_correction_model or "")
+            (config.proofreading.effective_model or "")
             if stage == Stage.CORRECTION
-            else (config.effective_evaluate_model or "")
+            else (config.review.effective_model or "")
         )
         name = self._providers.display_name(provider)
         missing_package = self._providers.missing_provider_package(provider)

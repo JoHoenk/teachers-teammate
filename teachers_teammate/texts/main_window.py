@@ -8,6 +8,7 @@ of the window's wording.
 
 from __future__ import annotations
 
+from .check import FILTER_UNCLEAR
 from .settings import WHERE_ADDONS, WHERE_AI_MODELS
 
 # ── Main window: the documents and results rows ───────────────────────────────
@@ -301,3 +302,91 @@ def export_would_overwrite(source_name: str, out_name: str) -> str:
 def guard_title(step: str) -> str:
     """Return the title of the notice that says *step* cannot be turned on."""
     return GUARD_TITLE.format(step=step)
+
+
+# ── The panel: the reading engine and how it prepares a page ──
+
+#: The image preparation choice, by the id stored in the settings.
+PREPROCESS_LABELS = {
+    "auto": "Automatic (recommended)",
+    "none": "Original page",
+}
+PREPROCESS_TOOLTIP = (
+    "How a page is prepared before it is read.\n\n"
+    "Automatic — straightens and turns photographed pages, evens out shadows and\n"
+    "  corrects a tilt. Clean scans pass unchanged.\n"
+    "Original page — sends each page as scanned or photographed. For checking\n"
+    "  what the preparation changes."
+)
+PREPROCESS_HINT = (
+    "Straightens and turns photographed pages, evens out shadows and corrects a tilt. "
+    "Clean scans pass unchanged."
+)
+
+
+# ── The panel: explanations, level, corrections ──
+
+# ── Settings wording ──────────────────────────────────────────────────────────
+
+EXPLANATIONS_GROUP = "Explanations"
+SAME_AS_TEXT = "Same as the text"
+EXPLANATION_LANGUAGE_TOOLTIP = (
+    "Language of the explanations and of the unclear-expression notes. The corrections "
+    "themselves stay in the language of the student text."
+)
+CORRECTIONS_ONLY = "Corrections only (faster)"
+CORRECTIONS_ONLY_TOOLTIP = (
+    "Only rewrite the text, without explanations and without the unclear-expression list. "
+    "Faster, and works with every model."
+)
+LEVEL_TOOLTIP = (
+    "Target language level for the corrections (CEFR, A1 to C2). The proofreading keeps the "
+    "student's wording and only changes what is wrong at this level. Used by proofreading."
+)
+
+
+# ── The results table's filter and its notes ──
+
+
+def filter_unclear_label(count: int) -> str:
+    """Return the *Unclear* filter button label for *count* unclear expressions."""
+    return f"{FILTER_UNCLEAR} {count}"
+
+
+def unclear_badge(count: int) -> str:
+    """Return the short badge shown in the results table, e.g. ``"?2"``."""
+    return f"?{count}" if count else ""
+
+
+KEPT_NOTE = "kept"
+"""The note beside the proofreading cell of a proofreading kept over other settings."""
+
+KEPT_TOOLTIP = (
+    "Made with other settings. Kept because you worked on it \u2014 "
+    "right-click \u2192 Re-run Proofreading for a new one."
+)
+"""What the kept proofreading cell says when the teacher hovers over it."""
+
+
+# ── The results table's columns ──
+
+CHECKED_COLUMN = "Checked"
+FILE_COLUMN = "File"
+DURATION_COLUMN = "Duration"
+OPEN_COLUMN = "Open"
+#: The step columns of the results list, named like the steps under "What should happen".
+RECOGNITION_COLUMN = "Recognition"
+PROOFREADING_COLUMN = "Proofreading"
+CONTENT_REVIEW_COLUMN = "Content review"
+CHECKED_CELL = "Checked"
+TEXT_CHECKED_CELL = "Text checked"
+SELECT_CHECKED = "Select checked"
+SELECT_CHECKED_TOOLTIP = "Select every document you marked as checked, so Export writes those"
+
+
+_CHECKED_CELLS = {"checked": CHECKED_CELL, "text": TEXT_CHECKED_CELL}
+
+
+def checked_cell_label(label: str) -> str:
+    """Return the queue cell's text for a document whose work says *label*."""
+    return _CHECKED_CELLS.get(label, "")

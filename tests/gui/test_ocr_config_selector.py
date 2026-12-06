@@ -18,7 +18,7 @@ from teachers_teammate.gui._model_item_delegate import ITEM_LABEL_ROLE
 from teachers_teammate.gui._ocr_config_selector import OcrConfigSelector
 
 from ._gui_harness import drain
-from ._service_stubs import RecommendationServiceStub, services_of
+from ._service_stubs import RecommendationServiceStub, ocr_services_of
 
 
 class _DummyAppService(RecommendationServiceStub):
@@ -58,7 +58,7 @@ class _DummyAppService(RecommendationServiceStub):
 
 @pytest.fixture
 def selector(qtbot) -> OcrConfigSelector:
-    widget = OcrConfigSelector(app_service=services_of(_DummyAppService()))
+    widget = OcrConfigSelector(services=ocr_services_of(_DummyAppService()))
     qtbot.addWidget(widget)
     drain(qtbot)  # the selector resolved the hardware profile when it was built
     return widget
@@ -222,7 +222,7 @@ def _ollama_selector(
     qtbot, models: list[str] | None = None, open_downloads=None
 ) -> OcrConfigSelector:
     widget = OcrConfigSelector(
-        app_service=services_of(
+        services=ocr_services_of(
             _OllamaCatalogAppService(models if models is not None else _INSTALLED)
         ),
         hardware_profile=HardwareProfileSetting.CARD_8GB,
@@ -363,7 +363,7 @@ def test_ollama_cloud_models_are_not_offered_for_reading_pages(qtbot) -> None:
     """
     models = ["qwen3-vl:8b", "qwen3-vl:235b-cloud"]
     selector = OcrConfigSelector(
-        app_service=services_of(_OllamaCatalogAppService(models)),
+        services=ocr_services_of(_OllamaCatalogAppService(models)),
         hardware_profile=HardwareProfileSetting.CARD_8GB,
     )
     qtbot.addWidget(selector)
@@ -423,7 +423,7 @@ def test_selector_says_where_pages_are_read(qtbot, location, url, expected) -> N
            connection to another computer is not encrypted
     """
     widget = OcrConfigSelector(
-        app_service=services_of(_LocationAppService(location)), ollama_url=url
+        services=ocr_services_of(_LocationAppService(location)), ollama_url=url
     )
     qtbot.addWidget(widget)
 
@@ -441,7 +441,7 @@ def test_selector_refuses_a_hosted_ollama_server_even_for_a_plain_model(qtbot) -
     Then   the hint says it is not allowed, as it does for cloud models
     """
     widget = OcrConfigSelector(
-        app_service=services_of(
+        services=ocr_services_of(
             _LocationAppService(StageLocation(DataLocation.ONLINE, "Ollama cloud"))
         )
     )
@@ -461,7 +461,7 @@ def test_selector_warns_when_a_cloud_model_is_typed_in(qtbot) -> None:
            Ollama's servers
     """
     widget = OcrConfigSelector(
-        app_service=services_of(
+        services=ocr_services_of(
             _LocationAppService(StageLocation(DataLocation.ONLINE, "Ollama cloud"))
         )
     )
@@ -480,7 +480,7 @@ def test_switching_the_engine_drops_a_running_model_fetch(qtbot, monkeypatch) ->
     When   the engine is switched to the built-in reader
     Then   the running fetch is cancelled, so its late answer cannot reach the widgets
     """
-    widget = OcrConfigSelector(app_service=services_of(_DummyAppService()))
+    widget = OcrConfigSelector(services=ocr_services_of(_DummyAppService()))
     qtbot.addWidget(widget)
     widget._picker.set_engine("ollama")
     cancelled: list[bool] = []
@@ -498,7 +498,7 @@ def test_a_late_ollama_answer_does_not_touch_another_engines_widgets(qtbot) -> N
     When   an Ollama model list arrives afterwards
     Then   the Ollama hint line stays hidden and the model field is not refilled
     """
-    widget = OcrConfigSelector(app_service=services_of(_DummyAppService()))
+    widget = OcrConfigSelector(services=ocr_services_of(_DummyAppService()))
     qtbot.addWidget(widget)
     widget._picker.set_engine("ppocr")
     before = widget._picker._ocr_model.currentText()
@@ -517,7 +517,7 @@ def test_the_ollama_hint_comes_back_when_ollama_does_not_answer(qtbot) -> None:
     When   the answer is an empty list
     Then   the hint line is shown again and the status shows the error
     """
-    widget = OcrConfigSelector(app_service=services_of(_DummyAppService()))
+    widget = OcrConfigSelector(services=ocr_services_of(_DummyAppService()))
     qtbot.addWidget(widget)
     widget._picker.set_engine("ollama")
     widget._picker._set_busy(True, "Asking Ollama…")
@@ -547,7 +547,7 @@ def test_the_reader_choice_shows_its_hint_and_hides_the_model_row(qtbot) -> None
     When   the engine is set to the built-in reader
     Then   the hint line explains it, the model row is hidden, and there is no download button
     """
-    widget = OcrConfigSelector(app_service=services_of(_ReaderService(present=True)))
+    widget = OcrConfigSelector(services=ocr_services_of(_ReaderService(present=True)))
     qtbot.addWidget(widget)
     widget.show()
 
@@ -567,7 +567,7 @@ def test_the_download_button_shows_only_while_the_reader_is_missing(qtbot) -> No
     When   the engine is set to the built-in reader, then back to Ollama
     Then   "Not downloaded yet." and the Download button show for the reader only
     """
-    widget = OcrConfigSelector(app_service=services_of(_ReaderService(present=False)))
+    widget = OcrConfigSelector(services=ocr_services_of(_ReaderService(present=False)))
     qtbot.addWidget(widget)
     widget.show()
 
@@ -592,7 +592,7 @@ def test_a_finished_reader_download_is_reported_and_hides_the_button(qtbot, monk
     from teachers_teammate.gui import _addon_installer_dialog  # noqa: PLC0415
 
     service = _ReaderService(present=False)
-    widget = OcrConfigSelector(app_service=services_of(service))
+    widget = OcrConfigSelector(services=ocr_services_of(service))
     qtbot.addWidget(widget)
     widget.show()
     widget._picker.set_engine("ppocr")

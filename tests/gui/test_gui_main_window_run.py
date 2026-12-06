@@ -24,6 +24,7 @@ from teachers_teammate.gui._main_window import MainWindow
 from teachers_teammate.gui._readiness_controller import ReadinessController
 from teachers_teammate.gui._results_table import ResultsTable
 from teachers_teammate.domain.run_events import FileSeconds, FileDone
+from teachers_teammate.gui.composition import build_main_window
 from teachers_teammate.gui.settings import SettingsPage, SettingsResult
 from teachers_teammate.messages import detail
 from teachers_teammate.domain.ollama_discovery import (
@@ -41,7 +42,7 @@ from teachers_teammate.texts import check as check_text
 from teachers_teammate.texts import dialogs as dlg
 from teachers_teammate.texts._types import Answer, Notice, Question, StandardButton
 from teachers_teammate.texts.issues import issue_text
-from tests.conftest import make_config
+from tests.conftest import make_config, with_settings
 
 from ._gui_harness import (
     DummyWorker,
@@ -126,7 +127,7 @@ def test_main_window_run_starts_worker_and_updates_ui(
     cfg = make_config(tmp_path)
     monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
     first, second = tmp_path / "a.png", tmp_path / "b.txt"
-    main_window._results_table.set_queue(
+    main_window._queue.set_queue(
         [queue_entry(str(first.resolve())), queue_entry(str(second.resolve()))]
     )
     main_window._results_table.selectRow(0)
@@ -154,13 +155,13 @@ def test_main_window_passes_its_service_to_the_worker(
     cfg = make_config(tmp_path)
     monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
 
-    main_window._results_table.set_queue([queue_entry("a.png")])
+    main_window._queue.set_queue([queue_entry("a.png")])
     main_window._results_table.selectRow(0)
 
     main_window._run_start.start()
     qtbot.waitUntil(lambda: main_window._run_controller._worker is not None, timeout=3000)
 
-    assert main_window._run_controller._worker.run_service is main_window._app_service.run
+    assert main_window._run_controller._worker.run_service is main_window._services.run
 
 
 @pytest.mark.gui
@@ -175,7 +176,7 @@ def test_main_window_run_shows_info_when_no_selection(
     cfg = make_config(tmp_path)
     monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
     shown = record_notices(monkeypatch)
-    main_window._results_table.set_queue([queue_entry("a.png"), queue_entry("b.txt")])
+    main_window._queue.set_queue([queue_entry("a.png"), queue_entry("b.txt")])
 
     main_window._run_start.start()
     qtbot.waitUntil(lambda: bool(shown), timeout=3000)
@@ -215,9 +216,9 @@ def test_a_run_whose_files_failed_asks_nothing_and_counts_them(main_window, monk
     Then   no box opens for any of them, and the bar says how many failed
     """
     shown = record_notices(monkeypatch)
-    monkeypatch.setattr(main_window._app_service.documents, "load_view", lambda *_a, **_k: None)
+    monkeypatch.setattr(main_window._services.documents, "load_view", lambda *_a, **_k: None)
     failed = ("a.png", "b.png", "c.png")
-    main_window._results_table.set_queue([queue_entry(f"/tmp/{name}", name) for name in failed])
+    main_window._queue.set_queue([queue_entry(f"/tmp/{name}", name) for name in failed])
 
     for name in failed:
         main_window._run_controller._on_file_done(
@@ -349,9 +350,7 @@ def test_main_window_on_file_started_updates_progress(main_window) -> None:
     """
     main_window._run_session.steps_per_file = 1
     main_window._progress.setRange(0, 3)
-    main_window._results_table.set_queue(
-        [queue_entry("a.png"), queue_entry("b.png"), queue_entry("c.png")]
-    )
+    main_window._queue.set_queue([queue_entry("a.png"), queue_entry("b.png"), queue_entry("c.png")])
 
     main_window._run_controller._on_file_started("b.png", "b.png", 2, 3)
 
@@ -376,7 +375,7 @@ def test_the_bar_and_the_time_left_follow_the_clock(main_window, monkeypatch) ->
     main_window._run_session.pace = RunPace(TimeRange(100.0, 100.0))
     main_window._run_session.pace.set_files(1)
     main_window._run_session.pace.set_pages(1)
-    main_window._results_table.set_queue([queue_entry("a.png")])
+    main_window._queue.set_queue([queue_entry("a.png")])
     main_window._progress.setRange(0, 2)
 
     clock["now"] = 990.0
@@ -511,9 +510,7 @@ def test_the_reading_pass_says_which_file_it_reads_and_keeps_the_bar(main_window
     main_window._run_session.steps_per_file = 2
     main_window._progress.setRange(0, 6)
     main_window._progress.setValue(0)
-    main_window._results_table.set_queue(
-        [queue_entry("a.png"), queue_entry("b.png"), queue_entry("c.png")]
-    )
+    main_window._queue.set_queue([queue_entry("a.png"), queue_entry("b.png"), queue_entry("c.png")])
 
     main_window._run_controller._on_read_first("b.png", "b.png", 2, 3)
 
@@ -531,7 +528,7 @@ def test_main_window_on_ocr_done_updates_progress_in_two_step(main_window) -> No
     """
     main_window._run_session.steps_per_file = 2
     main_window._progress.setRange(0, 4)
-    main_window._results_table.set_queue([queue_entry("a.png"), queue_entry("b.png")])
+    main_window._queue.set_queue([queue_entry("a.png"), queue_entry("b.png")])
 
     main_window._run_controller._on_ocr_done("a.png", "a.png", 1, 2)
 
@@ -575,7 +572,7 @@ def test_stage_run_force_runs_correction_when_checkbox_disabled(main_window, mon
     monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
     captured: list = []
     monkeypatch.setattr(
-        main_window._app_service.commands,
+        main_window._services.commands,
         "invalidate_from_stage",
         lambda config, **k: captured.append(config) or (),
     )
@@ -585,7 +582,7 @@ def test_stage_run_force_runs_correction_when_checkbox_disabled(main_window, mon
     main_window._run_start.start_stage(["/tmp/a.png"], "correction")
     wait_until(lambda: bool(started))
 
-    assert captured and captured[0].correction_enabled is True
+    assert captured and captured[0].proofreading.enabled is True
     assert started  # worker started despite the checkbox being off
 
 
@@ -601,7 +598,7 @@ def test_stage_run_force_runs_evaluation_when_checkbox_disabled(main_window, mon
     monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
     captured: list = []
     monkeypatch.setattr(
-        main_window._app_service.commands,
+        main_window._services.commands,
         "invalidate_from_stage",
         lambda config, **k: captured.append(config) or (),
     )
@@ -612,8 +609,8 @@ def test_stage_run_force_runs_evaluation_when_checkbox_disabled(main_window, mon
     wait_until(lambda: bool(started))
 
     assert captured
-    assert captured[0].evaluation_enabled is True
-    assert captured[0].correction_enabled is True
+    assert captured[0].review.enabled is True
+    assert captured[0].proofreading.enabled is True
     assert started
 
 
@@ -642,7 +639,7 @@ def test_stage_run_informs_when_the_selection_is_not_in_the_queue(main_window, m
     monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
     invalidated: list = []
     monkeypatch.setattr(
-        main_window._app_service.commands,
+        main_window._services.commands,
         "invalidate_from_stage",
         lambda *a, **k: invalidated.append(a) or (),
     )
@@ -671,7 +668,7 @@ def test_stage_run_warns_on_invalidation_failure(main_window, monkeypatch) -> No
     _queue_a(main_window)
     monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
     monkeypatch.setattr(
-        main_window._app_service.commands,
+        main_window._services.commands,
         "invalidate_from_stage",
         lambda *a, **k: (("a.png", "locked"),),
     )
@@ -697,7 +694,7 @@ def test_stage_run_starts_worker_on_success(main_window, monkeypatch) -> None:
     _queue_a(main_window)
     monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
     monkeypatch.setattr(
-        main_window._app_service.commands,
+        main_window._services.commands,
         "invalidate_from_stage",
         lambda *a, **k: (),
     )
@@ -730,9 +727,9 @@ def test_ocr_rerun_does_not_run_later_stages(main_window, monkeypatch) -> None:
 
     run_config = _capture_stage_run(main_window, monkeypatch, cfg, "ocr")
 
-    assert run_config.correction_enabled is False
-    assert run_config.evaluation_enabled is False
-    assert run_config.anonymization_enabled is False
+    assert run_config.proofreading.enabled is False
+    assert run_config.review.enabled is False
+    assert run_config.anonymizer.enabled is False
     assert main_window._run_session.steps_per_file == 1
 
 
@@ -747,8 +744,8 @@ def test_correction_rerun_does_not_run_evaluation(main_window, monkeypatch) -> N
 
     run_config = _capture_stage_run(main_window, monkeypatch, cfg, "correction")
 
-    assert run_config.correction_enabled is True
-    assert run_config.evaluation_enabled is False
+    assert run_config.proofreading.enabled is True
+    assert run_config.review.enabled is False
 
 
 @pytest.mark.gui
@@ -815,7 +812,7 @@ def test_run_checks_requirements_off_the_gui_thread(
     """
     cfg = make_config(tmp_path)
     monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
-    main_window._results_table.set_queue([queue_entry("/tmp/a.png", "a.png")])
+    main_window._queue.set_queue([queue_entry("/tmp/a.png", "a.png")])
     main_window._results_table.selectRow(0)
     release = threading.Event()
 
@@ -885,7 +882,7 @@ def test_insufficient_memory_runs_anyway_only_when_the_user_says_so(
         lambda self, config, **_kw: RunPreflight(memory_shortfall=_SHORTFALL),
     )
     asked = _answer_questions(monkeypatch, yes=True)
-    main_window._results_table.set_queue([queue_entry(str(tmp_path / "a.png"), "a.png")])
+    main_window._queue.set_queue([queue_entry(str(tmp_path / "a.png"), "a.png")])
     main_window._results_table.selectRow(0)
 
     main_window._run_start.start()
@@ -916,7 +913,7 @@ def test_cancelling_the_memory_warning_does_not_start_the_run(
         lambda self, config, **_kw: RunPreflight(memory_shortfall=_SHORTFALL),
     )
     asked = _answer_questions(monkeypatch, yes=False)
-    main_window._results_table.set_queue([queue_entry(str(tmp_path / "a.png"), "a.png")])
+    main_window._queue.set_queue([queue_entry(str(tmp_path / "a.png"), "a.png")])
     main_window._results_table.selectRow(0)
 
     main_window._run_start.start()
@@ -1065,7 +1062,7 @@ def test_dont_ask_again_applies_only_to_the_same_data_flow(
     asked_before = len(confirm_box.texts)
     main_window._run_start._confirm_data_flow_then(cfg, lambda: started.append(2))
     main_window._run_start._confirm_data_flow_then(
-        dataclasses.replace(cfg, evaluation_enabled=True, evaluate_provider="openai"),
+        with_settings(cfg, evaluation_enabled=True, evaluate_provider="openai"),
         lambda: started.append(3),
     )
 
@@ -1083,10 +1080,9 @@ def test_taking_back_the_answer_in_privacy_settings_asks_again(
     When   the user opens Settings → Privacy, presses "Ask again for all" and OK
     Then   the page opens on the sending tab, and the same run is asked about again
     """
-    from unittest.mock import MagicMock, patch  # noqa: PLC0415
-
     from PySide6.QtWidgets import QDialog  # noqa: PLC0415
 
+    from teachers_teammate.application.anonymization import AnonymizationService  # noqa: PLC0415
     from teachers_teammate.gui.settings import SettingsWindow  # noqa: PLC0415
     from teachers_teammate.gui.settings._page import FOCUS_SENDING  # noqa: PLC0415
 
@@ -1108,12 +1104,9 @@ def test_taking_back_the_answer_in_privacy_settings_asks_again(
 
     monkeypatch.setattr(SettingsWindow, "exec", fake_exec)
     monkeypatch.setattr(main_window, "_save_settings", lambda **_kw: None)
-    with patch(
-        "teachers_teammate.gui._anonymizer_config_widget.AppServices",
-        MagicMock(),
-    ) as service:
-        service.return_value.list_installed_spacy_models.return_value = []
-        main_window.open_settings(SettingsPage.PRIVACY, focus=FOCUS_SENDING)
+    # No spaCy here: the page's model discovery answers with nothing.
+    monkeypatch.setattr(AnonymizationService, "list_installed_spacy_models", lambda _self: [])
+    main_window.open_settings(SettingsPage.PRIVACY, focus=FOCUS_SENDING)
     main_window._run_start._confirm_data_flow_then(cfg, lambda: None)
 
     assert opened_on == ["Sending data away"]
@@ -1171,7 +1164,7 @@ def test_online_ocr_engine_in_saved_settings_is_announced(
     monkeypatch.setattr(ReadinessController, "start_check", lambda self, **_kw: None)
     monkeypatch.setattr(SettingsService, "resolve_config_path", lambda self, _: config_path)
 
-    win = MainWindow(app_service=real_service())
+    win = build_main_window(app_service=real_service())
     qtbot.addWidget(win)
 
     assert shown and shown[0].title == "Text recognition changed"
@@ -1196,7 +1189,7 @@ def test_a_removed_local_engine_in_saved_settings_is_announced(
     monkeypatch.setattr(ReadinessController, "start_check", lambda self, **_kw: None)
     monkeypatch.setattr(SettingsService, "resolve_config_path", lambda self, _: config_path)
 
-    win = MainWindow(app_service=real_service())
+    win = build_main_window(app_service=real_service())
     qtbot.addWidget(win)
 
     assert [notice.title for notice in shown] == ["Text recognition changed"]
@@ -1222,7 +1215,7 @@ def test_local_ocr_engine_in_saved_settings_is_not_announced(
     monkeypatch.setattr(ReadinessController, "start_check", lambda self, **_kw: None)
     monkeypatch.setattr(SettingsService, "resolve_config_path", lambda self, _: config_path)
 
-    qtbot.addWidget(MainWindow(app_service=real_service()))
+    qtbot.addWidget(build_main_window(app_service=real_service()))
 
     assert "Text recognition changed" not in [notice.title for notice in shown]
 
@@ -1244,7 +1237,7 @@ def test_an_unusable_saved_value_is_logged_not_shown_as_a_dialog(
     monkeypatch.setattr(SettingsService, "resolve_config_path", lambda self, _: config_path)
 
     with caplog.at_level(logging.INFO, logger="teachers_teammate.gui._settings_file"):
-        win = MainWindow(app_service=real_service())
+        win = build_main_window(app_service=real_service())
         qtbot.addWidget(win)
 
     assert shown == []
@@ -1277,7 +1270,7 @@ def test_stage_rerun_with_unmet_requirement_keeps_the_cached_results(
     )
     invalidated: list = []
     monkeypatch.setattr(
-        main_window._app_service.commands,
+        main_window._services.commands,
         "invalidate_from_stage",
         lambda *a, **k: invalidated.append(a) or (),
     )
@@ -1305,7 +1298,7 @@ def test_run_pressed_while_requirements_are_checked_starts_nothing_twice(
     """
     cfg = make_config(tmp_path)
     monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
-    main_window._results_table.set_queue([queue_entry("/tmp/a.png", "a.png")])
+    main_window._queue.set_queue([queue_entry("/tmp/a.png", "a.png")])
     main_window._results_table.selectRow(0)
     release = threading.Event()
     checks: list[int] = []
@@ -1347,7 +1340,7 @@ def test_stage_rerun_is_refused_while_a_worker_runs(
     main_window._run_controller._worker = worker
     invalidated: list = []
     monkeypatch.setattr(
-        main_window._app_service.commands,
+        main_window._services.commands,
         "invalidate_from_stage",
         lambda *a, **k: invalidated.append(a) or (),
     )
@@ -1375,7 +1368,7 @@ def test_the_run_start_question_does_not_start_when_the_proofreading_cannot_be_d
     shown: list[object] = []
     started: list[bool] = []
     monkeypatch.setattr(
-        main_window._app_service.commands,
+        main_window._services.commands,
         "invalidate_from_stage",
         lambda *_a, **_k: (("a.png", "denied"),),
     )
@@ -1409,7 +1402,7 @@ def test_the_run_start_question_names_a_document_by_its_resolved_path(
     _answer_with(monkeypatch, index=1)
     asked_for: list[list[str]] = []
     monkeypatch.setattr(
-        main_window._app_service.commands,
+        main_window._services.commands,
         "invalidate_from_stage",
         lambda _cfg, *, files, stage: (
             asked_for.append([str(file.resolve()) for file in files]) or ()
@@ -1439,7 +1432,7 @@ def test_the_corrections_of_no_stored_answer_are_dropped_once_the_teacher_went_o
     cfg = make_config(tmp_path)
     dropped: list[list[Path]] = []
     monkeypatch.setattr(
-        main_window._app_service.commands,
+        main_window._services.commands,
         "drop_unbound_corrections",
         lambda _cfg, *, files: dropped.append(list(files)),
     )
@@ -1519,7 +1512,7 @@ def test_the_queue_shows_the_checked_mark_when_it_is_loaded(
     main_window._refresh_queue_from_inputs()
 
     assert main_window._results_table.item(0, ResultsTable._COL_CHECKED).text() == "Checked"
-    assert main_window._results_table.checked_source_ids() == [source_id]
+    assert main_window._queue.checked_source_ids() == [source_id]
 
 
 @pytest.mark.gui

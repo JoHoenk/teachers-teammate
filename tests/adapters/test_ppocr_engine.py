@@ -10,6 +10,7 @@ import cv2
 import numpy as np
 import pytest
 
+from teachers_teammate.domain.language import Language
 from teachers_teammate.domain.local_models import LocalModel
 from teachers_teammate.exceptions import ModelMissingError, OCRError, RunStoppedError
 from teachers_teammate.infrastructure.ppocr.detect import DetectorSettings
@@ -134,7 +135,7 @@ def test_two_lines_are_read_in_order(tmp_path: Path) -> None:
     """
     reader = _reader(tmp_path, _FakeRecogniser([1, 2]))
 
-    assert reader.process_image(_page(tmp_path)) == "a\nb"
+    assert reader.process_image(_page(tmp_path), Language("English")) == "a\nb"
 
 
 def test_words_of_a_row_are_joined_with_a_space(tmp_path: Path) -> None:
@@ -146,7 +147,7 @@ def test_words_of_a_row_are_joined_with_a_space(tmp_path: Path) -> None:
     bars = [(60, 90, 40, 200), (60, 90, 300, 500)]
     reader = _reader(tmp_path, _FakeRecogniser([1, 3]), bars)
 
-    assert reader.process_image(_page(tmp_path)) == "a c"
+    assert reader.process_image(_page(tmp_path), Language("English")) == "a c"
 
 
 def test_empty_lines_are_dropped(tmp_path: Path) -> None:
@@ -157,7 +158,7 @@ def test_empty_lines_are_dropped(tmp_path: Path) -> None:
     """
     reader = _reader(tmp_path, _FakeRecogniser([0, 2]))
 
-    assert reader.process_image(_page(tmp_path)) == "b"
+    assert reader.process_image(_page(tmp_path), Language("English")) == "b"
 
 
 def test_read_page_gives_a_line_per_row_with_its_text(tmp_path: Path) -> None:
@@ -168,7 +169,7 @@ def test_read_page_gives_a_line_per_row_with_its_text(tmp_path: Path) -> None:
     """
     reader = _reader(tmp_path, _FakeRecogniser([1, 2]))
 
-    reading = reader.read(_page(tmp_path), language="English")
+    reading = reader.read(_page(tmp_path), language=Language("English"))
 
     assert [line.text for line in reading.lines] == ["a", "b"]
     assert reading.text == "a\nb"
@@ -182,7 +183,7 @@ def test_a_line_carries_its_boxes_as_fractions_of_the_page(tmp_path: Path) -> No
     """
     page = _page(tmp_path)  # 320 rows x 640 columns
 
-    reading = _reader(tmp_path, _FakeRecogniser([1, 2])).read(page, language="English")
+    reading = _reader(tmp_path, _FakeRecogniser([1, 2])).read(page, language=Language("English"))
 
     corners = [corner for box in reading.lines[0].boxes for corner in box]
     assert len(reading.lines[0].boxes[0]) == 4
@@ -200,7 +201,7 @@ def test_a_lines_confidence_is_the_lowest_of_its_boxes(tmp_path: Path) -> None:
     bars = [(60, 90, 40, 200), (60, 90, 300, 500)]
     reader = _reader(tmp_path, _FakeRecogniser([1, 3], peaks=[0.8, 0.5]), bars)
 
-    reading = reader.read(_page(tmp_path), language="English")
+    reading = reader.read(_page(tmp_path), language=Language("English"))
 
     assert reading.lines[0].confidence == pytest.approx(0.5)
 
@@ -216,7 +217,7 @@ def test_stop_after_the_first_line_raises_run_stopped(tmp_path: Path) -> None:
     reader = _reader(tmp_path, recogniser, stop=stop)
 
     with pytest.raises(RunStoppedError):
-        reader.process_image(_page(tmp_path))
+        reader.process_image(_page(tmp_path), Language("English"))
 
     assert recogniser.calls == 1
 
@@ -230,7 +231,7 @@ def test_missing_models_raise_model_missing(tmp_path: Path) -> None:
     reader = _reader(tmp_path, _FakeRecogniser([1]), missing=True)
 
     with pytest.raises(ModelMissingError) as raised:
-        reader.process_image(_page(tmp_path))
+        reader.process_image(_page(tmp_path), Language("English"))
 
     assert message_of(raised.value) == reader_not_downloaded()
 
@@ -244,7 +245,7 @@ def test_wrong_class_count_raises_ocr_error(tmp_path: Path) -> None:
     reader = _reader(tmp_path, _FakeRecogniser([1], classes=9))
 
     with pytest.raises(OCRError) as raised:
-        reader.process_image(_page(tmp_path))
+        reader.process_image(_page(tmp_path), Language("English"))
 
     assert raised.value.args[0].key is MessageKey.READER_MODEL_MISMATCH
 
@@ -257,8 +258,8 @@ def test_language_does_not_change_the_result(tmp_path: Path) -> None:
     """
     page = _page(tmp_path)
 
-    first = _reader(tmp_path, _FakeRecogniser([1, 2])).process_image(page, "German")
-    second = _reader(tmp_path, _FakeRecogniser([1, 2])).process_image(page, "English")
+    first = _reader(tmp_path, _FakeRecogniser([1, 2])).process_image(page, Language("German"))
+    second = _reader(tmp_path, _FakeRecogniser([1, 2])).process_image(page, Language("English"))
 
     assert first == second
 
@@ -272,8 +273,8 @@ def test_models_load_once_for_two_pages(tmp_path: Path) -> None:
     built: list[Path] = []
     reader = _reader(tmp_path, _FakeRecogniser([1]), built=built)
 
-    reader.process_image(_page(tmp_path))
-    reader.process_image(_page(tmp_path))
+    reader.process_image(_page(tmp_path), Language("English"))
+    reader.process_image(_page(tmp_path), Language("English"))
 
     assert len(built) == 2
 
@@ -288,7 +289,7 @@ def test_unreadable_image_raises_ocr_error(tmp_path: Path) -> None:
     bad.write_bytes(b"not an image")
 
     with pytest.raises(OCRError) as raised:
-        _reader(tmp_path, _FakeRecogniser([1])).process_image(bad)
+        _reader(tmp_path, _FakeRecogniser([1])).process_image(bad, Language("English"))
 
     assert raised.value.args[0].key is MessageKey.IMAGE_UNREADABLE
     assert raised.value.args[0].args["path"] == str(bad)
@@ -307,6 +308,6 @@ def test_a_failing_net_raises_the_one_sentence_the_teacher_can_read(tmp_path: Pa
     reader = _reader(tmp_path, _FakeRecogniser([1], on_call=fail))
 
     with pytest.raises(OCRError) as raised:
-        reader.process_image(_page(tmp_path))
+        reader.process_image(_page(tmp_path), Language("English"))
 
     assert message_of(raised.value) == reader_page_failed()

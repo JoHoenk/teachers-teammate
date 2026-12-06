@@ -61,10 +61,17 @@ class SetupAssistant(QWizard):
         self._context = context
         self._committed = False
         self._documents_wanted = False
-        self._drafts = ApiKeyDrafts(context.app_service, parent=self)
+        self._drafts = ApiKeyDrafts(context.ai.providers, context.ai.keys, parent=self)
         # The round belongs to the window that opened the assistant, not to the assistant: its
         # downloads go on after this window closes, and the window has to hear about them.
-        self._round = InstallRound(context.app_service, context.pull_manager, parent)
+        self._round = InstallRound(
+            context.addons,
+            context.anonymization,
+            context.reader,
+            context.ollama,
+            context.pull_manager,
+            parent,
+        )
         self._pages: dict[SetupPageId, SetupPage] = {}
 
         self.setWindowTitle(words.ASSISTANT_TITLE)
@@ -193,7 +200,7 @@ class SetupAssistant(QWizard):
             page.shutdown()
         self._round.detach()
         if not self._committed:
-            discard_key_drafts(self._drafts, self._context.app_service)
+            discard_key_drafts(self._drafts, self._context.ai.providers)
         super().done(result)
 
     # ── the window's look ─────────────────────────────────────────────────────

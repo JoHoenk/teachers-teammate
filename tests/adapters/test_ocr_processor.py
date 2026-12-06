@@ -9,6 +9,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from teachers_teammate.domain.language import Language
 from teachers_teammate.domain.ocr_prompt import get_ocr_prompt
 from teachers_teammate.exceptions import OCRError
 from teachers_teammate.infrastructure.ocr_processor import OllamaOCRProcessor, encode_image
@@ -80,7 +81,7 @@ def test_ollama_process_image_returns_extracted_text(fake: FakeOllama, sample_pn
     """
     fake.answer_chats(lambda _body: "extracted text")
 
-    result = _make_ollama_proc(fake.url).process_image(sample_png, language="English")
+    result = _make_ollama_proc(fake.url).process_image(sample_png, language=Language("English"))
 
     assert result == "extracted text"
 
@@ -96,7 +97,7 @@ def test_ollama_read_page_returns_the_text_and_no_lines(
     """
     fake.answer_chats(lambda _body: "extracted text")
 
-    reading = _make_ollama_proc(fake.url).read(sample_png, language="English")
+    reading = _make_ollama_proc(fake.url).read(sample_png, language=Language("English"))
 
     assert reading.text == "extracted text"
     assert reading.lines == ()
@@ -109,7 +110,7 @@ def test_ollama_process_image_sends_correct_model(fake: FakeOllama, sample_png: 
     Then   the request names that model
     """
     _make_ollama_proc(fake.url, model="my-vision-model").process_image(
-        sample_png, language="English"
+        sample_png, language=Language("English")
     )
 
     assert _page_request(fake)["model"] == "my-vision-model"
@@ -125,7 +126,7 @@ def test_ollama_process_image_passes_temperature_in_options(
     Then   the request carries options={"temperature": 0.5, ...}
     """
     _make_ollama_proc(fake.url, model="model", temperature=0.5).process_image(
-        sample_png, language="English"
+        sample_png, language=Language("English")
     )
 
     assert _page_request(fake)["options"]["temperature"] == 0.5
@@ -140,7 +141,7 @@ def test_ollama_ocr_processor_default_temperature_is_zero(
     When   process_image() is called
     Then   the request carries options={"temperature": 0.0, ...}
     """
-    _make_ollama_proc(fake.url).process_image(sample_png, language="English")
+    _make_ollama_proc(fake.url).process_image(sample_png, language=Language("English"))
 
     assert _page_request(fake)["options"]["temperature"] == 0.0
 
@@ -166,7 +167,7 @@ def test_ollama_process_image_propagates_ocr_error_from_client(
 
     proc = _make_ollama_proc(fake.url)
     with pytest.raises(OCRError):
-        proc.process_image(sample_png, language="English")
+        proc.process_image(sample_png, language=Language("English"))
 
 
 # ── OllamaOCRProcessor — payload construction ──────────────────────────────
@@ -187,11 +188,11 @@ def test_ollama_process_image_includes_language_in_payload(
     sample_png: Path,
 ) -> None:
     """
-    Given  language="German"
+    Given  language=Language("German")
     When   OllamaOCRProcessor.process_image() is called
     Then   the word "German" appears in the prompt the request carries
     """
-    _make_ollama_proc(fake.url).process_image(sample_png, language="German")
+    _make_ollama_proc(fake.url).process_image(sample_png, language=Language("German"))
 
     (message,) = _page_request(fake)["messages"]
     assert "German" in message["content"]
@@ -206,7 +207,7 @@ def test_ollama_process_image_includes_non_empty_base64_image(
     When   OllamaOCRProcessor.process_image() is called
     Then   the request's images hold a non-empty valid base64 string
     """
-    _make_ollama_proc(fake.url).process_image(sample_png, language="English")
+    _make_ollama_proc(fake.url).process_image(sample_png, language=Language("English"))
 
     (message,) = _page_request(fake)["messages"]
     b64_str = message["images"][0]
@@ -236,7 +237,9 @@ def test_ollama_process_image_passes_prompt_with_language(
     When   process_image() is called with language='English'
     Then   the request carries a prompt containing 'English'
     """
-    _make_ollama_proc(fake.url, model="llava:latest").process_image(sample_png, language="English")
+    _make_ollama_proc(fake.url, model="llava:latest").process_image(
+        sample_png, language=Language("English")
+    )
 
     (message,) = _page_request(fake)["messages"]
     assert "English" in message["content"]
@@ -262,6 +265,8 @@ def test_ollama_ocr_keeps_the_text_read_when_a_page_hits_the_output_limit(
     mock_ollama.ResponseError = Exception
     monkeypatch.setitem(sys.modules, "ollama", mock_ollama)
 
-    text = _make_ollama_proc("http://localhost:11434").process_image(sample_png, language="German")
+    text = _make_ollama_proc("http://localhost:11434").process_image(
+        sample_png, language=Language("German")
+    )
 
     assert text == "Seite eins, bis zum Limit"

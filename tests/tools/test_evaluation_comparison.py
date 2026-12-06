@@ -20,7 +20,7 @@ from teachers_teammate.domain.proofreading.review import CorrectionReview, EditN
 from teachers_teammate.exceptions import StageError, StageErrorKind
 from teachers_teammate.application.engines import ChunkingCorrector
 from teachers_teammate.application.ports import Corrector
-from teachers_teammate.texts.review import EXPLANATIONS_MISSING
+from teachers_teammate.texts.warnings import EXPLANATIONS_MISSING
 from teachers_teammate.messages import MessageKey, detail
 from tools.evaluation.core.performance import Performance, RequestStats
 from tools.evaluation.core.records import Answer, TestRecord

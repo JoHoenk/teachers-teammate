@@ -96,12 +96,12 @@ class RunStages:
         that sends text, and only costs the preview cache of one that sends none.
         """
         cfg = self._config
-        if not cfg.anonymization_enabled:
+        if not cfg.anonymizer.enabled:
             return None
         try:
             return self.build_anonymizer()
         except ProviderNotAvailableError as exc:
-            if cfg.correction_enabled:
+            if cfg.proofreading.enabled:
                 raise  # text would be sent unprotected: the run must not start
             # Nothing is sent anywhere, so the missing add-on only costs the preview cache.
             self._events(Remark(message=personal_info_not_removed(message_of(exc))))
@@ -112,7 +112,7 @@ class RunStages:
 
         Reuses *shared* (the anonymizer that protects the LLM stages) when there is one.
         """
-        if not self._config.text_anonymized_enabled:
+        if not self._config.output.text_anonymized_enabled:
             return None
         return shared or self.build_anonymizer()
 

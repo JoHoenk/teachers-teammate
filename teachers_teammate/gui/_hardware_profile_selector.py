@@ -18,7 +18,7 @@ from __future__ import annotations
 from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
-from ..composition import AppServices
+from ..application.ai_resources import ModelRecommendationService
 from ..domain.hardware_profile import (
     PROFILE_SETTINGS,
     HardwareDetection,
@@ -60,14 +60,14 @@ class HardwareProfileSelector(QWidget):
     def __init__(
         self,
         *,
-        app_service: AppServices,
+        recommendations: ModelRecommendationService,
         setting: HardwareProfileSetting = DEFAULTS["hardware_profile"],
         ollama_url: str = DEFAULTS["ollama_url"],
         read_only: bool = False,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self._app_service = app_service
+        self._recommendations = recommendations
         self._ollama_url = ollama_url
         self._read_only = read_only
         self._task = LatestTask(self)
@@ -182,9 +182,7 @@ class HardwareProfileSelector(QWidget):
         detection = self._detection
         if detection is None or detection.system_memory_gb is None or not self.isVisible():
             return
-        self._memory_task.submit(
-            self._app_service.recommendations.available_memory_gb, self._on_memory_read
-        )
+        self._memory_task.submit(self._recommendations.available_memory_gb, self._on_memory_read)
 
     def _on_memory_read(self, result: object, error: BaseException | None) -> None:
         if error is not None:
@@ -209,14 +207,14 @@ class HardwareProfileSelector(QWidget):
     def _start_resolve(self, *, refresh: bool) -> None:
         setting = self.setting()
         url = self._ollama_url
-        service = self._app_service
+        service = self._recommendations
         self._status_lbl.setText(CHECKING_COMPUTER)
 
         def resolve() -> HardwareDetection:
             if setting is not HardwareProfileSetting.AUTO:
                 # Through the service: a chosen profile still carries this computer's memory.
-                return service.recommendations.resolve_hardware_profile(setting, url)
-            return service.recommendations.detect_hardware(url, refresh=refresh)
+                return service.resolve_hardware_profile(setting, url)
+            return service.detect_hardware(url, refresh=refresh)
 
         self._task.submit(resolve, self._on_resolved)
 

@@ -124,11 +124,13 @@ class RunSession:
         self.pending = set(source_ids)
         self.current = ""
         self.model = (
-            short_model_name(config.effective_correction_model) if config.correction_enabled else ""
+            short_model_name(config.proofreading.effective_model)
+            if config.proofreading.enabled
+            else ""
         )
-        self.steps_per_file = 2 if config.correction_enabled else 1
-        self.waits_for_ollama = config.correction_enabled and is_self_hosted(
-            config.correction_provider
+        self.steps_per_file = 2 if config.proofreading.enabled else 1
+        self.waits_for_ollama = config.proofreading.enabled and is_self_hosted(
+            config.proofreading.provider
         )
         self.stop_stage = StopStage.RUNNING
         self.progress_base = f"Selected {len(source_ids)} file(s) — Starting…"

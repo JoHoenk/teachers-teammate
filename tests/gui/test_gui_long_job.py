@@ -167,7 +167,7 @@ class _PullService:
         self.ollama = self
         self._on_pull = on_pull
 
-    def pull_ollama_model(self, url, model, progress_cb, abort_event) -> None:
+    def pull_ollama_model(self, url, model_name, progress_cb, abort_event) -> None:
         self._on_pull(abort_event)
 
 
@@ -178,9 +178,9 @@ def test_a_pull_that_ends_because_it_was_stopped_says_aborted(qtbot) -> None:
     When   it is stopped and the stream ends
     Then   the job reports "aborted" and no model name, so no window shows a model as installed
     """
-    from teachers_teammate.gui._addon_installer_dialog import _OllamaPullThread  # noqa: PLC0415
+    from teachers_teammate.gui._download_jobs import OllamaPullThread  # noqa: PLC0415
 
-    job = _OllamaPullThread(_PullService(lambda _abort: None), "http://x", "llama3:8b")
+    job = OllamaPullThread(_PullService(lambda _abort: None), "http://x", "llama3:8b")
     results: list[Any] = []
     errors: list[str] = []
     job.finished_ok.connect(results.append)
@@ -200,9 +200,9 @@ def test_a_pull_that_ran_to_its_end_carries_the_model_name(qtbot) -> None:
     When   it ends
     Then   finished_ok carries the model name
     """
-    from teachers_teammate.gui._addon_installer_dialog import _OllamaPullThread  # noqa: PLC0415
+    from teachers_teammate.gui._download_jobs import OllamaPullThread  # noqa: PLC0415
 
-    job = _OllamaPullThread(_PullService(lambda _abort: None), "http://x", "llama3:8b")
+    job = OllamaPullThread(_PullService(lambda _abort: None), "http://x", "llama3:8b")
     results: list[Any] = []
     job.finished_ok.connect(results.append)
 

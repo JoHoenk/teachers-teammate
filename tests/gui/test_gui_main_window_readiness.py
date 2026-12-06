@@ -21,7 +21,7 @@ from teachers_teammate.domain.requirements import (
 from teachers_teammate.gui import _dialogs, _handles, _theme
 from teachers_teammate.gui import _readiness_controller as readiness_controller_module
 from teachers_teammate.gui._background import pending_background_tasks, wait_for_background_tasks
-from teachers_teammate.gui._results_table import ResultsTable
+from teachers_teammate.gui._queue_model import QueueModel
 from teachers_teammate.domain.run_events import FileSeconds, FileDone
 from teachers_teammate.messages import detail, recognition_off
 from teachers_teammate.gui.settings import SettingsPage, SettingsResult
@@ -106,19 +106,19 @@ def test_the_readiness_check_reads_the_queue_on_the_gui_thread(
     qtbot, ready_window, monkeypatch
 ) -> None:
     """
-    Given  a queue in the table and a readiness check whose answer comes from a background task
+    Given  a queue and a readiness check whose answer comes from a background task
     When   the check is started
-    Then   the table is only read on the GUI thread, and the task gets what was read there
+    Then   the queue is only read on the GUI thread, and the task gets what was read there
     """
     gui_thread = threading.get_ident()
     readers: set[int] = set()
-    read_queue = ResultsTable.queued_source_ids
+    read_queue = QueueModel.queued_source_ids
 
     def recording(self) -> list[str]:
         readers.add(threading.get_ident())
         return read_queue(self)
 
-    monkeypatch.setattr(ResultsTable, "queued_source_ids", recording)
+    monkeypatch.setattr(QueueModel, "queued_source_ids", recording)
     calls = _preflight_returns(monkeypatch, RunPreflight())
 
     ready_window._readiness_controller.start_check()
@@ -239,7 +239,7 @@ def test_the_line_says_checking_only_when_the_first_answer_is_slow(
     monkeypatch.setattr(RunChecks, "check_run_preflight", slow)
     panel = ready_window._config_panel
     panel._selection.set_folder(tmp_path)  # no scan of the folder: the queue is the queue below
-    ready_window._results_table.set_queue([queue_entry(str(tmp_path / "a.png"), "a.png")])
+    ready_window._queue.set_queue([queue_entry(str(tmp_path / "a.png"), "a.png")])
     ready_window._results_table.selectRow(0)
 
     ready_window._readiness_controller.start_check()
@@ -381,7 +381,9 @@ def test_start_ollama_starts_it_in_the_background_and_checks_again(
     """
     started: list[int] = []
     checks: list[dict] = []
-    monkeypatch.setattr(ready_window._app_service.ollama, "start_ollama", lambda: started.append(1))
+    monkeypatch.setattr(
+        ready_window._services.pages.ollama, "start_ollama", lambda: started.append(1)
+    )
     monkeypatch.setattr(
         readiness_controller_module,
         "run_in_background",
@@ -475,7 +477,7 @@ def test_the_check_asks_for_the_engine_only_when_a_page_is_to_be_read(
     (tmp_path / "b.png").touch()
     ready_window._refresh_queue_from_inputs()
     assert asks_for_engine() is True
-    ready_window._results_table.set_queue(
+    ready_window._queue.set_queue(
         [
             queue_entry(str(path.resolve()), path.name, ocr=StageState.DONE, has_text=True)
             for path in (tmp_path / "a.txt", tmp_path / "b.png")
@@ -606,11 +608,11 @@ def test_a_skipped_file_opens_no_error_dialog_and_is_counted_apart(
     shown = record_notices(monkeypatch)
     source = "/tmp/scan.png"
     monkeypatch.setattr(
-        main_window._app_service.documents,
+        main_window._services.documents,
         "queue_entries",
         lambda *_a, **_k: [queue_entry(source, "scan.png")],
     )
-    main_window._results_table.set_queue([queue_entry(source, "scan.png")])
+    main_window._queue.set_queue([queue_entry(source, "scan.png")])
 
     main_window._run_controller._on_file_done(
         FileDone(
@@ -659,7 +661,7 @@ def test_the_note_counts_the_scans_the_check_found_and_marks_their_rows(
     Then   the note under the switch counts one scan, and only the scan's row says "skipped"
     """
     scan, note = tmp_path / "scan.png", tmp_path / "note.txt"
-    ready_window._results_table.set_queue(
+    ready_window._queue.set_queue(
         [
             queue_entry(str(scan.resolve()), "scan.png"),
             queue_entry(str(note.resolve()), "note.txt"),
@@ -733,7 +735,7 @@ def test_the_time_left_is_estimated_for_the_steps_the_run_really_runs(
     )
     asked: list[object] = []
     monkeypatch.setattr(
-        main_window._app_service.speeds,
+        main_window._services.ai.speeds,
         "speed_summary",
         lambda choices, **_kw: asked.append(choices) or SpeedSummary(),
     )

@@ -15,7 +15,7 @@ from typing import Any, Protocol, cast
 
 from PySide6.QtCore import QObject, Signal
 
-from ..composition import AppServices, inject_addon_packages_dir
+from ..application.ai_resources import AddonService
 from ..domain.install_item import (
     PAGE_MODELS_ITEM,
     READER_ITEM,
@@ -25,6 +25,14 @@ from ..domain.install_item import (
 )
 from ..messages import Message
 from ..texts import addons as txt
+from ._download_jobs import (
+    ModelDownloadThread,
+    OllamaPulls,
+    OllamaPullThread,
+    ReaderDownloads,
+    ReaderDownloadThread,
+    SpacyDownloads,
+)
 from ._long_job import Failure, LongJobThread, reason_text
 
 #: The phases :meth:`InstallRound.abort` can stop: the downloads.  pip and the spaCy model
@@ -50,13 +58,13 @@ class _PullManager(Protocol):
 class _PipInstallThread(LongJobThread):
     """Installs pip packages; the result is the packages that were installed."""
 
-    def __init__(self, app_service: AppServices, packages: list[str]) -> None:
+    def __init__(self, addons: AddonService, packages: list[str]) -> None:
         super().__init__()
-        self._svc = app_service
+        self._addons = addons
         self._packages = packages
 
     def work(self) -> list[str]:
-        self._svc.addons.install_packages(self._packages, self.log_line.emit)
+        self._addons.install_packages(self._packages, self.log_line.emit)
         return self._packages
 
     def failure_message(self, exc: BaseException) -> Message:
@@ -66,12 +74,12 @@ class _PipInstallThread(LongJobThread):
 class _AddonUpdateThread(LongJobThread):
     """Installs the add-ons again after an app update."""
 
-    def __init__(self, app_service: AppServices) -> None:
+    def __init__(self, addons: AddonService) -> None:
         super().__init__()
-        self._svc = app_service
+        self._addons = addons
 
     def work(self) -> None:
-        self._svc.addons.update_addons(self.log_line.emit)
+        self._addons.update_addons(self.log_line.emit)
 
     def failure_message(self, exc: BaseException) -> Message:
         return txt.addon_failure_message(exc)
@@ -94,12 +102,18 @@ class InstallRound(QObject):
 
     def __init__(
         self,
-        app_service: AppServices,
+        addons: AddonService,
+        anonymization: SpacyDownloads,
+        reader: ReaderDownloads,
+        ollama: OllamaPulls,
         pull_manager: _PullManager | None = None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
-        self._svc = app_service
+        self._addons = addons
+        self._anonymization = anonymization
+        self._reader_downloads = reader
+        self._ollama = ollama
         self._pull_manager = pull_manager  # owned by MainWindow; outlives this round
         self._pull_connected = False  # subscribed to the pull manager's signals
         # The thread itself is held until it ends (``LongJobThread``): this reference is
@@ -242,7 +256,7 @@ class InstallRound(QObject):
         # Abort can do anything.
         self._phase = InstallKind.UPDATE
         self._begin(UPDATE_ADDONS_ITEM)
-        thread = _AddonUpdateThread(self._svc)
+        thread = _AddonUpdateThread(self._addons)
         thread.log_line.connect(self.log_line)
         thread.finished_ok.connect(self._on_update_done)
         thread.finished_err.connect(self._on_error)
@@ -266,7 +280,7 @@ class InstallRound(QObject):
         self._phase = InstallKind.PACKAGE
         for package in self._packages:
             self.item_started.emit(InstallItem(InstallKind.PACKAGE, package))
-        thread = _PipInstallThread(self._svc, self._packages)
+        thread = _PipInstallThread(self._addons, self._packages)
         thread.log_line.connect(self.log_line)
         thread.finished_ok.connect(self._on_pip_done)
         thread.finished_err.connect(self._on_error)
@@ -279,7 +293,7 @@ class InstallRound(QObject):
         for package in packages:
             self.item_done.emit(InstallItem(InstallKind.PACKAGE, package))
         self._installed_any = True
-        inject_addon_packages_dir()
+        self._addons.make_importable()
         if self._spacy_models:
             self._start_spacy()
         else:
@@ -288,13 +302,11 @@ class InstallRound(QObject):
     # ── spaCy ────────────────────────────────────────────────────────────────────
 
     def _start_spacy(self) -> None:
-        from ._addon_installer_dialog import _ModelDownloadThread  # noqa: PLC0415
-
         model = self._spacy_models[0]
         self.log_line.emit(txt.log_spacy_start(model))
         self._phase = InstallKind.SPACY
         self._begin(InstallItem(InstallKind.SPACY, model))
-        thread = _ModelDownloadThread(self._svc, model, self._svc.addons.addon_packages_dir())
+        thread = ModelDownloadThread(self._anonymization, model, self._addons.addon_packages_dir())
         thread.log_line.connect(self.log_line)
         thread.finished_ok.connect(self._on_spacy_done)
         thread.finished_err.connect(self._on_error)
@@ -305,7 +317,7 @@ class InstallRound(QObject):
         self.log_line.emit(txt.LOG_SPACY_DONE)
         self.item_done.emit(self._current)
         self._installed_any = True
-        inject_addon_packages_dir()
+        self._addons.make_importable()
         self._spacy_models = self._spacy_models[1:]
         if self._spacy_models:
             self._start_spacy()
@@ -326,12 +338,10 @@ class InstallRound(QObject):
     # ── the built-in reader ──────────────────────────────────────────────────────
 
     def _start_reader(self) -> None:
-        from ._addon_installer_dialog import _ReaderDownloadThread  # noqa: PLC0415
-
         self.log_line.emit(txt.LOG_READER_START)
         self._phase = InstallKind.READER
         self._begin(READER_ITEM)
-        thread = _ReaderDownloadThread(self._svc)
+        thread = ReaderDownloadThread(self._reader_downloads)
         thread.progress.connect(self.pull_progress_from_reader)
         thread.finished_ok.connect(self._on_reader_done)
         thread.finished_err.connect(self._on_error)
@@ -356,12 +366,10 @@ class InstallRound(QObject):
     # ── the page models ──────────────────────────────────────────────────────────
 
     def _start_page_models(self) -> None:
-        from ._addon_installer_dialog import _ReaderDownloadThread  # noqa: PLC0415
-
         self.log_line.emit(txt.LOG_PAGE_MODELS_START)
         self._phase = InstallKind.PAGE_MODELS
         self._begin(PAGE_MODELS_ITEM)
-        thread = _ReaderDownloadThread(self._svc, "download_page_models")
+        thread = ReaderDownloadThread(self._reader_downloads, "download_page_models")
         thread.progress.connect(self.page_models_progress)
         thread.finished_ok.connect(self._on_page_models_done)
         thread.finished_err.connect(self._on_error)
@@ -399,9 +407,7 @@ class InstallRound(QObject):
             self._connect_pull_manager()
             self._pull_manager.start(self._ollama_url, model, self._ollama_models[1:])
             return
-        from ._addon_installer_dialog import _OllamaPullThread  # noqa: PLC0415
-
-        thread = _OllamaPullThread(self._svc, self._ollama_url, model)
+        thread = OllamaPullThread(self._ollama, self._ollama_url, model)
         thread.progress.connect(self.pull_stream_progress)
         thread.finished_ok.connect(self._on_pull_done)
         thread.finished_err.connect(self._on_error)

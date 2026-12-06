@@ -67,7 +67,7 @@ class _ProviderPackagesService(RecommendationServiceStub):
 def _providers_tab(qtbot) -> ProvidersTab:
     """Return an Online AI services tab over the two-package stub service."""
     context = settings_context(_ProviderPackagesService())
-    tab = ProvidersTab(context.app_service)
+    tab = ProvidersTab(context.ai.providers, context.addons)
     qtbot.addWidget(tab)
     return tab
 
@@ -111,7 +111,8 @@ def test_the_online_services_tab_has_no_row_for_the_local_server(qtbot) -> None:
     Then   only the online service has a box: the app talks to the local server itself, so
            there is no package to install for it
     """
-    tab = ProvidersTab(settings_context(_OllamaBesideOnline()).app_service)
+    context = settings_context(_OllamaBesideOnline())
+    tab = ProvidersTab(context.ai.providers, context.addons)
     qtbot.addWidget(tab)
 
     assert list(tab.checkboxes) == [OPENAI]
@@ -149,7 +150,7 @@ def test_the_name_detection_tab_keeps_spacy_and_its_models_apart(qtbot) -> None:
     Then   spaCy is reported as a pip package and the model as a model to download
     """
     context = settings_context(RecommendationServiceStub())
-    tab = NameDetectionTab(context.app_service)
+    tab = NameDetectionTab(context.addons)
     qtbot.addWidget(tab)
 
     tab.checkboxes[SPACY_ITEM].setChecked(True)
@@ -166,7 +167,7 @@ def test_a_deep_link_ticks_the_name_detection_model_it_names(qtbot) -> None:
     Then   the model's box alone is ticked first, and spaCy's with the second link
     """
     context = settings_context(RecommendationServiceStub())
-    tab = NameDetectionTab(context.app_service)
+    tab = NameDetectionTab(context.addons)
     qtbot.addWidget(tab)
 
     tab.preselect([GERMAN_NAMES])
@@ -183,7 +184,7 @@ def test_the_reading_models_tab_reports_the_files_a_deep_link_asked_for(qtbot) -
     Then   each box is ticked and reported, in the order the tab lists its items
     """
     context = settings_context(RecommendationServiceStub())
-    tab = ReadingModelsTab(context.app_service)
+    tab = ReadingModelsTab(context.reader)
     qtbot.addWidget(tab)
 
     tab.preselect([READER_ITEM])
@@ -201,7 +202,7 @@ def test_an_installed_file_says_included_or_downloaded_and_is_not_checked(qtbot)
     Then   the rows say so, cannot be ticked, and nothing is reported for installation
     """
     context = settings_context(RecommendationServiceStub())
-    tab = ReadingModelsTab(context.app_service)
+    tab = ReadingModelsTab(context.reader)
     qtbot.addWidget(tab)
     tab.preselect([READER_ITEM, PAGE_MODELS_ITEM])
 
@@ -247,7 +248,7 @@ def test_the_ollama_tab_lists_the_catalog_and_marks_a_downloaded_model(qtbot) ->
 
     context = settings_context(RecommendationServiceStub())
     tab = OllamaModelsTab(
-        app_service=context.app_service,
+        recommendations=context.ai.recommendations,
         hardware_setting=HardwareProfileSetting.CARD_8GB,
         ollama_url="http://127.0.0.1:11434",
     )

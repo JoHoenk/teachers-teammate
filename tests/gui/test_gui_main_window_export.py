@@ -339,7 +339,7 @@ def test_export_skips_documents_that_would_share_an_output_file(
     _pick_folder(monkeypatch, out)
     warnings = _capture_warnings(monkeypatch)
     written: list[Path] = []
-    service = main_window._app_service
+    service = main_window._services
     monkeypatch.setattr(
         service.export,
         "export_docx",
@@ -470,7 +470,7 @@ def test_input_folder_warning_only_applies_to_folder_and_text_exports(
     monkeypatch.setattr(
         panel, "get_selected_files", lambda: None if folder_mode else [scans / "a.png"]
     )
-    monkeypatch.setattr(main_window._app_service.export, "export_docx", lambda *_a, **_k: None)
+    monkeypatch.setattr(main_window._services.export, "export_docx", lambda *_a, **_k: None)
     asked = _answer_questions(monkeypatch, yes=False)
     kind = ExportKind.DOCX if folder_mode else ExportKind.TEXT
     _pick_file(monkeypatch, scans / ("a" + kind.file_suffix))
@@ -532,7 +532,7 @@ def test_exported_docx_labels_follow_the_explanation_language(
     _pick_file(monkeypatch, tmp_path / "out" / "a.docx")
     seen: list[str] = []
     monkeypatch.setattr(
-        main_window._app_service.export,
+        main_window._services.export,
         "export_docx",
         lambda _config, _source, _path, options=None, **_k: seen.append(options.labels_language),
     )
@@ -552,7 +552,7 @@ def test_a_pull_requested_while_one_runs_is_queued_not_dropped(qtbot, monkeypatc
            the request being ignored
     """
     threads = fake_pull_threads(monkeypatch)
-    manager = main_window_module.PullManager(service=real_service())
+    manager = main_window_module.PullManager(ollama=real_service().ollama)
     manager.start("http://host:11434", "a:1b")
 
     manager.start("http://host:11434", "a:1b", ["b:1b"])
@@ -576,7 +576,7 @@ def test_main_window_probes_this_computer_in_the_background_for_the_cache_keys(
     """
     cfg = make_config(tmp_path)
     monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
-    service = main_window._app_service
+    service = main_window._services
     loads: list[int] = []
     monkeypatch.setattr(service.documents, "queue_entries", lambda *_a, **_k: loads.append(1) or [])
     probed = False
@@ -591,8 +591,8 @@ def test_main_window_probes_this_computer_in_the_background_for_the_cache_keys(
         probed = True
         return _detection()
 
-    monkeypatch.setattr(service.recommendations, "cached_hardware_profile", cached)
-    monkeypatch.setattr(service.recommendations, "detect_hardware", detect)
+    monkeypatch.setattr(service.ai.recommendations, "cached_hardware_profile", cached)
+    monkeypatch.setattr(service.ai.recommendations, "detect_hardware", detect)
     before = len(loads)
 
     main_window._refresh_queue_from_inputs()
@@ -612,18 +612,20 @@ def test_main_window_does_not_probe_again_and_again_when_the_probe_fails(
     Then   a failed probe is not retried by itself, so the calls stop instead of looping
     """
     [source_id] = stored("page.png", raw="raw text")
-    service = main_window._app_service
+    service = main_window._services
     calls: list[int] = []
 
     def failing(*_args: object, **_kwargs: object) -> HardwareDetection:
         calls.append(1)
         raise RuntimeError("nvidia-smi crashed")
 
-    monkeypatch.setattr(service.recommendations, "cached_hardware_profile", lambda *_a, **_k: None)
-    monkeypatch.setattr(service.recommendations, "detect_hardware", failing)
+    monkeypatch.setattr(
+        service.ai.recommendations, "cached_hardware_profile", lambda *_a, **_k: None
+    )
+    monkeypatch.setattr(service.ai.recommendations, "detect_hardware", failing)
 
     main_window._refresh_queue_from_inputs()
-    main_window._results_table.set_queue(
+    main_window._queue.set_queue(
         [queue_entry(source_id, "page.png", ocr=StageState.DONE, has_text=True)]
     )
     main_window._results_table.selectRow(0)

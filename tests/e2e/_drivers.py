@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 from teachers_teammate.domain.data_location import DataFlow
 from teachers_teammate.gui import _handles
 from teachers_teammate.gui._main_window import MainWindow
+from teachers_teammate.gui._queue_model import QueueModel
 from teachers_teammate.gui._results_table import ResultsTable
 
 #: A step that opens a window or waits for a redraw.
@@ -147,6 +148,10 @@ class MainWindowDriver:
         """Return the queue's table."""
         return self.child(ResultsTable, _handles.RESULTS_TABLE)
 
+    def queue(self) -> QueueModel:
+        """Return the queue the table shows."""
+        return self.window.queue
+
     def field(self, name: str) -> QLineEdit:
         """Return the text field named *name*."""
         return self.child(QLineEdit, name)
@@ -176,7 +181,7 @@ class MainWindowDriver:
 
     def sources(self) -> list[str]:
         """Return the source ids of the queued rows, in row order."""
-        return self.table().queued_source_ids()
+        return self.queue().queued_source_ids()
 
     # ── the answers to the sending questions ─────────────────────────────
 

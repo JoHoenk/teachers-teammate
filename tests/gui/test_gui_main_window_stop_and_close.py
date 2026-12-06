@@ -99,10 +99,10 @@ def test_a_stopped_file_opens_no_error_dialog_and_shows_where_it_stopped(
            row is neither green nor red
     """
     shown = record_notices(monkeypatch)
-    monkeypatch.setattr(main_window._app_service.documents, "load_view", lambda *_a, **_k: None)
+    monkeypatch.setattr(main_window._services.documents, "load_view", lambda *_a, **_k: None)
     source = "/tmp/scan.png"
-    main_window._results_table.set_queue([queue_entry(source, "scan.png")])
-    main_window._results_table.mark_processing(source)
+    main_window._queue.set_queue([queue_entry(source, "scan.png")])
+    main_window._queue.mark_processing(source)
 
     main_window._run_controller._on_file_done(
         FileDone(
@@ -132,13 +132,13 @@ def test_a_stopped_file_keeps_the_tick_of_the_step_that_finished(main_window, mo
     """
     source = "/tmp/essay.png"
     monkeypatch.setattr(
-        main_window._app_service.documents,
+        main_window._services.documents,
         "queue_entries",
         lambda *_a, **_k: [queue_entry(source, "essay.png", ocr=StageState.DONE)],
     )
-    main_window._results_table.set_queue([queue_entry(source, "essay.png")])
-    main_window._results_table.mark_processing(source)
-    main_window._results_table.mark_stage_running(source, "correction")
+    main_window._queue.set_queue([queue_entry(source, "essay.png")])
+    main_window._queue.mark_processing(source)
+    main_window._queue.mark_stage_running(source, "correction")
 
     main_window._run_controller._on_file_done(
         FileDone(

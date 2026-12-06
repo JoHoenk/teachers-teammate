@@ -47,6 +47,7 @@ from ._check_items import (
 )
 from ._commands import DocumentCommands, WorkNotSavedError
 from ._export import (
+    AnonymizeText,
     DocxExport,
     ExportService,
     NothingToExport,
@@ -59,6 +60,7 @@ from ._sent import SentKind, SentText, SentTexts, SentView, sent_view_of
 # The API, in the eight parts the docstring names: the services, the values, the rules.
 __all__ = [
     "MODEL_KINDS",
+    "AnonymizeText",
     "CheckDocument",
     "CheckItem",
     "DocumentCommands",

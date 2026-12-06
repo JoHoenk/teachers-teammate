@@ -28,7 +28,7 @@ from teachers_teammate.domain.ocr_engines import (
 )
 from teachers_teammate.domain.setting_values import PreprocessMethod
 from tests._places import locate
-from tests.conftest import make_key_facts
+from tests.conftest import config_kwargs, make_key_facts
 from tests._properties import OCR_ENGINES, OCR_MODELS, OLLAMA_ADDRESSES
 
 #: The document a key is made for: it is never read, only its suffix is.
@@ -38,16 +38,16 @@ _PAGE = Path("worksheet.pdf")
 def _config(engine: str, *, model: str = "", language: str = "English") -> Config:
     """Return a run's settings for *engine*, in folders that are never touched."""
     return Config(
-        input_dir=Path("input"),
-        output_dir=Path("output"),
-        recursive=False,
-        debug=False,
-        ocr=OcrConfig(engine=engine, model=model, preprocess_method=PreprocessMethod.NONE),
-        language=language,
-        ollama_url="http://127.0.0.1:11434",
-        correction_enabled=False,
-        correction_provider="openai",
-        correction_model="",
+        **config_kwargs(
+            input_dir=Path("input"),
+            output_dir=Path("output"),
+            ocr=OcrConfig(engine=engine, model=model, preprocess_method=PreprocessMethod.NONE),
+            language=language,
+            ollama_url="http://127.0.0.1:11434",
+            correction_enabled=False,
+            correction_provider="openai",
+            correction_model="",
+        )
     )
 
 

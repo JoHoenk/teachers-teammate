@@ -17,7 +17,6 @@ from __future__ import annotations
 from collections.abc import Collection, Sequence
 from datetime import UTC, datetime
 import logging
-from pathlib import Path
 from typing import Any
 
 from docx import Document
@@ -34,10 +33,10 @@ from ..domain.formatted_text import (
     Block,
     FormattedDocument,
     Style,
-    TextFormat,
     list_markers,
     normalize_text_format,
 )
+from ..domain.output_document import OutputDocument
 from ..domain.plain_text import xml_safe_text
 from ..domain.proofreading.review import (
     CorrectionReview,
@@ -251,84 +250,25 @@ class DocxDocumentCreator:
         self._labels_language = labels_language
         """Language of the review headings and column titles (empty: English)."""
 
-    def create(
-        self,
-        transcription: str,
-        corrected: str | None,
-        out_path: Path,
-        title: str,
-        *,
-        source_image: str | Path | None = None,
-        text_format: TextFormat,
-        review: CorrectionReview | None = None,
-        task: Sequence[Segment] = (),
-    ) -> None:
-        """Write a landscape .docx to *out_path*.
-
-        Dispatches to the table or comments layout based on the ``fmt`` passed
-        to the constructor.
+    def create(self, document: OutputDocument) -> None:
+        """Write *document* as a landscape .docx, in this creator's layout.
 
         Args:
-            transcription:  The document's text.
-            corrected:      Proofread text, or ``None`` when correction was skipped.
-            out_path:       Destination path (parent directory must exist).
-            title:          Document heading.
-            source_image:   Path to the source image shown in column 1.
-            text_format:    ``"markdown"`` keeps bold/strikethrough/... as Word formatting.
-            review:         Explanations and unclear expressions, added as comments and
-                            tables; ``None`` writes the document exactly as before.
-            task:           Where the printed text stands in the plain *corrected*; it is
-                            written as it came back, grey and italic.
+            document:  What the file says — its texts, their notation, its title, its source
+                       image, its review — and where it goes.
         """
-        text_format = normalize_text_format(text_format)
         if self._fmt == "comments":
-            self._build_with_comments(
-                transcription,
-                corrected,
-                out_path,
-                title,
-                image_path=source_image,
-                text_format=text_format,
-                review=review,
-            )
+            self._build_with_comments(document)
         else:
-            self._build_table(
-                transcription,
-                corrected,
-                out_path,
-                title,
-                image_path=source_image,
-                text_format=text_format,
-                review=review,
-                task=task,
-            )
+            self._build_table(document)
 
-    def _build_table(
-        self,
-        transcription: str,
-        corrected: str | None,
-        out_path: Path,
-        title: str,
-        *,
-        image_path: str | Path | None = None,
-        text_format: TextFormat,
-        review: CorrectionReview | None = None,
-        task: Sequence[Segment] = (),
-    ) -> None:
-        """
-        Write a landscape three-column .docx file to *out_path*.
+    def _build_table(self, document: OutputDocument) -> None:
+        """Write *document* as a landscape three-column .docx.
 
-        Args:
-            transcription:  The document's text.
-            corrected:      Proofread text, or None when correction was skipped.
-            out_path:       Destination path (parent directory must exist).
-            title:          Document heading (typically the source file stem).
-            image_path:     Path to the original source image shown in column 1.
-                            When ``None``, the image cell is left blank.
-            review:         Explanations and unclear expressions appended below the table.
-            task:           Where the printed text stands in the plain *corrected*; the
-                            column writes it grey and italic, because it was left alone.
+        The third column says that correction was skipped when there is no corrected text; the
+        task segments are written grey and italic, because they were left alone.
         """
+        text_format = normalize_text_format(document.text_format)
         doc = Document()
 
         # Landscape orientation
@@ -336,7 +276,7 @@ class DocxDocumentCreator:
         section.orientation = WD_ORIENT.LANDSCAPE
         section.page_width, section.page_height = section.page_height, section.page_width
 
-        heading = doc.add_heading(xml_safe_text(title), level=1)
+        heading = doc.add_heading(xml_safe_text(document.title), level=1)
         for run in heading.runs:
             run.font.color.rgb = _HEADING_COLOUR
 
@@ -360,57 +300,38 @@ class DocxDocumentCreator:
         content[0].width = _IMG_COL_WIDTH
         content[1].width = _TXT_COL_WIDTH
         content[2].width = _TXT_COL_WIDTH
-        if image_path is not None:
-            self._insert_image(content[0], str(image_path), _IMG_COL_WIDTH)
-        self._fill_text_columns(content, transcription, corrected, text_format, task)
+        if document.source_image is not None:
+            self._insert_image(content[0], str(document.source_image), _IMG_COL_WIDTH)
+        self._fill_text_columns(content, document)
 
-        if review is not None:
+        if document.review is not None:
             labels = labels_for(self._labels_language)
-            if corrected:
-                raw_plain = Text.parse(transcription, text_format).plain
-                corrected_plain = Text.parse(corrected, text_format).plain
-                aligned = align(raw_plain, corrected_plain, review)
+            if document.corrected:
+                raw_plain = Text.parse(document.transcription, text_format).plain
+                corrected_plain = Text.parse(document.corrected, text_format).plain
+                aligned = align(raw_plain, corrected_plain, document.review)
                 self._add_explanations(
                     doc, explained_sentences(aligned, raw_plain, corrected_plain), labels
                 )
-            self._add_unclear_table(doc, review, labels)
+            self._add_unclear_table(doc, document.review, labels)
 
-        doc.save(str(out_path))
+        doc.save(str(document.path))
 
-    def _build_with_comments(
-        self,
-        transcription: str,
-        corrected: str | None,
-        out_path: Path,
-        title: str,
-        *,
-        image_path: str | Path | None = None,
-        text_format: TextFormat,
-        review: CorrectionReview | None = None,
-    ) -> None:
-        """
-        Write a landscape .docx to *out_path* (two-column: image + OCR text).
+    def _build_with_comments(self, document: OutputDocument) -> None:
+        """Write *document* as a landscape two-column .docx: image and text.
 
-        The column shows the extracted text as plain text, one paragraph per line.  When
-        *corrected* is provided, every change is highlighted in yellow and commented with
+        The column shows the extracted text as plain text, one paragraph per line.  When the
+        document has a corrected text, every change is highlighted in yellow and commented with
         what it does to the words, and every unclear expression is commented on its own words,
         so reviewers can accept or reject each change directly in Word.
-
-        Args:
-            transcription:  The document's text.
-            corrected:      Proofread text used to compute the changes, or None.
-            out_path:       Destination path (parent directory must exist).
-            title:          Document heading.
-            image_path:     Source image embedded in column 1.
-            review:         Explanations and unclear expressions, attached as comments and
-                            appended as a table; ``None`` writes the text without comments.
         """
+        text_format = normalize_text_format(document.text_format)
         doc = Document()
         section = doc.sections[0]
         section.orientation = WD_ORIENT.LANDSCAPE
         section.page_width, section.page_height = section.page_height, section.page_width
 
-        heading = doc.add_heading(xml_safe_text(title), level=1)
+        heading = doc.add_heading(xml_safe_text(document.title), level=1)
         for run in heading.runs:
             run.font.color.rgb = _HEADING_COLOUR
 
@@ -430,23 +351,25 @@ class DocxDocumentCreator:
         content = table.rows[1].cells
         content[0].width = _IMG_COL_WIDTH
         content[1].width = _COMMENTS_WIDE_COL
-        if image_path is not None:
-            self._insert_image(content[0], str(image_path), _IMG_COL_WIDTH)
+        if document.source_image is not None:
+            self._insert_image(content[0], str(document.source_image), _IMG_COL_WIDTH)
 
         labels = labels_for(self._labels_language)
         pending: list[tuple[int, str]] = []
-        raw_plain = Text.parse(transcription, text_format).plain
+        raw_plain = Text.parse(document.transcription, text_format).plain
         # Without a corrected text the two texts are the same: there is no change to mark, but the
         # unclear expressions of the review are still commented on their words.
-        corrected_plain = Text.parse(corrected, text_format).plain if corrected else raw_plain
-        aligned = align(raw_plain, corrected_plain, review or CorrectionReview())
+        corrected_plain = (
+            Text.parse(document.corrected, text_format).plain if document.corrected else raw_plain
+        )
+        aligned = align(raw_plain, corrected_plain, document.review or CorrectionReview())
         write_marked_text(content[1], raw_plain, marks_for(aligned, labels, raw_plain), pending)
-        if review is not None:
-            self._add_unclear_table(doc, review, labels)
+        if document.review is not None:
+            self._add_unclear_table(doc, document.review, labels)
         if pending:
             self._attach_comments_part(doc, pending)
 
-        doc.save(str(out_path))
+        doc.save(str(document.path))
 
     @staticmethod
     def _shade_cell(cell: Any, fill_hex: str) -> None:
@@ -483,27 +406,21 @@ class DocxDocumentCreator:
         run.italic = italic
         run.font.size = Pt(10)
 
-    def _fill_text_columns(
-        self,
-        cells: Any,
-        transcription: str,
-        corrected: str | None,
-        text_format: TextFormat,
-        task: Sequence[Segment],
-    ) -> None:
+    def _fill_text_columns(self, cells: Any, document: OutputDocument) -> None:
         """Fill the extracted column and the proofread column of the table layout."""
-        if text_format == "markdown":
-            self._fill_cell_formatted(cells[1], transcription)
+        markdown = normalize_text_format(document.text_format) == "markdown"
+        if markdown:
+            self._fill_cell_formatted(cells[1], document.transcription)
         else:
-            self._fill_cell(cells[1], transcription)
-        if not corrected:
+            self._fill_cell(cells[1], document.transcription)
+        if not document.corrected:
             self._fill_cell(cells[2], "(correction skipped)", italic=True)
-        elif text_format == "markdown":
-            self._fill_cell_formatted(cells[2], corrected, task)
-        elif task:
-            self._fill_cell_greyed(cells[2], corrected, task)
+        elif markdown:
+            self._fill_cell_formatted(cells[2], document.corrected, document.task)
+        elif document.task:
+            self._fill_cell_greyed(cells[2], document.corrected, document.task)
         else:
-            self._fill_cell(cells[2], corrected)
+            self._fill_cell(cells[2], document.corrected)
 
     def _fill_cell_greyed(self, cell: Any, text: str, task: Sequence[Segment]) -> None:
         """Fill *cell* with the plain *text*, its task segments grey and italic."""

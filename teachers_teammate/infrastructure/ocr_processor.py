@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ..application.ports import PageReader
+from ..domain.language import Language
 from ..domain.ocr_prompt import get_ocr_prompt
 from ..domain.page_layout import PageReading
 from .ollama_client import OllamaClient
@@ -55,7 +56,7 @@ class OllamaOCRProcessor(PageReader):
         self._options = dict(options or {})
         self._prompt = prompt
 
-    def process_image(self, image_path: Path, language: str = "English") -> str:
+    def process_image(self, image_path: Path, language: Language) -> str:
         """Extract text from a single preprocessed image.
 
         The page's token limit is deliberate, so an answer the limit cut off is kept: the text
@@ -68,7 +69,7 @@ class OllamaOCRProcessor(PageReader):
         text, _stats = self.read_page(image_path, language)
         return text
 
-    def read(self, image: Path, *, language: str) -> PageReading:
+    def read(self, image: Path, *, language: Language) -> PageReading:
         """Read *image* and report what the request cost, a page the limit cut off included.
 
         The figures are what the speed test measures a page with: the tokens of one page image
@@ -81,7 +82,7 @@ class OllamaOCRProcessor(PageReader):
             figures=stats.figures(model=self._model, prompt_chars=len(prompt)),
         )
 
-    def read_page(self, image: Path, language: str = "English") -> tuple[str, ChatStats]:
+    def read_page(self, image: Path, language: Language) -> tuple[str, ChatStats]:
         """Send the page at *image* and return its text with what the request cost."""
         return self._client.read_page(
             self._model,

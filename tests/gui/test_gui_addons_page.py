@@ -1484,7 +1484,7 @@ def test_finished_pull_shows_model_as_downloaded_without_waiting_for_cache(
     Then   the model shows as downloaded at once (review finding #1: the stale
            5-minute cache used to hide it, so it was offered for download again)
     """
-    import teachers_teammate.gui._addon_installer_dialog as installer  # noqa: PLC0415
+    import teachers_teammate.gui._install_round as round_module  # noqa: PLC0415
 
     class _FakePullThread(FakeJobThread):
         """Pulls the model without a server: it is installed at once."""
@@ -1496,7 +1496,7 @@ def test_finished_pull_shows_model_as_downloaded_without_waiting_for_cache(
         def work(self) -> str:
             return self.model
 
-    monkeypatch.setattr(installer, "_OllamaPullThread", _FakePullThread)
+    monkeypatch.setattr(round_module, "OllamaPullThread", _FakePullThread)
     dlg = _make_dialog(qtbot, service=_real_service(), ollama_url=fake_ollama.url)
     dlg._start_detection()
     qtbot.waitUntil(lambda: dlg._installed_ready, timeout=5000)
@@ -1521,7 +1521,7 @@ def test_pulled_custom_models_stay_in_other_with_their_abilities(
     When   the pulls run one after the other through the real pull pipeline
     Then   all three stay in "Other models" and each row says what the model can do
     """
-    import teachers_teammate.gui._addon_installer_dialog as installer  # noqa: PLC0415
+    import teachers_teammate.gui._install_round as round_module  # noqa: PLC0415
 
     class _FakePullThread(FakeJobThread):
         """Puts the model into the fake server and reports it pulled."""
@@ -1534,7 +1534,7 @@ def test_pulled_custom_models_stay_in_other_with_their_abilities(
             fake_ollama.install(self.model, capabilities[self.model], size=1_000_000)
             return self.model
 
-    monkeypatch.setattr(installer, "_OllamaPullThread", _FakePullThread)
+    monkeypatch.setattr(round_module, "OllamaPullThread", _FakePullThread)
     capabilities = {
         "reader-a:latest": ("vision", "completion"),
         "writer-b:latest": ("completion",),

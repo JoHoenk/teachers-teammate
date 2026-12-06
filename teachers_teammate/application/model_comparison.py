@@ -308,8 +308,8 @@ class ModelComparisonService:
         if not plain.strip():
             return None
         # A comparison leaves out what a run with these settings leaves out.
-        marks = view.task_marks if config.skip_task_text else ()
-        not_task = view.not_task if config.skip_task_text else ()
+        marks = view.task_marks if config.proofreading.skip_task_text else ()
+        not_task = view.not_task if config.proofreading.skip_task_text else ()
         return CompareSource(
             text=view.transcription,
             plain=plain,
@@ -405,7 +405,7 @@ class ModelComparisonService:
         The model it loaded is unloaded afterwards, whether the answer came, failed or was
         stopped.
         """
-        if not config.correction_enabled:
+        if not config.proofreading.enabled:
             # Proofreading is switched off, so there is no request to make and nothing to say
             # about the model's answer: the row says what is missing instead of asking.
             return ComparedRun(
@@ -486,7 +486,7 @@ class ModelComparisonService:
             ),
             digest=self._digest(candidate, config.ollama_url),
             exchange=self._facts.exchange_identity(
-                config.correction_profile, steps=config.correction_steps
+                config.proofreading.profile, steps=config.proofreading.steps
             ),
             app_version=__version__,
             created=time.time(),
@@ -510,7 +510,10 @@ class ModelComparisonService:
     def variant(config: Config, candidate: Candidate) -> Config:
         """Return *config* on the candidate's provider and model, with nothing else changed."""
         return dataclasses.replace(
-            config, correction_provider=candidate.provider, correction_model=candidate.model
+            config,
+            proofreading=dataclasses.replace(
+                config.proofreading, provider=candidate.provider, model=candidate.model
+            ),
         )
 
     def data_flow_config(self, config: Config, candidate: Candidate) -> Config:
@@ -519,11 +522,12 @@ class ModelComparisonService:
         A comparison reads no page and writes no review, so only the text of the proofreading goes
         where the model is.
         """
+        variant = self.variant(config, candidate)
         return dataclasses.replace(
-            self.variant(config, candidate),
+            variant,
             recognition_enabled=False,
-            correction_enabled=True,
-            evaluation_enabled=False,
+            proofreading=dataclasses.replace(variant.proofreading, enabled=True),
+            review=dataclasses.replace(variant.review, enabled=False),
         )
 
     def _loaded_models(self, config: Config, candidate: Candidate) -> frozenset[str]:

@@ -11,7 +11,8 @@ from typing import cast
 
 from PySide6.QtCore import QObject, Signal
 
-from ..composition import AppServices
+from ..application.ai_resources import OllamaServerService
+from ._download_jobs import OllamaPullThread
 from ._long_job import Failure, LongJobThread, reason_text
 
 
@@ -27,10 +28,10 @@ class PullManager(QObject):
         self,
         parent: QObject | None = None,
         *,
-        service: AppServices,
+        ollama: OllamaServerService,
     ) -> None:
         super().__init__(parent)
-        self._service = service
+        self._ollama = ollama
         self._thread: LongJobThread | None = None
         self._current_model: str = ""
         self._current_url: str = ""
@@ -73,11 +74,9 @@ class PullManager(QObject):
         self._begin(url, model_name)
 
     def _begin(self, url: str, model_name: str) -> None:
-        from ._addon_installer_dialog import _OllamaPullThread  # noqa: PLC0415
-
         self._current_model = model_name
         self._current_url = url
-        thread = _OllamaPullThread(self._service, url, model_name)
+        thread = OllamaPullThread(self._ollama, url, model_name)
         thread.progress.connect(self._on_progress)
         thread.finished_ok.connect(self._on_finished_ok)
         thread.finished_err.connect(self._on_finished_err)

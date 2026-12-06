@@ -27,7 +27,7 @@ from ..domain.model_fit import ModelRole, Suitability
 from ..domain.model_listing import ModelLabel
 from ..messages import Message
 from .app import NAME
-from .review import REMOVE_PERSONAL_INFO
+from .privacy import REMOVE_PERSONAL_INFO
 from .settings import WHERE_AI_SETUP
 
 # ── "My computer" ─────────────────────────────────────────────────────────────
@@ -706,3 +706,12 @@ LINE_NAMES_SENT = "● " + NAMES_AS_WRITTEN
 def line_needs_detection(language: str) -> str:
     """Return the line for names that cannot be replaced: no detection for *language*."""
     return "● " + NAMES_NEED_DETECTION.format(language=language or THIS_LANGUAGE)
+
+
+# ── The explanation format ──
+
+EXPLANATIONS_SUPPORTED = "explanations ✓"
+EXPLANATIONS_SUPPORTED_TOOLTIP = (
+    "This model was checked with the explanation format: proofreading with explanations "
+    "works with it."
+)

@@ -24,8 +24,7 @@ from PySide6.QtCore import QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QHideEvent, QShowEvent
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
-from ..application.ai_resources import OllamaStatus
-from ..composition import AppServices
+from ..application.ai_resources import OllamaServerService, OllamaStatus
 from ..domain.ollama_address import ServerPlace
 from ..domain.ollama_discovery import (
     OLLAMA_DOWNLOAD_URL,
@@ -54,18 +53,18 @@ class OllamaStatusLine(QWidget):
     def __init__(
         self,
         *,
-        app_service: AppServices,
+        ollama: OllamaServerService,
         url: str = "",
         parent: QWidget | None = None,
     ) -> None:
         """Create the line.
 
         Args:
-            app_service: The application services; only :class:`OllamaServerService` is used.
+            ollama: The server whose state the line shows.
             url: The address to ask about; :meth:`set_url` follows the page's field.
         """
         super().__init__(parent)
-        self._service = app_service
+        self._ollama = ollama
         self._url = url
         self._status: OllamaStatus | None = None
         self._found: DiscoveredServer | None = None
@@ -161,11 +160,7 @@ class OllamaStatusLine(QWidget):
         """Return how often to ask: often on this computer, rarely on a server elsewhere."""
         # The last answer already says whose computer the address is; before the first one only
         # the service can say, and it says the same thing the answer will.
-        place = (
-            self._status.place
-            if self._status is not None
-            else self._service.ollama.place(self._url)
-        )
+        place = self._status.place if self._status is not None else self._ollama.place(self._url)
         return interval_for(place)
 
     def _check(self) -> None:
@@ -174,7 +169,7 @@ class OllamaStatusLine(QWidget):
         if not url:
             return
         self._timer.setInterval(self._interval_ms())
-        self._task.submit(lambda: self._service.ollama.ollama_status(url), self._on_status)
+        self._task.submit(lambda: self._ollama.ollama_status(url), self._on_status)
 
     def _on_status(self, result: object, error: BaseException | None) -> None:
         if error is not None or not isinstance(result, OllamaStatus):
@@ -195,7 +190,7 @@ class OllamaStatusLine(QWidget):
             return
         self._searched_for = url
         self._search_task.submit(
-            lambda: self._service.ollama.discover_ollama_servers(DiscoveryScope.THIS_COMPUTER),
+            lambda: self._ollama.discover_ollama_servers(DiscoveryScope.THIS_COMPUTER),
             lambda result, error: self._on_search_done(url, result, error),
         )
 
@@ -282,7 +277,7 @@ class OllamaStatusLine(QWidget):
     def _start_ollama(self) -> None:
         """Start the installed Ollama, then look again once it has had time to come up."""
         self._start_error = ""
-        run_in_background(self._service.ollama.start_ollama, self._on_start_done)
+        run_in_background(self._ollama.start_ollama, self._on_start_done)
 
     def _on_start_done(self, _result: object, error: BaseException | None) -> None:
         """Look again once the program had time to come up, or say why it did not start."""

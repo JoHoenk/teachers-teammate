@@ -31,7 +31,7 @@ from teachers_teammate.domain.performance_estimate import (
 )
 from teachers_teammate.exceptions import RunStoppedError
 from teachers_teammate.messages import detail
-from teachers_teammate.texts import review as txt
+from teachers_teammate.texts import speed as speed_text
 from teachers_teammate.gui._hardware_profile_selector import HardwareProfileSelector
 from teachers_teammate.gui._long_job import wait_for_long_jobs
 from teachers_teammate.gui.settings._speed_panel import SpeedPanel
@@ -187,7 +187,8 @@ def _panel(
     """Build the panel as the AI models page does, show it and draw it once."""
     selector = _FakeSelector(detection)
     panel = SpeedPanel(
-        app_service=services_of(service),
+        ollama=services_of(service).ollama,
+        speeds=services_of(service).speeds,
         settings_provider=lambda: {"ollama_url": _URL},
         profile_selector=cast(HardwareProfileSelector, selector),
         ollama_url=_URL,
@@ -216,7 +217,7 @@ def test_the_panel_shows_one_row_per_measured_step(qtbot) -> None:
     assert not row.is_hidden()
     assert row.model.text() == "gemma4:e4b"
     assert row.per_page.text() == "about 25-70 s per page"
-    assert row.note.text() == txt.SPEED_ON_CARD
+    assert row.note.text() == speed_text.SPEED_ON_CARD
     assert panel._rows[SpeedStep.READING].is_hidden()
     assert panel._rows[SpeedStep.REVIEW].is_hidden()
 
@@ -305,7 +306,7 @@ def test_a_step_without_a_band_only_says_it_was_not_measured(qtbot) -> None:
 
     row = panel._rows[SpeedStep.REVIEW]
     assert not row.is_hidden()
-    assert row.per_page.text() == txt.SPEED_NOT_MEASURED
+    assert row.per_page.text() == speed_text.SPEED_NOT_MEASURED
     assert row.per_page.toolTip() == ""
 
 
@@ -322,7 +323,7 @@ def test_the_class_set_asks_for_a_test_while_a_step_is_unmeasured(qtbot) -> None
     )
     panel = _panel(qtbot, _FakeService(summary, _choices()))
 
-    assert panel._class_set.text() == txt.SPEED_CLASS_SET_TEST
+    assert panel._class_set.text() == speed_text.SPEED_CLASS_SET_TEST
     assert not panel._class_set.isHidden()
 
 
@@ -400,7 +401,7 @@ def test_a_step_that_hit_the_time_limit_says_so_instead_of_a_range(qtbot) -> Non
     panel = _panel(qtbot, _FakeService(summary, _choices()))
 
     row = panel._rows[SpeedStep.PROOFREADING]
-    assert row.per_page.text() == txt.SPEED_TOO_SLOW
+    assert row.per_page.text() == speed_text.SPEED_TOO_SLOW
     assert row.per_page.toolTip() == "took too long"
     assert not panel._too_slow.isHidden()
 
@@ -435,7 +436,7 @@ def test_the_panel_says_when_the_card_was_not_used(qtbot) -> None:
     assert "gemma4:e4b" in panel._card_line.text()
     assert "RTX 3070 (8 GB)" in panel._card_line.text()
     assert WHERE_AI_MODELS in panel._card_line.text()
-    assert panel._rows[SpeedStep.PROOFREADING].note.text() == txt.SPEED_ON_PROCESSOR
+    assert panel._rows[SpeedStep.PROOFREADING].note.text() == speed_text.SPEED_ON_PROCESSOR
 
 
 @pytest.mark.gui
@@ -461,7 +462,7 @@ def test_the_panel_says_when_the_server_was_busy(qtbot) -> None:
     panel = _panel(qtbot, _FakeService(_summary(shared=True), _choices()))
 
     assert not panel._busy.isHidden()
-    assert panel._busy.text() == txt.SPEED_BUSY
+    assert panel._busy.text() == speed_text.SPEED_BUSY
 
 
 @pytest.mark.gui
@@ -504,7 +505,7 @@ def test_the_panel_says_when_nothing_was_measured_yet(qtbot) -> None:
     summary = _summary(steps=(), class_set=None, measured_at="")
     panel = _panel(qtbot, _FakeService(summary, _choices()))
 
-    assert panel._date.text() == txt.SPEED_NEVER_MEASURED
+    assert panel._date.text() == speed_text.SPEED_NEVER_MEASURED
     assert panel._rows[SpeedStep.PROOFREADING].is_hidden()
 
 
@@ -521,19 +522,19 @@ def test_the_button_starts_the_test_and_turns_into_stop(qtbot) -> None:
     """
     service = _FakeService(_summary(), _choices())
     panel = _panel(qtbot, service)
-    assert panel._button.text() == txt.SPEED_TEST
+    assert panel._button.text() == speed_text.SPEED_TEST
 
     panel._button.click()
 
     assert service.started.wait(5)
-    assert panel._button.text() == txt.SPEED_STOP
+    assert panel._button.text() == speed_text.SPEED_STOP
     assert panel.is_running()
     assert not panel._status.isHidden()
     assert not panel._busy_bar.isHidden()
     assert service.tested == [service.reported]
 
     service.release.set()
-    qtbot.waitUntil(lambda: panel._button.text() == txt.SPEED_TEST, timeout=5000)
+    qtbot.waitUntil(lambda: panel._button.text() == speed_text.SPEED_TEST, timeout=5000)
     assert not panel.is_running()
     assert panel._status.isHidden()
     assert panel._busy_bar.isHidden()
@@ -595,9 +596,9 @@ def test_closing_the_page_stops_the_test(qtbot) -> None:
 
     assert service.cancel_event is not None
     assert service.cancel_event.is_set()
-    assert panel._button.text() == txt.SPEED_STOPPING
+    assert panel._button.text() == speed_text.SPEED_STOPPING
     qtbot.waitUntil(lambda: not panel.is_running(), timeout=5000)
-    assert panel._button.text() == txt.SPEED_TEST
+    assert panel._button.text() == speed_text.SPEED_TEST
     assert panel._error.isHidden()
 
 
@@ -636,7 +637,8 @@ def test_deleting_the_panel_while_the_test_runs_leaves_the_job_running(qtbot) ->
     """
     service = _FakeService(_summary(), _choices())
     panel = SpeedPanel(
-        app_service=services_of(service),
+        ollama=services_of(service).ollama,
+        speeds=services_of(service).speeds,
         settings_provider=lambda: {"ollama_url": _URL},
         profile_selector=cast(HardwareProfileSelector, _FakeSelector(_GPU)),
         ollama_url=_URL,
@@ -676,12 +678,12 @@ def test_stop_waits_for_the_test_to_end_before_a_new_one_can_start(qtbot) -> Non
     assert service.cancel_event.is_set()
     assert panel.is_running()
     assert not panel._button.isEnabled()
-    assert panel._button.text() == txt.SPEED_STOPPING
+    assert panel._button.text() == speed_text.SPEED_STOPPING
 
     service.release.set()
     qtbot.waitUntil(lambda: not panel.is_running(), timeout=5000)
     assert panel._button.isEnabled()
-    assert panel._button.text() == txt.SPEED_TEST
+    assert panel._button.text() == speed_text.SPEED_TEST
     assert panel._error.isHidden()
 
 
@@ -721,7 +723,7 @@ def test_a_test_that_could_not_run_says_why(qtbot) -> None:
 
     qtbot.waitUntil(lambda: not panel._error.isHidden(), timeout=5000)
     assert "server is down" in panel._error.text()
-    assert panel._button.text() == txt.SPEED_TEST
+    assert panel._button.text() == speed_text.SPEED_TEST
 
 
 @pytest.mark.gui
@@ -756,7 +758,7 @@ def test_a_duration_is_rounded_to_what_a_teacher_reads(seconds, expected) -> Non
     When   it is written out
     Then   it is rounded to whole seconds below a minute and to whole minutes above it
     """
-    assert txt.format_duration(seconds) == expected
+    assert speed_text.format_duration(seconds) == expected
 
 
 @pytest.mark.parametrize(
@@ -774,7 +776,7 @@ def test_a_range_shares_its_unit_when_both_ends_use_it(low, high, expected) -> N
     When   the range is written out
     Then   the unit is named once when both ends use it, and twice when they do not
     """
-    assert txt.format_span(low, high) == expected
+    assert speed_text.format_span(low, high) == expected
 
 
 @pytest.mark.parametrize(
@@ -791,7 +793,7 @@ def test_the_expected_speed_label_names_the_band_and_says_it_is_expected(band, e
     When   its compact label is written
     Then   it names the band in words and says the figure is expected, never seconds
     """
-    assert txt.speed_expected_label(band) == expected
+    assert speed_text.speed_expected_label(band) == expected
 
 
 def test_the_expected_speed_note_says_where_the_figure_comes_from() -> None:
@@ -800,7 +802,7 @@ def test_the_expected_speed_note_says_where_the_figure_comes_from() -> None:
     When   its tooltip line is written
     Then   it says the figure was worked out from the models measured here
     """
-    assert txt.speed_expected_note("fast") == (
+    assert speed_text.speed_expected_note("fast") == (
         "Expected speed on this computer: fast. Worked out from the models measured here, "
         "not measured for this one."
     )
@@ -822,4 +824,4 @@ def test_the_line_about_real_runs_names_what_was_counted(count, pages, expected)
     When   the line under the rows is written
     Then   it says what was counted, in the singular for one, and nothing without samples
     """
-    assert txt.speed_from_runs(count, pages=pages) == expected
+    assert speed_text.speed_from_runs(count, pages=pages) == expected

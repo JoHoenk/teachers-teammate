@@ -1276,7 +1276,7 @@ def test_todays_catalog_keeps_the_cache_key_of_a_pinned_base_window(tmp_path: Pa
         profile=HardwareProfile.CARD_16GB, reason=DetectionReason.GPU_DETECTED, memory_gb=16.0
     )
     windows = run_windows(
-        auto.proofreading_context,
+        auto.proofreading.context,
         proofreading_spec=find_spec(tag),
         evaluation_spec=None,
         card_gb=detection.card_gb,

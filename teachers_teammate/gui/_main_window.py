@@ -4,12 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 import logging
-import os
 from pathlib import Path
-import sys
 from typing import Any
 
-from PySide6.QtCore import QCoreApplication, QEvent, QSettings, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QDragEnterEvent, QDropEvent, QIcon
 from PySide6.QtWidgets import (
     QFrame,
@@ -17,7 +15,6 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QProgressBar,
     QPushButton,
-    QSplashScreen,
     QSplitter,
     QStyle,
     QSystemTrayIcon,
@@ -26,36 +23,28 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import __version__ as _APP_VERSION
 from ..application.documents import StageState
-from ..composition import (
-    AppServices,
-    diagnostics_phase,
-    inject_addon_packages_dir,
-    start_diagnostics,
-    start_logging,
-)
 from ..config import Config
 from ..domain.data_location import DataFlow
 from ..domain.install_item import InstallItem
 from ..domain.local_models import PAGE_MODELS_ADDON_ID, PRIVACY_ADDON_ID, READER_ADDON_ID
 from ..messages import log_failure
-from ..settings_schema import DEFAULTS, normalize_saved_ollama_url
+from ..settings_schema import normalize_saved_ollama_url
 from ..texts import app as app_text
 from ..texts import check as check_text
 from ..texts import dialogs as dlg
 from ..texts import main_window as win_text
 from ..texts.privacy import stage_tooltips
 from . import _dialogs, _handles, _theme
-from ._app_bootstrap import create_app, finish_process
+from ._app_bootstrap import app_icon
 from ._background import LatestTask, wait_for_background_tasks
 from ._chart_widget import ChartWidget
-from ._check_controller import CheckController, CheckHooks
+from ._check_controller import CheckController, CheckHooks, CheckView
 from ._compare_launcher import CompareLauncher, LauncherHooks
 from ._config_panel import ConfigPanel, config_or_lookup
-from ._errors import install_notices, open_log_folder, show_notice, show_unexpected_anywhere
+from ._errors import open_log_folder, show_notice
 from ._export_controller import ExportController
-from ._image_utils import load_icon, load_pixmap
+from ._hardware_probe import ensure_hardware_known
 from ._menu_bar import MenuBar, MenuHooks
 from ._preprocess_preview import PreprocessPreview
 from ._privacy_settings import (
@@ -63,13 +52,14 @@ from ._privacy_settings import (
     FlowAcknowledgements,
     move_old_answers,
 )
-from ._privacy_view_controller import PrivacyHooks, PrivacyViewController
+from ._privacy_view_controller import PrivacyHooks, PrivacyView, PrivacyViewController
 from ._pull_manager import PullManager
 from ._qsettings import app_settings
 from ._qt import present
+from ._queue_model import QueueModel
 from ._readiness_controller import ReadinessController, ReadinessHooks
 from ._readiness_line import ReadinessLine
-from ._results_table import ResultsTable
+from ._results_table import QueueView, ResultsTable
 from ._run_controller import RunController, RunHooks, WorkerLike
 from ._run_session import RunSession
 from ._run_start import RunStartController, RunStartHooks, RunStartView
@@ -79,40 +69,12 @@ from ._setup_launcher import SetupHooks, SetupLauncher
 from ._stats_widget import SystemStatsWidget
 from ._system_monitor import SystemMonitorWindow
 from ._update_banner import build_update_banner, show_update
-from ._update_check import check_for_update
+from ._update_check import start_update_check
+from ._window_services import WindowServices, panel_services, run_start_services
 from .settings import SettingsPage
 from .settings._page import FOCUS_DETECTION
 
 _logger = logging.getLogger(__name__)
-
-
-def _app_icon() -> QIcon | None:
-    """Return the best available icon for the current platform."""
-    assets = Path(__file__).parent.parent / "assets"
-    if sys.platform == "win32":
-        candidates = [
-            assets / "teachers_teammate.ico",
-            assets / "teachers_teammate_icon.png",
-            assets / "teachers_teammate.png",
-        ]
-    elif sys.platform == "darwin":
-        candidates = [
-            assets / "teachers_teammate.icns",
-            assets / "teachers_teammate_icon.png",
-            assets / "teachers_teammate.png",
-        ]
-    else:
-        candidates = [
-            assets / "teachers_teammate_icon.png",
-            assets / "teachers_teammate.png",
-            assets / "teachers_teammate.ico",
-        ]
-    for path in candidates:
-        if path.exists():
-            icon = load_icon(path)
-            if not icon.isNull():
-                return icon
-    return None
 
 
 class MainWindow(QMainWindow):
@@ -126,15 +88,15 @@ class MainWindow(QMainWindow):
     def __init__(
         self,
         *,
-        app_service: AppServices,
+        services: WindowServices,
         worker_factory: Callable[..., WorkerLike] | None = None,
     ) -> None:
         super().__init__()
         self.setWindowTitle(app_text.MAIN_WINDOW_TITLE)
         self.resize(1500, 860)
-        self._app_service = app_service
+        self._services = services
         self._worker_factory = worker_factory
-        _icon = _app_icon()
+        _icon = app_icon()
         if _icon is not None:
             self.setWindowIcon(_icon)
         self._init_runtime_state()
@@ -152,7 +114,12 @@ class MainWindow(QMainWindow):
         self._load_credentials_from_settings()
         move_old_answers(self._settings_store(), self.acknowledgements())
         self._load_toml_if_present()
-        self._start_update_check()
+        start_update_check(
+            self,
+            self._config_panel.get_settings_dict(),
+            self._services.releases.newer_release,
+            self._show_update_banner,
+        )
 
     def _init_menu_state(self) -> None:
         """Declare the menu bar and what its tools open later."""
@@ -166,7 +133,7 @@ class MainWindow(QMainWindow):
         #: Set once the teacher agreed to stop the run and close (File → Quit asks itself).
         self._close_confirmed = False
         self._settings_file: SettingsFile
-        self._pull_manager = PullManager(self, service=self._app_service)
+        self._pull_manager = PullManager(self, ollama=self._services.pages.ollama)
         #: What the run in progress is doing: the file, the step, the pace and the Stop stage.
         self._run_session = RunSession()
         self._preprocess_preview: PreprocessPreview
@@ -198,6 +165,8 @@ class MainWindow(QMainWindow):
         self._export_btn: QPushButton
         self._progress: QProgressBar
         self._tabs: QTabWidget
+        self._queue: QueueModel
+        self._queue_view: QueueView
         self._results_table: ResultsTable
         self._chart: ChartWidget
         self._main_splitter: QSplitter
@@ -205,7 +174,7 @@ class MainWindow(QMainWindow):
     def _setup_tray(self) -> None:
         """Create and show the system-tray icon, falling back to a themed icon."""
         _style = present(self.style(), "style")
-        _icon_for_tray = _app_icon()
+        _icon_for_tray = app_icon()
         _tray_icon = (
             _icon_for_tray
             if _icon_for_tray is not None
@@ -224,10 +193,10 @@ class MainWindow(QMainWindow):
         copy moves where a key belongs now.
         """
         env_keys = {
-            self._app_service.providers.env_key(provider)
-            for provider in self._app_service.providers.list_providers()
+            self._services.ai.providers.env_key(provider)
+            for provider in self._services.ai.providers.list_providers()
         }
-        self._app_service.keys.load_stored(
+        self._services.ai.keys.load_stored(
             sorted(key for key in env_keys if key), self._settings_store()
         )
 
@@ -254,37 +223,27 @@ class MainWindow(QMainWindow):
         self._connect_pages()
         self._settings_file = SettingsFile(
             self,
-            services=self._app_service,
+            settings=self._services.settings,
+            stored=self._services.pages.stored,
             panel=self._config_panel,
             splitter=self._main_splitter,
-            say=self._say,
             settings_store=self._settings_store,
             hooks=SettingsFileHooks(
+                say=self._say,
                 ask_first_start=lambda: self._setup_launcher.open(first_start=True),
                 ask_after_update=self._setup_launcher.open,
                 queue_loaded=self._refresh_queue_from_inputs,
             ),
         )
 
-    def _start_update_check(self) -> None:
-        """Ask for a newer release unless the teacher switched it off.
-
-        Read once, at start and after the settings file is loaded: turning it off takes effect at
-        the next start.
-        """
-        if self._config_panel.get_settings_dict().get(
-            "check_for_updates", DEFAULTS["check_for_updates"]
-        ):
-            check_for_update(
-                self._app_service.releases.newer_release,
-                self._show_update_banner,
-                owner=self,
-            )
-
     def _build_widgets(self) -> None:
         """Build what the window shows and the controllers work on."""
-        self._config_panel = ConfigPanel(self._app_service)
-        self._results_table = ResultsTable(sent_location=self._app_service.data_flow.sent_location)
+        self._config_panel = ConfigPanel(panel_services(self._services))
+        self._queue = QueueModel()
+        self._results_table = ResultsTable(
+            self._queue, sent_location=self._services.ai.data_flow.sent_location
+        )
+        self._queue_view = QueueView(self._queue, self._results_table)
         self._results_table.setObjectName(_handles.RESULTS_TABLE)
         # The tabs are filled once the controllers exist: the Check page is one of them.
         self._tabs = QTabWidget()
@@ -293,17 +252,19 @@ class MainWindow(QMainWindow):
         _theme.set_role(self._tabs.tabBar(), _theme.Role.TABS)
         # Built now and kept hidden, so the chart collects the data of every run.  Parentless on
         # purpose (see SystemMonitorWindow): closeEvent closes it with this window.
-        recommendations = self._app_service.recommendations
+        recommendations = self._services.ai.recommendations
         self._monitor = SystemMonitorWindow(
             recommendations.read_system_usage, recommendations.read_gpu_usage
         )
         self._chart = self._monitor.chart
         self._stats = self._monitor.stats
         self._compare = CompareLauncher(
-            services=self._app_service,
+            comparison=self._services.comparison,
+            candidates=self._services.compare_candidates,
+            data_flow=self._services.ai.data_flow,
             panel=self._config_panel,
             hooks=LauncherHooks(
-                documents=lambda: [(str(path), path.name) for path in self._results_table.files()],
+                documents=lambda: [(str(path), path.name) for path in self._queue.files()],
                 say=self._say,
                 busy=self._run_in_progress,
                 warn_busy=lambda: self._run_controller.warn_busy(),  # noqa: PLW0108
@@ -379,36 +340,46 @@ class MainWindow(QMainWindow):
         """Build the controllers, each given the widgets it works on."""
         self._check_controller = CheckController(
             self,
-            services=self._app_service,
-            panel=self._config_panel,
-            table=self._results_table,
-            session=self._run_session,
-            tabs=self._tabs,
-            settings_store=self._settings_store,
+            documents=self._services.documents,
+            commands=self._services.commands,
+            export=self._services.export,
+            view=CheckView(
+                panel=self._config_panel,
+                queue_view=self._queue_view,
+                session=self._run_session,
+                tabs=self._tabs,
+                settings_store=self._settings_store,
+            ),
             hooks=self._check_hooks(),
         )
         self._privacy_controller = PrivacyViewController(
             self,
-            services=self._app_service,
-            panel=self._config_panel,
-            table=self._results_table,
-            check=self._check_controller,
-            settings_store=self._settings_store,
+            anonymization=self._services.pages.anonymization,
+            data_flow=self._services.ai.data_flow,
+            documents=self._services.documents,
+            view=PrivacyView(
+                panel=self._config_panel,
+                queue=self._queue,
+                check=self._check_controller,
+                settings_store=self._settings_store,
+            ),
             hooks=self._privacy_hooks(),
         )
         self._readiness_controller = ReadinessController(
             self,
-            services=self._app_service,
+            ollama=self._services.pages.ollama,
+            run_checks=self._services.run_checks,
             panel=self._config_panel,
-            table=self._results_table,
+            view=self._queue_view,
             page=self._check_controller.page,
             hooks=self._readiness_hooks(),
         )
         self._readiness_line = self._readiness_controller.line
         self._run_controller = RunController(
             self,
-            services=self._app_service,
-            table=self._results_table,
+            run=self._services.run,
+            speeds=self._services.ai.speeds,
+            view=self._queue_view,
             session=self._run_session,
             chart=self._chart,
             hooks=self._run_hooks(),
@@ -418,17 +389,27 @@ class MainWindow(QMainWindow):
         self._init_run_start()
         self._export_controller = ExportController(
             self,
-            services=self._app_service,
+            export=self._services.export,
+            documents=self._services.documents,
+            anonymization=self._services.pages.anonymization,
             panel=self._config_panel,
-            table=self._results_table,
+            view=self._queue_view,
             say=self._say,
         )
         self._preprocess_preview = PreprocessPreview(
-            self, services=self._app_service, panel=self._config_panel, table=self._results_table
+            self,
+            page_preview=self._services.page_preview,
+            run=self._services.run,
+            panel=self._config_panel,
+            table=self._results_table,
         )
+        self._init_launchers()
+
+    def _init_launchers(self) -> None:
+        """Build the two dialogs the window opens on settings: setup and the settings window."""
         self._setup_launcher = SetupLauncher(
             self,
-            services=self._app_service,
+            services=self._services.pages,
             panel=self._config_panel,
             pull_manager=self._pull_manager,
             privacy=self._privacy_controller,
@@ -436,7 +417,7 @@ class MainWindow(QMainWindow):
         )
         self._settings_launcher = SettingsLauncher(
             self,
-            services=self._app_service,
+            services=self._services.pages,
             panel=self._config_panel,
             check=self._check_controller,
             privacy=self._privacy_controller,
@@ -448,10 +429,11 @@ class MainWindow(QMainWindow):
     def _init_run_start(self) -> None:
         """Hand the run its start: what a run asks the teacher before it begins."""
         self._run_start = RunStartController(
-            self._app_service,
+            run_start_services(self._services),
             view=RunStartView(
                 window=self,
                 config_panel=self._config_panel,
+                queue=self._queue,
                 results_table=self._results_table,
                 run_button=self._run_btn,
                 say=self._say,
@@ -565,6 +547,11 @@ class MainWindow(QMainWindow):
     def _build_right_panel(self) -> QWidget:
         return self._results_table
 
+    @property
+    def queue(self) -> QueueModel:
+        """Return the queue the table shows: which files a run has, and what it did with them."""
+        return self._queue
+
     # ── Settings persistence ──────────────────────────────────────────────
 
     def _load_toml_if_present(self) -> None:
@@ -577,7 +564,7 @@ class MainWindow(QMainWindow):
 
     def acknowledgements(self) -> FlowAcknowledgements:
         """Return the "don't ask again" answers, kept on this computer in a file of their own."""
-        return FlowAcknowledgements(self._app_service.sending_answers)
+        return FlowAcknowledgements(self._services.sending_answers)
 
     def _save_settings(self, *, notify: bool = True, silent_on_error: bool = False) -> None:
         """Write the settings file and remember the window geometry."""
@@ -652,7 +639,7 @@ class MainWindow(QMainWindow):
         input_dir = Path(input_text)
         if not input_dir.is_dir():
             return []
-        return self._app_service.run.collect_input_files_from_dir(input_dir, recursive=True)
+        return self._services.run.collect_input_files_from_dir(input_dir, recursive=True)
 
     def _refresh_queue_from_inputs(self) -> None:
         """Refresh queue from input selection without showing modal validation errors."""
@@ -663,8 +650,8 @@ class MainWindow(QMainWindow):
         config = config_or_lookup(
             self._config_panel, when_complete=self._ensure_hardware_known_for_cache_state
         )
-        rows = self._app_service.documents.queue_entries(config, files)
-        self._results_table.set_queue(rows)
+        rows = self._services.documents.queue_entries(config, files)
+        self._queue.set_queue(rows)
         if any(row.ocr is StageState.DONE for row in rows):
             self._export_controller.set_enabled(True)
         # The readiness line says what is in the queue and what to do next; the bar only
@@ -680,7 +667,7 @@ class MainWindow(QMainWindow):
 
     def _queued_files(self, source_ids: list[str] | None = None) -> list[Path]:
         """Return the queued files of *source_ids* (``None``: the whole queue)."""
-        return self._results_table.files(source_ids)
+        return self._queue.files(source_ids)
 
     def _recognised_files(self) -> set[Path]:
         """Return the queued files whose recognised text is stored.
@@ -688,17 +675,17 @@ class MainWindow(QMainWindow):
         A run does not read them again, so a missing text recognition engine must not stop a
         run over only these.
         """
-        return self._results_table.recognised_files()
+        return self._queue.recognised_files()
 
     def _recognition_needed(self, source_ids: list[str] | None = None) -> bool:
         """Return whether a run over *source_ids* (default: the whole queue) reads pages."""
-        return self._app_service.run_checks.needs_text_recognition(
+        return self._services.run_checks.needs_text_recognition(
             self._queued_files(source_ids), recognised=self._recognised_files()
         )
 
     def _run_in_progress(self) -> bool:
         """Return whether a requirement check, a run or a model comparison is going."""
-        return self._run_controller.busy or self._app_service.run.busy()
+        return self._run_controller.busy or self._services.run.busy()
 
     def _restore_all_settings(self) -> None:
         """Reset every setting to its default and save (Settings already asked twice)."""
@@ -731,17 +718,17 @@ class MainWindow(QMainWindow):
         """
         config = config_or_lookup(self._config_panel)
         try:
-            rows = self._app_service.documents.queue_entries(config, [Path(s) for s in source_ids])
+            rows = self._services.documents.queue_entries(config, [Path(s) for s in source_ids])
         except OSError, ValueError:
             return  # nothing readable: the rows keep what they showed
         for row in rows:
-            self._results_table.update_row(row)
+            self._queue.update_row(row)
 
     # ── Readiness line ────────────────────────────────────────────────────
 
     def _provider_display_name(self, provider: str) -> str:
         """Return the name the teacher knows *provider* by."""
-        return self._app_service.providers.display_name(provider)
+        return self._services.ai.providers.display_name(provider)
 
     def changeEvent(self, event: QEvent) -> None:
         """Look again when the window becomes active: something may have been installed.
@@ -752,7 +739,7 @@ class MainWindow(QMainWindow):
         super().changeEvent(event)
         if event.type() != QEvent.Type.ActivationChange or not self.isActiveWindow():
             return
-        self._app_service.anonymization.reread_installed_models()
+        self._services.pages.anonymization.reread_installed_models()
         self._privacy_controller.refresh_availability()
         if self._readiness_controller.blocker is not None:
             self._readiness_controller.start_check(fresh=True)
@@ -792,30 +779,13 @@ class MainWindow(QMainWindow):
             self._config_panel.set_input_dir(str(paths[0].parent))
 
     def _ensure_hardware_known_for_cache_state(self, config: Config) -> None:
-        """Probe this computer in the background when the cache keys need to know the card.
-
-        With "My computer" on a local server, the context window a run uses — and so the cache
-        key of its results — depends on the card.  Until this computer has been probed the keys
-        are worked out for the base window; once it has, the queue is shown again with the
-        real ones.  The probe never runs on the GUI thread.
-        """
-        if (
-            self._app_service.recommendations.cached_hardware_profile(
-                config.hardware_profile, config.ollama_url
-            )
-            is not None
-        ):
-            return
-
-        def detect() -> object:
-            return self._app_service.recommendations.detect_hardware(config.ollama_url)
-
-        def done(_result: object, error: BaseException | None) -> None:
-            # A failed probe keeps the base window; asking again would only fail again.
-            if error is None:
-                self._refresh_queue_from_inputs()
-
-        self._cache_state_task.submit(detect, done)
+        """Ask for this computer's card before the cache keys of the queue are worked out."""
+        ensure_hardware_known(
+            self._services.ai.recommendations,
+            config,
+            self._cache_state_task,
+            self._refresh_queue_from_inputs,
+        )
 
     def _on_data_flow_changed(self, flow: object) -> None:
         """Say under the proofreading and content-review cells where their text goes."""
@@ -882,7 +852,7 @@ class MainWindow(QMainWindow):
         installer — whichever window it ran in, and whether that window is still open — has
         the same effect.
         """
-        self._app_service.anonymization.clear_anonymizer_cache()  # also forgets the installed models
+        self._services.pages.anonymization.clear_anonymizer_cache()  # also forgets the installed models
         self._config_panel.refresh_data_flow()  # also refreshes the privacy availability
         self._privacy_controller.refresh_availability()
         self._readiness_controller.start_check()
@@ -903,99 +873,3 @@ class MainWindow(QMainWindow):
         elif addon == PAGE_MODELS_ADDON_ID:
             self._say(win_text.PAGE_MODELS_DOWNLOADED)
         self._readiness_controller.start_check()
-
-
-# ── Entry point ────────────────────────────────────────────────────────────
-
-
-def _default_window_factory() -> MainWindow:
-    """Build the window with the process's services, for ``teachers-teammate-gui``."""
-    from .composition import build_main_window  # noqa: PLC0415  # imports this module
-
-    return build_main_window()
-
-
-def _splash_to_show(early: QSplashScreen | None) -> QSplashScreen | None:
-    """Return the splash to keep up: *early*, or a new one made from the app's image now."""
-    if early is not None:
-        return early
-    image = Path(__file__).parent.parent / "assets" / "teachers_teammate.png"
-    if not image.exists():
-        return None
-    pix = load_pixmap(image)
-    if pix.isNull():
-        return None
-    # Scale down if the image is very large while preserving aspect ratio.
-    if pix.width() > 600 or pix.height() > 600:
-        pix = pix.scaled(
-            600,
-            600,
-            Qt.AspectRatioMode.KeepAspectRatio,
-            Qt.TransformationMode.SmoothTransformation,
-        )
-    splash = QSplashScreen(pix)
-    splash.show()
-    QCoreApplication.processEvents()  # the splash must be on screen before the next phase
-    return splash
-
-
-def main_gui(
-    *,
-    window_factory: Callable[[], MainWindow] | None = None,
-    early_splash: QSplashScreen | None = None,
-) -> None:
-    """Launch the Teacher's Teammate GUI.
-
-    Args:
-        window_factory: Override the default window factory (used in tests).
-        early_splash:   A :class:`QSplashScreen` that was shown before the heavy GUI imports
-                        so it is already visible during startup.  When provided the internal
-                        splash-creation logic is skipped and the caller's splash is reused.
-    """
-    # Opt-in (--diagnose): where the start and any freeze of the window spend their time.
-    diagnostics = start_diagnostics(_APP_VERSION)
-    if diagnostics is not None:
-        diagnostics.phase("main_gui entered (imports and the early splash are done)")
-        diagnostics.start_watching()
-    # Idempotent: frozen_entry.py and __main__.py did it already; a wheel install's entry point
-    # did not, and a language model downloaded in a session would be lost after a restart.
-    inject_addon_packages_dir()
-    diagnostics_phase("add-on packages folder on sys.path")
-    # Suppress Qt's D-Bus tray warning when org.kde.StatusNotifierWatcher is absent.
-    os.environ.setdefault("QT_LOGGING_RULES", "qt.qpa.tray*=false")
-    # Where a warning or an unexpected error goes: the log file, and stderr when there is one.
-    # A bug that reached no handler also gets the one notice the window shows for it.
-    start_logging(on_unexpected=show_unexpected_anywhere)
-    # Theme is applied after the splash is shown (below) so startup feels fast.
-    # _app_icon is passed as a factory: it builds a QPixmap, which must not run
-    # before the QApplication exists.
-    app = create_app(icon_factory=_app_icon, apply_theme=False)
-    install_notices()  # a bug may be shown from here on
-    diagnostics_phase("QApplication created")
-    if diagnostics is not None:
-        # The GUI thread's heartbeat: the watching thread reports when it stays silent.
-        heartbeat = QTimer(app)
-        heartbeat.timeout.connect(diagnostics.beat)
-        heartbeat.start(50)
-
-    _splash = _splash_to_show(early_splash)
-    _theme.apply_theme(app)
-    diagnostics_phase("theme applied")
-
-    factory = window_factory or _default_window_factory
-    try:
-        window = factory()
-        diagnostics_phase("main window built")
-        window.show()
-        diagnostics_phase("main window shown")
-        QTimer.singleShot(0, lambda: diagnostics_phase("first turn of the event loop"))
-    except BaseException:
-        # Never leave the splash up behind an error dialog or a failed start.
-        if _splash is not None:
-            _splash.close()
-        raise
-
-    if _splash is not None:
-        _splash.finish(window)
-
-    finish_process(app.exec())

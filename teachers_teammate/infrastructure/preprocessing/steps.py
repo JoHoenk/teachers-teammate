@@ -3,8 +3,9 @@
 A step takes the current image (a NumPy array) and returns a :class:`StepResult`.  The
 pipeline loads the file once, runs the steps in order, lists the names of the steps that acted
 (``preprocess_steps`` of a stored result keeps meaning what it meant), writes a PNG, and puts
-back the DPI a scan carried.  Which steps run, and in which order, is the caller's list — the
-app's settings build it in ``recipes.py``, the evaluation tool builds its own.
+back the DPI a scan carried.  Its answer is the :class:`PreparedPage` the app reads: the file,
+and the names of the steps that acted on it.  Which steps run, and in which order, is the
+caller's list — the app's settings build it in ``recipes.py``, the evaluation tool builds its own.
 
 An empty list is the setting "Original page": the file goes on as it is, except that a photo's
 rotation tag (EXIF orientation) is applied — a phone photo must not reach the reader sideways.
@@ -20,6 +21,7 @@ from typing import Any, Protocol
 
 from PIL import Image as _PILImage
 
+from ...domain.page_preparation import PreparedPage
 from ...exceptions import PipelineInputError
 from ...messages import image_unreadable, kind_of
 from ..image_io import read_image, write_image
@@ -88,8 +90,8 @@ class StepPipeline:
         self._tmp_dir = tmp_dir
         self._save_steps = save_steps
 
-    def preprocess(self, image_path: Path) -> tuple[Path, list[str]]:
-        """Prepare *image_path*; return ``(output_path, names of the steps that acted)``.
+    def preprocess(self, image_path: Path) -> PreparedPage:
+        """Prepare *image_path*; return the page to read and the steps that acted on it.
 
         The output goes to *tmp_dir*, or beside the source file without one; the caller cleans
         it up.  Raises :exc:`~teachers_teammate.exceptions.PipelineInputError` for a file that
@@ -97,7 +99,7 @@ class StepPipeline:
         """
         info = _read_source_info(image_path)
         if not self._steps and info.orientation in (None, 1):
-            return image_path, []
+            return PreparedPage(path=image_path)
         ctx = StepContext(source_dpi=info.dpi, camera_tags=info.camera_tags)
         image: Any = read_image(image_path)  # applies the rotation tag
         if image is None:
@@ -117,7 +119,7 @@ class StepPipeline:
         out_path = self._output_path(image_path)
         write_image(out_path, image)
         _restore_dpi(out_path, ctx.source_dpi)
-        return out_path, names
+        return PreparedPage(path=out_path, steps=tuple(names))
 
     def _save_snapshot(self, image: Any, stem: str, number: int, name: str) -> None:
         """Write a snapshot of *image* to *tmp_dir* if step-saving is enabled."""

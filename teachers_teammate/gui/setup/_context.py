@@ -8,10 +8,16 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
-if TYPE_CHECKING:
-    from ...composition import AppServices
+from ...application.ai_resources import (
+    AddonService,
+    OllamaServerService,
+    ReaderService,
+    SetupService,
+)
+from ...application.anonymization import AnonymizationService
+from .._ai_services import AiServices
 
 
 @dataclass(frozen=True)
@@ -24,7 +30,18 @@ class SetupContext:
     """
 
     settings: Mapping[str, Any]
-    app_service: AppServices
+    ai: AiServices
+    """The AI services its proofreading page offers, and their keys."""
+    ollama: OllamaServerService
+    """The Ollama server: where it runs, its status and its models."""
+    addons: AddonService
+    """The optional packages: what is installed, and the installs the assistant starts."""
+    anonymization: AnonymizationService
+    """The spaCy models name detection needs, and the anonymizer's own texts."""
+    reader: ReaderService
+    """Text recognition: the engines and the reader's model files."""
+    setup: SetupService
+    """What the assistant asks the computer, and the settings file of a first start."""
     pull_manager: Any = None
     #: The document language to start on (the system language on a first start).
     language: str = ""

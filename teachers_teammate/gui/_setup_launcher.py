@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import QObject
 from PySide6.QtWidgets import QWidget
 
-from ..composition import AppServices
 from ..domain.hardware_profile import HardwareDetection
 from ..domain.ocr_engines import reads_with_model
 from ..domain.providers import is_self_hosted
@@ -27,6 +26,7 @@ from ._config_panel import ConfigPanel
 from ._errors import show_notice
 from ._privacy_view_controller import PrivacyViewController
 from ._pull_manager import PullManager
+from ._window_services import PageServices
 
 if TYPE_CHECKING:
     from .setup import SetupResult
@@ -53,7 +53,7 @@ class SetupLauncher(QObject):
         self,
         window: QWidget,
         *,
-        services: AppServices,
+        services: PageServices,
         panel: ConfigPanel,
         pull_manager: PullManager,
         privacy: PrivacyViewController,
@@ -88,7 +88,12 @@ class SetupLauncher(QObject):
             language = self._services.setup.system_language() or self._panel.lookup_language()
         context = SetupContext(
             settings=self._panel.get_settings_dict(),
-            app_service=self._services,
+            ai=self._services.ai,
+            ollama=self._services.ollama,
+            addons=self._services.addons,
+            anonymization=self._services.anonymization,
+            reader=self._services.reader,
+            setup=self._services.setup,
             pull_manager=self._pull_manager,
             language=language,
             privacy_available=self._privacy.privacy_available,
@@ -154,12 +159,12 @@ class SetupLauncher(QObject):
 
     def _apply_first_start_model_settings(self) -> None:
         """Start first-start hardware detection in the background."""
-        service = self._services
+        recommendations = self._services.ai.recommendations
         ollama_url = normalize_saved_ollama_url(self._panel.get_settings_dict().get("ollama_url"))
         # Detection must never get in the way of starting the app: any failure
         # simply leaves the static defaults in place.
         self._first_run_task.submit(
-            lambda: service.recommendations.detect_hardware(ollama_url),
+            lambda: recommendations.detect_hardware(ollama_url),
             self._on_first_start_detection,
         )
 
@@ -168,7 +173,7 @@ class SetupLauncher(QObject):
         if error is not None or not isinstance(detection, HardwareDetection):
             return
         settings = self._panel.get_settings_dict()
-        best = self._services.recommendations.first_run_model_settings(
+        best = self._services.ai.recommendations.first_run_model_settings(
             detection.profile,
             system_memory_gb=detection.system_memory_gb,
             card_gb=detection.card_gb,

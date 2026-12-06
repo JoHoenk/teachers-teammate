@@ -48,6 +48,8 @@ class FakeAddonPackages:
         self.updates: list[Callable[[str], None]] = []
         #: The add-ons whose stale module entries were cleared.
         self.cleared: list[str] = []
+        #: How often the packages folder was put on ``sys.path``.
+        self.injected = 0
 
     def packages_dir(self) -> Path:
         """Return the scripted add-on packages folder."""
@@ -72,6 +74,10 @@ class FakeAddonPackages:
     def waits_for_restart(self, distribution: str) -> bool:
         """Return whether *distribution* is installed but waits for the next start."""
         return self._restart_needed
+
+    def make_importable(self) -> None:
+        """Record that the packages folder was put on ``sys.path``."""
+        self.injected += 1
 
     def importable(self, modules: Iterable[str]) -> frozenset[str]:
         """Return the *modules* that can be imported now, and record the question."""

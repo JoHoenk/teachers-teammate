@@ -21,7 +21,7 @@ from ...domain.proofreading.model_comparison import (
     VersionFigures,
 )
 from ...texts import compare as txt
-from ...texts.review import format_span
+from ...texts.speed import format_span
 
 __all__ = [
     "ChangeRow",

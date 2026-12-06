@@ -9,7 +9,9 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
-from ..composition import AppServices
+from ..application.compare_candidates import ComparisonCandidates
+from ..application.data_flow import DataFlowService
+from ..application.model_comparison import ModelComparisonService
 from ._config_panel import ConfigPanel
 from ._flow_confirm import confirm_comparison_flow
 from ._privacy_settings import FlowAcknowledgements
@@ -47,14 +49,22 @@ class LauncherHooks:
 class CompareLauncher:
     """The compare window, and the settings it writes through the main window's panel."""
 
-    def __init__(self, *, services: AppServices, panel: ConfigPanel, hooks: LauncherHooks) -> None:
+    def __init__(
+        self,
+        *,
+        comparison: ModelComparisonService,
+        candidates: ComparisonCandidates,
+        data_flow: DataFlowService,
+        panel: ConfigPanel,
+        hooks: LauncherHooks,
+    ) -> None:
         self._panel = panel
         self._hooks = hooks
         self._window = CompareWindow(
             CompareHooks(
-                service=services.comparison,
-                candidates=services.compare_candidates.candidates,
-                refresh_models=services.compare_candidates.refresh,
+                service=comparison,
+                candidates=candidates.candidates,
+                refresh_models=candidates.refresh,
                 config=panel.lookup_config,
                 documents=hooks.documents,
                 use_model=self.use_model,
@@ -62,7 +72,12 @@ class CompareLauncher:
                 busy=hooks.busy,
                 warn_busy=hooks.warn_busy,
                 confirm_sending=lambda config, candidates: confirm_comparison_flow(
-                    self._window, services, hooks.acknowledgements(), config, candidates
+                    self._window,
+                    data_flow=data_flow,
+                    comparison=comparison,
+                    acknowledgements=hooks.acknowledgements(),
+                    config=config,
+                    candidates=candidates,
                 ),
             )
         )

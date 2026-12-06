@@ -48,8 +48,8 @@ def _name(provider: str) -> str:
     return {"mistral_eu": "Mistral (EU)", "mistral": "Mistral"}.get(provider, provider)
 
 
-def _fix(stage: str, issue: RequirementIssue, **kw) -> Fix:
-    return fix_for(stage, issue, _name, **kw)
+def _fix(stage: str, issue: RequirementIssue, *, language: str = "") -> Fix:
+    return fix_for(stage, issue, _name, language=language)
 
 
 # ── fix_for: one case per row of the table ───────────────────────────────────

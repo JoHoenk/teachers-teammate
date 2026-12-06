@@ -58,7 +58,7 @@ from ...domain.providers import is_self_hosted
 from ...domain.stages import Stage
 from ...settings_schema import DEFAULTS, normalize_saved_ollama_url
 from ...texts import addons as addon_text
-from ...texts import review as txt
+from ...texts import privacy as privacy_text
 from ...texts.models import compact_suitability_text, role_text
 from ...texts.privacy import short_place
 from ...texts.setup import (
@@ -375,7 +375,7 @@ class LocalAiPage(SetupPage):
         layout.addWidget(self._status_holder)
 
         saved = normalize_saved_ollama_url(context.settings.get("ollama_url"))
-        local = self._context.app_service.ollama.place(saved).is_this_computer
+        local = self._context.ollama.place(saved).is_this_computer
         self._here = QRadioButton(LOCAL_AI_HERE)
         self._server = QRadioButton(LOCAL_AI_SERVER)
         self._here.setChecked(local)
@@ -419,10 +419,7 @@ class LocalAiPage(SetupPage):
     def ollama_url(self) -> str:
         """Return the address Ollama runs at, as the page shows it."""
         text = self._url.text().strip()
-        if (
-            self._here.isChecked()
-            and not self._context.app_service.ollama.place(text).is_this_computer
-        ):
+        if self._here.isChecked() and not self._context.ollama.place(text).is_this_computer:
             return DEFAULTS["ollama_url"]
         return normalize_ollama_url(text)
 
@@ -442,12 +439,12 @@ class LocalAiPage(SetupPage):
             return
         self._built = True
         self._status = OllamaStatusLine(
-            app_service=self._context.app_service, url=self.ollama_url(), parent=self
+            ollama=self._context.ollama, url=self.ollama_url(), parent=self
         )
         self._status.use_server_requested.connect(self._on_use_server)
         self._status_layout.addWidget(self._status)
         self._profile = HardwareProfileSelector(
-            app_service=self._context.app_service,
+            recommendations=self._context.ai.recommendations,
             setting=self.hardware_profile(),
             ollama_url=self.ollama_url(),
             parent=self,
@@ -469,9 +466,7 @@ class LocalAiPage(SetupPage):
         self._find.setEnabled(on_server)
         if (
             not on_server
-            and not self._context.app_service.ollama.place(
-                self._url.text().strip()
-            ).is_this_computer
+            and not self._context.ollama.place(self._url.text().strip()).is_this_computer
         ):
             self._url.setText(DEFAULTS["ollama_url"])
         self._follow_address()
@@ -481,7 +476,7 @@ class LocalAiPage(SetupPage):
 
     def _on_use_server(self, url: str) -> None:
         """Take the server the status line found, because the teacher pressed "Use it"."""
-        if self._context.app_service.ollama.place(url).is_this_computer:
+        if self._context.ollama.place(url).is_this_computer:
             self._here.setChecked(True)
         else:
             self._server.setChecked(True)
@@ -499,7 +494,7 @@ class LocalAiPage(SetupPage):
 
     def _refresh_computer_text(self) -> None:
         """Say whose computer the suggestions are for: this one, or the one Ollama runs on."""
-        other = not self._context.app_service.ollama.place(self.ollama_url()).is_this_computer
+        other = not self._context.ollama.place(self.ollama_url()).is_this_computer
         self._computer_heading.setText(
             LOCAL_AI_OTHER_PC_HEADING if other else LOCAL_AI_THIS_PC_HEADING
         )
@@ -507,7 +502,7 @@ class LocalAiPage(SetupPage):
 
     def _on_find(self) -> None:
         """Open the search dialog; it searches this computer at once and the network on request."""
-        dialog = ServerSearchDialog(self._context.app_service, self)
+        dialog = ServerSearchDialog(self._context.ollama, self)
         dialog.server_chosen.connect(self._on_use_server)
         dialog.exec()
         dialog.deleteLater()
@@ -620,7 +615,7 @@ class ProofreadingPage(SetupPage):
     def _review_kept(self) -> bool:
         """Return whether the saved content review has its own model, which Set up leaves alone."""
         return review_has_own_model(
-            self._context.settings, self._context.app_service.providers.effective_model
+            self._context.settings, self._context.ai.providers.effective_model
         )
 
     def shutdown(self) -> None:
@@ -649,7 +644,7 @@ class ProofreadingPage(SetupPage):
         answers = self.assistant().answers()
         section = AiServiceSection(
             PROOFREADING,
-            app_service=self._context.app_service,
+            services=self._context.ai,
             suggestions=Suggestions(
                 hardware_profile=profile_setting(answers.hardware_profile),
                 ollama_url=answers.ollama_url,
@@ -674,9 +669,7 @@ class ProofreadingPage(SetupPage):
             pip_name
             for entry in preselect
             if entry.kind is InstallKind.PROVIDER
-            for pip_name in [
-                self._context.app_service.providers.missing_provider_package(entry.name)
-            ]
+            for pip_name in [self._context.ai.providers.missing_provider_package(entry.name)]
             if pip_name
         ]
         if packages:
@@ -684,7 +677,7 @@ class ProofreadingPage(SetupPage):
 
     def _ask_for_suggestion(self) -> None:
         """Ask the setup plan which local model this computer would get, and show how it fits."""
-        setup = self._context.app_service.setup
+        setup = self._context.setup
         answers = self.assistant().answers()
         local = SetupAnswers(
             language=answers.language,
@@ -783,7 +776,7 @@ class PrivacyPage(SetupPage):
         self._sent.setWordWrap(True)
         sending.addWidget(self._sent)
         sending.addSpacing(8)
-        self._remove = QCheckBox(txt.REMOVE_PERSONAL_INFO)
+        self._remove = QCheckBox(privacy_text.REMOVE_PERSONAL_INFO)
         sending.addWidget(self._remove)
         sending.addWidget(_indent(_note(PRIVACY_EXPLAIN)))
         self._detection = _note("")
@@ -854,7 +847,7 @@ class PrivacyPage(SetupPage):
 
     def _fill_extra(self, language: str) -> None:
         """List the languages that can come next to *language*, with the saved one selected."""
-        service = self._context.app_service.anonymization
+        service = self._context.anonymization
         installed = set(service.list_installed_spacy_models())
         saved = str(self._context.settings.get("anonymizer_secondary_model") or "")
         system = service.system_spacy_model()
@@ -889,8 +882,8 @@ class PrivacyPage(SetupPage):
     def initializePage(self) -> None:  # Qt override
         """Say where the text goes, and offer what fits: removal when it leaves, hiding when not."""
         answers = self.assistant().answers()
-        service = self._context.app_service.anonymization
-        case = self._context.app_service.setup.privacy_case(answers)
+        service = self._context.anonymization
+        case = self._context.setup.privacy_case(answers)
         self._case = case
         leaves = case is not PrivacyCase.THIS_COMPUTER
         self._sending.setVisible(leaves)
@@ -907,7 +900,7 @@ class PrivacyPage(SetupPage):
 
         if leaves:
             if case is PrivacyCase.ONLINE:
-                name = self._context.app_service.providers.display_name(answers.online_choice[0])
+                name = self._context.ai.providers.display_name(answers.online_choice[0])
                 self._sent.setText(privacy_sent(name))
                 self._school.setText(PRIVACY_SCHOOL_NOTE)
             else:
@@ -977,13 +970,13 @@ class SummaryPage(SetupPage):
         """Work the setup plan out in the background; Set up stays disabled until it arrives."""
         self._plan = None
         self._headline.setText(SUMMARY_WORKING)
-        self._rows.set_rows([])
+        self._rows.set_rows([], self.assistant().answers().language)
         self._total.clear()
         self._disk.setVisible(False)
         self._stopped.setVisible(False)
         self._later.setVisible(False)
         self.completeChanged.emit()
-        setup = self._context.app_service.setup
+        setup = self._context.setup
         answers = self.assistant().answers()
         current = dict(self._context.settings)
         self._task.submit(lambda: setup.plan_setup(answers, current), self._on_plan)
@@ -1039,14 +1032,14 @@ class SummaryPage(SetupPage):
 
     def _place_of(self, provider: str) -> str:
         """Return where *provider* runs in the few words the summary has room for."""
-        data_flow = self._context.app_service.data_flow
+        data_flow = self._context.ai.data_flow
         if is_self_hosted(provider):
             url = self.assistant().answers().ollama_url
             return short_place(data_flow.describe_llm_location(provider, "", url))
         return short_place(
             StageLocation(
                 location=DataLocation.ONLINE,
-                service=self._context.app_service.providers.display_name(provider),
+                service=self._context.ai.providers.display_name(provider),
                 region=data_flow.describe_data_region(provider),
             )
         )
@@ -1058,7 +1051,7 @@ class SummaryPage(SetupPage):
             for step in plan.steps
             if step.provider
             and not is_self_hosted(step.provider)
-            and self._context.app_service.providers.provider_key_missing(step.provider)
+            and self._context.ai.providers.provider_key_missing(step.provider)
         }
 
 
@@ -1178,7 +1171,7 @@ class DonePage(SetupPage):
             self._speed.refresh()
             return
         selector = HardwareProfileSelector(
-            app_service=self._context.app_service,
+            recommendations=self._context.ai.recommendations,
             setting=profile_setting(self._settings().get("hardware_profile")),
             ollama_url=self._ollama_url(),
             parent=self,
@@ -1187,7 +1180,8 @@ class DonePage(SetupPage):
         # would otherwise sit in its top-left corner, over the text.
         selector.hide()
         self._speed = SpeedPanel(
-            app_service=self._context.app_service,
+            ollama=self._context.ollama,
+            speeds=self._context.ai.speeds,
             settings_provider=self._settings,
             profile_selector=selector,
             ollama_url=self._ollama_url(),
@@ -1238,7 +1232,7 @@ class _DownloadRows(QWidget):
         self._kinds: dict[str, DownloadKind] = {}
         self._pulling = ""  # the Ollama model that is being pulled now
 
-    def set_downloads(self, downloads: Sequence[PlannedDownload], language: str = "") -> None:
+    def set_downloads(self, downloads: Sequence[PlannedDownload], language: str) -> None:
         """Show one line per download, each as far as it has come."""
         self._clear()
         if not downloads:

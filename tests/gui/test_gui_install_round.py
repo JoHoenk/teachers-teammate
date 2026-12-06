@@ -9,7 +9,7 @@ import pytest
 from PySide6.QtCore import QMetaMethod, QObject, QThread, Signal
 
 from teachers_teammate.domain.install_item import InstallItem, InstallKind
-from teachers_teammate.gui import _addon_installer_dialog, _install_round, _long_job
+from teachers_teammate.gui import _download_jobs, _install_round, _long_job
 from teachers_teammate.gui._install_round import InstallRound
 
 from ._gui_harness import FakeJobThread, real_service
@@ -154,7 +154,7 @@ class _FakeUpdateThread(FakeJobThread):
         if _fails("update"):
             self.finished_err.emit(_Script.fail_with)
             return
-        self.service.addons.update_addons(self.log_line.emit)
+        self.service.update_addons(self.log_line.emit)
         self.finished_ok.emit(None)
 
 
@@ -181,9 +181,9 @@ def fake_threads(monkeypatch) -> type[_Script]:
     _Script.fail_item = ""
     monkeypatch.setattr(_install_round, "_PipInstallThread", _FakePipThread)
     monkeypatch.setattr(_install_round, "_AddonUpdateThread", _FakeUpdateThread)
-    monkeypatch.setattr(_addon_installer_dialog, "_ModelDownloadThread", _FakeSpacyThread)
-    monkeypatch.setattr(_addon_installer_dialog, "_OllamaPullThread", _FakePullThread)
-    monkeypatch.setattr(_addon_installer_dialog, "_ReaderDownloadThread", _FakeReaderThread)
+    monkeypatch.setattr(_install_round, "ModelDownloadThread", _FakeSpacyThread)
+    monkeypatch.setattr(_install_round, "OllamaPullThread", _FakePullThread)
+    monkeypatch.setattr(_install_round, "ReaderDownloadThread", _FakeReaderThread)
     _FakeReaderThread.instances = []
     return _Script
 
@@ -191,7 +191,13 @@ def fake_threads(monkeypatch) -> type[_Script]:
 def _round(manager: Any = None) -> tuple[InstallRound, _Service]:
     """Build a round on a stub service, with the manager if the test wants one."""
     service = _Service()
-    return InstallRound(services_of(service), manager), service
+    services = services_of(service)
+    return (
+        InstallRound(
+            services.addons, services.anonymization, services.reader, services.ollama, manager
+        ),
+        service,
+    )
 
 
 def _record(round_: InstallRound) -> dict[str, list[Any]]:
@@ -397,7 +403,7 @@ def test_abort_stops_a_running_reader_download(qtbot, monkeypatch) -> None:
         def start(self) -> None:
             _Script.order.append("reader")
 
-    monkeypatch.setattr(_addon_installer_dialog, "_ReaderDownloadThread", _Waiting)
+    monkeypatch.setattr(_install_round, "ReaderDownloadThread", _Waiting)
     _FakeReaderThread.instances = []
     round_, _service = _round()
     round_.start(reader=True)
@@ -451,15 +457,13 @@ def test_the_packages_dir_is_injected_after_pip_and_after_spacy(
     Then   the add-on packages directory is put on sys.path both times, so the new
            package is importable before the next step uses it
     """
-    round_, _service = _round()
+    round_, service = _round()
     injected: list[bool] = []
-    original = _install_round.inject_addon_packages_dir
 
     def _count() -> None:
         injected.append(True)
-        original()
 
-    monkeypatch.setattr(_install_round, "inject_addon_packages_dir", _count)
+    monkeypatch.setattr(service, "make_importable", _count, raising=False)
 
     round_.start(packages=["spacy"], spacy_models=["en_core_web_sm"])
 
@@ -640,7 +644,7 @@ def test_the_real_manager_can_be_followed_with_the_bytes_of_a_large_model(qtbot)
     """
     from teachers_teammate.gui._pull_manager import PullManager  # noqa: PLC0415
 
-    manager = PullManager(service=real_service())
+    manager = PullManager(ollama=real_service().ollama)
     round_, _service = _round(manager)
     seen = _record(round_)
     round_._connect_pull_manager()
@@ -723,23 +727,21 @@ def test_without_a_manager_the_round_pulls_by_itself(qtbot, fake_threads) -> Non
         pytest.param(_install_round, "_AddonUpdateThread", {"update_addons": True}, id="update"),
         pytest.param(_install_round, "_PipInstallThread", {"packages": ["spacy"]}, id="pip"),
         pytest.param(
-            _addon_installer_dialog,
-            "_ModelDownloadThread",
+            _install_round,
+            "ModelDownloadThread",
             {"spacy_models": ["en_core_web_sm"]},
             id="spacy",
         ),
+        pytest.param(_install_round, "ReaderDownloadThread", {"reader": True}, id="reader"),
         pytest.param(
-            _addon_installer_dialog, "_ReaderDownloadThread", {"reader": True}, id="reader"
-        ),
-        pytest.param(
-            _addon_installer_dialog,
-            "_ReaderDownloadThread",
+            _install_round,
+            "ReaderDownloadThread",
             {"page_models": True},
             id="page-models",
         ),
         pytest.param(
-            _addon_installer_dialog,
-            "_OllamaPullThread",
+            _install_round,
+            "OllamaPullThread",
             {"ollama_models": ["a:1b"], "ollama_url": "http://host:11434"},
             id="pull",
         ),
@@ -800,9 +802,9 @@ def _signals(cls: type[QObject]) -> dict[str, str]:
     [
         (_FakePipThread, _install_round, "_PipInstallThread"),
         (_FakeUpdateThread, _install_round, "_AddonUpdateThread"),
-        (_FakeSpacyThread, _addon_installer_dialog, "_ModelDownloadThread"),
-        (_FakePullThread, _addon_installer_dialog, "_OllamaPullThread"),
-        (_FakeReaderThread, _addon_installer_dialog, "_ReaderDownloadThread"),
+        (_FakeSpacyThread, _download_jobs, "ModelDownloadThread"),
+        (_FakePullThread, _download_jobs, "OllamaPullThread"),
+        (_FakeReaderThread, _download_jobs, "ReaderDownloadThread"),
     ],
 )
 def test_each_fake_thread_declares_the_signals_of_the_real_one(

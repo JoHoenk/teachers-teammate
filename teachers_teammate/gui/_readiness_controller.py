@@ -15,9 +15,9 @@ from PySide6.QtCore import QObject, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QWidget
 
+from ..application.ai_resources import OllamaServerService
 from ..application.documents import source_id_of
-from ..application.run import RunPreflight
-from ..composition import AppServices
+from ..application.run import RunChecks, RunPreflight
 from ..domain.ollama_address import normalize_ollama_url
 from ..domain.ollama_discovery import (
     OLLAMA_DOWNLOAD_URL,
@@ -51,7 +51,7 @@ from ._fix_targets import (
     results_fix,
 )
 from ._readiness_line import ReadinessLine, readiness
-from ._results_table import ResultsTable
+from ._results_table import QueueView
 from .check import CheckPage
 
 #: Whose computer a found server is on, as the readiness line says it.
@@ -105,17 +105,20 @@ class ReadinessController(QObject):
         self,
         window: QWidget,
         *,
-        services: AppServices,
+        ollama: OllamaServerService,
+        run_checks: RunChecks,
         panel: ConfigPanel,
-        table: ResultsTable,
+        view: QueueView,
         page: CheckPage,
         hooks: ReadinessHooks,
     ) -> None:
         super().__init__(window)
         self._window = window
-        self._services = services
+        self._ollama = ollama
+        self._run_checks = run_checks
         self._panel = panel
-        self._table = table
+        self._queue = view.queue
+        self._table = view.table
         self._page = page
         self._hooks = hooks
         #: The line itself: the window lays it out, this controller fills it.
@@ -157,14 +160,13 @@ class ReadinessController(QObject):
         self._debounce.stop()
         if not self._first_check_answered:
             self._checking.start()
-        service = self._services
         config = self._panel.lookup_config()
         # The table is read here, on the GUI thread: the task only gets what it was handed.
-        files = self._table.files()
-        recognised = self._table.recognised_files()
-        recognition = service.run_checks.needs_text_recognition(files, recognised=recognised)
+        files = self._queue.files()
+        recognised = self._queue.recognised_files()
+        recognition = self._run_checks.needs_text_recognition(files, recognised=recognised)
         self._readiness_task.submit(
-            lambda: service.run_checks.check_run_preflight(
+            lambda: self._run_checks.check_run_preflight(
                 config,
                 for_run=False,
                 recognition=recognition,
@@ -210,9 +212,8 @@ class ReadinessController(QObject):
         if self._server_searched_for == url:
             return
         self._server_searched_for = url
-        service = self._services
         self._server_search_task.submit(
-            lambda: service.ollama.discover_ollama_servers(DiscoveryScope.THIS_COMPUTER),
+            lambda: self._ollama.discover_ollama_servers(DiscoveryScope.THIS_COMPUTER),
             lambda result, error: self._on_server_search_done(url, result, error),
         )
 
@@ -278,7 +279,7 @@ class ReadinessController(QObject):
                 blocker=blocker_fix,
                 results=results,
                 inputs_chosen=bool(panel.get_input_dir()),
-                files=len(self._table.queued_source_ids()),
+                files=len(self._queue.queued_source_ids()),
                 selected=len(self._table.selected_source_ids()),
                 checking=self._checking_visible and not self._first_check_answered,
             )
@@ -293,15 +294,15 @@ class ReadinessController(QObject):
         panel = self._panel
         off = not panel.recognition_enabled()
         skipped = self._skipped_scans if off else set()
-        self._table.set_skipped_sources(
+        self._queue.set_skipped_sources(
             {source_id_of(path) for path in skipped}, run_text.needs_recognition()
         )
-        files = self._table.files()
+        files = self._queue.files()
         panel.show_recognition_note(
             skipped=len(skipped),
             not_needed=bool(files)
-            and not self._services.run_checks.needs_text_recognition(
-                files, recognised=self._table.recognised_files()
+            and not self._run_checks.needs_text_recognition(
+                files, recognised=self._queue.recognised_files()
             ),
         )
 
@@ -310,9 +311,7 @@ class ReadinessController(QObject):
         panel = self._panel
         if panel.results_problem():
             return results_fix(RESULTS_NO_FOLDER)
-        if panel.get_input_dir() and self._services.run_checks.output_problem_for_run(
-            panel.lookup_config()
-        ):
+        if panel.get_input_dir() and self._run_checks.output_problem_for_run(panel.lookup_config()):
             return results_fix(RESULTS_TEXT_IN_INPUT)
         return None
 
@@ -341,7 +340,7 @@ class ReadinessController(QObject):
         Starting it takes a moment, so the check runs a few seconds later instead of at once;
         the 10 s retry keeps looking until the server answers.
         """
-        run_in_background(self._services.ollama.start_ollama, self._on_ollama_started)
+        run_in_background(self._ollama.start_ollama, self._on_ollama_started)
 
     def _on_ollama_started(self, _result: object, error: BaseException | None) -> None:
         """Look again in a few seconds, or say why Ollama did not start.

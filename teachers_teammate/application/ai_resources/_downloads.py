@@ -249,3 +249,7 @@ class AddonService:
     def clear_stale_addon_modules(self, addon: str) -> None:
         """Evict cached sys.modules entries left over from a failed addon import."""
         self._packages.clear_stale(addon)
+
+    def make_importable(self) -> None:
+        """Put the packages folder on ``sys.path``, so what was just installed imports."""
+        self._packages.make_importable()

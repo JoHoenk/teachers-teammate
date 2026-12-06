@@ -1,7 +1,8 @@
 """What the app says about the data that leaves the computer.
 
-The "what is sent for this file" dialog, the data-flow summary and the privacy page all
-read their wording from here, so one sentence about a step reads the same everywhere.
+The "what is sent for this file" dialog, the data-flow summary, the privacy page, the switch that
+hides names in the texts shown, and the line saying how a stored result was sent all read their
+wording from here, so one sentence about a step reads the same everywhere.
 """
 
 from __future__ import annotations
@@ -17,14 +18,16 @@ from ..domain.data_location import (
     DataRegion,
     FingerprintPart,
     PrivacyLevel,
+    SentRecord,
+    SentStatus,
     StageLocation,
     fingerprint_parts,
 )
 from ..domain.language import language_name
 from ..domain.model_tags import short_model_name
+from ..domain.stages import Stage
 from ._types import Notice, NoticeKind
 from .app import stage_title
-from .review import NAMES_AS_WRITTEN, NAMES_IN_LANGUAGES, REMOVE_PERSONAL_INFO
 from .settings import WHERE_ADDONS
 
 WHAT_IS_SENT_TITLE = "What is sent for this file"
@@ -201,6 +204,15 @@ def invalid_patterns(count: int) -> str:
 def preview_failed(reason: str) -> str:
     """Explain why the anonymisation preview could not run."""
     return f"Preview failed: {reason}"
+
+
+# ── Hiding personal information in the texts sent ────────────────────────────
+
+#: The step that replaces names before text is sent anywhere: the checkbox in the main window
+#: and the line on the AI models page that offers to turn it on must say the same words.
+REMOVE_PERSONAL_INFO = "Remove personal info"
+#: The line under it while it is on: the languages whose names are hidden.
+NAMES_IN_LANGUAGES = "Names in {languages}"
 
 
 # ── Where the documents go: the levels, the places and the advice ─────────────
@@ -507,3 +519,98 @@ def names_in_text_note(hidden: bool) -> str:
 def pages_line(title: str, badge: str) -> str:
     """Return the line above the page sections: the step, its badge, where its pages go."""
     return f"{title} — {badge}\n{PAGES_SENT}"
+
+
+# ── Hiding personal information in the previews ───────────────────────────────
+
+HIDE_PERSONAL_INFO_CHECKBOX = "Hide personal information in the texts shown in this app"
+HIDE_PERSONAL_INFO_TIP = (
+    "Show placeholder tokens such as [PERSON_1] instead of names and other personal\n"
+    "information in the extracted text, the proofread text, the changes and the content\n"
+    "review. A GUI preference, not part of the processing settings."
+)
+HIDE_PERSONAL_INFO_UNAVAILABLE_TIP = (
+    "Hiding personal information needs the Privacy add-on and a spaCy model for the\n"
+    f"document language. Install them under {WHERE_ADDONS} (Name detection)."
+)
+HIDING_PERSONAL_INFO = "Hiding personal information…"
+HIDING_PERSONAL_INFO_FAILED = "Personal information could not be hidden: {reason}"
+HIDE_PERSONAL_INFO_BUTTON = "👁"
+HIDE_PERSONAL_INFO_BUTTON_WORKING = "👁…"
+HIDE_PERSONAL_INFO_BUTTON_TIP = "Hide personal information in the texts shown here"
+SHOW_PERSONAL_INFO_BUTTON_TIP = "Show names again in the texts shown here"
+
+
+def hiding_personal_info_failed(reason: str) -> str:
+    """Return why the names in the shown texts could not be hidden."""
+    return HIDING_PERSONAL_INFO_FAILED.format(reason=reason)
+
+
+# ── How a stored result was sent ──────────────────────────────────────────────
+
+NAMES_AS_WRITTEN = "names as written"
+NO_NAMES_FOUND = "no names found to hide"
+NAMES_HIDDEN = "{count} names hidden"
+ONE_NAME_HIDDEN = "1 name hidden"
+OTHER_PRIVACY_SETTINGS = (
+    "made with other privacy settings — {action} again to send with the current ones"
+)
+
+
+STORED_RESULT = "The stored {stage} was {how}."
+#: What the "other privacy settings" line tells the teacher to do, per step.
+_AGAIN = {Stage.CORRECTION: "proofread", Stage.EVALUATION: "review"}
+
+
+def names_note(count: int, *, hiding_on: bool = False) -> str:
+    """Return ``3 names hidden``, ``1 name hidden``, ``no names found to hide`` or ``names as written``.
+
+    *hiding_on* tells a text where hiding found nothing from a text sent as written.
+    """
+    if count <= 0:
+        return NO_NAMES_FOUND if hiding_on else NAMES_AS_WRITTEN
+    return ONE_NAME_HIDDEN if count == 1 else NAMES_HIDDEN.format(count=count)
+
+
+def _how_sent(record: SentRecord, location: StageLocation) -> tuple[str, str]:
+    """Return ``(verb, how)`` for a stored result: ``("Sent", "to Mistral with 3 names hidden")``.
+
+    The one place that words where a result was made and what it was made from; the tooltip
+    and the dialog only put a frame around it.  *verb* is ``Sent`` when the text left this
+    computer and ``Made`` when it did not.  *location* is where the result was made
+    (:func:`~teachers_teammate.application.data_flow.sent_location`).
+    """
+    if location.location is DataLocation.THIS_COMPUTER:
+        return "Made", f"on this computer ({location.service})"
+    if location.location is DataLocation.OTHER_COMPUTER:
+        host = f" ({location.host})" if location.host else ""
+        place = f"to another computer{host}"
+    else:
+        place = f"to {location.service}"
+    names = names_note(record.names_hidden, hiding_on=record.hiding_on)
+    return "Sent", f"{place} with {names}"
+
+
+def sent_lines(status: SentStatus, stage: str, location: StageLocation) -> tuple[str, ...]:
+    """Return the tooltip lines saying how a stored result was sent.
+
+    A result made on this computer needs no line.  *stage* only decides the wording of the
+    "other privacy settings" line ("proofread again" / "review again"); *location* is where
+    the stored result was made.
+    """
+    lines: list[str] = []
+    if location.location is not DataLocation.THIS_COMPUTER:
+        place = location.service
+        if location.location is DataLocation.OTHER_COMPUTER:
+            place = f"another computer ({location.host})" if location.host else "another computer"
+        names = names_note(status.record.names_hidden, hiding_on=status.record.hiding_on)
+        lines.append(f"{place}, {names}")
+    if status.other_privacy_settings:
+        lines.append(OTHER_PRIVACY_SETTINGS.format(action=_AGAIN.get(stage, "run")))
+    return tuple(lines)
+
+
+def stored_result_line(stage: str, status: SentStatus, location: StageLocation) -> str:
+    """Return the line saying how a stored result was sent, for the "What is sent" dialog."""
+    verb, how = _how_sent(status.record, location)
+    return STORED_RESULT.format(stage=stage_title(stage).lower(), how=f"{verb.lower()} {how}")

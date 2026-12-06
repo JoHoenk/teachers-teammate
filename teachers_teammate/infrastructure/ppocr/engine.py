@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from ...application.ports import PageReader
+from ...domain.language import Language
 from ...domain.local_models import PPOCR_SMALL_DET, PPOCR_SMALL_REC
 from ...domain.page_layout import Box, PageReading, ReadLine
 from ...exceptions import ModelMissingError, OCRError, RunStoppedError, stop_requested
@@ -61,7 +62,7 @@ class PpOcrProcessor(PageReader):
         self._recogniser: OnnxNet | None = None
         self._characters: list[str] = []
 
-    def process_image(self, image_path: Path, language: str = "English") -> str:  # noqa: ARG002
+    def process_image(self, image_path: Path, language: Language) -> str:
         """Read the page.  *language* is not used: one model reads 50 languages.
 
         Raises:
@@ -69,9 +70,9 @@ class PpOcrProcessor(PageReader):
             RunStoppedError: if "Stop now" was pressed while reading.
             OCRError: if the image cannot be read or the models misbehave.
         """
-        return self.read(image_path, language="English").text
+        return self.read(image_path, language=language).text
 
-    def read(self, image: Path, *, language: str) -> PageReading:  # noqa: ARG002
+    def read(self, image: Path, *, language: Language) -> PageReading:  # noqa: ARG002
         """Read the page and keep its lines: their text, their boxes and their confidence.
 
         *language* is not used: one model reads 50 languages.  The corners are fractions of the

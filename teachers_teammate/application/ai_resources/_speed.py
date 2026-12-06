@@ -169,16 +169,14 @@ class SpeedChoices:
             ocr=config.ocr,
             reading=config.recognition_enabled,
             correction=(
-                (config.correction_provider, config.correction_model)
-                if config.correction_enabled
+                (config.proofreading.provider, config.proofreading.model)
+                if config.proofreading.enabled
                 else None
             ),
             evaluation=(
-                (config.evaluate_provider, config.evaluate_model)
-                if config.evaluation_enabled
-                else None
+                (config.review.provider, config.review.model) if config.review.enabled else None
             ),
-            correction_output=config.correction_output,
+            correction_output=config.proofreading.output_mode,
             language=config.language or DEFAULTS["language"],
             effective_model=effective_model,
         )

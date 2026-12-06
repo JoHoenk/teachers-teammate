@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import logging
-from pathlib import Path
 import sys
-from typing import Any, cast
+from typing import cast
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
@@ -20,24 +19,24 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..composition import AppServices, inject_addon_packages_dir
+from ..application.ai_resources import AddonService, ReaderService
+from ..application.anonymization import AnonymizationService
 from ..domain.local_models import PRIVACY_ADDON_ID
-from ..exceptions import ModelDownloadCancelledError
 from ..messages import Message
 from ..texts import addons as txt
 from ..texts import dialogs as dlg
 from ..texts.models import MODEL_LABEL
 from . import _html, _theme
 from ._constants import _SPACY_MODEL_CHOICES
+from ._download_jobs import ModelDownloadThread, ReaderDownloadThread
 from ._long_job import ABORTED, Failure, LongJobThread, reason_text
 
 _logger = logging.getLogger(__name__)
 
 
-def _model_for_system_language(service: AppServices) -> str:
+def _model_for_system_language(anonymization: AnonymizationService) -> str:
     """Return the spaCy model of the system language, or the multilingual fallback."""
-    app = service.anonymization
-    return app.system_spacy_model() or app.spacy_model_for_language("")
+    return anonymization.system_spacy_model() or anonymization.spacy_model_for_language("")
 
 
 _ADDON_META: dict[str, dict] = {
@@ -52,13 +51,13 @@ _ADDON_META: dict[str, dict] = {
 class _InstallThread(LongJobThread):
     """Installs one add-on's pip packages and reports the log as it arrives."""
 
-    def __init__(self, service: Any, addon: str) -> None:
+    def __init__(self, addons: AddonService, addon: str) -> None:
         super().__init__()
-        self._service = service
+        self._addons = addons
         self._addon = addon
 
     def work(self) -> None:
-        self._service.addons.install_addon(self._addon, self.log_line.emit)
+        self._addons.install_addon(self._addon, self.log_line.emit)
 
     def failure_message(self, exc: BaseException) -> Message:
         return txt.addon_failure_message(exc)
@@ -72,10 +71,10 @@ class AddonInstallerDialog(QDialog):
 
     installed = Signal(str)
 
-    def __init__(self, addon: str, parent: QWidget | None = None, *, service: Any) -> None:
+    def __init__(self, addon: str, parent: QWidget | None = None, *, addons: AddonService) -> None:
         super().__init__(parent)
         meta = _ADDON_META.get(addon, _ADDON_META[PRIVACY_ADDON_ID])
-        self._service = service
+        self._addons = addons
         self._addon = addon
         self._thread: _InstallThread | None = None
 
@@ -122,7 +121,7 @@ class AddonInstallerDialog(QDialog):
         self._install_btn.setText(txt.ADDONS_INSTALLING)
         self._log.clear()
 
-        self._thread = _InstallThread(self._service, self._addon)
+        self._thread = _InstallThread(self._addons, self._addon)
         self._thread.log_line.connect(self._append_log)
         self._thread.finished_ok.connect(self._on_install_ok)
         self._thread.finished_err.connect(self._on_install_err)
@@ -134,8 +133,8 @@ class AddonInstallerDialog(QDialog):
         sb.setValue(sb.maximum())
 
     def _on_install_ok(self) -> None:
-        self._service.addons.clear_stale_addon_modules(self._addon)
-        inject_addon_packages_dir()
+        self._addons.clear_stale_addon_modules(self._addon)
+        self._addons.make_importable()
         self._append_log(txt.INSTALL_COMPLETE_LOG)
         self._install_btn.setText(txt.BUTTON_INSTALLED)
         self._close_btn.setText(txt.BUTTON_CLOSE)
@@ -184,25 +183,6 @@ class AddonInstallerDialog(QDialog):
 # ── The built-in reader's model files ──────────────────────────────────────────
 
 
-class _ReaderDownloadThread(LongJobThread):
-    """Downloads a set of model files.
-
-    The built-in reader's by default; ``method`` names another download of the reader
-    (``"download_page_models"``).
-    """
-
-    def __init__(self, service: AppServices, method: str = "download_reader") -> None:
-        super().__init__()
-        self._service = service
-        self._method = method
-
-    def work(self) -> None:
-        getattr(self._service.reader, self._method)(self._report, self.stop_event)
-
-    def _report(self, done: int, total: int) -> None:
-        self.progress.emit((done, total))
-
-
 class ReaderDownloadDialog(QDialog):
     """Modal dialog that downloads the built-in reader with a progress bar in MB.
 
@@ -216,16 +196,16 @@ class ReaderDownloadDialog(QDialog):
     _INTRO = txt.reader_intro()
     _METHOD = "download_reader"
 
-    def __init__(self, service: AppServices, parent: QWidget | None = None) -> None:
+    def __init__(self, reader: ReaderService, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self._service = service
-        self._thread: _ReaderDownloadThread | None = None
+        self._reader = reader
+        self._thread: ReaderDownloadThread | None = None
 
         self.setWindowTitle(self._TITLE)
         self.setMinimumWidth(480)
         layout = QVBoxLayout(self)
         layout.setSpacing(10)
-        desc = QLabel(_html.with_path(self._INTRO, str(self._service.reader.models_dir())))
+        desc = QLabel(_html.with_path(self._INTRO, str(self._reader.models_dir())))
         desc.setWordWrap(True)
         desc.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(desc)
@@ -252,7 +232,7 @@ class ReaderDownloadDialog(QDialog):
         self._start_btn.setEnabled(False)
         self._start_btn.setText(txt.BUTTON_DOWNLOADING)
         self._status.setText(txt.STARTING_DOWNLOAD)
-        self._thread = _ReaderDownloadThread(self._service, self._METHOD)
+        self._thread = ReaderDownloadThread(self._reader, self._METHOD)
         self._thread.progress.connect(self._on_progress)
         self._thread.finished_ok.connect(self._on_ok)
         self._thread.finished_err.connect(self._on_err)
@@ -313,24 +293,6 @@ class PageModelsDownloadDialog(ReaderDownloadDialog):
 # ── spaCy model download ───────────────────────────────────────────────────────
 
 
-class _ModelDownloadThread(LongJobThread):
-    """Downloads a spaCy model package and reports the log as it arrives."""
-
-    def __init__(self, service: Any, model: str, target: Path) -> None:
-        super().__init__()
-        self._service = service
-        self._model = model
-        self._target = target
-
-    def work(self) -> None:
-        self._service.anonymization.download_spacy_model(
-            self._model, self._target, self.log_line.emit
-        )
-
-    def failure_message(self, exc: BaseException) -> Message:
-        return txt.addon_failure_message(exc)
-
-
 class SpacyModelDownloadDialog(QDialog):
     """Modal dialog that downloads a spaCy model package at runtime.
 
@@ -345,13 +307,15 @@ class SpacyModelDownloadDialog(QDialog):
         default_model: str = "",
         parent: QWidget | None = None,
         *,
-        service: Any,
+        anonymization: AnonymizationService,
+        addons: AddonService,
     ) -> None:
         super().__init__(parent)
-        self._service = service
-        self._thread: _ModelDownloadThread | None = None
+        self._anonymization = anonymization
+        self._addons = addons
+        self._thread: ModelDownloadThread | None = None
         # No model given: preselect the one for the language this computer is set to.
-        default_model = default_model or _model_for_system_language(self._service)
+        default_model = default_model or _model_for_system_language(self._anonymization)
 
         self.setWindowTitle(txt.SPACY_DOWNLOAD_TITLE)
         self.setMinimumWidth(520)
@@ -400,8 +364,8 @@ class SpacyModelDownloadDialog(QDialog):
         self._model_combo.setEnabled(False)
 
         model = self._model_combo.currentData()
-        target = self._service.addons.addon_packages_dir()
-        self._thread = _ModelDownloadThread(self._service, model, target)
+        target = self._addons.addon_packages_dir()
+        self._thread = ModelDownloadThread(self._anonymization, model, target)
         self._thread.log_line.connect(self._append_log)
         self._thread.finished_ok.connect(self._on_download_ok)
         self._thread.finished_err.connect(self._on_download_err)
@@ -413,7 +377,7 @@ class SpacyModelDownloadDialog(QDialog):
         sb.setValue(sb.maximum())
 
     def _on_download_ok(self) -> None:
-        inject_addon_packages_dir()
+        self._addons.make_importable()
         model = self._model_combo.currentData()
         self._append_log(txt.MODEL_DOWNLOADED_LOG)
         self._download_btn.setText(txt.BUTTON_DOWNLOADED)
@@ -460,28 +424,3 @@ class SpacyModelDownloadDialog(QDialog):
                 _logger.debug("No spaCy here: the window shows the download command instead")
                 return False
         return AddonInstallerDialog.is_available()
-
-
-# ── Ollama model pull dialog ───────────────────────────────────────────────────
-
-
-class _OllamaPullThread(LongJobThread):
-    """Pulls one Ollama model, reporting the stream as it arrives."""
-
-    def __init__(self, service: Any, url: str, model_name: str) -> None:
-        super().__init__()
-        self._service = service
-        self._url = url
-        self._model_name = model_name
-
-    def work(self) -> str:
-        self._service.ollama.pull_ollama_model(
-            self._url, self._model_name, self._report, self.stop_event
-        )
-        if self.stopped:  # the stream just ends when the pull is stopped
-            raise ModelDownloadCancelledError(ABORTED)
-        return self._model_name
-
-    def _report(self, status: str, done: float, total: float) -> None:
-        # Bytes travel as floats: a Qt ``int`` is 32 bits and a model is often over 2 GB.
-        self.progress.emit((status, done, total))

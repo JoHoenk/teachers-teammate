@@ -9,7 +9,7 @@ from teachers_teammate.application.correction_options import (
     evaluation_fixed_instructions,
     proofreading_prompts,
 )
-from tests.conftest import make_config
+from tests.conftest import make_config, with_settings
 
 
 def test_proofreading_prompts_lists_the_steps_that_run(tmp_path: Path) -> None:
@@ -18,7 +18,7 @@ def test_proofreading_prompts_lists_the_steps_that_run(tmp_path: Path) -> None:
     When   proofreading_prompts() is called
     Then   it returns one prompt per step, in step order, keyed by the step
     """
-    config = dataclasses.replace(make_config(tmp_path), correction_enabled=True)
+    config = with_settings(make_config(tmp_path), correction_enabled=True)
 
     prompts = proofreading_prompts(config)
 
@@ -32,9 +32,7 @@ def test_proofreading_prompts_with_corrections_only_lists_step_one(tmp_path: Pat
     When   proofreading_prompts() is called
     Then   only step ① is listed, because the other two requests are not sent
     """
-    config = dataclasses.replace(
-        make_config(tmp_path), correction_enabled=True, correction_output="text"
-    )
+    config = with_settings(make_config(tmp_path), correction_enabled=True, correction_output="text")
 
     prompts = proofreading_prompts(config)
 
@@ -57,7 +55,7 @@ def test_proofreading_prompts_leaves_out_the_unclear_step_of_a_model_without_it(
         "request_profile",
         lambda model, provider: dataclasses.replace(original(model, provider), unclear_check=False),
     )
-    config = dataclasses.replace(make_config(tmp_path), correction_enabled=True)
+    config = with_settings(make_config(tmp_path), correction_enabled=True)
 
     prompts = proofreading_prompts(config)
 

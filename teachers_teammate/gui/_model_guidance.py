@@ -20,14 +20,14 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QWidget
 
-from ..composition import AppServices
 from ..domain.hardware_profile import HardwareProfile, active_profile
 from ..domain.install_item import InstallItem, InstallKind
 from ..domain.model_catalog import ModelCategory
 from ..domain.model_fit import ModelRating, Suitability, best_model, suitability_rank
 from ..domain.model_tags import normalize_tag
 from ..domain.performance_estimate import TimeRange
-from ..texts import review as txt
+from ..texts import models as models_text
+from ..texts import speed as speed_text
 from ..texts.models import (
     DOWNLOAD_BEST_CHOICE,
     HINT_NOT_DOWNLOADED,
@@ -41,6 +41,7 @@ from ..texts.models import (
     suitability_text,
 )
 from . import _theme
+from ._ai_services import AiServices
 from ._hardware_profile_selector import HardwareProfileSelector
 from ._model_item_delegate import (
     ITEM_LABEL_COLOR_ROLE,
@@ -78,7 +79,7 @@ class OllamaModelGuidance(QWidget):
         self,
         *,
         combo: QComboBox,
-        app_service: AppServices,
+        services: AiServices,
         category: ModelCategory,
         profile_selector: HardwareProfileSelector,
         ollama_url: str = "",
@@ -87,7 +88,7 @@ class OllamaModelGuidance(QWidget):
     ) -> None:
         super().__init__(parent)
         self._combo = combo
-        self._service = app_service
+        self._services = services
         self._category = category
         self._selector = profile_selector
         self._ollama_url = ollama_url
@@ -132,7 +133,7 @@ class OllamaModelGuidance(QWidget):
         self._models = list(models)
         self._installed = {normalize_tag(tag): tag for tag in self._models}
         self._rate(self._models)
-        self._page_times = self._service.speeds.page_times(
+        self._page_times = self._services.speeds.page_times(
             self._models, self._category, self._ollama_url, hardware=self._selector.resolved()
         )
         previous = self._combo.currentText()
@@ -194,7 +195,7 @@ class OllamaModelGuidance(QWidget):
 
     def _rated(self, tags: Sequence[str]) -> list[ModelRating]:
         """Return the ratings of *tags* on the computer the selector stands for; no network."""
-        return self._service.recommendations.rate_for(
+        return self._services.recommendations.rate_for(
             tags,
             self._category,
             self._selector.resolved(),
@@ -230,17 +231,17 @@ class OllamaModelGuidance(QWidget):
         if rating.memory_gb is not None:
             label = f"{label} · {memory_text(rating.memory_gb)}"
         if rating.speed is not None:
-            label = f"{label} · {txt.speed_expected_label(rating.speed)}"
+            label = f"{label} · {speed_text.speed_expected_label(rating.speed)}"
         self._combo.setItemData(index, label, ITEM_LABEL_ROLE)
         self._combo.setItemData(index, label_color, ITEM_LABEL_COLOR_ROLE)
         note = f"\n{rating.note}" if rating.note else ""
         if rating.structured_output:
-            note = f"{note}\n{txt.EXPLANATIONS_SUPPORTED_TOOLTIP}"
+            note = f"{note}\n{models_text.EXPLANATIONS_SUPPORTED_TOOLTIP}"
         measured = self._page_times.get(tag)
         if measured is not None:
-            note = f"{note}\n{txt.speed_measured_note(measured.low_s, measured.high_s)}"
+            note = f"{note}\n{speed_text.speed_measured_note(measured.low_s, measured.high_s)}"
         elif rating.speed is not None:
-            note = f"{note}\n{txt.speed_expected_note(rating.speed)}"
+            note = f"{note}\n{speed_text.speed_expected_note(rating.speed)}"
         self._combo.setItemData(
             index,
             f"{suitability_text(rating.suitability, self._category, very_slow=rating.very_slow)}{note}",

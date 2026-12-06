@@ -47,7 +47,7 @@ from teachers_teammate.infrastructure.ollama_server_client import OllamaServerCl
 from teachers_teammate.infrastructure.speed_store import FileSpeedStore
 from teachers_teammate.application.engines import ProofreadOutcome
 from teachers_teammate.messages import MessageKey
-from tests.conftest import make_config, make_key_facts, proofreading_unit
+from tests.conftest import make_config, make_key_facts, proofreading_unit, with_settings
 from tests.fakes.fake_ollama import FakeOllama
 from tests.fakes.fake_ollama_program import FakeOllamaProgram
 from tests.fakes.fake_server_discovery import FakeServerDiscovery
@@ -240,7 +240,7 @@ class _Unit:
         self._owner.asked.append(self._config)
         self._owner.texts.append(text)
         if self._owner.ollama is not None:
-            self._owner.ollama.loaded(self._config.correction_model)
+            self._owner.ollama.loaded(self._config.proofreading.model)
         if self._owner.stop_before_answering:
             raise RunStoppedError()
         if self._owner.error is not None:
@@ -410,7 +410,9 @@ def _windows(config) -> RunWindows:
 
 def _key_of(config, model: str, facts) -> str:
     """Return the proofreading key a run with *model* would write for these settings."""
-    variant = replace(config, correction_provider="ollama", correction_model=model)
+    variant = replace(
+        config, proofreading=replace(config.proofreading, provider="ollama", model=model)
+    )
     return correction_key(variant, _windows(variant), facts)
 
 
@@ -710,9 +712,9 @@ def test_a_model_is_asked_with_the_teachers_settings_and_its_own(tmp_path: Path)
     (ran,) = service.run(config, source, [candidate])
 
     asked = unit.asked[0]
-    assert (asked.correction_provider, asked.correction_model) == ("ollama", "qwen3:8b")
-    assert asked.correction_level == config.correction_level
-    assert asked.explanation_language == config.explanation_language
+    assert (asked.proofreading.provider, asked.proofreading.model) == ("ollama", "qwen3:8b")
+    assert asked.proofreading.level == config.proofreading.level
+    assert asked.proofreading.explanation_language == config.proofreading.explanation_language
     assert unit.texts == [TEXT]
     assert ran.stopped is False and ran.failure is None and ran.own is False
     stored = results.load(text_identity(TEXT), _key_of(config, "qwen3:8b", make_key_facts()))
@@ -937,7 +939,7 @@ def test_a_missing_provider_package_is_a_runtime_error(tmp_path: Path) -> None:
     When   the comparison asks that model, with the unit built as a run builds it
     Then   the missing package raises, as everywhere else in the app
     """
-    config = replace(
+    config = with_settings(
         _config(tmp_path),
         correction_provider="anthropic",
         correction_model="claude-3-5-sonnet-latest",
@@ -977,7 +979,7 @@ def test_proofreading_switched_off_is_a_rows_words(tmp_path: Path) -> None:
     When   a model is asked about a text
     Then   the row says there is nothing to compare, nothing is stored and nothing is asked
     """
-    config = replace(_config(tmp_path), correction_enabled=False)
+    config = with_settings(_config(tmp_path), correction_enabled=False)
     results = _Results()
     service = ModelComparisonService(
         ComparisonParts(
@@ -1190,18 +1192,18 @@ def test_a_model_is_described_by_the_data_flow_of_its_proofreading_alone(tmp_pat
     Then   they hold that provider and model with proofreading on, and recognition and the
            content review off: only the text of the proofreading goes there
     """
-    config = replace(_config(tmp_path), recognition_enabled=True, evaluation_enabled=True)
+    config = with_settings(_config(tmp_path), recognition_enabled=True, evaluation_enabled=True)
     service = _service(tmp_path, unit=_UnitFor())
 
     described = service.data_flow_config(config, _candidate("mistral-large-latest", "mistral"))
 
-    assert (described.correction_provider, described.correction_model) == (
+    assert (described.proofreading.provider, described.proofreading.model) == (
         "mistral",
         "mistral-large-latest",
     )
-    assert described.correction_enabled is True
+    assert described.proofreading.enabled is True
     assert described.recognition_enabled is False
-    assert described.evaluation_enabled is False
+    assert described.review.enabled is False
 
 
 def test_a_stop_event_that_is_set_ends_the_request_of_a_local_model(tmp_path: Path) -> None:
@@ -1216,7 +1218,7 @@ def test_a_stop_event_that_is_set_ends_the_request_of_a_local_model(tmp_path: Pa
     event.set()
     with FakeOllama() as fake:
         fake.install("qwen3:8b")
-        config = replace(
+        config = with_settings(
             _config(tmp_path),
             ollama_url=fake.url,
             correction_model="qwen3:8b",

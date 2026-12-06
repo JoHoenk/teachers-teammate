@@ -211,7 +211,12 @@ class ComparisonCandidates:
         A service elsewhere stays unrated: it has no memory of this computer to fit.
         """
         key = self._key(
-            dataclasses.replace(config, correction_provider=provider, correction_model=model)
+            dataclasses.replace(
+                config,
+                proofreading=dataclasses.replace(
+                    config.proofreading, provider=provider, model=model
+                ),
+            )
         )
         own = source.own(key)
         return Candidate(

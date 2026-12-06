@@ -11,7 +11,8 @@ Which module owns what:
 ``_types.py``        the shapes: :class:`Notice`, :class:`Question`, :class:`FilePrompt`
 ``addons.py``        the reading engines, their downloads and the Add-ons page's installs
 ``app.py``           the app's name, the names of its steps, the update banner, Help and About
-``check.py``         what the Check tab's widgets say around its text
+``check.py``         what the Check tab's widgets say around its text: the prepared page,
+                     the panels beside it, the header and the banners
 ``cli.py``           the command line's help and the lines it prints while it works
 ``credentials.py``   the Settings list of access keys (API keys) and the note under each
 ``dialogs.py``       every message box, question and file picker
@@ -21,15 +22,18 @@ Which module owns what:
 ``menus.py``         the main window's menu bar and what each entry offers
 ``messages.py``      the English wording of every key in the root ``messages.py``
 ``models.py``        this computer, the model fields and their status line, the download warnings
-``privacy.py``       what is sent for a file, the data-flow wording, a remembered answer
+``prompts.py``       the prompt dialogs: a prompt's title and the text it asks for
+``privacy.py``       what is sent for a file, the data-flow wording, hiding personal
+                     information, a remembered answer
 ``report.py``        the banner, the progress lines and the closing block of a run's log
-``review.py``        the review, the proofreading warnings, the prompt dialogs, the queue, the
-                     speed test, sent results
+``review.py``        the review's wording: its categories and the caption above a change
 ``run.py``           what a run says: the battery warning, a stopped file, a file or a stage that
                      failed, where the output goes
 ``servers.py``       an Ollama server: its card, its models and what it answered
+``speed.py``         the speed test: what it asks, how long a model took
 ``settings.py``      the Settings window's page names and the "where to change it" phrases
 ``setup.py``         every sentence of the Setup Assistant's pages
+``warnings.py``      what a proofreading exchange warns about before it runs
 ===================  ==================================================================
 
 Rules that keep it one home:

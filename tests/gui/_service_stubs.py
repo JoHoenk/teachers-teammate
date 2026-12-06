@@ -24,7 +24,7 @@ from teachers_teammate.domain.stages import Stage
 import tempfile
 import threading
 from types import FunctionType
-from typing import TYPE_CHECKING, get_type_hints
+from typing import TYPE_CHECKING, Any, get_type_hints
 
 from teachers_teammate.application.api_keys import ApiKeys
 from teachers_teammate.application.ports import LegacyKeyStore
@@ -71,7 +71,11 @@ from tests.conftest import make_api_keys
 
 if TYPE_CHECKING:
     # The panel pulls Qt in, which the domain- and CLI-level tests' deps do not carry.
+    from teachers_teammate.gui._ai_services import AiServices
     from teachers_teammate.gui._config_panel import ConfigPanel
+    from teachers_teammate.gui._ocr_config_selector import OcrServices
+    from teachers_teammate.gui._window_services import PanelServices
+    from teachers_teammate.gui.setup._context import SetupContext
 
 
 class _CheckedCall:
@@ -178,6 +182,48 @@ def services_of(stub: object) -> AppServices:
     return services
 
 
+def ai_services_of(stub: object) -> AiServices:
+    """Return the AI-service group a section or a hint line asks, over *stub*."""
+    from teachers_teammate.gui.composition import ai_services  # noqa: PLC0415
+
+    return ai_services(services_of(stub))
+
+
+def ocr_services_of(stub: object) -> OcrServices:
+    """Return the OCR-service group a picker or a scan-quality control asks, over *stub*."""
+    from teachers_teammate.gui._ocr_config_selector import OcrServices  # noqa: PLC0415
+
+    return OcrServices(ai=ai_services_of(stub), reader=services_of(stub).reader)
+
+
+def setup_context(stub: object, settings: Mapping[str, object], **overrides: Any) -> SetupContext:
+    """Return the context the Setup Assistant is opened with over *stub*.
+
+    The keyword arguments override the context's own fields (``language``, ``first_start``…).
+    """
+    from teachers_teammate.gui.setup._context import SetupContext  # noqa: PLC0415
+
+    services = services_of(stub)
+    return SetupContext(
+        settings=settings,
+        ai=ai_services_of(stub),
+        ollama=services.ollama,
+        addons=services.addons,
+        anonymization=services.anonymization,
+        reader=services.reader,
+        setup=services.setup,
+        **overrides,
+    )
+
+
+def panel_services_of(stub: object) -> PanelServices:
+    """Return what the batch panel asks of the app, over *stub*."""
+    from teachers_teammate.gui._window_services import panel_services  # noqa: PLC0415
+    from teachers_teammate.gui.composition import window_services  # noqa: PLC0415
+
+    return panel_services(window_services(services_of(stub)))
+
+
 def make_config_panel(service: object | None = None) -> ConfigPanel:
     """Return a config panel whose data flow and requirement checks ask *service*.
 
@@ -186,7 +232,7 @@ def make_config_panel(service: object | None = None) -> ConfigPanel:
     """
     from teachers_teammate.gui._config_panel import ConfigPanel  # noqa: PLC0415
 
-    return ConfigPanel(services_of(service if service is not None else LocalDataFlowStub()))
+    return ConfigPanel(panel_services_of(service if service is not None else LocalDataFlowStub()))
 
 
 def stored_location(record: SentRecord) -> StageLocation:
@@ -510,7 +556,7 @@ class RecommendationServiceStub(LocalDataFlowStub):
 
     def __init__(self) -> None:
         self.detect_calls: list[tuple[str, bool]] = []
-        self.injected_packages_dir = False  # inject_addon_packages_dir was called
+        self.injected_packages_dir = False  # the packages folder was put on sys.path
         self.outdated_addons = False  # an app update left add-ons that wait for an update
         self.addon_updates = 0  # how often update_addons ran
 
@@ -628,7 +674,7 @@ class RecommendationServiceStub(LocalDataFlowStub):
     def addon_packages_dir(self) -> Path:
         return Path(tempfile.gettempdir()) / "teachers-teammate-addons"
 
-    def inject_addon_packages_dir(self) -> None:
+    def make_importable(self) -> None:
         self.injected_packages_dir = True
 
 

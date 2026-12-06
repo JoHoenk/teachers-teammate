@@ -17,7 +17,6 @@ from PySide6.QtWidgets import QPushButton, QWidget
 
 from ..application.documents import WorkedOn, source_id_of
 from ..application.run import RunPreflight
-from ..composition import AppServices
 from ..config import Config
 from ..domain.requirements import MemoryShortfall
 from ..domain.stages import Stage
@@ -30,10 +29,12 @@ from ._config_panel import ConfigPanel
 from ._errors import show_failure, show_notice
 from ._flow_confirm import confirm_data_flow
 from ._privacy_settings import FlowAcknowledgements
+from ._queue_model import QueueModel
 from ._readiness_controller import ReadinessController
 from ._results_table import ResultsTable
 from ._run_controller import RunController
 from ._run_session import RunSession
+from ._window_services import RunStartServices
 
 
 @dataclass(frozen=True)
@@ -43,6 +44,7 @@ class RunStartView:
     #: The window a question belongs to, and the owner of the background work.
     window: QWidget
     config_panel: ConfigPanel
+    queue: QueueModel
     results_table: ResultsTable
     run_button: QPushButton
     say: Callable[[str], None]
@@ -73,10 +75,10 @@ class RunStartController(QObject):
     """The way from the Run button to a started run: requirements, questions, then the worker."""
 
     def __init__(
-        self, app_service: AppServices, *, view: RunStartView, hooks: RunStartHooks
+        self, services: RunStartServices, *, view: RunStartView, hooks: RunStartHooks
     ) -> None:
         super().__init__(view.window)
-        self._app_service = app_service
+        self._services = services
         self._view = view
         self._hooks = hooks
         #: True while the requirement check of a Run / stage re-run is in flight.
@@ -101,7 +103,7 @@ class RunStartController(QObject):
             show_failure(self._view.window, dlg.configuration_error(str(exc)), exc)
             return
         selected = self._view.results_table.selected_source_ids()
-        if not selected and self._view.results_table.queued_source_ids():
+        if not selected and self._view.queue.queued_source_ids():
             return show_notice(self._view.window, dlg.no_files_selected())
         self._check_requirements_then(
             config,
@@ -139,14 +141,14 @@ class RunStartController(QObject):
         """
         # The preflight checks the folder too; asking first answers on the spot, without the
         # background check and the "checking" state it would show.
-        problem = self._app_service.run_checks.output_problem_for_run(config)
+        problem = self._services.run_checks.output_problem_for_run(config)
         if problem is not None:
             show_failure(self._view.window, dlg.output_folder_refused(problem))
             return
         self._preflight_running = True
         self._view.run_button.setEnabled(False)
         self._hooks.run_controller.show_checking()
-        service = self._app_service
+        service = self._services
         recognised = self._hooks.recognised_files()
         run_in_background(
             lambda: service.run_checks.check_run_preflight(
@@ -207,7 +209,7 @@ class RunStartController(QObject):
 
     def _confirm_data_flow_then(self, config: Config, on_ready: Callable[[], None]) -> None:
         """Ask once before a run that sends content away from this computer."""
-        flow = self._app_service.data_flow.describe_data_flow(config)
+        flow = self._services.data_flow.describe_data_flow(config)
         if confirm_data_flow(self._view.window, flow, self._hooks.acknowledgements()):
             on_ready()
 
@@ -230,7 +232,7 @@ class RunStartController(QObject):
         answer = _dialogs.choose(self._view.window, question)
         if answer.choice is None or answer.choice.declines:
             return
-        service = self._app_service
+        service = self._services
         if answer.choice.id == dlg.KEEP_MY_CHANGES:
             service.commands.keep_teacher_work(config, files=worked_on.unanswered)
         elif answer.choice.id == dlg.PROOFREAD_AGAIN:
@@ -247,14 +249,12 @@ class RunStartController(QObject):
 
     def _continue_run(self, config: Config) -> None:
         """Queue the files and start the worker once all requirements are met."""
-        queued_source_ids = self._view.results_table.queued_source_ids()
+        queued_source_ids = self._view.queue.queued_source_ids()
         queue_was_empty = not queued_source_ids
         if queue_was_empty:
-            queued_files = self._app_service.run.collect_input_files(config)
+            queued_files = self._services.run.collect_input_files(config)
             queued_source_ids = [source_id_of(file) for file in queued_files]
-            self._view.results_table.set_queue(
-                self._app_service.documents.queue_entries(config, queued_files)
-            )
+            self._view.queue.set_queue(self._services.documents.queue_entries(config, queued_files))
 
         if not queued_source_ids:
             show_notice(self._view.window, dlg.no_files_found(str(config.input_dir)))
@@ -282,7 +282,7 @@ class RunStartController(QObject):
 
         # One stage by hand: the service builds that config, so the GUI holds no variant of
         # its own that could drift from what a run does.
-        config = self._app_service.run_checks.config_for_stage_run(config, stage)
+        config = self._services.run_checks.config_for_stage_run(config, stage)
 
         # Check before touching the cache: a re-run that cannot work (Ollama stopped, model
         # missing) must not throw away the results that are there.
@@ -305,7 +305,7 @@ class RunStartController(QObject):
             return
         # The question needs the files hashed, which is not work for the GUI thread.
         files = self._hooks.queued_files(selected_source_ids)
-        service = self._app_service
+        service = self._services
         run_in_background(
             lambda: service.documents.worked_on_documents(
                 config, files, run_proofreads=stage == Stage.CORRECTION
@@ -356,9 +356,7 @@ class RunStartController(QObject):
             show_notice(self._view.window, dlg.selection_mismatch())
             return
 
-        failures = self._app_service.commands.invalidate_from_stage(
-            config, files=files, stage=stage
-        )
+        failures = self._services.commands.invalidate_from_stage(config, files=files, stage=stage)
         if failures:
             show_failure(self._view.window, dlg.cache_invalidation_failed(list(failures)))
             return

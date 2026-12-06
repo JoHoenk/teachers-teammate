@@ -21,6 +21,7 @@ import threading
 from typing import TYPE_CHECKING
 
 from ...domain.data_location import online_ocr_reason
+from ...domain.language import Language
 from ...domain.ocr_text import clean_ocr_text
 from ...domain.page_layout import PageReading, ScanBox
 from ...domain.page_preparation import PreparedPage
@@ -80,7 +81,7 @@ class PageReadingService:
         recipe: PreparationRecipe | None,
         reader: PageReader,
         notation: NotationReader,
-        language: str,
+        language: Language,
         stop_event: threading.Event | None = None,
         on_figures: Callable[[RequestFigures], None] | None = None,
     ) -> None:

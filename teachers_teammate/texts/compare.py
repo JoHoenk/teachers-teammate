@@ -7,7 +7,7 @@ one text answered with temperatures above 0 shows differences, not which model i
 
 from __future__ import annotations
 
-from .review import format_span
+from .speed import format_span
 
 #: The window's title, as the Tools entry and the window carry it.
 TITLE = "Compare proofreading models"

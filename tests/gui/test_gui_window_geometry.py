@@ -8,10 +8,10 @@ from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
 
 from teachers_teammate.gui._window_geometry import SCREEN_SHARE, fit_to_screen
 from teachers_teammate.gui.settings import SettingsPage, SettingsWindow
-from teachers_teammate.gui.setup import SetupAssistant, SetupContext
+from teachers_teammate.gui.setup import SetupAssistant
 
 from ._gui_harness import FakeGuiService, drain, settings_context
-from ._service_stubs import services_of
+from ._service_stubs import setup_context
 from ._settings_stubs import SetupAppService
 
 #: A laptop screen with the taskbar taken off.
@@ -79,9 +79,7 @@ def test_the_assistant_fits_a_small_screen(qtbot) -> None:
     When   it is fitted
     Then   the window and its minimum are within the screen, whatever its largest page wants
     """
-    assistant = SetupAssistant(
-        SetupContext(settings={}, app_service=services_of(SetupAppService()), first_start=False)
-    )
+    assistant = SetupAssistant(setup_context(SetupAppService(), {}, first_start=False))
     qtbot.addWidget(assistant)
 
     fit_to_screen(assistant, available=SMALL)
@@ -96,9 +94,7 @@ def test_the_assistant_fits_the_screen_it_is_on_when_it_is_shown(qtbot) -> None:
     When   it is shown on the screen of this run
     Then   it is within the share of that screen the window may take
     """
-    assistant = SetupAssistant(
-        SetupContext(settings={}, app_service=services_of(SetupAppService()), first_start=False)
-    )
+    assistant = SetupAssistant(setup_context(SetupAppService(), {}, first_start=False))
     qtbot.addWidget(assistant)
     assistant.show()
 

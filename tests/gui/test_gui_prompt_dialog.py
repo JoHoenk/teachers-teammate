@@ -6,7 +6,7 @@ import pytest
 from PySide6.QtWidgets import QDialog
 
 from teachers_teammate.domain.correction_prompts import NOTES_LIMIT
-from teachers_teammate.texts import review as txt
+from teachers_teammate.texts import prompts as prompt_text
 from teachers_teammate.gui._config_panel import _ProofreadingDialog, _PromptDialog
 
 from ._service_stubs import make_config_panel
@@ -23,7 +23,7 @@ _STEPS = (
 
 def _dialog(qtbot, prompt: str = "", **kwargs) -> _PromptDialog:
     """Build the content review's instructions dialog as the panel does, and show it."""
-    dlg = _PromptDialog(txt.EVALUATION_PROMPT_DIALOG_TITLE, prompt, **kwargs)
+    dlg = _PromptDialog(prompt_text.EVALUATION_PROMPT_DIALOG_TITLE, prompt, **kwargs)
     qtbot.addWidget(dlg)
     dlg.show()
     return dlg
@@ -34,7 +34,7 @@ def _proofreading_dialog(
 ) -> _ProofreadingDialog:
     """Build the proofreading options dialog as the panel does, and show it."""
     dlg = _ProofreadingDialog(
-        txt.CORRECTION_PROMPT_DIALOG_TITLE,
+        prompt_text.CORRECTION_PROMPT_DIALOG_TITLE,
         notes,
         lambda corrections_only: prompts[:1] if corrections_only else prompts,
         explanations=explanations,
@@ -87,7 +87,7 @@ def test_opens_with_the_editable_builtin_text(qtbot) -> None:
     editor = dlg._editor
     assert editor._edit.toPlainText() == _BUILTIN
     assert not editor._edit.isReadOnly()
-    assert editor._status.text() == txt.BUILTIN_STATUS
+    assert editor._status.text() == prompt_text.BUILTIN_STATUS
     assert editor.prompt() == ""
     assert not editor._reset_btn.isEnabled()
 
@@ -105,14 +105,14 @@ def test_edit_and_reset_to_default(qtbot) -> None:
 
     editor._edit.setPlainText("My own instructions.")
     assert editor.prompt() == "My own instructions."
-    assert editor._status.text() == txt.CUSTOM_STATUS
+    assert editor._status.text() == prompt_text.CUSTOM_STATUS
     assert editor._reset_btn.isEnabled()
 
     editor._reset_btn.click()
 
     assert editor._edit.toPlainText() == _BUILTIN
     assert editor.prompt() == ""
-    assert editor._status.text() == txt.BUILTIN_STATUS
+    assert editor._status.text() == prompt_text.BUILTIN_STATUS
     assert not editor._reset_btn.isEnabled()
 
 
@@ -128,7 +128,7 @@ def test_opens_a_saved_custom_prompt_as_it_is(qtbot) -> None:
 
     editor = dlg._editor
     assert editor._edit.toPlainText() == "Fix it."
-    assert editor._status.text() == txt.CUSTOM_STATUS
+    assert editor._status.text() == prompt_text.CUSTOM_STATUS
     assert editor._reset_btn.isEnabled()
 
 
@@ -175,12 +175,12 @@ def test_the_notes_stop_at_the_limit_and_the_counter_follows(qtbot) -> None:
     """
     dlg = _proofreading_dialog(qtbot)
 
-    assert dlg._notes_counter.text() == txt.notes_counter(0)
+    assert dlg._notes_counter.text() == prompt_text.notes_counter(0)
 
     dlg._notes.setPlainText("x" * (NOTES_LIMIT + 25))
 
     assert len(dlg._notes.toPlainText()) == NOTES_LIMIT
-    assert dlg._notes_counter.text() == txt.notes_counter(NOTES_LIMIT)
+    assert dlg._notes_counter.text() == prompt_text.notes_counter(NOTES_LIMIT)
     assert dlg.notes() == "x" * NOTES_LIMIT
 
 
@@ -307,8 +307,10 @@ def test_the_review_dialog_lists_the_notation_hint(qtbot, monkeypatch) -> None:
         qtbot, monkeypatch, lambda panel: panel._on_configure_evaluation_prompt()
     )
 
-    assert txt.FORMATTED_TEXT_NOTE in fixed
-    assert fixed.index(txt.FORMATTED_TEXT_NOTE) < len(fixed) - len(txt.FORMATTED_TEXT_NOTE)
+    assert prompt_text.FORMATTED_TEXT_NOTE in fixed
+    assert fixed.index(prompt_text.FORMATTED_TEXT_NOTE) < len(fixed) - len(
+        prompt_text.FORMATTED_TEXT_NOTE
+    )
 
 
 @pytest.mark.gui
@@ -321,4 +323,4 @@ def test_the_review_note_is_a_fixed_text(qtbot) -> None:
     panel = make_config_panel()
     qtbot.addWidget(panel)
 
-    assert txt.FORMATTED_TEXT_NOTE in panel._evaluation_fixed_text()
+    assert prompt_text.FORMATTED_TEXT_NOTE in panel._evaluation_fixed_text()

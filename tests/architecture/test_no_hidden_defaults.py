@@ -79,6 +79,14 @@ TOOL_NOTATION_DEFAULTS: dict[str, frozenset[str]] = {
 }
 
 
+#: The functions of the tools that still give a document's language a value: module -> the
+#: functions.  Only shrinks; the app gives none, so a forgotten language fails.
+TOOL_LANGUAGE_DEFAULTS: dict[str, frozenset[str]] = {
+    "tools/evaluation/run/one_request/correction.py": frozenset({"_resolve_prompt"}),
+    "tools/ocr_eval/engine.py": frozenset({"_spec"}),
+}
+
+
 def _sources() -> dict[str, str]:
     """Return every module of the package, by its path from the root."""
     root = repo_root()
@@ -266,6 +274,39 @@ def test_the_notation_of_a_text_is_always_given() -> None:
     }
     off = _off(found, TOOL_NOTATION_DEFAULTS)
     assert off == {}, f"take the notation as a required argument (`module: (now, pinned)`): {off}"
+
+
+def _language_defaults(text: str) -> set[str]:
+    """Return the functions of *text* that give a ``language`` parameter a value."""
+    return {
+        node.name
+        for node in _functions(ast.parse(text))
+        if "language" in _defaulted_parameters(node)
+    }
+
+
+def test_the_language_of_a_document_is_always_given() -> None:
+    """
+    Given  every module of the package, and every module of the tools
+    When   the parameters named ``language`` are read
+    Then   none of the package has a default, and the tools carry only the ones listed: a
+           language nobody named reads as English, so a page is read as one, hidden as one and
+           fingerprinted as one without any error
+    """
+    findings = [
+        f"{name}: {node.name}:{node.lineno}"
+        for name, text in _sources().items()
+        for node in _functions(ast.parse(text))
+        if "language" in _defaulted_parameters(node)
+    ]
+
+    assert not findings, "A document says its language:\n" + "\n".join(findings)
+
+    found = {
+        name: names for name, text in _tool_sources().items() if (names := _language_defaults(text))
+    }
+    off = _off(found, TOOL_LANGUAGE_DEFAULTS)
+    assert off == {}, f"take the language as a required argument (`module: (now, pinned)`): {off}"
 
 
 def _notation_default(node: ast.expr) -> bool:

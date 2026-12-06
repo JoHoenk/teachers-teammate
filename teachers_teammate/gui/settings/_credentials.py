@@ -32,7 +32,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ...composition import AppServices
+from ...application.ai_resources import ProviderService
+from ...application.api_keys import ApiKeys
 from ...domain.credentials import KeyLocation
 from ...messages import message_of
 from ...texts import credentials as keys_text
@@ -68,9 +69,12 @@ class ApiKeyDrafts(QObject):
     #: The key of this environment variable changed (only on a real change).
     changed = Signal(str)
 
-    def __init__(self, app_service: AppServices, parent: QObject | None = None) -> None:
+    def __init__(
+        self, providers: ProviderService, keys: ApiKeys, parent: QObject | None = None
+    ) -> None:
         super().__init__(parent)
-        self._app_service = app_service
+        self._providers = providers
+        self._keys = keys
         #: What the key was when the window first touched it, and what the app held for it then
         #: (``None`` = nothing, so the environment's counts again), which :meth:`discard` puts back.
         self._initial: dict[str, str] = {}
@@ -82,30 +86,28 @@ class ApiKeyDrafts(QObject):
     def titles(self) -> dict[str, str]:
         """Return ``{env_key: title}``: providers that share one key (Mistral, Mistral EU) share a title."""
         names: dict[str, list[str]] = {}
-        for provider in self._app_service.providers.list_providers():
-            env_key = self._app_service.providers.env_key(provider)
+        for provider in self._providers.list_providers():
+            env_key = self._providers.env_key(provider)
             if env_key:
-                names.setdefault(env_key, []).append(
-                    self._app_service.providers.display_name(provider)
-                )
+                names.setdefault(env_key, []).append(self._providers.display_name(provider))
         return {env_key: " · ".join(titles) for env_key, titles in names.items()}
 
     def env_key_of(self, provider: str) -> str:
         """Return the environment variable *provider* reads its key from (``""`` = needs none)."""
-        service = self._app_service.providers
+        service = self._providers
         return service.env_key(provider) if service.provider_needs_key(provider) else ""
 
     def providers_of(self, env_key: str) -> list[str]:
         """Return the providers that read their key from *env_key* (Mistral and Mistral EU share)."""
         return [
             provider
-            for provider in self._app_service.providers.list_providers()
-            if self._app_service.providers.env_key(provider) == env_key
+            for provider in self._providers.list_providers()
+            if self._providers.env_key(provider) == env_key
         ]
 
     def key_url_of(self, env_key: str) -> str:
         """Return the page where a key for *env_key* is created (``""`` when no provider says)."""
-        return self._app_service.providers.key_page(env_key)
+        return self._providers.key_page(env_key)
 
     # ── values ────────────────────────────────────────────────────────────────
 
@@ -115,16 +117,16 @@ class ApiKeyDrafts(QObject):
         The store is read once, at start-up: a keychain read can ask the user to unlock it, so
         it never happens while this window is open.
         """
-        return self._app_service.keys.key(env_key) if env_key else ""
+        return self._keys.key(env_key) if env_key else ""
 
     def set_outside_app(self, env_key: str) -> bool:
         """Return whether the key was set outside the app, i.e. exported before it started."""
-        return self._app_service.keys.set_outside_app(env_key)
+        return self._keys.set_outside_app(env_key)
 
     def location(self) -> KeyLocation:
         """Return where a saved key would be kept (asked once per window)."""
         if self._location is None:
-            self._location = self._app_service.keys.location()
+            self._location = self._keys.location()
         return self._location
 
     def set(self, env_key: str, value: str) -> None:
@@ -138,7 +140,7 @@ class ApiKeyDrafts(QObject):
         if value == self.value(env_key).strip():
             return
         self._snapshot(env_key)
-        self._app_service.keys.remember(env_key, value)
+        self._keys.remember(env_key, value)
         self.changed.emit(env_key)
 
     def remove(self, env_key: str) -> None:
@@ -150,7 +152,7 @@ class ApiKeyDrafts(QObject):
         if env_key in self._initial:
             return
         self._initial[env_key] = self.value(env_key).strip()
-        self._held_before[env_key] = self._app_service.keys.held(env_key)
+        self._held_before[env_key] = self._keys.held(env_key)
 
     # ── leaving the window ────────────────────────────────────────────────────
 
@@ -171,11 +173,11 @@ class ApiKeyDrafts(QObject):
                 continue
             try:
                 if final:
-                    location = self._app_service.keys.save(env_key, final)
+                    location = self._keys.save(env_key, final)
                     if location is KeyLocation.KEY_FILE and self.location() is KeyLocation.KEYCHAIN:
                         in_file.append(env_key)
                 else:
-                    self._app_service.keys.forget(env_key)
+                    self._keys.forget(env_key)
             except OSError as exc:
                 # The other keys are still saved; the caller names this one.
                 not_saved.append(env_key)
@@ -192,7 +194,7 @@ class ApiKeyDrafts(QObject):
         """
         restored = list(self._held_before)
         for env_key, before in self._held_before.items():
-            self._app_service.keys.remember(env_key, before)
+            self._keys.remember(env_key, before)
         self._initial.clear()
         self._held_before.clear()
         return restored
@@ -219,7 +221,7 @@ def store_key_drafts(drafts: ApiKeyDrafts, parent: QWidget | None = None) -> Non
         show_notice(parent, dlg.key_not_in_keychain(services(stored.in_file)))
 
 
-def discard_key_drafts(drafts: ApiKeyDrafts, app_service: AppServices) -> None:
+def discard_key_drafts(drafts: ApiKeyDrafts, providers: ProviderService) -> None:
     """Put the keys back and forget the model lists fetched with the discarded keys.
 
     A list fetched with a key that is no longer in use says nothing about the next one, so it
@@ -227,7 +229,7 @@ def discard_key_drafts(drafts: ApiKeyDrafts, app_service: AppServices) -> None:
     """
     for env_key in drafts.discard():
         for provider in drafts.providers_of(env_key):
-            app_service.providers.invalidate_model_cache(provider, "")
+            providers.invalidate_model_cache(provider, "")
 
 
 class ApiKeyRow(QWidget):
@@ -381,14 +383,14 @@ class CredentialsGroup(QGroupBox):
 
     def __init__(
         self,
-        app_service: AppServices,
+        providers: ProviderService,
+        keys: ApiKeys,
         parent: QWidget | None = None,
         *,
         drafts: ApiKeyDrafts | None = None,
     ) -> None:
         super().__init__(keys_text.GROUP_TITLE, parent)
-        self._app_service = app_service
-        self.drafts = drafts or ApiKeyDrafts(app_service, parent=self)
+        self.drafts = drafts or ApiKeyDrafts(providers, keys, parent=self)
         layout = QVBoxLayout(self)
 
         in_keychain = self.drafts.location() is KeyLocation.KEYCHAIN

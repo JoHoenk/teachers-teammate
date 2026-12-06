@@ -16,7 +16,6 @@ from ..domain.requirements import IssueKind, RequirementIssue
 from ..domain.stages import Stage
 from ..texts import addons, fixes
 from ..texts import main_window as win
-from ..texts import review as txt
 from ..texts.issues import issue_text
 from .settings._page import (
     FOCUS_ADDON_UPDATE,
@@ -120,7 +119,11 @@ def _ollama_fix(issue: RequirementIssue) -> Fix | None:
             )
         return Fix(
             fixes.OLLAMA_NOT_RUNNING,
-            (FixAction(fixes.CHECK_AGAIN, command=COMMAND_RETRY, tooltip=txt.OLLAMA_SERVICE_HINT),),
+            (
+                FixAction(
+                    fixes.CHECK_AGAIN, command=COMMAND_RETRY, tooltip=fixes.OLLAMA_SERVICE_HINT
+                ),
+            ),
         )
     if kind is IssueKind.OLLAMA_UNREACHABLE:
         return Fix(
@@ -172,7 +175,7 @@ def fix_for(
     issue: RequirementIssue,
     display_name: Callable[[str], str],
     *,
-    language: str = "",
+    language: str,
 ) -> Fix:
     """Return the line and the buttons for *issue*, found in *stage*.
 

@@ -18,7 +18,7 @@ from teachers_teammate.domain.text import text_of
 from teachers_teammate.messages import check_cannot_connect, detail
 from teachers_teammate.run_rules import ollama_models
 from teachers_teammate.texts.issues import issue_text
-from tests.conftest import fake_reader_store, make_config
+from tests.conftest import fake_reader_store, make_config, with_settings
 from tests.fakes.fake_addon_packages import FakeAddonPackages
 from tests.fakes.fake_hardware_probe import FakeHardwareProbe
 from tests.fakes.fake_input_reader import FakeInputReader
@@ -628,9 +628,9 @@ def test_output_problem_for_text_files_in_input_folder(tmp_path: Path) -> None:
     )
 
     assert problem(inside) is FolderProblem.TEXT_IN_INPUT
-    assert problem(dataclasses.replace(inside, text_enabled=False, docx_enabled=True)) is None
+    assert problem(with_settings(inside, text_enabled=False, docx_enabled=True)) is None
     assert problem(dataclasses.replace(inside, output_dir=tmp_path / "out")) is None
-    assert problem(dataclasses.replace(inside, text_enabled=False, text_anonymized_enabled=True))
+    assert problem(with_settings(inside, text_enabled=False, text_anonymized_enabled=True))
 
 
 def test_the_bare_readiness_question_leaves_the_output_folder_out(tmp_path: Path) -> None:
@@ -700,7 +700,7 @@ def test_stage_requirements_report_a_missing_provider_package_before_asking_the_
            the provider so the app can open the providers tab with it ticked
     """
     svc = _make_svc(addons=FakeAddonPackages(installed=False))
-    cfg = dataclasses.replace(
+    cfg = with_settings(
         _ollama_config(tmp_path), correction_provider="mistral", correction_model="m"
     )
 
@@ -722,7 +722,7 @@ def test_stage_requirements_report_a_missing_api_key_after_the_package_check(
     """
     installed = _make_svc(addons=FakeAddonPackages())
     absent = _make_svc(addons=FakeAddonPackages(installed=False))
-    cfg = dataclasses.replace(
+    cfg = with_settings(
         _ollama_config(tmp_path), correction_provider="mistral_eu", correction_model="m"
     )
     monkeypatch.delenv("MISTRAL_API_KEY", raising=False)
@@ -751,7 +751,7 @@ def test_stage_requirements_ask_for_the_add_on_update_after_an_app_update(
         model_store=fake_reader_store(tmp_path / "models"),
         addons=FakeAddonPackages(imports=(), outdated=True),
     )
-    cfg = dataclasses.replace(
+    cfg = with_settings(
         _ollama_config(tmp_path), correction_provider="mistral", correction_model="m"
     )
 
@@ -807,7 +807,7 @@ def test_an_outdated_folder_without_the_needed_add_on_changes_nothing(tmp_path: 
     Then   the package is reported missing as before (installing it is the fix)
     """
     svc = _make_svc(addons=FakeAddonPackages(installed=False, outdated=True))
-    cfg = dataclasses.replace(
+    cfg = with_settings(
         _ollama_config(tmp_path), correction_provider="mistral", correction_model="m"
     )
 
@@ -992,7 +992,7 @@ def test_stage_requirements_carry_the_models_to_download(tmp_path: Path) -> None
         )[0]
 
     assert model_issue.kind is IssueKind.MODEL_MISSING
-    assert model_issue.models == (cfg.effective_correction_model,)
+    assert model_issue.models == (cfg.proofreading.effective_model,)
     assert name_issue.kind is IssueKind.NAME_DETECTION_MISSING
     assert name_issue.models == (svc.anonymization.spacy_model_for_language("German"),)
 

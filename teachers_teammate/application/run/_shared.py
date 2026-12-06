@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import threading
 
+from ...domain.language import Language
 from ...domain.run_events import Events, StepSource, StepStarted
 from ...domain.stages import ProgressStage, Stage
 from ...exceptions import StageError, StageErrorKind, stop_requested
@@ -34,7 +35,7 @@ class StageShared:
 
     sampler: StepSampler
     cache_service: CacheReconciliationService
-    language: str
+    language: Language
     events: Events
     source_id: Callable[[Path], str]
     """The run's id of a file, which every event a row is keyed by carries."""

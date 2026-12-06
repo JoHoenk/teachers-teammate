@@ -13,10 +13,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from ..messages import Message, MessageKey, plain_text, render_all, set_renderer
-from . import addons, compare, credentials, dialogs, models, review, run, servers
-
-#: The language the app speaks.  Only English exists so far.
-ENGLISH = "en"
+from . import addons, compare, credentials, dialogs, models, run, servers, speed, warnings
 
 
 def _constant(sentence: str) -> Callable[[], str]:
@@ -67,7 +64,7 @@ _RENDERERS: dict[MessageKey, Callable[..., str]] = {
     MessageKey.MODEL_LIST_UNREADABLE: _constant(models.MODEL_LIST_UNREADABLE),
     MessageKey.MODEL_LIST_ERROR: models.model_list_error,
     # ── The saved work ────────────────────────────────────────────────────────
-    MessageKey.WORK_SAVED_BY_NEWER_VERSION: review.work_saved_by_newer_version,
+    MessageKey.WORK_SAVED_BY_NEWER_VERSION: run.work_saved_by_newer_version,
     # ── A run that broke off as a whole, or did not start ─────────────────────
     MessageKey.RUN_BROKE_OFF: _constant(run.RUN_BROKE_OFF),
     MessageKey.RUN_NOT_READY: run.not_ready,
@@ -103,23 +100,23 @@ _RENDERERS: dict[MessageKey, Callable[..., str]] = {
     MessageKey.PDF_TEXT_LAYER_IGNORED: _constant(run.PDF_TEXT_LAYER_IGNORED),
     MessageKey.PDF_TEXT_LAYER_PAGE: run.text_layer_page_note,
     # ── What a proofreading and a content review say about their answers ──────
-    MessageKey.FRAMING_WARNING: _constant(review.FRAMING_WARNING),
-    MessageKey.LOST_TEXT_WARNING: _constant(review.LOST_TEXT_WARNING),
-    MessageKey.ADDED_TEXT_WARNING: _constant(review.ADDED_TEXT_WARNING),
-    MessageKey.UNSTYLED_WARNING: _constant(review.UNSTYLED_WARNING),
-    MessageKey.EXPLANATIONS_MISSING: _constant(review.EXPLANATIONS_MISSING),
-    MessageKey.CORRECT_FAILED: _constant(review.CORRECT_FAILED),
-    MessageKey.UNCLEAR_FAILED: _constant(review.UNCLEAR_FAILED),
-    MessageKey.PROOFREADING_FAILED: _constant(review.PROOFREADING_FAILED),
-    MessageKey.PROOFREADING_NO_ANSWER: _constant(review.PROOFREADING_NO_ANSWER),
-    MessageKey.CHUNK_FAILURE: _constant(review.CHUNK_FAILURE),
-    MessageKey.CORRECTION_FAILED: review.correction_failed,
-    MessageKey.LEFT_OUT: review.left_out_warning,
-    MessageKey.LEFT_OUT_ONE: review.left_out_warning_one,
-    MessageKey.TOO_LONG_FOR_REVIEW: _constant(review.TOO_LONG_FOR_REVIEW_WARNING),
-    MessageKey.EVALUATION_FAILED: review.evaluation_failed,
-    MessageKey.REVIEW_UNMATCHED: _constant(review.REVIEW_UNMATCHED),
-    MessageKey.PERSONAL_INFO_STILL_HIDDEN: review.personal_info_still_hidden,
+    MessageKey.FRAMING_WARNING: _constant(warnings.FRAMING_WARNING),
+    MessageKey.LOST_TEXT_WARNING: _constant(warnings.LOST_TEXT_WARNING),
+    MessageKey.ADDED_TEXT_WARNING: _constant(warnings.ADDED_TEXT_WARNING),
+    MessageKey.UNSTYLED_WARNING: _constant(warnings.UNSTYLED_WARNING),
+    MessageKey.EXPLANATIONS_MISSING: _constant(warnings.EXPLANATIONS_MISSING),
+    MessageKey.CORRECT_FAILED: _constant(warnings.CORRECT_FAILED),
+    MessageKey.UNCLEAR_FAILED: _constant(warnings.UNCLEAR_FAILED),
+    MessageKey.PROOFREADING_FAILED: _constant(warnings.PROOFREADING_FAILED),
+    MessageKey.PROOFREADING_NO_ANSWER: _constant(warnings.PROOFREADING_NO_ANSWER),
+    MessageKey.CHUNK_FAILURE: _constant(warnings.CHUNK_FAILURE),
+    MessageKey.CORRECTION_FAILED: warnings.correction_failed,
+    MessageKey.LEFT_OUT: warnings.left_out_warning,
+    MessageKey.LEFT_OUT_ONE: warnings.left_out_warning_one,
+    MessageKey.TOO_LONG_FOR_REVIEW: _constant(warnings.TOO_LONG_FOR_REVIEW_WARNING),
+    MessageKey.EVALUATION_FAILED: warnings.evaluation_failed,
+    MessageKey.REVIEW_UNMATCHED: _constant(warnings.REVIEW_UNMATCHED),
+    MessageKey.PERSONAL_INFO_STILL_HIDDEN: warnings.personal_info_still_hidden,
     MessageKey.CONTEXT_TRUNCATED: _constant(run.CONTEXT_TRUNCATED),
     # ── What a run says while it works ────────────────────────────────────────
     MessageKey.EVALUATION_NEEDS_CORRECTION: _constant(run.EVALUATION_NEEDS_CORRECTION),
@@ -127,7 +124,7 @@ _RENDERERS: dict[MessageKey, Callable[..., str]] = {
     MessageKey.ANONYMIZER_EXTRA_MODEL_MISSING: addons.extra_model_missing,
     MessageKey.ANONYMIZER_EXTRA_MODEL_UNKNOWN: addons.extra_model_language_unknown,
     # ── What a run says about a stored review and its own output ──────────────
-    MessageKey.REVIEW_DOES_NOT_FIT: _constant(review.REVIEW_DOES_NOT_FIT),
+    MessageKey.REVIEW_DOES_NOT_FIT: _constant(warnings.REVIEW_DOES_NOT_FIT),
     MessageKey.OUTPUT_NOT_SAVED: run.output_not_saved,
     MessageKey.DOCX_FAILED: run.docx_failed,
     MessageKey.TEXT_FILES_FAILED: run.text_files_failed,
@@ -154,8 +151,8 @@ _RENDERERS: dict[MessageKey, Callable[..., str]] = {
     MessageKey.PROOFREADING_NOT_COMPARED: _constant(compare.PROOFREADING_NOT_COMPARED),
     MessageKey.MARKS_NOT_REPLACED: compare.marks_not_replaced,
     # ── The speed test ───────────────────────────────────────────────────────
-    MessageKey.SPEED_NO_TOKEN_COUNTS_PAGE: _constant(review.SPEED_NO_TOKEN_COUNTS_PAGE),
-    MessageKey.SPEED_NO_TOKEN_COUNTS_PARAGRAPH: _constant(review.SPEED_NO_TOKEN_COUNTS_PARAGRAPH),
+    MessageKey.SPEED_NO_TOKEN_COUNTS_PAGE: _constant(speed.SPEED_NO_TOKEN_COUNTS_PAGE),
+    MessageKey.SPEED_NO_TOKEN_COUNTS_PARAGRAPH: _constant(speed.SPEED_NO_TOKEN_COUNTS_PARAGRAPH),
     # ── The settings file and the command line ───────────────────────────────
     MessageKey.CONFIG_FILE_MISSING: run.config_file_missing,
     MessageKey.CONFIG_FILE_UNREADABLE: run.config_file_unreadable,
@@ -183,8 +180,6 @@ def _value(value: object) -> object:
     return value
 
 
-def install(language: str = ENGLISH) -> None:
-    """Make ``str(message)`` answer with the sentence, in *language*; only English exists."""
-    if language != ENGLISH:
-        raise ValueError(f"no wording for {language}")
+def install() -> None:
+    """Make ``str(message)`` answer with the sentence; the app's own wording is English."""
     set_renderer(render)

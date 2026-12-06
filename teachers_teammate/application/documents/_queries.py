@@ -174,7 +174,7 @@ class DocumentQueries:
             return None
         if not config.scan_marks:
             view = replace(view, reading_layout=())
-        if not config.skip_task_text:
+        if not config.proofreading.skip_task_text:
             # The run proofreads the printed text too, so nothing is shown as left alone.
             view = replace(view, task_marks=(), not_task=())
         return check_document_of(view)
@@ -276,8 +276,8 @@ class DocumentQueries:
                     ocr_config_hash=state.ocr_config_hash,
                     correction_config_hash=expected_correction_hash,
                     eval_config_hash=state.eval_config_hash,
-                    correction_enabled=config.correction_enabled,
-                    evaluation_enabled=config.evaluation_enabled,
+                    correction_enabled=config.proofreading.enabled,
+                    evaluation_enabled=config.review.enabled,
                 ),
             )
             applies = texts.corrections is not None
@@ -316,7 +316,7 @@ class DocumentQueries:
             transcription=view.transcription,
             corrected=view.corrected,
             anonymize=self._sent_text_anonymizer(config),
-            preview_extracted=config.anonymization_enabled,
+            preview_extracted=config.anonymizer.enabled,
             correction=self._sent_correction(config),
             evaluation_prompt=self._sent_evaluation_prompt(
                 config, normalize_text_format(view.text_format)
@@ -331,9 +331,9 @@ class DocumentQueries:
         must show the text as written.
         """
 
-        if not config.anonymization_enabled:
+        if not config.anonymizer.enabled:
             return None
-        anon_config = config.anonymizer_config
+        anon_config = config.anonymizer.resolved
         language = config.language
         return lambda text: self._anonymization.anonymize_text(text, language, anon_config)
 
@@ -346,18 +346,18 @@ class DocumentQueries:
         """
         lines = parameters(
             config.language,
-            level=config.correction_level or DEFAULT_LEVEL,
-            explanation_language=config.explanation_language,
+            level=config.proofreading.level or DEFAULT_LEVEL,
+            explanation_language=config.proofreading.explanation_language,
         )
         return CorrectionInstructions(
             prompts=proofreading_prompts(config),
-            notes=f"{lines}{notes_block(config.correction_notes)}",
+            notes=f"{lines}{notes_block(config.proofreading.notes)}",
         )
 
     def _sent_evaluation_prompt(self, config: Config, text_format: TextFormat) -> str:
         """Return the instructions the evaluator sends, or ``""`` when it sends none."""
 
-        prompt = config.evaluate_prompt or DEFAULTS["evaluate_prompt"]
+        prompt = config.review.prompt or DEFAULTS["evaluate_prompt"]
         return review_system(prompt, text_format)
 
     @staticmethod

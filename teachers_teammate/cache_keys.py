@@ -109,13 +109,13 @@ def anonymization_fingerprint(config: Config, facts: KeyFacts) -> tuple[str, ...
     already sent cannot be unsent.  The window compares the settings instead
     (:func:`privacy_key`).
     """
-    if not config.anonymization_enabled:
+    if not config.anonymizer.enabled:
         return ()
     # Deliberately without the installed models: hashing must not import spaCy.  So the key
     # holds the model the settings ask for, whether or not it is downloaded; downloading a
     # missing automatic model later does not change it.
     resolved, _notice = resolve_anonymizer_config(
-        config.anonymizer_config,
+        config.anonymizer.resolved,
         document_language=config.language,
         system_language=facts.system_language(),
     )
@@ -151,15 +151,15 @@ def sent_record(
     host.  An online provider has none: its region is what the provider declares.
     """
     if stage == Stage.EVALUATION:
-        provider, model = config.evaluate_provider, config.effective_evaluate_model
+        provider, model = config.review.provider, config.review.effective_model
     else:
-        provider, model = config.correction_provider, config.effective_correction_model
+        provider, model = config.proofreading.provider, config.proofreading.effective_model
     return SentRecord(
         provider=provider,
         model=model,
         endpoint=ollama_host(config.ollama_url) if is_self_hosted(provider) else "",
         names_hidden=names_hidden,
-        hiding_on=config.anonymization_enabled,
+        hiding_on=config.anonymizer.enabled,
         privacy=privacy_key(config, facts),
     )
 
@@ -171,12 +171,12 @@ def window_fingerprint(config: Config, windows: RunWindows | None = None) -> tup
     Without them only the settings are known, which gives the pinned window and the base step
     for ``"auto"`` — the same key a run at the base window produces.
     """
-    if not is_self_hosted(config.correction_provider):
+    if not is_self_hosted(config.proofreading.provider):
         return ()
     window = (
         windows.proofreading
         if windows is not None
-        else window_from_setting(config.proofreading_context)
+        else window_from_setting(config.proofreading.context)
     )
     return (f"num-ctx-{window}",)
 
@@ -190,7 +190,7 @@ def evaluation_window_fingerprint(
     of a smaller window must not be reused.  An online provider brings its own window, which the
     app does not set.
     """
-    if not is_self_hosted(config.evaluate_provider) or windows is None:
+    if not is_self_hosted(config.review.provider) or windows is None:
         return ()
     return (f"num-ctx-{windows.evaluation}",)
 
@@ -206,18 +206,18 @@ def correction_key(config: Config, windows: RunWindows | None, facts: KeyFacts) 
     # profile are what decide the requests, so both key the cache.  The profile carries every
     # temperature, the thinking and the sampling values of the steps, so a change of any of them
     # invalidates the cached corrections of that model and no other.
-    profile = config.correction_profile
+    profile = config.proofreading.profile
     return compute_config_hash(
         Stage.CORRECTION,
-        config.correction_provider,
-        config.effective_correction_model,
+        config.proofreading.provider,
+        config.proofreading.effective_model,
         config.language,
-        facts.exchange_identity(profile, steps=config.correction_steps),
+        facts.exchange_identity(profile, steps=config.proofreading.steps),
         # What the teacher set changes the answer itself, so it belongs in the key.
-        config.correction_level,
-        config.explanation_language,
-        config.correction_output,
-        config.correction_notes.strip(),
+        config.proofreading.level,
+        config.proofreading.explanation_language,
+        config.proofreading.output_mode,
+        config.proofreading.notes.strip(),
         # The window decides how a long text is split into requests, so a changed window must
         # proofread again.  Only an Ollama corrector uses it (an online provider has its own),
         # and only the window it really gets counts: a setting above the cap changes nothing.
@@ -236,7 +236,7 @@ def with_task_text(config: Config, key: str, task_text: Sequence[str]) -> str:
     no other.  A document that leaves nothing alone, and every document while
     ``skip_task_text`` is off, keeps the settings key itself.
     """
-    if not task_text or not config.skip_task_text:
+    if not task_text or not config.proofreading.skip_task_text:
         return key
     return compute_config_hash(key, *task_text)
 
@@ -248,13 +248,13 @@ def review_key(config: Config, windows: RunWindows | None = None) -> str:
     """
     return compute_config_hash(
         Stage.EVALUATION,
-        config.evaluate_provider,
-        config.effective_evaluate_model,
+        config.review.provider,
+        config.review.effective_model,
         config.language,
-        config.evaluate_prompt,
+        config.review.prompt,
         review_wording(),
-        format(config.evaluate_temperature, "g"),
-        str(config.evaluate_think),
+        format(config.review.temperature, "g"),
+        str(config.review.think),
         *evaluation_window_fingerprint(config, windows),
     )
 
@@ -280,6 +280,6 @@ def expected_hashes(
             config, correction_key(config, windows, facts), task_text
         ),
         eval_config_hash=review_key(config, windows),
-        correction_enabled=config.correction_enabled,
-        evaluation_enabled=config.evaluation_enabled,
+        correction_enabled=config.proofreading.enabled,
+        evaluation_enabled=config.review.enabled,
     )

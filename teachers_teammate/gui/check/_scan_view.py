@@ -22,7 +22,6 @@ from PySide6.QtWidgets import (
 
 from ...domain.page_layout import Mark
 from ...texts import check as check_text
-from ...texts import review as txt
 from .. import _theme
 from .._image_utils import load_pixmap
 from .._image_view import ZoomableImageView
@@ -550,7 +549,7 @@ class ScanPane(QWidget):
         """
         has_original = any(path is not None and path.is_file() for path in originals)
         self._steps = steps
-        offered = has_original and (steps is None or txt.preparation_changed_pages(steps))
+        offered = has_original and (steps is None or check_text.preparation_changed_pages(steps))
         self._switch.setVisible(offered)
         if not offered and self._original_btn.isChecked():
             self._prepared_btn.setChecked(True)  # toggled() takes the originals off the view
@@ -578,7 +577,7 @@ class ScanPane(QWidget):
         if self._original_btn.isChecked() and not self._switch.isHidden():
             text = check_text.SCAN_SHOWING_ORIGINAL
         elif self._steps is not None:
-            text = txt.prepared_caption(self._steps)
+            text = check_text.prepared_caption(self._steps)
         else:
             self._caption.setVisible(False)
             return

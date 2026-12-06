@@ -58,8 +58,8 @@ def test_all_methods_produce_existing_file(
     When   preprocess() is called on a valid PNG
     Then   the returned output path exists on disk
     """
-    out, _ = _pipeline(tmp_dir=tmp_path, method=method).preprocess(sample_png)
-    assert out.exists()
+    page = _pipeline(tmp_dir=tmp_path, method=method).preprocess(sample_png)
+    assert page.path.exists()
 
 
 def test_none_method_returns_original_path(tmp_path: Path, sample_png: Path) -> None:
@@ -68,9 +68,9 @@ def test_none_method_returns_original_path(tmp_path: Path, sample_png: Path) -> 
     When   preprocess() is called
     Then   the original file path is returned unchanged and the steps list is empty
     """
-    out, steps = _pipeline(tmp_dir=tmp_path, method=PreprocessMethod.NONE).preprocess(sample_png)
-    assert out == sample_png
-    assert steps == []
+    page = _pipeline(tmp_dir=tmp_path, method=PreprocessMethod.NONE).preprocess(sample_png)
+    assert page.path == sample_png
+    assert page.steps == ()
 
 
 def test_none_method_applies_the_rotation_tag(tmp_path: Path) -> None:
@@ -84,12 +84,12 @@ def test_none_method_applies_the_rotation_tag(tmp_path: Path) -> None:
 
     source = _jpeg_with_tags(tmp_path / "photo.jpg", orientation=6, camera=True)
 
-    out, steps = _pipeline(tmp_dir=tmp_path, method=PreprocessMethod.NONE).preprocess(source)
+    page = _pipeline(tmp_dir=tmp_path, method=PreprocessMethod.NONE).preprocess(source)
 
-    assert out != source
-    assert out.suffix == ".png"
-    assert steps == [TURNED_BY_TAG]
-    with Image.open(out) as image:
+    assert page.path != source
+    assert page.path.suffix == ".png"
+    assert page.steps == (TURNED_BY_TAG,)
+    with Image.open(page.path) as image:
         assert image.size == (100, 200)
 
 
@@ -104,10 +104,10 @@ def test_none_method_passes_a_jpeg_without_a_turn_on_unchanged(
     """
     source = _jpeg_with_tags(tmp_path / "photo.jpg", orientation=orientation, camera=True)
 
-    out, steps = _pipeline(tmp_dir=tmp_path, method=PreprocessMethod.NONE).preprocess(source)
+    page = _pipeline(tmp_dir=tmp_path, method=PreprocessMethod.NONE).preprocess(source)
 
-    assert out == source
-    assert steps == []
+    assert page.path == source
+    assert page.steps == ()
 
 
 def test_auto_method_returns_different_path(tmp_path: Path, sample_png: Path) -> None:
@@ -116,8 +116,8 @@ def test_auto_method_returns_different_path(tmp_path: Path, sample_png: Path) ->
     When   preprocess() is called
     Then   the returned output path differs from the input path
     """
-    out, _ = _pipeline(tmp_dir=tmp_path).preprocess(sample_png)
-    assert out != sample_png
+    page = _pipeline(tmp_dir=tmp_path).preprocess(sample_png)
+    assert page.path != sample_png
 
 
 def test_auto_method_hands_ollama_a_gray_page_and_lists_it(
@@ -130,10 +130,10 @@ def test_auto_method_hands_ollama_a_gray_page_and_lists_it(
     """
     import cv2  # noqa: PLC0415
 
-    out, steps = _pipeline(tmp_dir=tmp_path, engine="ollama").preprocess(sample_png)
+    page = _pipeline(tmp_dir=tmp_path, engine="ollama").preprocess(sample_png)
 
-    assert "grayscale" in steps
-    assert cv2.imread(str(out), cv2.IMREAD_UNCHANGED).ndim == 2
+    assert "grayscale" in page.steps
+    assert cv2.imread(str(page.path), cv2.IMREAD_UNCHANGED).ndim == 2
 
 
 def test_auto_method_keeps_colour_for_the_built_in_reader(tmp_path: Path, sample_png: Path) -> None:
@@ -144,10 +144,10 @@ def test_auto_method_keeps_colour_for_the_built_in_reader(tmp_path: Path, sample
     """
     import cv2  # noqa: PLC0415
 
-    out, steps = _pipeline(tmp_dir=tmp_path, engine="ppocr").preprocess(sample_png)
+    page = _pipeline(tmp_dir=tmp_path, engine="ppocr").preprocess(sample_png)
 
-    assert steps == []
-    assert cv2.imread(str(out), cv2.IMREAD_UNCHANGED).shape[2] == 3
+    assert page.steps == ()
+    assert cv2.imread(str(page.path), cv2.IMREAD_UNCHANGED).shape[2] == 3
 
 
 def test_save_steps_creates_snapshots_of_the_steps_that_acted(
@@ -158,9 +158,9 @@ def test_save_steps_creates_snapshots_of_the_steps_that_acted(
     When   preprocess() is called
     Then   a JPEG snapshot named after the step is written to tmp_dir
     """
-    _, steps = _pipeline(tmp_dir=tmp_path, save_steps=True).preprocess(sample_png)
+    page = _pipeline(tmp_dir=tmp_path, save_steps=True).preprocess(sample_png)
 
-    assert steps == ["grayscale"]
+    assert page.steps == ("grayscale",)
     assert [p.name for p in tmp_path.glob("*_step*.jpg")] == ["sample_step1_grayscale.jpg"]
 
 
@@ -172,8 +172,8 @@ def test_output_is_openable_by_pil(tmp_path: Path, sample_png: Path) -> None:
     """
     from PIL import Image  # noqa: PLC0415
 
-    out, _ = _pipeline(tmp_dir=tmp_path).preprocess(sample_png)
-    with Image.open(out) as img:
+    page = _pipeline(tmp_dir=tmp_path).preprocess(sample_png)
+    with Image.open(page.path) as img:
         assert img.size[0] > 0
 
 
@@ -188,10 +188,10 @@ def test_the_prepared_page_is_a_lossless_png_at_the_size_of_the_scan(
     """
     from PIL import Image  # noqa: PLC0415
 
-    out, _ = _pipeline(tmp_dir=tmp_path, engine="ppocr").preprocess(sample_png)
+    page = _pipeline(tmp_dir=tmp_path, engine="ppocr").preprocess(sample_png)
 
-    assert out.suffix == ".png"
-    with Image.open(out) as prepared, Image.open(sample_png) as source:
+    assert page.path.suffix == ".png"
+    with Image.open(page.path) as prepared, Image.open(sample_png) as source:
         assert prepared.format == "PNG"
         assert prepared.size == source.size
 
@@ -229,11 +229,11 @@ def test_preprocessor_writes_output_alongside_source_when_no_tmp_dir(sample_png:
     When   preprocess() is called
     Then   the output file is placed in the same directory as the source image
     """
-    out, steps = _pipeline(tmp_dir=None).preprocess(sample_png)
+    page = _pipeline(tmp_dir=None).preprocess(sample_png)
 
-    assert out.parent == sample_png.parent
-    assert out.exists()
-    assert len(steps) >= 1
+    assert page.path.parent == sample_png.parent
+    assert page.path.exists()
+    assert len(page.steps) >= 1
 
 
 def test_preprocessor_dpi_failure_prints_warning(
@@ -258,9 +258,9 @@ def test_preprocessor_dpi_failure_prints_warning(
         mock_ctx.__enter__.return_value = MagicMock()
         mock_ctx.__exit__.side_effect = Exception("disk full")
         mock_pil.open.return_value = mock_ctx
-        out, _steps = p.preprocess(sample_png)
+        page = p.preprocess(sample_png)
 
-    assert out.exists()
+    assert page.path.exists()
     assert any("dpi" in r.message.lower() for r in caplog.records)
 
 
@@ -283,10 +283,10 @@ def test_non_ascii_path_is_read_and_written(tmp_path: Path, sample_png: Path) ->
         patch("teachers_teammate.infrastructure.image_io.cv2.imread", ascii_only),
         patch("teachers_teammate.infrastructure.image_io.cv2.imwrite", ascii_only),
     ):
-        out, _ = _pipeline(tmp_dir=tmp_path, save_steps=True).preprocess(src)
+        page = _pipeline(tmp_dir=tmp_path, save_steps=True).preprocess(src)
 
-    assert out.name == "märz_page0_preprocessed.png"
-    assert out.stat().st_size > 0
+    assert page.path.name == "märz_page0_preprocessed.png"
+    assert page.path.stat().st_size > 0
     assert list(tmp_path.glob("märz_page0_step*.jpg"))
 
 
@@ -373,10 +373,10 @@ def test_a_step_that_does_not_act_is_neither_listed_nor_snapshotted(
 
     pipeline = StepPipeline([_Declines(), _Gray()], tmp_dir=tmp_path, save_steps=True)
 
-    out, names = pipeline.preprocess(sample_png)
+    page = pipeline.preprocess(sample_png)
 
-    assert names == ["gray"]
-    assert out.exists()
+    assert page.steps == ("gray",)
+    assert page.path.exists()
     assert sorted(p.name for p in tmp_path.glob("*_step*")) == ["sample_step1_gray.jpg"]
 
 

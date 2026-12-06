@@ -15,6 +15,7 @@ from teachers_teammate.settings_schema import DEFAULTS
 from teachers_teammate.domain.settings_notice import SettingNoticeKind
 from teachers_teammate.domain.hardware_profile import HardwareProfileSetting
 from teachers_teammate.domain.providers import DEFAULT_WRITING_MODEL
+from teachers_teammate.domain.setting_values import PreprocessMethod
 from teachers_teammate.exceptions import ConfigFileNotFoundError, ConfigFileParseError
 from teachers_teammate.settings_schema import SETTINGS
 from teachers_teammate.infrastructure.storage_root import (
@@ -23,7 +24,7 @@ from teachers_teammate.infrastructure.storage_root import (
     resolve_artifact_dir,
     resolve_config_path,
 )
-from tests.conftest import make_config
+from tests.conftest import config_kwargs, make_config
 
 # ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -38,30 +39,24 @@ def _load(path: Path) -> dict:
 
 
 def _cfg(**overrides: Any) -> Config:
-    ocr_map = {
-        "ocr_engine": "engine",
-        "ocr_model": "model",
-        "preprocess_method": "preprocess_method",
-        "ocr_temperature": "temperature",
-    }
-    ocr_kwargs: dict[str, Any] = {"engine": "ollama", "model": "", "preprocess_method": "none"}
-    for flat_key, ocr_key in ocr_map.items():
-        if flat_key in overrides:
-            ocr_kwargs[ocr_key] = overrides.pop(flat_key)
-    base: dict[str, Any] = {
-        "input_dir": Path("."),
-        "output_dir": Path("."),
-        "recursive": False,
-        "debug": False,
-        "ocr": overrides.pop("ocr", OcrConfig(**ocr_kwargs)),
+    """Return a run's settings for *overrides*, in folders that are never touched."""
+    defaults: dict[str, Any] = {
         "language": "English",
         "ollama_url": "http://127.0.0.1:11434",
         "correction_enabled": False,
         "correction_provider": "openai",
         "correction_model": "",
     }
-    base.update(overrides)
-    return Config(**base)
+    defaults.update(overrides)
+    return Config(
+        **config_kwargs(
+            input_dir=defaults.pop("input_dir", Path(".")),
+            output_dir=defaults.pop("output_dir", Path(".")),
+            ocr=defaults.pop("ocr", None)
+            or OcrConfig(engine="ollama", model="", preprocess_method=PreprocessMethod.NONE),
+            **defaults,
+        )
+    )
 
 
 # ── resolve_artifact_dir ───────────────────────────────────────────────────
@@ -102,7 +97,7 @@ def test_effective_correction_model_provider_defaults(provider: str, expected_de
     Then   the built-in default model for that provider is returned
     """
     cfg = _cfg(correction_provider=provider, correction_model="")
-    assert cfg.effective_correction_model == expected_default
+    assert cfg.proofreading.effective_model == expected_default
 
 
 def test_effective_correction_model_honours_explicit_model() -> None:
@@ -112,7 +107,7 @@ def test_effective_correction_model_honours_explicit_model() -> None:
     Then   the explicit model name is returned unchanged
     """
     cfg = _cfg(correction_provider="openai", correction_model="gpt-3.5-turbo")
-    assert cfg.effective_correction_model == "gpt-3.5-turbo"
+    assert cfg.proofreading.effective_model == "gpt-3.5-turbo"
 
 
 def test_effective_correction_model_unknown_provider_raises() -> None:
@@ -124,7 +119,7 @@ def test_effective_correction_model_unknown_provider_raises() -> None:
     cfg = _cfg(correction_provider="unknown_provider", correction_model="")
 
     with pytest.raises(ValueError, match="unknown_provider"):
-        _ = cfg.effective_correction_model
+        _ = cfg.proofreading.effective_model
 
 
 # ── effective_evaluate_model ───────────────────────────────────────────────
@@ -148,7 +143,7 @@ def test_effective_evaluate_model_provider_defaults(provider: str, expected_defa
     Then   the built-in default model for that provider is returned
     """
     cfg = _cfg(evaluate_provider=provider, evaluate_model="")
-    assert cfg.effective_evaluate_model == expected_default
+    assert cfg.review.effective_model == expected_default
 
 
 def test_effective_evaluate_model_honours_explicit_model() -> None:
@@ -158,7 +153,7 @@ def test_effective_evaluate_model_honours_explicit_model() -> None:
     Then   the explicit model name is returned unchanged
     """
     cfg = _cfg(evaluate_provider="openai", evaluate_model="gpt-4.1-mini")
-    assert cfg.effective_evaluate_model == "gpt-4.1-mini"
+    assert cfg.review.effective_model == "gpt-4.1-mini"
 
 
 # ── Field defaults ─────────────────────────────────────────────────────────
@@ -171,7 +166,7 @@ def test_correction_notes_default_is_empty() -> None:
     Then   it is an empty string
     """
     cfg = _cfg()
-    assert cfg.correction_notes == ""
+    assert cfg.proofreading.notes == ""
 
 
 def test_docx_format_default_is_table() -> None:
@@ -181,7 +176,7 @@ def test_docx_format_default_is_table() -> None:
     Then   it defaults to "table"
     """
     cfg = _cfg()
-    assert cfg.docx_format == "table"
+    assert cfg.output.docx_format == "table"
 
 
 def test_docx_enabled_default_is_false() -> None:
@@ -191,7 +186,7 @@ def test_docx_enabled_default_is_false() -> None:
     Then   it defaults to False (DOCX output is opt-in)
     """
     cfg = _cfg()
-    assert cfg.docx_enabled is False
+    assert cfg.output.docx_enabled is False
 
 
 def test_ocr_timeout_default() -> None:
@@ -529,8 +524,8 @@ def test_the_review_request_keeps_the_makers_temperature_not_step_ones() -> None
     qwen = _cfg(correction_model="qwen3.5:9b", **local)
     gemma = _cfg(correction_model="gemma4:e4b", **local)
 
-    assert (qwen.correction_temperature, qwen.correction_profile.temperature) == (0.7, 0.05)
-    assert (gemma.correction_temperature, gemma.correction_profile.temperature) == (1.0, 0.4)
+    assert (qwen.proofreading.temperature, qwen.proofreading.profile.temperature) == (0.7, 0.05)
+    assert (gemma.proofreading.temperature, gemma.proofreading.profile.temperature) == (1.0, 0.4)
 
 
 def test_an_online_provider_gets_the_default_temperature() -> None:
@@ -546,19 +541,19 @@ def test_an_online_provider_gets_the_default_temperature() -> None:
         evaluate_model="gemma4:e4b",
     )
 
-    assert cfg.correction_temperature == 0.2
-    assert cfg.evaluate_temperature == 0.7
+    assert cfg.proofreading.temperature == 0.2
+    assert cfg.review.temperature == 0.7
 
 
 def test_the_review_temperature_defaults_to_0_7() -> None:
     """
     Given  a Config whose review model has no recommended temperature
-    When   evaluate_temperature is read
+    When   the review's temperature is read
     Then   it is 0.7
     """
     cfg = _cfg(evaluate_provider="ollama", evaluate_model="gpt-oss:20b")
 
-    assert cfg.evaluate_temperature == 0.7
+    assert cfg.review.temperature == 0.7
 
 
 def test_temperature_keys_of_an_old_settings_file_are_ignored(tmp_path: Path) -> None:
@@ -786,5 +781,5 @@ def test_a_config_with_both_text_files_writes_only_the_anonymized_one(tmp_path: 
     """
     config = make_config(tmp_path, text_enabled=True, text_anonymized_enabled=True)
 
-    assert (config.text_enabled, config.text_anonymized_enabled) == (False, True)
-    assert config.writes_text_files is True
+    assert (config.output.text_enabled, config.output.text_anonymized_enabled) == (False, True)
+    assert config.output.writes_text_files is True

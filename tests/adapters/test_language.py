@@ -260,7 +260,7 @@ def test_old_config_with_none_still_means_no_extra_model(tmp_path: Path) -> None
     )
 
     config = make_config(tmp_path, anonymizer_secondary_model=None)
-    assert config.anonymizer_secondary_model is None
+    assert config.anonymizer.secondary_model is None
 
     path = tmp_path / "ocr.toml"
     path.write_text('anonymizer_secondary_model = "none"\n', encoding="utf-8")

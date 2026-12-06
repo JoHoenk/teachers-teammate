@@ -22,7 +22,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..composition import AppServices
+from ..application.engines import PagePreview
+from ..application.run import RunService
 from ..config import OcrConfig
 from ..domain.page_preview import PreparedPreview
 from ..messages import message_of
@@ -52,13 +53,15 @@ class PreprocessPreview(QObject):
         self,
         window: QWidget,
         *,
-        services: AppServices,
+        page_preview: PagePreview,
+        run: RunService,
         panel: ConfigPanel,
         table: ResultsTable,
     ) -> None:
         super().__init__(window)
         self._window = window
-        self._services = services
+        self._page_preview = page_preview
+        self._run = run
         self._panel = panel
         self._table = table
         #: True while a preview is being made: a second click would start a second one.
@@ -70,7 +73,7 @@ class PreprocessPreview(QObject):
         if self._busy:
             return  # a preview is already in flight; ignore the extra click
 
-        image_suffixes = self._services.run.list_supported_suffixes() - {".txt"}
+        image_suffixes = self._run.list_supported_suffixes() - {".txt"}
         # Prefer the file the user selected in the queue so the preview matches the
         # document they are looking at, not just whichever file sorts first.
         source_path: Path | None = next(
@@ -95,17 +98,17 @@ class PreprocessPreview(QObject):
                 )
         if source_path is None:
             supported_glob = " ".join(
-                f"*{s}" for s in sorted(self._services.run.list_supported_suffixes() - {".txt"})
+                f"*{s}" for s in sorted(self._run.list_supported_suffixes() - {".txt"})
             )
             chosen = _dialogs.pick_file(owner, dlg.select_image_or_pdf(supported_glob))
             if chosen is None:
                 return
             source_path = chosen
 
-        tmp_dir = self._services.page_preview.new_folder()
+        tmp_dir = self._page_preview.new_folder()
 
         def prepare() -> PreparedPreview:
-            return self._services.page_preview.prepare(source_path, ocr_config, tmp_dir)
+            return self._page_preview.prepare(source_path, ocr_config, tmp_dir)
 
         def arrived(result: object, error: BaseException | None) -> None:
             preview = cast("PreparedPreview", result) if error is None else None

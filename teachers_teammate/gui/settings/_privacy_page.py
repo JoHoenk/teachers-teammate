@@ -38,7 +38,6 @@ from ...domain.anonymization import AnonymizerConfig
 from ...domain.install_item import InstallItem
 from ...settings_schema import DEFAULTS
 from ...texts import privacy as priv
-from ...texts import review as txt
 from ...texts import settings as st
 from .. import _html, _theme
 from .._anonymizer_config_widget import AnonymizerConfigWidget
@@ -177,7 +176,11 @@ class PrivacyPage(SettingsPageBase):
         layout.addWidget(self._stored)
 
         self._rules = AnonymizerConfigWidget(
-            context.language, context.anonymizer_config, context.app_service, self
+            context.language,
+            context.anonymizer_config,
+            context.anonymization,
+            context.addons,
+            self,
         )
         self._rules.validity_changed.connect(self.validity_changed.emit)
 
@@ -199,11 +202,11 @@ class PrivacyPage(SettingsPageBase):
         """
         group = QGroupBox(priv.SHOWING_TEXTS_GROUP)
         layout = QVBoxLayout(group)
-        self._hide_personal_cb = QCheckBox(txt.HIDE_PERSONAL_INFO_CHECKBOX)
+        self._hide_personal_cb = QCheckBox(priv.HIDE_PERSONAL_INFO_CHECKBOX)
         self._hide_personal_cb.setChecked(checked and available)
         self._hide_personal_cb.setEnabled(available)
         self._hide_personal_cb.setToolTip(
-            txt.HIDE_PERSONAL_INFO_TIP if available else txt.HIDE_PERSONAL_INFO_UNAVAILABLE_TIP
+            priv.HIDE_PERSONAL_INFO_TIP if available else priv.HIDE_PERSONAL_INFO_UNAVAILABLE_TIP
         )
         layout.addWidget(self._hide_personal_cb)
         self._rules.detection_layout().insertWidget(0, group)

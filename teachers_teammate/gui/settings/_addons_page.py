@@ -95,7 +95,6 @@ class AddonsPage(SettingsPageBase):
     def __init__(self, context: SettingsContext, parent: QWidget | None = None) -> None:
         super().__init__(context, parent)
         settings = context.settings
-        self._svc = context.app_service
         self._ollama_url = normalize_saved_ollama_url(settings.get("ollama_url"))
         self._detect_task = LatestTask(self)
         self._detect_running = False
@@ -103,28 +102,35 @@ class AddonsPage(SettingsPageBase):
         self._detection_started = False
         self._installed_ready = False
         # The install round does the work; the status pane shows it and the page follows it.
-        self._round = InstallRound(self._svc, context.pull_manager, self)
+        self._round = InstallRound(
+            context.addons,
+            context.anonymization,
+            context.reader,
+            context.ollama,
+            context.pull_manager,
+            self,
+        )
 
         main = QVBoxLayout(self)
         main.setContentsMargins(0, 0, 0, 0)
         main.setSpacing(8)
 
-        self.update_banner = UpdateBanner(self._svc.addons.addons_outdated)
+        self.update_banner = UpdateBanner(context.addons.addons_outdated)
         main.addWidget(self.update_banner)
 
         self._tabs = QTabWidget()
         main.addWidget(self._tabs, stretch=1)
         self.ollama_models = OllamaModelsTab(
-            app_service=self._svc,
+            recommendations=context.ai.recommendations,
             hardware_setting=profile_setting(
                 settings.get("hardware_profile", DEFAULTS["hardware_profile"])
             ),
             ollama_url=self._ollama_url,
             pull_manager=context.pull_manager,
         )
-        self.providers = ProvidersTab(self._svc)
-        self.name_detection = NameDetectionTab(self._svc)
-        self.reading_models = ReadingModelsTab(self._svc)
+        self.providers = ProvidersTab(context.ai.providers, context.addons)
+        self.name_detection = NameDetectionTab(context.addons)
+        self.reading_models = ReadingModelsTab(context.reader)
         self._tabs.addTab(self.ollama_models, txt.TAB_LOCAL_MODELS)
         self._tabs.addTab(self.providers, txt.TAB_ONLINE_SERVICES)
         self._tabs.addTab(self.name_detection, txt.TAB_NAME_DETECTION)
@@ -170,7 +176,7 @@ class AddonsPage(SettingsPageBase):
 
     def _pending_packages(self) -> Sequence[str]:
         """Return the packages that wait for the next start (the status line asks for a restart)."""
-        return self._svc.addons.pending_addon_packages()
+        return self._context.addons.pending_addon_packages()
 
     def _collect_pip_packages(self) -> list[str]:
         """Return pip package names for all checked, enabled pip-installable checkboxes."""
@@ -238,11 +244,14 @@ class AddonsPage(SettingsPageBase):
             return
         self._detect_running = True
         self.status.set_idle(txt.ADDONS_DETECTING)
-        svc = self._svc
         url = self._ollama_url
         models = self.ollama_models.all_tags()
+        ai = self._context.ai
+        ollama = self._context.ollama
+        addons = self._context.addons
         self._detect_task.submit(
-            lambda: detect_installed(svc, url, models), self._on_detect_finished
+            lambda: detect_installed(addons, ai.providers, ai.recommendations, ollama, url, models),
+            self._on_detect_finished,
         )
 
     def _on_detect_finished(self, result: object, error: BaseException | None) -> None:

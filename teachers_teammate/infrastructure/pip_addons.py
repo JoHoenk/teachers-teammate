@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from .addon_folder import addon_in_folder, addons_outdated, get_packages_dir
-from .addon_imports import clear_stale_modules, importable
+from .addon_imports import clear_stale_modules, importable, inject_packages_dir
 from .addon_licenses import addon_license
 from .addon_pip import (
     install_addon_subprocess,
@@ -55,6 +55,10 @@ class PipAddons:
     def importable(self, modules: Iterable[str]) -> frozenset[str]:
         """Return the dotted *modules* that can be imported now."""
         return importable(modules)
+
+    def make_importable(self) -> None:
+        """Put the packages folder on ``sys.path``, so a new package imports in this run."""
+        inject_packages_dir()
 
     def install(self, addon: str, progress_cb: Callable[[str], None]) -> None:
         """Install *addon* into the add-on packages directory with the bundled pip."""

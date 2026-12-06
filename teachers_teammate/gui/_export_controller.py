@@ -16,8 +16,15 @@ from PySide6.QtCore import QObject
 from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWidgets import QPushButton, QStyle, QWidget
 
-from ..application.documents import DocxExport, NothingToExport, WouldOverwriteInput
-from ..composition import AppServices
+from ..application.anonymization import AnonymizationService
+from ..application.documents import (
+    AnonymizeText,
+    DocumentQueries,
+    DocxExport,
+    ExportService,
+    NothingToExport,
+    WouldOverwriteInput,
+)
 from ..messages import log_failure, message_of
 from ..texts import dialogs as dlg
 from ..texts import main_window as txt
@@ -28,7 +35,7 @@ from ._error_text import spacy_problem
 from ._errors import show_failure, show_notice
 from ._export_menu import ExportKind, build_export_menu
 from ._qt import present
-from ._results_table import ResultsTable
+from ._results_table import QueueView
 
 _logger = logging.getLogger(__name__)
 
@@ -57,16 +64,21 @@ class ExportController(QObject):
         self,
         window: QWidget,
         *,
-        services: AppServices,
+        export: ExportService,
+        documents: DocumentQueries,
+        anonymization: AnonymizationService,
         panel: ConfigPanel,
-        table: ResultsTable,
+        view: QueueView,
         say: Callable[[str], None],
     ) -> None:
         super().__init__(window)
         self._window = window
-        self._services = services
+        self._export = export
+        self._documents = documents
+        self._anonymization = anonymization
         self._panel = panel
-        self._table = table
+        self._queue = view.queue
+        self._table = view.table
         self._say = say
         self._button: QPushButton | None = None
         self._actions: list[QAction] = []
@@ -112,7 +124,7 @@ class ExportController(QObject):
 
     def on_toolbar_action(self, kind: ExportKind) -> None:
         """Export the selected rows, or the whole queue when nothing is selected."""
-        source_ids = self._table.selected_source_ids() or self._table.queued_source_ids()
+        source_ids = self._table.selected_source_ids() or self._queue.queued_source_ids()
         if source_ids:
             self.on_requested(source_ids, kind)
 
@@ -159,7 +171,7 @@ class ExportController(QObject):
         return [
             (
                 sid,
-                self._services.export.export_target(
+                self._export.export_target(
                     Path(sid),
                     Path(input_dir) if input_dir else None,
                     Path(folder),
@@ -209,7 +221,7 @@ class ExportController(QObject):
             return True
         # Folder mode always scans subfolders (see ConfigPanel.to_config).
         if not any(
-            self._services.export.is_in_input_folder(out.parent, Path(input_dir), recursive=True)
+            self._export.is_in_input_folder(out.parent, Path(input_dir), recursive=True)
             for _sid, out in targets
         ):
             return True
@@ -232,7 +244,7 @@ class ExportController(QObject):
             try:
                 # The texts, their notation and the review come from the stored document, so the
                 # file carries what the Check tab shows.
-                self._services.export.export_docx(
+                self._export.export_docx(
                     config,
                     Path(source_id),
                     out_path,
@@ -252,9 +264,11 @@ class ExportController(QObject):
         self, targets: list[tuple[str, Path]], errors: list[str], *, anonymize: bool
     ) -> None:
         """Write the extracted text of each target; anonymizing is slow, so it runs off-thread."""
-        service = self._services
-        language = str(self._panel.to_dict().get("language") or "English")
-        anon_config = self._panel.build_anonymizer_config() if anonymize else None
+        hide = (
+            AnonymizeText(self._panel.lookup_language(), self._panel.build_anonymizer_config())
+            if anonymize
+            else None
+        )
         try:
             config = self._panel.to_config()
         except ValueError as exc:
@@ -263,12 +277,12 @@ class ExportController(QObject):
             return
         # Every input of the run is protected, not just the row's own file: exporting
         # ``essay.png`` as ``essay.txt`` must not replace an ``essay.txt`` that is an input too.
-        protected = [Path(sid) for sid in self._table.queued_source_ids()]
+        protected = [Path(sid) for sid in self._queue.queued_source_ids()]
         jobs: list[tuple[Path, Path]] = []
         for source_id, out_path in targets:
             # The text and its notation come from the stored document, so the file carries the
             # teacher's transcription where they fixed or checked it.
-            view = service.documents.load_view(config, Path(source_id))
+            view = self._documents.load_view(config, Path(source_id))
             if view is None or not view.transcription.strip():
                 errors.append(dlg.export_no_text(Path(source_id).name))
             else:
@@ -279,20 +293,18 @@ class ExportController(QObject):
         preflight_errors = list(errors)
 
         def work() -> _TextExportOutcome:
-            if anonymize:
+            if hide is not None:
                 # Fails once, up front, when spaCy or its model is missing.
-                service.anonymization.warm_up_anonymizer(language, anon_config)
+                self._anonymization.warm_up_anonymizer(hide.language, hide.config)
             written: list[Path] = []
             failed = list(preflight_errors)
             for source, out_path in jobs:
                 try:
-                    service.export.export_text(
+                    self._export.export_text(
                         config,
                         source,
                         out_path,
-                        anonymize=anonymize,
-                        language=language,
-                        anonymizer_config=anon_config,
+                        anonymize=hide,
                         protected=protected,
                     )
                     written.append(out_path)

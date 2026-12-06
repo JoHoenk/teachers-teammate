@@ -59,5 +59,4 @@ class RecipePreparer:
                 steps_for(recipe, self.store), tmp_dir=self.tmp_dir, save_steps=self.save_steps
             )
             self._pipelines[recipe] = pipeline
-        path, steps = pipeline.preprocess(image)
-        return PreparedPage(path=path, steps=tuple(steps))
+        return pipeline.preprocess(image)

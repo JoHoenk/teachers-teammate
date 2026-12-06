@@ -52,7 +52,6 @@ OVERSIZED_METHODS: dict[str, int] = {
     "teachers_teammate/application/ai_resources/_providers.py::ProviderService": 18,
     "teachers_teammate/gui/_check_controller.py::CheckController": 27,
     "teachers_teammate/gui/_config_panel.py::ConfigPanel": 32,
-    "teachers_teammate/gui/_results_table.py::ResultsTable": 27,
 }
 
 #: The functions still over the line limit, at the size they have today.
@@ -61,8 +60,8 @@ OVERSIZED_FUNCTIONS: dict[str, int] = {
     "teachers_teammate/cli.py::_add_ocr_args": 85,
     "teachers_teammate/gui/_config_panel.py::ConfigPanel.__init__": 48,
     "teachers_teammate/gui/_fix_targets.py::fix_for": 73,
-    "teachers_teammate/gui/_main_window.py::main_gui": 60,
-    "teachers_teammate/gui/settings/_ai_service_section.py::AiServiceSection._build": 88,
+    "teachers_teammate/gui/_app_bootstrap.py::main_gui": 60,
+    "teachers_teammate/gui/settings/_ai_service_section.py::AiServiceSection._build": 80,
     (
         "teachers_teammate/gui/settings/addons/_ollama_models_tab.py"
         "::OllamaModelsTab._update_model_suitability"
@@ -73,7 +72,6 @@ OVERSIZED_FUNCTIONS: dict[str, int] = {
 #: The functions still over the branch limit, at the number of branches they have today.
 COMPLEX_FUNCTIONS: dict[str, int] = {
     "teachers_teammate/application/ai_resources/_setup.py::_downloads_plan": 21,
-    "teachers_teammate/gui/_results_table.py::ResultsTable._draw_stage_cells": 22,
     (
         "teachers_teammate/gui/settings/addons/_ollama_models_tab.py"
         "::OllamaModelsTab._update_model_suitability"
@@ -86,11 +84,9 @@ WIDE_FUNCTIONS: dict[str, int] = {
     "::ModelRecommendationService.rate_ollama_models": 9,
     "teachers_teammate/application/run/_service.py::RunService.run_selected": 7,
     "teachers_teammate/application/ai_resources/_speed.py::SpeedChoices._of": 9,
-    "teachers_teammate/gui/_check_controller.py::CheckController.__init__": 9,
+    "teachers_teammate/gui/_check_controller.py::CheckController.__init__": 7,
     "teachers_teammate/gui/_ocr_config_selector.py::OcrConfigSelector.__init__": 9,
     "teachers_teammate/gui/_settings_launcher.py::SettingsLauncher.__init__": 9,
-    "teachers_teammate/infrastructure/docx_builder.py::DocxDocumentCreator._build_table": 9,
-    "teachers_teammate/infrastructure/docx_builder.py::DocxDocumentCreator.create": 9,
     "teachers_teammate/infrastructure/ollama_client.py::OllamaClient.chat": 11,
     "teachers_teammate/infrastructure/ollama_client.py::OllamaClient.chat_with_stats": 10,
     "teachers_teammate/application/engines/_text_first.py::TextFirstExchange._ask_explain": 9,

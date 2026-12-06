@@ -13,8 +13,8 @@ from ...run_rules import uses_ollama
 
 def settings_of(config: Config) -> RunSettings:
     """Return what *config* asks of this run, as its opening event states it."""
-    proofreading = config.correction_enabled
-    review = config.evaluation_enabled
+    proofreading = config.proofreading.enabled
+    review = config.review.enabled
     return RunSettings(
         recognition=config.recognition_enabled,
         engine=config.ocr.engine,
@@ -27,14 +27,12 @@ def settings_of(config: Config) -> RunSettings:
         recursive=config.recursive,
         debug=config.debug,
         correction=(
-            (config.correction_provider, config.effective_correction_model)
+            (config.proofreading.provider, config.proofreading.effective_model)
             if proofreading
             else None
         ),
-        anonymization=config.anonymization_enabled,
-        evaluation=(
-            (config.evaluate_provider, config.effective_evaluate_model) if review else None
-        ),
-        docx_format=config.docx_format if config.docx_enabled else None,
-        text_files=(config.text_enabled, config.text_anonymized_enabled),
+        anonymization=config.anonymizer.enabled,
+        evaluation=((config.review.provider, config.review.effective_model) if review else None),
+        docx_format=config.output.docx_format if config.output.docx_enabled else None,
+        text_files=(config.output.text_enabled, config.output.text_anonymized_enabled),
     )

@@ -1,12 +1,13 @@
-"""What the Check tab says around its text.
+"""The Check tab: its views, its side panel, its banners, and the page it shows.
 
-The tab's own wording — the switch, the banners, the card and its buttons — lives in
-``texts/review.py`` next to the rest of the window's labels.  What is here is the wording the
-tab's widgets hand to a sink themselves: the tooltips of the two editable views, the ⋯ button,
-the source dialog's button, the side panel's tabs and its filter row.
+Everything the tab says about one document is here — the tooltips of the two editable views, the
+⋯ button, the side panel's list and filters, the header's banners, the prepared page's caption
+and the switch that marks a document as checked.
 """
 
 from __future__ import annotations
+
+from collections.abc import Sequence
 
 from ..domain.ollama_discovery import WaitDetail, WaitKind
 
@@ -277,3 +278,145 @@ def task_text_notice(count: int) -> str:
         return ""
     passages = "passage" if count == 1 else "passages"
     return f"{TASK_TEXT_NOT_PROOFREAD} ({count} {passages}, grey)."
+
+
+# ── The page as it was prepared ──
+
+#: What each step of the automatic preparation did, as the preview caption says it.  A step
+#: that is not listed (the gray conversion) is not worth a word.
+STEP_LABELS = {
+    "page": "page cut out",
+    "flatten": "page flattened",
+    "turn": "page turned",
+    "size": "scaled down",
+    "light": "shadows evened out",
+    "deskew": "tilt corrected",
+    "turned by tag": "turned by the photo's rotation tag",
+}
+
+
+def preparation_changed_pages(steps: Sequence[str]) -> bool:
+    """Return whether a step that is worth a word acted, so the original differs from the page."""
+    return any(name in STEP_LABELS for name in steps)
+
+
+def prepared_caption(steps: Sequence[str]) -> str:
+    """Return the preview caption for the steps that acted on the page.
+
+    "Fixed for reading: page turned, shadows evened out"; "As scanned — no fixes needed" when
+    no step that is worth a word acted.  Under "Original page" the only step there can be is the
+    rotation tag: "Original page (rotation tag applied)".  The steps' own reasons ("tilt 1.4°")
+    go to the debug log only.
+    """
+    if list(steps) == ["turned by tag"]:
+        return "Original page (rotation tag applied)"
+    words = [STEP_LABELS[name] for name in steps if name in STEP_LABELS]
+    if not words:
+        return "As scanned — no fixes needed"
+    return f"Fixed for reading: {', '.join(words)}"
+
+
+# ── The Check tab's side panel ────────────────────────────────────────────────
+
+TAKE_OUT = "Take out"
+TAKE_OUT_TOOLTIP = "Put the student's words back and take this correction out of the text"
+PUT_BACK = "Put back"
+PUT_BACK_TOOLTIP = "Put this correction back into the text"
+USE_SUGGESTION = "Use suggestion"
+USE_SUGGESTION_TOOLTIP = "Write the suggested wording into the text"
+REPLACE_WITH = "Replace with"
+REPLACE_TOOLTIP = "Write other words in place of these"
+REPLACE_OK = "OK"
+TAKE_OUT_ALL = "Take out all"
+TAKE_OUT_ALL_TOOLTIP = "Put the student's words back for every one of these corrections"
+NEXT = "Next \u203a"
+NEXT_TOOLTIP = "The next correction you have not looked at"
+ALL_LOOKED_AT = "All looked at"
+
+OPTIONAL_CHANGE = "optional"
+AI_NOT_SURE = "AI not sure"
+NO_EXPLANATION_MADE = "No explanation given."
+TAKEN_OUT = "taken out"
+SHOW_NAMES_TO_CHANGE = "Show the names to change the text"
+COULD_NOT_MARK = "The corrections could not be marked in this text."
+NO_ITEMS = "Nothing to correct in this text."
+
+
+def take_out_all_label(count: int) -> str:
+    """Return the button that takes out every spelling and punctuation change, e.g. ``"Take out all 9"``."""
+    return f"{TAKE_OUT_ALL} {count}"
+
+
+def take_out_all_tooltip(count: int) -> str:
+    """Return what the *Take out all* button does, naming how many changes it takes out."""
+    noun = "correction" if count == 1 else "corrections"
+    return f"{TAKE_OUT_ALL_TOOLTIP}: {count} spelling and punctuation {noun}"
+
+
+def item_counts(corrections: int, unclear: int, left_out: int = 0) -> str:
+    """Return the footer of the list: corrections, unclear passages and passages not proofread."""
+    parts: list[str] = []
+    if corrections:
+        parts.append(
+            f"{corrections} correction" if corrections == 1 else f"{corrections} corrections"
+        )
+    if unclear:
+        parts.append(f"{unclear} unclear")
+    if left_out:
+        parts.append(f"{left_out} not proofread")
+    return " · ".join(parts)
+
+
+def looked_at_progress_text(looked_at: int, countable: int) -> str:
+    """Return how far the teacher has read the list, e.g. ``"8 of 12 looked at"``."""
+    if not countable:
+        return ""
+    return f"{looked_at} of {countable} looked at"
+
+
+# ── The Check tab's header and banners ────────────────────────────────────────
+
+VIEW_READ = "What was read"
+VIEW_MARKED = "With corrections"
+VIEW_FINAL = "Final text"
+
+READING_FIX_WARNING = (
+    "Changing what was read can remove the corrections of this document and your changes to them."
+)
+READING_FIX_FELL_BACK = (
+    "The proofreading is gone: the change was in or next to a correction. Proofread this "
+    "document again; a new proofreading starts without your changes."
+)
+READING_FIX_NOT_CARRIED = (
+    "The proofreading is gone: it could not be kept over this change. Proofread this document "
+    "again; a new proofreading starts without your changes."
+)
+EDIT_ANYWAY = "Edit anyway"
+SHOW_NAMES = "Show names"
+SHOW_SCAN = "Show scan"
+PROOFREAD_THIS_DOCUMENT = "Proofread this document"
+PROOFREAD_AGAIN = "Proofread again"
+SHOW_MARKDOWN_SOURCE = "Show Markdown source"
+SOURCE_DIALOG_TITLE = "The stored text of this document"
+WAITING_FOR_RUN = "Waiting for this run"
+BEING_PROOFREAD = "Being proofread — you can edit it when it is done"
+
+
+# ── Checked ───────────────────────────────────────────────────────────────────
+
+MARK_AS_CHECKED = "Mark as checked"
+CHECKED_BUTTON = "\u2713 Checked"
+TEXT_CHECKED_BUTTON = "\u2713 Text checked"
+CHECKED_TOOLTIP = (
+    "Mark this document as checked. With a proofreading it is the corrections that are "
+    "checked; without one, the text that was read."
+)
+
+
+#: The header toggle's text, by the ``checked_label`` of the document's work.
+_CHECKED_BUTTONS = {"checked": CHECKED_BUTTON, "text": TEXT_CHECKED_BUTTON}
+
+
+def checked_button_label(label: str) -> str:
+    """Return the header toggle's text for a document whose work says *label*."""
+    return _CHECKED_BUTTONS.get(label, MARK_AS_CHECKED)

@@ -25,12 +25,12 @@ def resolve_run_windows(config: Config, hardware: HardwareDetection | None) -> R
     :func:`~teachers_teammate.domain.context_budget.stage_windows`.
     """
     return stage_windows(
-        config.proofreading_context,
-        proofreading_model=config.effective_correction_model,
-        evaluation_model=config.effective_evaluate_model,
-        proofreading_local=is_self_hosted(config.correction_provider),
-        evaluation_local=is_self_hosted(config.evaluate_provider),
-        evaluation_runs=config.evaluation_enabled,
+        config.proofreading.context,
+        proofreading_model=config.proofreading.effective_model,
+        evaluation_model=config.review.effective_model,
+        proofreading_local=is_self_hosted(config.proofreading.provider),
+        evaluation_local=is_self_hosted(config.review.provider),
+        evaluation_runs=config.review.enabled,
         card_gb=hardware.card_gb if hardware is not None else None,
     )
 
@@ -42,15 +42,15 @@ def window_of_model(config: Config, windows: RunWindows, tag: str) -> int:
     """
     sizes = [BASE_NUM_CTX]
     if (
-        config.correction_enabled
-        and is_self_hosted(config.correction_provider)
-        and config.effective_correction_model == tag
+        config.proofreading.enabled
+        and is_self_hosted(config.proofreading.provider)
+        and config.proofreading.effective_model == tag
     ):
         sizes.append(windows.proofreading)
     if (
-        config.evaluation_enabled
-        and is_self_hosted(config.evaluate_provider)
-        and config.effective_evaluate_model == tag
+        config.review.enabled
+        and is_self_hosted(config.review.provider)
+        and config.review.effective_model == tag
     ):
         sizes.append(windows.evaluation)
     return max(sizes)
@@ -60,8 +60,8 @@ def uses_ollama(config: Config) -> bool:
     """Return whether any enabled stage of *config* talks to an Ollama server."""
     return (
         (config.recognition_enabled and reads_with_model(config.ocr.engine))
-        or (config.correction_enabled and is_self_hosted(config.correction_provider))
-        or (config.evaluation_enabled and is_self_hosted(config.evaluate_provider))
+        or (config.proofreading.enabled and is_self_hosted(config.proofreading.provider))
+        or (config.review.enabled and is_self_hosted(config.review.provider))
     )
 
 
@@ -70,12 +70,12 @@ def ollama_models(config: Config) -> tuple[str, ...]:
     models: list[str] = []
     if config.recognition_enabled and reads_with_model(config.ocr.engine) and config.ocr.model:
         models.append(config.ocr.model)
-    if config.correction_enabled and is_self_hosted(config.correction_provider):
-        model = config.effective_correction_model or ""
+    if config.proofreading.enabled and is_self_hosted(config.proofreading.provider):
+        model = config.proofreading.effective_model or ""
         if model and model not in models:
             models.append(model)
-    if config.evaluation_enabled and is_self_hosted(config.evaluate_provider):
-        model = config.effective_evaluate_model or ""
+    if config.review.enabled and is_self_hosted(config.review.provider):
+        model = config.review.effective_model or ""
         if model and model not in models:
             models.append(model)
     return tuple(models)

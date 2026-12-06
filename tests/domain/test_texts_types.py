@@ -19,7 +19,7 @@ from teachers_teammate.texts import dialogs as dlg
 from teachers_teammate.texts import app as app_text
 from teachers_teammate.texts import menus
 from teachers_teammate.texts import privacy
-from teachers_teammate.texts import review as txt
+from teachers_teammate.texts import prompts as prompt_text
 from teachers_teammate.texts import settings as st
 from teachers_teammate.texts.issues import issue_line, issue_text
 from teachers_teammate.texts._types import (
@@ -448,7 +448,7 @@ def test_the_instructions_block_puts_a_heading_over_every_step() -> None:
     When   the block is built for the read-only view
     Then   each prompt stands under the name of its step, and the notes come last
     """
-    block = txt.prompts_block(
+    block = prompt_text.prompts_block(
         (("correct", "Fix the spelling."), ("explain", "Say why.")), notes="Year 9."
     )
 
@@ -463,5 +463,5 @@ def test_the_instructions_block_gives_a_step_without_a_name_no_heading() -> None
     When   the block is built
     Then   the prompt stands alone, and nothing is shown at all for no prompts
     """
-    assert txt.prompts_block((("", "Review the content."),)) == "Review the content."
-    assert txt.prompts_block(()) == ""
+    assert prompt_text.prompts_block((("", "Review the content."),)) == "Review the content."
+    assert prompt_text.prompts_block(()) == ""

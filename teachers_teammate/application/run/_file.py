@@ -15,6 +15,7 @@ from pathlib import Path
 import threading
 
 from ...domain.formatted_text import TextFormat
+from ...domain.language import Language
 from ...domain.run_events import Events
 from ...domain.task_text import Segment, locate
 from ...domain.text import Text
@@ -47,7 +48,7 @@ class FileProcessorDeps:
     """Construction-time dependencies for :class:`FileProcessor`."""
 
     output_dir: Path
-    language: str
+    language: Language
     cache_service: CacheReconciliationService
     reader: InputReader
     """Reads what one file holds: the hash that keys the teacher's work on it, and its pages."""

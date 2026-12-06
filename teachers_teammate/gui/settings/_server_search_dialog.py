@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ...composition import AppServices
+from ...application.ai_resources import OllamaServerService
 from ...domain.ollama_discovery import DiscoveredServer, DiscoveryScope, ServerKind
 from ...texts import dialogs as dlg
 from ...texts import servers
@@ -44,7 +44,7 @@ class ServerSearchDialog(QDialog):
 
     def __init__(
         self,
-        app_service: AppServices,
+        ollama: OllamaServerService,
         parent: QWidget | None = None,
         *,
         start_search: bool = True,
@@ -52,7 +52,7 @@ class ServerSearchDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(servers.SEARCH_TITLE)
         self.setMinimumWidth(480)
-        self._service = app_service
+        self._ollama = ollama
         self._searching = False
         self._stop_event = threading.Event()
         # Only the newest search counts; closing the dialog drops what one still reports.
@@ -128,7 +128,7 @@ class ServerSearchDialog(QDialog):
         self.stop_button.setVisible(scope is DiscoveryScope.NETWORK)
 
         def search(emit: Callable[[object], None]) -> list[DiscoveredServer]:
-            return self._service.ollama.discover_ollama_servers(
+            return self._ollama.discover_ollama_servers(
                 scope,
                 stop_event=stop_event,
                 on_found=lambda server: emit(("server", server)),

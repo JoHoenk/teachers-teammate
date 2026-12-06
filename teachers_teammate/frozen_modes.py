@@ -246,6 +246,7 @@ def _walk_setup_assistant(
     from PySide6.QtCore import QEvent  # noqa: PLC0415
     from PySide6.QtWidgets import QApplication  # noqa: PLC0415
 
+    from teachers_teammate.gui._ai_services import AiServices  # noqa: PLC0415
     from teachers_teammate.gui._background import wait_for_background_tasks  # noqa: PLC0415
     from teachers_teammate.gui.setup import SetupAssistant, SetupContext  # noqa: PLC0415
     from teachers_teammate.gui.setup._flow import ORDER  # noqa: PLC0415
@@ -258,7 +259,23 @@ def _walk_setup_assistant(
         # so say what is wrong instead of taking the whole smoke test down with it.
         return f"Qt runs as {type(app).__name__}, so no wizard can be built"
     try:
-        assistant = SetupAssistant(SetupContext(settings=settings, app_service=service))
+        assistant = SetupAssistant(
+            SetupContext(
+                settings=settings,
+                ai=AiServices(
+                    providers=service.providers,
+                    keys=service.keys,
+                    data_flow=service.data_flow,
+                    recommendations=service.recommendations,
+                    speeds=service.speeds,
+                ),
+                ollama=service.ollama,
+                addons=service.addons,
+                anonymization=service.anonymization,
+                reader=service.reader,
+                setup=service.setup,
+            )
+        )
     except Exception as exc:  # noqa: BLE001 — a page that cannot be built is a failed check
         return f"the wizard could not be built ({type(exc).__name__}: {exc})"
     try:

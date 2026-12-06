@@ -23,7 +23,7 @@ from teachers_teammate.texts import dialogs as dlg
 from teachers_teammate.texts import setup as words
 from teachers_teammate.texts._types import Notice
 
-from ._service_stubs import services_of
+from ._service_stubs import setup_context
 from ..fakes.fake_keyring import FakeKeyring
 from ._settings_stubs import SetupAppService
 
@@ -52,7 +52,7 @@ def _context(service: SetupAppService, **settings: Any) -> SetupContext:
     """Return a context over *service* with the given settings keys overridden."""
     values: dict[str, Any] = dict(DEFAULTS)
     values.update(settings)
-    return SetupContext(settings=values, app_service=services_of(service))
+    return setup_context(service, values)
 
 
 def _assistant(qtbot, context: SetupContext) -> SetupAssistant:

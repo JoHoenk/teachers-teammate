@@ -23,7 +23,6 @@ from typing import Any
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QComboBox, QFormLayout, QHBoxLayout, QLabel, QWidget
 
-from ...composition import AppServices
 from ...domain.data_location import DataLocation, DataRegion
 from ...domain.hardware_profile import HardwareProfile, HardwareProfileSetting
 from ...domain.model_listing import ListedModel, ModelListing, NameStatus
@@ -54,18 +53,15 @@ from ...texts.privacy import (
     text_note,
 )
 from .. import _theme
+from .._ai_services import AiServices
+from .._busy import ERROR_LINE, KEY_MISSING_LINE, LOADING_LINE, BusyIndicator, busy_line
 from .._data_flow_summary import LocationHint
 from .._hardware_profile_selector import HardwareProfileSelector
 from .._model_fetch import (
     _MODEL_GROUPS,
-    _STATUS_ERROR,
-    _STATUS_KEY_MISSING,
-    _STATUS_LOADING,
     _USE_PREFIX,
     ModelFetcher,
-    _BusyIndicator,
     _listing_status,
-    _status_busy,
     _status_note,
 )
 from .._model_guidance import OllamaModelGuidance, OpenDownloads
@@ -135,20 +131,20 @@ _PLACE_OF_SELF_HOSTED = {
 }
 
 
-def missing_packages(app_service: AppServices) -> dict[str, str | None]:
+def missing_packages(services: AiServices) -> dict[str, str | None]:
     """Return ``{provider: pip name of its missing package, or None}`` for every service.
 
     Looking for a package refreshes the import caches and scans the import path, so this is
     asked when a package may have changed, not on every key that is typed.
     """
     return {
-        provider: app_service.providers.missing_provider_package(provider)
-        for provider in app_service.providers.list_providers()
+        provider: services.providers.missing_provider_package(provider)
+        for provider in services.providers.list_providers()
     }
 
 
 def service_groups(
-    app_service: AppServices,
+    services: AiServices,
     ollama_url: str,
     packages: Mapping[str, str | None] | None = None,
     *,
@@ -171,14 +167,14 @@ def service_groups(
     under the list uses -- so the label and the hint never disagree.
     """
     if packages is None:
-        packages = missing_packages(app_service)
+        packages = missing_packages(services)
     own: list[ModelItem] = []
     eu: list[ModelItem] = []
     other: list[ModelItem] = []
-    for provider in app_service.providers.list_providers():
-        info = app_service.providers.get_provider_info(provider)
-        name = app_service.providers.display_name(provider)
-        location = app_service.data_flow.describe_llm_location(provider, "", ollama_url)
+    for provider in services.providers.list_providers():
+        info = services.providers.get_provider_info(provider)
+        name = services.providers.display_name(provider)
+        location = services.data_flow.describe_llm_location(provider, "", ollama_url)
         if info is not None and info.self_hosted:
             if not self_hosted:
                 continue
@@ -190,7 +186,7 @@ def service_groups(
         marks = [place]
         if packages.get(provider):
             marks.append(STATUS_NOT_INSTALLED)
-        if app_service.providers.provider_key_missing(provider):
+        if services.providers.provider_key_missing(provider):
             marks.append(STATUS_KEY_NEEDED)
         bucket.append(ModelItem(text=name, label=" · ".join(marks), data=provider))
     return [sorted(group, key=lambda item: item.text.lower()) for group in (own, eu, other)]
@@ -213,7 +209,7 @@ class AiServiceSection(QWidget):
         self,
         spec: AiServiceSpec,
         *,
-        app_service: AppServices,
+        services: AiServices,
         suggestions: Suggestions | None = None,
         offer: PackageOffer | None = None,
         key_drafts: ApiKeyDrafts | None = None,
@@ -229,13 +225,13 @@ class AiServiceSection(QWidget):
         offer = offer or PackageOffer()
         self._spec = spec
         self._suggestions = suggestions or Suggestions()
-        self._drafts = key_drafts or ApiKeyDrafts(app_service, parent=self)
+        self._drafts = key_drafts or ApiKeyDrafts(services.providers, services.keys, parent=self)
         self._show_same_model_tip = self._suggestions.same_model_tip
         self._self_hosted = self_hosted
         self._install_button_text = offer.button_text
         self._install_button_tooltip = offer.button_tooltip
         self._loaded = False
-        self._app_service = app_service
+        self._services = services
         self._fetcher = ModelFetcher(self)
         #: The model the teacher saved for this step, and the provider it was saved for, so a
         #: list that no longer offers it can say so instead of silently dropping it — and a
@@ -265,7 +261,7 @@ class AiServiceSection(QWidget):
             self._hw_selector = self._shared_selector
         else:
             self._hw_selector = HardwareProfileSelector(
-                app_service=self._app_service,
+                recommendations=self._services.recommendations,
                 setting=hardware_profile,
                 ollama_url=self._ollama_url,
                 read_only=True,
@@ -275,11 +271,11 @@ class AiServiceSection(QWidget):
 
         self._provider = QComboBox()
         install(self._provider)
-        self._missing_packages = missing_packages(self._app_service)
+        self._missing_packages = missing_packages(self._services)
         fill_grouped(
             self._provider,
             service_groups(
-                self._app_service,
+                self._services,
                 self._ollama_url,
                 self._missing_packages,
                 self_hosted=self._self_hosted,
@@ -313,25 +309,17 @@ class AiServiceSection(QWidget):
         model_layout.setContentsMargins(0, 0, 0, 0)
         model_layout.addWidget(self._model, stretch=1)
         # Says a fetch is running, so a list that stays put for a moment is not a hang.
-        self._busy = _BusyIndicator()
+        self._busy = BusyIndicator()
         model_layout.addWidget(self._busy)
         form.addRow(AI_MODEL_LABEL, model_row)
 
-        self._status_lbl = QLabel(_STATUS_LOADING)
+        self._status_lbl = QLabel(LOADING_LINE)
         self._status_lbl.setTextFormat(Qt.TextFormat.RichText)
         self._status_lbl.setWordWrap(True)
         self._status_lbl.linkActivated.connect(self._on_status_link)
         form.addRow("", self._status_lbl)
 
-        self._guidance = OllamaModelGuidance(
-            combo=self._model,
-            app_service=self._app_service,
-            category="general",
-            profile_selector=self._hw_selector,
-            ollama_url=self._ollama_url,
-            open_downloads=self._open_downloads,
-            parent=self,
-        )
+        self._guidance = self._build_guidance()
         form.addRow("", self._guidance)
 
         self._same_model_tip_lbl = QLabel(SAME_MODEL_TIP)
@@ -444,6 +432,18 @@ class AiServiceSection(QWidget):
     def _emit_choice(self) -> None:
         self.choice_changed.emit(self.provider(), self._model.currentText().strip())
 
+    def _build_guidance(self) -> OllamaModelGuidance:
+        """Return the hint line and the "Use best choice" button under the model box."""
+        return OllamaModelGuidance(
+            combo=self._model,
+            services=self._services,
+            category="general",
+            profile_selector=self._hw_selector,
+            ollama_url=self._ollama_url,
+            open_downloads=self._open_downloads,
+            parent=self,
+        )
+
     def _refresh_service_labels(self, *, rescan_packages: bool = False) -> None:
         """Rebuild the service list so its marks are true again (a key, a package, the server).
 
@@ -451,13 +451,13 @@ class AiServiceSection(QWidget):
         not install anything, and the look scans the import path.
         """
         if rescan_packages:
-            self._missing_packages = missing_packages(self._app_service)
+            self._missing_packages = missing_packages(self._services)
         current = self.provider()
         self._provider.blockSignals(True)
         fill_grouped(
             self._provider,
             service_groups(
-                self._app_service,
+                self._services,
                 self._ollama_url,
                 self._missing_packages,
                 self_hosted=self._self_hosted,
@@ -484,10 +484,10 @@ class AiServiceSection(QWidget):
         service is kept only if this one offers it: an Ollama tag in the Mistral field would be
         sent to Mistral as it stands.
         """
-        info = self._app_service.providers.get_provider_info(provider)
+        info = self._services.providers.get_provider_info(provider)
         previous = self._model.currentText().strip()
         models = list(info.models) if info is not None else []
-        default = self._app_service.providers.default_model(provider)
+        default = self._services.providers.default_model(provider)
         keep = previous if previous and previous in models else default
         self._model.clear()
         if not self._will_be_asked(provider, info):
@@ -500,7 +500,7 @@ class AiServiceSection(QWidget):
             # The local list changes whenever a model is pulled or removed, and is cheap to
             # ask for.  An online service's list fetched a moment ago is still good (a failed
             # one is never cached), so it is kept; "Try again" drops it on request.
-            self._app_service.providers.invalidate_model_cache(provider, self._ollama_url)
+            self._services.providers.invalidate_model_cache(provider, self._ollama_url)
         # Hint line and "Use best choice" button exist only for Ollama.
         self._guidance.setVisible(is_self_hosted(provider))
         self._update_package_hint(provider)
@@ -511,16 +511,16 @@ class AiServiceSection(QWidget):
         """Return whether *provider* will be asked for its model list right now."""
         return bool(
             info is not None and info.can_list_models
-        ) and not self._app_service.providers.provider_key_missing(provider)
+        ) and not self._services.providers.provider_key_missing(provider)
 
     def _update_package_hint(self, provider: str) -> None:
         """Show the install hint when *provider*'s package is missing, else hide it."""
-        pip_name = self._app_service.providers.missing_provider_package(provider)
+        pip_name = self._services.providers.missing_provider_package(provider)
         if not pip_name:
             self._package_hint.clear()
             return
         self._package_hint.show_missing(
-            provider, self._app_service.providers.display_name(provider), pip_name
+            provider, self._services.providers.display_name(provider), pip_name
         )
 
     def _update_key_row(self, provider: str) -> None:
@@ -546,7 +546,7 @@ class AiServiceSection(QWidget):
         Mistral EU share a key).
         """
         for provider in self._drafts.providers_of(env_key):
-            self._app_service.providers.invalidate_model_cache(provider, self._ollama_url)
+            self._services.providers.invalidate_model_cache(provider, self._ollama_url)
         if env_key == self._key_row.env_key:
             self._key_row.show_value(self._drafts.value(env_key))
             self._key_row.refresh_line()
@@ -558,7 +558,7 @@ class AiServiceSection(QWidget):
 
     def _update_where_hint(self) -> None:
         """Say where the chosen AI service runs, so online use is never a surprise."""
-        location = self._app_service.data_flow.describe_llm_location(
+        location = self._services.data_flow.describe_llm_location(
             self.provider(),
             self._model.currentText().strip(),
             self._ollama_url,
@@ -584,7 +584,7 @@ class AiServiceSection(QWidget):
     def _refetch_models(self) -> None:
         """Invalidate the model cache of the current service and fetch the list again."""
         provider = self.provider()
-        self._app_service.providers.invalidate_model_cache(provider, self._ollama_url)
+        self._services.providers.invalidate_model_cache(provider, self._ollama_url)
         self._auto_fetch()
 
     def _set_busy(self, busy: bool, text: str = "") -> None:
@@ -596,12 +596,12 @@ class AiServiceSection(QWidget):
         self._busy.setVisible(busy)
         if not busy:
             return
-        self._status_lbl.setText(_status_busy(text))
+        self._status_lbl.setText(busy_line(text))
         self._guidance.setVisible(False)
 
     def _service_name(self, provider: str) -> str:
         """Return the name of *provider* to show the user (never its key)."""
-        return self._app_service.providers.display_name(provider)
+        return self._services.providers.display_name(provider)
 
     def _is_saved_model(self, model: str) -> bool:
         """Return whether *model* is the choice saved for the provider currently shown."""
@@ -616,9 +616,9 @@ class AiServiceSection(QWidget):
         self._fetcher.cancel()
         provider = self.provider()
         service = self._service_name(provider)
-        if self._app_service.providers.provider_key_missing(provider):
+        if self._services.providers.provider_key_missing(provider):
             self._set_busy(False)
-            self._status_lbl.setText(_STATUS_KEY_MISSING)
+            self._status_lbl.setText(KEY_MISSING_LINE)
             return
         url = self._ollama_url
         # Ollama always goes through the thread (a cache hit there is instant):
@@ -626,7 +626,7 @@ class AiServiceSection(QWidget):
         cached = (
             None
             if is_self_hosted(provider)
-            else self._app_service.providers.get_cached_listing(provider, base_url=url)
+            else self._services.providers.get_cached_listing(provider, base_url=url)
         )
         if cached is not None:
             self._show_listing(cached)
@@ -635,22 +635,20 @@ class AiServiceSection(QWidget):
         if is_self_hosted(provider):
 
             def fetch(report: Callable[[str], None]) -> ModelListing:
-                listing = self._app_service.providers.list_provider_models_checked(
+                listing = self._services.providers.list_provider_models_checked(
                     provider, base_url=url
                 )
                 # Classify here so set_models() only needs cache lookups.  It costs one
                 # request per model, so say how many there are before it starts.
                 report(checking_models_text(len(listing.models)))
-                self._app_service.recommendations.classify_ollama_models(listing.models, url)
+                self._services.recommendations.classify_ollama_models(listing.models, url)
                 return listing
 
         else:
 
             def fetch(report: Callable[[str], None]) -> ModelListing:
                 _ = report  # a single request; nothing to report between start and answer
-                return self._app_service.providers.list_provider_models_checked(
-                    provider, base_url=url
-                )
+                return self._services.providers.list_provider_models_checked(provider, base_url=url)
 
         self._fetcher.start(fetch, self._on_listing_ready, self._on_fetch_progress, tag=provider)
 
@@ -676,7 +674,7 @@ class AiServiceSection(QWidget):
         if not models:
             # A failed answer says why (and offers a retry); only a silent empty one is a dash.
             self._status_lbl.setText(
-                _listing_status(listing, service) if listing.source == "failed" else _STATUS_ERROR
+                _listing_status(listing, service) if listing.source == "failed" else ERROR_LINE
             )
             if is_self_hosted(provider):
                 # Waiting hid the hint; with Ollama not answering it still has something to say

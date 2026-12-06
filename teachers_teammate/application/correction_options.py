@@ -18,9 +18,9 @@ def proofreading_prompts(config: Config) -> tuple[tuple[str, str], ...]:
     Taken from the exchange itself, so the *Options…* dialog and *What is sent* show the
     requests a run really makes and cannot drift from them.  *Corrections only* leaves
     step ① alone; a model without the unclear check leaves step ③ out.  The step is a key:
-    the adapter names it, through :func:`teachers_teammate.texts.review.prompt_step_title`.
+    the adapter names it, through :func:`teachers_teammate.texts.prompts.prompt_step_title`.
     """
-    return exchange_prompts(config.correction_profile, steps=config.correction_steps)
+    return exchange_prompts(config.proofreading.profile, steps=config.proofreading.steps)
 
 
 def evaluation_fixed_instructions(text_format: TextFormat) -> str:

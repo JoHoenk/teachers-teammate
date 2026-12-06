@@ -6,6 +6,7 @@ import logging
 import math
 from pathlib import Path
 from teachers_teammate.domain.install_item import InstallItem, InstallKind
+from teachers_teammate.gui.composition import build_main_window
 from teachers_teammate.messages import detail
 
 import pytest
@@ -23,7 +24,7 @@ from teachers_teammate.application.ai_resources import (
 from teachers_teammate.application.run import RunChecks, RunPreflight
 from teachers_teammate.application.settings import SettingsService
 from teachers_teammate.infrastructure.settings_store import TomlSettingsFile
-from teachers_teammate.settings_schema import LoadedSettings
+from teachers_teammate.settings_schema import DEFAULTS, LoadedSettings
 from teachers_teammate.exceptions import ConfigFileParseError
 from teachers_teammate.messages import config_file_not_utf8
 from teachers_teammate.domain.hardware_profile import (
@@ -269,7 +270,7 @@ def test_restore_all_resets_the_panel_and_saves(main_window, monkeypatch) -> Non
     main_window._config_panel.update_settings(
         {
             "ocr_model": "my-reader:1b",
-            "docx_enabled": not main_window_module.DEFAULTS["docx_enabled"],
+            "docx_enabled": not DEFAULTS["docx_enabled"],
         }
     )
     install_scripted_settings_window(
@@ -284,8 +285,8 @@ def test_restore_all_resets_the_panel_and_saves(main_window, monkeypatch) -> Non
     main_window.open_settings(SettingsPage.PRIVACY)
 
     settings = main_window._config_panel.get_settings_dict()
-    assert settings["ocr_model"] == main_window_module.DEFAULTS["ocr_model"]
-    assert settings["docx_enabled"] is main_window_module.DEFAULTS["docx_enabled"]
+    assert settings["ocr_model"] == DEFAULTS["ocr_model"]
+    assert settings["docx_enabled"] is DEFAULTS["docx_enabled"]
     assert saved == [True]
 
 
@@ -343,7 +344,7 @@ def test_the_pull_manager_pulls_the_whole_queue_on_its_own(qtbot, monkeypatch) -
            ended, and a failed pull drops the rest
     """
     threads = fake_pull_threads(monkeypatch)
-    manager = main_window_module.PullManager(service=real_service())
+    manager = main_window_module.PullManager(ollama=real_service().ollama)
     started: list[str] = []
     queue_seen: list[list[str]] = []
     manager.started.connect(started.append)
@@ -375,7 +376,7 @@ def test_a_pull_thread_outlives_the_manager_that_started_it(qtbot, monkeypatch) 
     from teachers_teammate.gui import _long_job  # noqa: PLC0415
 
     threads = fake_pull_threads(monkeypatch)
-    manager = main_window_module.PullManager(service=real_service())
+    manager = main_window_module.PullManager(ollama=real_service().ollama)
     held_before = set(_long_job._LIVE)
 
     manager.start("http://host:11434", "a:1b")
@@ -398,7 +399,7 @@ def test_aborting_a_pull_drops_the_queue(qtbot, monkeypatch) -> None:
     Then   nothing else is queued, so the aborted round does not go on with the next model
     """
     fake_pull_threads(monkeypatch)
-    manager = main_window_module.PullManager(service=real_service())
+    manager = main_window_module.PullManager(ollama=real_service().ollama)
     manager.start("http://host:11434", "a:1b", ["b:1b", "c:1b"])
 
     manager.abort()
@@ -446,7 +447,9 @@ def test_the_settings_window_gets_the_current_state(main_window, monkeypatch) ->
     assert context.settings["output"] == "/tmp/out"
     assert context.language == main_window._config_panel.lookup_language()
     assert context.pull_manager is main_window._pull_manager
-    assert context.app_service is main_window._app_service
+    services = main_window._services.pages
+    assert context.ollama is services.ollama
+    assert context.addons is services.addons
     assert context.anonymizer_config == main_window._config_panel.build_anonymizer_config()
 
 
@@ -844,7 +847,9 @@ def test_main_window_load_toml_if_present_loads_values(qtbot, monkeypatch, tmp_p
         "teachers_teammate.application.settings.SettingsService.resolve_config_path",
         lambda self, _: config_path,
     )
-    win = MainWindow(app_service=build_app_services(files=FileParts(settings=_saved_setup())))
+    win = build_main_window(
+        app_service=build_app_services(files=FileParts(settings=_saved_setup()))
+    )
     qtbot.addWidget(win)
     assert win._settings_file.config_path == config_path
 
@@ -879,21 +884,21 @@ def test_the_setup_assistant_is_offered_once_after_an_update(qtbot, monkeypatch,
     monkeypatch.setattr(SettingsService, "resolve_config_path", lambda self, _: config_path)
     saved = _saved_setup()
 
-    first = MainWindow(app_service=build_app_services(files=FileParts(settings=saved)))
+    first = build_main_window(app_service=build_app_services(files=FileParts(settings=saved)))
     qtbot.addWidget(first)
     qtbot.waitUntil(lambda: len(opened) == 1)
-    second = MainWindow(app_service=build_app_services(files=FileParts(settings=saved)))
+    second = build_main_window(app_service=build_app_services(files=FileParts(settings=saved)))
     qtbot.addWidget(second)
     qtbot.wait(50)
     assert len(opened) == 1
 
     monkeypatch.setattr("teachers_teammate.gui._settings_file.__version__", "999.0")
-    third = MainWindow(app_service=build_app_services(files=FileParts(settings=saved)))
+    third = build_main_window(app_service=build_app_services(files=FileParts(settings=saved)))
     qtbot.addWidget(third)
     qtbot.waitUntil(lambda: len(opened) == 2)
 
     monkeypatch.setattr("teachers_teammate.gui._settings_file.__version__", "1.0")
-    fourth = MainWindow(app_service=build_app_services(files=FileParts(settings=saved)))
+    fourth = build_main_window(app_service=build_app_services(files=FileParts(settings=saved)))
     qtbot.addWidget(fourth)
     qtbot.wait(50)
     assert len(opened) == 2
@@ -908,7 +913,7 @@ def test_main_window_load_toml_if_present_no_path(qtbot, monkeypatch) -> None:
     """
     monkeypatch.setattr(ReadinessController, "start_check", lambda self, **_kw: None)
     monkeypatch.setattr(MainWindow, "_load_toml_if_present", lambda self: None)
-    win = MainWindow(app_service=real_service())
+    win = build_main_window(app_service=real_service())
     qtbot.addWidget(win)
 
     monkeypatch.setattr(
@@ -1019,7 +1024,7 @@ def test_main_window_on_preprocess_preview_preprocess_error(
     img_file.write_bytes(b"fake")
     monkeypatch.setattr(main_window._config_panel, "get_input_dir", lambda: str(tmp_path))
     monkeypatch.setattr(
-        main_window._app_service.page_preview,
+        main_window._services.page_preview,
         "prepare",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(ValueError("bad file")),
     )
@@ -1057,7 +1062,7 @@ def test_main_window_on_preprocess_preview_ignores_concurrent_click(
         time.sleep(0.3)
         raise ValueError("bad file")
 
-    monkeypatch.setattr(main_window._app_service.page_preview, "prepare", _slow_failing_preview)
+    monkeypatch.setattr(main_window._services.page_preview, "prepare", _slow_failing_preview)
 
     shown = record_notices(monkeypatch)
     main_window._preprocess_preview.request(OcrConfig(preprocess_method=PreprocessMethod.NONE))
@@ -1084,10 +1089,10 @@ def test_main_window_loads_credentials_on_startup(qtbot, monkeypatch, credential
     monkeypatch.setattr(ReadinessController, "start_check", lambda self, **_kw: None)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
 
-    win = MainWindow(app_service=real_service(), worker_factory=DummyWorker)
+    win = build_main_window(app_service=real_service(), worker_factory=DummyWorker)
     qtbot.addWidget(win)
 
-    assert win._app_service.keys.held("OPENAI_API_KEY") == "test-value-from-settings"
+    assert win._services.ai.keys.held("OPENAI_API_KEY") == "test-value-from-settings"
     assert "OPENAI_API_KEY" not in os.environ
 
 
@@ -1105,11 +1110,11 @@ def test_main_window_env_var_takes_priority_over_stored_credential(
     monkeypatch.setattr(ReadinessController, "start_check", lambda self, **_kw: None)
     monkeypatch.setenv("OPENAI_API_KEY", "env-value")
 
-    win = MainWindow(app_service=real_service(), worker_factory=DummyWorker)
+    win = build_main_window(app_service=real_service(), worker_factory=DummyWorker)
     qtbot.addWidget(win)
 
-    assert win._app_service.keys.key("OPENAI_API_KEY") == "env-value"
-    assert win._app_service.keys.held("OPENAI_API_KEY") is None
+    assert win._services.ai.keys.key("OPENAI_API_KEY") == "env-value"
+    assert win._services.ai.keys.held("OPENAI_API_KEY") is None
 
 
 def _flow(service: str = "Mistral"):
@@ -1131,7 +1136,7 @@ def _window_reading_config(qtbot, monkeypatch, config_path: Path) -> MainWindow:
     monkeypatch.setattr(ReadinessController, "start_check", lambda self, **_kw: None)
     monkeypatch.setattr(SettingsService, "resolve_config_path", lambda self, explicit: config_path)
 
-    win = MainWindow(app_service=real_service(), worker_factory=DummyWorker)
+    win = build_main_window(app_service=real_service(), worker_factory=DummyWorker)
     qtbot.addWidget(win)
     return win
 
@@ -1214,7 +1219,7 @@ def test_a_settings_file_from_the_installer_is_still_a_first_start(
     )
     monkeypatch.setattr(SettingsService, "resolve_config_path", lambda self, explicit: settings)
 
-    win = MainWindow(app_service=real_service(), worker_factory=DummyWorker)
+    win = build_main_window(app_service=real_service(), worker_factory=DummyWorker)
     qtbot.addWidget(win)
     qtbot.waitUntil(lambda: bool(opened), timeout=5000)
     qtbot.waitUntil(lambda: "check_for_updates = false" in settings.read_text("utf-8"))
@@ -1286,7 +1291,7 @@ def test_existing_config_models_untouched(qtbot, monkeypatch, tmp_path: Path) ->
         return detection
 
     monkeypatch.setattr(ModelRecommendationService, "detect_hardware", _spy_detect)
-    win = MainWindow(app_service=real_service(), worker_factory=DummyWorker)
+    win = build_main_window(app_service=real_service(), worker_factory=DummyWorker)
     qtbot.addWidget(win)
 
     settings = win._config_panel.get_settings_dict()
@@ -1304,7 +1309,6 @@ def test_first_start_non_ollama_correction_provider_untouched(
     When   background detection finishes
     Then   correction_model is not replaced
     """
-    from teachers_teammate.settings_schema import DEFAULTS  # noqa: PLC0415
     from teachers_teammate.gui import _config_panel  # noqa: PLC0415
 
     # The panel seeds its settings from this module's ``DEFAULTS``: patch it there.
@@ -1604,7 +1608,7 @@ def test_main_window_file_done_keeps_the_row_when_the_store_cannot_be_read(
     Then   the row keeps the Markdown format instead of falling back to plain
     """
     source = "/tmp/page.png"
-    main_window._results_table.set_queue(
+    main_window._queue.set_queue(
         [
             queue_entry(
                 source, "page.png", ocr=StageState.DONE, has_text=True, text_format="markdown"
@@ -1615,7 +1619,7 @@ def test_main_window_file_done_keeps_the_row_when_the_store_cannot_be_read(
     def _unreadable(*_args: object, **_kwargs: object) -> list[QueueEntry]:
         raise OSError("the state folder is gone")
 
-    monkeypatch.setattr(main_window._app_service.documents, "queue_entries", _unreadable)
+    monkeypatch.setattr(main_window._services.documents, "queue_entries", _unreadable)
 
     main_window._run_controller._on_file_done(
         FileDone(
@@ -1628,7 +1632,7 @@ def test_main_window_file_done_keeps_the_row_when_the_store_cannot_be_read(
         )
     )
 
-    assert main_window._results_table.text_format_for_source(source) == "markdown"
+    assert main_window._queue.row_for(source).text_format == "markdown"
 
 
 @pytest.mark.gui
@@ -1640,7 +1644,7 @@ def test_main_window_file_started_keeps_the_text_format_of_the_shown_texts(main_
            holds the old Markdown text until the new result replaces it
     """
     source = "/tmp/rerun.png"
-    main_window._results_table.set_queue(
+    main_window._queue.set_queue(
         [
             queue_entry(
                 source, "rerun.png", ocr=StageState.DONE, has_text=True, text_format="markdown"
@@ -1650,7 +1654,7 @@ def test_main_window_file_started_keeps_the_text_format_of_the_shown_texts(main_
 
     main_window._run_controller._on_file_started(source, "rerun.png", 1, 1)
 
-    assert main_window._results_table.text_format_for_source(source) == "markdown"
+    assert main_window._queue.row_for(source).text_format == "markdown"
 
 
 @pytest.mark.gui

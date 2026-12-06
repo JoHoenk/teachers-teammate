@@ -280,6 +280,11 @@ py_library(
 )
 
 py_library(
+    name = "import_resolution",
+    srcs = ["architecture/_imports.py"],
+)
+
+py_library(
     name = "fake_addon_packages",
     srcs = ["fakes/fake_addon_packages.py"],
     deps = _COMPOSITION_LIB + _APPLICATION_LIB,
@@ -1260,6 +1265,7 @@ app_test(
         "//teachers_teammate:all_sources",
         "//tools:all_sources",
     ],
+    deps = [":import_resolution"],
 )
 
 # The text engines and the run are one component each: nothing outside calls a module of their own
@@ -1272,6 +1278,7 @@ app_test(
         "//tools:all_sources",
     ],
     extra_srcs = ["architecture/test_layer_imports.py"],
+    deps = [":import_resolution"],
 )
 
 app_test(
@@ -1309,6 +1316,25 @@ app_test(
 app_test(
     "architecture/test_gui_reach.py",
     data = [":all_sources"],
+)
+
+# A shared GUI helper is a module with a public name: the count of private names one GUI module
+# imports from another only falls.
+app_test(
+    "architecture/test_gui_private_names.py",
+    data = ["//teachers_teammate:all_sources"],
+    deps = [":import_resolution"],
+)
+
+# A ``py_library`` never compiles its sources: this test parses every module, so a file no Python 3
+# parses fails here rather than in the one test that imports it.
+app_test(
+    "architecture/test_every_module_parses.py",
+    data = [
+        ":all_sources",
+        "//teachers_teammate:all_sources",
+        "//tools:all_sources",
+    ],
 )
 
 # The network guard the whole suite runs under, held to what it refuses and lets through.
@@ -2600,6 +2626,15 @@ app_test(
     "gui/test_gui_results_table.py",
     size = "medium",
     deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + _AI_RESOURCES_LIB,
+)
+
+# The queue's rules without a widget: what a run takes, opens and marks, and how it is drawn.
+app_test(
+    "gui/test_queue_model.py",
+    deps = _GUI_DEPS + _PIPELINE_DEPS + [
+        ":gui_harness",
+        "//teachers_teammate:gui_layer_lib",
+    ],
 )
 
 app_test(

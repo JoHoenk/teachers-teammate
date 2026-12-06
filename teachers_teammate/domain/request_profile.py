@@ -206,7 +206,7 @@ class RequestProfile:
         """Return the temperature of the JSON-answering steps ② and ③.
 
         It is also the temperature an online provider's chat model is built at
-        (``Config.correction_temperature``).
+        (``Config.proofreading.temperature``).
         """
         return self.explain.temperature
 

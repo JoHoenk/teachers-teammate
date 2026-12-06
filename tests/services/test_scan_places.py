@@ -6,6 +6,7 @@ import threading
 from pathlib import Path
 from unittest.mock import MagicMock
 
+from teachers_teammate.domain.language import Language
 from teachers_teammate.domain.page_layout import PageReading, ReadLine
 from teachers_teammate.exceptions import RunStoppedError
 from teachers_teammate.application.engines import ScanPlaces, opcodes
@@ -74,7 +75,7 @@ def test_the_built_in_reader_reads_alongside_until_the_places_are_asked_for(tmp_
     reader = MagicMock()
     reader.read.side_effect = [_page("Die Katze sitzt."), _page("Der Hund bellt.")]
     pages = [tmp_path / "1.png", tmp_path / "2.png"]
-    pending = ScanPlaces(reader).begin(pages, "German")
+    pending = ScanPlaces(reader).begin(pages, Language("German"))
 
     try:
         placed = pending.places(
@@ -96,7 +97,7 @@ def test_a_reading_with_lines_needs_no_reader_alongside() -> None:
     When   the places are asked for
     Then   they come from those lines, and no thread is started
     """
-    pending = ScanPlaces(None).begin([Path("p.png")], "German")
+    pending = ScanPlaces(None).begin([Path("p.png")], Language("German"))
 
     placed = pending.places([_page("Die Katze sitzt.")], "Die Katze sitzt.", "plain", name="d")
     pending.close()
@@ -120,7 +121,9 @@ def test_closing_lets_the_reading_alongside_go_after_its_page(tmp_path: Path) ->
 
     reader = MagicMock()
     reader.read.side_effect = _slow
-    pending = ScanPlaces(reader).begin([tmp_path / f"{n}.png" for n in range(3)], "German")
+    pending = ScanPlaces(reader).begin(
+        [tmp_path / f"{n}.png" for n in range(3)], Language("German")
+    )
     holder.append(pending)
     bound.set()
 
@@ -143,7 +146,7 @@ def test_a_stop_while_reading_alongside_gives_no_places(tmp_path: Path) -> None:
 
     reader = MagicMock()
     reader.read.side_effect = _stopped
-    pending = ScanPlaces(reader, stop).begin([tmp_path / "1.png"], "German")
+    pending = ScanPlaces(reader, stop).begin([tmp_path / "1.png"], Language("German"))
 
     placed = pending.places(
         [PageReading("Die Katze sitzt.")], "Die Katze sitzt.", "plain", name="d"
@@ -167,7 +170,7 @@ def test_waiting_for_the_reading_alongside_is_said(tmp_path: Path) -> None:
 
     reader = MagicMock()
     reader.read.side_effect = _slow
-    pending = ScanPlaces(reader).begin([tmp_path / "1.png"], "German")
+    pending = ScanPlaces(reader).begin([tmp_path / "1.png"], Language("German"))
 
     try:
         placed = pending.places(
@@ -193,7 +196,7 @@ def test_a_reading_alongside_that_is_done_says_no_wait(tmp_path: Path) -> None:
     reader = MagicMock()
     reader.read.return_value = _page("Die Katze sitzt.")
     on_wait = MagicMock()
-    pending = ScanPlaces(reader).begin([tmp_path / "1.png"], "German")
+    pending = ScanPlaces(reader).begin([tmp_path / "1.png"], Language("German"))
     pending._thread.join(5)
 
     pending.places(

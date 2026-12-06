@@ -18,7 +18,7 @@ from teachers_teammate.messages import MessageKey
 from teachers_teammate.infrastructure import power
 from teachers_teammate.infrastructure.state_repository import StateRepository
 from teachers_teammate.infrastructure.power import KEEP_AWAKE_REASON
-from tests.conftest import fake_reader_store, make_config
+from tests.conftest import fake_reader_store, make_config, with_settings
 from tests.fakes.fake_result_cache import FakeResultCache
 from tests.fakes.fake_ollama import FakeOllama, ProofreadingAnswers
 from tests.fakes.recorded_events import RecordedEvents
@@ -477,7 +477,7 @@ def _returned_run(tmp_path: Path, way: str) -> tuple[RecordedEvents, RunSummary]
         cfg = dataclasses.replace(cfg, output_dir=tmp_path / "taken" / "out")
     if way == "refused":
         with FakeOllama() as server:
-            cfg = dataclasses.replace(
+            cfg = with_settings(
                 cfg,
                 correction_enabled=True,
                 correction_provider="ollama",

@@ -21,6 +21,7 @@ import threading
 from typing import NamedTuple
 
 from ...config import Config
+from ...domain.language import Language
 from ...domain.ocr_engines import reads_with_model
 from ...domain.ollama_discovery import WaitDetail
 from ...domain.output_files import output_folder_problem
@@ -202,7 +203,7 @@ class RunBatch:
         """Return why a run may not write there, or ``None`` when both folders are fine."""
         cfg = self._config
         problem = output_folder_problem(
-            writes_text_files=cfg.writes_text_files,
+            writes_text_files=cfg.output.writes_text_files,
             output_dir=cfg.output_dir.resolve(),
             input_dir=cfg.input_dir.resolve(),
             recursive=cfg.recursive,
@@ -296,7 +297,11 @@ class RunBatch:
         proofread, and the run that follows reports every file as not started.
         """
         marker = self._deps.task_text
-        if marker is None or not self._config.skip_task_text or len(files) < MIN_DOCUMENTS:
+        if (
+            marker is None
+            or not self._config.proofreading.skip_task_text
+            or len(files) < MIN_DOCUMENTS
+        ):
             return {}
         return mark_task_text(
             files,
@@ -413,7 +418,7 @@ class RunBatch:
                 output_dir=cfg.output_dir,
                 plan=OutputPlan.of(cfg),
                 text_anonymizer=text_anonymizer,
-                language=cfg.language,
+                language=Language(cfg.language),
                 cache_service=cache_service,
                 reader=self._deps.reader,
                 writer=writer,
@@ -465,11 +470,11 @@ class RunBatch:
         """
         cfg = self._config
         correction = None
-        if cfg.correction_enabled:
+        if cfg.proofreading.enabled:
             correction = engines.proofreader(engines.proofread_spec(cfg))
             self._emit(StepBuilt(step=Stage.CORRECTION))
         evaluation = None
-        if cfg.evaluation_enabled:
+        if cfg.review.enabled:
             if correction is None:
                 # A review judges a corrected text; without one there is nothing to review.
                 self._emit(Remark(message=evaluation_needs_correction()))

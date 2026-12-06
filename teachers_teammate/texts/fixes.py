@@ -70,3 +70,12 @@ def name_model_missing(language: str) -> str:
     """Return the line for the name detection model of *language* that is not downloaded."""
     what = f"The {language_name(language)} name detection model" if language else "The model"
     return f"{what} isn't downloaded"
+
+
+# ── Why Ollama is not running ──
+
+# ── Ollama ────────────────────────────────────────────────────────────────────
+
+#: How to start Ollama where the app can't do it: on Linux and in WSL the service needs admin
+#: rights, and a second server started as the user would use another models folder.
+OLLAMA_SERVICE_HINT = "Start the Ollama service, for example with `sudo systemctl start ollama`."

@@ -122,8 +122,8 @@ class Preparation:
         """
         for step in self._steps:
             step.traces.clear()
-        prepared, _acted = StepPipeline(self._steps, tmp_dir=tmp_dir).preprocess(page)
+        prepared = StepPipeline(self._steps, tmp_dir=tmp_dir).preprocess(page)
         return Prepared(
-            image=prepared,
+            image=prepared.path,
             steps=tuple(trace for step in self._steps for trace in step.traces),
         )

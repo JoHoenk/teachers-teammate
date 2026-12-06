@@ -16,6 +16,7 @@ def ai_services(app_service: AppServices) -> AiServices:
     """Return the AI-service group the GUI is handed, over *app_service*."""
     return AiServices(
         providers=app_service.providers,
+        offers=app_service.offers,
         keys=app_service.keys,
         data_flow=app_service.data_flow,
         recommendations=app_service.recommendations,
@@ -33,7 +34,7 @@ def page_services(app_service: AppServices) -> PageServices:
         ollama=app_service.ollama,
         setup=app_service.setup,
         stored=app_service.stored,
-        run=app_service.run,
+        activity=app_service.run,
     )
 
 

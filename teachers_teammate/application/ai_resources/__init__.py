@@ -1,10 +1,12 @@
 """The AI resources: the servers, their models and downloads, the advice and the setup plan.
 
-One package answers what the app does to get, keep and choose AI resources, in six parts:
+One package answers what the app does to get, keep and choose AI resources, in seven parts:
 
 * :mod:`._servers` — the Ollama server's memory and what it holds, :class:`OllamaServerService`
   and :class:`OllamaStatus`.
 * :mod:`._providers` — the LLM providers and their models, :class:`ProviderService`.
+* :mod:`._offers` — the list of AI services a picker shows, grouped by where each runs,
+  :class:`ServiceOffers`.
 * :mod:`._downloads` — the reader's model files and the add-on packages,
   :class:`ReaderService` and :class:`AddonService`.
 * :mod:`._advice` — what this computer makes of a model, :class:`ModelRecommendationService`, and
@@ -25,6 +27,7 @@ from __future__ import annotations
 
 from ._advice import ModelRecommendationService
 from ._downloads import AddonService, ReaderService
+from ._offers import ServiceOffer, ServiceOffers, ServicePlace
 from ._providers import ProviderService
 from ._servers import OllamaServerService, OllamaStatus
 from ._setup import (
@@ -70,6 +73,9 @@ __all__ = [
     "ProofreadingPlace",
     "ProviderService",
     "ReaderService",
+    "ServiceOffer",
+    "ServiceOffers",
+    "ServicePlace",
     "SetupAnswers",
     "SetupPlan",
     "SetupService",

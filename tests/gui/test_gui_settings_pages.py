@@ -2268,7 +2268,7 @@ def test_the_ollama_hint_comes_back_when_ollama_does_not_answer(qtbot) -> None:
         CachingDummyAppService(),
         {"correction_provider": "ollama", "ollama_url": DEFAULTS["ollama_url"]},
     )
-    section._set_busy(True, "Asking Ollama…")
+    section._busy.wait(section._status_lbl, section._guidance, "Asking Ollama…")
     assert section._guidance.isHidden()
 
     section._show_listing(ModelListing([], "failed", model_list_no_connection("Ollama")))
@@ -2919,13 +2919,17 @@ def _service_texts(groups) -> list[list[tuple[str, str]]]:
 
 
 @pytest.mark.gui
-def test_the_service_list_shows_every_service_grouped_by_where_it_runs(no_keys) -> None:
+def test_the_service_list_shows_every_service_grouped_by_where_it_runs(
+    no_keys, monkeypatch
+) -> None:
     """
     Given  four services: Ollama, Mistral (EU), Mistral (declares no region) and OpenAI
-    When   the grouped list is built without any key
+    When   the grouped list is built without any key, and then for another server address where
+           Mistral misses its package and OpenAI has a key
     Then   all four are listed, in the order own computer · EU · everything else, sorted by name
-           inside a group, "outside the EU" also for the service that declares no region, and
-           the services that need a key say so
+           inside a group, "outside the EU" also for the service that declares no region, the
+           services that need a key say so, the place is written before what is missing, and
+           another address turns "this computer" into "own server"
     """
     groups = service_groups(ai_services_of(ProviderAppService()), DEFAULTS["ollama_url"])
 
@@ -2944,46 +2948,15 @@ def test_the_service_list_shows_every_service_grouped_by_where_it_runs(no_keys) 
         "openai",
     ]
 
-
-@pytest.mark.gui
-def test_the_service_list_marks_a_missing_package_before_a_missing_key(no_keys) -> None:
-    """
-    Given  Mistral with its package missing and no key, and a key set for OpenAI
-    When   the grouped list is built
-    Then   Mistral says "not installed · key needed" in that order, OpenAI has no mark, and
-           another server address turns "this computer" into "own server"
-    """
     service = ProviderAppService()
     service.missing = {"mistral": "langchain-mistralai"}
-    os.environ["OPENAI_API_KEY"] = "sk-x"
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-x")
+    elsewhere = service_groups(ai_services_of(service), "http://192.168.1.50:11434")
 
-    groups = service_groups(ai_services_of(service), "http://192.168.1.50:11434")
-
-    texts = dict(item for group in _service_texts(groups) for item in group)
+    texts = dict(item for group in _service_texts(elsewhere) for item in group)
     assert texts["Mistral"] == "outside the EU · not installed · key needed"
     assert texts["OpenAI (ChatGPT)"] == "outside the EU"
     assert texts["Ollama"] == "own server"
-
-
-@pytest.mark.gui
-def test_a_section_that_offers_online_services_only_leaves_the_local_one_out(no_keys) -> None:
-    """
-    Given  the same four services
-    When   the grouped list is built for a place that cannot download a local model
-    Then   Ollama is not offered, and the online services keep their groups and marks
-    """
-    groups = service_groups(
-        ai_services_of(ProviderAppService()), DEFAULTS["ollama_url"], self_hosted=False
-    )
-
-    assert _service_texts(groups) == [
-        [],
-        [("Mistral (EU)", "EU · key needed")],
-        [
-            ("Mistral", "outside the EU · key needed"),
-            ("OpenAI (ChatGPT)", "outside the EU · key needed"),
-        ],
-    ]
 
 
 @pytest.mark.gui

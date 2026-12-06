@@ -980,6 +980,18 @@ app_test(
     deps = _APPLICATION_LIB + [
         ":fake_hardware_probe",
         ":fake_ollama_server",
+        ":fake_provider_plugins",
+        ":fake_secret_store",
+    ] + _AI_RESOURCES_LIB,
+)
+
+# Which services a picker offers, where each runs, and what it still misses.
+app_test(
+    "services/test_service_offers.py",
+    deps = _APPLICATION_LIB + [
+        ":fake_ollama_server",
+        ":fake_provider_plugins",
+        ":fake_secret_store",
     ] + _AI_RESOURCES_LIB,
 )
 

@@ -37,7 +37,7 @@ every layer.
 | **Domain** | What is true, however the app runs | Values and pure rules: `Text` and its notation (render and parse), review, edits, word diff, offsets, document state, freshness and cache keys, task text, run outcomes and run events, `Message` keys and error types, model catalog and request profiles, privacy rules, settings schema | the standard library; approved pure libraries | I/O of any kind (files, network, environment, clock, processes), threads, Qt, provider SDKs, wording | plain unit tests, no fakes |
 | **Application** | What the app does | The components below with their APIs; the per-file workflow; the text engines; the ports for everything outside; in-memory caches, one owner each | domain; approved pure libraries | infrastructure, Qt, `texts`, printing, files, network, `os.environ` | fakes of its ports |
 | **Infrastructure** | How the app talks to one outside thing | One adapter per outside resource: Ollama client, provider plug-ins, OCR engines, page preparation, input readers, notation parsers, Word writer, JSON and TOML stores, keychain, add-on installer, model files, GPU probe, power, release feed, logging | application ports, domain, third-party libraries | policy (what runs, what is sent, which model), wording (it returns `Message` keys) | fakes of the outside (`FakeOllama`, temporary folders) |
-| **Presentation** | How a person, or a script, drives the app | Desktop GUI (windows, controllers, view models), CLI, packaging entry, `texts`, theme, dialogs, window layout | application APIs, domain values | infrastructure, policy, availability logic, model state in widgets | pytest-qt with fake APIs |
+| **Presentation** | How a person, or a script, drives the app | Desktop GUI (windows, controllers, view models), CLI, packaging entry, `texts`, theme, dialogs, window layout | application APIs, the ports it names, domain values | infrastructure, policy, availability logic, model state in widgets | pytest-qt with fake APIs |
 | **Composition root** | Who builds what | One module per entry point (GUI, CLI, packaging): builds each adapter once, plugs it into the ports, hands each driving adapter the APIs it uses | every layer | logic of its own | the app walkthrough, the smoke test |
 | **Evaluation tools** | How a developer measures models | A second driving app with its own adapters (record store, GPU agent) | the Engine and AI-resources APIs, domain values | the app's infrastructure | their own tests |
 | **Build tools** | How the app is built, pinned and licensed | The scripts of `tools/build/` and `tools/licenses/`, run by the build, not by the app | domain values; the adapter of a file the app ships, each with its reason | the application, any other adapter | their own tests |
@@ -52,7 +52,7 @@ Approved pure libraries do no I/O: `markdown-it-py` for the domain; `pydantic` (
 | domain | — | no | no | no | no |
 | application | yes | — | no | no | no |
 | infrastructure | yes | ports only | — | no | no |
-| presentation | values | APIs only | no | — | no |
+| presentation | values | APIs and ports only | no | — | no |
 | composition root | yes | yes | yes | yes | — |
 | evaluation tools | values | Engine and AI-resources APIs | no | no | its own |
 | build tools | values | no | the adapter of a shipped file | no | no |
@@ -224,6 +224,7 @@ keeps it through `QSettings`.
 |---|---|---|---|---|
 | Server snapshot, capabilities | AI resources | Ollama URL; URL and digest | `SNAPSHOT_TTL_S`; forgotten after a pull | — |
 | Provider model lists | AI resources | provider (a self-hosted one's: the server snapshot) | `ProviderService._MODEL_CACHE_TTL_S` | — |
+| Provider packages looked for | AI resources (the offers) | provider | until an install asks for the scan again | — |
 | Hardware probe | AI resources | — | once per process; refreshed on request | — |
 | Speed memo | AI resources (its store) | the file's stamp | until the file changes | — |
 | Anonymizers | Privacy | language, resolved settings | until the name models change | — |
@@ -617,8 +618,8 @@ and `DocumentCommands` is its one writer (see {doc}`development` → "Storage, h
 ## Where text lives
 
 Every sentence a teacher reads is *defined* in `teachers_teammate/texts/` and *used* by
-reference everywhere else. The package is Qt-free, so `gui/`, `cli.py` and, today,
-`infrastructure/` import it; `application/` and `domain/` do not. One module per surface:
+reference everywhere else. The package is Qt-free, so `gui/` and `cli.py` import it;
+`application/` and `domain/` do not. One module per surface:
 
 | Module | Owns |
 |---|---|
@@ -656,9 +657,8 @@ So `texts` imports `domain` and `pkg`, nothing else.
 Rules:
 
 - **Dependencies point inward.** `texts` may import `domain` ids and enums; `domain` and
-  `application` never import `texts`. `infrastructure` does today, for the warnings and reasons it
-  puts into a result and the lines it prints; in the layers above those are `Message` keys and run
-  events, and only the presentation imports `texts`.
+  `application` never import `texts`. What a layer below puts into a result is a `Message` key and
+  a run event, and only the presentation imports `texts`.
 - **A failure carries a `Message`, not a sentence.** `teachers_teammate/messages.py` holds the
   `MessageKey` (the name of a sentence, never changed once released), the `Message` (a key and
   plain data: text, numbers, other messages), `message_of(exc)` and one factory per key, named

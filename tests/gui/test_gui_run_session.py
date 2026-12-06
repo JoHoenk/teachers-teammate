@@ -8,6 +8,7 @@ from teachers_teammate.domain.performance_estimate import TimeRange
 from teachers_teammate.domain.run_summary import FileOutcome, FileStatus
 from teachers_teammate.domain.stages import ProgressStage, Stage, Stage
 from teachers_teammate.gui._run_session import RunSession, StopStage
+from teachers_teammate.texts import run as run_text
 from tests.conftest import make_config
 
 
@@ -31,7 +32,7 @@ def test_a_run_counts_two_steps_per_file_when_it_proofreads(tmp_path: Path) -> N
     assert session.steps_total == 4
     assert session.source_ids == ["/q/a.png", "/q/b.png"]
     assert session.pending == {"/q/a.png", "/q/b.png"}
-    assert session.progress_base == "Selected 2 file(s) — Starting…"
+    assert session.progress_base == run_text.starting_selection(2)
     assert session.stop_stage is StopStage.RUNNING
 
 

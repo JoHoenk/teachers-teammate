@@ -15,7 +15,7 @@ list that loads once the key is committed is the check that it works.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 import html
 from typing import Any
@@ -23,8 +23,10 @@ from typing import Any
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QComboBox, QFormLayout, QHBoxLayout, QLabel, QWidget
 
-from ...domain.data_location import DataLocation, DataRegion
-from ...domain.hardware_profile import HardwareProfile, HardwareProfileSetting
+from ...application.ai_resources import ServiceOffer, ServicePlace
+from ...domain.data_location import DataRegion
+from ...domain.hardware_profile import HardwareProfileSetting
+from ...domain.model_fit import same_model_advised
 from ...domain.model_listing import ListedModel, ModelListing, NameStatus
 from ...domain.ollama_address import normalize_ollama_url
 from ...domain.providers import ProviderInfo, is_self_hosted
@@ -54,7 +56,7 @@ from ...texts.privacy import (
 )
 from .. import _theme
 from .._ai_services import AiServices
-from .._busy import ERROR_LINE, KEY_MISSING_LINE, LOADING_LINE, BusyIndicator, busy_line
+from .._busy import ERROR_LINE, KEY_MISSING_LINE, LOADING_LINE, BusyIndicator
 from .._data_flow_summary import LocationHint
 from .._hardware_profile_selector import HardwareProfileSelector
 from .._model_fetch import (
@@ -123,73 +125,53 @@ class PackageOffer:
     button_tooltip: str = ""
 
 
-#: Where a self-hosted service runs, as the service list says it.
-_PLACE_OF_SELF_HOSTED = {
-    DataLocation.THIS_COMPUTER: PLACE_THIS_COMPUTER,
-    DataLocation.OTHER_COMPUTER: PLACE_OWN_SERVER,
-    DataLocation.ONLINE: PLACE_ONLINE,
+#: Where each place is written next to a service.
+_PLACE_LABELS = {
+    ServicePlace.THIS_COMPUTER: PLACE_THIS_COMPUTER,
+    ServicePlace.ANOTHER_COMPUTER: PLACE_OWN_SERVER,
+    ServicePlace.ONLINE: PLACE_ONLINE,
+    ServicePlace.EU: DataRegion.EU.label,
+    ServicePlace.OUTSIDE_EU: DataRegion.NON_EU.label,
 }
 
 
-def missing_packages(services: AiServices) -> dict[str, str | None]:
-    """Return ``{provider: pip name of its missing package, or None}`` for every service.
+def _marks_of(offer: ServiceOffer) -> list[str]:
+    """Return what the list writes after a service's name: its place, then what is missing.
 
-    Looking for a package refreshes the import caches and scans the import path, so this is
-    asked when a package may have changed, not on every key that is typed.
+    The package comes before the key, because installing comes first.
     """
-    return {
-        provider: services.providers.missing_provider_package(provider)
-        for provider in services.providers.list_providers()
-    }
+    marks = [_PLACE_LABELS[offer.place]]
+    if offer.needs_package:
+        marks.append(STATUS_NOT_INSTALLED)
+    if offer.needs_key:
+        marks.append(STATUS_KEY_NEEDED)
+    return marks
 
 
 def service_groups(
     services: AiServices,
     ollama_url: str,
-    packages: Mapping[str, str | None] | None = None,
     *,
+    rescan_packages: bool = False,
     self_hosted: bool = True,
 ) -> list[list[ModelItem]]:
-    """Return every AI service, grouped by where it runs, each labelled with what is missing.
+    """Return every AI service as list items: grouped by where it runs, labelled with its marks.
 
-    Order: services on this computer (or the one Ollama computer you set), then online services in the
-    EU, then every other online service ("outside the EU" also for a service that does not say
-    where it processes data: a school can only rely on what is declared).  Inside a group the
-    services are sorted by name.  A service that needs a package or a key says so after its
-    place, the package first because installing comes first.  *packages* is the answer of
-    :func:`missing_packages`; without it the packages are looked for now.
-
-    ``self_hosted=False`` leaves the local services out: a place that only offers online
-    services (the Setup Assistant's proofreading page) must not offer a model it cannot
-    download there.
-
-    The place and region come from ``describe_llm_location`` -- the call the location hint
-    under the list uses -- so the label and the hint never disagree.
+    The grouping and the marks are the app's answer (:meth:`ServiceOffers.grouped`); this only
+    writes them in the words a teacher reads.  ``self_hosted=False`` leaves the local services
+    out, for a place that offers only online services (the Setup Assistant's proofreading page).
+    *rescan_packages* looks for the providers' packages again, which an install makes necessary.
     """
-    if packages is None:
-        packages = missing_packages(services)
-    own: list[ModelItem] = []
-    eu: list[ModelItem] = []
-    other: list[ModelItem] = []
-    for provider in services.providers.list_providers():
-        info = services.providers.get_provider_info(provider)
-        name = services.providers.display_name(provider)
-        location = services.data_flow.describe_llm_location(provider, "", ollama_url)
-        if info is not None and info.self_hosted:
-            if not self_hosted:
-                continue
-            bucket, place = own, _PLACE_OF_SELF_HOSTED[location.location]
-        elif location.data_region is DataRegion.EU:
-            bucket, place = eu, DataRegion.EU.label
-        else:
-            bucket, place = other, DataRegion.NON_EU.label
-        marks = [place]
-        if packages.get(provider):
-            marks.append(STATUS_NOT_INSTALLED)
-        if services.providers.provider_key_missing(provider):
-            marks.append(STATUS_KEY_NEEDED)
-        bucket.append(ModelItem(text=name, label=" · ".join(marks), data=provider))
-    return [sorted(group, key=lambda item: item.text.lower()) for group in (own, eu, other)]
+    offers = services.offers.grouped(
+        ollama_url, self_hosted=self_hosted, rescan_packages=rescan_packages
+    )
+    return [
+        [
+            ModelItem(text=offer.name, label=" · ".join(_marks_of(offer)), data=offer.provider)
+            for offer in group
+        ]
+        for group in offers
+    ]
 
 
 class AiServiceSection(QWidget):
@@ -243,8 +225,6 @@ class AiServiceSection(QWidget):
         self._ollama_url = normalize_ollama_url(self._suggestions.ollama_url)
         self._open_downloads = offer.open_downloads
         self._shared_selector = self._suggestions.selector
-        #: Which services miss their package (asked again only when a package may have changed).
-        self._missing_packages: dict[str, str | None] = {}
         #: The other step's current choice, for the same-model tip.
         self._other_provider = ""
         self._other_model = ""
@@ -271,15 +251,9 @@ class AiServiceSection(QWidget):
 
         self._provider = QComboBox()
         install(self._provider)
-        self._missing_packages = missing_packages(self._services)
         fill_grouped(
             self._provider,
-            service_groups(
-                self._services,
-                self._ollama_url,
-                self._missing_packages,
-                self_hosted=self._self_hosted,
-            ),
+            service_groups(self._services, self._ollama_url, self_hosted=self._self_hosted),
         )
         self._provider.currentIndexChanged.connect(self._on_provider_selected)
         form.addRow(AI_SERVICE_LABEL, self._provider)
@@ -450,8 +424,6 @@ class AiServiceSection(QWidget):
         The packages are looked for again only when asked to: a key or a server address does
         not install anything, and the look scans the import path.
         """
-        if rescan_packages:
-            self._missing_packages = missing_packages(self._services)
         current = self.provider()
         self._provider.blockSignals(True)
         fill_grouped(
@@ -459,7 +431,7 @@ class AiServiceSection(QWidget):
             service_groups(
                 self._services,
                 self._ollama_url,
-                self._missing_packages,
+                rescan_packages=rescan_packages,
                 self_hosted=self._self_hosted,
             ),
         )
@@ -567,17 +539,19 @@ class AiServiceSection(QWidget):
         self._where_hint.set_location(location, note)
 
     def _update_same_model_tip(self) -> None:
-        """Show the same-model tip for cpu/8gb profiles with differing Ollama models."""
+        """Show the same-model tip where this computer holds one writing model at a time."""
+        if not self._show_same_model_tip:
+            self._same_model_tip_lbl.setVisible(False)
+            return
         detection = self._hw_selector.resolved()
         profile = detection.profile if detection is not None else None
-        show = (
-            self._show_same_model_tip
-            and profile in (HardwareProfile.CPU, HardwareProfile.CARD_8GB)
-            and is_self_hosted(self.provider())
-            and is_self_hosted(self._other_provider)
-            and self._model.currentText().strip() != self._other_model
+        self._same_model_tip_lbl.setVisible(
+            same_model_advised(
+                profile,
+                self.choice(),
+                (self._other_provider, self._other_model),
+            )
         )
-        self._same_model_tip_lbl.setVisible(show)
 
     # ── model list ────────────────────────────────────────────────────────────
 
@@ -586,18 +560,6 @@ class AiServiceSection(QWidget):
         provider = self.provider()
         self._services.providers.invalidate_model_cache(provider, self._ollama_url)
         self._auto_fetch()
-
-    def _set_busy(self, busy: bool, text: str = "") -> None:
-        """Show or hide the busy bar; while a list is on its way, no stale hints.
-
-        *text* names what is happening and is shown in the status line, so the wait has a
-        reason ("Asking Ollama which models are installed…") instead of a bare spinner.
-        """
-        self._busy.setVisible(busy)
-        if not busy:
-            return
-        self._status_lbl.setText(busy_line(text))
-        self._guidance.setVisible(False)
 
     def _service_name(self, provider: str) -> str:
         """Return the name of *provider* to show the user (never its key)."""
@@ -612,51 +574,42 @@ class AiServiceSection(QWidget):
         )
 
     def _auto_fetch(self) -> None:
+        """Fill the model field from the cache, else fetch the list in the thread."""
         # A fetch still running belongs to a service that may no longer be the chosen one.
         self._fetcher.cancel()
         provider = self.provider()
-        service = self._service_name(provider)
         if self._services.providers.provider_key_missing(provider):
-            self._set_busy(False)
+            self._busy.done()
             self._status_lbl.setText(KEY_MISSING_LINE)
             return
         url = self._ollama_url
-        # Ollama always goes through the thread (a cache hit there is instant):
-        # classifying custom models must not run on the GUI thread.
-        cached = (
-            None
-            if is_self_hosted(provider)
-            else self._services.providers.get_cached_listing(provider, base_url=url)
-        )
+        cached = self._services.recommendations.cached_models_to_pick(provider, base_url=url)
         if cached is not None:
             self._show_listing(cached)
             return
-        self._set_busy(True, asking_for_models_text(service))
-        if is_self_hosted(provider):
-
-            def fetch(report: Callable[[str], None]) -> ModelListing:
-                listing = self._services.providers.list_provider_models_checked(
-                    provider, base_url=url
-                )
-                # Classify here so set_models() only needs cache lookups.  It costs one
-                # request per model, so say how many there are before it starts.
-                report(checking_models_text(len(listing.models)))
-                self._services.recommendations.classify_ollama_models(listing.models, url)
-                return listing
-
-        else:
-
-            def fetch(report: Callable[[str], None]) -> ModelListing:
-                _ = report  # a single request; nothing to report between start and answer
-                return self._services.providers.list_provider_models_checked(provider, base_url=url)
-
-        self._fetcher.start(fetch, self._on_listing_ready, self._on_fetch_progress, tag=provider)
+        self._busy.wait(
+            self._status_lbl,
+            self._guidance,
+            asking_for_models_text(self._service_name(provider)),
+        )
+        # Always through the thread (a cache hit there is instant): classifying the models a
+        # server reports must not run on the GUI thread.
+        self._fetcher.start(
+            lambda report: self._services.recommendations.models_to_pick(
+                provider,
+                base_url=url,
+                report=lambda count: report(checking_models_text(count)),
+            ),
+            self._on_listing_ready,
+            self._on_fetch_progress,
+            tag=provider,
+        )
 
     def _on_fetch_progress(self, provider: str, text: str) -> None:
         """Say what the running fetch is doing, unless the user has left that service."""
         if provider != self.provider():
             return
-        self._set_busy(True, text)
+        self._busy.wait(self._status_lbl, self._guidance, text)
 
     def _on_listing_ready(self, provider: str, listing: object) -> None:
         """Show a fetched list, unless it is for a service the user has already left."""
@@ -666,7 +619,7 @@ class AiServiceSection(QWidget):
 
     def _show_listing(self, listing: ModelListing) -> None:
         """Fill the model field and the status line from *listing*."""
-        self._set_busy(False)
+        self._busy.done()
         self._shown_listing = listing
         provider = self.provider()
         service = self._service_name(provider)

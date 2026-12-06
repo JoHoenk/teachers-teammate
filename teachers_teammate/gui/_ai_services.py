@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from ..application.ai_resources import (
     ModelRecommendationService,
     ProviderService,
+    ServiceOffers,
     SpeedEstimateService,
 )
 from ..application.api_keys import ApiKeys
@@ -23,6 +24,8 @@ class AiServices:
 
     providers: ProviderService
     """The LLM providers: what each is, what it needs, and the model lists it offers."""
+    offers: ServiceOffers
+    """The same providers as a picker lists them: each one's place, and what it still needs."""
     keys: ApiKeys
     """The API keys of the online AI services, as the rows beside a service hold them."""
     data_flow: DataFlowService

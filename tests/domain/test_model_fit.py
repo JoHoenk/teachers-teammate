@@ -43,6 +43,7 @@ from teachers_teammate.domain.model_fit import (
     models_for,
     rate_model,
     role_of,
+    same_model_advised,
     suitability,
     suitability_rank,
     uses_from_capabilities,
@@ -763,3 +764,29 @@ def test_disk_verdict_keeps_a_margin_and_admits_what_it_cannot_know(
            the free space or the size is not known
     """
     assert disk_verdict(needed_gb, free_gb) is expected
+
+
+@pytest.mark.parametrize(
+    ("profile", "one", "other", "advised"),
+    [
+        (HardwareProfile.CPU, ("ollama", "a:1b"), ("ollama", "b:2b"), True),
+        (HardwareProfile.CARD_8GB, ("ollama", "a:1b"), ("ollama", "b:2b"), True),
+        (HardwareProfile.CARD_8GB, ("ollama", "a:1b"), ("ollama", "a:1b"), False),
+        (HardwareProfile.CARD_16GB, ("ollama", "a:1b"), ("ollama", "b:2b"), False),
+        (None, ("ollama", "a:1b"), ("ollama", "b:2b"), False),
+        (HardwareProfile.CARD_8GB, ("ollama", "a:1b"), ("mistral_eu", "b:2b"), False),
+    ],
+)
+def test_one_model_is_advised_where_two_do_not_fit(
+    profile: HardwareProfile | None,
+    one: tuple[str, str],
+    other: tuple[str, str],
+    advised: bool,
+) -> None:
+    """
+    Given  a hardware profile and the two steps' (provider, model) pairs
+    When   the app asks whether both steps should use one model, in either order
+    Then   only a small computer with two different models on its own server says yes
+    """
+    assert same_model_advised(profile, one, other) is advised
+    assert same_model_advised(profile, other, one) is advised

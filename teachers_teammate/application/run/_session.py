@@ -474,13 +474,12 @@ class RunBatch:
             correction = engines.proofreader(engines.proofread_spec(cfg))
             self._emit(StepBuilt(step=Stage.CORRECTION))
         evaluation = None
-        if cfg.review.enabled:
-            if correction is None:
-                # A review judges a corrected text; without one there is nothing to review.
-                self._emit(Remark(message=evaluation_needs_correction()))
-            else:
-                evaluation = engines.reviewer(engines.review_spec(cfg))
-                self._emit(StepBuilt(step=Stage.EVALUATION))
+        if cfg.review.enabled and not cfg.proofreading.enabled:
+            # A review judges a corrected text; without one there is nothing to review.
+            self._emit(Remark(message=evaluation_needs_correction()))
+        elif cfg.review_runs:
+            evaluation = engines.reviewer(engines.review_spec(cfg))
+            self._emit(StepBuilt(step=Stage.EVALUATION))
         return correction, evaluation
 
     def _cleanup_tmp(self, cache: OutputCache) -> None:

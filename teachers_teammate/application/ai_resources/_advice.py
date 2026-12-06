@@ -55,6 +55,7 @@ from ...domain.model_fit import (
     rate_model,
     uses_from_capabilities,
 )
+from ...domain.model_listing import ModelListing
 from ...domain.model_tags import normalize_tag
 from ...domain.ollama_address import ServerLocator, ServerPlace, normalize_ollama_url
 from ...domain.providers import is_self_hosted
@@ -63,6 +64,7 @@ from ...exceptions import OllamaUnreachableError
 from ...run_rules import resolve_run_windows
 from ...settings_schema import DEFAULTS
 from ..ports import HardwareProbe
+from ._providers import ProviderService
 from ._servers import OllamaServerService
 
 _logger = logging.getLogger(__name__)
@@ -102,6 +104,7 @@ class ModelRecommendationService:
         machine_factor: Callable[[str, ModelCategory], float | None] | None = None,
         hardware: HardwareProbe,
         ollama: OllamaServerService,
+        providers: ProviderService,
         locate: ServerLocator,
     ) -> None:
         """Create the service.
@@ -117,11 +120,14 @@ class ModelRecommendationService:
                 probe runs once per process, however often the URL changes.
             ollama: The server the models live on: what a model the catalogue does not know
                 can do.
+            providers: The services and their model lists, which a picker fills itself with
+                (:meth:`models_to_pick`).
             locate: Whose computer an Ollama address is, so a server elsewhere is not sized
                 against the memory of this one.
         """
         self._effective_model = effective_model
         self._ollama = ollama
+        self._providers = providers
         self._locate = locate
         self._machine_factor_of = machine_factor or (lambda _url, _category: None)
         self._hardware = hardware
@@ -359,6 +365,33 @@ class ModelRecommendationService:
                         uses = uses_from_capabilities(capabilities)
             result[tag] = uses
         return result
+
+    def models_to_pick(
+        self, provider: str, *, base_url: str, report: Callable[[int], None]
+    ) -> ModelListing:
+        """Return the model list of *provider* as a picker fills itself with it.
+
+        The list is read from the service; a server the teacher runs is asked what each model it
+        returned can do, which costs one request per model, so *report* is handed their number
+        before that starts.  Meant for a background thread: the classification may wait for a
+        server.
+        """
+        listing = self._providers.list_provider_models_checked(provider, base_url=base_url)
+        if not is_self_hosted(provider):
+            return listing
+        report(len(listing.models))
+        self.classify_ollama_models(listing.models, base_url)
+        return listing
+
+    def cached_models_to_pick(self, provider: str, *, base_url: str) -> ModelListing | None:
+        """Return the list a picker can show at once, or ``None`` where one is to be fetched.
+
+        A server the teacher runs has no cached list: its models change whenever one is pulled or
+        removed, and asking costs nothing next to classifying what comes back.
+        """
+        if is_self_hosted(provider):
+            return None
+        return self._providers.get_cached_listing(provider, base_url=base_url)
 
     def rate_ollama_models(
         self,

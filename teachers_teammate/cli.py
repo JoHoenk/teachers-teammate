@@ -29,7 +29,7 @@ from .composition import (
     inject_addon_packages_dir,
     start_logging,
 )
-from .config import Config
+from .config import Config, OutputConfig
 from .domain.data_location import DataFlow
 from .domain.ocr_engines import LOCAL_OCR_ENGINES
 from .domain.output_files import folder_problem
@@ -650,9 +650,7 @@ def _folder_exit(args: argparse.Namespace, *, input_text: str, output_text: str)
         input_text,
         output_text,
         input_exists=Path(input_text).is_dir() if input_text else False,
-        writes_output_files=bool(
-            args.docx_enabled or args.text_enabled or args.text_anonymized_enabled
-        ),
+        writes_output_files=OutputConfig.from_settings(vars(args)).writes_output_files,
     )
     if problem is None:
         return None

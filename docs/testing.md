@@ -165,8 +165,8 @@ changes.
 - Never use `//teachers_teammate:ocr_lib` or `:gui_lib` in a test: they hold the whole package and
   are for the wheel, the docs and lint.
 - Lazy imports and `patch("teachers_teammate.…")` strings count as imports.
-- `infrastructure_lib` depends on `texts_lib` (it words its failures), so a `texts/` change reruns
-  the infrastructure, application, GUI and CLI tests.
+- `texts_lib` depends on `domain_lib` and `pkg_lib`, and the composition root, the CLI and the GUI
+  depend on it, so a `texts/` change reruns their tests.
 - `tests/architecture/test_layer_imports.py` fails on an import up a layer. A new module goes into its
   layer's `_*_SRCS` list in `teachers_teammate/BUILD`; a new top-level folder needs a library there
   and a row in `_TARGET_OF_FOLDER`.

@@ -12,10 +12,13 @@ import logging
 
 import pytest
 from tests.fakes.fake_hardware_probe import FakeHardwareProbe, as_hardware_probe
-from tests.fakes.fake_ollama_server import FakeOllamaServer, service_over
+from tests.fakes.fake_ollama_server import FakeOllamaServer, service_over, snapshot_of
 
 from .._places import locate
-from teachers_teammate.application.ai_resources import ModelRecommendationService
+from teachers_teammate.application.ai_resources import ModelRecommendationService, ProviderService
+from tests.conftest import make_api_keys
+from tests.fakes.fake_provider_plugins import FakeProviderPlugins
+from tests.fakes.fake_secret_store import FakeSecretStore
 from teachers_teammate.domain.hardware_profile import (
     DetectionReason,
     HARDWARE_PROFILES,
@@ -25,6 +28,8 @@ from teachers_teammate.domain.hardware_profile import (
     profile_setting,
 )
 from teachers_teammate.domain.model_catalog import ModelCategory, ModelUses
+from teachers_teammate.domain.model_listing import ModelListing
+from teachers_teammate.domain.ollama_snapshot import ServerSnapshot
 from teachers_teammate.domain.model_fit import best_model
 from teachers_teammate.domain.providers import default_model
 from teachers_teammate.domain.system_facts import GpuInfo
@@ -39,6 +44,18 @@ def _effective_model(provider: str, model: str) -> str:
     return model or default_model(provider)
 
 
+def _providers(
+    server: FakeOllamaServer, online: FakeProviderPlugins | None = None
+) -> ProviderService:
+    """Return the provider service over the same scripted server, as the app wires it."""
+    return ProviderService(
+        ollama=service_over(server),
+        credentials=make_api_keys(FakeSecretStore()),
+        online=online or FakeProviderPlugins(),
+        importable=frozenset,
+    )
+
+
 def _service(
     *,
     machine_factor: float | None = None,
@@ -46,13 +63,26 @@ def _service(
     hardware: FakeHardwareProbe | None = None,
 ) -> ModelRecommendationService:
     """Return the service, wired as the app wires it, on a scripted computer and server."""
+    scripted = server if server is not None else FakeOllamaServer()
+    return _service_over(scripted, hardware=hardware, machine_factor=machine_factor)
+
+
+def _service_over(
+    scripted: FakeOllamaServer,
+    *,
+    providers: ProviderService | None = None,
+    machine_factor: float | None = None,
+    hardware: FakeHardwareProbe | None = None,
+) -> ModelRecommendationService:
+    """Return the service over *scripted*, with the providers of the same server by default."""
     return ModelRecommendationService(
         effective_model=_effective_model,
         machine_factor=(
             (lambda _url, _category: machine_factor) if machine_factor is not None else None
         ),
         hardware=as_hardware_probe(hardware if hardware is not None else FakeHardwareProbe()),
-        ollama=service_over(server if server is not None else FakeOllamaServer()),
+        ollama=service_over(scripted),
+        providers=providers or _providers(scripted),
         locate=locate,
     )
 
@@ -425,10 +455,12 @@ def test_the_context_choice_resolves_the_models_a_run_would_use() -> None:
         asked.append((provider, model))
         return model or default_model(provider)
 
+    server = FakeOllamaServer()
     service = ModelRecommendationService(
         effective_model=effective_model,
         hardware=as_hardware_probe(FakeHardwareProbe()),
-        ollama=service_over(FakeOllamaServer()),
+        ollama=service_over(server),
+        providers=_providers(server),
         locate=locate,
     )
     settings: Mapping[str, object] = {
@@ -443,3 +475,66 @@ def test_the_context_choice_resolves_the_models_a_run_would_use() -> None:
 
     assert asked == [("ollama", ""), ("ollama", "")]  # both steps, each on the default model
     assert choice.auto_proofreading > 0 and choice.auto_review > 0
+
+
+# ── the list a picker fills itself with ─────────────────────────────────────
+
+
+def test_a_server_the_teacher_runs_is_listed_then_classified_and_never_cached() -> None:
+    """
+    Given  a server with one catalogued and one custom model
+    When   a picker asks for the models of the self-hosted service
+    Then   the number of models is reported before they are classified, the custom one is asked
+           of the server, and there is no list to show from a cache even right after
+    """
+    server = FakeOllamaServer(
+        answer=snapshot_of("0.9.0", {"qwen3-vl:8b": "a", "custom:latest": "b"}),
+        capabilities=lambda _tag: frozenset({"completion"}),
+    )
+    service = _service(server=server)
+    reported: list[int] = []
+
+    listing = service.models_to_pick("ollama", base_url=_URL, report=reported.append)
+
+    assert listing.models == ["qwen3-vl:8b", "custom:latest"]
+    assert reported == [2]
+    assert server.asked == ["custom:latest"]
+    assert service.cached_models_to_pick("ollama", base_url=_URL) is None
+
+
+def test_a_server_that_cannot_be_asked_says_so_and_nothing_is_classified() -> None:
+    """
+    Given  a server that is unreachable
+    When   a picker asks for the models of the self-hosted service
+    Then   the list is the failed one, with its reason, and no model is asked about
+    """
+    server = FakeOllamaServer(answer=ServerSnapshot(unreachable=detail("down")))
+    service = _service(server=server)
+
+    listing = service.models_to_pick("ollama", base_url=_URL, report=lambda _count: None)
+
+    assert (listing.source, listing.models) == ("failed", [])
+    assert server.asked == []
+
+
+def test_an_online_service_is_listed_at_once_and_remembered() -> None:
+    """
+    Given  an online service whose list is live
+    When   a picker asks for it twice
+    Then   nothing is classified or reported, the vendor is asked once, and the second ask finds
+           the list in the cache
+    """
+    server = FakeOllamaServer()
+    online = FakeProviderPlugins(lambda *_a, **_k: ModelListing(["gpt-a", "gpt-b"]))
+    service = _service_over(server, providers=_providers(server, online))
+    reported: list[int] = []
+
+    assert service.cached_models_to_pick("openai", base_url=_URL) is None
+    first = service.models_to_pick("openai", base_url=_URL, report=reported.append)
+    cached = service.cached_models_to_pick("openai", base_url=_URL)
+
+    assert first.models == ["gpt-a", "gpt-b"]
+    assert reported == []
+    assert server.asked == []
+    assert cached is not None and cached.models == ["gpt-a", "gpt-b"]
+    assert len(online.asked) == 1

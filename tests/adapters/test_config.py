@@ -783,3 +783,18 @@ def test_a_config_with_both_text_files_writes_only_the_anonymized_one(tmp_path: 
 
     assert (config.output.text_enabled, config.output.text_anonymized_enabled) == (False, True)
     assert config.output.writes_text_files is True
+
+
+def test_a_review_runs_only_with_a_proofreading(tmp_path: Path) -> None:
+    """
+    Given  a config with the review ticked, once with a proofreading and once without one
+    When   the config says whether the review runs
+    Then   it follows the proofreading alone, so the run, the preflight and the panel agree
+    """
+    both = make_config(tmp_path, correction_enabled=True, evaluation_enabled=True)
+    review_only = make_config(tmp_path, correction_enabled=False, evaluation_enabled=True)
+    neither = make_config(tmp_path, correction_enabled=False, evaluation_enabled=False)
+
+    assert both.review_runs is True
+    assert review_only.review_runs is False
+    assert neither.review_runs is False

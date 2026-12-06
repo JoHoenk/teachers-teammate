@@ -52,7 +52,7 @@ from teachers_teammate.exceptions import ModelMissingError, OCRError
 from teachers_teammate.infrastructure.ppocr.engine import PpOcrProcessor
 from teachers_teammate.infrastructure.preprocessing.recipes import steps_for
 from teachers_teammate.infrastructure.preprocessing.steps import StepPipeline
-from teachers_teammate.texts import install
+from teachers_teammate.texts.messages import install
 from teachers_teammate.tool_files import tool_model_store
 from tools.ocr_eval.pages import REFERENCE_SUFFIX
 from tools.ocr_eval.pages import cases as page_set

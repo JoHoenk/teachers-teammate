@@ -58,9 +58,8 @@ _SELF_HOSTED_NAMES = frozenset({"is_self_hosted", "OLLAMA_PROVIDER"})
 _SELF_HOSTED_REFERENCES_LEFT: dict[str, int] = {
     "cli.py": 2,
     "gui/_ocr_config_selector.py": 1,
-    "gui/_run_session.py": 1,
     "gui/_setup_launcher.py": 2,
-    "gui/settings/_ai_service_section.py": 9,
+    "gui/settings/_ai_service_section.py": 5,
     "gui/setup/_pages.py": 4,
 }
 

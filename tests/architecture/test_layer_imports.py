@@ -303,14 +303,15 @@ def test_the_build_is_read_with_its_indirect_deps(tmp_path: Path) -> None:
 # ── The target layers (docs/architecture.md → "Layers") ──────────────────────────────────────────
 
 #: Layer -> the layers it may import.  ``ports`` are the part of the application an adapter may
-#: name: the stage ABCs of ``application/ports.py``; a composition root wires them all.  Where the
-#: code still crosses this table, the module list below names it.
+#: name: the stage ABCs of ``application/ports.py``; a composition root wires them all.  A driving
+#: adapter names the one port it asks rather than the whole service behind it, so the presentation
+#: reads the ports too.  Where the code still crosses this table, the module list below names it.
 ALLOWED: dict[str, frozenset[str]] = {
     "domain": frozenset(),
     "ports": frozenset({"domain", "application"}),
     "application": frozenset({"domain", "ports"}),
     "infrastructure": frozenset({"domain", "ports"}),
-    "presentation": frozenset({"domain", "application"}),
+    "presentation": frozenset({"domain", "ports", "application"}),
     "composition root": frozenset(
         {"domain", "ports", "application", "infrastructure", "presentation"}
     ),
@@ -587,7 +588,7 @@ TOOL_CROSSINGS: dict[str, dict[str, str]] = {
     "tools/dev/page_lines.py": {
         "infrastructure.ppocr": "the reader's own rows are what the lines are compared with",
         "infrastructure.preprocessing": "the page is prepared as a run prepares it",
-        "texts.install": "the reader models it reads are the app's own list",
+        "texts.messages": "it prints a `Message` as a sentence",
     },
     # Every measurement through the app's reading path, so a figure is the app's.
     "tools/ocr_eval/engine.py": {

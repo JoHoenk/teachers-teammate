@@ -10,6 +10,7 @@ from teachers_teammate.domain.context_budget import BASE_NUM_CTX
 from teachers_teammate.domain.providers import PROVIDERS, provider_info
 from teachers_teammate.run_rules import (
     ollama_models,
+    proofreads_on_server,
     resolve_run_windows,
     uses_ollama,
     window_of_model,
@@ -168,3 +169,36 @@ def test_a_run_needs_the_server_exactly_when_its_provider_declares_one(
 
     assert uses_ollama(config) is bool(provider_info(provider).self_hosted)
     assert bool(ollama_models(config)) is bool(provider_info(provider).self_hosted)
+
+
+def test_only_a_proofreading_on_a_server_makes_the_run_wait_for_one(tmp_path: Path) -> None:
+    """
+    Given  a run that proofreads on an Ollama server, one on an online provider, and none at all
+    When   the run asks whether its proofreading waits for the server
+    Then   only the first does, so the clock of that step starts at the model's first token
+    """
+    on_server = make_config(tmp_path, correction_enabled=True, correction_provider="ollama")
+    online = make_config(tmp_path, correction_enabled=True, correction_provider="mistral")
+    off = make_config(tmp_path, correction_enabled=False)
+
+    assert proofreads_on_server(on_server) is True
+    assert proofreads_on_server(online) is False
+    assert proofreads_on_server(off) is False
+
+
+def test_a_review_without_a_proofreading_asks_nothing_of_the_server(tmp_path: Path) -> None:
+    """
+    Given  a review ticked on an Ollama model, once beside a proofreading online and once with no
+           proofreading at all
+    When   the run asks whether it uses a server and which models it needs
+    Then   the review counts only where it runs: a review that is dropped needs no server and no
+           model
+    """
+    review = {"evaluation_enabled": True, "evaluate_provider": "ollama", "evaluate_model": "r:1b"}
+    dropped = make_config(tmp_path, correction_enabled=False, **review)
+    kept = make_config(tmp_path, correction_enabled=True, correction_provider="mistral", **review)
+
+    assert uses_ollama(dropped) is False
+    assert ollama_models(dropped) == ()
+    assert uses_ollama(kept) is True
+    assert ollama_models(kept) == ("r:1b",)

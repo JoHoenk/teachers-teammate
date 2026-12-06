@@ -135,11 +135,12 @@ def test_content_review_is_disabled_while_proofreading_is_off(qtbot) -> None:
 
 
 @pytest.mark.gui
-def test_a_review_without_proofreading_counts_as_off_in_every_config(qtbot, tmp_path) -> None:
+def test_a_review_without_proofreading_does_not_run_in_any_config(qtbot, tmp_path) -> None:
     """
     Given  "Review content" ticked and "Proofread" unticked
     When   the panel builds its run config and its lookup config
-    Then   both report the review as off, so no check counts a review the run would drop
+    Then   both say the review does not run, so no check counts a review the run would drop,
+           and the tick itself is kept
     """
     input_dir = tmp_path / "in"
     input_dir.mkdir()
@@ -148,14 +149,15 @@ def test_a_review_without_proofreading_counts_as_off_in_every_config(qtbot, tmp_
     panel.set_input_dir(str(input_dir))
     panel._evaluation_enabled.setChecked(True)
     panel._correction_enabled.setChecked(True)
-    assert panel.to_config().review.enabled is True
-    assert panel.lookup_config().review.enabled is True
+    assert panel.to_config().review_runs is True
+    assert panel.lookup_config().review_runs is True
 
     panel._correction_enabled.setChecked(False)
 
     assert panel.to_config().proofreading.enabled is False
-    assert panel.to_config().review.enabled is False
-    assert panel.lookup_config().review.enabled is False
+    assert panel.to_config().review_runs is False
+    assert panel.lookup_config().review_runs is False
+    assert panel.to_config().review.enabled is True
 
 
 @pytest.mark.gui

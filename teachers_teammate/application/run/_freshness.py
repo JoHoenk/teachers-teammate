@@ -148,7 +148,7 @@ class CacheReconciliationService:
                 correction_config_hash=correction_config_hash,
                 eval_config_hash=eval_config_hash,
                 correction_enabled=cfg.proofreading.enabled,
-                evaluation_enabled=cfg.review.enabled,
+                evaluation_enabled=cfg.review_runs,
             ),
         )
         state = self._repo.reconcile(

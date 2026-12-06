@@ -82,7 +82,7 @@ from ..texts.models import (
 from ..texts.privacy import plain_http_note
 from . import _theme
 from ._ai_services import AiServices
-from ._busy import ERROR_LINE, LOADING_LINE, BusyIndicator, busy_line, set_combo
+from ._busy import ERROR_LINE, LOADING_LINE, BusyIndicator, set_combo
 from ._collapsible_section import CollapsibleSection
 from ._data_flow_summary import LocationHint
 from ._hardware_profile_selector import HardwareProfileSelector
@@ -336,7 +336,11 @@ class OcrModelPicker(QWidget):
             # Always fetch in the thread (a cache hit there is instant): the
             # classification of custom models must not run on the GUI thread.
             url = self._ollama_url
-            self._set_busy(True, asking_for_models_text("Ollama"))
+            self._busy.wait(
+                self._status_lbl,
+                self._guidance,
+                asking_for_models_text("Ollama"),
+            )
 
             def fetch(report: Callable[[str], None]) -> list[str]:
                 tags = self._services.reader.list_ocr_models(url)
@@ -352,25 +356,17 @@ class OcrModelPicker(QWidget):
                 self._on_fetch_progress,
             )
         else:
-            self._set_busy(False)
+            self._busy.done()
             self._status_lbl.setText("")
-
-    def _set_busy(self, busy: bool, text: str = "") -> None:
-        """Show or hide the busy bar; while the list is on its way, no stale hints."""
-        self._busy.setVisible(busy)
-        if not busy:
-            return
-        self._status_lbl.setText(busy_line(text))
-        self._guidance.setVisible(False)
 
     def _on_fetch_progress(self, _tag: str, text: str) -> None:
         """Say what the running fetch is doing."""
-        self._set_busy(True, text)
+        self._busy.wait(self._status_lbl, self._guidance, text)
 
     def _on_models_fetched(self, models: list) -> None:
         if not reads_with_model(self.engine()):
             return  # an answer for an engine the user has already left
-        self._set_busy(False)
+        self._busy.done()
         # Waiting hid the hint; show it again even when Ollama did not answer, so the
         # button to download the best choice is still there.
         self._guidance.setVisible(True)

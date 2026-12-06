@@ -520,7 +520,9 @@ def test_the_ollama_hint_comes_back_when_ollama_does_not_answer(qtbot) -> None:
     widget = OcrConfigSelector(services=ocr_services_of(_DummyAppService()))
     qtbot.addWidget(widget)
     widget._picker.set_engine("ollama")
-    widget._picker._set_busy(True, "Asking Ollama…")
+    widget._picker._busy.wait(
+        widget._picker._status_lbl, widget._picker._guidance, "Asking Ollama…"
+    )
     assert widget._picker._guidance.isHidden()
 
     widget._picker._on_models_fetched([])

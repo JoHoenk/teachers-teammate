@@ -174,7 +174,7 @@ class SpeedChoices:
                 else None
             ),
             evaluation=(
-                (config.review.provider, config.review.model) if config.review.enabled else None
+                (config.review.provider, config.review.model) if config.review_runs else None
             ),
             correction_output=config.proofreading.output_mode,
             language=config.language or DEFAULTS["language"],

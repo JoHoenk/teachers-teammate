@@ -376,6 +376,11 @@ class Config:
     output: OutputConfig = field(default_factory=OutputConfig)
     anonymizer: AnonymizerSettings = field(default_factory=AnonymizerSettings)
 
+    @property
+    def review_runs(self) -> bool:
+        """Whether the content review runs: it is ticked, and so is the proofreading it judges."""
+        return self.review.enabled and self.proofreading.enabled
+
     @classmethod
     def from_settings(
         cls,

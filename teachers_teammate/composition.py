@@ -30,6 +30,7 @@ from .application.ai_resources import (
     OllamaServerService,
     ProviderService,
     ReaderService,
+    ServiceOffers,
     SetupService,
     SpeedChoices,
     SpeedEstimateService,
@@ -183,6 +184,8 @@ class AppServices:
     """The Ollama server: discovery, status, model sizes and pulls."""
     providers: ProviderService
     """The LLM providers: what each is, what it needs, and the model lists it offers."""
+    offers: ServiceOffers
+    """The AI services a picker lists: where each runs, and what it still needs."""
     reader: ReaderService
     """Text recognition: the engines, their models, and the reader's model files."""
     page_preview: PagePreview
@@ -348,6 +351,7 @@ def build_app_services(
     anonymization = _anonymization(parts)
     addons = _addons(parts, providers, reader, anonymization)
     data_flow = _data_flow(parts, providers, anonymization)
+    offers = ServiceOffers(providers=providers, locate_llm=data_flow.describe_llm_location)
     recommendations = _recommendations(parts, providers, speeds)
     setup = _setup(parts, providers, reader, recommendations, anonymization, addons)
     key_facts = MachineKeyFacts(parts.model_store, exchange_identity)
@@ -369,6 +373,7 @@ def build_app_services(
         run_checks=run_checks,
         ollama=parts.servers,
         providers=providers,
+        offers=offers,
         keys=parts.keys,
         reader=reader,
         page_preview=_page_preview(parts),
@@ -593,6 +598,7 @@ def _recommendations(
         machine_factor=lambda url, task: speeds.machine_factors(url).for_category(task),
         hardware=parts.hardware,
         ollama=parts.servers,
+        providers=providers,
         locate=parts.locate,
     )
 

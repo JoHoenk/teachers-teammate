@@ -4,8 +4,8 @@
 module is the checklist for getting there and the source of the ratchet test's
 allowlist: it parses a module with ``ast`` and reports every literal handed to a sink
 that shows text — a message box, a widget's label, a menu entry, a CLI line, an
-exception message, a field of a result or a request, a module constant a teacher is
-shown.
+exception message, a field of a result or a request, an attribute the GUI or the command
+line shows, a module constant a teacher is shown.
 
 Run it as a program to write the CSV::
 
@@ -41,6 +41,7 @@ ERROR = "error"
 TEXT_CALL = "text-call"
 FIELD = "field"
 CONSTANT = "constant"
+ATTRIBUTE = "attribute"
 
 #: ``positions`` is the tuple of positional arguments that show text; ``None`` means all of
 #: them.  A sink is named by its full dotted path when the last component alone is too
@@ -185,6 +186,10 @@ NON_TEXT_CONSTANTS: frozenset[tuple[str, str]] = frozenset(
 #: Where a field holds a note for the debug log, never for a teacher: the reason of a step of the
 #: automatic image preparation.
 _DEBUG_ONLY_FIELDS: tuple[str, ...] = ("teachers_teammate/infrastructure/preprocessing/",)
+
+#: Where a sentence can also be stored in a field before it is shown: the GUI's session objects
+#: and the command line keep the text they show in an attribute of their own.
+_ATTRIBUTE_PATHS: tuple[str, ...] = ("teachers_teammate/gui/", "teachers_teammate/cli.py")
 
 #: Where a table of labels follows the language of the *document* a run writes, not the language of
 #: the window: the Word output's headings.
@@ -485,6 +490,38 @@ def _constant_findings(node: ast.Assign | ast.AnnAssign, path: str) -> list[Find
     return findings
 
 
+def _literal_parts(node: ast.expr) -> str:
+    """Return the text *node* spells out itself: its literals, with no name or call in between."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.JoinedStr):
+        return "".join(_literal_parts(part) for part in node.values)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Mod)):
+        return _literal_parts(node.left) + _literal_parts(node.right)
+    return ""
+
+
+def _attribute_findings(
+    node: ast.Assign | ast.AnnAssign | ast.AugAssign, path: str
+) -> list[Finding]:
+    """Return the sentence an attribute of the GUI or the command line is assigned.
+
+    *path* decides: those two keep the text they show in a field before a widget displays it, so
+    a literal there is a sentence at the call site as much as one handed to ``setText``.  Its
+    own literals must hold letters and a space: a name, a separator or an id is data.
+    """
+    if not path.startswith(_ATTRIBUTE_PATHS) or node.value is None:
+        return []
+    targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+    if not any(isinstance(target, ast.Attribute) for target in targets):
+        return []
+    literal = _literal_parts(node.value)
+    if " " not in literal or not any(character.isalpha() for character in literal):
+        return []
+    finding = _finding(path, node.value, ast.unparse(targets[0]), ATTRIBUTE)
+    return [] if finding is None else [finding]
+
+
 def _raise_findings(node: ast.Raise, path: str) -> list[Finding]:
     """Return the message of a raised exception a teacher may read through ``str(exc)``."""
     if not isinstance(node.exc, ast.Call) or not node.exc.args:
@@ -509,6 +546,8 @@ def scan_source(source: str, *, path: str) -> list[Finding]:
             findings.extend(_call_findings(node, path, imports))
         elif isinstance(node, ast.Raise):
             findings.extend(_raise_findings(node, path))
+        elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+            findings.extend(_attribute_findings(node, path))
     return sorted(f for f in findings if not _is_exempt(f))
 
 

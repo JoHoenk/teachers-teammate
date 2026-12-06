@@ -24,14 +24,15 @@ from teachers_teammate.domain.stages import Stage
 import tempfile
 import threading
 from types import FunctionType
-from typing import TYPE_CHECKING, Any, get_type_hints
+from typing import TYPE_CHECKING, Any, cast, get_type_hints
 
 from teachers_teammate.application.api_keys import ApiKeys
-from teachers_teammate.application.ports import LegacyKeyStore
+from teachers_teammate.application.ports import LegacyKeyStore, RunActivity
 from teachers_teammate.domain.credentials import KeyLocation
 from teachers_teammate.infrastructure.credential_store import CredentialStore
 from teachers_teammate.composition import AppServices
 from teachers_teammate.application.ai_resources import (
+    ServiceOffers,
     SpeedChoices,
     SpeedSummary,
 )
@@ -64,7 +65,12 @@ from teachers_teammate.domain.model_listing import ModelListing
 from teachers_teammate.domain.ollama_address import ServerPlace
 from teachers_teammate.domain.ollama_snapshot import ServerSnapshot
 from teachers_teammate.domain.performance_estimate import ProbeResult, TimeRange
-from teachers_teammate.domain.providers import ProviderInfo, default_model, display_name_of
+from teachers_teammate.domain.providers import (
+    ProviderInfo,
+    default_model,
+    display_name_of,
+    is_self_hosted,
+)
 
 from tests._places import locate
 from tests.conftest import make_api_keys
@@ -178,7 +184,21 @@ def services_of(stub: object) -> AppServices:
     groups = _service_classes()
     services = object.__new__(AppServices)
     for field in dataclasses.fields(AppServices):
-        object.__setattr__(services, field.name, _Grouped(stub, field.name, groups[field.name]))
+        if field.name != "offers":
+            object.__setattr__(services, field.name, _Grouped(stub, field.name, groups[field.name]))
+    # The offers are the real rule over the stub's providers, as the root builds them.
+    object.__setattr__(
+        services,
+        "offers",
+        ServiceOffers(
+            providers=services.providers,
+            # Asked when a list is built: a stub without a data flow fails only for a test that
+            # reads one.
+            locate_llm=lambda provider, model, url: services.data_flow.describe_llm_location(
+                provider, model, url
+            ),
+        ),
+    )
     return services
 
 
@@ -194,6 +214,13 @@ def ocr_services_of(stub: object) -> OcrServices:
     from teachers_teammate.gui._ocr_config_selector import OcrServices  # noqa: PLC0415
 
     return OcrServices(ai=ai_services_of(stub), reader=services_of(stub).reader)
+
+
+def run_activity_of(service: object) -> RunActivity:
+    """Return the run-in-progress port a page asks over *service*: a flat stub or real services."""
+    if isinstance(service, AppServices):
+        return service.run
+    return cast(RunActivity, _Grouped(service, "activity", RunActivity))
 
 
 def setup_context(stub: object, settings: Mapping[str, object], **overrides: Any) -> SetupContext:
@@ -577,6 +604,23 @@ class RecommendationServiceStub(LocalDataFlowStub):
     def get_cached_listing(self, provider: str, *, base_url: str = "") -> ModelListing | None:
         cached = self.get_cached_models(provider, base_url=base_url)
         return ModelListing(list(cached)) if cached is not None else None
+
+    def models_to_pick(
+        self, provider: str, *, base_url: str, report: Callable[[int], None]
+    ) -> ModelListing:
+        """Answer as the real service does: the list, then what each local model can do."""
+        listing = self.list_provider_models_checked(provider, base_url=base_url)
+        if not is_self_hosted(provider):
+            return listing
+        report(len(listing.models))
+        self.classify_ollama_models(listing.models, base_url)
+        return listing
+
+    def cached_models_to_pick(self, provider: str, *, base_url: str) -> ModelListing | None:
+        """Answer as the real service does: a local server's list is never shown from a cache."""
+        if is_self_hosted(provider):
+            return None
+        return self.get_cached_listing(provider, base_url=base_url)
 
     def missing_provider_package(self, provider: str) -> str | None:
         _ = provider

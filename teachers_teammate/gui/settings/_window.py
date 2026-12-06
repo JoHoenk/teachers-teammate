@@ -300,7 +300,7 @@ class SettingsWindow(QDialog):
             anonymization=context.anonymization,
             addons=context.addons,
             stored=context.stored,
-            run=context.run,
+            activity=context.activity,
             ollama=context.ollama,
             language=context.language,
             anonymizer_config=context.anonymizer_config,

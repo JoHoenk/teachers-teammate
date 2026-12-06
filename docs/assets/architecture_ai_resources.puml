@@ -56,10 +56,11 @@ rectangle "Callers" as Callers #E3F2FD {
 
 ' ── The component ───────────────────────────────────────────────────────────
 rectangle "AI resources — application layer" as Ai #E8F5E9 {
-  rectangle "**AI resources API** — one part per question\nservers · providers · downloads\nadvice · speed · setup" <<API>> as API
+  rectangle "**AI resources API** — one part per question\nservers · providers · offers\ndownloads · advice · speed · setup" <<API>> as API
 
   component "**Servers**\na snapshot per address\ncapabilities · activity\npull · unload · start\ndiscovery on request" as Servers
   component "**Providers**\ndeclarations · key · package\nmodel lists\nconnection check\nmodel for a task" as Providers
+  component "**Offers**\nthe AI services a picker lists\ngrouped by where they run\nwhat each still needs" as Offers
   component "**Downloads**\nreader and page model files\nadd-on packages\nname models" as Downloads
   component "**Advice**\nthis computer, probed once\nfit and ratings\nfirst models\ncontext window" as Advice
   component "**Speed**\nthe test, through the engines\nestimates from tests\nand run samples" as Speed
@@ -96,12 +97,14 @@ CCompare ..> API
 
 API -down- Servers
 API -down- Providers
+API -down- Offers
 API -down- Downloads
 API -down- Advice
 API -down- Speed
 API -down- Setup
 
 Providers --> Servers : self-hosted
+Offers --> Providers : names · keys · packages
 Advice --> Servers : sizes · server facts
 Speed --> Advice : machine factors
 Setup --> Advice

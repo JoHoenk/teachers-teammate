@@ -8,7 +8,7 @@ and in Settings.
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QComboBox, QProgressBar, QWidget
+from PySide6.QtWidgets import QComboBox, QLabel, QProgressBar, QWidget
 
 from ..texts import main_window
 from ..texts.models import STATUS_ERROR, STATUS_KEY_MISSING, STATUS_LOADING
@@ -32,6 +32,20 @@ class BusyIndicator(QProgressBar):
         self.setRange(0, 0)
         self.setFixedWidth(64)
         self.setTextVisible(False)
+        self.setVisible(False)
+
+    def wait(self, status: QLabel, guidance: QWidget, text: str) -> None:
+        """Show the bar; *status* says what *text* names, and *guidance* steps aside.
+
+        A hint line under a list that is still on its way would read like an answer, so it stays
+        hidden until the answer is in.  The reason in *text* spares the wait a bare spinner.
+        """
+        self.setVisible(True)
+        status.setText(busy_line(text))
+        guidance.setVisible(False)
+
+    def done(self) -> None:
+        """Hide the bar: the answer is in."""
         self.setVisible(False)
 
 

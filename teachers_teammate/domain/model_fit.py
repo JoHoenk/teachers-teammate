@@ -25,6 +25,10 @@ from .model_catalog import (
 )
 from .model_tags import normalize_tag
 from .performance_estimate import SpeedBand, SpeedSource, expected_band
+from .providers import is_self_hosted
+
+#: The profiles whose memory holds one writing model at a time.
+_SMALL_PROFILES = frozenset({HardwareProfile.CPU, HardwareProfile.CARD_8GB})
 
 
 class ModelRole(StrEnum):
@@ -134,6 +138,23 @@ def writing_picks(
     if speed is None:
         return {ModelRole.QUALITY: quality}
     return {ModelRole.QUALITY: quality, ModelRole.SPEED: speed}
+
+
+def same_model_advised(
+    profile: HardwareProfile | None,
+    one: tuple[str, str],
+    other: tuple[str, str],
+) -> bool:
+    """Return whether the two writing steps should use one model on this computer.
+
+    Each step is its ``(provider, model)``, in either order.  A small computer — a processor
+    alone, or a card of 8 GB — cannot keep two models in memory, so every document would reload
+    both; the tip says so once the two steps name two different models on a server the teacher
+    runs.
+    """
+    small = profile in _SMALL_PROFILES
+    on_server = is_self_hosted(one[0]) and is_self_hosted(other[0])
+    return small and on_server and one[1] != other[1]
 
 
 def role_of(

@@ -27,7 +27,7 @@ Dependencies point inward: domain ← application ← infrastructure, presentati
 | domain | `domain/`, `exceptions.py`, `messages.py`; the values and rules of `config.py`, `settings_schema.py`, `cache_keys.py`, `run_rules.py` | the standard library, `markdown-it-py`; no I/O, no wording |
 | application | `application/`; its ports in `application/ports.py`, and the packages `application/run/`, `application/documents/`, `application/engines/`, `application/ai_resources/` | domain, `pydantic`, `rapidfuzz`; no files, environment, Qt or `texts` |
 | infrastructure | `infrastructure/`, `atomic_file.py`: one adapter per outside thing | domain, the ports; no policy, no wording |
-| presentation | `gui/`, `cli.py`, `texts/` | domain values, application services |
+| presentation | `gui/`, `cli.py`, `texts/` | domain values, application services and the ports they name |
 | composition root | `composition.py`, `gui/composition.py`, `gui/__main__.py`, `cli_composition.py`, `tool_composition.py`, `tool_files.py`, `__main__.py`, `frozen_entry.py`, `frozen_modes.py` | everything; the only modules that build concrete classes |
 
 - Where today's code crosses this table, `tests/architecture/test_layer_imports.py` lists the module

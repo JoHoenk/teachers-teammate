@@ -277,7 +277,7 @@ class DocumentQueries:
                     correction_config_hash=expected_correction_hash,
                     eval_config_hash=state.eval_config_hash,
                     correction_enabled=config.proofreading.enabled,
-                    evaluation_enabled=config.review.enabled,
+                    evaluation_enabled=config.review_runs,
                 ),
             )
             applies = texts.corrections is not None

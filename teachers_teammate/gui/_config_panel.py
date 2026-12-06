@@ -35,7 +35,7 @@ from ..application.correction_options import (
     proofreading_prompts,
 )
 from ..application.data_flow import ticked_steps
-from ..config import Config
+from ..config import Config, OutputConfig
 from ..domain.anonymization import SECONDARY_MODEL_NONE, AnonymizerConfig
 from ..domain.correction_policy import LEVELS, CorrectionOutput
 from ..domain.correction_prompts import NOTES_LIMIT
@@ -685,7 +685,7 @@ class ConfigPanel(QScrollArea):
         self._data_flow = ticked_steps(
             steps,
             correction_enabled=config.proofreading.enabled,
-            evaluation_enabled=config.review.enabled,
+            evaluation_enabled=config.review_runs,
             recognition_enabled=config.recognition_enabled,
         )
         self._data_flow_summary.set_flow(self._data_flow)
@@ -720,7 +720,7 @@ class ConfigPanel(QScrollArea):
         if review is None:
             self._evaluation_uses.set_line("")
             return
-        review_on = self.review_will_run()
+        review_on = config.review_runs
         if (config.review.provider, config.review.effective_model) == (
             config.proofreading.provider,
             config.proofreading.effective_model,
@@ -894,14 +894,6 @@ class ConfigPanel(QScrollArea):
         self._results.apply(ResultsValues.from_settings(self._settings_dict))
         self.refresh_data_flow()
 
-    def review_will_run(self) -> bool:
-        """Return whether the content review runs: it is ticked and so is proofreading.
-
-        Every config the panel builds uses this, so the data-flow box, the preflight, the model
-        list and the memory check never count a review the run would drop.
-        """
-        return self._evaluation_enabled.isChecked() and self._correction_enabled.isChecked()
-
     def to_config(self) -> Config:
         """Build and return a Config from current field values."""
         return self._build(strict=True)
@@ -923,11 +915,7 @@ class ConfigPanel(QScrollArea):
             input_text,
             str(values.get("output", "")),
             input_exists=(Path(input_text) if input_text else Path(".")).is_dir(),
-            writes_output_files=bool(
-                values.get("docx_enabled")
-                or values.get("text_enabled")
-                or values.get("text_anonymized_enabled")
-            ),
+            writes_output_files=OutputConfig.from_settings(values).writes_output_files,
         )
 
     def _build(self, *, strict: bool) -> Config:
@@ -940,9 +928,6 @@ class ConfigPanel(QScrollArea):
             problem = self._folders_problem()
             if problem is not None:
                 raise ValueError(dlg.folder_problem_text(problem, input_text=input_text))
-        # A review without proofreading does not run, so the config says so: the data-flow box,
-        # the preflight, the model list and the memory check all read this one config.
-        values["evaluation_enabled"] = self.review_will_run()
         return Config.from_settings(
             values,
             input_dir=input_dir,

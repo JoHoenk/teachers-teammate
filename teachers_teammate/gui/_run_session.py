@@ -13,10 +13,11 @@ from enum import Enum
 from ..config import Config
 from ..domain.model_tags import short_model_name
 from ..domain.performance_estimate import TimeRange
-from ..domain.providers import is_self_hosted
 from ..domain.run_summary import FileOutcome
 from ..domain.stages import ProgressStage
+from ..run_rules import proofreads_on_server
 from ..texts import check as check_text
+from ..texts import run as run_text
 from ._run_status import RunPace, RunProgress
 
 
@@ -129,11 +130,9 @@ class RunSession:
             else ""
         )
         self.steps_per_file = 2 if config.proofreading.enabled else 1
-        self.waits_for_ollama = config.proofreading.enabled and is_self_hosted(
-            config.proofreading.provider
-        )
+        self.waits_for_ollama = proofreads_on_server(config)
         self.stop_stage = StopStage.RUNNING
-        self.progress_base = f"Selected {len(source_ids)} file(s) — Starting…"
+        self.progress_base = run_text.starting_selection(len(source_ids))
         self.step = ""
         self.file_steps_done = 0
         self.file_label = ""
@@ -171,7 +170,7 @@ class RunSession:
         """Take the file the run works on now."""
         self.pace.file_started(self.pages.get(source_id, 1))
         self.file_label = f"[{idx}/{total}] {name}"
-        self.progress_base = f"{self.file_label} — starting…"
+        self.progress_base = run_text.starting_file(self.file_label)
         self.current = source_id
         self.step = ""
         self.file_steps_done = 0

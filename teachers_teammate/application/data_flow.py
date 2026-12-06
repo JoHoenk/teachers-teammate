@@ -319,7 +319,7 @@ def describe_data_flow(
             languages=anonymization_languages(anonymizer_models) if hidden else (),
         ),
     ]
-    for step in llm_steps(config.proofreading.enabled, config.review.enabled):
+    for step in llm_steps(config.proofreading.enabled, config.review_runs):
         if step == Stage.CORRECTION:
             provider, model = config.proofreading.provider, config.proofreading.effective_model
         else:

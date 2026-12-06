@@ -46,11 +46,17 @@ class _PullManager(Protocol):
     progress: Any
     finished: Any
     error: Any
-    is_active: bool
-    queued: list[str]
-    current_model: str
 
-    def start(self, url: str, model: str, queue: Sequence[str] = ()) -> None: ...
+    @property
+    def is_active(self) -> bool: ...
+
+    @property
+    def queued(self) -> list[str]: ...
+
+    @property
+    def current_model(self) -> str: ...
+
+    def start(self, url: str, model_name: str, queue: Sequence[str] = ()) -> None: ...
 
     def abort(self) -> None: ...
 

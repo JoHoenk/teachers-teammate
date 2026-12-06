@@ -85,7 +85,7 @@ class SettingsLauncher(QObject):
             anonymization=self._services.anonymization,
             addons=self._services.addons,
             stored=self._services.stored,
-            run=self._services.run,
+            activity=self._services.activity,
             ollama=self._services.ollama,
             language=language,
             anonymizer_config=anonymizer_config,

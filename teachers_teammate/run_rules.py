@@ -30,7 +30,7 @@ def resolve_run_windows(config: Config, hardware: HardwareDetection | None) -> R
         evaluation_model=config.review.effective_model,
         proofreading_local=is_self_hosted(config.proofreading.provider),
         evaluation_local=is_self_hosted(config.review.provider),
-        evaluation_runs=config.review.enabled,
+        evaluation_runs=config.review_runs,
         card_gb=hardware.card_gb if hardware is not None else None,
     )
 
@@ -48,7 +48,7 @@ def window_of_model(config: Config, windows: RunWindows, tag: str) -> int:
     ):
         sizes.append(windows.proofreading)
     if (
-        config.review.enabled
+        config.review_runs
         and is_self_hosted(config.review.provider)
         and config.review.effective_model == tag
     ):
@@ -56,12 +56,21 @@ def window_of_model(config: Config, windows: RunWindows, tag: str) -> int:
     return max(sizes)
 
 
+def proofreads_on_server(config: Config) -> bool:
+    """Return whether the proofreading runs on an Ollama server.
+
+    Such a run waits for that server, and starts the clock of its first step at the model's first
+    token rather than at the request.
+    """
+    return config.proofreading.enabled and is_self_hosted(config.proofreading.provider)
+
+
 def uses_ollama(config: Config) -> bool:
     """Return whether any enabled stage of *config* talks to an Ollama server."""
     return (
         (config.recognition_enabled and reads_with_model(config.ocr.engine))
         or (config.proofreading.enabled and is_self_hosted(config.proofreading.provider))
-        or (config.review.enabled and is_self_hosted(config.review.provider))
+        or (config.review_runs and is_self_hosted(config.review.provider))
     )
 
 
@@ -70,11 +79,11 @@ def ollama_models(config: Config) -> tuple[str, ...]:
     models: list[str] = []
     if config.recognition_enabled and reads_with_model(config.ocr.engine) and config.ocr.model:
         models.append(config.ocr.model)
-    if config.proofreading.enabled and is_self_hosted(config.proofreading.provider):
+    if proofreads_on_server(config):
         model = config.proofreading.effective_model or ""
         if model and model not in models:
             models.append(model)
-    if config.review.enabled and is_self_hosted(config.review.provider):
+    if config.review_runs and is_self_hosted(config.review.provider):
         model = config.review.effective_model or ""
         if model and model not in models:
             models.append(model)

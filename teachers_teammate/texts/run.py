@@ -54,6 +54,16 @@ IDLE = "Idle"
 CHECKING_REQUIREMENTS = "Checking requirements…"
 
 
+def starting_selection(count: int) -> str:
+    """Return the bar's line once *count* documents are selected: ``"Selected 2 file(s) — …"``."""
+    return f"Selected {count} file(s) — Starting…"
+
+
+def starting_file(label: str) -> str:
+    """Return the bar's line while *label* starts: ``"[2/5] a.png — starting…"``."""
+    return f"{label} — starting…"
+
+
 def time_left(left: str) -> str:
     """Return the note the progress bar carries: ``"about 40 min left"``."""
     return f"about {left} left"

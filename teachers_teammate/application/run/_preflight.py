@@ -14,6 +14,7 @@ import dataclasses
 from dataclasses import dataclass
 import logging
 from pathlib import Path
+import threading
 
 from ...config import Config
 from ...domain.context_budget import memory_at_context_gb
@@ -177,12 +178,16 @@ class RunChecks:
         self._documents = services.documents
         self._files = services.files
         # Whether a PDF has a usable text layer, by (path, size, mtime, mode): the readiness
-        # check asks again after every settings change, and opening a PDF is not free.
+        # check asks again after every settings change, and opening a PDF is not free.  A
+        # preview, a run and the readiness check share these answers, so every access takes the
+        # lock; the PDF itself is opened outside it.
         self._pdf_text_cache: dict[tuple[str, int, int, str], bool] = {}
+        self._pdf_text_guard = threading.Lock()
 
     def forget_results(self) -> None:
         """Drop the PDF text-layer answers: they are keyed by the documents' paths."""
-        self._pdf_text_cache.clear()
+        with self._pdf_text_guard:
+            self._pdf_text_cache.clear()
 
     def _page_models_skipped(self, config: Config, *, recognition: bool) -> bool:
         """Return whether a run skips turning and flattening the pages.
@@ -260,14 +265,16 @@ class RunChecks:
             _logger.debug("Cannot read %s: it is taken to carry a text layer", file.name)
             return True
         key = (str(file), *stamp, mode)
-        cached = self._pdf_text_cache.get(key)
+        with self._pdf_text_guard:
+            cached = self._pdf_text_cache.get(key)
         if cached is not None:
             return cached
         try:
             answer = self._files.has_text_layer(file, mode)
         except Exception:  # noqa: BLE001  # an unreadable PDF is reported by the run itself
             return True
-        self._pdf_text_cache[key] = answer
+        with self._pdf_text_guard:
+            self._pdf_text_cache[key] = answer
         return answer
 
     def check_run_preflight(
@@ -385,7 +392,7 @@ class RunChecks:
             stages.append("anonymizer")
         if config.proofreading.enabled:
             stages.append(Stage.CORRECTION)
-        if config.review.enabled:
+        if config.review_runs:
             stages.append(Stage.EVALUATION)
         for stage in stages:
             issues = self.check_stage_requirements(config, stage)

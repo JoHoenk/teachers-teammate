@@ -14,14 +14,14 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import QWidget
 
 from ...application.ai_resources import AddonService, OllamaServerService, ReaderService
 from ...application.anonymization import AnonymizationService
-from ...application.run import RunService
+from ...application.ports import RunActivity
 from ...application.stored_results import StoredResults
 from ...domain.anonymization import AnonymizerConfig
 from ...domain.hardware_profile import HardwareProfileSetting
@@ -37,6 +37,11 @@ from ...texts.settings import (
     PAGE_SCAN_QUALITY,
 )
 from .._ai_services import AiServices
+
+if TYPE_CHECKING:
+    from .._privacy_settings import FlowAcknowledgements
+    from .._pull_manager import PullManager
+    from ._credentials import ApiKeyDrafts
 
 
 class SettingsPage(StrEnum):
@@ -97,19 +102,20 @@ class SettingsContext:
     """The optional packages: what is installed, and the installs the pages start."""
     stored: StoredResults
     """The results kept for earlier runs: how much they take, and deleting them."""
-    run: RunService
-    """The run: the files it is given and the summary it leaves."""
+    activity: RunActivity
+    """Whether a run is going, which a page that writes asks before it starts."""
     ollama: OllamaServerService
     """The Ollama server: where it runs, its status and its models."""
+    acknowledgements: FlowAcknowledgements
+    """The "don't ask again" answers: the Privacy page shows them, and drops the unticked ones."""
     language: str = ""
     anonymizer_config: AnonymizerConfig | None = None
-    acknowledgements: Any = None
     display_anonymized: bool = True
     privacy_available: bool = True
-    pull_manager: Any = None
+    pull_manager: PullManager | None = None
     #: The API keys as edited in the open window, shared by every page that shows a key
     #: (``ApiKeyDrafts``).  A page built without a window makes its own.
-    key_drafts: Any = None
+    key_drafts: ApiKeyDrafts | None = None
 
 
 @dataclass(frozen=True)

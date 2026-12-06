@@ -14,7 +14,7 @@ from ...run_rules import uses_ollama
 def settings_of(config: Config) -> RunSettings:
     """Return what *config* asks of this run, as its opening event states it."""
     proofreading = config.proofreading.enabled
-    review = config.review.enabled
+    review = config.review_runs
     return RunSettings(
         recognition=config.recognition_enabled,
         engine=config.ocr.engine,

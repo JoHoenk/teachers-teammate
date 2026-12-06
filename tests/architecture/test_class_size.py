@@ -51,7 +51,7 @@ OVERSIZED_ATTRIBUTES: dict[str, int] = {}
 OVERSIZED_METHODS: dict[str, int] = {
     "teachers_teammate/application/ai_resources/_providers.py::ProviderService": 18,
     "teachers_teammate/gui/_check_controller.py::CheckController": 27,
-    "teachers_teammate/gui/_config_panel.py::ConfigPanel": 32,
+    "teachers_teammate/gui/_config_panel.py::ConfigPanel": 31,
 }
 
 #: The functions still over the line limit, at the size they have today.
@@ -61,7 +61,7 @@ OVERSIZED_FUNCTIONS: dict[str, int] = {
     "teachers_teammate/gui/_config_panel.py::ConfigPanel.__init__": 48,
     "teachers_teammate/gui/_fix_targets.py::fix_for": 73,
     "teachers_teammate/gui/_app_bootstrap.py::main_gui": 60,
-    "teachers_teammate/gui/settings/_ai_service_section.py::AiServiceSection._build": 80,
+    "teachers_teammate/gui/settings/_ai_service_section.py::AiServiceSection._build": 74,
     (
         "teachers_teammate/gui/settings/addons/_ollama_models_tab.py"
         "::OllamaModelsTab._update_model_suitability"

@@ -75,6 +75,7 @@ from ._service_stubs import (
     FinishedThreadStub,
     LocalDataFlowStub,
     context_choice_from,
+    run_activity_of,
     services_of,
 )
 
@@ -112,6 +113,18 @@ class FakeGuiService(LocalDataFlowStub):
 
     def list_provider_models_checked(self, provider: str, *, base_url: str = "") -> ModelListing:
         return ModelListing(self.list_provider_models(provider, base_url=base_url))
+
+    def models_to_pick(
+        self, provider: str, *, base_url: str, report: Callable[[int], None]
+    ) -> ModelListing:
+        """Answer with the list at once: this fake has nothing to classify."""
+        _ = report
+        return self.list_provider_models_checked(provider, base_url=base_url)
+
+    def cached_models_to_pick(self, provider: str, *, base_url: str) -> ModelListing | None:
+        """Answer with a list for every provider, so no fetch thread starts."""
+        _ = base_url
+        return ModelListing(self.list_provider_models(provider))
 
     def invalidate_model_cache(self, provider: str, base_url: str = "") -> None:
         _ = (provider, base_url)
@@ -401,7 +414,8 @@ def settings_context(service: Any = None, **overrides: Any) -> SettingsContext:
     A flat stub is handed on as the grouped services the pages ask for.
     """
     answers = FakeSendingAnswers()
-    services = _as_services(service if service is not None else FakeGuiService())
+    fake = service if service is not None else FakeGuiService()
+    services = _as_services(fake)
     values: dict[str, Any] = {
         "settings": {},
         "ai": ai_services(services),
@@ -409,7 +423,7 @@ def settings_context(service: Any = None, **overrides: Any) -> SettingsContext:
         "anonymization": services.anonymization,
         "addons": services.addons,
         "stored": services.stored,
-        "run": services.run,
+        "activity": run_activity_of(fake),
         "ollama": services.ollama,
         "language": "English",
         "acknowledgements": FlowAcknowledgements(SendingAnswersService(answers)),

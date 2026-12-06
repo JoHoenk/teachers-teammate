@@ -281,5 +281,5 @@ def expected_hashes(
         ),
         eval_config_hash=review_key(config, windows),
         correction_enabled=config.proofreading.enabled,
-        evaluation_enabled=config.review.enabled,
+        evaluation_enabled=config.review_runs,
     )

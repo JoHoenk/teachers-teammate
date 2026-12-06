@@ -259,6 +259,7 @@ _AI_RESOURCES_SRCS = [
     "application/ai_resources/__init__.py",
     "application/ai_resources/_advice.py",
     "application/ai_resources/_downloads.py",
+    "application/ai_resources/_offers.py",
     "application/ai_resources/_providers.py",
     "application/ai_resources/_servers.py",
     "application/ai_resources/_setup.py",

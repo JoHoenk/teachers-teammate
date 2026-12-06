@@ -215,6 +215,41 @@ def test_a_sentence_in_a_field_or_a_constant_is_a_finding() -> None:
     ]
 
 
+def test_a_sentence_assigned_to_an_attribute_is_a_finding() -> None:
+    """
+    Given  a field the GUI assigns a sentence: an f-string with a space in its words, a plain
+           literal and an appended one, beside a name, a separator, a space inside a placeholder
+           only and a local variable
+    When   the source is scanned under the GUI's path and under a layer below it
+    Then   the GUI's three are findings and the others are not, so a window that keeps the text it
+           shows in a field is held to the same rule as one that hands it to a widget
+    """
+    source = (
+        "def f(self, count, label):\n"
+        '    self.progress_base = f"Selected {count} file(s) — Starting…"\n'
+        '    self.tip = "Ask again later"\n'
+        "    self.name = label\n"
+        '    self.separator = " — "\n'
+        '    local = "not a field of the session"\n'
+        '    self.sum = f"{count + 1}x"\n'
+        '    self.line += "Waiting for the server"\n'
+    )
+
+    window = inventory.scan_source(source, path="teachers_teammate/gui/_run_session.py")
+    below = inventory.scan_source(source, path="teachers_teammate/application/run/x.py")
+
+    assert [(f.sink, f.kind, f.text) for f in window] == [
+        (
+            "self.progress_base",
+            inventory.ATTRIBUTE,
+            "f'Selected {count} file(s) — Starting…'",
+        ),
+        ("self.tip", inventory.ATTRIBUTE, "Ask again later"),
+        ("self.line", inventory.ATTRIBUTE, "Waiting for the server"),
+    ]
+    assert below == []
+
+
 def test_a_title_a_label_and_a_tooltip_are_findings() -> None:
     """
     Given  module constants named after what a screen shows: a title, a label, a tooltip, a tip,

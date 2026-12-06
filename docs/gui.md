@@ -147,10 +147,9 @@ they cannot open behind it.
   change.
 - The data-flow box (`DataFlowSummary`) shows the verdict and advice for the ticked steps of the
   same answer (`ticked_steps`), so places are asked once per refresh.
-- The review is a child of proofreading: `ConfigPanel.review_will_run()` (ticked **and**
-  proofreading ticked) is what `to_config()` / `lookup_config()` pass as `evaluation_enabled`, so
-  nothing counts a review the pipeline would drop (the run asks for a reviewer only when the
-  proofreading runs). The tick itself
+- The review is a child of proofreading: `Config.review_runs` (ticked **and** proofreading
+  ticked) is the one rule. The run, the preflight, the data-flow box, the model list and the
+  memory check all ask it, so nothing counts a review the pipeline would drop. The tick itself
   is saved.
 
 ### Requirements and their fixes

@@ -21,6 +21,7 @@ from ..application.data_flow import DataFlowService
 from ..application.documents import DocumentCommands, DocumentQueries, ExportService
 from ..application.engines import PagePreview
 from ..application.model_comparison import ModelComparisonService
+from ..application.ports import RunActivity
 from ..application.releases import ReleaseService
 from ..application.run import RunChecks, RunService
 from ..application.sending_answers import SendingAnswersService
@@ -47,8 +48,8 @@ class PageServices:
     """What the Setup Assistant asks the computer, and the settings file of a first start."""
     stored: StoredResults
     """The results kept for earlier runs: how much they take, and deleting them."""
-    run: RunService
-    """The run: the files it is given and the summary it leaves."""
+    activity: RunActivity
+    """Whether a run is going, which a page that writes asks before it starts."""
 
 
 @dataclass(frozen=True)

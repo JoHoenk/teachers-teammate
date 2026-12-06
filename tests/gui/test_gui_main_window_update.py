@@ -12,6 +12,7 @@ from teachers_teammate.application.documents import QueueEntry, StageState, Work
 from teachers_teammate.gui import _dialogs, _handles, _theme
 from teachers_teammate.gui._main_window import MainWindow
 from teachers_teammate.gui._readiness_controller import ReadinessController
+from teachers_teammate.gui.composition import build_main_window
 from teachers_teammate.texts import dialogs as dlg
 from teachers_teammate.texts._types import Answer, Notice, Question, StandardButton
 from tests.conftest import make_config
@@ -85,7 +86,7 @@ def test_the_update_switch_in_the_settings_file_decides_the_check(
         lambda self, _: config_path,
     )
 
-    win = MainWindow(app_service=real_service(), worker_factory=DummyWorker)
+    win = build_main_window(app_service=real_service(), worker_factory=DummyWorker)
     qtbot.addWidget(win)
 
     assert asked == ([win._show_update_banner] if asks else [])
@@ -134,7 +135,7 @@ def test_the_run_start_question_keeps_the_changes_by_default(
     kept: list[list[str]] = []
     started: list[bool] = []
     monkeypatch.setattr(
-        main_window._app_service.commands,
+        main_window._services.commands,
         "keep_teacher_work",
         lambda _cfg, *, files: kept.append([str(path) for path in files]),
     )
@@ -168,7 +169,7 @@ def test_the_run_start_question_proofreads_again_when_asked(
     dropped: list[tuple[list[str], str]] = []
     started: list[bool] = []
     monkeypatch.setattr(
-        main_window._app_service.commands,
+        main_window._services.commands,
         "invalidate_from_stage",
         lambda _cfg, *, files, stage: (
             dropped.append(([str(file.resolve()) for file in files], stage)) or ()
@@ -361,7 +362,7 @@ def test_reading_again_clears_the_rows_before_the_run_starts(main_window, stored
 
     main_window._run_start._invalidate_and_run(cfg, source_ids, Stage.OCR)
 
-    assert [main_window._results_table.row_for(sid).ocr for sid in source_ids] == [
+    assert [main_window._queue.row_for(sid).ocr for sid in source_ids] == [
         StageState.NONE,
         StageState.NONE,
     ]
@@ -388,7 +389,7 @@ def test_a_queue_refresh_between_run_and_start_does_not_lose_the_selection(
     shown = record_notices(monkeypatch)
 
     main_window._refresh_queue_from_inputs()
-    assert main_window._results_table.queued_source_ids() == source_ids
+    assert main_window._queue.queued_source_ids() == source_ids
     main_window._run_start._continue_run(main_window._config_panel.to_config())
 
     assert started == [source_ids]

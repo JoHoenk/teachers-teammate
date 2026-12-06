@@ -55,6 +55,7 @@ from teachers_teammate.application.ai_resources import (
     SetupPlan,
     SetupService,
 )
+from teachers_teammate.gui.composition import build_main_window
 from teachers_teammate.infrastructure.settings_store import TomlSettingsFile
 from teachers_teammate.settings_schema import DEFAULTS
 from teachers_teammate.domain.hardware_profile import HardwareProfile
@@ -438,7 +439,7 @@ class Walkthrough:
         monkeypatch.setattr(
             SetupAssistant, "exec", lambda assistant: self._scripted_exec(assistant)
         )
-        self.win = MainWindow(app_service=self.services)
+        self.win = build_main_window(app_service=self.services)
         qtbot.addWidget(self.win)
 
     # ── the settings file ─────────────────────────────────────────────────────

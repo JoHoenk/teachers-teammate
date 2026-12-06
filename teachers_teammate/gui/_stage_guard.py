@@ -21,7 +21,7 @@ from ..domain.install_item import InstallItem
 from ..domain.requirements import RequirementIssue
 from ..domain.stages import Stage
 from ..texts import main_window as win
-from ..texts import review as txt
+from ..texts import privacy as privacy_text
 from ._background import LatestTask
 from ._dependency_guard_dialog import DependencyGuardDialog
 from ._fix_targets import FixAction, fix_for
@@ -32,7 +32,7 @@ _STAGE_STEP_TITLES: dict[str, str] = {
     Stage.OCR: win.RECOGNIZE_TEXT,
     Stage.CORRECTION: win.PROOFREAD,
     Stage.EVALUATION: win.REVIEW_CONTENT,
-    "anonymizer": txt.REMOVE_PERSONAL_INFO,
+    "anonymizer": privacy_text.REMOVE_PERSONAL_INFO,
 }
 
 
@@ -137,10 +137,10 @@ def _stage_inputs(config: Config, stage: str) -> tuple[str, ...]:
         return (config.ocr.engine,)
     if stage == Stage.CORRECTION:
         return (
-            config.correction_provider,
-            config.effective_correction_model,
+            config.proofreading.provider,
+            config.proofreading.effective_model,
             config.ollama_url,
         )
     if stage == Stage.EVALUATION:
-        return (config.evaluate_provider, config.effective_evaluate_model, config.ollama_url)
+        return (config.review.provider, config.review.effective_model, config.ollama_url)
     return (config.language,)

@@ -11,7 +11,7 @@ from __future__ import annotations
 from urllib.parse import urlparse
 
 from ..domain.ollama_discovery import ServerKind
-from .review import OLLAMA_SERVICE_HINT
+from .fixes import OLLAMA_SERVICE_HINT
 
 # ── Settings → This computer: the address of the local AI server ──────────────
 

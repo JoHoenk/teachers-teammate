@@ -29,7 +29,7 @@ from teachers_teammate.messages import (
 )
 from teachers_teammate.gui import _anonymizer_config_widget, _dialogs, _theme
 from teachers_teammate.gui._background import pending_background_tasks
-from teachers_teammate.texts import review as txt
+from teachers_teammate.texts import speed as speed_text
 from teachers_teammate.gui._model_item_delegate import ITEM_LABEL_ROLE
 from teachers_teammate.gui._ocr_config_selector import OcrConfigSelector
 from teachers_teammate.gui.settings._ai_models_page import (
@@ -65,7 +65,7 @@ from teachers_teammate.gui.settings._online_services_page import OnlineServicesP
 
 from ..fakes.fake_keyring import FakeKeyring
 from ._gui_harness import drain, settings_context
-from ._service_stubs import services_of
+from ._service_stubs import ai_services_of, ocr_services_of, services_of
 from ._settings_stubs import (
     CachingDummyAppService,
     CatalogAppService,
@@ -96,7 +96,7 @@ def _section(
     values = values or {}
     section = AiServiceSection(
         spec,
-        app_service=services_of(service),
+        services=ai_services_of(service),
         suggestions=Suggestions(
             hardware_profile=profile_setting(hardware_profile),
             ollama_url=str(values.get("ollama_url", DEFAULTS["ollama_url"])),
@@ -470,7 +470,7 @@ def test_ocr_selector_temperature_is_collapsed_but_still_saved(qtbot) -> None:
     When   a temperature is set while the section is collapsed
     Then   it is returned by get_ocr_config()
     """
-    selector = OcrConfigSelector(app_service=services_of(DummyAppService()))
+    selector = OcrConfigSelector(services=ocr_services_of(DummyAppService()))
     qtbot.addWidget(selector)
     assert not selector._scan._expert_section.expanded
     selector._scan._ocr_temperature.setValue(0.4)
@@ -484,7 +484,9 @@ def test_a_selector_can_show_the_temperature_without_expanding(qtbot) -> None:
     When   it is created
     Then   "Expert settings" is open, so the temperature can be set directly
     """
-    selector = OcrConfigSelector(app_service=services_of(DummyAppService()), expert_collapsed=False)
+    selector = OcrConfigSelector(
+        services=ocr_services_of(DummyAppService()), expert_collapsed=False
+    )
     qtbot.addWidget(selector)
     assert selector._scan._expert_section.expanded
 
@@ -850,7 +852,7 @@ def test_the_speed_test_button_is_on_this_computer(computer_page) -> None:
     When   it is created
     Then   the speed test has its button here, and it owns no setting for it
     """
-    assert computer_page._speed_panel._button.text() == txt.SPEED_TEST
+    assert computer_page._speed_panel._button.text() == speed_text.SPEED_TEST
     assert computer_page.owned_keys() == {"ollama_url", "hardware_profile"}
 
 
@@ -887,7 +889,7 @@ def test_the_computer_box_shows_the_class_set_time_and_one_change_link(qtbot) ->
 
     assert not hasattr(page, "_speed_panel")
     assert not page._computer_box.speed_line.isHidden()
-    assert page._computer_box.speed_line._label.text() == txt.SPEED_CLASS_SET_UNKNOWN
+    assert page._computer_box.speed_line._label.text() == speed_text.SPEED_CLASS_SET_UNKNOWN
     page._computer_box.change_link.linkActivated.emit("change")
 
     assert asked == [(SettingsPage.AI_SETUP, "")]
@@ -1357,7 +1359,10 @@ def test_shutdown_stops_the_speed_test_and_the_server_check(qtbot) -> None:
 def _credentials(qtbot, monkeypatch, service=None) -> CredentialsGroup:
     for name in ("OPENAI_API_KEY", "MISTRAL_API_KEY"):
         monkeypatch.delenv(name, raising=False)
-    group = CredentialsGroup(services_of(service or ProviderAppService()))
+    group = CredentialsGroup(
+        services_of(service or ProviderAppService()).providers,
+        services_of(service or ProviderAppService()).keys,
+    )
     qtbot.addWidget(group)
     group.resize(520, 700)
     group.show()
@@ -1378,7 +1383,9 @@ def test_credentials_group_has_a_row_for_a_key_that_is_already_set(qtbot, monkey
     Then   an input field exists for that key
     """
     monkeypatch.setenv("OPENAI_API_KEY", "sk-pre-existing")
-    group = CredentialsGroup(services_of(DummyAppService()))
+    group = CredentialsGroup(
+        services_of(DummyAppService()).providers, services_of(DummyAppService()).keys
+    )
     qtbot.addWidget(group)
 
     assert group.field("OPENAI_API_KEY") is not None
@@ -1392,7 +1399,9 @@ def test_applying_saves_the_key_to_the_store_only(qtbot, monkeypatch, credential
     Then   the store holds the key and the environment still has the one it had
     """
     monkeypatch.setenv("OPENAI_API_KEY", "sk-old")
-    group = CredentialsGroup(services_of(DummyAppService()))
+    group = CredentialsGroup(
+        services_of(DummyAppService()).providers, services_of(DummyAppService()).keys
+    )
     qtbot.addWidget(group)
     group.field("OPENAI_API_KEY").setText("sk-test-key")
 
@@ -1411,7 +1420,9 @@ def test_applying_leaves_a_key_nobody_touched_alone(qtbot, monkeypatch, credenti
            stays the one the environment has
     """
     monkeypatch.setenv("OPENAI_API_KEY", "sk-session-only")
-    group = CredentialsGroup(services_of(DummyAppService()))
+    group = CredentialsGroup(
+        services_of(DummyAppService()).providers, services_of(DummyAppService()).keys
+    )
     qtbot.addWidget(group)
 
     _apply(group)
@@ -1433,7 +1444,7 @@ def test_applying_keeps_a_stored_key_that_was_not_edited(
     credential_file["OPENAI_API_KEY"] = "sk-stored"
     services = services_of(DummyAppService())
     services.keys.load_stored(["OPENAI_API_KEY"])
-    group = CredentialsGroup(services)
+    group = CredentialsGroup(services.providers, services.keys)
     qtbot.addWidget(group)
     assert group.field("OPENAI_API_KEY").text() == "sk-stored"
 
@@ -1451,7 +1462,9 @@ def test_applying_an_emptied_key_removes_it(qtbot, monkeypatch, credential_file)
     """
     monkeypatch.setenv("OPENAI_API_KEY", "sk-old")
     credential_file["OPENAI_API_KEY"] = "sk-old"
-    group = CredentialsGroup(services_of(DummyAppService()))
+    group = CredentialsGroup(
+        services_of(DummyAppService()).providers, services_of(DummyAppService()).keys
+    )
     qtbot.addWidget(group)
     group.field("OPENAI_API_KEY").setText("")
 
@@ -1471,13 +1484,17 @@ def test_the_note_says_where_the_keys_are_kept(qtbot, monkeypatch) -> None:
     """
     from teachers_teammate.infrastructure import credential_store  # noqa: PLC0415
 
-    plain = CredentialsGroup(services_of(DummyAppService()))
+    plain = CredentialsGroup(
+        services_of(DummyAppService()).providers, services_of(DummyAppService()).keys
+    )
     qtbot.addWidget(plain)
     plain_text = " ".join(label.text() for label in plain.findChildren(QLabel))
     assert "not encrypted" in plain_text
 
     monkeypatch.setattr(credential_store, "_keyring", lambda: FakeKeyring())
-    safe = CredentialsGroup(services_of(DummyAppService()))
+    safe = CredentialsGroup(
+        services_of(DummyAppService()).providers, services_of(DummyAppService()).keys
+    )
     qtbot.addWidget(safe)
     safe_text = " ".join(label.text() for label in safe.findChildren(QLabel))
     assert "keychain" in safe_text
@@ -1596,7 +1613,7 @@ def test_on_provider_changed_seeds_the_model(qtbot, monkeypatch) -> None:
     """
     section = _proofreading(qtbot, values={"correction_provider": "ollama"})
     monkeypatch.setattr(
-        section._app_service.providers,
+        section._services.providers,
         "get_provider_info",
         lambda p: ProviderInfo(
             name=p,
@@ -1724,7 +1741,7 @@ def test_changing_the_provider_preselects_its_default_model(qtbot, monkeypatch) 
     """
     section = _proofreading(qtbot, values={"correction_provider": "ollama"})
     monkeypatch.setattr(
-        section._app_service.providers,
+        section._services.providers,
         "get_provider_info",
         lambda p: ProviderInfo(
             name=p,
@@ -1733,7 +1750,7 @@ def test_changing_the_provider_preselects_its_default_model(qtbot, monkeypatch) 
             models=(f"{p}-model-1", f"{p}-model-2"),
         ),
     )
-    monkeypatch.setattr(section._app_service.providers, "default_model", lambda p: f"{p}-model-2")
+    monkeypatch.setattr(section._services.providers, "default_model", lambda p: f"{p}-model-2")
     section._model.setCurrentText("")
 
     section._on_provider_changed("openai")
@@ -2685,7 +2702,9 @@ def _drafts(monkeypatch) -> ApiKeyDrafts:
         # setenv first: delenv(raising=False) on an absent variable records nothing to undo.
         monkeypatch.setenv(name, "")
         monkeypatch.delenv(name)
-    return ApiKeyDrafts(services_of(ProviderAppService()))
+    return ApiKeyDrafts(
+        services_of(ProviderAppService()).providers, services_of(ProviderAppService()).keys
+    )
 
 
 @pytest.mark.gui
@@ -2761,7 +2780,7 @@ def test_committing_a_loaded_key_stores_nothing_again(drafts, credential_file) -
     credential_file["OPENAI_API_KEY"] = "sk-stored"
     services = services_of(ProviderAppService())
     services.keys.load_stored(["OPENAI_API_KEY"])
-    drafts = ApiKeyDrafts(services)
+    drafts = ApiKeyDrafts(services.providers, services.keys)
     seen: list[str] = []
     drafts.changed.connect(seen.append)
     assert drafts.value("OPENAI_API_KEY") == "sk-stored"
@@ -2810,7 +2829,9 @@ def test_a_key_only_the_environment_had_leaves_the_session_when_removed(
     assert drafts.value("OPENAI_API_KEY") == ""
     assert os.environ["OPENAI_API_KEY"] == "sk-env"
 
-    again = ApiKeyDrafts(services_of(ProviderAppService()))
+    again = ApiKeyDrafts(
+        services_of(ProviderAppService()).providers, services_of(ProviderAppService()).keys
+    )
     again.remove("OPENAI_API_KEY")
     again.discard()
     assert again.value("OPENAI_API_KEY") == "sk-env"
@@ -2824,7 +2845,7 @@ def test_removing_a_stored_key_forgets_it(drafts, credential_file) -> None:
     Then   the store forgets it
     """
     credential_file["OPENAI_API_KEY"] = "sk-stored"
-    drafts._app_service.keys.load_stored(["OPENAI_API_KEY"])
+    drafts._keys.load_stored(["OPENAI_API_KEY"])
     assert drafts.value("OPENAI_API_KEY") == "sk-stored"
 
     drafts.remove("OPENAI_API_KEY")
@@ -2846,7 +2867,9 @@ def test_a_key_the_keychain_refuses_is_reported_as_kept_in_the_file(
 
     monkeypatch.setattr(credential_store, "_keyring", lambda: FakeKeyring(refuses_writes=True))
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    drafts = ApiKeyDrafts(services_of(ProviderAppService()))
+    drafts = ApiKeyDrafts(
+        services_of(ProviderAppService()).providers, services_of(ProviderAppService()).keys
+    )
 
     drafts.set("OPENAI_API_KEY", "sk-typed")
 
@@ -2869,7 +2892,7 @@ def test_a_key_that_cannot_be_saved_is_named_and_still_used(monkeypatch, credent
     monkeypatch.setattr(credential_store, "write_text_atomic", refuse)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     services = services_of(ProviderAppService())
-    drafts = ApiKeyDrafts(services)
+    drafts = ApiKeyDrafts(services.providers, services.keys)
 
     drafts.set("OPENAI_API_KEY", "sk-typed")
     stored = drafts.apply()
@@ -2904,7 +2927,7 @@ def test_the_service_list_shows_every_service_grouped_by_where_it_runs(no_keys) 
            inside a group, "outside the EU" also for the service that declares no region, and
            the services that need a key say so
     """
-    groups = service_groups(services_of(ProviderAppService()), DEFAULTS["ollama_url"])
+    groups = service_groups(ai_services_of(ProviderAppService()), DEFAULTS["ollama_url"])
 
     assert _service_texts(groups) == [
         [("Ollama", "this computer")],
@@ -2934,7 +2957,7 @@ def test_the_service_list_marks_a_missing_package_before_a_missing_key(no_keys) 
     service.missing = {"mistral": "langchain-mistralai"}
     os.environ["OPENAI_API_KEY"] = "sk-x"
 
-    groups = service_groups(services_of(service), "http://192.168.1.50:11434")
+    groups = service_groups(ai_services_of(service), "http://192.168.1.50:11434")
 
     texts = dict(item for group in _service_texts(groups) for item in group)
     assert texts["Mistral"] == "outside the EU · not installed · key needed"
@@ -2950,7 +2973,7 @@ def test_a_section_that_offers_online_services_only_leaves_the_local_one_out(no_
     Then   Ollama is not offered, and the online services keep their groups and marks
     """
     groups = service_groups(
-        services_of(ProviderAppService()), DEFAULTS["ollama_url"], self_hosted=False
+        ai_services_of(ProviderAppService()), DEFAULTS["ollama_url"], self_hosted=False
     )
 
     assert _service_texts(groups) == [
@@ -3155,7 +3178,7 @@ def test_a_key_has_one_draft_shown_on_both_pages(qtbot, no_keys) -> None:
            key change was announced once per edit
     """
     service = ProviderAppService()
-    drafts = ApiKeyDrafts(services_of(service))
+    drafts = ApiKeyDrafts(services_of(service).providers, services_of(service).keys)
     announced: list[str] = []
     drafts.changed.connect(announced.append)
     models = AiModelsPage(settings_context(service, key_drafts=drafts))
@@ -3843,8 +3866,8 @@ def test_a_section_that_was_never_loaded_asks_no_service_for_a_key(qtbot, no_key
     Then   it starts no fetch
     """
     service = ProviderAppService()
-    drafts = ApiKeyDrafts(services_of(service))
-    section = AiServiceSection(PROOFREADING, app_service=services_of(service), key_drafts=drafts)
+    drafts = ApiKeyDrafts(services_of(service).providers, services_of(service).keys)
+    section = AiServiceSection(PROOFREADING, services=ai_services_of(service), key_drafts=drafts)
     qtbot.addWidget(section)
     drain(qtbot)
 
@@ -3889,7 +3912,7 @@ def test_the_search_dialog_lists_a_hit_and_reports_the_chosen_address(qtbot) -> 
     from teachers_teammate.gui.settings._server_search_dialog import ServerSearchDialog  # noqa: PLC0415
 
     service = _SearchService([_windows_server()])
-    dialog = ServerSearchDialog(services_of(service))
+    dialog = ServerSearchDialog(services_of(service).ollama)
     qtbot.addWidget(dialog)
     qtbot.waitUntil(lambda: dialog.list.count() == 1 and not dialog.searching, timeout=3000)
 
@@ -3913,7 +3936,7 @@ def test_a_card_in_the_search_dialog_has_the_height_its_text_needs(qtbot) -> Non
     """
     from teachers_teammate.gui.settings._server_search_dialog import ServerSearchDialog  # noqa: PLC0415
 
-    dialog = ServerSearchDialog(services_of(_SearchService([_windows_server()])))
+    dialog = ServerSearchDialog(services_of(_SearchService([_windows_server()])).ollama)
     qtbot.addWidget(dialog)
     dialog.show()
     qtbot.waitUntil(lambda: dialog.list.count() == 1 and not dialog.searching, timeout=3000)
@@ -3939,7 +3962,7 @@ def test_the_use_it_button_of_a_card_chooses_that_server(qtbot) -> None:
     """
     from teachers_teammate.gui.settings._server_search_dialog import ServerSearchDialog  # noqa: PLC0415
 
-    dialog = ServerSearchDialog(services_of(_SearchService([_windows_server()])))
+    dialog = ServerSearchDialog(services_of(_SearchService([_windows_server()])).ollama)
     qtbot.addWidget(dialog)
     qtbot.waitUntil(lambda: dialog.list.count() == 1 and not dialog.searching, timeout=3000)
 
@@ -3970,7 +3993,7 @@ def test_the_search_dialog_explains_an_empty_result_and_never_scans_without_cons
 
     monkeypatch.setattr(_dialogs, "ask", lambda *_a, **_k: False)
     service = _SearchService()
-    dialog = ServerSearchDialog(services_of(service))
+    dialog = ServerSearchDialog(services_of(service).ollama)
     qtbot.addWidget(dialog)
     _wait_search_finished(qtbot, dialog)
 
@@ -3998,7 +4021,7 @@ def test_the_network_search_starts_only_after_the_question_is_answered_yes(
     monkeypatch.setattr(_dialogs, "ask", lambda *_a, **_k: True)
     school = DiscoveredServer("http://192.168.1.20:11434", ServerKind.NETWORK, "0.12.3", 2)
     service = _SearchService([school])
-    dialog = ServerSearchDialog(services_of(service))
+    dialog = ServerSearchDialog(services_of(service).ollama)
     qtbot.addWidget(dialog)
     _wait_search_finished(qtbot, dialog)
 
@@ -4028,7 +4051,7 @@ def test_closing_the_search_dialog_drops_a_late_answer(qtbot) -> None:
             release.wait(10)
             return [_windows_server()]
 
-    dialog = ServerSearchDialog(services_of(_SlowSearch()))
+    dialog = ServerSearchDialog(services_of(_SlowSearch()).ollama)
     qtbot.addWidget(dialog)
     assert started.wait(5), "the search never started"
 

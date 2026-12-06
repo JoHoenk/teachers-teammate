@@ -115,12 +115,13 @@ from teachers_teammate.domain.run_events import (
 from teachers_teammate.domain.run_summary import FileStatus, RunStatus, RunSummary
 from teachers_teammate.domain.stages import ProgressStage
 from teachers_teammate.gui import _handles
-from teachers_teammate.gui._app_bootstrap import create_app
+from teachers_teammate.gui._app_bootstrap import app_icon, create_app
 from teachers_teammate.gui._background import background_activity, wait_for_background_tasks
 from teachers_teammate.gui._dialogs import Asked, answering
 from teachers_teammate.gui._export_menu import ExportKind
-from teachers_teammate.gui._main_window import MainWindow, _app_icon
+from teachers_teammate.gui._main_window import MainWindow
 from teachers_teammate.gui._qsettings import app_settings
+from teachers_teammate.gui._queue_model import QueueModel
 from teachers_teammate.gui._results_table import ResultsTable
 from teachers_teammate.gui._settings_file import APP_VERSION_KEY
 from teachers_teammate.gui._long_job import long_jobs_running
@@ -1083,7 +1084,7 @@ class Walk:
         """The steps, with the watchdog armed around them."""
         try:
             # Before the guards: the modal poll's timer needs it.  The icon is the app's own.
-            self._app = create_app(icon_factory=_app_icon)
+            self._app = create_app(icon_factory=app_icon)
         except Exception as exc:  # noqa: BLE001 - the result says what happened
             self._failed.append(f"no QApplication: {type(exc).__name__}: {exc}")
             return self.result()
@@ -1298,6 +1299,10 @@ class Walk:
     def _table(self) -> ResultsTable:
         """Return the queue's table."""
         return self._ui.table()
+
+    def _queue(self) -> QueueModel:
+        """Return the queue behind the table."""
+        return self._ui.queue()
 
     def _field(self, name: str) -> QLineEdit:
         """Return the text field named *name*."""
@@ -1532,7 +1537,7 @@ class Walk:
         setup = self._proofreading
         if setup is None:
             return
-        for source_id in self._table().queued_source_ids():
+        for source_id in self._queue().queued_source_ids():
             stages = self._recorder.stages.get(source_id, [])
             if ProgressStage.CORRECTION not in stages:
                 raise _Failed(f"{Path(source_id).name} was not proofread: {stages}")
@@ -1586,13 +1591,12 @@ class Walk:
             self._inputs(),
             title=dlg.select_input_folder().title,
         )
-        table = self._table()
-        self._settle(lambda: len(table.queued_source_ids()) == 3, "the three rows", UI_S)
-        names = self._names(table.queued_source_ids())
+        self._settle(lambda: len(self._queue().queued_source_ids()) == 3, "the three rows", UI_S)
+        names = self._names(self._queue().queued_source_ids())
         if sorted(names) != sorted((PNG_NAME, PDF_NAME, TXT_NAME)):
             raise _Failed(f"the queue holds {names}")
-        for source_id in table.queued_source_ids():
-            row = table.row_for(source_id)
+        for source_id in self._queue().queued_source_ids():
+            row = self._queue().row_for(source_id)
             if row is None or row.ocr is not StageState.NONE:
                 raise _Failed(f"{Path(source_id).name} already has a reading")
 
@@ -1621,8 +1625,8 @@ class Walk:
                 raise _Failed(f"{Path(source_id).name} was not read")
         if ProgressStage.OCR in self._recorder.stages.get(text, []):
             raise _Failed(f"the text file was read: {self._recorder.stages[text]}")
-        for source_id in table.queued_source_ids():
-            if not table.has_text(source_id):
+        for source_id in self._queue().queued_source_ids():
+            if not self._queue().has_text(source_id):
                 raise _Failed(f"{Path(source_id).name} has no text after the run")
         self._assert_docx(self._run_docx(PNG_NAME), self._run_words(PNG_WORDS), read=True)
         self._assert_docx(self._run_docx(PDF_NAME), self._run_words(*PDF_PAGES), read=True)
@@ -1870,7 +1874,7 @@ class Walk:
             )
             self._compare_button(window, _handles.COMPARE_USE_BUTTON).click()
             self._settle(
-                lambda model=model: self._config().correction_model == model,
+                lambda model=model: self._config().proofreading.model == model,
                 f"the settings to proofread with {model}",
                 UI_S,
             )
@@ -2063,8 +2067,7 @@ class Walk:
         pressed while that pass reads the second ends the run once it is read: nothing is
         proofread, and the third is never read.
         """
-        table = self._table()
-        order = table.queued_source_ids()
+        order = self._queue().queued_source_ids()
         if len(order) != 3:
             raise _Failed(f"the queue holds {len(order)} rows")
         self._answers.expect(
@@ -2091,10 +2094,10 @@ class Walk:
             )
         if self._names(summary.not_started) != self._names(order):
             raise _Failed(f"not_started is {list(summary.not_started)}")
-        read = table.row_for(order[1])
+        read = self._queue().row_for(order[1])
         if read is None or read.ocr is StageState.NONE:
             raise _Failed(f"{Path(order[1]).name} lost the reading it was on when Stop came")
-        row = table.row_for(order[2])
+        row = self._queue().row_for(order[2])
         if row is None or row.ocr is not StageState.NONE:
             raise _Failed(
                 f"{Path(order[2]).name} was read although the run stopped before it "
@@ -2103,7 +2106,6 @@ class Walk:
 
     def _step_stop_now(self) -> None:
         """Stop a run at once, and check that the file it cut short left nothing behind."""
-        table = self._table()
         pdf = self._source(PDF_NAME)
         self._recorder.begin()
         self._recorder.arm_stop_point(
@@ -2124,7 +2126,7 @@ class Walk:
         stopped = [event for event in self._recorder.outcomes if event.status is FileStatus.STOPPED]
         if len(stopped) != 1:
             raise _Failed(f"the run recorded {len(stopped)} stopped files")
-        row = table.row_for(pdf)
+        row = self._queue().row_for(pdf)
         if row is None or row.ocr is not StageState.NONE:
             raise _Failed(f"{PDF_NAME} has a reading although the stop came first")
         document = self._service.documents.check_document(self._config(), Path(pdf))
@@ -2140,8 +2142,8 @@ class Walk:
         summary = self._wait_run("the run to finish with")
         if summary.status is not RunStatus.DONE or len(summary.succeeded) != 3:
             raise _Failed(f"the run ended {summary.status}: {list(summary.succeeded)}")
-        for source_id in table.queued_source_ids():
-            if not table.has_text(source_id):
+        for source_id in self._queue().queued_source_ids():
+            if not self._queue().has_text(source_id):
                 raise _Failed(f"{Path(source_id).name} has no text after the run")
         self._screenshot("documents")
 
@@ -2172,22 +2174,27 @@ class Walk:
             "the results folder to be shown again",
             UI_S,
         )
-        table = self._table()
-        self._settle(lambda: len(table.queued_source_ids()) == 3, "the restored queue", UI_S)
-        for source_id in table.queued_source_ids():
-            if not table.has_text(source_id):
+        self._settle(
+            lambda: len(self._queue().queued_source_ids()) == 3, "the restored queue", UI_S
+        )
+        for source_id in self._queue().queued_source_ids():
+            if not self._queue().has_text(source_id):
                 raise _Failed(f"{Path(source_id).name} lost its text over the restart")
         if not self._button(_handles.EXPORT_BUTTON).isEnabled():
             raise _Failed("Export stays disabled after the restart")
         same = [
             (row.name, row.ocr, row.has_text)
             for row in self._service.documents.queue_entries(
-                self._config(), [Path(one) for one in table.queued_source_ids()]
+                self._config(), [Path(one) for one in self._queue().queued_source_ids()]
             )
         ]
         shown = [
-            (table.row_for(one).name, table.row_for(one).ocr, table.has_text(one))
-            for one in table.queued_source_ids()
+            (
+                self._queue().row_for(one).name,
+                self._queue().row_for(one).ocr,
+                self._queue().has_text(one),
+            )
+            for one in self._queue().queued_source_ids()
         ]
         if same != shown:
             raise _Failed(f"the saved settings name other documents: {same} against {shown}")
@@ -2217,12 +2224,12 @@ class Walk:
         try:
             table = self._table()
             self._settle(
-                lambda: len(table.queued_source_ids()) == 3,
+                lambda: len(self._queue().queued_source_ids()) == 3,
                 "the queue of the other spelling",
                 UI_S,
             )
-            for source_id in table.queued_source_ids():
-                if not table.has_text(source_id):
+            for source_id in self._queue().queued_source_ids():
+                if not self._queue().has_text(source_id):
                     raise _Failed(
                         f"{Path(source_id).name} lost its text through the other spelling"
                     )
@@ -2383,7 +2390,7 @@ class Walk:
             )
         config = self._config()
         store = _state_store(config)
-        queued = self._table().queued_source_ids()
+        queued = self._queue().queued_source_ids()
         for source_id in queued:
             name = Path(source_id).name
             state = store.load(Path(source_id))
@@ -2409,7 +2416,7 @@ class Walk:
         same text, the same review and the same teacher's work as before.
         """
         table = self._table()
-        queued = table.queued_source_ids()
+        queued = self._queue().queued_source_ids()
         if not queued:
             raise _Failed("the queue holds no document to run")
         table.selectAll()
@@ -2589,11 +2596,12 @@ class Walk:
         if not expected:
             raise _Failed(f"{folder} holds no document the app reads")
         wanted = sorted(str(path) for path in expected)
-        table = self._table()
         self._settle(
-            lambda: len(table.queued_source_ids()) == len(wanted), f"{what} in the queue", UI_S * 3
+            lambda: len(self._queue().queued_source_ids()) == len(wanted),
+            f"{what} in the queue",
+            UI_S * 3,
         )
-        listed = sorted(table.queued_source_ids())
+        listed = sorted(self._queue().queued_source_ids())
         if listed != wanted:
             raise _Failed(
                 f"the queue lists {self._names(listed)}, the folder holds {self._names(wanted)}"

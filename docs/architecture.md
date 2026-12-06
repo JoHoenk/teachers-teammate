@@ -553,7 +553,7 @@ Where the code differs, a test holds the difference and it only shrinks:
 
 | Test | Holds |
 |---|---|
-| `tests/architecture/test_layer_imports.py` | the `deps` of `teachers_teammate/BUILD`: every import stays inside its library's; `ALLOWED`: the "May import" table of "Layers"; `CROSSINGS`: the modules that still cross it — the windows handed `AppServices`, which the lane takes one window at a time; no inner module touches files, the environment or processes; `TOOL_CROSSINGS`: the evaluation tool that still reaches the infrastructure, with its reason; `BUILD_TOOL_ADAPTERS`: the shipped-file adapters of the build tools' row, each with its reason |
+| `tests/architecture/test_layer_imports.py` | the `deps` of `teachers_teammate/BUILD`: every import stays inside its library's; `ALLOWED`: the "May import" table of "Layers"; `CROSSINGS`: the modules that still cross it — the start-up, the error net, the settings file and the command line, which build or reach the composition root themselves; no inner module touches files, the environment or processes; `TOOL_CROSSINGS`: the evaluation tool that still reaches the infrastructure, with its reason; `BUILD_TOOL_ADAPTERS`: the shipped-file adapters of the build tools' row, each with its reason |
 | `tests/architecture/test_no_hidden_defaults.py` | no module builds a store or the Ollama client for itself; `TOOL_NOTATION_DEFAULTS`: the function of the tools that still guesses a text's notation |
 | `tests/architecture/test_names_have_one_home.py` | `_STAGE_WORDS_LEFT`: the stage words still spelled outside `domain/stages.py`; `_SELF_HOSTED_REFERENCES_LEFT`: the windows and the command line that still ask a provider's kind (`is_self_hosted`) themselves |
 | `tests/architecture/test_plugin_id_branches.py` | `_PROVIDER_LITERALS_LEFT`, `_REFERENCES_LEFT`: the module that still writes a plug-in's id or asks its kind by name |
@@ -624,22 +624,25 @@ reference everywhere else. The package is Qt-free, so `gui/`, `cli.py` and, toda
 |---|---|
 | `texts/_types.py` | The shapes: `Notice`, `Question`, `Choice`, `FilePrompt`, `Answer`. Text and nothing else. |
 | `texts/dialogs.py` | Every message box, question and file picker. |
-| `texts/settings.py` | Settings page titles, the `WHERE_*` "where do I change this" sentences, tab names. |
-| `texts/privacy.py` | The "what is sent for this file" wording, and what each privacy level and each place means (the levels, the places, the advice, the tooltips of the data-flow summary). |
-| `texts/check.py` | What the Check tab's widgets say around its text: the two editable views' tooltips, the ⋯ button, the source dialog's button, the scan switch, the strips, the side panel's tabs and its filter row. |
+| `texts/settings.py` | Settings page titles, the `WHERE_*` "where do I change this" sentences, tab names, the note on automatic review. |
+| `texts/privacy.py` | The "what is sent for this file" wording, what each privacy level and each place means (the levels, the places, the advice, the tooltips of the data-flow summary), hiding personal information, how a stored result was sent. |
+| `texts/check.py` | What the Check tab's widgets say around its text: the two editable views' tooltips, the ⋯ button, the source dialog's button, the scan switch, the strips, the side panel's tabs, filter row and legend, the prepared page and its banners, the checked toggles. |
 | `texts/cli.py` | The command line's own words: the arguments' help and what it prints while it works (the download counter, the data-flow block). |
 | `texts/report.py` | What a run writes to its log: the banner, the progress lines under each file and the closing block. |
-| `texts/fixes.py` | The readiness line's fixes: the line for what is missing and the label of the button that fixes it. |
-| `texts/main_window.py` | The main window itself: the input and results rows, the step switches, the panel's buttons, the results table and its menu, the export entries, the System Monitor. |
+| `texts/fixes.py` | The readiness line's fixes: the line for what is missing, the label of the button that fixes it and the hint about the Ollama service. |
+| `texts/main_window.py` | The main window itself: the input and results rows, the step switches, the panel's buttons and its settings, the results table's columns, filters and marks, its menu, the export entries, the System Monitor. |
 | `texts/credentials.py` | The Settings list of access keys (API keys): its buttons, placeholder and the notes under the group and each key. |
 | `texts/menus.py` | The main window's menu bar: the four menus, their entries and what each entry offers. |
 | `texts/app.py` | The app's name, the update banner, and the Help, About and licence windows. |
 | `texts/setup.py` | Every sentence of the Setup Assistant's pages. |
 | `texts/issues.py` | One sentence per unmet requirement of a step or a run, worded from a `RequirementIssue`. |
-| `texts/run.py` | What a run says: the battery warning, a file it cannot use, a stage that failed, the output files it could not write, where they go. |
+| `texts/run.py` | What a run says: the battery warning, a file it cannot use, a stage that failed, the output files it could not write, where they go, work saved by a newer version. |
 | `texts/servers.py` | An Ollama server: its card, the models it offers and what it answered. |
-| `texts/review.py` | The review and the unclear expressions, the warnings of the proofreading and review requests, the prompt dialogs, the image-preparation caption, the settings wording that is not a page name, what is sent for a file, how a stored result was sent, the speed test, and the Check tab's panels and marks. |
-| `texts/models.py` | This computer, the suitability of a model, the download warnings, the model list, the labels of the recognition and model fields and the status line under a model field. |
+| `texts/review.py` | The review's own wording: what a change is called and how a recommended version reads. |
+| `texts/prompts.py` | The prompt dialogs: a step's title, the instructions the app sends and the teacher's notes. |
+| `texts/warnings.py` | What a proofreading or review step warns about when its answer is not the one it was asked for. |
+| `texts/speed.py` | The speed test and the time estimates: what the test asks, and how a duration reads. |
+| `texts/models.py` | This computer, the suitability of a model, the download warnings, the model list, the labels of the recognition and model fields, the explanations a model supports and the status line under a model field. |
 | `texts/addons.py` | The reading engines, the downloads of the built-in reader and the page models, and what the Add-ons page says during an install. |
 | `texts/messages.py` | The English wording of every `MessageKey`: one renderer per key, installed when `texts` is imported. |
 

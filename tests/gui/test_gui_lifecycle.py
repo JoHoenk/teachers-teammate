@@ -25,13 +25,14 @@ from teachers_teammate.gui._help_dialog import AboutDialog, HelpDialog, Licenses
 from teachers_teammate.gui._ocr_config_selector import OcrConfigSelector
 from teachers_teammate.gui._diff_widget import DiffWidget
 from teachers_teammate.gui._image_view import ZoomableImageView
+from teachers_teammate.gui._queue_model import QueueModel
 from teachers_teammate.gui._results_table import ResultsTable
 from teachers_teammate.gui._stats_widget import SystemStatsWidget
 from teachers_teammate.gui._system_monitor import SystemMonitorWindow
 from teachers_teammate.gui.composition import build_main_window
 from teachers_teammate.gui.settings import SettingsPage, SettingsWindow
 
-from ._service_stubs import make_config_panel, services_of, stored_location
+from ._service_stubs import make_config_panel, ocr_services_of, services_of, stored_location
 from ._gui_harness import (
     FakeGuiService,
     exercise_lifecycle,
@@ -40,6 +41,15 @@ from ._gui_harness import (
 )
 
 _FAKE = FakeGuiService()
+
+
+def _anonymizer_config_widget() -> AnonymizerConfigWidget:
+    """Return the rules widget over the real services: it types them as their port."""
+    services = build_app_services()
+    return AnonymizerConfigWidget(
+        "English", AnonymizerConfig(), services.anonymization, services.addons
+    )
+
 
 WIDGET_BUILDERS: list[tuple[str, Callable[[], QWidget]]] = [
     ("main_window", lambda: build_main_window()),
@@ -51,26 +61,22 @@ WIDGET_BUILDERS: list[tuple[str, Callable[[], QWidget]]] = [
         )
         for page in SettingsPage
     ],
-    # AnonymizerConfigWidget types app_service as the concrete services, so use real ones.
-    (
-        "anonymizer",
-        lambda: AnonymizerConfigWidget("English", AnonymizerConfig(), build_app_services()),
-    ),
-    ("addon_installer", lambda: AddonInstallerDialog("privacy", service=_FAKE)),
-    ("reader_download", lambda: ReaderDownloadDialog(services_of(_FAKE))),
+    ("anonymizer", _anonymizer_config_widget),
+    ("addon_installer", lambda: AddonInstallerDialog("privacy", addons=services_of(_FAKE).addons)),
+    ("reader_download", lambda: ReaderDownloadDialog(services_of(_FAKE).reader)),
     ("about", lambda: AboutDialog()),
     ("help", lambda: HelpDialog()),
     ("licenses", lambda: LicensesDialog()),
     ("dependency_guard", lambda: DependencyGuardDialog("correction", [])),
     ("config_panel", lambda: make_config_panel()),
-    ("results_table", lambda: ResultsTable(sent_location=stored_location)),
+    ("results_table", lambda: ResultsTable(QueueModel(), sent_location=stored_location)),
     ("zoomable_image", lambda: ZoomableImageView()),
     ("diff_widget", lambda: DiffWidget()),
     ("chart_widget", lambda: ChartWidget()),
     ("system_stats", lambda: SystemStatsWidget(lambda: None, lambda: None)),
     ("system_monitor", lambda: SystemMonitorWindow(lambda: None, lambda: None)),
     ("collapsible", lambda: CollapsibleSection("Section")),
-    ("ocr_config_selector", lambda: OcrConfigSelector(app_service=services_of(_FAKE))),
+    ("ocr_config_selector", lambda: OcrConfigSelector(services=ocr_services_of(_FAKE))),
 ]
 
 

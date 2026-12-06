@@ -137,3 +137,11 @@ SCAN_MARKS_NOTE = (
 def license_tooltip(license_text: str | None) -> str:
     """Return the tooltip of an add-on's row: its license, or nothing when it is unknown."""
     return f"License: {license_text}" if license_text else ""
+
+
+# ── The speed test's own choices ──
+
+
+def context_auto_review(tokens: int) -> str:
+    """Return the "Automatic" entry for a content review that gets *tokens* tokens."""
+    return f"Automatic (now: {tokens:,} tokens for the content review)"

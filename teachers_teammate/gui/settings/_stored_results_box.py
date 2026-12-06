@@ -48,8 +48,8 @@ class StoredResultsBox(QGroupBox):
 
     def __init__(self, context: SettingsContext, parent: QWidget | None = None) -> None:
         super().__init__(priv.STORED_GROUP, parent)
-        self._stored = context.app_service.stored
-        self._activity = context.app_service.run
+        self._stored = context.stored
+        self._activity = context.run
         self._measuring = LatestTask(self)
         layout = QVBoxLayout(self)
 

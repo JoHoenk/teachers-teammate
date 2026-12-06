@@ -19,7 +19,8 @@ from teachers_teammate.domain.run_events import (
 )
 from teachers_teammate.domain.run_summary import FileOutcome, FileStatus
 from teachers_teammate.gui._chart_widget import ChartWidget
-from teachers_teammate.gui._results_table import ResultsTable
+from teachers_teammate.gui._queue_model import QueueModel
+from teachers_teammate.gui._results_table import QueueView, ResultsTable
 from teachers_teammate.gui._run_controller import RunController, RunHooks
 from teachers_teammate.gui._run_session import RunSession
 from tests.conftest import make_config
@@ -49,13 +50,16 @@ def _started(
     ids = [source_id_of(file) for file in files]
     host = QWidget()
     qtbot.addWidget(host)
-    table = ResultsTable(host, sent_location=_never_asked)
-    table.set_queue([queue_entry(source_id) for source_id in ids])
+    queue = QueueModel()
+    table = ResultsTable(queue, host, sent_location=_never_asked)
+    queue.set_queue([queue_entry(source_id) for source_id in ids])
     run = session or RunSession()
+    services = real_service()
     controller = RunController(
         host,
-        services=real_service(),
-        table=table,
+        run=services.run,
+        speeds=services.speeds,
+        view=QueueView(queue, table),
         session=run,
         chart=ChartWidget(),
         hooks=RunHooks(

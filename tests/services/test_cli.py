@@ -354,7 +354,7 @@ def test_main_allows_missing_output_when_no_docx(tmp_path: Path, monkeypatch) ->
         os.chdir(original_cwd)
 
     assert rc == 0
-    assert captured[0].docx_enabled is False
+    assert captured[0].output.docx_enabled is False
     assert captured[0].output_dir == tmp_path
 
 
@@ -395,7 +395,7 @@ def test_the_proofreading_context_flag_reaches_the_config(tmp_path: Path, monkey
         os.chdir(original_cwd)
 
     assert rc == 0
-    assert captured[0].proofreading_context == "16384"
+    assert captured[0].proofreading.context == "16384"
 
 
 @pytest.mark.use_case("Headless_CLI_Batch")
@@ -1147,12 +1147,16 @@ def test_run_cli_passes_text_file_flags_to_config(tmp_path: Path) -> None:
 
     assert rc == 0
     config = service.configs[0]
-    assert (config.docx_enabled, config.text_enabled, config.text_anonymized_enabled) == (
+    assert (
+        config.output.docx_enabled,
+        config.output.text_enabled,
+        config.output.text_anonymized_enabled,
+    ) == (
         False,
         False,
         True,
     )
-    assert config.writes_text_files is True
+    assert config.output.writes_text_files is True
 
 
 @pytest.mark.use_case("Headless_CLI_Batch")
@@ -1389,9 +1393,9 @@ def test_run_cli_passes_anonymizer_settings_from_the_config_file(tmp_path: Path)
     )
 
     assert rc == 0
-    assert captured[0].anonymizer_primary_model == "de_core_news_sm"
-    assert captured[0].anonymizer_secondary_model == "none"
-    assert captured[0].anonymizer_patterns == [("EMAIL", "x@y")]
+    assert captured[0].anonymizer.primary_model == "de_core_news_sm"
+    assert captured[0].anonymizer.secondary_model == "none"
+    assert captured[0].anonymizer.patterns == (("EMAIL", "x@y"),)
 
 
 @pytest.mark.use_case("Headless_CLI_Batch")
@@ -1462,7 +1466,7 @@ def test_the_task_text_switch_reaches_the_config(tmp_path: Path, flags, expected
         argv=["-i", str(tmp_path), "--no-docx", *flags], app_service=services_of(_FakeAppService())
     )
 
-    assert captured[0].skip_task_text is expected
+    assert captured[0].proofreading.skip_task_text is expected
 
 
 @pytest.mark.use_case("Headless_CLI_Batch")

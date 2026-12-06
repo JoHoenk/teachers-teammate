@@ -157,7 +157,7 @@ def _speed_test(cfg: Any, tmp_path: Path) -> None:
 
 def _tool(cfg: Any, paragraph: str) -> None:
     """Proofread *paragraph* as ``evaluate run`` does: the tools' engines and their corrector."""
-    profile = cfg.correction_profile
+    profile = cfg.proofreading.profile
     build = proofreader_factory(
         tool_engines(cfg.ollama_url, window=BASE_NUM_CTX),
         exchange=Exchange.TEXT_FIRST,
@@ -244,5 +244,5 @@ def test_the_shared_request_is_a_runs_step_one_with_no_answer_cap(
     assert "format" not in chat
     assert "num_predict" not in chat.get("options", {})
     assert chat["options"]["num_ctx"] == BASE_NUM_CTX
-    assert chat["options"]["temperature"] == pytest.approx(cfg.correction_profile.temperature)
+    assert chat["options"]["temperature"] == pytest.approx(cfg.proofreading.profile.temperature)
     assert chat["model"] == MODEL

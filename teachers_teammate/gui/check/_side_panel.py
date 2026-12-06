@@ -478,11 +478,11 @@ def _tags_of(item: CheckItem) -> tuple[str, ...]:
     if item.kind in (ItemKind.CHANGED, ItemKind.OWN):
         tags.append(txt.YOUR_CHANGE)
     if item.kind is ItemKind.TAKEN_OUT:
-        tags.append(txt.TAKEN_OUT)
+        tags.append(check_txt.TAKEN_OUT)
     if item.optional:
-        tags.append(txt.OPTIONAL_CHANGE)
+        tags.append(check_txt.OPTIONAL_CHANGE)
     if item.needed is False:
-        tags.append(txt.AI_NOT_SURE)
+        tags.append(check_txt.AI_NOT_SURE)
     return tuple(tags)
 
 
@@ -504,7 +504,7 @@ def _body_html(item: CheckItem, masking: Masking) -> str:
     if item.explanation:
         lines.append(html.escape(masking.mask(item.explanation)))
     if item.kind is ItemKind.UNEXPLAINED:
-        lines.append(f"<i>{html.escape(txt.NO_EXPLANATION_MADE)}</i>")
+        lines.append(f"<i>{html.escape(check_txt.NO_EXPLANATION_MADE)}</i>")
     tags = _tags_of(item)
     if tags:
         lines.append(" ".join(_chip(tag) for tag in tags))
@@ -572,10 +572,10 @@ class _Card(QFrame):
 
     def _build_buttons(self, layout: QVBoxLayout) -> None:
         """Add the row of buttons and the field for the words to write instead."""
-        self.take_out = QPushButton(txt.TAKE_OUT)
-        self.put_back = QPushButton(txt.PUT_BACK)
-        self.use_suggestion = QPushButton(txt.USE_SUGGESTION)
-        self.take_out_all = QPushButton(txt.TAKE_OUT_ALL)
+        self.take_out = QPushButton(check_txt.TAKE_OUT)
+        self.put_back = QPushButton(check_txt.PUT_BACK)
+        self.use_suggestion = QPushButton(check_txt.USE_SUGGESTION)
+        self.take_out_all = QPushButton(check_txt.TAKE_OUT_ALL)
         # The row keeps the width of *Take out all* while it is not shown, so the card is as wide
         # for a correction as for a spelling change: the splitter never moves under the pointer.
         wide = self.take_out_all.sizePolicy()
@@ -590,9 +590,9 @@ class _Card(QFrame):
         # The words to write instead: the card's own way of changing a correction, so the
         # teacher never leaves the view they are reading.
         self.replace = QLineEdit()
-        self.replace.setPlaceholderText(txt.REPLACE_WITH)
+        self.replace.setPlaceholderText(check_txt.REPLACE_WITH)
         self.replace.setMinimumWidth(_REPLACE_WIDTH)
-        self.replace_ok = QPushButton(txt.REPLACE_OK)
+        self.replace_ok = QPushButton(check_txt.REPLACE_OK)
         self._button_row = QWidget()
         row = QHBoxLayout(self._button_row)
         row.setContentsMargins(0, 0, 0, 0)
@@ -674,7 +674,7 @@ class _Card(QFrame):
         self._context.setText(_context_html(item, raw_plain, masking))
         self._context.setVisible(bool(self._context.text()))
         self._body.setText(_body_html(item, masking))
-        self.take_out_all.setText(txt.take_out_all_label(minor_count))
+        self.take_out_all.setText(check_txt.take_out_all_label(minor_count))
         for button, tooltip in self._buttons_of(item, minor_count):
             button.setVisible(True)
             button.setToolTip(reason or tooltip)
@@ -684,9 +684,9 @@ class _Card(QFrame):
     def _show_replace(self, words: str, reason: str) -> None:
         """Offer the field that writes *words* instead, with the words the item has now."""
         self.replace.setText(words)
-        self.replace.setToolTip(reason or txt.REPLACE_TOOLTIP)
+        self.replace.setToolTip(reason or check_txt.REPLACE_TOOLTIP)
         self.replace.setEnabled(self._editable)
-        self.replace_ok.setToolTip(reason or txt.REPLACE_TOOLTIP)
+        self.replace_ok.setToolTip(reason or check_txt.REPLACE_TOOLTIP)
         self.replace.setVisible(True)
         self.replace_ok.setVisible(True)
         self._refresh_replace_ok()
@@ -714,17 +714,17 @@ class _Card(QFrame):
         *Take out*, since that is where the teacher meets the run of them.
         """
         if item.kind is ItemKind.TAKEN_OUT:
-            return ((self.put_back, txt.PUT_BACK_TOOLTIP),)
+            return ((self.put_back, check_txt.PUT_BACK_TOOLTIP),)
         if item.kind is ItemKind.UNCLEAR:
-            return ((self.use_suggestion, txt.USE_SUGGESTION_TOOLTIP),)
+            return ((self.use_suggestion, check_txt.USE_SUGGESTION_TOOLTIP),)
         if item.kind is ItemKind.LEFT_OUT:
             return ()  # only the replace field: there is no correction to take out
         if is_minor_correction(item):
             return (
-                (self.take_out, txt.TAKE_OUT_TOOLTIP),
-                (self.take_out_all, txt.take_out_all_tooltip(minor_count)),
+                (self.take_out, check_txt.TAKE_OUT_TOOLTIP),
+                (self.take_out_all, check_txt.take_out_all_tooltip(minor_count)),
             )
-        return ((self.take_out, txt.TAKE_OUT_TOOLTIP),)
+        return ((self.take_out, check_txt.TAKE_OUT_TOOLTIP),)
 
 
 class SidePanel(QWidget):
@@ -798,10 +798,10 @@ class SidePanel(QWidget):
         self._counts = QLabel()
         self._counts.setWordWrap(True)
         _theme.set_role(self._counts, _theme.Role.LINE)
-        self._next_button = QPushButton(txt.ALL_LOOKED_AT)
+        self._next_button = QPushButton(check_txt.ALL_LOOKED_AT)
         self._next_button.setMinimumWidth(self._next_button.sizeHint().width())
-        self._next_button.setText(txt.NEXT)
-        self._next_button.setToolTip(txt.NEXT_TOOLTIP)
+        self._next_button.setText(check_txt.NEXT)
+        self._next_button.setToolTip(check_txt.NEXT_TOOLTIP)
         self._legend = _legend_html()
         self._legend_button = QToolButton()
         self._legend_button.setAutoRaise(True)
@@ -1120,7 +1120,7 @@ class SidePanel(QWidget):
         """Let *Next* walk to the next row not looked at, and say when there is none left."""
         left = bool(next_unseen(self._walk_keys(), self._looked_at, self.chosen))
         self._next_button.setEnabled(left)
-        self._next_button.setText(txt.NEXT if left else txt.ALL_LOOKED_AT)
+        self._next_button.setText(check_txt.NEXT if left else check_txt.ALL_LOOKED_AT)
 
     def _select(self, chosen: str, row: int) -> None:
         """Select *chosen*, or the item nearest to *row* when the item it was is gone.
@@ -1258,8 +1258,8 @@ class SidePanel(QWidget):
         left_out = sum(1 for item in doc.items if item.kind is ItemKind.LEFT_OUT)
         looked_at, countable = doc.looked_at_progress
         parts = [
-            txt.item_counts(len(doc.items) - unclear - left_out, unclear, left_out),
-            txt.looked_at_progress_text(looked_at, countable),
+            check_txt.item_counts(len(doc.items) - unclear - left_out, unclear, left_out),
+            check_txt.looked_at_progress_text(looked_at, countable),
         ]
         return " \u00b7 ".join(part for part in parts if part)
 

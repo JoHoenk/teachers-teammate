@@ -35,6 +35,7 @@ from teachers_teammate.composition import build_app_services
 from teachers_teammate.composition import AppServices
 from teachers_teammate.application.ai_resources import OllamaServerService
 from teachers_teammate.application.documents import QueueEntry, StageState
+from teachers_teammate.gui.composition import ai_services, build_main_window
 from teachers_teammate.messages import detail
 from teachers_teammate.application.run import RunChecks, RunPreflight
 from teachers_teammate.domain.storage import StoredSummary
@@ -51,8 +52,7 @@ from teachers_teammate.domain.model_listing import ModelListing
 from teachers_teammate.domain.proofreading.review import CorrectionReview
 from teachers_teammate.domain.providers import ProviderInfo
 from teachers_teammate.gui import _addon_installer_dialog, _anonymizer_config_widget, _dialogs
-from teachers_teammate.gui import _install_round
-from teachers_teammate.gui import _main_window as main_window_module
+from teachers_teammate.gui import _install_round, _pull_manager
 from teachers_teammate.gui._background import LatestTask
 from teachers_teammate.gui._long_job import LongJobThread
 from teachers_teammate.application.sending_answers import SendingAnswersService
@@ -61,6 +61,7 @@ from teachers_teammate.gui._main_window import MainWindow
 from teachers_teammate.gui._run_start import RunStartController
 from teachers_teammate.gui._readiness_controller import ReadinessController
 from teachers_teammate.gui import _preprocess_preview, _update_check
+from teachers_teammate.gui import _update_check as update_check_module
 from teachers_teammate.gui.settings import SettingsContext, SettingsResult
 from teachers_teammate.infrastructure.state_repository import StateRepository, compute_file_hash
 from teachers_teammate.infrastructure.storage_root import resolve_artifact_dir
@@ -211,7 +212,7 @@ class FakeGuiService(LocalDataFlowStub):
     def addon_packages_dir(self) -> Path:
         return Path(tempfile.gettempdir()) / "teachers-teammate-addons"
 
-    def inject_addon_packages_dir(self) -> None:
+    def make_importable(self) -> None:
         pass
 
     def first_run_model_settings(self, profile) -> dict[str, str]:
@@ -302,11 +303,15 @@ class FakePullThread(FakeJobThread):
 
 
 def fake_pull_threads(monkeypatch: Any) -> list[FakePullThread]:
-    """Replace the Ollama pull thread with :class:`FakePullThread`; return the ones started."""
+    """Replace the Ollama pull thread with :class:`FakePullThread`; return the ones started.
+
+    A pull starts either in the main window's manager or, without one, in the round itself.
+    """
     for earlier in FakePullThread.instances:
         earlier.wait(5000)  # letting go of one whose native thread still runs aborts Qt
     FakePullThread.instances = []
-    monkeypatch.setattr(_addon_installer_dialog, "_OllamaPullThread", FakePullThread)
+    monkeypatch.setattr(_pull_manager, "OllamaPullThread", FakePullThread)
+    monkeypatch.setattr(_install_round, "OllamaPullThread", FakePullThread)
     return FakePullThread.instances
 
 
@@ -396,9 +401,16 @@ def settings_context(service: Any = None, **overrides: Any) -> SettingsContext:
     A flat stub is handed on as the grouped services the pages ask for.
     """
     answers = FakeSendingAnswers()
+    services = _as_services(service if service is not None else FakeGuiService())
     values: dict[str, Any] = {
         "settings": {},
-        "app_service": _as_services(service if service is not None else FakeGuiService()),
+        "ai": ai_services(services),
+        "reader": services.reader,
+        "anonymization": services.anonymization,
+        "addons": services.addons,
+        "stored": services.stored,
+        "run": services.run,
+        "ollama": services.ollama,
         "language": "English",
         "acknowledgements": FlowAcknowledgements(SendingAnswersService(answers)),
     }
@@ -592,7 +604,7 @@ def no_privacy_prompt(monkeypatch) -> None:
 def no_update_check(monkeypatch) -> None:
     """Keep a MainWindow from asking GitHub for a newer release."""
     monkeypatch.setattr(
-        main_window_module,
+        update_check_module,
         "check_for_update",
         lambda _newer_release, _on_available, *, owner=None: None,
     )
@@ -602,7 +614,7 @@ def record_update_checks(monkeypatch) -> list[object]:
     """Silence the update check and return the list it appends its callback to."""
     asked: list[object] = []
     monkeypatch.setattr(
-        main_window_module,
+        update_check_module,
         "check_for_update",
         lambda _newer_release, on_available, *, owner=None: asked.append(on_available),
     )
@@ -615,7 +627,7 @@ def main_window(qtbot, monkeypatch) -> MainWindow:
     monkeypatch.setattr(MainWindow, "_load_toml_if_present", lambda self: None)
     monkeypatch.setattr(ReadinessController, "start_check", lambda self, **_kw: None)
     no_update_check(monkeypatch)
-    win = MainWindow(app_service=real_service(), worker_factory=DummyWorker)
+    win = build_main_window(app_service=real_service(), worker_factory=DummyWorker)
     qtbot.addWidget(win)
     return win
 
@@ -678,7 +690,7 @@ def stored(main_window, monkeypatch, tmp_path: Path):
                 text_format=text_format,
             )
             source_ids.append(str(source))
-        main_window._results_table.set_queue(
+        main_window._queue.set_queue(
             [
                 queue_entry(
                     source_id,

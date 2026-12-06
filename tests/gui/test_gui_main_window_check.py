@@ -55,7 +55,7 @@ def test_main_window_file_done_records_txt_artifacts(main_window) -> None:
     When   _on_file_done is called with raw text output paths
     Then   the result row is recorded and selected paths expose the txt artifact
     """
-    main_window._results_table.set_queue([queue_entry("/tmp/note.txt", "note.txt")])
+    main_window._queue.set_queue([queue_entry("/tmp/note.txt", "note.txt")])
 
     main_window._run_controller._on_file_done(
         FileDone(
@@ -71,7 +71,7 @@ def test_main_window_file_done_records_txt_artifacts(main_window) -> None:
 
     main_window._results_table.selectRow(0)
     assert main_window._results_table.rowCount() == 1
-    assert main_window._results_table.queued_file_names() == ["note.txt"]
+    assert [path.name for path in main_window._queue.files()] == ["note.txt"]
 
 
 @pytest.mark.gui
@@ -82,7 +82,7 @@ def test_main_window_file_done_reloads_the_open_document(main_window, monkeypatc
     Then   it is loaded again, so the tab shows the new result
     """
     seen: list[str] = []
-    main_window._results_table.set_queue([queue_entry("/tmp/page.png", "page.png")])
+    main_window._queue.set_queue([queue_entry("/tmp/page.png", "page.png")])
     main_window._results_table.selectRow(0)
     main_window._check_controller._open = "/tmp/page.png"
 
@@ -122,8 +122,8 @@ def test_main_window_file_done_shows_how_the_finished_results_were_sent(
     source = tmp_path / "page.png"
     source.write_bytes(b"x")
     source_id = str(source)
-    main_window._results_table.set_queue([queue_entry(source_id, "page.png")])
-    main_window._results_table.mark_stage_running(source_id, "correction")
+    main_window._queue.set_queue([queue_entry(source_id, "page.png")])
+    main_window._queue.mark_stage_running(source_id, "correction")
     view = DocumentStateView(
         source_id=source_id,
         name="page.png",
@@ -144,7 +144,7 @@ def test_main_window_file_done_shows_how_the_finished_results_were_sent(
     cfg = make_config(tmp_path)
     monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
     monkeypatch.setattr(
-        main_window._app_service.documents,
+        main_window._services.documents,
         "queue_entries",
         lambda *_a, **_k: [
             queue_entry(
@@ -183,7 +183,7 @@ def test_main_window_file_done_leaves_another_open_document_alone(main_window, m
     Then   the open document is not reloaded and no tab is switched
     """
     seen: list[str] = []
-    main_window._results_table.set_queue(
+    main_window._queue.set_queue(
         [queue_entry("/tmp/a.png", "a.png"), queue_entry("/tmp/b.png", "b.png")]
     )
     main_window._check_controller._open = "/tmp/a.png"
@@ -221,14 +221,14 @@ def test_a_typed_edit_is_stored_before_a_stage_run_clears_the_cache(
         main_window._check_controller.page, "flush_pending_edit", lambda: order.append("flush")
     )
     monkeypatch.setattr(
-        main_window._app_service.documents, "worked_on_documents", lambda *_a, **_k: WorkedOn()
+        main_window._services.documents, "worked_on_documents", lambda *_a, **_k: WorkedOn()
     )
 
     def _invalidate(*_a, **_k):
         order.append("invalidate")
         return ()
 
-    monkeypatch.setattr(main_window._app_service.commands, "invalidate_from_stage", _invalidate)
+    monkeypatch.setattr(main_window._services.commands, "invalidate_from_stage", _invalidate)
     monkeypatch.setattr(
         main_window._run_controller, "start", lambda *_a, **_k: order.append("start")
     )

@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from teachers_teammate.domain.language import Language
 from teachers_teammate.application.engines import PendingPlaces, PageReadingService, reading_refusal
 from teachers_teammate.domain.ollama_address import ServerAddress, ServerPlace
 from teachers_teammate.domain.page_layout import ReadLine
@@ -20,6 +21,8 @@ from tests.fakes.fake_page_reader import FakePagePreparer, FakePageReader
 
 _BOX = ((0.1, 0.1), (0.9, 0.1), (0.9, 0.2), (0.1, 0.2))
 
+_ENGLISH = Language("English")
+
 
 def _service(
     *texts: str,
@@ -28,7 +31,7 @@ def _service(
     error_on: int | None = None,
     on_read: Callable[[Path], None] | None = None,
     stop_event: threading.Event | None = None,
-    language: str = "English",
+    language: Language = _ENGLISH,
 ) -> tuple[PageReadingService, FakePageReader]:
     """Return the reading of a document with a fake engine, and the engine that records it."""
     reader = FakePageReader(
@@ -65,7 +68,7 @@ def test_a_page_is_prepared_by_the_recipe_of_the_spec(tmp_path: Path) -> None:
         recipe=recipe,
         reader=FakePageReader(),
         notation=OcrOutputPostprocessor(),
-        language="English",
+        language=Language("English"),
     )
     page = tmp_path / "page.png"
 
@@ -112,7 +115,7 @@ def test_each_page_is_read_as_the_language_the_teacher_chose(tmp_path: Path) -> 
     Then   the engine is asked for that page in German, once
     """
     page = tmp_path / "page.png"
-    service, reader = _service("hallo welt", language="German")
+    service, reader = _service("hallo welt", language=Language("German"))
 
     read = service.read_pages([page])
 

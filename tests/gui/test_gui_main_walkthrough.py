@@ -45,7 +45,6 @@ import pytest
 from teachers_teammate.composition import build_app_services
 from teachers_teammate.gui import _dialogs, _handles
 from teachers_teammate.gui._app_bootstrap import create_app
-from teachers_teammate.gui._results_table import ResultsTable
 from teachers_teammate.gui.composition import build_main_window
 from teachers_teammate.infrastructure.onnx.store import MODELS_DIR_ENV
 from tests.conftest import models_store, skip_no_page_models, skip_no_reader_models
@@ -372,16 +371,15 @@ def test_saved_config_names_the_same_documents_as_the_window(
         service = build_app_services()
         window = build_main_window(app_service=service)
         window.show()
-        table = window.findChild(ResultsTable, _handles.RESULTS_TABLE)
+        queue = window.queue
         button = window.findChild(QAbstractButton, _handles.INPUT_FOLDER_BUTTON)
-        assert table is not None
         assert button is not None
         with _dialogs.answering(lambda asked: inputs if asked.call == "pick_folder" else None):
             button.click()
-            _pump(lambda: len(table.queued_source_ids()) == 3, what="the three rows")
+            _pump(lambda: len(queue.queued_source_ids()) == 3, what="the three rows")
         shown = [
-            (source, table.row_for(source).ocr, table.has_text(source))
-            for source in table.queued_source_ids()
+            (source, queue.row_for(source).ocr, queue.has_text(source))
+            for source in queue.queued_source_ids()
         ]
         window.close()
         config = walkthrough.saved_config(root)

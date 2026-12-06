@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 
 from ..domain.prompt_text import normalize_prompt_text
 from ..texts import main_window as win
-from ..texts import review as txt
+from ..texts import prompts as prompt_text
 from . import _theme
 
 
@@ -51,10 +51,10 @@ class PromptEditor(QWidget):
 
         # ── Instructions (editable) ───────────────────────────────────────────────
         header = QHBoxLayout()
-        header.addWidget(QLabel(txt.YOUR_INSTRUCTIONS_HEADING))
+        header.addWidget(QLabel(prompt_text.YOUR_INSTRUCTIONS_HEADING))
         header.addStretch()
-        self._reset_btn = QPushButton(txt.RESET_BUTTON)
-        self._reset_btn.setToolTip(txt.RESET_BUTTON_TOOLTIP)
+        self._reset_btn = QPushButton(prompt_text.RESET_BUTTON)
+        self._reset_btn.setToolTip(prompt_text.RESET_BUTTON_TOOLTIP)
         self._reset_btn.clicked.connect(self._on_reset)
         header.addWidget(self._reset_btn)
         vbox.addLayout(header)
@@ -68,7 +68,7 @@ class PromptEditor(QWidget):
         _theme.set_role(self._status, _theme.Role.NOTE)
         vbox.addWidget(self._status)
 
-        self._conflict_hint = QLabel(txt.CONFLICT_HINT)
+        self._conflict_hint = QLabel(prompt_text.CONFLICT_HINT)
         self._conflict_hint.setWordWrap(True)
         _theme.set_role(self._conflict_hint, _theme.Role.NOTE, _theme.Tone.WARNING)
         vbox.addWidget(self._conflict_hint)
@@ -84,11 +84,11 @@ class PromptEditor(QWidget):
         box = QWidget()
         vbox = QVBoxLayout(box)
         vbox.setContentsMargins(0, 0, 0, 0)
-        self._advanced_toggle = QPushButton(win.collapsed(txt.FIXED_HEADING))
+        self._advanced_toggle = QPushButton(win.collapsed(prompt_text.FIXED_HEADING))
         self._advanced_toggle.setFlat(True)
         self._advanced_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
         _theme.set_role(self._advanced_toggle, _theme.Role.DISCLOSURE)
-        self._advanced_toggle.setToolTip(txt.PROMPT_DIALOG_FIXED_TEXT)
+        self._advanced_toggle.setToolTip(prompt_text.PROMPT_DIALOG_FIXED_TEXT)
         self._advanced_toggle.clicked.connect(self._on_toggle_advanced)
         self._advanced_toggle.setVisible(bool(fixed_text))
         vbox.addWidget(self._advanced_toggle)
@@ -133,7 +133,9 @@ class PromptEditor(QWidget):
         expanded = not self._advanced.isVisible()
         self._advanced.setVisible(expanded)
         self._advanced_toggle.setText(
-            win.expanded(txt.FIXED_HEADING) if expanded else win.collapsed(txt.FIXED_HEADING)
+            win.expanded(prompt_text.FIXED_HEADING)
+            if expanded
+            else win.collapsed(prompt_text.FIXED_HEADING)
         )
 
     def _sync(self) -> None:
@@ -144,10 +146,12 @@ class PromptEditor(QWidget):
         if not self._builtin_text:
             self._status.setText("")
         else:
-            self._status.setText(txt.CUSTOM_STATUS if custom else txt.BUILTIN_STATUS)
+            self._status.setText(
+                prompt_text.CUSTOM_STATUS if custom else prompt_text.BUILTIN_STATUS
+            )
         self._conflict_hint.setVisible(bool(custom) and self._sets_output_format(custom))
 
     @staticmethod
     def _sets_output_format(text: str) -> bool:
         lowered = text.lower()
-        return any(marker in lowered for marker in txt.CONFLICT_MARKERS)
+        return any(marker in lowered for marker in prompt_text.CONFLICT_MARKERS)

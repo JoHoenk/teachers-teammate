@@ -31,8 +31,10 @@ class OnlineServicesPage(SettingsPageBase):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(12)
-        drafts = context.key_drafts or ApiKeyDrafts(context.app_service, parent=self)
-        self._credentials = CredentialsGroup(context.app_service, drafts=drafts)
+        drafts = context.key_drafts or ApiKeyDrafts(
+            context.ai.providers, context.ai.keys, parent=self
+        )
+        self._credentials = CredentialsGroup(context.ai.providers, context.ai.keys, drafts=drafts)
         layout.addWidget(self._credentials)
         layout.addStretch(1)
 

@@ -10,11 +10,13 @@ import pytest
 from teachers_teammate.composition import AppServices, FileParts, Overrides, build_app_services
 from teachers_teammate.domain.document_state import CorrectionRecord, OcrResult
 from teachers_teammate.application.documents import (
+    AnonymizeText,
     ExportService,
     NothingToExport,
     WouldOverwriteInput,
 )
 from teachers_teammate.domain.anonymization import AnonymizerConfig
+from teachers_teammate.domain.language import Language
 from teachers_teammate.domain.teacher_work import text_identity
 from teachers_teammate.infrastructure.state_repository import (
     StateRepository,
@@ -302,7 +304,7 @@ def test_export_text_writes_the_teachers_transcription(tmp_path: Path) -> None:
 def test_export_text_anonymizes_with_the_given_language_and_config(tmp_path: Path) -> None:
     """
     Given  an anonymizer that replaces "Anna" with a placeholder
-    When   export_text() is called with anonymize=True
+    When   export_text() is called with the names to hide
     Then   the anonymized text is written, the anonymizer got the language and config,
            and the placeholder mapping appears nowhere in the file
     """
@@ -319,9 +321,7 @@ def test_export_text_anonymizes_with_the_given_language_and_config(tmp_path: Pat
             make_config(tmp_path),
             source,
             out,
-            anonymize=True,
-            language="German",
-            anonymizer_config=config,
+            anonymize=AnonymizeText(Language("German"), config),
         )
 
     ctor.assert_called_once_with("German", config, models=ANY)
@@ -370,7 +370,7 @@ def test_export_text_anonymizes_markdown_before_converting_it_to_plain_text(
 ) -> None:
     """
     Given  Markdown text and an anonymizer that hides "Anna"
-    When   export_text() is called with anonymize=True
+    When   export_text() is called with the names to hide
     Then   the anonymizer sees the stored Markdown (as in the privacy preview) and the file
            holds the anonymized text without markup, with the placeholder intact
     """
@@ -384,7 +384,9 @@ def test_export_text_anonymizes_markdown_before_converting_it_to_plain_text(
     with patch(
         "teachers_teammate.infrastructure.anonymizer.SpacyAnonymizer", return_value=anonymizer
     ):
-        services.export.export_text(make_config(tmp_path), source, out, anonymize=True)
+        services.export.export_text(
+            make_config(tmp_path), source, out, anonymize=AnonymizeText(Language("English"))
+        )
 
     anonymizer.anonymize.assert_called_once_with("my **Anna** bag")
     assert out.read_text(encoding="utf-8") == "my [PERSON_1] bag"
@@ -417,8 +419,9 @@ def test_text_for_copy_is_what_export_text_writes(
     ):
         view = services.documents.load_view(config, source)
         assert view is not None
-        copied = services.export.text_for_copy(view, anonymize=anonymize, language="German")
-        services.export.export_text(config, source, out, anonymize=anonymize, language="German")
+        hide = AnonymizeText(Language("German")) if anonymize else None
+        copied = services.export.text_for_copy(view, anonymize=hide)
+        services.export.export_text(config, source, out, anonymize=hide)
 
     assert copied == out.read_text(encoding="utf-8")
 
@@ -426,7 +429,7 @@ def test_text_for_copy_is_what_export_text_writes(
 def test_export_text_reports_a_missing_spacy_model(tmp_path: Path) -> None:
     """
     Given  a spaCy model that is not downloaded
-    When   export_text() is called with anonymize=True
+    When   export_text() is called with the names to hide
     Then   the OSError reaches the caller and no file is written
     """
     out = tmp_path / "scan_anonymized.txt"
@@ -439,7 +442,9 @@ def test_export_text_reports_a_missing_spacy_model(tmp_path: Path) -> None:
         ),
         pytest.raises(OSError, match="model missing"),
     ):
-        services.export.export_text(make_config(tmp_path), source, out, anonymize=True)
+        services.export.export_text(
+            make_config(tmp_path), source, out, anonymize=AnonymizeText(Language("English"))
+        )
 
     assert not out.exists()
 

@@ -15,6 +15,7 @@ from teachers_teammate.domain.proofreading.review import (
     UnclearNote,
     edit_note,
 )
+from teachers_teammate.texts import check as check_text
 from teachers_teammate.texts import review as txt
 from teachers_teammate.gui import _theme
 from teachers_teammate.gui.check import _style
@@ -35,7 +36,6 @@ from teachers_teammate.gui.check._side_panel import (
 )
 from teachers_teammate.domain.document_view import DocumentStateView
 from teachers_teammate.messages import detail
-from teachers_teammate.texts import check as check_txt
 
 from ._wcag import contrast
 
@@ -374,7 +374,7 @@ def test_the_card_of_a_correction_offers_take_out_and_change(qtbot) -> None:
     assert "bunte \u2192 braune" in _card_text(panel)
     assert "Word choice" in _card_text(panel)
     assert "Farbe." in _card_text(panel)
-    assert _buttons(panel) == [txt.TAKE_OUT]
+    assert _buttons(panel) == [check_text.TAKE_OUT]
     assert _replace_field(panel) == "braune"
 
 
@@ -388,8 +388,8 @@ def test_the_card_of_an_unexplained_correction_says_so(qtbot) -> None:
     panel = _panel(qtbot, _document(review=None))
 
     assert panel._rows[0].kind is ItemKind.UNEXPLAINED
-    assert txt.NO_EXPLANATION_MADE in _card_text(panel)
-    assert _buttons(panel) == [txt.TAKE_OUT]
+    assert check_text.NO_EXPLANATION_MADE in _card_text(panel)
+    assert _buttons(panel) == [check_text.TAKE_OUT]
     assert _replace_field(panel) == "braune"
 
 
@@ -404,7 +404,7 @@ def test_the_card_of_the_teachers_own_change_offers_take_out_only(qtbot) -> None
 
     assert panel._rows[0].kind is ItemKind.OWN
     assert txt.YOUR_CHANGE in _card_text(panel)
-    assert _buttons(panel) == [txt.TAKE_OUT]
+    assert _buttons(panel) == [check_text.TAKE_OUT]
     assert _replace_field(panel) == ""
 
 
@@ -421,7 +421,7 @@ def test_the_card_of_a_changed_correction_says_you_changed_this(qtbot) -> None:
 
     assert panel._rows[0].kind is ItemKind.CHANGED
     assert txt.YOUR_CHANGE in _card_text(panel)
-    assert _buttons(panel) == [txt.TAKE_OUT]
+    assert _buttons(panel) == [check_text.TAKE_OUT]
     assert _replace_field(panel) == "braune"
 
 
@@ -436,8 +436,8 @@ def test_the_card_of_a_taken_out_correction_offers_put_back(qtbot) -> None:
 
     assert panel._rows[0].kind is ItemKind.TAKEN_OUT
     assert "<s>braune</s>" in panel._card._title.text()
-    assert txt.TAKEN_OUT in _card_text(panel)
-    assert _buttons(panel) == [txt.PUT_BACK]
+    assert check_text.TAKEN_OUT in _card_text(panel)
+    assert _buttons(panel) == [check_text.PUT_BACK]
 
 
 @pytest.mark.gui
@@ -456,7 +456,7 @@ def test_the_card_of_an_unclear_passage_offers_the_suggestion(qtbot) -> None:
     assert panel._rows[0].kind is ItemKind.UNCLEAR
     assert "Farbe unklar." in _card_text(panel)
     assert f"{txt.SUGGESTION_PREFIX} bunte Farbe" in _card_text(panel)
-    assert _buttons(panel) == [txt.USE_SUGGESTION]
+    assert _buttons(panel) == [check_text.USE_SUGGESTION]
 
 
 @pytest.mark.gui
@@ -473,7 +473,7 @@ def test_the_card_of_a_question_is_not_offered_as_wording(qtbot) -> None:
     panel = _panel(qtbot, _document(corrected=RAW, review=review))
 
     assert f"{txt.RECOMMENDED_PREFIX} Welche Farbe?" in _card_text(panel)
-    assert _buttons(panel) == [txt.USE_SUGGESTION]
+    assert _buttons(panel) == [check_text.USE_SUGGESTION]
 
 
 # ── The spelling and punctuation changes ──────────────────────────────────
@@ -529,8 +529,8 @@ def test_a_minor_change_offers_take_out_all_beside_its_own_take_out(qtbot) -> No
     """
     panel = _panel(qtbot, _minor_document())
 
-    assert _buttons(panel) == [txt.TAKE_OUT, txt.take_out_all_label(2)]
-    assert panel._card.take_out_all.toolTip() == txt.take_out_all_tooltip(2)
+    assert _buttons(panel) == [check_text.TAKE_OUT, check_text.take_out_all_label(2)]
+    assert panel._card.take_out_all.toolTip() == check_text.take_out_all_tooltip(2)
 
 
 @pytest.mark.gui
@@ -542,7 +542,7 @@ def test_a_correction_that_is_not_minor_offers_no_take_out_all(qtbot) -> None:
     """
     panel = _panel(qtbot, _document(review=_note(RAW, CORRECTED)))
 
-    assert _buttons(panel) == [txt.TAKE_OUT]
+    assert _buttons(panel) == [check_text.TAKE_OUT]
 
 
 @pytest.mark.gui
@@ -563,10 +563,10 @@ def test_take_out_all_counts_and_offers_only_the_corrections_still_standing(qtbo
     panel = _panel(qtbot, _document(raw=raw, corrected=corrected, review=review))
 
     panel.set_chosen("edit:1")
-    assert _buttons(panel) == [txt.PUT_BACK]
+    assert _buttons(panel) == [check_text.PUT_BACK]
 
     panel.set_chosen("edit:2")
-    assert _buttons(panel) == [txt.TAKE_OUT, txt.take_out_all_label(1)]
+    assert _buttons(panel) == [check_text.TAKE_OUT, check_text.take_out_all_label(1)]
 
 
 @pytest.mark.gui
@@ -588,7 +588,7 @@ def test_the_teachers_own_minor_change_offers_no_take_out_all(qtbot) -> None:
 
     panel.set_chosen(own.key)
 
-    assert _buttons(panel) == [txt.TAKE_OUT]
+    assert _buttons(panel) == [check_text.TAKE_OUT]
 
 
 @pytest.mark.gui
@@ -603,7 +603,7 @@ def test_a_model_change_without_a_category_is_filed_under_other(qtbot) -> None:
 
     other = panel._filter_boxes["other"]
     assert not other.isHidden()
-    assert other.text() == check_txt.filter_label(txt.category_label("other"), 1)
+    assert other.text() == check_text.filter_label(txt.category_label("other"), 1)
     assert _category_of(panel._rows[0]) == txt.category_label("other")
 
     panel.set_filter("other")
@@ -656,10 +656,10 @@ def test_the_actions_are_refused_with_a_reason(qtbot) -> None:
     """
     panel = _panel(qtbot, _document(review=_note(RAW, CORRECTED)))
 
-    panel.set_editable(False, reason=txt.SHOW_NAMES_TO_CHANGE)
+    panel.set_editable(False, reason=check_text.SHOW_NAMES_TO_CHANGE)
 
     assert not panel._card.take_out.isEnabled()
-    assert panel._card.take_out.toolTip() == txt.SHOW_NAMES_TO_CHANGE
+    assert panel._card.take_out.toolTip() == check_text.SHOW_NAMES_TO_CHANGE
 
 
 @pytest.mark.gui
@@ -704,8 +704,8 @@ def test_the_content_review_has_a_tab_of_its_own(qtbot) -> None:
     panel = _panel(qtbot, _document(review=_note(RAW, CORRECTED), content_review="Ein Bericht."))
 
     assert panel._tabs.count() == 2
-    assert panel._tabs.tabText(0) == check_txt.TAB_CORRECTIONS
-    assert panel._tabs.tabText(1) == check_txt.TAB_CONTENT
+    assert panel._tabs.tabText(0) == check_text.TAB_CORRECTIONS
+    assert panel._tabs.tabText(1) == check_text.TAB_CONTENT
     assert panel._tabs.isTabVisible(1)
 
     panel.show_content()
@@ -766,11 +766,11 @@ def test_a_note_stays_in_place_of_the_card_when_the_actions_change(qtbot) -> Non
     Then   the note is still what the card says
     """
     panel = _panel(qtbot, _document(review=_note(RAW, CORRECTED)))
-    panel.set_note(txt.COULD_NOT_MARK)
+    panel.set_note(check_text.COULD_NOT_MARK)
 
-    panel.set_editable(False, reason=txt.SHOW_NAMES_TO_CHANGE)
+    panel.set_editable(False, reason=check_text.SHOW_NAMES_TO_CHANGE)
 
-    assert panel._card._body.text() == txt.COULD_NOT_MARK
+    assert panel._card._body.text() == check_text.COULD_NOT_MARK
 
 
 @pytest.mark.gui
@@ -875,7 +875,7 @@ def test_next_walks_every_row_that_counts_once_and_then_says_all_looked_at(qtbot
         walked.append(panel.chosen)
 
     assert walked == ["edit:1", "edit:2", "edit:3", "edit:4"]
-    assert panel._next_button.text() == txt.ALL_LOOKED_AT
+    assert panel._next_button.text() == check_text.ALL_LOOKED_AT
     assert panel._next_button.isEnabled() is False
     assert panel._counts.text().endswith("4 of 4 looked at")
 
@@ -923,7 +923,7 @@ def test_a_document_whose_rows_were_all_looked_at_opens_at_the_first(qtbot) -> N
     )
 
     assert panel.chosen == "edit:1"
-    assert panel._next_button.text() == txt.ALL_LOOKED_AT
+    assert panel._next_button.text() == check_text.ALL_LOOKED_AT
 
 
 @pytest.mark.gui
@@ -1122,8 +1122,8 @@ def test_the_notes_of_a_change_are_tags(qtbot) -> None:
     body = panel._card._body.text()
 
     assert f"background-color:{_theme.CHIP_BACKGROUND}" in body
-    assert txt.OPTIONAL_CHANGE in body
-    assert txt.AI_NOT_SURE in body
+    assert check_text.OPTIONAL_CHANGE in body
+    assert check_text.AI_NOT_SURE in body
     assert "Farbe." in body
     assert "<i>Farbe.</i>" not in body
 
@@ -1149,9 +1149,9 @@ def test_the_filter_row_has_a_box_per_category_with_its_count(qtbot) -> None:
 
     labels = {key: box.text() for key, box in panel._filter_boxes.items() if not box.isHidden()}
 
-    assert labels[FILTER_UNSEEN] == check_txt.filter_label(check_txt.FILTER_NOT_LOOKED_AT, 4)
-    assert labels["word_choice"] == check_txt.filter_label("Word choice", 2)
-    assert labels["spelling"] == check_txt.filter_label("Spelling", 2)
+    assert labels[FILTER_UNSEEN] == check_text.filter_label(check_text.FILTER_NOT_LOOKED_AT, 4)
+    assert labels["word_choice"] == check_text.filter_label("Word choice", 2)
+    assert labels["spelling"] == check_text.filter_label("Spelling", 2)
     assert "grammar" not in labels
     assert FILTER_UNCLEAR not in labels
     assert FILTER_LEFT_OUT not in labels
@@ -1298,7 +1298,7 @@ def test_next_says_all_looked_at_when_the_ticked_category_is_done(qtbot) -> None
     panel.set_filter("spelling")
 
     assert not panel._next_button.isEnabled()
-    assert panel._next_button.text() == txt.ALL_LOOKED_AT
+    assert panel._next_button.text() == check_text.ALL_LOOKED_AT
 
 
 @pytest.mark.gui
@@ -1513,7 +1513,7 @@ def test_a_taken_out_correction_says_taken_out_rather_than_its_category(qtbot) -
 
     assert panel._rows[0].kind is ItemKind.TAKEN_OUT
     assert panel._rows[0].category == "word_choice"
-    assert _category_of(panel._rows[0]) == txt.TAKEN_OUT
+    assert _category_of(panel._rows[0]) == check_text.TAKEN_OUT
 
 
 def _one_row_with_a_bullet_and_one_without() -> CheckDocument:
@@ -1651,8 +1651,8 @@ def test_a_row_without_a_category_says_what_kind_it_is(qtbot) -> None:
     assert [row.kind for row in panel._rows] == [ItemKind.UNCLEAR, ItemKind.LEFT_OUT]
 
     assert [_category_of(row) for row in panel._rows] == [
-        check_txt.BADGE_UNCLEAR,
-        check_txt.BADGE_LEFT_OUT,
+        check_text.BADGE_UNCLEAR,
+        check_text.BADGE_LEFT_OUT,
     ]
     assert _has_colour(_row_image(panel, 0), QColor(_theme.CHIP_BACKGROUND))
     assert _has_colour(_row_image(panel, 1), QColor(_theme.CHIP_BACKGROUND))
@@ -1747,7 +1747,7 @@ def test_a_category_the_chips_lack_is_filed_under_other(qtbot) -> None:
 
     other = panel._filter_boxes["other"]
     assert not other.isHidden()
-    assert other.text() == check_txt.filter_label(txt.category_label("other"), 1)
+    assert other.text() == check_text.filter_label(txt.category_label("other"), 1)
     panel.set_filter("other")
     assert _shown_rows(panel) == ["edit:1"]
 
@@ -1876,16 +1876,16 @@ def test_the_legend_says_what_every_colour_and_mark_of_the_tab_means(qtbot) -> N
     assert _theme.ERROR in legend
     assert _theme.MUTED in legend
     for line in (
-        check_txt.LEGEND_CORRECTION,
-        check_txt.LEGEND_OWN,
-        check_txt.LEGEND_UNCLEAR,
-        check_txt.LEGEND_TAKEN_OUT,
-        check_txt.LEGEND_PALER,
-        check_txt.LEGEND_UNDERLINE,
-        check_txt.LEGEND_STRIKES,
-        check_txt.LEGEND_STRIKE_MODEL,
-        check_txt.LEGEND_STRIKE_STUDENT,
-        check_txt.LEGEND_LIST,
+        check_text.LEGEND_CORRECTION,
+        check_text.LEGEND_OWN,
+        check_text.LEGEND_UNCLEAR,
+        check_text.LEGEND_TAKEN_OUT,
+        check_text.LEGEND_PALER,
+        check_text.LEGEND_UNDERLINE,
+        check_text.LEGEND_STRIKES,
+        check_text.LEGEND_STRIKE_MODEL,
+        check_text.LEGEND_STRIKE_STUDENT,
+        check_text.LEGEND_LIST,
     ):
         assert line in legend
 
@@ -1901,5 +1901,5 @@ def test_the_info_button_beside_next_hands_out_the_legend(qtbot) -> None:
     button = panel._legend_button
 
     assert button.toolTip() == _legend_html()
-    assert button.accessibleName() == check_txt.LEGEND_TIP
+    assert button.accessibleName() == check_text.LEGEND_TIP
     assert button.autoRaise()

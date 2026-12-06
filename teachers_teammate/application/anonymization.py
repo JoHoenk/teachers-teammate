@@ -189,7 +189,7 @@ class AnonymizationService:
         try:
             with self._anonymizer_lock:
                 self.reread_installed_models()
-                anon_config, notice = self._resolved(language, config.anonymizer_config)
+                anon_config, notice = self._resolved(language, config.anonymizer.resolved)
                 inner = self._cached_inner(language, anon_config)
         except (ImportError, OSError) as exc:
             # A missing add-on or model: the teacher can install it, so the message says which.
@@ -375,9 +375,9 @@ class AnonymizationService:
         would really use.  A missing automatic model is not reported here: the box only
         says what runs, and the run itself warns.
         """
-        if not config.anonymization_enabled:
+        if not config.anonymizer.enabled:
             return []
-        return self.anonymizer_models(config.language, config.anonymizer_config)
+        return self.anonymizer_models(config.language, config.anonymizer.resolved)
 
     def reread_installed_models(self) -> None:
         """Ask spaCy again which models are installed, without forgetting what was warned."""

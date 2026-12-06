@@ -13,7 +13,14 @@ from pathlib import Path
 import pytest
 from teachers_teammate.application.run import RunPreflight
 from teachers_teammate.cli import run_cli
-from teachers_teammate.config import Config, OcrConfig
+from teachers_teammate.config import (
+    AnonymizerSettings,
+    Config,
+    OcrConfig,
+    OutputConfig,
+    ProofreadingConfig,
+    ReviewConfig,
+)
 from teachers_teammate.infrastructure.settings_store import TomlSettingsFile
 from teachers_teammate.domain.data_location import DataFlow
 from teachers_teammate.domain.run_summary import RunSummary
@@ -39,6 +46,45 @@ _APP_KEYS = frozenset(setting.key for setting in SETTINGS if setting.scope is Se
 
 #: The OCR slice names two of its fields after the engine, not after the settings key.
 _OCR_KEY_OF_FIELD = {"engine": "ocr_engine", "model": "ocr_model"}
+
+#: The slices a :class:`~teachers_teammate.config.Config` is built from.
+_SLICES = (
+    Config,
+    OcrConfig,
+    ProofreadingConfig,
+    ReviewConfig,
+    OutputConfig,
+    AnonymizerSettings,
+)
+
+#: The fields that carry no settings key: the caller's folders and the slices themselves, and the
+#: OCR temperature, which is fixed for the app.
+_NOT_A_KEY = frozenset(
+    {
+        "input_dir",
+        "output_dir",
+        "recursive",
+        "ocr",
+        "proofreading",
+        "review",
+        "output",
+        "anonymizer",
+        "temperature",
+    }
+)
+
+
+def _key_of(descriptor: dataclasses.Field, owner: type) -> str:
+    """Return the settings key *owner* reads *descriptor* from."""
+    key = descriptor.metadata.get("settings_key")
+    if key is not None:
+        return str(key)
+    return (
+        (_OCR_KEY_OF_FIELD.get(descriptor.name, descriptor.name))
+        if owner is OcrConfig
+        else descriptor.name
+    )
+
 
 #: A value every key accepts and that is not its default, so a round trip proves the key is read.
 _SAMPLES: dict[str, object] = {
@@ -135,21 +181,21 @@ def test_the_schema_lists_every_default_and_every_folder_key() -> None:
     assert len(_SCHEMA_KEYS) == len(SETTINGS)
 
 
-def test_the_run_keys_are_the_config_fields() -> None:
+def test_the_run_keys_are_the_fields_of_a_config_slice() -> None:
     """
-    Given  the settings schema
-    When   its run and app keys are compared with the fields of Config and OcrConfig
-    Then   they are the same set: every field a run or the window reads is a setting, and every
-           setting a field (the folders, ``recursive`` and the OCR slice are the caller's; the
-           OCR temperature is fixed for the app)
+    Given  the settings schema and the slices a Config is built from
+    When   the settings key of every field is compared with the schema's run keys
+    Then   the run keys are exactly those fields, each taken once: a key added to the schema and
+           to no slice fails here, and so does a slice that reads a key of its own
+           (an app-scope key such as ``check_for_updates`` is read by the window from the
+           settings store, never by a run)
     """
-    config_fields = frozenset(field.name for field in dataclasses.fields(Config))
-    ocr_fields = frozenset(
-        _OCR_KEY_OF_FIELD.get(field.name, field.name) for field in dataclasses.fields(OcrConfig)
-    )
-    caller_keys = {"input_dir", "output_dir", "recursive", "ocr"}
+    taken = [_key_of(field, owner) for owner in _SLICES for field in dataclasses.fields(owner)]
+    keys = [key for key in taken if key not in _NOT_A_KEY]
 
-    assert _RUN_KEYS | _APP_KEYS == (config_fields - caller_keys) | (ocr_fields - {"temperature"})
+    assert len(keys) == len(set(keys)), "a settings key is taken by two fields"
+    assert set(keys) == _RUN_KEYS
+    assert _APP_KEYS & frozenset(taken) == frozenset()
 
 
 def test_the_panel_dict_holds_only_schema_keys() -> None:

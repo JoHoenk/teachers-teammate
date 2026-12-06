@@ -11,7 +11,7 @@ from ..domain.data_location import STAGE_ANONYMIZATION
 from ..domain.model_fit import Suitability
 from ..domain.stages import Stage
 from .app import NAME
-from .review import REMOVE_PERSONAL_INFO
+from .privacy import REMOVE_PERSONAL_INFO
 from .settings import WHERE_SETUP
 
 # ── Welcome ───────────────────────────────────────────────────────────────────

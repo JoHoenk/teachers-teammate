@@ -1089,7 +1089,7 @@ def _proofreading_unit(
         )
         client = OllamaClient(config.ollama_url, cancel_event=stop_event)
         names = None
-        if config.anonymization_enabled:
+        if config.anonymizer.enabled:
             names, notice = anonymizer(config)
             if notice is not None and events is not None:
                 events(Remark(message=notice.message))

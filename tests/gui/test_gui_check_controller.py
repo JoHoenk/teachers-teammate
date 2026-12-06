@@ -16,16 +16,18 @@ from teachers_teammate.domain.teacher_work import WorkTooNewError
 from teachers_teammate.gui import _dialogs
 from teachers_teammate.gui import _main_window as main_window_module
 from teachers_teammate.gui import _run_controller as run_controller_module
-from teachers_teammate.texts import review as txt
-from teachers_teammate.gui._check_controller import CheckController, CheckHooks
+from teachers_teammate.gui._check_controller import CheckController, CheckHooks, CheckView
 from teachers_teammate.gui._config_panel import ConfigPanel
 from teachers_teammate.gui._export_menu import ExportKind
 from teachers_teammate.gui._main_window import MainWindow
 from teachers_teammate.gui._readiness_controller import ReadinessController
-from teachers_teammate.gui._results_table import ResultsTable
+from teachers_teammate.gui._queue_model import QueueModel
+from teachers_teammate.gui._results_table import QueueView, ResultsTable
 from teachers_teammate.gui._run_session import RunSession
 from teachers_teammate.gui.check import CheckLayout, CopyKind
 from teachers_teammate.domain.run_summary import RunSummary
+from teachers_teammate.gui._window_services import panel_services
+from teachers_teammate.gui.composition import build_main_window, window_services
 from teachers_teammate.messages import detail
 from teachers_teammate.infrastructure.state_repository import (
     StateRepository,
@@ -35,7 +37,7 @@ from teachers_teammate.infrastructure.storage_root import resolve_artifact_dir
 from teachers_teammate.infrastructure.teacher_work_store import TeacherWorkStore
 from teachers_teammate.texts import check as check_text
 from teachers_teammate.texts._types import Notice
-from tests.conftest import make_config, teacher_work_store
+from tests.conftest import make_config, teacher_work_store, with_settings
 
 from tests.fakes.memory_settings import MemorySettings, SharedMemorySettings
 
@@ -63,7 +65,7 @@ def test_check_controller_load_warns_about_a_document_without_state(
     When   _load_check is called for it
     Then   the teacher is told, and the tab stays where it is
     """
-    main_window._results_table.set_queue([queue_entry("/tmp/page.png", "page.png")])
+    main_window._queue.set_queue([queue_entry("/tmp/page.png", "page.png")])
     shown = record_notices(monkeypatch)
 
     main_window._check_controller.load("/tmp/page.png")
@@ -87,11 +89,9 @@ def test_a_failed_load_does_not_leave_the_open_document_locked(
     main_window._check_controller.open_document(a)
     main_window._run_session.pending = {a}
     main_window._check_controller.apply_lock()
-    assert main_window._check_controller.page.body.banner.text == txt.WAITING_FOR_RUN
+    assert main_window._check_controller.page.body.banner.text == check_text.WAITING_FOR_RUN
     main_window._run_session.pending = set()
-    monkeypatch.setattr(
-        main_window._app_service.documents, "check_document", lambda *_a, **_k: None
-    )
+    monkeypatch.setattr(main_window._services.documents, "check_document", lambda *_a, **_k: None)
     shown = record_notices(monkeypatch)
 
     assert main_window._check_controller.load(a) is False
@@ -133,14 +133,14 @@ def test_a_stored_edit_reads_the_document_state_once(main_window, monkeypatch, s
     [a] = stored("a.png", raw="raw text", corrected="corr old")
     main_window._results_table.selectRow(0)
     main_window._check_controller.open_document(a)
-    real = main_window._app_service.documents.load_view
+    real = main_window._services.documents.load_view
     calls: list[str] = []
 
     def _counting(*args, **kwargs):
         calls.append("load_view")
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(main_window._app_service.documents, "load_view", _counting)
+    monkeypatch.setattr(main_window._services.documents, "load_view", _counting)
 
     main_window._check_controller.on_corrected_text_edited("corr edited")
 
@@ -172,7 +172,7 @@ def test_check_controller_ocr_edit_is_stored_as_the_teachers_work(main_window, s
     assert work.transcription is not None
     assert work.transcription.text == "row old"
 
-    row = main_window._results_table.row_for(source_id)
+    row = main_window._queue.row_for(source_id)
     assert row is not None
     assert row.has_text
     assert row.correction is not StageState.DONE
@@ -212,7 +212,7 @@ def test_a_reading_fix_away_from_a_correction_keeps_the_proofreading(main_window
     assert state.answer_text == "Sie has a dog."
     body = main_window._check_controller.page.body
     assert body.panel.row_count == 1
-    assert body.banner.text == txt.READING_FIX_WARNING
+    assert body.banner.text == check_text.READING_FIX_WARNING
 
 
 @pytest.mark.gui
@@ -248,7 +248,7 @@ def test_a_reading_fix_inside_a_correction_takes_the_proofreading(main_window, s
     assert state.correction_done is False
     body = main_window._check_controller.page.body
     assert body.panel.row_count == 0
-    assert body.banner.text == txt.READING_FIX_FELL_BACK
+    assert body.banner.text == check_text.READING_FIX_FELL_BACK
 
 
 @pytest.mark.gui
@@ -278,7 +278,7 @@ def test_check_controller_correction_edit_is_stored_as_the_teachers_work(
     assert work.corrections is not None
     assert work.corrections.text == "corr edited"
 
-    row = main_window._results_table.row_for(source_id)
+    row = main_window._queue.row_for(source_id)
     assert row is not None
     assert row.correction is not StageState.NONE
 
@@ -305,7 +305,7 @@ def test_check_controller_correction_edit_keeps_the_stored_warning_banner(
 
     main_window._check_controller.on_corrected_text_edited("corr edited")
 
-    assert main_window._check_controller.page.body.banner.text == txt.READING_FIX_WARNING
+    assert main_window._check_controller.page.body.banner.text == check_text.READING_FIX_WARNING
     main_window._check_controller.page.body.banner.action_clicked.emit()
     assert main_window._check_controller.page.body.banner.text == "No explanations."
 
@@ -416,12 +416,12 @@ def test_check_tab_is_disabled_until_a_document_has_a_result(main_window) -> Non
     When   the tabs are read
     Then   Check cannot be opened, because there would be nothing to check
     """
-    main_window._results_table.set_queue([queue_entry("/tmp/a.png", "a.png")])
+    main_window._queue.set_queue([queue_entry("/tmp/a.png", "a.png")])
     main_window._check_controller.update_tab()
 
     assert main_window._tabs.isTabEnabled(1) is False
 
-    main_window._results_table.update_row(
+    main_window._queue.update_row(
         queue_entry("/tmp/a.png", "a.png", ocr=StageState.DONE, has_text=True)
     )
     main_window._check_controller.update_tab()
@@ -488,7 +488,7 @@ def test_check_target_falls_back_to_the_first_document_with_a_result(main_window
     When   the Check tab asks which document to open
     Then   it takes the first one that has a result
     """
-    main_window._results_table.set_queue(
+    main_window._queue.set_queue(
         [
             queue_entry("/tmp/a.png", "a.png"),
             queue_entry("/tmp/b.png", "b.png", ocr=StageState.DONE, has_text=True),
@@ -522,7 +522,7 @@ def test_ctrl_2_does_nothing_while_no_document_can_be_opened(main_window) -> Non
     When   the Check tab is asked for
     Then   nothing happens: the tab stays disabled and Documents stays in front
     """
-    main_window._results_table.set_queue([queue_entry("/tmp/a.png", "a.png")])
+    main_window._queue.set_queue([queue_entry("/tmp/a.png", "a.png")])
     main_window._check_controller.update_tab()
 
     main_window._check_controller.show_check()
@@ -589,7 +589,7 @@ def test_a_run_start_locks_the_document_it_redoes_and_keeps_it_open(
     assert main_window._check_controller.current == a
     assert main_window._tabs.currentIndex() == 0
     assert main_window._run_session.pending == {a}
-    assert main_window._check_controller.page.body.banner.text == txt.WAITING_FOR_RUN
+    assert main_window._check_controller.page.body.banner.text == check_text.WAITING_FOR_RUN
 
 
 @pytest.mark.gui
@@ -677,7 +677,7 @@ def test_the_check_tab_shows_the_run_while_the_open_document_is_in_it(
     monkeypatch.setattr(main_window, "_save_settings", lambda **_kw: None)
     strip = main_window._check_controller.page._run_strip
 
-    config = dataclasses.replace(make_config(Path("/tmp")), correction_enabled=True)
+    config = with_settings(make_config(Path("/tmp")), correction_enabled=True)
     main_window._run_controller.start(config, [b, a])
     assert not strip.isHidden()
     assert strip.text == check_text.RUN_WAITING
@@ -752,8 +752,8 @@ def test_the_copy_menu_follows_the_privacy_add_on_for_the_open_document(
     kind = CopyKind.RAW_ANONYMIZED
     assert main_window._check_controller.page._copy_actions[kind].isEnabled() is False
 
-    main_window._app_service.anonymization.anonymizer_available = lambda _language, _config=None: (
-        True
+    main_window._services.pages.anonymization.anonymizer_available = (
+        lambda _language, _config=None: True
     )
     main_window._privacy_controller.refresh_availability()
 
@@ -775,7 +775,7 @@ def test_a_run_start_keeps_a_document_it_leaves_alone(main_window, monkeypatch, 
     main_window._run_controller.start(make_config(Path("/tmp")), [b])
 
     assert main_window._check_controller.current == a
-    assert main_window._check_controller.page.body.banner.text != txt.WAITING_FOR_RUN
+    assert main_window._check_controller.page.body.banner.text != check_text.WAITING_FOR_RUN
 
 
 @pytest.mark.gui
@@ -906,7 +906,7 @@ def test_copy_with_names_hidden_puts_the_anonymized_text_on_the_clipboard(
     main_window._check_controller.open_document(a)
     monkeypatch.setattr(main_window._privacy_controller, "_available", True)
     monkeypatch.setattr(
-        main_window._app_service.export,
+        main_window._services.export,
         "text_for_copy",
         lambda view, **_kw: f"hidden:{view.transcription}",
     )
@@ -936,7 +936,7 @@ def test_a_failing_anonymizer_leaves_the_clipboard_alone(main_window, monkeypatc
     def _fail(*_args, **_kwargs):
         raise RuntimeError("no model")
 
-    monkeypatch.setattr(main_window._app_service.export, "text_for_copy", _fail)
+    monkeypatch.setattr(main_window._services.export, "text_for_copy", _fail)
     monkeypatch.setattr(
         "teachers_teammate.gui._check_controller.run_in_background",
         lambda fn, on_done, **_kw: _call_and_report(fn, on_done),
@@ -1008,7 +1008,7 @@ def test_the_header_follows_a_rename_of_the_row(main_window, stored) -> None:
     [a] = stored("a.png")
     main_window._check_controller.open_document(a)
 
-    main_window._results_table.set_queue(
+    main_window._queue.set_queue(
         [queue_entry(a, "renamed.png", ocr=StageState.DONE, has_text=True)]
     )
     main_window._check_controller.update_tab()
@@ -1036,7 +1036,7 @@ def test_checked_marks_the_corrections_and_shows_in_the_queue(main_window, store
     assert work.corrections is not None
     assert work.corrections.checked is True
     assert main_window._results_table.item(0, ResultsTable._COL_CHECKED).text() == "Checked"
-    assert main_window._check_controller.page._checked_btn.text() == txt.CHECKED_BUTTON
+    assert main_window._check_controller.page._checked_btn.text() == check_text.CHECKED_BUTTON
 
 
 @pytest.mark.gui
@@ -1178,7 +1178,7 @@ def test_checked_that_cannot_be_stored_says_so_and_the_button_goes_back(
     assert len(shown) == 1
     assert shown[0].title == "Not saved"
     assert main_window._check_controller.page._checked_btn.isChecked() is False
-    assert main_window._check_controller.page._checked_btn.text() == txt.MARK_AS_CHECKED
+    assert main_window._check_controller.page._checked_btn.text() == check_text.MARK_AS_CHECKED
 
 
 @pytest.mark.gui
@@ -1212,7 +1212,7 @@ def test_the_check_layout_survives_a_restart(qtbot, monkeypatch) -> None:
     monkeypatch.setattr(main_window_module, "app_settings", SharedMemorySettings)
     monkeypatch.setattr(MainWindow, "_load_toml_if_present", lambda self: None)
     monkeypatch.setattr(ReadinessController, "start_check", lambda self, **_kw: None)
-    first = MainWindow(app_service=real_service(), worker_factory=DummyWorker)
+    first = build_main_window(app_service=real_service(), worker_factory=DummyWorker)
     qtbot.addWidget(first)
 
     first._check_controller.page.layout_changed.emit(
@@ -1229,7 +1229,7 @@ def test_the_check_layout_survives_a_restart(qtbot, monkeypatch) -> None:
     assert SharedMemorySettings.shared["view/check_split"] == "300,500,400"
     assert SharedMemorySettings.shared["view/check_card_split"] == "200,300"
 
-    second = MainWindow(app_service=real_service(), worker_factory=DummyWorker)
+    second = build_main_window(app_service=real_service(), worker_factory=DummyWorker)
     qtbot.addWidget(second)
 
     assert second._check_controller.page.body._stored_split == (300, 500, 400)
@@ -1244,6 +1244,7 @@ class _Alone:
     """A :class:`CheckController` built without a main window, and what its hooks were asked."""
 
     controller: CheckController
+    queue: QueueModel
     table: ResultsTable
     tabs: QTabWidget
     session: RunSession
@@ -1261,12 +1262,13 @@ def alone(qtbot, monkeypatch, tmp_path: Path) -> _Alone:
     window = QWidget()
     qtbot.addWidget(window)
     services = real_service()
-    panel = ConfigPanel(services)
+    panel = ConfigPanel(panel_services(window_services(services)))
     qtbot.addWidget(panel)
     cfg = make_config(tmp_path)
     cfg.input_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(panel, "to_config", lambda: cfg)
-    table = ResultsTable(sent_location=stored_location)
+    queue = QueueModel()
+    table = ResultsTable(queue, sent_location=stored_location)
     qtbot.addWidget(table)
     sources: list[str] = []
     for name in ("a.txt", "b.txt"):
@@ -1274,7 +1276,7 @@ def alone(qtbot, monkeypatch, tmp_path: Path) -> _Alone:
         source.write_text(f"page of {name}", encoding="utf-8")
         store_document(cfg, source, raw=f"text of {name}")
         sources.append(str(source))
-    table.set_queue(
+    queue.set_queue(
         [
             queue_entry(source_id, Path(source_id).name, ocr=StageState.DONE, has_text=True)
             for source_id in sources
@@ -1291,12 +1293,16 @@ def alone(qtbot, monkeypatch, tmp_path: Path) -> _Alone:
     settings = MemorySettings()
     controller = CheckController(
         window,
-        services=services,
-        panel=panel,
-        table=table,
-        session=session,
-        tabs=tabs,
-        settings_store=lambda: settings,
+        documents=services.documents,
+        commands=services.commands,
+        export=services.export,
+        view=CheckView(
+            panel=panel,
+            queue_view=QueueView(queue, table),
+            session=session,
+            tabs=tabs,
+            settings_store=lambda: settings,
+        ),
         hooks=CheckHooks(
             sync_row=synced.append,
             run_busy=lambda: busy[0],
@@ -1311,7 +1317,17 @@ def alone(qtbot, monkeypatch, tmp_path: Path) -> _Alone:
     tabs.addTab(QWidget(), "Documents")
     tabs.addTab(controller.page, "Check")
     return _Alone(
-        controller, table, tabs, session, synced, stages, busy_warnings, busy, sources, compared
+        controller,
+        queue,
+        table,
+        tabs,
+        session,
+        synced,
+        stages,
+        busy_warnings,
+        busy,
+        sources,
+        compared,
     )
 
 
@@ -1453,7 +1469,7 @@ def test_a_long_document_name_is_shortened_in_the_check_label_and_whole_in_its_t
     Then   the label ends in an ellipsis and the tooltip carries the full name
     """
     name = "a" * 40 + ".txt"
-    alone.table.set_queue([queue_entry(alone.sources[0], name, ocr=StageState.DONE, has_text=True)])
+    alone.queue.set_queue([queue_entry(alone.sources[0], name, ocr=StageState.DONE, has_text=True)])
     alone.controller.load(alone.sources[0])
 
     assert alone.tabs.tabText(1).endswith("\u2026")

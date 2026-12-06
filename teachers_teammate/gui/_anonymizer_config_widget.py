@@ -27,7 +27,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..composition import AppServices
+from ..application.ai_resources import AddonService
+from ..application.anonymization import AnonymizationService
 from ..domain.anonymization import (
     SECONDARY_MODEL_AUTO,
     SECONDARY_MODEL_NONE,
@@ -131,7 +132,8 @@ class AnonymizerConfigWidget(QWidget):
             and as input to the preview.
         anonymizer_config: Current
             :class:`~teachers_teammate.domain.anonymization.AnonymizerConfig`.
-        app_service: Application service used to run the preview.
+        anonymization: Personal-info removal: the models and the preview it runs.
+        addons: The optional packages: where a spaCy model is installed.
         parent: Parent widget.
         sample_text: Optional text to pre-fill the preview input.
     """
@@ -143,14 +145,16 @@ class AnonymizerConfigWidget(QWidget):
         self,
         language: str,
         anonymizer_config: AnonymizerConfig | None,
-        app_service: AppServices,
+        anonymization: AnonymizationService,
+        addons: AddonService,
         parent: QWidget | None = None,
         *,
         sample_text: str = "",
     ) -> None:
         super().__init__(parent)
         self._language = language
-        self._app_service = app_service
+        self._anonymization = anonymization
+        self._addons = addons
         self._valid = True
 
         config: AnonymizerConfig = (
@@ -359,7 +363,7 @@ class AnonymizerConfigWidget(QWidget):
         """Populate the primary and secondary model combos after the background fetch."""
         # Derive the auto label for the primary combo
         try:
-            auto_model = self._app_service.anonymization.spacy_model_for_language(self._language)
+            auto_model = self._anonymization.spacy_model_for_language(self._language)
         except Exception:  # noqa: BLE001
             # model lookup is best-effort; fall back to the generic auto label
             auto_model = ""
@@ -390,7 +394,7 @@ class AnonymizerConfigWidget(QWidget):
     def _system_spacy_model(self) -> str | None:
         """Return the spaCy model for the language this computer is set to (if it is known)."""
         try:
-            return self._app_service.anonymization.system_spacy_model()
+            return self._anonymization.system_spacy_model()
         except Exception:  # noqa: BLE001  # a missing spaCy must not break the dialog
             return None
 
@@ -520,7 +524,7 @@ class AnonymizerConfigWidget(QWidget):
             return
 
         try:
-            anonymized, mapping = self._app_service.anonymization.anonymize_text(
+            anonymized, mapping = self._anonymization.anonymize_text(
                 text, self._language, self.anonymizer_config
             )
         except ImportError as exc:
@@ -532,7 +536,7 @@ class AnonymizerConfigWidget(QWidget):
         except OSError:
             from ._addon_installer_dialog import SpacyModelDownloadDialog  # noqa: PLC0415
 
-            needed = self._app_service.anonymization.spacy_model_for_language(self._language)
+            needed = self._anonymization.spacy_model_for_language(self._language)
             if SpacyModelDownloadDialog.is_available():
                 self._open_download_dialog(needed)
             else:
@@ -564,11 +568,16 @@ class AnonymizerConfigWidget(QWidget):
         """
         from ._addon_installer_dialog import SpacyModelDownloadDialog  # noqa: PLC0415
 
-        if not self._app_service.addons.is_addon_available(PRIVACY_ADDON_ID):
+        if not self._addons.is_addon_available(PRIVACY_ADDON_ID):
             show_notice(self.window(), dlg.spacy_not_installed())
             return
 
-        dialog = SpacyModelDownloadDialog(needed_model, self.window(), service=self._app_service)
+        dialog = SpacyModelDownloadDialog(
+            needed_model,
+            self.window(),
+            anonymization=self._anonymization,
+            addons=self._addons,
+        )
         dialog.model_downloaded.connect(self._on_model_downloaded)
         dialog.exec()
 
@@ -585,7 +594,7 @@ class AnonymizerConfigWidget(QWidget):
         """
 
         def fetched() -> list[str]:
-            return self._app_service.anonymization.list_installed_spacy_models()
+            return self._anonymization.list_installed_spacy_models()
 
         def arrived(models: object, error: BaseException | None) -> None:
             if error is not None:

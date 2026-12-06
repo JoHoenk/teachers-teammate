@@ -5,7 +5,7 @@ from __future__ import annotations
 from enum import StrEnum
 
 LEVELS: tuple[str, ...] = ("A1", "A2", "B1", "B2", "C1", "C2")
-"""CEFR levels accepted by ``Config.correction_level`` (language-neutral)."""
+"""CEFR levels accepted by ``Config.proofreading.level`` (language-neutral)."""
 
 DEFAULT_LEVEL = "B2"
 

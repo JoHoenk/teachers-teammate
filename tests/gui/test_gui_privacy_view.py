@@ -10,10 +10,11 @@ import pytest
 from teachers_teammate.application.documents import QueueEntry, StageState
 from teachers_teammate.application.anonymization import AnonymizationService
 from teachers_teammate.application.run import RunChecks
-from teachers_teammate.gui import _main_window as main_window_module
+from teachers_teammate.gui import _update_check
 from teachers_teammate.domain.data_location import SentRecord
+from teachers_teammate.gui.composition import build_main_window
 from teachers_teammate.texts import check as check_text
-from teachers_teammate.texts import review as txt
+from teachers_teammate.texts import privacy as privacy_text
 from teachers_teammate.gui._main_window import MainWindow
 from teachers_teammate.gui._privacy_view_controller import PrivacyHooks
 from teachers_teammate.gui._readiness_controller import ReadinessController
@@ -109,7 +110,7 @@ def _open_document(
             sent_text=sent_text,
         ),
     )
-    main_window._results_table.set_queue(
+    main_window._queue.set_queue(
         [
             QueueEntry(
                 source_id=str(source),
@@ -131,7 +132,7 @@ def _no_network(monkeypatch) -> None:
     monkeypatch.setattr(RunChecks, "check_stage_requirements", lambda *_: [])
     monkeypatch.setattr(MainWindow, "_load_toml_if_present", lambda self: None)
     monkeypatch.setattr(ReadinessController, "start_check", lambda self, **_kw: None)
-    monkeypatch.setattr(main_window_module, "check_for_update", _no_update_check)
+    monkeypatch.setattr(_update_check, "check_for_update", _no_update_check)
 
 
 @pytest.fixture
@@ -146,7 +147,7 @@ def main_window(qtbot, monkeypatch, settings) -> MainWindow:
     monkeypatch.setattr(
         AnonymizationService, "anonymizer_available", lambda self, _lang, _config=None: True
     )
-    win = MainWindow(app_service=real_service(), worker_factory=_DummyWorker)
+    win = build_main_window(app_service=real_service(), worker_factory=_DummyWorker)
     qtbot.addWidget(win)
     # The Check tab is disabled while no document can be opened, and these tests drive the
     # preview panel that lives in it, so they open the tab themselves.
@@ -274,7 +275,7 @@ def test_the_privacy_checkbox_reflects_a_stored_choice(qtbot, monkeypatch, setti
     monkeypatch.setattr(
         AnonymizationService, "anonymizer_available", lambda self, _lang, _config=None: True
     )
-    win = MainWindow(app_service=real_service(), worker_factory=_DummyWorker)
+    win = build_main_window(app_service=real_service(), worker_factory=_DummyWorker)
     qtbot.addWidget(win)
 
     page = _privacy_page(qtbot, win, monkeypatch)
@@ -300,8 +301,8 @@ def _privacy_page(qtbot, win: MainWindow, monkeypatch: pytest.MonkeyPatch) -> Pr
     """Return the Privacy page for *win*'s current state (not shown, no spaCy discovery)."""
     context = win._settings_launcher.context()
     monkeypatch.setattr(
-        context.app_service.anonymization, "list_installed_spacy_models", lambda: []
-    )  # no spaCy here
+        context.anonymization, "list_installed_spacy_models", lambda: []
+    )  # no spaCy
     page = PrivacyPage(context)
     qtbot.addWidget(page)
     page.shutdown()
@@ -329,15 +330,15 @@ def test_the_eye_button_says_while_the_names_are_being_hidden(
     box = main_window._check_controller.page._hide_names_box
     banner = main_window._check_controller.page.body.banner
 
-    assert box.text() == txt.HIDE_PERSONAL_INFO_BUTTON_WORKING
-    assert box.toolTip() == txt.HIDING_PERSONAL_INFO
+    assert box.text() == privacy_text.HIDE_PERSONAL_INFO_BUTTON_WORKING
+    assert box.toolTip() == privacy_text.HIDING_PERSONAL_INFO
     assert banner.isHidden()
 
     release.set()
     wait_until(lambda: not main_window._check_controller.page._masking.pending)
 
-    assert box.text() == txt.HIDE_PERSONAL_INFO_BUTTON
-    assert box.toolTip() == txt.HIDE_PERSONAL_INFO_BUTTON_TIP
+    assert box.text() == privacy_text.HIDE_PERSONAL_INFO_BUTTON
+    assert box.toolTip() == privacy_text.HIDE_PERSONAL_INFO_BUTTON_TIP
 
 
 @pytest.mark.gui
@@ -359,7 +360,7 @@ def test_the_eye_button_makes_the_texts_editable(
     body = main_window._check_controller.page.body
     wait_until(lambda: not main_window._check_controller.page._masking.pending)
     assert body.read_view.isReadOnly()
-    assert body.read_view.toolTip() != txt.SHOW_NAMES_TO_CHANGE
+    assert body.read_view.toolTip() != check_text.SHOW_NAMES_TO_CHANGE
 
     main_window._check_controller.page._hide_names_box.click()
 
@@ -395,7 +396,7 @@ def test_a_stored_choice_to_show_the_names_is_kept(qtbot, monkeypatch, settings)
         AnonymizationService, "anonymizer_available", lambda self, _lang, _config=None: True
     )
 
-    win = MainWindow(app_service=real_service(), worker_factory=_DummyWorker)
+    win = build_main_window(app_service=real_service(), worker_factory=_DummyWorker)
     qtbot.addWidget(win)
 
     assert not win._privacy_controller.display_anonymized
@@ -415,7 +416,7 @@ def test_the_setting_is_restored_from_the_last_session(qtbot, monkeypatch, setti
         AnonymizationService, "anonymizer_available", lambda self, _lang, _config=None: True
     )
 
-    win = MainWindow(app_service=real_service(), worker_factory=_DummyWorker)
+    win = build_main_window(app_service=real_service(), worker_factory=_DummyWorker)
     qtbot.addWidget(win)
 
     assert win._privacy_controller.display_anonymized
@@ -438,7 +439,7 @@ def test_the_string_language_without_spacy_disables_the_choice(
         lambda self, _lang, _config=None: False,
     )
 
-    win = MainWindow(app_service=real_service(), worker_factory=_DummyWorker)
+    win = build_main_window(app_service=real_service(), worker_factory=_DummyWorker)
     qtbot.addWidget(win)
 
     assert not win._check_controller.page._hide_names_box.isEnabled()
@@ -544,7 +545,10 @@ def test_a_round_of_installs_that_outlives_its_window_enables_the_setting(
     main_window._privacy_controller.refresh_availability()
     assert not main_window._check_controller.page._hide_names_box.isEnabled()
 
-    round_ = InstallRound(main_window._app_service, None, main_window)
+    service = main_window._services.pages
+    round_ = InstallRound(
+        service.addons, service.anonymization, service.reader, service.ollama, None, main_window
+    )
     round_.finished.connect(main_window._on_install_round_finished)
     installed["yes"] = True
     round_.finished.emit(True)
@@ -735,7 +739,7 @@ def test_the_run_setting_reaches_the_check_tab(main_window) -> None:
     controller.refresh_availability()
     before = masking.run_hides
     main_window._config_panel.set_anonymization_enabled(not before)
-    after = main_window._config_panel.lookup_config().anonymization_enabled
+    after = main_window._config_panel.lookup_config().anonymizer.enabled
     controller.refresh_availability()
 
     assert after is not before

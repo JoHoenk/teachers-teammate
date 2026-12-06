@@ -14,7 +14,7 @@ from collections.abc import Mapping
 
 from ...domain.anonymization import mask_with_offsets
 from ...domain.offset_map import OffsetMap
-from ...texts import review as txt
+from ...texts import privacy as privacy_text
 
 
 class Masking:
@@ -92,7 +92,7 @@ class Masking:
         """
         if not self._error:
             return ""
-        return txt.hiding_personal_info_failed(self._error)
+        return privacy_text.hiding_personal_info_failed(self._error)
 
     def mask(self, text: str) -> str:
         """Return *text* with every name replaced by its placeholder (unchanged when off)."""

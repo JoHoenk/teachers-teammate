@@ -31,6 +31,7 @@ from teachers_teammate.gui._main_window import MainWindow
 from teachers_teammate.gui._run_start import RunStartController
 from teachers_teammate.gui._readiness_controller import ReadinessController
 from teachers_teammate.gui._settings_file import SettingsFile
+from teachers_teammate.gui.composition import build_main_window
 from teachers_teammate.texts._types import Answer, Notice, Question, StandardButton
 from tests.conftest import make_config
 
@@ -126,14 +127,14 @@ def _make_first_start_window(qtbot, monkeypatch, tmp_path: Path, detection) -> M
     monkeypatch.setattr(
         ModelRecommendationService, "detect_hardware", lambda self, url, **_kw: detection
     )
-    win = MainWindow(app_service=real_service(), worker_factory=DummyWorker)
+    win = build_main_window(app_service=real_service(), worker_factory=DummyWorker)
     qtbot.addWidget(win)
     return win
 
 
 def _queue_a(main_window) -> None:
     """Queue /tmp/a.png without a scan of the folder."""
-    main_window._results_table.set_queue([queue_entry("/tmp/a.png")])
+    main_window._queue.set_queue([queue_entry("/tmp/a.png")])
     main_window._results_table.selectRow(0)
 
 
@@ -142,7 +143,7 @@ def _capture_stage_run(main_window, monkeypatch, cfg, stage: str):
     _queue_a(main_window)
     monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
     monkeypatch.setattr(
-        main_window._app_service.commands,
+        main_window._services.commands,
         "invalidate_from_stage",
         lambda config, **k: (),
     )
@@ -221,7 +222,7 @@ def _queue_with_text(window: MainWindow, folder: Path, texts: dict[str, str]) ->
                 has_text=bool(text),
             )
         )
-    window._results_table.set_queue(rows)
+    window._queue.set_queue(rows)
     return ids
 
 
@@ -252,7 +253,7 @@ def ready_window(qtbot, monkeypatch) -> MainWindow:
     """A MainWindow whose readiness check is the real one (the shared fixture silences it)."""
     monkeypatch.setattr(MainWindow, "_load_toml_if_present", lambda self: None)
     no_update_check(monkeypatch)
-    win = MainWindow(app_service=real_service(), worker_factory=DummyWorker)
+    win = build_main_window(app_service=real_service(), worker_factory=DummyWorker)
     qtbot.addWidget(win)
     return win
 
@@ -309,7 +310,7 @@ def _window_with_update_setting(qtbot, monkeypatch, value: bool | None) -> tuple
         return settings
 
     monkeypatch.setattr(ConfigPanel, "get_settings_dict", settings_dict)
-    win = MainWindow(app_service=real_service(), worker_factory=DummyWorker)
+    win = build_main_window(app_service=real_service(), worker_factory=DummyWorker)
     qtbot.addWidget(win)
     return win, asked
 
@@ -380,7 +381,7 @@ def _settings_file_window(
         "teachers_teammate.application.settings.SettingsService.resolve_config_path",
         lambda self, _: config_path,
     )
-    win = MainWindow(app_service=build_app_services(files=FileParts(settings=settings)))
+    win = build_main_window(app_service=build_app_services(files=FileParts(settings=settings)))
     qtbot.addWidget(win)
     return win
 

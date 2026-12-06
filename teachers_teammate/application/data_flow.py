@@ -254,8 +254,8 @@ class DataFlowService:
             replace(
                 config,
                 recognition_enabled=True,
-                correction_enabled=True,
-                evaluation_enabled=True,
+                proofreading=replace(config.proofreading, enabled=True),
+                review=replace(config.review, enabled=True),
             )
         )
 
@@ -306,7 +306,7 @@ def describe_data_flow(
     the box has to say whether it is on.  *anonymizer_models* are the spaCy models it will
     load, shown next to it.
     """
-    hidden = config.anonymization_enabled
+    hidden = config.anonymizer.enabled
     ocr = ocr_location(config.ocr.engine, config.ocr.model, config.ollama_url, locate)
     stages = [DataFlowStage(Stage.OCR, ocr, "page images")] if config.recognition_enabled else []
     stages += [
@@ -319,11 +319,11 @@ def describe_data_flow(
             languages=anonymization_languages(anonymizer_models) if hidden else (),
         ),
     ]
-    for step in llm_steps(config.correction_enabled, config.evaluation_enabled):
+    for step in llm_steps(config.proofreading.enabled, config.review.enabled):
         if step == Stage.CORRECTION:
-            provider, model = config.correction_provider, config.effective_correction_model
+            provider, model = config.proofreading.provider, config.proofreading.effective_model
         else:
-            provider, model = config.evaluate_provider, config.effective_evaluate_model
+            provider, model = config.review.provider, config.review.effective_model
         stages.append(
             DataFlowStage(
                 step,

@@ -21,7 +21,7 @@ from teachers_teammate.domain.proofreading.review import (
 )
 from teachers_teammate.domain.stages import Stage
 from teachers_teammate.texts import check as check_text
-from teachers_teammate.texts import review as txt
+from teachers_teammate.texts import privacy as privacy_text
 from teachers_teammate.gui.check._masking import Masking
 from teachers_teammate.gui.check._side_panel import _SIDE_BY_SIDE_WIDTH
 from teachers_teammate.gui.check._page import CheckBody, CheckLayout, CheckPage, ViewKind
@@ -326,7 +326,7 @@ def test_the_page_offers_proofread_again_over_a_proofread_document(qtbot) -> Non
     page.show_document(_document(review=_review(RAW, CORRECTED)), 1, 1)
     assert page._again_btn.isHidden() is False
 
-    page.set_lock(txt.WAITING_FOR_RUN)
+    page.set_lock(check_text.WAITING_FOR_RUN)
     assert page._again_btn.isHidden() is True
 
 
@@ -383,14 +383,14 @@ def test_the_banner_shows_the_most_important_reason_first(qtbot) -> None:
     Then   the banner says the lock, then the reading fix, then the warning
     """
     body = _body(qtbot, _document(review=_review(RAW, CORRECTED), warning=WARNING), _masking())
-    body.set_lock(txt.WAITING_FOR_RUN)
+    body.set_lock(check_text.WAITING_FOR_RUN)
 
-    assert body.banner.text == txt.WAITING_FOR_RUN
+    assert body.banner.text == check_text.WAITING_FOR_RUN
     assert body.banner.action == ""
 
     body.set_lock(None)
-    assert body.banner.text == txt.READING_FIX_WARNING
-    assert body.banner.action == txt.EDIT_ANYWAY
+    assert body.banner.text == check_text.READING_FIX_WARNING
+    assert body.banner.action == check_text.EDIT_ANYWAY
 
     body.banner.action_clicked.emit()
     assert body.banner.text == WARNING
@@ -406,8 +406,8 @@ def test_a_failed_hide_stays_in_the_banner(qtbot) -> None:
     """
     body = _body(qtbot, _document(review=_review(RAW, CORRECTED)), _masking(error="no model"))
 
-    assert body.banner.text == txt.HIDING_PERSONAL_INFO_FAILED.format(reason="no model")
-    assert body.banner.action == txt.SHOW_NAMES
+    assert body.banner.text == privacy_text.HIDING_PERSONAL_INFO_FAILED.format(reason="no model")
+    assert body.banner.action == check_text.SHOW_NAMES
 
 
 @pytest.mark.gui
@@ -481,9 +481,9 @@ def test_edit_anyway_is_greyed_out_while_the_names_are_hidden(qtbot) -> None:
     """
     body = _body(qtbot, _document(review=_review(RAW, CORRECTED)), _masking())
 
-    assert body.banner.action == txt.EDIT_ANYWAY
+    assert body.banner.action == check_text.EDIT_ANYWAY
     assert body.banner._button.isEnabled() is False
-    assert body.banner._button.toolTip() == txt.SHOW_NAMES_TO_CHANGE
+    assert body.banner._button.toolTip() == check_text.SHOW_NAMES_TO_CHANGE
 
     body.set_masking(Masking())
 
@@ -521,8 +521,8 @@ def test_a_fix_that_keeps_the_proofreading_only_shows_the_reading_fix_banner(qtb
 
     assert page.body.view is ViewKind.MARKED
     assert page.body.panel._list.count() == 1
-    assert page.body.banner.text == txt.READING_FIX_WARNING
-    assert txt.READING_FIX_FELL_BACK not in page.body.banner.text
+    assert page.body.banner.text == check_text.READING_FIX_WARNING
+    assert check_text.READING_FIX_FELL_BACK not in page.body.banner.text
 
 
 def _after_a_fix(qtbot, fix: ReadingFix, *, more_typing: int = 0) -> CheckPage:
@@ -548,7 +548,7 @@ def test_a_fix_that_took_the_proofreading_says_so_in_the_banner(qtbot) -> None:
     page = _after_a_fix(qtbot, ReadingFix.TOUCHED_CORRECTION)
 
     assert page.body.view is ViewKind.READ
-    assert page.body.banner.text == txt.READING_FIX_FELL_BACK
+    assert page.body.banner.text == check_text.READING_FIX_FELL_BACK
     assert page.body.banner.action == ""
 
 
@@ -561,7 +561,7 @@ def test_a_fix_that_could_not_be_carried_says_so_without_blaming_a_correction(qt
     """
     page = _after_a_fix(qtbot, ReadingFix.NOT_CARRIED)
 
-    assert page.body.banner.text == txt.READING_FIX_NOT_CARRIED
+    assert page.body.banner.text == check_text.READING_FIX_NOT_CARRIED
 
 
 @pytest.mark.gui
@@ -573,7 +573,7 @@ def test_the_notice_stays_while_the_teacher_keeps_typing(qtbot) -> None:
     """
     page = _after_a_fix(qtbot, ReadingFix.TOUCHED_CORRECTION, more_typing=3)
 
-    assert page.body.banner.text == txt.READING_FIX_FELL_BACK
+    assert page.body.banner.text == check_text.READING_FIX_FELL_BACK
 
 
 @pytest.mark.gui
@@ -608,7 +608,7 @@ def test_edit_anyway_frees_the_transcription_once_per_document(qtbot) -> None:
         _document(source_id="/tmp/Ben.png", review=_review(RAW, CORRECTED)), Masking()
     )
     assert body.read_view.isReadOnly() is True
-    assert body.banner.text == txt.READING_FIX_WARNING
+    assert body.banner.text == check_text.READING_FIX_WARNING
 
 
 @pytest.mark.gui
@@ -620,7 +620,7 @@ def test_the_lock_makes_both_texts_read_only(qtbot) -> None:
     """
     body = _body(qtbot, _document(review=_review(RAW, CORRECTED)))
 
-    body.set_lock(txt.BEING_PROOFREAD)
+    body.set_lock(check_text.BEING_PROOFREAD)
 
     assert body.read_view.isReadOnly() is True
     assert body.final_view.isReadOnly() is True
@@ -644,12 +644,12 @@ def test_hiding_the_names_blocks_typing_and_keeps_the_chosen_item(qtbot) -> None
 
     assert body.chosen == "edit:1"
     assert body.final_view.isReadOnly() is True
-    assert body.final_view.toolTip() != txt.SHOW_NAMES_TO_CHANGE
-    assert body.read_view.toolTip() != txt.SHOW_NAMES_TO_CHANGE
+    assert body.final_view.toolTip() != check_text.SHOW_NAMES_TO_CHANGE
+    assert body.read_view.toolTip() != check_text.SHOW_NAMES_TO_CHANGE
     QToolTip.hideText()
     qtbot.keyClick(body.final_view, Qt.Key.Key_X)
-    assert QToolTip.text() == txt.SHOW_NAMES_TO_CHANGE
-    assert body.panel._card.take_out.toolTip() == txt.SHOW_NAMES_TO_CHANGE
+    assert QToolTip.text() == check_text.SHOW_NAMES_TO_CHANGE
+    assert body.panel._card.take_out.toolTip() == check_text.SHOW_NAMES_TO_CHANGE
 
 
 @pytest.mark.gui
@@ -662,10 +662,10 @@ def test_a_read_only_view_says_nothing_until_the_teacher_types(qtbot) -> None:
     body = _body(qtbot, _document(review=_review(RAW, CORRECTED)))
 
     assert body.read_view.isReadOnly() is True
-    assert body.read_view.toolTip() != txt.READING_FIX_WARNING
+    assert body.read_view.toolTip() != check_text.READING_FIX_WARNING
     QToolTip.hideText()
     qtbot.keyClick(body.read_view, Qt.Key.Key_X)
-    assert QToolTip.text() == txt.READING_FIX_WARNING
+    assert QToolTip.text() == check_text.READING_FIX_WARNING
 
 
 # ── The layout ────────────────────────────────────────────────────────────
@@ -1071,7 +1071,7 @@ def test_the_lock_and_hidden_names_take_ctrl_z_away(qtbot) -> None:
     body.panel.take_out_requested.emit("edit:1")
     assert body._undo_action.isEnabled() is True
 
-    body.set_lock(txt.BEING_PROOFREAD)
+    body.set_lock(check_text.BEING_PROOFREAD)
     assert body._undo_action.isEnabled() is False
     assert body._redo_action.isEnabled() is False
 

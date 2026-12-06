@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 
 from PySide6.QtWidgets import QGroupBox, QVBoxLayout, QWidget
 
-from ....composition import AppServices
+from ....application.ai_resources import AddonService, ProviderService
 from ....domain.install_item import InstallItem, InstallKind
 from ....texts import addons as txt
 from ....texts.settings import license_tooltip
@@ -22,19 +22,22 @@ from ._common import ScrolledTab, apply_installed, tick_enabled
 class ProvidersTab(ScrolledTab):
     """One box per provider package, with its licence one hover away."""
 
-    def __init__(self, app_service: AppServices, parent: QWidget | None = None) -> None:
+    def __init__(
+        self, providers: ProviderService, addons: AddonService, parent: QWidget | None = None
+    ) -> None:
         super().__init__(parent)
-        self._svc = app_service
-        self._packages = app_service.providers.list_provider_packages()
+        self._providers = providers
+        self._addons = addons
+        self._packages = providers.list_provider_packages()
         self._pending: list[InstallItem] = []
 
         group = QGroupBox(txt.PROVIDERS_GROUP)
         group_layout = QVBoxLayout(group)
         for prov, (_, pip_pkg) in self._packages.items():
-            services = self._svc.providers.package_services(pip_pkg)
+            services = self._providers.package_services(pip_pkg)
             label = txt.provider_package_label(services, pip_pkg)
             cb = self.item_box(self.key_for(prov), label)
-            cb.setToolTip(license_tooltip(self._svc.addons.addon_license(pip_pkg)))
+            cb.setToolTip(license_tooltip(self._addons.addon_license(pip_pkg)))
             group_layout.addWidget(cb)
         self.body_layout.addWidget(group)
         self.body_layout.addStretch(1)
@@ -46,7 +49,7 @@ class ProvidersTab(ScrolledTab):
         under the first of them, so a request for the other one is mapped onto it.
         """
         if provider not in self._packages:
-            info = self._svc.providers.get_provider_info(provider)
+            info = self._providers.get_provider_info(provider)
             pip = info.package.pip if info is not None and info.package is not None else None
             for name, (_module, listed_pip) in self._packages.items():
                 if pip is not None and listed_pip == pip:
@@ -91,4 +94,4 @@ class ProvidersTab(ScrolledTab):
 
     def _provider_name(self, provider: str) -> str:
         """Return the display name of *provider* (its own name when it has none)."""
-        return self._svc.providers.display_name(provider)
+        return self._providers.display_name(provider)

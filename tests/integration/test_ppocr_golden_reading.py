@@ -19,6 +19,7 @@ import sys
 
 import pytest
 
+from teachers_teammate.domain.language import Language
 from teachers_teammate.domain.local_models import READER_VERSION
 from teachers_teammate.domain.page_layout import Box, PageReading
 from teachers_teammate.infrastructure.ppocr.engine import PpOcrProcessor
@@ -166,7 +167,9 @@ def test_the_fixed_page_reads_as_the_golden_reading(tmp_path: Path) -> None:
     When   the reader reads the page
     Then   its lines, confidence, box texts and box corners are the golden ones
     """
-    reading = PpOcrProcessor(reader_store(tmp_path)).read(drawn_page(tmp_path), language="English")
+    reading = PpOcrProcessor(reader_store(tmp_path)).read(
+        drawn_page(tmp_path), language=Language("English")
+    )
 
     actual = rendered(reading)
     taken = Path(os.environ.get("TEST_UNDECLARED_OUTPUTS_DIR", tmp_path)) / "golden_reading.txt"

@@ -292,7 +292,7 @@ class SpacyAnonymizer(NameHider):
 
     def __init__(
         self,
-        language: str = "English",
+        language: str,
         config: AnonymizerConfig | None = None,
         *,
         models: SpacyModels,

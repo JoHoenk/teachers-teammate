@@ -24,18 +24,18 @@ def proofread_spec(config: Config, windows: RunWindows, *, online: bool) -> Proo
     provider, the model and the server's address (:func:`~teachers_teammate.domain.data_location.
     llm_stage_location`), so the retries and the privacy badge agree.
     """
-    profile = config.correction_profile
+    profile = config.proofreading.profile
     return ProofreadSpec(
-        provider=config.correction_provider,
-        model=config.effective_correction_model,
+        provider=config.proofreading.provider,
+        model=config.proofreading.effective_model,
         profile=profile,
         steps=steps_of(
-            review=config.correction_output != CorrectionOutput.TEXT,
+            review=config.proofreading.output_mode != CorrectionOutput.TEXT,
             unclear=profile.unclear_check,
         ),
-        level=config.correction_level,
-        explanation_language=config.explanation_language,
-        teacher_notes=config.correction_notes,
+        level=config.proofreading.level,
+        explanation_language=config.proofreading.explanation_language,
+        teacher_notes=config.proofreading.notes,
         language=config.language,
         window=windows.proofreading,
         online=online,
@@ -45,11 +45,11 @@ def proofread_spec(config: Config, windows: RunWindows, *, online: bool) -> Proo
 def review_spec(config: Config, windows: RunWindows) -> ReviewSpec:
     """Return the content-review spec of *config*, over the context windows of *windows*."""
     return ReviewSpec(
-        provider=config.evaluate_provider,
-        model=config.effective_evaluate_model,
-        prompt=config.evaluate_prompt,
-        temperature=config.evaluate_temperature,
-        think=config.evaluate_think,
+        provider=config.review.provider,
+        model=config.review.effective_model,
+        prompt=config.review.prompt,
+        temperature=config.review.temperature,
+        think=config.review.think,
         window=windows.evaluation,
     )
 

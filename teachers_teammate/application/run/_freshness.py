@@ -147,8 +147,8 @@ class CacheReconciliationService:
                 ocr_config_hash=ocr_config_hash,
                 correction_config_hash=correction_config_hash,
                 eval_config_hash=eval_config_hash,
-                correction_enabled=cfg.correction_enabled,
-                evaluation_enabled=cfg.evaluation_enabled,
+                correction_enabled=cfg.proofreading.enabled,
+                evaluation_enabled=cfg.review.enabled,
             ),
         )
         state = self._repo.reconcile(
@@ -181,8 +181,8 @@ class CacheReconciliationService:
             eval_config_hash=eval_config_hash,
             preview_config_hash=preview_config_hash,
             proofreading_kept=correction_kept_over_settings(flags),
-            task_marks=state.task_marks if cfg.skip_task_text else (),
-            not_task=texts.work.not_task if cfg.skip_task_text and texts.work else (),
+            task_marks=state.task_marks if cfg.proofreading.skip_task_text else (),
+            not_task=texts.work.not_task if cfg.proofreading.skip_task_text and texts.work else (),
         )
 
     def persist_preview_artifact(

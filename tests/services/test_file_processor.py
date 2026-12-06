@@ -13,6 +13,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from teachers_teammate.domain.language import Language
 from teachers_teammate.messages import (
     MessageKey,
     detail,
@@ -246,7 +247,7 @@ def _make_processor(  # noqa: PLR0913  # one keyword per part a test varies
         recipe=None,
         reader=page_reader,
         notation=notation or OcrOutputPostprocessor(),
-        language="English",
+        language=Language("English"),
         stop_event=stop_event,
     )
 
@@ -289,7 +290,7 @@ def _make_processor(  # noqa: PLR0913  # one keyword per part a test varies
     )
     cfg = FileProcessorDeps(
         output_dir=tmp_path / "output",
-        language="English",
+        language=Language("English"),
         cache_service=cache_service,
         preprocess_service=preprocess_service,
         page_reading=page_reading,
@@ -1586,13 +1587,13 @@ def test_no_output_written_names_no_file(tmp_path: Path) -> None:
         recipe=None,
         reader=FakePageReader(texts=("text",)),
         notation=OcrOutputPostprocessor(),
-        language="English",
+        language=Language("English"),
     )
 
     (tmp_path / "output").mkdir(parents=True, exist_ok=True)
     cfg = FileProcessorDeps(
         output_dir=tmp_path / "output",
-        language="English",
+        language=Language("English"),
         cache_service=cache_svc,
         preprocess_service=preprocess_svc,
         page_reading=page_reading,

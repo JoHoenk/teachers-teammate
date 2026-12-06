@@ -44,7 +44,7 @@ from teachers_teammate.texts.models import compact_suitability_text
 from teachers_teammate.texts._types import Answer, Question
 from tests.conftest import make_config
 
-from ._gui_harness import drain, main_window, no_network_in_gui_tests, stored
+from ._gui_harness import drain, main_window, no_network_in_gui_tests, real_service, stored
 
 #: What the student wrote, and what the two models make of one word each.
 SOURCE_TEXT = "das ist ein hund .\nDer hund ist klein ."
@@ -759,13 +759,15 @@ def test_the_main_window_asks_before_text_goes_to_an_online_model(
         suitability=Suitability.UNKNOWN,
     )
 
+    services = real_service()
     with _dialogs.answering(lambda asked: None) as asked:
         agreed = confirm_comparison_flow(
             main_window._compare.window,
-            main_window._app_service,
-            main_window.acknowledgements(),
-            make_config(tmp_path),
-            [online],
+            data_flow=services.data_flow,
+            comparison=services.comparison,
+            acknowledgements=main_window.acknowledgements(),
+            config=make_config(tmp_path),
+            candidates=[online],
         )
 
     assert agreed is False
@@ -783,13 +785,15 @@ def test_the_main_window_does_not_ask_for_a_model_on_this_computer(
     """
     config = make_config(tmp_path)
 
+    services = real_service()
     with _dialogs.answering(lambda asked: None) as asked:
         agreed = confirm_comparison_flow(
             main_window._compare.window,
-            main_window._app_service,
-            main_window.acknowledgements(),
-            config,
-            [_candidate("gemma3:12b", "k-first")],
+            data_flow=services.data_flow,
+            comparison=services.comparison,
+            acknowledgements=main_window.acknowledgements(),
+            config=config,
+            candidates=[_candidate("gemma3:12b", "k-first")],
         )
 
     assert agreed is True
@@ -807,7 +811,7 @@ def test_no_run_starts_while_a_comparison_asks_models(main_window, monkeypatch) 
     Then   the window says it is busy, and the run's own work is not entered
     """
     monkeypatch.setattr(main_window._compare, "running", lambda: True)
-    monkeypatch.setattr(main_window._app_service.run, "busy", lambda: True)
+    monkeypatch.setattr(main_window._services.run, "busy", lambda: True)
     notices: list[str] = []
     monkeypatch.setattr(main_window._run_controller, "warn_busy", lambda: notices.append("busy"))
     called: list[str] = []

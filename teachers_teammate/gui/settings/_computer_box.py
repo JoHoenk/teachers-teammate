@@ -13,11 +13,14 @@ from collections.abc import Callable, Mapping
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
-from ...application.ai_resources import CLASS_SET_FILES
-from ...composition import AppServices
+from ...application.ai_resources import (
+    CLASS_SET_FILES,
+    ModelRecommendationService,
+    SpeedEstimateService,
+)
 from ...domain.hardware_profile import HardwareProfileSetting
 from ...settings_schema import DEFAULTS
-from ...texts import review as txt
+from ...texts import speed as speed_text
 from ...texts.privacy import CHANGE_LINK
 from ...texts.settings import PAGE_AI_SETUP
 from .. import _html
@@ -36,7 +39,7 @@ class ProfileLine(QWidget):
     def __init__(
         self,
         *,
-        app_service: AppServices,
+        recommendations: ModelRecommendationService,
         setting: HardwareProfileSetting = DEFAULTS["hardware_profile"],
         ollama_url: str = DEFAULTS["ollama_url"],
         with_link: bool = True,
@@ -46,7 +49,7 @@ class ProfileLine(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         self.selector = HardwareProfileSelector(
-            app_service=app_service,
+            recommendations=recommendations,
             setting=setting,
             ollama_url=ollama_url,
             read_only=True,
@@ -79,13 +82,13 @@ class SpeedLine(QWidget):
     def __init__(
         self,
         *,
-        app_service: AppServices,
+        speeds: SpeedEstimateService,
         settings_provider: Callable[[], Mapping[str, object]],
         profile_selector: HardwareProfileSelector,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self._service = app_service
+        self._speeds = speeds
         self._settings_provider = settings_provider
         self._selector = profile_selector
         layout = QHBoxLayout(self)
@@ -100,17 +103,17 @@ class SpeedLine(QWidget):
         Call it once the row sits in its page: showing a widget that has no parent yet would
         open it as a window of its own.
         """
-        choices = self._service.speeds.choices(self._settings_provider())
+        choices = self._speeds.choices(self._settings_provider())
         self.setVisible(bool(choices.models()))
         if not choices.models():
             return
-        summary = self._service.speeds.speed_summary(choices, hardware=self._selector.resolved())
+        summary = self._speeds.speed_summary(choices, hardware=self._selector.resolved())
         self._label.setText(
-            txt.speed_class_set_time(
+            speed_text.speed_class_set_time(
                 CLASS_SET_FILES, summary.class_set.low_s, summary.class_set.high_s
             )
             if summary.class_set is not None
-            else txt.SPEED_CLASS_SET_UNKNOWN
+            else speed_text.SPEED_CLASS_SET_UNKNOWN
         )
 
 
@@ -123,7 +126,8 @@ class ComputerBox(QFrame):
     def __init__(
         self,
         *,
-        app_service: AppServices,
+        recommendations: ModelRecommendationService,
+        speeds: SpeedEstimateService,
         settings_provider: Callable[[], Mapping[str, object]],
         setting: HardwareProfileSetting = DEFAULTS["hardware_profile"],
         ollama_url: str = DEFAULTS["ollama_url"],
@@ -144,13 +148,13 @@ class ComputerBox(QFrame):
         layout.addLayout(header)
 
         self.profile_line = ProfileLine(
-            app_service=app_service,
+            recommendations=recommendations,
             setting=setting,
             ollama_url=ollama_url,
             with_link=False,
         )
         self.speed_line = SpeedLine(
-            app_service=app_service,
+            speeds=speeds,
             settings_provider=settings_provider,
             profile_selector=self.profile_line.selector,
         )

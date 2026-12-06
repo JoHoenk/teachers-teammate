@@ -1,10 +1,9 @@
 """Shared plumbing for widgets that show a live list of AI models.
 
 The Text Recognition picker and the Proofreading / Content Review sections all ask a
-service which models it offers, show a busy bar and a status line meanwhile, and must not
-leave anything running when their window closes.  That machinery lives here once: the
-fetch (on the shared background pool), the status-line renderers and the small combo
-helpers.
+service which models it offers and must not leave anything running when their window
+closes.  That machinery lives here once: the fetch (on the shared background pool) and the
+status-line renderers.  The busy bar and the combo helper are :mod:`gui._busy`.
 
 The widgets themselves (``gui._ocr_config_selector``, ``gui.settings``) contain
 presentation only; every query is delegated to the injected service.
@@ -15,15 +14,11 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from PySide6.QtCore import QObject
-from PySide6.QtWidgets import QComboBox, QProgressBar, QWidget
 
 from ..domain.model_listing import ModelGroup, ModelListing
 from ..messages import message_of
 from ..texts import main_window
 from ..texts.models import (
-    STATUS_ERROR,
-    STATUS_KEY_MISSING,
-    STATUS_LOADING,
     STATUS_RETRY,
     listing_builtin,
     listing_failed,
@@ -32,23 +27,6 @@ from ..texts.models import (
 )
 from . import _html, _theme
 from ._background import LatestTask
-
-# ── busy bar ──────────────────────────────────────────────────────────────────
-
-
-class _BusyIndicator(QProgressBar):
-    """Small indeterminate bar shown next to a model combo while its list is being fetched."""
-
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.setRange(0, 0)
-        self.setFixedWidth(64)
-        self.setTextVisible(False)
-        self.setVisible(False)
-
-
-# ── the service the widgets query ─────────────────────────────────────────────
-
 
 # ── background fetches ────────────────────────────────────────────────────────
 
@@ -107,20 +85,10 @@ class ModelFetcher:
 # ── status label helpers ──────────────────────────────────────────────────────
 
 
-_STATUS_LOADING = _html.toned(STATUS_LOADING, _theme.Tone.MUTED)
-_STATUS_KEY_MISSING = _html.toned(STATUS_KEY_MISSING, _theme.Tone.WARNING)
-_STATUS_ERROR = _html.toned(STATUS_ERROR, _theme.Tone.ERROR)
-
-
 def _status_ok(n: int, service: str = "") -> str:
     """Return the finished status line: a green "✓ N models" (from *service* when given)."""
     what = models_from_text(n, service) if service else model_count(n)
     return _html.toned(f"{main_window.DONE_MARK} {what}", _theme.Tone.SUCCESS)
-
-
-def _status_busy(text: str) -> str:
-    """Return the grey line shown while the model list is still on its way."""
-    return _html.toned(f"{main_window.DOT_MARK} {text}", _theme.Tone.MUTED)
 
 
 def _status_note(text: str) -> str:
@@ -147,12 +115,3 @@ def _listing_status(listing: ModelListing, service: str = "") -> str:
     if listing.source == "builtin":
         return _html.toned(listing_builtin(count), _theme.Tone.MUTED)
     return _status_ok(count, service)
-
-
-# ── combo helpers ─────────────────────────────────────────────────────────────
-
-
-def _set_combo(combo: QComboBox, value: str) -> None:
-    idx = combo.findText(value)
-    if idx >= 0:
-        combo.setCurrentIndex(idx)

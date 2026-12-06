@@ -166,7 +166,7 @@ def test_a_prompt_keeps_its_text_across_saves(tmp_path: Path) -> None:
         _STORE.save(path, dict(values))
 
     assert seen == {prompt}
-    assert make_config(tmp_path, evaluate_prompt=prompt).evaluate_prompt == prompt
+    assert make_config(tmp_path, evaluate_prompt=prompt).review.prompt == prompt
 
 
 def test_a_prompt_that_grew_a_newline_per_save_reads_as_it_was(tmp_path: Path) -> None:

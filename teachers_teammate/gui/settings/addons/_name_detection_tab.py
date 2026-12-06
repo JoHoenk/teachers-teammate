@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 
 from PySide6.QtWidgets import QGroupBox, QLabel, QVBoxLayout, QWidget
 
-from ....composition import AppServices
+from ....application.ai_resources import AddonService
 from ....domain.install_item import SPACY_ITEM, InstallItem, InstallKind
 from ....domain.language import language_name
 from ....domain.name_models import SPACY_MODELS
@@ -31,9 +31,9 @@ _SPACY_MODEL_LANGUAGES: dict[str, str] = {
 class NameDetectionTab(ScrolledTab):
     """spaCy's box, then one box per name-detection model, in the order the app offers them."""
 
-    def __init__(self, app_service: AppServices, parent: QWidget | None = None) -> None:
+    def __init__(self, addons: AddonService, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self._svc = app_service
+        self._addons = addons
         self._pending: list[InstallItem] = []
 
         install_group = QGroupBox(txt.NAME_DETECTION_GROUP)
@@ -43,7 +43,7 @@ class NameDetectionTab(ScrolledTab):
         _theme.set_role(intro, _theme.Role.NOTE)
         install_layout.addWidget(intro)
         cb_spacy = self.item_box(SPACY_ITEM, txt.SPACY_ITEM_LABEL)
-        cb_spacy.setToolTip(license_tooltip(self._svc.addons.addon_license(SPACY_ITEM.name)))
+        cb_spacy.setToolTip(license_tooltip(self._addons.addon_license(SPACY_ITEM.name)))
         install_layout.addWidget(cb_spacy)
         self.body_layout.addWidget(install_group)
 
@@ -51,7 +51,7 @@ class NameDetectionTab(ScrolledTab):
         model_layout = QVBoxLayout(model_group)
         for lbl, model_id in _SPACY_MODEL_DOWNLOAD_CHOICES:
             cb = self.item_box(InstallItem(InstallKind.SPACY, model_id), lbl)
-            cb.setToolTip(license_tooltip(self._svc.addons.addon_license(model_id)))
+            cb.setToolTip(license_tooltip(self._addons.addon_license(model_id)))
             model_layout.addWidget(cb)
         self.body_layout.addWidget(model_group)
         self.body_layout.addStretch(1)

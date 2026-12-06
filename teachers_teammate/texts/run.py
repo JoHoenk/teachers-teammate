@@ -342,3 +342,13 @@ def not_ready(sentence: str, stage: str = "") -> str:
     """
     step = f" {stage_title(stage)}:" if stage else ""
     return f"{RUN_NOT_READY}{step} {sentence}"
+
+
+# ── The work a teacher did on a document ──
+
+# ── The work a teacher did on a document ──────────────────────────────────────
+
+
+def work_saved_by_newer_version(name: str) -> str:
+    """Return why the saved work of *name* is left alone: a newer version of the app wrote it."""
+    return f"the work of {name} was saved by a newer version of the app"

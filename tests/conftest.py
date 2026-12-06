@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import faulthandler
 import importlib.util
 import ipaddress
@@ -257,54 +258,145 @@ def write_text_pdf(  # noqa: PLR0913  # each keyword toggles one PDF feature und
 # ── Config helper ──────────────────────────────────────────────────────────
 
 
+def _slice_of_key() -> dict[str, tuple[str, str]]:
+    """Return the slice of a :class:`~teachers_teammate.config.Config` each settings key is read
+    into, so a test overrides a field by the key a settings file would hold it under."""
+    from teachers_teammate.config import (  # noqa: PLC0415
+        AnonymizerSettings,
+        OutputConfig,
+        ProofreadingConfig,
+        ReviewConfig,
+        settings_keys,
+    )
+
+    return {
+        key: (part, name)
+        for part, cls in (
+            ("proofreading", ProofreadingConfig),
+            ("review", ReviewConfig),
+            ("output", OutputConfig),
+            ("anonymizer", AnonymizerSettings),
+        )
+        for key, name in settings_keys(cls).items()
+    }
+
+
+#: The field of :class:`~teachers_teammate.config.OcrConfig` each flat OCR key is read into.
+_OCR_FIELD_OF_KEY = {
+    "ocr_engine": "engine",
+    "ocr_model": "model",
+    "preprocess_method": "preprocess_method",
+    "ocr_temperature": "temperature",
+}
+
+
+def _route(
+    settings: dict[str, Any], slices: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """Apply *settings* to *slices*; return the slices, the OCR fields and the rest."""
+    reader_fields: dict[str, Any] = {}
+    scalars: dict[str, Any] = {}
+    slice_of_key = _slice_of_key()
+    for key, value in settings.items():
+        if key in slices:
+            slices[key] = value
+        elif key in slice_of_key:
+            part, field_name = slice_of_key[key]
+            slices[part] = dataclasses.replace(slices[part], **{field_name: value})
+        elif key in _OCR_FIELD_OF_KEY:
+            reader_fields[_OCR_FIELD_OF_KEY[key]] = value
+        else:
+            scalars[key] = value
+    return slices, reader_fields, scalars
+
+
+def config_kwargs(
+    *,
+    input_dir: Path,
+    output_dir: Path,
+    recursive: bool = False,
+    ocr: Any = None,
+    **settings: Any,
+) -> dict[str, Any]:
+    """Return the constructor arguments of a :class:`~teachers_teammate.config.Config`.
+
+    *settings* is flat as a settings file holds it: a key overrides the field of the slice it
+    belongs to (``correction_enabled=``), and a slice's own name replaces the whole slice
+    (``proofreading=``).  "Original page" is the default preparation, so tests do not depend on
+    the automatic one.
+    """
+    from teachers_teammate.config import (  # noqa: PLC0415
+        AnonymizerSettings,
+        OcrConfig,
+        OutputConfig,
+        ProofreadingConfig,
+        ReviewConfig,
+    )
+
+    slices = {
+        "proofreading": ProofreadingConfig(),
+        "review": ReviewConfig(),
+        "output": OutputConfig(),
+        "anonymizer": AnonymizerSettings(),
+    }
+    slices, reader_fields, scalars = _route(settings, slices)
+    page: dict[str, Any] = {"engine": "ppocr", "model": "", "preprocess_method": "none"}
+    page.update(reader_fields)
+    reader = ocr if ocr is not None else OcrConfig(**page)
+    return {
+        "input_dir": input_dir,
+        "output_dir": output_dir,
+        "recursive": recursive,
+        "ocr": reader,
+        **scalars,
+        **slices,
+    }
+
+
+def with_settings(config: Config, **settings: Any) -> Config:
+    """Return *config* with *settings* applied, keyed as a settings file keys a value."""
+    slices = {
+        "proofreading": config.proofreading,
+        "review": config.review,
+        "output": config.output,
+        "anonymizer": config.anonymizer,
+    }
+    slices, reader_fields, scalars = _route(settings, slices)
+    if reader_fields:
+        slices["ocr"] = dataclasses.replace(config.ocr, **reader_fields)
+    return dataclasses.replace(config, **scalars, **slices)
+
+
 def make_config(tmp_path: Path, **overrides: object):
     """Return a minimal :class:`~teachers_teammate.config.Config` suitable for testing.
 
-    ``output_dir`` is created automatically.  Any field can be overridden via
-    keyword arguments.
+    ``output_dir`` is created automatically.  A field is overridden by the settings key that holds
+    it (``correction_enabled=``) or by naming the whole slice (``proofreading=``).
     """
-    from teachers_teammate.config import Config, OcrConfig  # noqa: PLC0415
+    from teachers_teammate.config import Config  # noqa: PLC0415
 
     output_dir = overrides.pop("output_dir", tmp_path / "output")
     assert isinstance(output_dir, Path)
     output_dir.mkdir(parents=True, exist_ok=True)
+    input_dir = overrides.pop("input_dir", tmp_path / "input")
+    assert isinstance(input_dir, Path)
+    input_dir.mkdir(parents=True, exist_ok=True)
+    recursive = overrides.pop("recursive", False)
 
-    # Flat OCR overrides (ocr_engine=, ocr_model=, ...) are assembled into the nested OcrConfig.
-    ocr_field_map = {
-        "ocr_engine": "engine",
-        "ocr_model": "model",
-        "preprocess_method": "preprocess_method",
-        "ocr_temperature": "temperature",
-    }
-    # "Original page" so tests don't depend on (or pay for) the automatic preparation.
-    ocr_defaults: dict = {
-        "engine": "ppocr",
-        "model": "",
-        "preprocess_method": "none",
-    }
-    for flat_key, ocr_key in ocr_field_map.items():
-        if flat_key in overrides:
-            ocr_defaults[ocr_key] = overrides.pop(flat_key)
-    ocr = overrides.pop("ocr", OcrConfig(**ocr_defaults))
-
-    defaults: dict = {
-        "input_dir": tmp_path / "input",
-        "output_dir": output_dir,
-        "recursive": False,
-        "debug": False,
-        "ocr": ocr,
+    defaults: dict[str, object] = {
         "language": "English",
         "ollama_url": "http://127.0.0.1:11434",
+        "ocr_timeout": 60,
         "correction_enabled": False,
         "correction_provider": "openai",
         "correction_model": "",
-        "ocr_timeout": 60,
     }
     defaults.update(overrides)
-    input_dir = defaults["input_dir"]
-    assert isinstance(input_dir, Path)
-    input_dir.mkdir(parents=True, exist_ok=True)
-    return Config(**defaults)
+    return Config(
+        **config_kwargs(
+            input_dir=input_dir, output_dir=output_dir, recursive=bool(recursive), **defaults
+        )
+    )
 
 
 def make_api_keys(
@@ -486,7 +578,7 @@ def text_engines(  # noqa: PLR0913  # one keyword per part a run hands the engin
     collector = RunStatsCollector(config.ollama_url, samples.add, samples.stamp)
     client = (client_factory or OllamaClient)(config.ollama_url, cancel_event=stop_event)
     names = None
-    if config.anonymization_enabled:
+    if config.anonymizer.enabled:
         names, notice = anonymizer(config)
         if notice is not None and events is not None:
             events(Remark(message=notice.message))
@@ -613,10 +705,10 @@ def _no_background_network_tasks(
     if request.node.get_closest_marker("real_update_check") is not None:
         return
     try:
-        from teachers_teammate.gui import _main_window  # noqa: PLC0415
+        from teachers_teammate.gui import _update_check  # noqa: PLC0415
     except ImportError:  # a target without PySide6
         return
-    monkeypatch.setattr(_main_window, "check_for_update", lambda *args, **kwargs: None)
+    monkeypatch.setattr(_update_check, "check_for_update", lambda *args, **kwargs: None)
 
 
 # ── Background tasks ───────────────────────────────────────────────────────

@@ -19,14 +19,20 @@ from PySide6.QtCore import QObject, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QApplication, QTabWidget, QWidget
 
-from ..application.documents import CheckDocument, WorkNotSavedError, source_id_of
-from ..composition import AppServices
+from ..application.documents import (
+    AnonymizeText,
+    CheckDocument,
+    DocumentCommands,
+    DocumentQueries,
+    ExportService,
+    WorkNotSavedError,
+    source_id_of,
+)
 from ..config import Config
 from ..domain.stages import Stage
 from ..messages import kind_of, message_of
 from ..texts import check as check_text
 from ..texts import dialogs as dlg
-from ..texts import review as txt
 from ..texts import run as run_text
 from . import _handles
 from ._background import run_in_background
@@ -34,7 +40,7 @@ from ._config_panel import ConfigPanel, config_or_lookup
 from ._error_text import spacy_problem
 from ._errors import show_failure, show_notice
 from ._export_menu import ExportKind
-from ._results_table import ResultsTable
+from ._results_table import QueueView
 from ._run_session import RunSession, StopStage
 from ._view_settings import (
     check_card_split,
@@ -92,6 +98,18 @@ class CheckHooks:
     """Open the compare window on one document, which the teacher has read."""
 
 
+@dataclass(frozen=True)
+class CheckView:
+    """What the Check tab shows a document on, and where its layout is written."""
+
+    panel: ConfigPanel
+    queue_view: QueueView
+    session: RunSession
+    tabs: QTabWidget
+    settings_store: Callable[[], Any]
+    """The settings a text size and a pane size are written to."""
+
+
 class CheckController(QObject):
     """The document in the Check tab and everything the window shows about it."""
 
@@ -99,22 +117,23 @@ class CheckController(QObject):
         self,
         window: QWidget,
         *,
-        services: AppServices,
-        panel: ConfigPanel,
-        table: ResultsTable,
-        session: RunSession,
-        tabs: QTabWidget,
-        settings_store: Callable[[], Any],
+        documents: DocumentQueries,
+        commands: DocumentCommands,
+        export: ExportService,
+        view: CheckView,
         hooks: CheckHooks,
     ) -> None:
         super().__init__(window)
         self._window = window
-        self._services = services
-        self._panel = panel
-        self._table = table
-        self._session = session
-        self._tabs = tabs
-        self._settings_store = settings_store
+        self._documents = documents
+        self._commands = commands
+        self._export = export
+        self._panel = view.panel
+        self._queue = view.queue_view.queue
+        self._table = view.queue_view.table
+        self._session = view.session
+        self._tabs = view.tabs
+        self._settings_store = view.settings_store
         self._hooks = hooks
         #: The document the tab shows; empty when none is open.
         self._open = ""
@@ -125,11 +144,11 @@ class CheckController(QObject):
         self._layout_debounce = _debounce_timer(window, LAYOUT_DEBOUNCE_MS, self.flush_layout)
         self._page = CheckPage()
         self._page.setObjectName(_handles.CHECK_PAGE)
-        self._page.set_point_size(text_point_size(settings_store))
+        self._page.set_point_size(text_point_size(self._settings_store))
         self._page.set_layout(
             CheckLayout(
-                split=check_split(settings_store),
-                card_split=check_card_split(settings_store),
+                split=check_split(self._settings_store),
+                card_split=check_card_split(self._settings_store),
             )
         )
         self._connect_page()
@@ -216,7 +235,7 @@ class CheckController(QObject):
         """Close the Check tab when its document is no longer in the queue."""
         if not self._open:
             return
-        if self._table.row_for(self._open) is not None:
+        if self._queue.row_for(self._open) is not None:
             return
         self.close_document()
 
@@ -253,7 +272,7 @@ class CheckController(QObject):
         The selection follows the open document, because a run takes its documents from the
         selected rows: the teacher moving through the set keeps the queue in step.
         """
-        openable = self._table.checkable_source_ids()
+        openable = self._queue.checkable_source_ids()
         if self._open not in openable:
             return
         index = openable.index(self._open) + step
@@ -265,7 +284,7 @@ class CheckController(QObject):
 
     def _document(self, source_id: str) -> CheckDocument | None:
         """Return what the Check tab shows about *source_id*, or ``None`` without a state."""
-        return self._services.documents.check_document(self._config(), Path(source_id))
+        return self._documents.check_document(self._config(), Path(source_id))
 
     def _config(self) -> Config:
         """Return the settings to read the store with, also while the panel is incomplete."""
@@ -273,13 +292,13 @@ class CheckController(QObject):
 
     def position(self, source_id: str) -> tuple[int, int]:
         """Return where *source_id* sits among the documents the Check tab can open."""
-        openable = self._table.checkable_source_ids()
+        openable = self._queue.checkable_source_ids()
         position = openable.index(source_id) + 1 if source_id in openable else 0
         return position, len(openable)
 
     def _target(self) -> str:
         """The document Check opens when none is open: the current row, else the first."""
-        openable = self._table.checkable_source_ids()
+        openable = self._queue.checkable_source_ids()
         selected = self._table.selected_source_ids()
         current = selected[0] if selected else ""
         if current in openable:
@@ -288,7 +307,7 @@ class CheckController(QObject):
 
     def _open_name(self) -> str:
         """The name of the document the Check tab shows, or ``""`` when none is open."""
-        row = self._table.row_for(self._open)
+        row = self._queue.row_for(self._open)
         return row.name if row is not None else ""
 
     # ── The run over the open document ───────────────────────────────────
@@ -298,9 +317,9 @@ class CheckController(QObject):
         if not self._open:
             return
         if self._open == self._session.current:
-            self._page.set_lock(txt.BEING_PROOFREAD)
+            self._page.set_lock(check_text.BEING_PROOFREAD)
         elif self._open in self._session.pending:
-            self._page.set_lock(txt.WAITING_FOR_RUN)
+            self._page.set_lock(check_text.WAITING_FOR_RUN)
         else:
             self._page.set_lock(None)
         self.refresh_run()
@@ -374,7 +393,7 @@ class CheckController(QObject):
 
     def update_tab(self) -> None:
         """Label both tabs and enable Check only while a document can be opened."""
-        self._tabs.setTabEnabled(1, bool(self._table.checkable_source_ids()))
+        self._tabs.setTabEnabled(1, bool(self._queue.checkable_source_ids()))
         self._tabs.setTabText(0, self._documents_label())
         self._tabs.setTabText(1, self._check_label())
         self._tabs.setTabToolTip(0, check_text.TAB_DOCUMENTS_TIP)
@@ -412,7 +431,7 @@ class CheckController(QObject):
         """
         if not self._open or not self._page.mark_looked_at(key):
             return
-        self._services.commands.mark_looked_at(self._config(), source=Path(self._open), keys=[key])
+        self._commands.mark_looked_at(self._config(), source=Path(self._open), keys=[key])
 
     def _on_task_text_again(self, proofread: bool) -> None:
         """Proofread the printed text of the open document after all, or leave it alone again.
@@ -423,7 +442,7 @@ class CheckController(QObject):
         if not self._open:
             return
         source = Path(self._open)
-        commands = self._services.commands
+        commands = self._commands
         try:
             if proofread:
                 changed = commands.proofread_task_text_again(self._config(), source=source)
@@ -457,7 +476,7 @@ class CheckController(QObject):
             self._page.refresh_checked()
             return
         try:
-            view = self._services.commands.set_checked(config, source=source, checked=checked)
+            view = self._commands.set_checked(config, source=source, checked=checked)
         except WorkNotSavedError as exc:
             # The command logged the refusal; it is an expected event, not a bug to log again.
             show_failure(self._window, dlg.work_not_saved(exc.name, too_new=exc.too_new))
@@ -468,7 +487,7 @@ class CheckController(QObject):
             # The button goes back to what the store says, not to what was pressed.
             self.load(self._open)
             return
-        doc = self._services.documents.check_document(config, source)
+        doc = self._documents.check_document(config, source)
         self._hooks.sync_row(self._open)
         if doc is not None:
             self._page.update_document(doc)
@@ -502,13 +521,9 @@ class CheckController(QObject):
         source_id = source_id_of(source)
         try:
             if kind == _RAW:
-                view = self._services.commands.edit_transcription(
-                    config, source=source, text=edited_text
-                )
+                view = self._commands.edit_transcription(config, source=source, text=edited_text)
             else:
-                view = self._services.commands.edit_corrected(
-                    config, source=source, text=edited_text
-                )
+                view = self._commands.edit_corrected(config, source=source, text=edited_text)
         except WorkNotSavedError as exc:
             # What was typed stays in the text view, so the teacher can still copy it.  The
             # command logged the refusal.
@@ -517,7 +532,7 @@ class CheckController(QObject):
         if view is None:
             return
         # One read of the stored state serves the row and the page.
-        doc = self._services.documents.check_document(config, source)
+        doc = self._documents.check_document(config, source)
         self._hooks.sync_row(source_id)
         if doc is None:
             return
@@ -542,7 +557,7 @@ class CheckController(QObject):
         source = Path(self._open)
         if not source.exists():
             return None
-        return source, self._table.has_text(self._open)
+        return source, self._queue.has_text(self._open)
 
     # ── The Copy menu of the open document ───────────────────────────────
 
@@ -577,28 +592,20 @@ class CheckController(QObject):
         except ValueError as exc:
             _logger.warning("Cannot copy the text of %s: %s", Path(self._open).name, kind_of(exc))
             return
-        service = self._services
         # The text comes from the stored document, so a copy carries what the Check tab shows.
-        view = service.documents.load_view(config, Path(self._open))
+        view = self._documents.load_view(config, Path(self._open))
         if view is None:
             return
         if not kind.is_anonymized:
             QApplication.clipboard().setText(
-                service.export.text_for_copy(view, corrected=kind.is_corrected)
+                self._export.text_for_copy(view, corrected=kind.is_corrected)
             )
             self._page.show_copied()
             return
-        language = self._panel.lookup_language()
-        anon_config = self._panel.build_anonymizer_config()
+        hide = AnonymizeText(self._panel.lookup_language(), self._panel.build_anonymizer_config())
 
         def _copy() -> object:
-            return service.export.text_for_copy(
-                view,
-                corrected=kind.is_corrected,
-                anonymize=True,
-                language=language,
-                anonymizer_config=anon_config,
-            )
+            return self._export.text_for_copy(view, corrected=kind.is_corrected, anonymize=hide)
 
         def _on_done(result: object, error: BaseException | None) -> None:
             if error is not None:

@@ -52,7 +52,7 @@ class _StatusService:
 
 
 def _line(qtbot, service: _StatusService, url: str = LOCAL) -> OllamaStatusLine:
-    widget = OllamaStatusLine(app_service=services_of(service), url=url)
+    widget = OllamaStatusLine(ollama=services_of(service).ollama, url=url)
     qtbot.addWidget(widget)
     return widget
 

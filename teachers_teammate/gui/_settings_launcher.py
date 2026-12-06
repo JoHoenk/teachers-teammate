@@ -14,7 +14,6 @@ from dataclasses import dataclass
 from PySide6.QtCore import QObject
 from PySide6.QtWidgets import QDialog, QWidget
 
-from ..composition import AppServices
 from ..config import OcrConfig
 from ..domain.install_item import InstallItem
 from ._check_controller import CheckController
@@ -22,6 +21,7 @@ from ._config_panel import ConfigPanel
 from ._privacy_settings import FlowAcknowledgements
 from ._privacy_view_controller import PrivacyViewController
 from ._pull_manager import PullManager
+from ._window_services import PageServices
 from .settings import SettingsContext, SettingsPage, SettingsResult, SettingsWindow
 
 
@@ -50,7 +50,7 @@ class SettingsLauncher(QObject):
         self,
         window: QWidget,
         *,
-        services: AppServices,
+        services: PageServices,
         panel: ConfigPanel,
         check: CheckController,
         privacy: PrivacyViewController,
@@ -80,7 +80,13 @@ class SettingsLauncher(QObject):
         language, anonymizer_config = self._panel.anonymizer_context()
         return SettingsContext(
             settings=self._panel.get_settings_dict(),
-            app_service=self._services,
+            ai=self._services.ai,
+            reader=self._services.reader,
+            anonymization=self._services.anonymization,
+            addons=self._services.addons,
+            stored=self._services.stored,
+            run=self._services.run,
+            ollama=self._services.ollama,
             language=language,
             anonymizer_config=anonymizer_config,
             acknowledgements=self._acknowledgements(),

@@ -13,7 +13,7 @@ from teachers_teammate.domain.data_location import (
     StageLocation,
 )
 from teachers_teammate.domain.anonymization import DEFAULT_PATTERNS, AnonymizerConfig
-from teachers_teammate.texts import review as txt
+from teachers_teammate.texts import privacy as privacy_text
 from teachers_teammate.application.stored_results import RunInProgressError
 from teachers_teammate.domain.storage import StoredSummary
 from teachers_teammate.application.sending_answers import SendingAnswersService
@@ -286,10 +286,10 @@ def test_the_detection_tab_offers_hiding_personal_information(qtbot, acks) -> No
     checkbox = page.hide_personal_checkbox()
     group = page.rules().detection_layout().itemAt(0).widget()
     assert group.title() == "Showing texts"
-    assert checkbox.text() == txt.HIDE_PERSONAL_INFO_CHECKBOX
+    assert checkbox.text() == privacy_text.HIDE_PERSONAL_INFO_CHECKBOX
     assert checkbox.isChecked()
     assert checkbox.isEnabled()
-    assert checkbox.toolTip() == txt.HIDE_PERSONAL_INFO_TIP
+    assert checkbox.toolTip() == privacy_text.HIDE_PERSONAL_INFO_TIP
     assert page.display_anonymized()
 
 

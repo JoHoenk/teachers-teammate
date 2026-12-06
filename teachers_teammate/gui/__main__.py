@@ -12,7 +12,7 @@ from ..composition import inject_addon_packages_dir  # noqa: E402
 # reaching into infrastructure directly.
 inject_addon_packages_dir()
 
-from ._main_window import main_gui  # noqa: E402
+from ._app_bootstrap import main_gui  # noqa: E402
 from .composition import build_main_window  # noqa: E402
 
 main_gui(window_factory=build_main_window)

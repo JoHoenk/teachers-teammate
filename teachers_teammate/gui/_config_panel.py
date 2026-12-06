@@ -35,24 +35,25 @@ from ..application.correction_options import (
     proofreading_prompts,
 )
 from ..application.data_flow import ticked_steps
-from ..composition import AppServices
 from ..config import Config
 from ..domain.anonymization import SECONDARY_MODEL_NONE, AnonymizerConfig
 from ..domain.correction_policy import LEVELS, CorrectionOutput
 from ..domain.correction_prompts import NOTES_LIMIT
 from ..domain.data_location import STAGE_ANONYMIZATION, DataFlow
 from ..domain.install_item import InstallItem
-from ..domain.language import LANGUAGES
+from ..domain.language import LANGUAGES, Language
 from ..domain.ocr_engines import reads_with_model
 from ..domain.output_files import FolderProblem, folder_problem
 from ..domain.stages import Stage
 from ..settings_schema import DEFAULTS, normalize_notes, normalize_settings
 from ..texts import dialogs as dlg
 from ..texts import main_window as win
-from ..texts import review as txt
+from ..texts import privacy as privacy_text
+from ..texts import prompts as prompt_text
 from ..texts import run as run_text
 from ..texts.privacy import uses_tooltip
 from . import _anonymizer_settings, _theme
+from ._busy import set_combo
 from ._data_flow_summary import (
     DataFlowSummary,
     UsesLine,
@@ -71,6 +72,7 @@ from ._results_step import (
 from ._stage_guard import GuardHooks, StageGuard
 from ._step_section import separator, step_header
 from ._types import SettingsDict
+from ._window_services import PanelServices
 from .settings._page import FOCUS_OCR, FOCUS_PROOFREADING, FOCUS_REVIEW, SettingsPage
 
 #: The settings keys a widget shows: loading them means setting the widget, not the dict.
@@ -185,21 +187,21 @@ class _ProofreadingDialog(QDialog):
 
     def _build_explanations_group(self, language: str, output_mode: str) -> QGroupBox:
         """Build the explanation language and the "corrections only" choice."""
-        group = QGroupBox(txt.EXPLANATIONS_GROUP)
+        group = QGroupBox(win.EXPLANATIONS_GROUP)
         form = QFormLayout(group)
         form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
 
         self._explanation_language = QComboBox()
-        self._explanation_language.addItem(txt.SAME_AS_TEXT, "")
+        self._explanation_language.addItem(win.SAME_AS_TEXT, "")
         for name in LANGUAGES:  # the item data is what option_values() reads back
             self._explanation_language.addItem(name, name)
         index = self._explanation_language.findData(language)
         self._explanation_language.setCurrentIndex(max(index, 0))
-        self._explanation_language.setToolTip(txt.EXPLANATION_LANGUAGE_TOOLTIP)
+        self._explanation_language.setToolTip(win.EXPLANATION_LANGUAGE_TOOLTIP)
         form.addRow(win.EXPLANATION_LANGUAGE_LABEL, self._explanation_language)
 
-        self._corrections_only = QCheckBox(txt.CORRECTIONS_ONLY)
-        self._corrections_only.setToolTip(txt.CORRECTIONS_ONLY_TOOLTIP)
+        self._corrections_only = QCheckBox(win.CORRECTIONS_ONLY)
+        self._corrections_only.setToolTip(win.CORRECTIONS_ONLY_TOOLTIP)
         self._corrections_only.setChecked(output_mode == CorrectionOutput.TEXT)
         self._corrections_only.toggled.connect(self._sync_prompts)
         form.addRow("", self._corrections_only)
@@ -207,21 +209,21 @@ class _ProofreadingDialog(QDialog):
 
     def _build_task_text_group(self, skip_task_text: bool) -> QGroupBox:
         """Build the switch that leaves a worksheet's printed text alone."""
-        group = QGroupBox(txt.TASK_TEXT_HEADING)
+        group = QGroupBox(prompt_text.TASK_TEXT_HEADING)
         vbox = QVBoxLayout(group)
-        self._skip_task_text = QCheckBox(txt.SKIP_TASK_TEXT)
-        self._skip_task_text.setToolTip(txt.SKIP_TASK_TEXT_TOOLTIP)
+        self._skip_task_text = QCheckBox(prompt_text.SKIP_TASK_TEXT)
+        self._skip_task_text.setToolTip(prompt_text.SKIP_TASK_TEXT_TOOLTIP)
         self._skip_task_text.setChecked(skip_task_text)
         vbox.addWidget(self._skip_task_text)
         return group
 
     def _build_notes_group(self, notes: str) -> QGroupBox:
         """Build the notes box with its character counter."""
-        group = QGroupBox(txt.NOTES_HEADING)
+        group = QGroupBox(prompt_text.NOTES_HEADING)
         vbox = QVBoxLayout(group)
         self._notes = QPlainTextEdit()
-        self._notes.setPlaceholderText(txt.NOTES_PLACEHOLDER)
-        self._notes.setToolTip(txt.NOTES_TOOLTIP)
+        self._notes.setPlaceholderText(prompt_text.NOTES_PLACEHOLDER)
+        self._notes.setToolTip(prompt_text.NOTES_TOOLTIP)
         self._notes.setPlainText(notes)
         self._notes.setMaximumHeight(90)
         vbox.addWidget(self._notes)
@@ -237,11 +239,11 @@ class _ProofreadingDialog(QDialog):
         box = QWidget()
         vbox = QVBoxLayout(box)
         vbox.setContentsMargins(0, 0, 0, 0)
-        self._prompts_toggle = QPushButton(win.collapsed(txt.PROMPTS_HEADING))
+        self._prompts_toggle = QPushButton(win.collapsed(prompt_text.PROMPTS_HEADING))
         self._prompts_toggle.setFlat(True)
         self._prompts_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
         _theme.set_role(self._prompts_toggle, _theme.Role.DISCLOSURE)
-        self._prompts_toggle.setToolTip(txt.PROMPTS_TOOLTIP)
+        self._prompts_toggle.setToolTip(prompt_text.PROMPTS_TOOLTIP)
         self._prompts_toggle.clicked.connect(self._on_toggle_prompts)
         vbox.addWidget(self._prompts_toggle)
         self._prompts_view = QPlainTextEdit()
@@ -264,19 +266,21 @@ class _ProofreadingDialog(QDialog):
             cursor.setPosition(min(position, NOTES_LIMIT))
             self._notes.setTextCursor(cursor)
             text = text[:NOTES_LIMIT]
-        self._notes_counter.setText(txt.notes_counter(len(text)))
+        self._notes_counter.setText(prompt_text.notes_counter(len(text)))
 
     def _on_toggle_prompts(self) -> None:
         expanded = not self._prompts_view.isVisible()
         self._prompts_view.setVisible(expanded)
         self._prompts_toggle.setText(
-            win.expanded(txt.PROMPTS_HEADING) if expanded else win.collapsed(txt.PROMPTS_HEADING)
+            win.expanded(prompt_text.PROMPTS_HEADING)
+            if expanded
+            else win.collapsed(prompt_text.PROMPTS_HEADING)
         )
 
     def _sync_prompts(self) -> None:
         """Show the prompts of the steps that run for the current *corrections only* choice."""
         steps = self._prompts(self._corrections_only.isChecked())
-        self._prompts_view.setPlainText(txt.prompts_block(steps))
+        self._prompts_view.setPlainText(prompt_text.prompts_block(steps))
 
 
 def config_or_lookup(
@@ -313,7 +317,7 @@ class ConfigPanel(QScrollArea):
     #: The last rendered data flow, so cells elsewhere can say where a step's text goes.
     data_flow_changed = Signal(object)
 
-    def __init__(self, services: AppServices, parent: QWidget | None = None) -> None:
+    def __init__(self, services: PanelServices, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._services = services
         # True while load_from_dict applies saved state and while the panel is being built:
@@ -452,11 +456,11 @@ class ConfigPanel(QScrollArea):
 
         # The level describes the students' writing, so it sits next to the language.
         level_label = QLabel(win.LEVEL_LABEL)
-        level_label.setToolTip(txt.LEVEL_TOOLTIP)
+        level_label.setToolTip(win.LEVEL_TOOLTIP)
         self._correction_level = QComboBox()
         self._correction_level.addItems(list(LEVELS))
         self._correction_level.setCurrentText(DEFAULTS["correction_level"])
-        self._correction_level.setToolTip(txt.LEVEL_TOOLTIP)
+        self._correction_level.setToolTip(win.LEVEL_TOOLTIP)
         row.addWidget(level_label)
         row.addWidget(self._correction_level)
         v.addLayout(row)
@@ -479,7 +483,7 @@ class ConfigPanel(QScrollArea):
             self._build_recognition_rows(v)
         )
 
-        self._anonymization_enabled = QCheckBox(txt.REMOVE_PERSONAL_INFO)
+        self._anonymization_enabled = QCheckBox(privacy_text.REMOVE_PERSONAL_INFO)
         self._anonymization_enabled.setChecked(False)
         self._anonymization_enabled.toggled.connect(self._on_anonymization_changed)
         self._anon_configure_btn = QPushButton(win.RULES_BUTTON)
@@ -610,18 +614,20 @@ class ConfigPanel(QScrollArea):
 
     def _proofreading_prompts(self, corrections_only: bool) -> tuple[tuple[str, str], ...]:
         """Return the prompts the AI is asked for, for the dialog's read-only section."""
+        base = self.lookup_config()
         config = dataclasses.replace(
-            self.lookup_config(),
-            correction_output=CorrectionOutput.TEXT
-            if corrections_only
-            else CorrectionOutput.REVIEW,
+            base,
+            proofreading=dataclasses.replace(
+                base.proofreading,
+                output_mode=CorrectionOutput.TEXT if corrections_only else CorrectionOutput.REVIEW,
+            ),
         )
         return proofreading_prompts(config)
 
     def _on_configure_correction_prompt(self) -> None:
         settings = self._settings_dict
         dialog = _ProofreadingDialog(
-            txt.CORRECTION_PROMPT_DIALOG_TITLE,
+            prompt_text.CORRECTION_PROMPT_DIALOG_TITLE,
             self.get_correction_notes(),
             self._proofreading_prompts,
             self,
@@ -638,11 +644,11 @@ class ConfigPanel(QScrollArea):
 
     def _evaluation_fixed_text(self) -> str:
         """Return the read-only note the app always adds to the review instructions."""
-        return txt.formatted_text_note(evaluation_fixed_instructions("markdown"))
+        return prompt_text.formatted_text_note(evaluation_fixed_instructions("markdown"))
 
     def _on_configure_evaluation_prompt(self) -> None:
         dialog = _PromptDialog(
-            txt.EVALUATION_PROMPT_DIALOG_TITLE,
+            prompt_text.EVALUATION_PROMPT_DIALOG_TITLE,
             self.get_evaluation_prompt(),
             self,
             builtin_text=str(DEFAULTS["evaluate_prompt"]),
@@ -678,8 +684,8 @@ class ConfigPanel(QScrollArea):
         steps = self._services.data_flow.describe_steps(config)
         self._data_flow = ticked_steps(
             steps,
-            correction_enabled=config.correction_enabled,
-            evaluation_enabled=config.evaluation_enabled,
+            correction_enabled=config.proofreading.enabled,
+            evaluation_enabled=config.review.enabled,
             recognition_enabled=config.recognition_enabled,
         )
         self._data_flow_summary.set_flow(self._data_flow)
@@ -705,7 +711,7 @@ class ConfigPanel(QScrollArea):
         proofread = steps.stage(Stage.CORRECTION)
         proofread_on = self._correction_enabled.isChecked()
         self._correction_uses.set_line(
-            uses_line(proofread, config.effective_correction_model, enabled=proofread_on)
+            uses_line(proofread, config.proofreading.effective_model, enabled=proofread_on)
             if proofread
             else "",
             uses_tooltip(proofread) if proofread else "",
@@ -715,13 +721,13 @@ class ConfigPanel(QScrollArea):
             self._evaluation_uses.set_line("")
             return
         review_on = self.review_will_run()
-        if (config.evaluate_provider, config.effective_evaluate_model) == (
-            config.correction_provider,
-            config.effective_correction_model,
+        if (config.review.provider, config.review.effective_model) == (
+            config.proofreading.provider,
+            config.proofreading.effective_model,
         ):
             text = same_model_line(review, enabled=review_on)
         else:
-            text = uses_line(review, config.effective_evaluate_model, enabled=review_on)
+            text = uses_line(review, config.review.effective_model, enabled=review_on)
         self._evaluation_uses.set_line(text, uses_tooltip(review))
 
     def data_flow(self) -> DataFlow | None:
@@ -877,9 +883,9 @@ class ConfigPanel(QScrollArea):
         """Return a copy of the settings (what the Settings window shows and edits)."""
         return dict(self._settings_dict)
 
-    def lookup_language(self) -> str:
+    def lookup_language(self) -> Language:
         """Return the document language currently chosen in the panel."""
-        return self._language.currentText().strip()
+        return Language(self._language.currentText())
 
     def update_settings(self, settings: Mapping[str, Any]) -> None:
         """Apply values returned by the Settings window (or another source of settings)."""
@@ -945,14 +951,6 @@ class ConfigPanel(QScrollArea):
             recursive=True,
         )
 
-    @staticmethod
-    def _set_combo(combo: QComboBox, value: str) -> None:
-        idx = combo.findText(value)
-        if idx >= 0:
-            combo.setCurrentIndex(idx)
-        elif combo.isEditable():
-            combo.setCurrentText(value)  # a language typed in by hand
-
     def load_from_dict(self, values: Mapping[str, object]) -> None:
         """Populate fields from a mapping (e.g. loaded from ocr.toml).
 
@@ -1007,9 +1005,9 @@ class ConfigPanel(QScrollArea):
                 # "" = the built-in default; a saved copy of it means the same.
                 self._settings_dict["evaluate_prompt"] = values["evaluate_prompt"]
             if "correction_level" in values:
-                self._set_combo(self._correction_level, str(values["correction_level"]))
+                set_combo(self._correction_level, str(values["correction_level"]))
             if "language" in values:
-                self._set_combo(self._language, str(values["language"]))
+                set_combo(self._language, str(values["language"]))
         finally:
             self._language.currentTextChanged.connect(self._on_language_changed)
         self._on_language_changed(self._language.currentText())

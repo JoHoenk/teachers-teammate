@@ -12,7 +12,8 @@ build one and hand it to the composition root, which hands it to
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+import dataclasses
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -38,7 +39,6 @@ from .domain.request_profile import (
 from .domain.setting_values import ContextSetting, PreprocessMethod
 from .settings_schema import (
     DEFAULTS,
-    LogDetail,
     normalize_ocr_engine,
     normalize_ocr_model,
     normalize_preprocess_method,
@@ -104,102 +104,277 @@ class OcrConfig:
         )
 
 
+#: The settings key a field is read from, when the field is not named after its key.
+_SETTINGS_KEY = "settings_key"
+
+
+def settings_keys[T](cls: type[T]) -> dict[str, str]:
+    """Return the fields of the slice *cls* that are settings, as ``{settings key: field name}``.
+
+    A field names its key in its metadata when the two differ; a field whose key is no setting of
+    the schema (the folders, ``recursive``, the slices themselves) is left to the caller.  The
+    schema is therefore the list of what a slice holds: a key added to it and to no slice is
+    caught by ``tests/architecture/test_settings_schema.py``.
+    """
+    keys: dict[str, str] = {}
+    for descriptor in dataclasses.fields(cls):  # ty: ignore[invalid-argument-type]
+        key = str(descriptor.metadata.get(_SETTINGS_KEY, descriptor.name))
+        if key in DEFAULTS:
+            keys[key] = descriptor.name
+    return keys
+
+
+def _values_of[T](cls: type[T], settings: Mapping[str, object]) -> dict[str, Any]:
+    """Return the constructor arguments *cls* takes from a flat settings dict."""
+    return {name: settings.get(key, DEFAULTS[key]) for key, name in settings_keys(cls).items()}
+
+
 @dataclass(frozen=True)
-class Config:
-    """All runtime configuration, derived from CLI arguments or the GUI."""
+class ProofreadingConfig:
+    """The proofreading stage: the model, what it is asked for, and the window it runs in."""
 
-    # ── Input ────────────────────────────────────────────────────────────────
-    input_dir: Path
-    output_dir: Path
-    recursive: bool
-    debug: bool
-
-    # ── OCR Parameters ────────────────────────────────────────────────────────
-    ocr: OcrConfig
-    language: str
-    ollama_url: str
-
-    # ── Correction ────────────────────────────────────────────────────────────
-    correction_enabled: bool
-    correction_provider: str
-    correction_model: str
-    correction_notes: str = DEFAULTS["correction_notes"]
-    correction_level: str = DEFAULTS["correction_level"]
+    enabled: bool = field(
+        default=DEFAULTS["correction_enabled"], metadata={_SETTINGS_KEY: "correction_enabled"}
+    )
+    provider: str = field(
+        default=DEFAULTS["correction_provider"], metadata={_SETTINGS_KEY: "correction_provider"}
+    )
+    model: str = field(
+        default=DEFAULTS["correction_model"], metadata={_SETTINGS_KEY: "correction_model"}
+    )
+    """The model named, or ``""`` for the provider's default (``effective_model``)."""
+    notes: str = field(
+        default=DEFAULTS["correction_notes"], metadata={_SETTINGS_KEY: "correction_notes"}
+    )
+    """What the teacher wants the model to know about this class or this text."""
+    level: str = field(
+        default=DEFAULTS["correction_level"], metadata={_SETTINGS_KEY: "correction_level"}
+    )
+    """The CEFR level of the proofreading."""
     explanation_language: str = DEFAULTS["explanation_language"]
-    correction_output: CorrectionOutput = DEFAULTS["correction_output"]
-    anonymization_enabled: bool = DEFAULTS["anonymization_enabled"]
-
-    # Whether a run leaves the printed text out of the proofreading (see settings_schema).  It
-    # decides what is marked before the proofreading, not how the proofreading works.
+    """``""`` for the document's own language."""
+    output_mode: CorrectionOutput = field(
+        default=DEFAULTS["correction_output"], metadata={_SETTINGS_KEY: "correction_output"}
+    )
     skip_task_text: bool = DEFAULTS["skip_task_text"]
+    """Whether the printed text of a worksheet stays out of the proofreading."""
+    context: ContextSetting = field(
+        default=DEFAULTS["proofreading_context"],
+        metadata={_SETTINGS_KEY: "proofreading_context"},
+    )
+    """The context window the model is given: ``"auto"``, or a pinned size in tokens."""
 
-    # ── Evaluation ────────────────────────────────────────────────────────────
-    evaluation_enabled: bool = DEFAULTS["evaluation_enabled"]
-    evaluate_provider: str = DEFAULTS["evaluate_provider"]
-    evaluate_model: str = DEFAULTS["evaluate_model"]
-    evaluate_prompt: str = DEFAULTS["evaluate_prompt"]
+    @classmethod
+    def from_settings(cls, values: Mapping[str, object]) -> ProofreadingConfig:
+        """Build the slice from a flat settings dict, missing keys falling back to the defaults."""
+        return cls(**_values_of(cls, values))
 
-    # ── Output ───────────────────────────────────────────────────────────────
+    @property
+    def effective_model(self) -> str:
+        """The model proofreading runs: the one named, else its provider's default."""
+        return self.model or default_model(self.provider)
+
+    @property
+    def profile(self) -> RequestProfile:
+        """Return how the proofreading requests are built: the compact rule and the temperatures.
+
+        The model's own profile, resolved for the provider.  Teachers set no temperature; step ①
+        runs at the value measured for the model and steps ② and ③ at the one its maker
+        recommends (see :func:`~.domain.request_profile.request_profile`).
+        """
+        return request_profile(self.effective_model, self.provider)
+
+    @property
+    def steps(self) -> tuple[StepName, ...]:
+        """Return the steps a proofreading with these settings sends, in step order.
+
+        *Corrections only* leaves step ① alone; a model whose profile has no unclear check leaves
+        step ③ out.  The one place both choices meet, so the requests, the prompts shown and the
+        cache key agree.
+        """
+        return steps_of(
+            review=self.output_mode != CorrectionOutput.TEXT,
+            unclear=self.profile.unclear_check,
+        )
+
+    @property
+    def temperature(self) -> float:
+        """Return the temperature the online model itself is built with.
+
+        Every step of an online profile is sent at this value
+        (:data:`~.domain.request_profile.DEFAULT_CORRECTION_TEMPERATURE`), so it is the model's own
+        temperature and not a request's.  A local model is asked per step instead (``profile``),
+        because Ollama takes the temperature with each request.
+        """
+        return self.profile.review_temperature
+
+
+@dataclass(frozen=True)
+class ReviewConfig:
+    """The content review: the model that reads the text for its content, and what it is asked."""
+
+    enabled: bool = field(
+        default=DEFAULTS["evaluation_enabled"], metadata={_SETTINGS_KEY: "evaluation_enabled"}
+    )
+    provider: str = field(
+        default=DEFAULTS["evaluate_provider"], metadata={_SETTINGS_KEY: "evaluate_provider"}
+    )
+    model: str = field(
+        default=DEFAULTS["evaluate_model"], metadata={_SETTINGS_KEY: "evaluate_model"}
+    )
+    prompt: str = field(
+        default=DEFAULTS["evaluate_prompt"], metadata={_SETTINGS_KEY: "evaluate_prompt"}
+    )
+    """The instructions, or ``""`` for the built-in ones."""
+
+    @classmethod
+    def from_settings(cls, values: Mapping[str, object]) -> ReviewConfig:
+        """Build the slice from a flat settings dict, missing keys falling back to the defaults."""
+        return cls(**_values_of(cls, values))
+
+    @property
+    def effective_model(self) -> str:
+        """The model the content review runs: the one named, else its provider's default."""
+        return self.model or default_model(self.provider)
+
+    @property
+    def think(self) -> bool | str:
+        """Return how the content review asks a reasoning model to think (see ``RequestProfile``)."""
+        return request_profile(self.effective_model, self.provider).think
+
+    @property
+    def temperature(self) -> float:
+        """Return the temperature the content review is sent at."""
+        return review_temperature(self.effective_model, self.provider)
+
+
+@dataclass(frozen=True)
+class OutputConfig:
+    """What a run writes beside the cache: Word files and text files."""
+
     docx_format: DocxFormat = DEFAULTS["docx_format"]
     docx_enabled: bool = DEFAULTS["docx_enabled"]
     text_enabled: bool = DEFAULTS["text_enabled"]
     text_anonymized_enabled: bool = DEFAULTS["text_anonymized_enabled"]
 
-    # ── Hardware ─────────────────────────────────────────────────────────────
-    # Detect this computer, or a profile chosen by hand.  Only the recommendations and the
-    # run-start memory warning read it.
-    hardware_profile: HardwareProfileSetting = DEFAULTS["hardware_profile"]
-
-    # ── Context window ───────────────────────────────────────────────────────
-    # "auto" (as large as the graphics card holds at full speed) or a fixed window in tokens.
-    # An unknown value falls back to "auto" with a warning, as hardware_profile does.
-    proofreading_context: ContextSetting = DEFAULTS["proofreading_context"]
-
-    # ── Text recognition ─────────────────────────────────────────────────────
-    # Deliberately not part of OcrConfig: that slice says *how* pages are read (and
-    # fingerprints the cached text); this says *whether* scans are read at all.  Off, a scan
-    # is skipped; text files and PDFs with a text layer are used as they are.
-    recognition_enabled: bool = DEFAULTS["recognition_enabled"]
-    # Whether a run keeps where the lines of a scan sit, and the Check tab marks the sentence under
-    # the cursor on the page.  Not in any fingerprint: the text read is the same either way.
-    scan_marks: bool = DEFAULTS["scan_marks"]
-
-    # ── Run ──────────────────────────────────────────────────────────────────
-    # Keep the computer awake while a run is going.  Not in any fingerprint: it changes how the
-    # run is carried out, not what it produces.
-    keep_awake: bool = DEFAULTS["keep_awake"]
-
-    # ── Start ────────────────────────────────────────────────────────────────
-    # Whether the app asks GitHub for a newer version when it starts.  The GUI reads it; no
-    # pipeline step does, and it is in no fingerprint.
-    check_for_updates: bool = DEFAULTS["check_for_updates"]
-    # How many days the results of earlier runs are kept; 0 = no expiry.  The window applies it
-    # once at start and no run reads it.
-    results_keep_days: int = DEFAULTS["results_keep_days"]
-    # How much of what the app knows goes into its log file.  The log applies it; no pipeline
-    # step reads it, and it is in no fingerprint.
-    log_detail: LogDetail = DEFAULTS["log_detail"]
-
-    # ── Anonymizer ───────────────────────────────────────────────────────────
-    # None = derive the spaCy model from the document language ("Auto")
-    anonymizer_primary_model: str | None = None
-    # SECONDARY_MODEL_AUTO (the default), SECONDARY_MODEL_NONE / None, or a model name
-    anonymizer_secondary_model: str | None = SECONDARY_MODEL_AUTO
-    # None (or the earlier built-in list) = current DEFAULT_PATTERNS from the anonymizer module;
-    # [] = no regex patterns
-    anonymizer_patterns: list[tuple[str, str]] | None = None
-    # Texts the anonymizer hides wherever they stand, and texts it leaves as they are, whatever
-    # the models and patterns find.
-    anonymizer_hide: list[str] | None = None
-    anonymizer_keep: list[str] | None = None
-
-    # ── Internal ─────────────────────────────────────────────────────────────
-    ocr_timeout: int = DEFAULTS["ocr_timeout"]
-
     def __post_init__(self) -> None:
         # A run writes one text file: with both keys on, the anonymized one.
         if self.text_anonymized_enabled:
             object.__setattr__(self, "text_enabled", False)
+
+    @classmethod
+    def from_settings(cls, values: Mapping[str, object]) -> OutputConfig:
+        """Build the slice from a flat settings dict, missing keys falling back to the defaults."""
+        return cls(**_values_of(cls, values))
+
+    @property
+    def writes_text_files(self) -> bool:
+        """Whether a run saves text files (which the next run must not read as inputs)."""
+        return self.text_enabled or self.text_anonymized_enabled
+
+    @property
+    def writes_output_files(self) -> bool:
+        """Whether a run saves any file into ``output_dir`` (not just the cache)."""
+        return self.docx_enabled or self.writes_text_files
+
+
+@dataclass(frozen=True)
+class AnonymizerSettings:
+    """What the anonymizer hides, as the settings keep it: texts and patterns, nothing resolved.
+
+    The settings keep ``None`` where nothing was chosen, so a later change to the anonymizer's own
+    defaults reaches this teacher; ``resolved`` is the value the passes read.
+    """
+
+    enabled: bool = field(
+        default=DEFAULTS["anonymization_enabled"], metadata={_SETTINGS_KEY: "anonymization_enabled"}
+    )
+    """Whether personal information is hidden before text leaves for a model."""
+    primary_model: str | None = field(
+        default=None, metadata={_SETTINGS_KEY: "anonymizer_primary_model"}
+    )
+    """``None`` derives the spaCy model from the document language."""
+    secondary_model: str | None = field(
+        default=SECONDARY_MODEL_AUTO, metadata={_SETTINGS_KEY: "anonymizer_secondary_model"}
+    )
+    """:data:`SECONDARY_MODEL_AUTO`, :data:`SECONDARY_MODEL_NONE`, or a model name."""
+    patterns: tuple[tuple[str, str], ...] | None = field(
+        default=None, metadata={_SETTINGS_KEY: "anonymizer_patterns"}
+    )
+    """``None`` for the anonymizer's own list, ``()`` for no regex anonymization."""
+    hide: tuple[str, ...] | None = field(default=None, metadata={_SETTINGS_KEY: "anonymizer_hide"})
+    """Texts hidden wherever they stand, whatever the models and patterns find."""
+    keep: tuple[str, ...] | None = field(default=None, metadata={_SETTINGS_KEY: "anonymizer_keep"})
+    """Texts left as they are, whatever the models and patterns find."""
+
+    def __post_init__(self) -> None:
+        # A setting arrives as a list; the value it stands for does not change afterwards.
+        for name in ("hide", "keep"):
+            texts = getattr(self, name)
+            if texts is not None:
+                object.__setattr__(self, name, tuple(texts))
+        if self.patterns is not None:
+            object.__setattr__(self, "patterns", tuple((tag, rule) for tag, rule in self.patterns))
+
+    @classmethod
+    def from_settings(cls, values: Mapping[str, object]) -> AnonymizerSettings:
+        """Build the slice from a flat settings dict, missing keys falling back to the defaults."""
+        return cls(**_values_of(cls, values))
+
+    @property
+    def resolved(self) -> AnonymizerConfig:
+        """Return the settings as the anonymizer reads them, its patterns resolved.
+
+        The one place the stored settings become an :class:`AnonymizerConfig`, so a run, a preview
+        and the status box all start from the same settings.
+        """
+        return AnonymizerConfig(
+            primary_model=self.primary_model,
+            secondary_model=self.secondary_model,
+            patterns=resolve_patterns(self.patterns),
+            hide=self.hide or (),
+            keep=self.keep or (),
+        )
+
+
+@dataclass(frozen=True)
+class Config:
+    """One run's configuration, derived from the command line or the GUI.
+
+    The folders and what a batch is about are the caller's; the rest comes from the settings and
+    is grouped by the stage that reads it, each group a slice of its own.
+    """
+
+    # ── The batch ────────────────────────────────────────────────────────────
+    input_dir: Path
+    output_dir: Path
+    recursive: bool
+
+    # ── Reading ──────────────────────────────────────────────────────────────
+    ocr: OcrConfig
+    """How pages are read and prepared."""
+    language: str
+    """The document language: what is read, proofread and hidden."""
+    ollama_url: str
+    ocr_timeout: int = DEFAULTS["ocr_timeout"]
+    """How long one recognition request may wait."""
+    recognition_enabled: bool = DEFAULTS["recognition_enabled"]
+    """Whether scans are read at all; off, a scan is skipped, not failed."""
+    scan_marks: bool = DEFAULTS["scan_marks"]
+    """Whether a run keeps where the lines of a scan sit (the Check tab's marks)."""
+    debug: bool = DEFAULTS["debug"]
+
+    # ── This computer ────────────────────────────────────────────────────────
+    hardware_profile: HardwareProfileSetting = DEFAULTS["hardware_profile"]
+    """Detect this computer, or a profile chosen by hand (recommendations and the memory warning)."""
+    keep_awake: bool = DEFAULTS["keep_awake"]
+    """Keep the computer awake while a run is going."""
+
+    # ── The stages ───────────────────────────────────────────────────────────
+    proofreading: ProofreadingConfig = field(default_factory=ProofreadingConfig)
+    review: ReviewConfig = field(default_factory=ReviewConfig)
+    output: OutputConfig = field(default_factory=OutputConfig)
+    anonymizer: AnonymizerSettings = field(default_factory=AnonymizerSettings)
 
     @classmethod
     def from_settings(
@@ -214,133 +389,22 @@ class Config:
         """Build a :class:`Config` from a flat settings dict (``ocr.toml`` key names).
 
         The one place a :class:`Config` is assembled: the GUI and the CLI both come through
-        here, so a key means the same in both.  Keys *values* does not hold
-        fall back to :data:`DEFAULTS`; the folders and ``recursive`` are the caller's, because
-        they are what a batch is about rather than a setting of the app.
+        here, so a key means the same in both.  Keys *values* does not hold fall back to
+        :data:`DEFAULTS`; the folders and ``recursive`` are the caller's, because they are what a
+        batch is about rather than a setting of the app.  Every other field is read from the
+        schema (:func:`_values_of`), so no key is listed twice.
         """
-        settings = normalize_settings(values).values
-
-        def get(key: str) -> Any:
-            return settings.get(key, DEFAULTS[key])
-
+        settings = normalize_settings(dict(values)).values
         return cls(
+            **_values_of(cls, settings),
             input_dir=input_dir,
             output_dir=output_dir,
             recursive=recursive,
             ocr=ocr if ocr is not None else OcrConfig.from_settings(settings),
-            debug=get("debug"),
-            language=get("language"),
-            ollama_url=get("ollama_url"),
-            ocr_timeout=get("ocr_timeout"),
-            recognition_enabled=get("recognition_enabled"),
-            scan_marks=get("scan_marks"),
-            keep_awake=get("keep_awake"),
-            check_for_updates=get("check_for_updates"),
-            results_keep_days=get("results_keep_days"),
-            log_detail=get("log_detail"),
-            correction_enabled=get("correction_enabled"),
-            anonymization_enabled=get("anonymization_enabled"),
-            correction_provider=get("correction_provider"),
-            correction_model=get("correction_model"),
-            correction_notes=get("correction_notes"),
-            correction_level=get("correction_level"),
-            explanation_language=get("explanation_language"),
-            correction_output=get("correction_output"),
-            skip_task_text=get("skip_task_text"),
-            evaluation_enabled=get("evaluation_enabled"),
-            evaluate_provider=get("evaluate_provider"),
-            evaluate_model=get("evaluate_model"),
-            evaluate_prompt=get("evaluate_prompt"),
-            docx_format=get("docx_format"),
-            docx_enabled=get("docx_enabled"),
-            text_enabled=get("text_enabled"),
-            text_anonymized_enabled=get("text_anonymized_enabled"),
-            anonymizer_primary_model=get("anonymizer_primary_model"),
-            anonymizer_secondary_model=get("anonymizer_secondary_model"),
-            anonymizer_patterns=get("anonymizer_patterns"),
-            anonymizer_hide=get("anonymizer_hide"),
-            anonymizer_keep=get("anonymizer_keep"),
-            hardware_profile=get("hardware_profile"),
-            proofreading_context=get("proofreading_context"),
-        )
-
-    @property
-    def writes_text_files(self) -> bool:
-        """Whether a run saves text files (which the next run must not read as inputs)."""
-        return self.text_enabled or self.text_anonymized_enabled
-
-    @property
-    def writes_output_files(self) -> bool:
-        """Whether a run saves any file into ``output_dir`` (not just the cache)."""
-        return self.docx_enabled or self.writes_text_files
-
-    @property
-    def effective_correction_model(self) -> str:
-        """The model proofreading runs: the one named, else its provider's default."""
-        return self.correction_model or default_model(self.correction_provider)
-
-    @property
-    def effective_evaluate_model(self) -> str:
-        """The model the content review runs: the one named, else its provider's default."""
-        return self.evaluate_model or default_model(self.evaluate_provider)
-
-    @property
-    def correction_profile(self) -> RequestProfile:
-        """Return how the proofreading requests are built: the compact rule and the temperatures.
-
-        The model's own profile, resolved for the provider.  Teachers set no temperature; step ①
-        runs at the value measured for the model and steps ② and ③ at the one its maker
-        recommends (see :func:`~.domain.request_profile.request_profile`).
-        """
-        return request_profile(self.effective_correction_model, self.correction_provider)
-
-    @property
-    def correction_steps(self) -> tuple[StepName, ...]:
-        """Return the steps a proofreading with these settings sends, in step order.
-
-        *Corrections only* leaves step ① alone; a model whose profile has no unclear check leaves
-        step ③ out.  The one place both choices meet, so the requests, the prompts shown and the
-        cache key agree.
-        """
-        return steps_of(
-            review=self.correction_output != CorrectionOutput.TEXT,
-            unclear=self.correction_profile.unclear_check,
-        )
-
-    @property
-    def correction_temperature(self) -> float:
-        """Return the temperature the online model itself is built with.
-
-        Every step of an online profile is sent at this value
-        (:data:`~.domain.request_profile.DEFAULT_CORRECTION_TEMPERATURE`), so it is the model's own
-        temperature and not a request's.  A local model is asked per step instead
-        (``correction_profile``), because Ollama takes the temperature with each request.
-        """
-        return self.correction_profile.review_temperature
-
-    @property
-    def evaluate_think(self) -> bool | str:
-        """Return how the content review asks a reasoning model to think (see ``RequestProfile``)."""
-        return request_profile(self.effective_evaluate_model, self.evaluate_provider).think
-
-    @property
-    def evaluate_temperature(self) -> float:
-        """Return the temperature the content review is sent at."""
-        return review_temperature(self.effective_evaluate_model, self.evaluate_provider)
-
-    @property
-    def anonymizer_config(self) -> AnonymizerConfig:
-        """Return the anonymizer settings this config asks for, models unresolved.
-
-        The one place the stored settings become an :class:`AnonymizerConfig`, so a run, a
-        preview and the status box all start from the same settings.
-        """
-        return AnonymizerConfig(
-            primary_model=self.anonymizer_primary_model,
-            secondary_model=self.anonymizer_secondary_model,
-            patterns=resolve_patterns(self.anonymizer_patterns),
-            hide=tuple(self.anonymizer_hide or ()),
-            keep=tuple(self.anonymizer_keep or ()),
+            proofreading=ProofreadingConfig.from_settings(settings),
+            review=ReviewConfig.from_settings(settings),
+            output=OutputConfig.from_settings(settings),
+            anonymizer=AnonymizerSettings.from_settings(settings),
         )
 
 

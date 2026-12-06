@@ -226,8 +226,7 @@ def _report(pages: Sequence[Page]) -> str:
 def _prepared(image: Path, tmp_dir: Path, ocr: OcrConfig, store: InstalledModelFiles) -> Path:
     """Return *image* prepared the way a run prepares it: the preset ``R``."""
     preprocessor = StepPipeline(steps_for(ocr.recipe, store), tmp_dir=tmp_dir)
-    prepared, _steps = preprocessor.preprocess(image)
-    return prepared
+    return preprocessor.preprocess(image).path
 
 
 def _parse(argv: Sequence[str] | None) -> argparse.Namespace:

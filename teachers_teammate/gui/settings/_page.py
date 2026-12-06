@@ -14,11 +14,15 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import Any, ClassVar
 
 from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import QWidget
 
+from ...application.ai_resources import AddonService, OllamaServerService, ReaderService
+from ...application.anonymization import AnonymizationService
+from ...application.run import RunService
+from ...application.stored_results import StoredResults
 from ...domain.anonymization import AnonymizerConfig
 from ...domain.hardware_profile import HardwareProfileSetting
 from ...domain.install_item import InstallItem
@@ -32,9 +36,7 @@ from ...texts.settings import (
     PAGE_PRIVACY,
     PAGE_SCAN_QUALITY,
 )
-
-if TYPE_CHECKING:
-    from ...composition import AppServices
+from .._ai_services import AiServices
 
 
 class SettingsPage(StrEnum):
@@ -85,7 +87,20 @@ class SettingsContext:
     """
 
     settings: Mapping[str, Any]
-    app_service: AppServices
+    ai: AiServices
+    """The AI services its pages list, their keys, and what a model is rated for."""
+    reader: ReaderService
+    """Text recognition: the engines, their models, and the reader's model files."""
+    anonymization: AnonymizationService
+    """Personal-info removal: the spaCy models, the anonymizer cache and its texts."""
+    addons: AddonService
+    """The optional packages: what is installed, and the installs the pages start."""
+    stored: StoredResults
+    """The results kept for earlier runs: how much they take, and deleting them."""
+    run: RunService
+    """The run: the files it is given and the summary it leaves."""
+    ollama: OllamaServerService
+    """The Ollama server: where it runs, its status and its models."""
     language: str = ""
     anonymizer_config: AnonymizerConfig | None = None
     acknowledgements: Any = None

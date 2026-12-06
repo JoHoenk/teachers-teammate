@@ -41,18 +41,18 @@ from PySide6.QtWidgets import (
 
 from ...application.ai_resources import (
     CLASS_SET_FILES,
+    OllamaServerService,
     SpeedChoices,
     SpeedEstimateService,
     SpeedSummary,
     StepEstimate,
     UnmeasuredStep,
 )
-from ...composition import AppServices
 from ...domain.hardware_profile import HardwareDetection
 from ...domain.model_catalog import find_spec
 from ...domain.model_tags import short_model_name
 from ...domain.performance_estimate import ProbeResult, SpeedStep, StepOutcome
-from ...texts import review as txt
+from ...texts import speed as speed_text
 from ...texts.messages import render
 from .. import _theme
 from .._background import LatestTask
@@ -75,7 +75,7 @@ class _StepRow:
     """
 
     def __init__(self, step: SpeedStep, grid: QGridLayout, line: int) -> None:
-        self.name = QLabel(txt.speed_step_name(step))
+        self.name = QLabel(speed_text.speed_step_name(step))
         self.model = QLabel("")
         self.model.setFixedWidth(_MODEL_WIDTH)
         self.per_page = QLabel("")
@@ -157,7 +157,8 @@ class SpeedPanel(QWidget):
     def __init__(
         self,
         *,
-        app_service: AppServices,
+        ollama: OllamaServerService,
+        speeds: SpeedEstimateService,
         settings_provider: Callable[[], Mapping[str, object]],
         profile_selector: HardwareProfileSelector,
         ollama_url: str = "",
@@ -166,8 +167,8 @@ class SpeedPanel(QWidget):
         """Create the block.
 
         Args:
-            app_service: The application services: the speed estimates, and the Ollama server
-                whose version and digests the estimates are checked against.
+            ollama: The server whose version and digests the estimates are checked against.
+            speeds: The speed test and the stored measurements it works from.
             settings_provider: Returns the settings as the AI models page shows them now, so the
                 test covers unsaved choices too.
             profile_selector: The page's one resolution of this computer; it decides whether a
@@ -175,7 +176,8 @@ class SpeedPanel(QWidget):
             ollama_url: The local AI server address as the page shows it.
         """
         super().__init__(parent)
-        self._service = app_service
+        self._ollama = ollama
+        self._speeds = speeds
         self._settings_provider = settings_provider
         self._selector = profile_selector
         self._ollama_url = ollama_url
@@ -194,7 +196,7 @@ class SpeedPanel(QWidget):
         layout.setSpacing(4)
         self._layout = layout
         outer.addWidget(self._body)
-        self._nothing = QLabel(txt.SPEED_NOTHING_TO_MEASURE)
+        self._nothing = QLabel(speed_text.SPEED_NOTHING_TO_MEASURE)
         self._nothing.setWordWrap(True)
         _theme.set_role(self._nothing, _theme.Role.NOTE)
         outer.addWidget(self._nothing)
@@ -205,19 +207,19 @@ class SpeedPanel(QWidget):
     def _build_body(self, layout: QVBoxLayout) -> None:
         """Fill the body: the note and the button, the step rows, the class set and the lines."""
         header = QHBoxLayout()
-        self._note = QLabel(txt.SPEED_NOTE)
+        self._note = QLabel(speed_text.SPEED_NOTE)
         self._note.setWordWrap(True)
         _theme.set_role(self._note, _theme.Role.NOTE)
         header.addWidget(self._note, stretch=1)
-        self._button = QPushButton(txt.SPEED_TEST)
-        self._button.setToolTip(txt.SPEED_TEST_TOOLTIP)
+        self._button = QPushButton(speed_text.SPEED_TEST)
+        self._button.setToolTip(speed_text.SPEED_TEST_TOOLTIP)
         self._button.clicked.connect(self._on_button)
         header.addWidget(self._button)
         layout.addLayout(header)
 
         # What runs now, in the normal text size: a test takes minutes, and a grey hint line
         # reads as "nothing happens".  The bar has no end because the test reports steps only.
-        self._status = QLabel(txt.SPEED_TESTING)
+        self._status = QLabel(speed_text.SPEED_TESTING)
         self._status.setWordWrap(True)
         self._status.setVisible(False)
         layout.addWidget(self._status)
@@ -291,7 +293,7 @@ class SpeedPanel(QWidget):
             return
         job.stop()
         self._button.setEnabled(False)
-        self._button.setText(txt.SPEED_STOPPING)
+        self._button.setText(speed_text.SPEED_STOPPING)
 
     def shutdown(self) -> None:
         """Stop the test and the server fetch: the page is closing.
@@ -303,7 +305,7 @@ class SpeedPanel(QWidget):
         if job is not None and not job.stopped:
             job.stop()
             self._button.setEnabled(False)
-            self._button.setText(txt.SPEED_STOPPING)
+            self._button.setText(speed_text.SPEED_STOPPING)
         self._facts_task.cancel()
 
     def is_running(self) -> bool:
@@ -326,7 +328,7 @@ class SpeedPanel(QWidget):
         self._error.setVisible(False)
         # No Qt parent: the panel may be deleted while the job runs, and a parent would take the
         # running thread down with it.
-        job = SpeedTestJob(self._service.speeds, choices, self._hardware())
+        job = SpeedTestJob(self._speeds, choices, self._hardware())
         job.step_started.connect(self._on_step_started)
         job.finished_ok.connect(self._on_test_done)
         job.finished_err.connect(self._on_test_failed)
@@ -340,7 +342,7 @@ class SpeedPanel(QWidget):
         self._set_running(False)
         reason = result.error if isinstance(result, ProbeResult) else None
         if reason is not None:
-            self._error.setText(txt.speed_test_failed(render(reason)))
+            self._error.setText(speed_text.speed_test_failed(render(reason)))
             self._error.setVisible(True)
             return
         self._error.setVisible(False)
@@ -352,7 +354,7 @@ class SpeedPanel(QWidget):
         self._set_running(False)
         if reason == ABORTED:
             return
-        self._error.setText(txt.speed_test_failed(reason_text(reason)))
+        self._error.setText(speed_text.speed_test_failed(reason_text(reason)))
         self._error.setVisible(True)
 
     def _on_job_ended(self) -> None:
@@ -362,16 +364,18 @@ class SpeedPanel(QWidget):
     def _set_running(self, running: bool) -> None:
         self._running = running
         self._button.setEnabled(True)
-        self._button.setText(txt.SPEED_STOP if running else txt.SPEED_TEST)
-        self._button.setToolTip(txt.SPEED_STOP_TOOLTIP if running else txt.SPEED_TEST_TOOLTIP)
-        self._status.setText(txt.SPEED_TESTING)
+        self._button.setText(speed_text.SPEED_STOP if running else speed_text.SPEED_TEST)
+        self._button.setToolTip(
+            speed_text.SPEED_STOP_TOOLTIP if running else speed_text.SPEED_TEST_TOOLTIP
+        )
+        self._status.setText(speed_text.SPEED_TESTING)
         self._status.setVisible(running)
         self._busy_bar.setVisible(running)
 
     def _on_step_started(self, step: str, model: str, number: int, total: int) -> None:
         """Say which step the running test is on."""
         if self._running:
-            self._status.setText(txt.speed_testing_step(step, model, number, total))
+            self._status.setText(speed_text.speed_testing_step(step, model, number, total))
 
     # ── server facts ───────────────────────────────────────────────────────
 
@@ -385,7 +389,7 @@ class SpeedPanel(QWidget):
         url = self._ollama_url
         if not url:
             return
-        self._facts_task.submit(lambda: self._service.ollama.snapshot(url), self._on_facts)
+        self._facts_task.submit(lambda: self._ollama.snapshot(url), self._on_facts)
 
     def _on_facts(self, _result: object, _error: object) -> None:
         """Redraw the block with the answer that arrived; asking again would be a fetch."""
@@ -399,7 +403,7 @@ class SpeedPanel(QWidget):
         self._nothing.setVisible(not has_models)
         if not has_models:
             return False
-        self._draw(self._service.speeds.speed_summary(choices, hardware=self._hardware()))
+        self._draw(self._speeds.speed_summary(choices, hardware=self._hardware()))
         return True
 
     # ── drawing ────────────────────────────────────────────────────────────
@@ -415,11 +419,11 @@ class SpeedPanel(QWidget):
                 self._draw_unmeasured(row, missing)
 
         if summary.class_set is None:
-            self._class_set.setText(txt.SPEED_CLASS_SET_TEST)
+            self._class_set.setText(speed_text.SPEED_CLASS_SET_TEST)
             self._class_set.setVisible(bool(summary.steps or summary.unmeasured))
         else:
             self._class_set.setText(
-                txt.speed_class_set(
+                speed_text.speed_class_set(
                     CLASS_SET_FILES, summary.class_set.low_s, summary.class_set.high_s
                 )
             )
@@ -427,9 +431,9 @@ class SpeedPanel(QWidget):
 
         self._draw_warnings(summary)
         self._date.setText(
-            txt.speed_from_runs(summary.sample_count, pages=summary.sample_pages)
-            or txt.speed_measured_at(summary.measured_at, on_battery=summary.on_battery)
-            or txt.SPEED_NEVER_MEASURED
+            speed_text.speed_from_runs(summary.sample_count, pages=summary.sample_pages)
+            or speed_text.speed_measured_at(summary.measured_at, on_battery=summary.on_battery)
+            or speed_text.SPEED_NEVER_MEASURED
         )
         self._date.setVisible(True)
 
@@ -437,11 +441,11 @@ class SpeedPanel(QWidget):
         """Draw a step that was measured here."""
         row.set_model(estimate.model)
         if estimate.outcome is StepOutcome.TOO_SLOW:
-            row.per_page.setText(txt.SPEED_TOO_SLOW)
+            row.per_page.setText(speed_text.SPEED_TOO_SLOW)
             row.per_page.setToolTip(estimate.message)
         else:
             row.per_page.setText(
-                txt.speed_per_page(estimate.per_page.low_s, estimate.per_page.high_s)
+                speed_text.speed_per_page(estimate.per_page.low_s, estimate.per_page.high_s)
             )
             row.per_page.setToolTip("")
         row.memory.setText(_memory_text(estimate.model))
@@ -450,9 +454,9 @@ class SpeedPanel(QWidget):
     def _draw_unmeasured(self, row: _StepRow, missing: UnmeasuredStep) -> None:
         """Draw a step that runs here but was never measured: the row stays, and says so."""
         row.set_model(missing.model)
-        row.per_page.setText(txt.speed_unmeasured_label(missing.band))
+        row.per_page.setText(speed_text.speed_unmeasured_label(missing.band))
         row.per_page.setToolTip(
-            "" if missing.band is None else txt.speed_expected_note(missing.band)
+            "" if missing.band is None else speed_text.speed_expected_note(missing.band)
         )
         row.memory.setText(_memory_text(missing.model))
         row.note.setText("")
@@ -461,20 +465,20 @@ class SpeedPanel(QWidget):
         detection = self._hardware()
         processor_model = self._processor_model(summary)
         self._card_line.setText(
-            txt.speed_card_not_used(processor_model, _card_text(detection))
+            speed_text.speed_card_not_used(processor_model, _card_text(detection))
             if processor_model
             else ""
         )
         self._card_line.setVisible(bool(processor_model))
         self._too_slow.setVisible(summary.too_slow)
-        self._busy.setText(txt.SPEED_BUSY)
+        self._busy.setText(speed_text.SPEED_BUSY)
         self._busy.setVisible(summary.shared)
-        self._swaps.setText(txt.speed_swaps(summary.swap_load_s))
+        self._swaps.setText(speed_text.speed_swaps(summary.swap_load_s))
         self._swaps.setVisible(summary.swaps)
-        self._out_of_date.setText(txt.speed_out_of_date(summary.measured_at))
+        self._out_of_date.setText(speed_text.speed_out_of_date(summary.measured_at))
         self._out_of_date.setVisible(summary.out_of_date and bool(summary.measured_at))
         host = detection.host if detection is not None else None
-        self._remote.setText(txt.speed_remote(host) if host else "")
+        self._remote.setText(speed_text.speed_remote(host) if host else "")
         self._remote.setVisible(bool(host))
 
     def _card_note(self, on_card: float | None) -> str:
@@ -482,7 +486,7 @@ class SpeedPanel(QWidget):
         detection = self._hardware()
         if detection is None or detection.gpu_name is None or on_card is None:
             return ""
-        return txt.SPEED_ON_CARD if on_card > 0 else txt.SPEED_ON_PROCESSOR
+        return speed_text.SPEED_ON_CARD if on_card > 0 else speed_text.SPEED_ON_PROCESSOR
 
     def _processor_model(self, summary: SpeedSummary) -> str:
         """Return the model Ollama ran on the processor although a card was found, or ``""``."""
@@ -495,7 +499,7 @@ class SpeedPanel(QWidget):
 
     def _choices(self) -> SpeedChoices:
         """Return the models the page shows now, as the test and the estimate need them."""
-        return self._service.speeds.choices(self._settings_provider())
+        return self._speeds.choices(self._settings_provider())
 
     def _hardware(self) -> HardwareDetection | None:
         """Return this computer as the page resolved it, or ``None`` while it is unknown."""
@@ -511,7 +515,7 @@ def _memory_text(tag: str) -> str:
     spec = find_spec(tag)
     if spec is None or spec.memory_gb is None:
         return ""
-    return txt.speed_memory(spec.memory_gb)
+    return speed_text.speed_memory(spec.memory_gb)
 
 
 def _card_text(detection: HardwareDetection | None) -> str:

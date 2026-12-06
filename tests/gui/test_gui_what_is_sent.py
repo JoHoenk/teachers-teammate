@@ -33,6 +33,7 @@ from teachers_teammate.texts.privacy import (
     stage_tooltip,
 )
 from teachers_teammate.gui import _html, _theme
+from teachers_teammate.gui._queue_model import QueueModel
 from teachers_teammate.gui._results_table import ResultsTable
 from teachers_teammate.gui._what_is_sent_dialog import WhatIsSentDialog, highlighted_html
 
@@ -306,9 +307,10 @@ def test_results_table_puts_the_stage_tooltip_on_the_stage_cells(qtbot) -> None:
     When   set_stage_tooltips() is called
     Then   the proofreading and content-review cells say where their text goes
     """
-    table = ResultsTable(sent_location=stored_location)
+    queue = QueueModel()
+    table = ResultsTable(queue, sent_location=stored_location)
     qtbot.addWidget(table)
-    table.set_queue([_row()])
+    queue.set_queue([_row()])
 
     table.set_stage_tooltips(
         {"correction": "Sent to Mistral (EU), names hidden", "evaluation": "Stays here"}
@@ -328,9 +330,10 @@ def test_results_table_keeps_its_own_message_below_the_stage_line(qtbot) -> None
     When   the stage tooltip is set afterwards
     Then   the cell shows the stage line and the unclear count, neither replacing the other
     """
-    table = ResultsTable(sent_location=stored_location)
+    queue = QueueModel()
+    table = ResultsTable(queue, sent_location=stored_location)
     qtbot.addWidget(table)
-    table.set_queue(
+    queue.set_queue(
         [
             _row(
                 unclear_count=1,
@@ -369,9 +372,10 @@ def test_the_tooltip_says_how_the_stored_result_was_sent(qtbot) -> None:
     When   the row is shown and the stage tooltip is set
     Then   the cell shows how the result was sent and what to do about it, not the setting too
     """
-    table = ResultsTable(sent_location=stored_location)
+    queue = QueueModel()
+    table = ResultsTable(queue, sent_location=stored_location)
     qtbot.addWidget(table)
-    table.set_queue([_row(sent={Stage.CORRECTION: _sent_status(other=True)})])
+    queue.set_queue([_row(sent={Stage.CORRECTION: _sent_status(other=True)})])
     table.set_stage_tooltips({"correction": "Sent to Mistral (EU), names hidden"})
 
     correction = table.item(0, ResultsTable._COL_CORRECTION)
@@ -389,9 +393,10 @@ def test_the_tooltip_of_a_result_made_here_says_so(qtbot) -> None:
     When   the row is shown
     Then   the cell has no tooltip
     """
-    table = ResultsTable(sent_location=stored_location)
+    queue = QueueModel()
+    table = ResultsTable(queue, sent_location=stored_location)
     qtbot.addWidget(table)
-    table.set_queue([_row(sent={Stage.CORRECTION: _sent_status(provider="ollama")})])
+    queue.set_queue([_row(sent={Stage.CORRECTION: _sent_status(provider="ollama")})])
 
     correction = table.item(0, ResultsTable._COL_CORRECTION)
     assert correction is not None
@@ -405,12 +410,13 @@ def test_a_stage_without_a_record_loses_its_sent_line(qtbot) -> None:
     When   the store reports no record for that stage any more (a re-run or an edit)
     Then   the line is gone and the stage line takes its place
     """
-    table = ResultsTable(sent_location=stored_location)
+    queue = QueueModel()
+    table = ResultsTable(queue, sent_location=stored_location)
     qtbot.addWidget(table)
-    table.set_queue([_row(sent={Stage.CORRECTION: _sent_status()})])
+    queue.set_queue([_row(sent={Stage.CORRECTION: _sent_status()})])
     table.set_stage_tooltips({"correction": "Sent to Mistral (EU), names hidden"})
 
-    table.update_row(_row())
+    queue.update_row(_row())
 
     correction = table.item(0, ResultsTable._COL_CORRECTION)
     assert correction is not None
@@ -425,9 +431,10 @@ def test_the_tooltip_tells_hiding_that_found_nothing_from_hiding_that_was_off(qt
     Then   the first says no names were found, the second that names went as written
     """
     searched = SentStatus(SentRecord(provider="mistral_eu", model="m", hiding_on=True, privacy="p"))
-    table = ResultsTable(sent_location=stored_location)
+    queue = QueueModel()
+    table = ResultsTable(queue, sent_location=stored_location)
     qtbot.addWidget(table)
-    table.set_queue(
+    queue.set_queue(
         [
             _row("/tmp/a.pdf", "a.pdf", sent={Stage.CORRECTION: searched}),
             _row("/tmp/b.pdf", "b.pdf", sent={Stage.CORRECTION: _sent_status(names_hidden=0)}),
@@ -495,9 +502,10 @@ def test_the_context_menu_asks_what_is_sent(qtbot, monkeypatch) -> None:
     When   the context menu is opened on it
     Then   the entry says "What is sent for this file…" and the preview entry is gone
     """
-    table = ResultsTable(sent_location=stored_location)
+    queue = QueueModel()
+    table = ResultsTable(queue, sent_location=stored_location)
     qtbot.addWidget(table)
-    table.set_queue([_row("/tmp/src-a", "a.pdf")])
+    queue.set_queue([_row("/tmp/src-a", "a.pdf")])
     entries: list[str] = []
 
     class _FakeMenu:

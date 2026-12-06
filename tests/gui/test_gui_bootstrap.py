@@ -12,10 +12,10 @@ import sys
 import pytest
 from PySide6.QtWidgets import QApplication, QWidget
 
-from teachers_teammate.gui import _main_window
+from teachers_teammate.gui import _app_bootstrap, _main_window
 from teachers_teammate.gui import composition as gui_composition
 from teachers_teammate.gui._app_bootstrap import create_app, finish_process
-from teachers_teammate.gui._main_window import main_gui
+from teachers_teammate.gui._app_bootstrap import main_gui
 from teachers_teammate.gui.composition import build_main_window
 
 from ._gui_harness import assert_no_running_threads, neutralize_gui_threads
@@ -98,8 +98,12 @@ def test_the_window_is_built_after_this_computers_names_are_looked_up(monkeypatc
            network to say where a step runs
     """
     order: list[str] = []
+    groups = object()
     monkeypatch.setattr(gui_composition, "warm_up_own_host_names", lambda: order.append("lookup"))
-    monkeypatch.setattr(gui_composition, "build_app_services", lambda: order.append("services"))
+    monkeypatch.setattr(
+        gui_composition, "build_app_services", lambda: order.append("services") or None
+    )
+    monkeypatch.setattr(gui_composition, "window_services", lambda _services: groups)
     monkeypatch.setattr(gui_composition, "MainWindow", lambda **_kw: order.append("window"))
 
     gui_composition.build_main_window()
@@ -197,7 +201,7 @@ def test_the_gui_entry_point_injects_the_add_on_folder_first(qtbot, monkeypatch)
     Then   the add-on folder is injected before the window is built
     """
     calls: list[str] = []
-    monkeypatch.setattr(_main_window, "inject_addon_packages_dir", lambda: calls.append("inject"))
+    monkeypatch.setattr(_app_bootstrap, "inject_addon_packages_dir", lambda: calls.append("inject"))
     monkeypatch.setattr(QApplication, "exec", lambda self: 0)
     monkeypatch.setattr(sys, "exit", lambda *a: None)
 
@@ -219,7 +223,7 @@ def test_the_default_window_factory_builds_the_window(qtbot) -> None:
     When   the default factory runs
     Then   it builds the window with services of its own, with nothing looked up globally
     """
-    main = _main_window._default_window_factory()
+    main = _app_bootstrap._default_window_factory()
     qtbot.addWidget(main)
 
     assert isinstance(main, _main_window.MainWindow)

@@ -25,7 +25,6 @@ from PySide6.QtWidgets import (
 )
 
 from ...texts import check as check_text
-from ...texts import review as txt
 from .. import _theme
 
 
@@ -67,7 +66,9 @@ class NextStepStrip(QWidget):
     def set_ready(self, ready: bool) -> None:
         """Say whether proofreading is set up: the button proofreads, or opens the settings."""
         self._ready = ready
-        self.button.setText(txt.PROOFREAD_THIS_DOCUMENT if ready else check_text.NEXT_STEP_SET_UP)
+        self.button.setText(
+            check_text.PROOFREAD_THIS_DOCUMENT if ready else check_text.NEXT_STEP_SET_UP
+        )
         self.button.setToolTip("" if ready else check_text.NEXT_STEP_SET_UP_TIP)
 
     @property

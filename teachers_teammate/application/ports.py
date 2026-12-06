@@ -45,6 +45,7 @@ if TYPE_CHECKING:
     from ..domain.evaluation import EvaluationOutcome
     from ..domain.formatted_text import TextFormat
     from ..domain.input_payload import InputPayload
+    from ..domain.language import Language
     from ..domain.local_models import LocalModel
     from ..domain.model_listing import ModelListing
     from ..domain.ollama_discovery import DiscoveredServer, WaitDetail
@@ -455,6 +456,14 @@ class AddonPackages(Protocol):
 
         The import caches are refreshed first: a package installed while the app runs is
         otherwise reported missing until the next start.
+        """
+        ...
+
+    def make_importable(self) -> None:
+        """Put the packages folder on ``sys.path``, so what was just installed imports.
+
+        Called after an install or a model download: the steps that follow, and the widgets
+        that show them, import the new package in this run rather than after a restart.
         """
         ...
 
@@ -956,7 +965,7 @@ class PagePreparer(Protocol):
 class PageReader(Protocol):
     """One reading engine: a prepared page in, the text it holds and where that text sits."""
 
-    def read(self, image: Path, *, language: str) -> PageReading:
+    def read(self, image: Path, *, language: Language) -> PageReading:
         """Return the page's text and the lines it stands on.
 
         ``language`` has no default: what a page is read as is the teacher's choice, and no

@@ -66,7 +66,7 @@ from ...domain.teacher_work import (
 from ...messages import render_all
 from ...texts import check as check_text
 from ...texts import compare as compare_text
-from ...texts import review as txt
+from ...texts import privacy as privacy_text
 from .. import _theme
 from .._export_menu import ExportKind
 from .._handles import (
@@ -170,9 +170,9 @@ class ViewKind(Enum):
 
 
 _VIEW_LABELS = {
-    ViewKind.READ: txt.VIEW_READ,
-    ViewKind.MARKED: txt.VIEW_MARKED,
-    ViewKind.FINAL: txt.VIEW_FINAL,
+    ViewKind.READ: check_text.VIEW_READ,
+    ViewKind.MARKED: check_text.VIEW_MARKED,
+    ViewKind.FINAL: check_text.VIEW_FINAL,
 }
 
 
@@ -268,7 +268,7 @@ class _SourceDialog(QDialog):
 
     def __init__(self, text: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle(txt.SOURCE_DIALOG_TITLE)
+        self.setWindowTitle(check_text.SOURCE_DIALOG_TITLE)
         self.resize(700, 500)
         layout = QVBoxLayout(self)
         self.view = QPlainTextEdit()
@@ -337,7 +337,7 @@ class CheckBody(QWidget):
         layout.setSpacing(2)
 
         self._show_scan_btn = QToolButton()
-        self._show_scan_btn.setText(txt.SHOW_SCAN)
+        self._show_scan_btn.setText(check_text.SHOW_SCAN)
         self._show_scan_btn.clicked.connect(self._on_show_scan)
         self._show_scan_btn.setVisible(False)
         layout.addWidget(self._show_scan_btn, 0, Qt.AlignmentFlag.AlignLeft)
@@ -491,9 +491,9 @@ class CheckBody(QWidget):
             return ""
         lost = self._doc is not None and self._doc.has_proofreading
         if lost and fix is ReadingFix.TOUCHED_CORRECTION:
-            return txt.READING_FIX_FELL_BACK
+            return check_text.READING_FIX_FELL_BACK
         if lost and fix is ReadingFix.NOT_CARRIED:
-            return txt.READING_FIX_NOT_CARRIED
+            return check_text.READING_FIX_NOT_CARRIED
         return self._notice
 
     def _request_placeholders(self, doc: CheckDocument) -> None:
@@ -644,7 +644,7 @@ class CheckBody(QWidget):
         self.final_view.set_task_ranges(self._task_in_corrected(doc), plain=plain)
         self.read_view.set_task_ranges(doc.task_segments, plain=doc.raw_plain)
         self.marked_view.show_document(doc, self._masking, chosen=chosen)
-        self.panel.set_note("" if self.final_view.mapped else txt.COULD_NOT_MARK)
+        self.panel.set_note("" if self.final_view.mapped else check_text.COULD_NOT_MARK)
 
     def _task_in_corrected(self, doc: CheckDocument) -> tuple[tuple[int, int], ...]:
         """Return the printed text's spans in the corrected text, as *Final text* shows it.
@@ -728,13 +728,13 @@ class CheckBody(QWidget):
         if locked:
             reason = self._lock
         elif masked:
-            reason = txt.SHOW_NAMES_TO_CHANGE
+            reason = check_text.SHOW_NAMES_TO_CHANGE
         # The box holds a text that is not the transcription; typing there would store the
         # placeholders in what the teacher wrote.
-        read_reason = self._lock if locked else (txt.SHOW_NAMES_TO_CHANGE if sent else "")
+        read_reason = self._lock if locked else (check_text.SHOW_NAMES_TO_CHANGE if sent else "")
         self.read_view.set_editable(
             not (locked or sent or reading_fix),
-            reason=read_reason or txt.READING_FIX_WARNING,
+            reason=read_reason or check_text.READING_FIX_WARNING,
         )
         self.final_view.set_editable(not (locked or masked), reason=reason)
         self.panel.set_editable(not (locked or masked), reason=reason)
@@ -765,16 +765,16 @@ class CheckBody(QWidget):
             self.banner.show_message(self._lock)
             return
         if self._masking.error:
-            self.banner.show_message(self._masking.note(), action=txt.SHOW_NAMES)
+            self.banner.show_message(self._masking.note(), action=check_text.SHOW_NAMES)
             return
         if self._notice:
             self.banner.show_message(self._notice)
             return
         if doc.has_proofreading and not self._edit_allowed:
             self.banner.show_message(
-                txt.READING_FIX_WARNING,
-                action=txt.EDIT_ANYWAY,
-                reason=txt.SHOW_NAMES_TO_CHANGE if self._masking.enabled else "",
+                check_text.READING_FIX_WARNING,
+                action=check_text.EDIT_ANYWAY,
+                reason=check_text.SHOW_NAMES_TO_CHANGE if self._masking.enabled else "",
             )
             return
         if doc.warnings:
@@ -1112,10 +1112,10 @@ class CheckPage(QWidget):
 
         layout.addWidget(self._build_switch())
 
-        self._checked_btn = QPushButton(txt.MARK_AS_CHECKED)
+        self._checked_btn = QPushButton(check_text.MARK_AS_CHECKED)
         self._checked_btn.setObjectName(CHECKED_BUTTON)
         self._checked_btn.setCheckable(True)
-        self._checked_btn.setToolTip(txt.CHECKED_TOOLTIP)
+        self._checked_btn.setToolTip(check_text.CHECKED_TOOLTIP)
         self._checked_btn.setEnabled(False)
         self._checked_btn.clicked.connect(self.checked_toggled)
         layout.addWidget(self._checked_btn)
@@ -1126,7 +1126,7 @@ class CheckPage(QWidget):
 
     def _build_header_tools(self, layout: QHBoxLayout) -> None:
         """Add what the header offers about the document: the names, more, and Copy."""
-        self._again_btn = QPushButton(txt.PROOFREAD_AGAIN)
+        self._again_btn = QPushButton(check_text.PROOFREAD_AGAIN)
         _theme.set_role(self._again_btn, _theme.Role.PRIMARY)
         self._again_btn.clicked.connect(self.proofread_requested)
         self._again_btn.setVisible(False)
@@ -1139,8 +1139,8 @@ class CheckPage(QWidget):
         self._compare_btn.setVisible(False)
         layout.addWidget(self._compare_btn)
 
-        self._hide_names_box = QCheckBox(txt.HIDE_PERSONAL_INFO_BUTTON)
-        self._hide_names_box.setToolTip(txt.HIDE_PERSONAL_INFO_BUTTON_TIP)
+        self._hide_names_box = QCheckBox(privacy_text.HIDE_PERSONAL_INFO_BUTTON)
+        self._hide_names_box.setToolTip(privacy_text.HIDE_PERSONAL_INFO_BUTTON_TIP)
         self._hide_names_box.setChecked(True)
         self._hide_names_box.toggled.connect(self._on_hide_names_toggled)
         layout.addWidget(self._hide_names_box)
@@ -1204,7 +1204,9 @@ class CheckPage(QWidget):
 
     def _build_more_menu(self) -> QMenu:
         menu = QMenu(self)
-        self._source_action = present(menu.addAction(txt.SHOW_MARKDOWN_SOURCE), "source entry")
+        self._source_action = present(
+            menu.addAction(check_text.SHOW_MARKDOWN_SOURCE), "source entry"
+        )
         self._source_action.triggered.connect(self._show_source)
         return menu
 
@@ -1309,7 +1311,7 @@ class CheckPage(QWidget):
         """
         doc = self._doc
         label = doc.work.checked_label if doc is not None else ""
-        self._checked_btn.setText(txt.checked_button_label(label))
+        self._checked_btn.setText(check_text.checked_button_label(label))
         self._checked_btn.setChecked(bool(label))
         self._checked_btn.setEnabled(
             doc is not None and not self._lock and bool(doc.transcription.strip())
@@ -1398,11 +1400,20 @@ class CheckPage(QWidget):
         It is the toggle and not the strip above the texts, so the texts stay where they are.
         """
         if not self._anonymized_available:
-            tip, label = txt.HIDE_PERSONAL_INFO_UNAVAILABLE_TIP, txt.HIDE_PERSONAL_INFO_BUTTON
+            tip, label = (
+                privacy_text.HIDE_PERSONAL_INFO_UNAVAILABLE_TIP,
+                privacy_text.HIDE_PERSONAL_INFO_BUTTON,
+            )
         elif self._masking.working:
-            tip, label = txt.HIDING_PERSONAL_INFO, txt.HIDE_PERSONAL_INFO_BUTTON_WORKING
+            tip, label = (
+                privacy_text.HIDING_PERSONAL_INFO,
+                privacy_text.HIDE_PERSONAL_INFO_BUTTON_WORKING,
+            )
         else:
-            tip, label = txt.HIDE_PERSONAL_INFO_BUTTON_TIP, txt.HIDE_PERSONAL_INFO_BUTTON
+            tip, label = (
+                privacy_text.HIDE_PERSONAL_INFO_BUTTON_TIP,
+                privacy_text.HIDE_PERSONAL_INFO_BUTTON,
+            )
         self._hide_names_box.setToolTip(tip)
         self._hide_names_box.setText(label)
 
@@ -1457,14 +1468,14 @@ class CheckPage(QWidget):
             action.setToolTip(
                 ""
                 if state.can_hide_names or not kind.is_anonymized
-                else txt.HIDE_PERSONAL_INFO_UNAVAILABLE_TIP
+                else privacy_text.HIDE_PERSONAL_INFO_UNAVAILABLE_TIP
             )
         for kind, action in self._save_actions.items():
             action.setEnabled(state.allows_save(kind))
             action.setToolTip(
                 ""
                 if state.can_hide_names or kind is not ExportKind.TEXT_ANONYMIZED
-                else txt.HIDE_PERSONAL_INFO_UNAVAILABLE_TIP
+                else privacy_text.HIDE_PERSONAL_INFO_UNAVAILABLE_TIP
             )
 
     def show_copied(self) -> None:

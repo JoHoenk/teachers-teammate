@@ -296,6 +296,7 @@ AI_RESOURCES_API = frozenset(
         "ProofreadingPlace",
         "SetupAnswers",
         "SetupPlan",
+        "SetupService",
     }
 )
 
@@ -304,7 +305,6 @@ AI_RESOURCES_API = frozenset(
 AI_RESOURCES_ROOT_ONLY = frozenset(
     {
         "MeasuringConditions",
-        "SetupService",
         "SpeedTest",
         "SpeedTestParts",
         "ThisComputer",
@@ -495,6 +495,7 @@ DOCUMENTS_API = frozenset(
         "WorkNotSavedError",
         "WouldOverwriteInput",
         "DocxExport",
+        "AnonymizeText",
         # Checking one document
         "CheckDocument",
         "mark_for_cursor",

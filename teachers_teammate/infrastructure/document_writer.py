@@ -42,12 +42,5 @@ class OutputFiles:
             document.path.write_text(text, encoding="utf-8")
             return
         DocxDocumentCreator(fmt=document.layout, labels_language=document.labels_language).create(
-            document.transcription,
-            document.corrected,
-            document.path,
-            document.title,
-            source_image=document.source_image,
-            text_format=document.text_format,
-            review=document.review,
-            task=document.task,
+            document
         )

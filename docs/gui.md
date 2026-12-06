@@ -495,8 +495,8 @@ through `ComparisonCandidates`, reads and asks through `ModelComparisonService`,
 `gui/setup/` is a `QWizard` that asks what only the teacher knows and writes the settings once. It
 opens on a first start (no settings file), once after an update (`SettingsFile` keeps the
 last-run version under `gui/app_version`) and from **Tools → Setup Assistant…**.
-`SetupLauncher.open(first_start=...)` builds the `SetupContext` (panel settings, application
-service, the main window's `PullManager`, system language on a first start) and applies what
+`SetupLauncher.open(first_start=...)` builds the `SetupContext` (panel settings, the services its
+pages ask, the main window's `PullManager`, system language on a first start) and applies what
 `SetupAssistant.committed` returns.
 
 ### Page order
@@ -651,7 +651,7 @@ whether the text has words the student crossed out.
 | no proofreading, the run does not hide names, the eye is off | `AS_WRITTEN` | the transcription |
 | no proofreading, the run hides names, no add-on | `UNAVAILABLE` | the transcription |
 
-The run's setting (*Remove personal info*, `Config.anonymization_enabled`) reaches the tab through
+The run's setting (*Remove personal info*, `Config.anonymizer.enabled`) reaches the tab through
 `CheckPage.set_display_anonymized_available(run_hides=)`, which `PrivacyViewController.refresh_availability()`
 calls on every data-flow change. A stored proofreading is answered from its own record
 (`SentRecord.hiding_on`), never from today's setting.
@@ -727,12 +727,12 @@ or a widget:
   the step hides names. Without `anonymize`, the text is reported as written.
 - An internal memo anonymizes each distinct text once, so all sections share one spaCy pass, and
   the shared anonymization cache answers repeats.
-- `preview_extracted` (set from `config.anonymization_enabled`) adds the anonymized extracted text
+- `preview_extracted` (set from `config.anonymizer.enabled`) adds the anonymized extracted text
   for the comparison tab.
 - `DocumentQueries.describe_sent_texts()` supplies `anonymize` (`None` when removal is off) and
   fills `correction` / `evaluation_prompt` with the stages' own code (`_sent_correction`,
   `_sent_evaluation_prompt`), so the dialog cannot drift from a run. A `SentText` carries the
-  requests as data; `texts/review.py:prompts_block()` words them. `SentTexts` adds `flow.level`,
+  requests as data; `texts/prompts.py:prompts_block()` words them. `SentTexts` adds `flow.level`,
   the raw and anonymized texts, and `stored` (the file's `DocumentStateView.sent`) to compare with
   what was already sent.
 

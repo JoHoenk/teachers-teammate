@@ -30,7 +30,8 @@ from PySide6.QtWidgets import (
 from ..application.documents import SentText, SentTexts
 from ..domain.data_location import SentRecord, StageLocation
 from ..texts import app, privacy
-from ..texts import review as txt
+from ..texts import privacy as privacy_text
+from ..texts import prompts as prompt_text
 from ..texts.privacy import level_text
 from . import _theme
 from ._data_flow_summary import level_tone
@@ -88,7 +89,8 @@ class _SentSection(QGroupBox):
         self._prompt.setReadOnly(True)
         self._prompt.setObjectName("sent_prompt")
         self._prompt.setPlainText(
-            txt.prompts_block(section.instructions, section.notes) or privacy.NO_INSTRUCTIONS
+            prompt_text.prompts_block(section.instructions, section.notes)
+            or privacy.NO_INSTRUCTIONS
         )
         self._prompt.setVisible(False)
         layout.addWidget(self._prompt)
@@ -231,7 +233,7 @@ class WhatIsSentDialog(QDialog):
     def stored_lines(self) -> list[str]:
         """Return one line per stored result, saying how it was sent (empty when none is)."""
         return [
-            txt.stored_result_line(stage, status, self._sent_location(status.record))
+            privacy_text.stored_result_line(stage, status, self._sent_location(status.record))
             for stage, status in self._report.stored.items()
         ]
 

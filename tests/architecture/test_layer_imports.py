@@ -22,6 +22,7 @@ import sys
 from pathlib import Path
 
 from tests._repo import package_root, repo_root, tools_root
+from tests.architecture._imports import absolute_module
 
 #: The modules that build the concrete classes and hand them to the adapters.  They may import
 #: ``infrastructure``; every other adapter module may not.
@@ -94,15 +95,6 @@ def _layer_of(parts: list[str], package: Path) -> str:
     raise AssertionError(f"{first} is in no layer: add it to teachers_teammate/BUILD and here")
 
 
-def _absolute_module(node: ast.ImportFrom, relative_to: list[str]) -> str:
-    """Return the dotted module an ``import from`` names, relative levels resolved."""
-    if not node.level:
-        return node.module or ""
-    base = [_PACKAGE, *relative_to]
-    base = base[: len(base) - (node.level - 1)]
-    return ".".join([*base, *([node.module] if node.module else [])])
-
-
 def _imported_modules(path: Path, relative_to: list[str]) -> list[list[str]]:
     """Return the dotted paths (below the package) of every package import in *path*."""
     found: list[list[str]] = []
@@ -110,7 +102,7 @@ def _imported_modules(path: Path, relative_to: list[str]) -> list[list[str]]:
         if isinstance(node, ast.Import):
             names = [alias.name for alias in node.names]
         elif isinstance(node, ast.ImportFrom):
-            module = _absolute_module(node, relative_to)
+            module = absolute_module(node, relative_to)
             names = [module, *(f"{module}.{alias.name}" for alias in node.names)]
         else:
             continue
@@ -126,7 +118,7 @@ def _re_exports(path: Path, relative_to: list[str]) -> list[tuple[str, str]]:
     found: list[tuple[str, str]] = []
     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
         if isinstance(node, ast.ImportFrom):
-            module = _absolute_module(node, relative_to)
+            module = absolute_module(node, relative_to)
             found += [(alias.name, module) for alias in node.names if alias.asname == alias.name]
     return found
 
@@ -151,7 +143,7 @@ def _imported(path: Path, relative_to: list[str]) -> dict[str, str]:
     found: dict[str, str] = {}
     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
         if isinstance(node, ast.ImportFrom):
-            module = _absolute_module(node, relative_to)
+            module = absolute_module(node, relative_to)
             if module.split(".")[0] == _PACKAGE:
                 found.update({(alias.asname or alias.name): module for alias in node.names})
     return found
@@ -354,42 +346,9 @@ CROSSINGS: dict[tuple[str, str], frozenset[str]] = {
     ("presentation", "composition root"): frozenset(
         {
             "cli.py",
-            "gui/_addon_installer_dialog.py",
-            "gui/_anonymizer_config_widget.py",
             "gui/_app_bootstrap.py",
-            "gui/_check_controller.py",
-            "gui/_compare_launcher.py",
-            "gui/_config_panel.py",
             "gui/_errors.py",
-            "gui/_export_controller.py",
-            "gui/_flow_confirm.py",
-            "gui/_hardware_profile_selector.py",
-            "gui/_install_round.py",
-            "gui/_main_window.py",
-            "gui/_model_guidance.py",
-            "gui/_ocr_config_selector.py",
-            "gui/_ollama_status_line.py",
-            "gui/_preprocess_preview.py",
-            "gui/_privacy_view_controller.py",
-            "gui/_pull_manager.py",
-            "gui/_readiness_controller.py",
-            "gui/_run_controller.py",
-            "gui/_run_start.py",
             "gui/_settings_file.py",
-            "gui/_settings_launcher.py",
-            "gui/_setup_launcher.py",
-            "gui/settings/_ai_service_section.py",
-            "gui/settings/_computer_box.py",
-            "gui/settings/_credentials.py",
-            "gui/settings/_page.py",
-            "gui/settings/_server_search_dialog.py",
-            "gui/settings/_speed_panel.py",
-            "gui/settings/addons/_detection.py",
-            "gui/settings/addons/_name_detection_tab.py",
-            "gui/settings/addons/_ollama_models_tab.py",
-            "gui/settings/addons/_providers_tab.py",
-            "gui/settings/addons/_reading_models_tab.py",
-            "gui/setup/_context.py",
         }
     ),
 }

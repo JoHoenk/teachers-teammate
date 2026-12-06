@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from teachers_teammate.domain.language import Language
 from teachers_teammate.domain.ocr_prompt import get_ocr_prompt
 from teachers_teammate.exceptions import OCRError
 from teachers_teammate import composition
@@ -83,7 +84,7 @@ def test_the_model_sends_the_request_the_app_sends(tmp_path: Path, fake: FakeOll
     """
     page = _page(tmp_path)
 
-    OllamaOCRProcessor(TAG, OllamaClient(fake.url)).process_image(page, "German")
+    OllamaOCRProcessor(TAG, OllamaClient(fake.url)).process_image(page, Language("German"))
     engine.Model(_readings(fake), TAG).read(page, "German")
 
     asked_by_the_app, asked_by_the_tool = _chats(fake)

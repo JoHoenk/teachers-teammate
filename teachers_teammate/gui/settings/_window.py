@@ -147,7 +147,7 @@ class SettingsWindow(QDialog):
         self._container_layouts: dict[SettingsPage, QVBoxLayout] = {}
         self._restore_all = False
         #: The API keys as edited here: used right away, stored on OK, undone otherwise.
-        self._key_drafts = ApiKeyDrafts(context.app_service, parent=self)
+        self._key_drafts = ApiKeyDrafts(context.ai.providers, context.ai.keys, parent=self)
 
         self._build()
         self._restore_geometry()
@@ -295,7 +295,13 @@ class SettingsWindow(QDialog):
         context = self._context
         return SettingsContext(
             settings=dict(self._working),
-            app_service=context.app_service,
+            ai=context.ai,
+            reader=context.reader,
+            anonymization=context.anonymization,
+            addons=context.addons,
+            stored=context.stored,
+            run=context.run,
+            ollama=context.ollama,
             language=context.language,
             anonymizer_config=context.anonymizer_config,
             acknowledgements=context.acknowledgements,
@@ -466,7 +472,7 @@ class SettingsWindow(QDialog):
         for built in self._pages.values():
             built.shutdown()
         if result != QDialog.DialogCode.Accepted:
-            discard_key_drafts(self._key_drafts, self._context.app_service)
+            discard_key_drafts(self._key_drafts, self._context.ai.providers)
         qs = app_settings()
         qs.setValue(GEOMETRY_KEY, self.saveGeometry())
         qs.setValue(LAST_PAGE_KEY, self.current_page().value)

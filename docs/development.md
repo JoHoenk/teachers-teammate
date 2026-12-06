@@ -183,7 +183,7 @@ Three questions, three answers, one owner each:
 | How long will a run take? | the estimate from the store | `application/ai_resources/_speed.py` |
 | How long is left? | the pace of the run so far | `gui/_run_status.py` |
 
-No widget computes a duration: `texts/review.py` formats the figures the service returns, and
+No widget computes a duration: `texts/speed.py` formats the figures the service returns, and
 `gui/_run_status.py` turns them into the note on the progress bar.
 
 ### Where the teacher sees it
@@ -830,7 +830,8 @@ and **Original page** (`"none"`).  `infrastructure/preprocessing/` holds all of 
   source's DPI, whether the file carries camera tags, and a dict of measurements one step
   leaves for the later ones) and `StepPipeline`, which implements `ImagePreprocessor`: load once
   (`image_io.read_image`, which applies the EXIF rotation tag), run the steps, list the names of
-  the steps that *acted*, write `<stem>_preprocessed.png`, put the DPI back.  With `save_steps`
+  the steps that *acted*, write `<stem>_preprocessed.png`, put the DPI back.  Its answer is a
+  `PreparedPage`: the file to read and the names of the steps.  With `save_steps`
   every acting step also leaves a JPEG snapshot.  An **empty list** is "Original page": the file
   is returned untouched — except a photo whose EXIF orientation is not 1, which is decoded
   (that applies the turn) and written as a PNG; the listed name is then `turned by tag`.
@@ -892,7 +893,7 @@ store reaches the key through the `KeyFacts` port
 empty temporary one).
 
 **How to change it.**  A new step is a `Step` in `auto_steps`, with its gate and a named
-constant, a `STEP_LABELS` entry in `texts/review.py` if it is worth a word in the preview
+constant, a `STEP_LABELS` entry in `texts/check.py` if it is worth a word in the preview
 caption, and an `AUTO_VERSION` bump.  It gets **no switch of its own**.  A step's `reason` text
 ("tilt 1.4°") goes to the debug log only.
 
@@ -1260,7 +1261,7 @@ so it is stored with the result:
   whose result is not stored (`_without_orphan_sent`) and keeps the recognised text, so a
   stray record never costs a new reading; `DocumentStateView.sent` only lists stages that are
   done, so a stage `reconciled_view()` marks stale shows no line.
-- The wording lives in `texts/review.py` (`_how_sent` builds the phrase once; `sent_lines`
+- The wording lives in `texts/privacy.py` (`_how_sent` builds the phrase once; `sent_lines`
   and `stored_result_line` frame it for the tooltip and the dialog);
   `GUI` writes the cells' lines from `view.sent` after every load, including the one after a file is done; the dialog shows one line per stored result in a grey block at the
   top of the *What is sent* tab (`stored_lines()`, `objectName="stored_results"`).
@@ -1628,7 +1629,7 @@ wherever the model left the paragraph structure alone.
 **Corrections only.**  *Corrections only (faster)* sends step ① alone, whatever the model's
 profile says: `ProofreadContext.corrections_only` makes `TextFirstExchange.proofread` return after ① with
 `review=None`, and `max_text_chars` then reports ①'s limit, because a corrections-only text goes
-out in fewer pieces.  The flag is `Config.correction_output == "text"`; there is no separate key
+out in fewer pieces.  The flag is `Config.proofreading.output_mode == "text"`; there is no separate key
 and no automatic fallback — a run that cannot answer ② or ③ keeps the corrected text and warns.
 
 **A partial answer is not a sample.**  When a review comes back but a report of step ② or ③
@@ -2167,7 +2168,8 @@ the license policy accepts); `it_core_news_sm` is CC BY-NC-SA (non-commercial), 
 Spanish and Italian documents are anonymized with the multilingual model like any other language
 without one.  The languages stay in `domain/language.py`.
 
-After a model download, `inject_packages_dir()` ensures the model is immediately usable.
+After a model download, `AddonService.make_importable()` puts the folder on `sys.path` and the
+model is immediately usable.
 `spacy.load("en_core_web_sm")` finds the model because `packages_dir` is on `sys.path`.
 
 ### Ollama models

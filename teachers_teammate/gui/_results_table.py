@@ -1,13 +1,13 @@
 """Results table: per-file per-stage status and duration.
 
-The table shows what the store says about each file (:class:`~..application.documents.QueueEntry`)
-and, on top of that, what the run is doing with it right now.  It keeps no texts of its own:
-an action that needs one reads the document through the service.
+The table shows the queue (:class:`~._queue_model.QueueModel`): what the store says about each file
+and what the run is doing with it right now.  It keeps no texts of its own: an action that needs
+one reads the document through the service.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, ClassVar
@@ -29,49 +29,16 @@ from PySide6.QtWidgets import (
 
 from ..application.documents import QueueEntry, StageState
 from ..domain.data_location import SentRecord, SentStatus, StageLocation
-from ..domain.formatted_text import PLAIN, TextFormat
-from ..domain.proofreading.review import CorrectionReview
-from ..domain.run_summary import FileOutcome, FileStatus
 from ..domain.stages import Stage
-from ..messages import render_all
 from ..texts import dialogs as dlg
 from ..texts import main_window as win
-from ..texts import review as txt
-from ..texts.run import stopped_message
+from ..texts import privacy as privacy_text
 from . import _handles, _theme
 from ._errors import show_failure
 from ._export_menu import build_export_menu
 from ._qt import present
+from ._queue_model import LiveState, QueueModel, is_cut_short
 from ._types import StageStatus
-
-
-def _warning_text(outcome: FileOutcome) -> str:
-    """Return what the row says about *outcome*: why it failed, or the remarks about it."""
-    if outcome.status is FileStatus.SAVED:
-        return render_all(outcome.warnings)
-    if outcome.status is FileStatus.STOPPED:
-        return stopped_message(outcome.stopped_stage)
-    return "" if outcome.error is None else str(outcome.error)
-
-
-@dataclass(frozen=True)
-class LiveState:
-    """What the run is doing with one file, drawn on top of what the store says.
-
-    The store's answer is the row; this is the run's, and it is replaced whenever the file
-    starts again or its result arrives.
-    """
-
-    stage: str = ""
-    """The stage that is running, or ``""`` while none is."""
-    finished: bool = False
-    """The run finished this file: its results are the run's, not an older cache's."""
-    failed: bool = False
-    skipped: bool = False
-    stopped: bool = False
-    stopped_stage: str = ""
-    warning: str = ""
-    duration_s: float | None = None
 
 
 class _HoverDelegate(QStyledItemDelegate):
@@ -137,36 +104,33 @@ class ResultsTable(QTableWidget):
 
     def __init__(
         self,
+        queue: QueueModel,
         parent: QWidget | None = None,
         *,
         sent_location: Callable[[SentRecord], StageLocation],
     ) -> None:
-        """Create the table.
+        """Create the table, showing *queue* from now on and whenever it changes.
 
         Args:
+            queue: The files of the run and what it is doing with them.
             parent: The widget the table lives in.
             sent_location: Says where a stored result was made.  The window passes the data-flow
                 service's answer, so the tooltip and the privacy badge cannot disagree.
         """
         super().__init__(0, 7, parent)
+        self._queue = queue
         self._sent_location = sent_location
-        #: What the store says about each file, keyed by source id.
-        self._rows: dict[str, QueueEntry] = {}
-        #: What the run is doing with each file, on top of its row.
-        self._live: dict[str, LiveState] = {}
-        #: Files a run will leave out because text recognition is off, and why.
-        self._skipped: dict[str, str] = {}
         #: Where the text of a stage goes, keyed by stage name; shown as a cell tooltip.
         self._stage_tooltips: dict[str, str] = {}
         self.setHorizontalHeaderLabels(
             [
-                txt.FILE_COLUMN,
-                txt.RECOGNITION_COLUMN,
-                txt.PROOFREADING_COLUMN,
-                txt.CONTENT_REVIEW_COLUMN,
-                txt.CHECKED_COLUMN,
-                txt.DURATION_COLUMN,
-                txt.OPEN_COLUMN,
+                win.FILE_COLUMN,
+                win.RECOGNITION_COLUMN,
+                win.PROOFREADING_COLUMN,
+                win.CONTENT_REVIEW_COLUMN,
+                win.CHECKED_COLUMN,
+                win.DURATION_COLUMN,
+                win.OPEN_COLUMN,
             ]
         )
         _header = present(self.horizontalHeader(), "header")
@@ -195,6 +159,7 @@ class ResultsTable(QTableWidget):
         self.viewport().setMouseTracking(True)
         self.setItemDelegate(_HoverDelegate(self))
         self.viewport().installEventFilter(_ViewportLeaveFilter(self))
+        queue.shown_by(self._show)
 
     def mouseMoveEvent(self, event: Any) -> None:
         row = self.indexAt(event.pos()).row()
@@ -209,192 +174,130 @@ class ResultsTable(QTableWidget):
     def get_output_dir(self) -> Path | None:
         return self._output_dir
 
-    # ── The store's answer ────────────────────────────────────────────────
+    # ── Showing the queue ─────────────────────────────────────────────────
 
-    def set_queue(self, rows: Sequence[QueueEntry]) -> None:
-        """Show *rows*: one row per file, as the store says it is.
+    def _show(self, source_ids: frozenset[str] | None) -> None:
+        """Draw what the queue changed: the rows of *source_ids*, or every row when ``None``.
 
-        The files that were selected stay selected: a refresh is not the teacher's choice.
+        The queue calls it one draw at a time, so a change made while a draw selects rows is
+        drawn afterwards.
         """
-        selected = set(self.selected_source_ids())
-        self.setRowCount(0)
-        self._row_by_source.clear()
-        self._rows = {row.source_id: row for row in rows}
-        # What the run did with a file survives a refresh: only the store's answer is new.
-        self._live = {sid: live for sid, live in self._live.items() if sid in self._rows}
-        self._skipped = {sid: why for sid, why in self._skipped.items() if sid in self._rows}
-        for row in rows:
-            index = self.rowCount()
-            self.insertRow(index)
-            self._row_by_source[row.source_id] = index
-            file_item = QTableWidgetItem(row.name)
-            file_item.setData(self._ROLE_SOURCE, row.source_id)
-            self.setItem(index, self._COL_FILE, file_item)
-            for col in (self._COL_OCR, self._COL_CORRECTION, self._COL_EVALUATION):
-                cell = QTableWidgetItem(win.PENDING_MARK)
-                cell.setForeground(QColor(_theme.MUTED))
-                cell.setFont(_theme.font(_theme.Role.SYMBOL))
-                self.setItem(index, col, cell)
-            self.setItem(index, self._COL_DURATION, QTableWidgetItem(""))
-            self.setItem(index, self._COL_CHECKED, QTableWidgetItem(""))
-            self._add_preview_button(index, row.source_id)
-            self._draw_row(row.source_id)
-        self.resizeColumnToContents(self._COL_FILE)
-        self._select_rows([self._row_by_source[sid] for sid in selected if sid in self._rows])
-
-    def update_row(self, row: QueueEntry) -> None:
-        """Replace what the store says about one file, keeping what the run did with it."""
-        if row.source_id not in self._row_by_source:
-            self._ensure_row(row.source_id, row.name)
-        self._rows[row.source_id] = row
-        self._draw_row(row.source_id)
-
-    def row_for(self, source_id: str) -> QueueEntry | None:
-        """Return what the store says about *source_id*, or ``None`` when it is not queued."""
-        return self._rows.get(source_id)
-
-    def has_text(self, source_id: str) -> bool:
-        """Whether *source_id* has a transcription to show or to send."""
-        row = self._rows.get(source_id)
-        return bool(row is not None and row.has_text)
-
-    def text_format_for_source(self, source_id: str) -> TextFormat:
-        """Return the notation of *source_id*'s texts (plain when not recorded)."""
-        row = self._rows.get(source_id)
-        return row.text_format if row is not None else "plain"
-
-    def review_for_source(self, source_id: str) -> CorrectionReview | None:
-        """Return *source_id*'s proofreading review, or ``None`` when it has none."""
-        row = self._rows.get(source_id)
-        return row.review if row is not None else None
-
-    # ── What the run is doing ─────────────────────────────────────────────
-
-    def mark_stage_running(self, source_id: str, stage: str) -> None:
-        """Show *stage* of *source_id* as running, on top of what the store says; ``""`` none."""
-        if source_id not in self._row_by_source:
+        if source_ids is None or not source_ids <= self._row_by_source.keys():
+            self._show_queue()
             return
-        self._live[source_id] = LiveState(stage=stage)
-        self._draw_row(source_id)
-
-    def mark_processing(self, source_id: str) -> None:
-        """Mark the recognition stage as running for the given file."""
-        self.mark_stage_running(source_id, Stage.OCR)
-
-    def add_result(self, outcome: FileOutcome, total_s: float) -> None:
-        """Show how the run ended for one file, on top of what the store says.
-
-        The stored row is refreshed separately (:meth:`update_row`), so the cells come from
-        the same place as on start-up; this only says what the run itself did.  *total_s* is how
-        long the file took, which the row shows beside it.
-        """
-        source_id = outcome.source_id
-        if source_id not in self._row_by_source:
-            self._ensure_row(source_id, outcome.name)
-        if outcome.status is FileStatus.SKIPPED:
-            self._skipped[source_id] = _warning_text(outcome)
-        self._live[source_id] = LiveState(
-            stage=self._live.get(source_id, LiveState()).stage,
-            finished=True,
-            failed=outcome.status is FileStatus.FAILED,
-            skipped=outcome.status is FileStatus.SKIPPED,
-            stopped=outcome.status is FileStatus.STOPPED,
-            stopped_stage=outcome.stopped_stage,
-            warning=_warning_text(outcome),
-            duration_s=None
-            if outcome.status in (FileStatus.SKIPPED, FileStatus.STOPPED)
-            else total_s,
-        )
-        self._draw_row(source_id)
-        self.resizeColumnToContents(self._COL_FILE)
+        for source_id in source_ids:
+            self._draw_row(source_id)
         self.resizeColumnToContents(self._COL_DURATION)
 
-    def set_skipped_sources(self, source_ids: Collection[str], reason: str = "") -> None:
-        """Show which queued files a run will leave out because text recognition is off.
+    def _show_queue(self) -> None:
+        """Draw every row of the queue, adding or dropping rows when its files changed.
 
-        A row in *source_ids* that has not started shows "skipped" in the recognition cell
-        (with *reason* as its tooltip); a row that was marked before and is no longer in
-        *source_ids* goes back to what the store says.  Idempotent: the readiness check calls
-        it after every answer.
+        The rows the teacher selected stay selected.
         """
-        wanted = dict.fromkeys(source_ids, reason)
-        if wanted == self._skipped:
-            return
-        self._skipped = wanted
-        for source_id in self._row_by_source:
+        selected = set(self.selected_source_ids())
+        wanted = self._queue.queued_source_ids()
+        if self._lay_out_rows(wanted):
+            self.resizeColumnToContents(self._COL_FILE)
+        for source_id in wanted:
             self._draw_row(source_id)
+        self.resizeColumnToContents(self._COL_DURATION)
+        self._select_rows(
+            [self._row_by_source[sid] for sid in selected if sid in self._row_by_source]
+        )
 
-    def clear_results(self) -> None:
+    def _lay_out_rows(self, wanted: list[str]) -> bool:
+        """Give the table one row per id of *wanted*, in that order; ``True`` when it changed."""
+        current = [self.source_id_for_row(row) for row in range(self.rowCount())]
+        if current == wanted:
+            return False
         self.setRowCount(0)
         self._row_by_source.clear()
-        self._rows.clear()
-        self._live.clear()
-        self._skipped.clear()
+        for source_id in wanted:
+            row = self._queue.row_for(source_id)
+            self._add_row(source_id, "" if row is None else row.name)
+        return True
+
+    def set_stage_tooltips(self, tooltips: dict[str, str]) -> None:
+        """Say where each stage's text goes; *tooltips* is keyed by stage name.
+
+        The text of a cell keeps its own message (an unclear count, a warning or an error):
+        the stage line is put in front of it, so neither replaces the other.
+        """
+        self._stage_tooltips = dict(tooltips)
+        self._queue.redraw()
 
     # ── Drawing one row ───────────────────────────────────────────────────
 
     def _draw_row(self, source_id: str) -> None:
         """Draw one row: the store's answer, with the run's state on top of it."""
         index = self._row_by_source.get(source_id)
-        row = self._rows.get(source_id)
+        row = self._queue.row_for(source_id)
         if index is None or row is None:
             return
-        live = self._live.get(source_id, LiveState())
+        live = self._queue.live_for(source_id)
         self._draw_stage_cells(index, row, live)
         self._draw_checked(index, row)
         self._draw_duration(index, live)
         self._draw_tint(index, live)
 
     def _draw_stage_cells(self, index: int, row: QueueEntry, live: LiveState) -> None:
-        """Draw the three stage cells of *index*."""
-        for col, stage, state in (
-            (self._COL_OCR, Stage.OCR, row.ocr),
-            (self._COL_CORRECTION, Stage.CORRECTION, row.correction),
-            (self._COL_EVALUATION, Stage.EVALUATION, row.evaluation),
+        """Draw the three stage cells of *index*; the queue says what each one is."""
+        statuses = self._queue.stage_statuses(row.source_id)
+        for (col, stage, state), status in zip(
+            (
+                (self._COL_OCR, Stage.OCR, row.ocr),
+                (self._COL_CORRECTION, Stage.CORRECTION, row.correction),
+                (self._COL_EVALUATION, Stage.EVALUATION, row.evaluation),
+            ),
+            statuses,
+            strict=True,
         ):
-            if stage == Stage.OCR and (live.skipped or row.source_id in self._skipped):
-                self._set_skipped_cell(index, live.warning or self._skipped.get(row.source_id, ""))
-                continue
-            if live.stage == stage and not live.finished:
+            if status is StageStatus.SKIPPED:
+                self._set_skipped_cell(
+                    index, live.warning or self._queue.skipped_reason(row.source_id)
+                )
+            elif status is StageStatus.RUNNING:
                 self._set_stage_cell(index, col, win.RUNNING_MARK, self._STAGE_ACTIVE_COLORS[col])
-                continue
-            if live.failed and live.stage == stage:
+            elif status is StageStatus.ERROR:
                 self._set_stage_cell(index, col, win.ERROR_MARK, _theme.ERROR)
                 if live.warning:
                     self._set_error_info_widget(index, col, live.warning)
-                continue
-            if live.stopped and self._is_cut_short(live, stage):
+            elif status is StageStatus.STOPPED:
                 self._set_stage_cell(index, col, win.STOPPED_TEXT, _theme.MUTED)
                 cell = self.item(index, col)
                 if cell is not None:
                     cell.setFont(_theme.font(_theme.Role.SMALL))
                 self._set_note(index, col, live.warning)
-                continue
-            if (
-                live.warning
-                and live.stage == stage
-                and not (live.failed or live.stopped)
-                and state in (StageState.DONE, StageState.KEPT)
-            ):
-                # The stage ran but fell back (e.g. the proofreading kept the original text).
-                # Only while the store still has its result: a result that went stale since
-                # shows as stale, not as the warning of the run that made it.
-                self._set_warning_info_widget(index, col, live.warning)
-                continue
-            if state in (StageState.DONE, StageState.KEPT):
-                colour = _theme.SUCCESS if live.finished else _theme.SUCCESS_STORED
-                self._set_stage_cell(index, col, win.DONE_MARK, colour)
             else:
-                self._set_stage_cell(index, col, win.PENDING_MARK, _theme.MUTED)
-            if col == self._COL_CORRECTION:
+                self._draw_settled_cell(index, col, stage, state, status, live)
+            if col == self._COL_CORRECTION and status in (StageStatus.DONE, StageStatus.PENDING):
                 self._draw_correction_badges(index, row, live)
 
-    @staticmethod
-    def _is_cut_short(live: LiveState, stage: str) -> bool:
-        """Whether *stage* is the step a stop cut short."""
-        if live.stopped_stage:
-            return live.stopped_stage == stage
-        return live.stage == stage
+    def _draw_settled_cell(
+        self,
+        index: int,
+        col: int,
+        stage: str,
+        state: StageState,
+        status: StageStatus,
+        live: LiveState,
+    ) -> None:
+        """Draw a cell the run is not working on: done, pending, or done with the run's warning."""
+        if (
+            live.warning
+            and live.stage == stage
+            and not (live.failed or live.stopped)
+            and state in (StageState.DONE, StageState.KEPT)
+        ):
+            # The stage ran but fell back (e.g. the proofreading kept the original text).
+            # Only while the store still has its result: a result that went stale since
+            # shows as stale, not as the warning of the run that made it.
+            self._set_warning_info_widget(index, col, live.warning)
+        elif status is StageStatus.DONE:
+            colour = _theme.SUCCESS if live.finished else _theme.SUCCESS_STORED
+            self._set_stage_cell(index, col, win.DONE_MARK, colour)
+        else:
+            self._set_stage_cell(index, col, win.PENDING_MARK, _theme.MUTED)
 
     def _draw_correction_badges(self, index: int, row: QueueEntry, live: LiveState) -> None:
         """Add the ``?n`` badge and the *kept* note to a done proofreading cell."""
@@ -408,15 +311,15 @@ class ResultsTable(QTableWidget):
         kept = row.correction is StageState.KEPT
         badges = [
             badge
-            for badge in (txt.unclear_badge(row.unclear_count), txt.KEPT_NOTE if kept else "")
+            for badge in (win.unclear_badge(row.unclear_count), win.KEPT_NOTE if kept else "")
             if badge
         ]
         item.setText(" ".join([symbol, *badges]))
         notes = [
             note
             for note in (
-                txt.filter_unclear_label(row.unclear_count) if row.unclear_count else "",
-                txt.KEPT_TOOLTIP if kept else "",
+                win.filter_unclear_label(row.unclear_count) if row.unclear_count else "",
+                win.KEPT_TOOLTIP if kept else "",
             )
             if note
         ]
@@ -426,7 +329,7 @@ class ResultsTable(QTableWidget):
     def _draw_checked(self, index: int, row: QueueEntry) -> None:
         item = self.item(index, self._COL_CHECKED)
         if item is not None:
-            item.setText(txt.checked_cell_label(row.checked))
+            item.setText(win.checked_cell_label(row.checked))
 
     def _draw_duration(self, index: int, live: LiveState) -> None:
         item = self.item(index, self._COL_DURATION)
@@ -473,16 +376,6 @@ class ResultsTable(QTableWidget):
 
     # ── Tooltips ──────────────────────────────────────────────────────────
 
-    def set_stage_tooltips(self, tooltips: dict[str, str]) -> None:
-        """Say where each stage's text goes; *tooltips* is keyed by stage name.
-
-        The text of a cell keeps its own message (an unclear count, a warning or an error):
-        the stage line is put in front of it, so neither replaces the other.
-        """
-        self._stage_tooltips = dict(tooltips)
-        for source_id in self._row_by_source:
-            self._draw_row(source_id)
-
     def _stage_key(self, col: int) -> str:
         """Return the pipeline stage a column stands for (empty for other columns)."""
         return {
@@ -497,8 +390,8 @@ class ResultsTable(QTableWidget):
             return
         item.setData(self._ROLE_NOTE, note)
         source_id = self.source_id_for_row(row)
-        stored = self._rows.get(source_id)
-        live = self._live.get(source_id, LiveState())
+        stored = self._queue.row_for(source_id)
+        live = self._queue.live_for(source_id)
         if stored is not None:
             self._compose_tooltip(item, col, stored, live)
 
@@ -510,7 +403,7 @@ class ResultsTable(QTableWidget):
         status = row.sent.get(stage) if stage else None
         # A stage the run is redoing has no stored result to describe any more.
         sent = (
-            txt.sent_lines(status, stage, self._sent_location(status.record))
+            privacy_text.sent_lines(status, stage, self._sent_location(status.record))
             if isinstance(status, SentStatus) and not self._stage_is_live(live, stage)
             else ()
         )
@@ -527,8 +420,8 @@ class ResultsTable(QTableWidget):
         ]
         item.setToolTip("\n\n".join(parts))
 
-    @classmethod
-    def _stage_is_live(cls, live: LiveState, stage: str) -> bool:
+    @staticmethod
+    def _stage_is_live(live: LiveState, stage: str) -> bool:
         """Whether the run is (re)making *stage* for this file."""
         if not stage:
             return False
@@ -536,7 +429,7 @@ class ResultsTable(QTableWidget):
             return True
         if live.failed and live.stage == stage:
             return True
-        return live.stopped and cls._is_cut_short(live, stage)
+        return live.stopped and is_cut_short(live, stage)
 
     # ── Cells and rows ────────────────────────────────────────────────────
 
@@ -591,15 +484,11 @@ class ResultsTable(QTableWidget):
         self.setCellWidget(row, col, widget)
         self._set_note(row, col, message)
 
-    def _ensure_row(self, source_id: str, name: str) -> int:
-        """Return *source_id*'s row, appending a fresh pending row when it has none."""
-        row = self._row_for_source(source_id)
-        if row is not None:
-            return row
+    def _add_row(self, source_id: str, name: str) -> int:
+        """Append a fresh pending row for *source_id* and return its index."""
         index = self.rowCount()
         self.insertRow(index)
         self._row_by_source[source_id] = index
-        self._rows[source_id] = QueueEntry(source_id=source_id, name=name, text_format=PLAIN)
         file_item = QTableWidgetItem(name)
         file_item.setData(self._ROLE_SOURCE, source_id)
         self.setItem(index, self._COL_FILE, file_item)
@@ -624,47 +513,15 @@ class ResultsTable(QTableWidget):
         if row is not None:
             self.selectRow(row)
 
-    def get_stage_statuses_for_source(
-        self, source_id: str
-    ) -> tuple[StageStatus, StageStatus, StageStatus]:
-        """Return (ocr, correction, evaluation) StageStatus for *source_id*."""
-        _symbol_map: dict[str, StageStatus] = {
-            win.PENDING_MARK: StageStatus.PENDING,
-            win.RUNNING_MARK: StageStatus.RUNNING,
-            win.DONE_MARK: StageStatus.DONE,
-            win.ERROR_MARK: StageStatus.ERROR,
-        }
-        row = self._row_for_source(source_id)
-        if row is None:
-            return StageStatus.PENDING, StageStatus.PENDING, StageStatus.PENDING
-        ocr = _symbol_map.get(self._stage_symbol(row, self._COL_OCR), StageStatus.PENDING)
-        correction = _symbol_map.get(
-            self._stage_symbol(row, self._COL_CORRECTION), StageStatus.PENDING
-        )
-        evaluation = _symbol_map.get(
-            self._stage_symbol(row, self._COL_EVALUATION), StageStatus.PENDING
-        )
-        return ocr, correction, evaluation
-
-    def checked_source_ids(self) -> list[str]:
-        """Return the documents marked as checked, in queue order."""
-        ids: list[str] = []
-        for row in range(self.rowCount()):
-            item = self.item(row, self._COL_CHECKED)
-            if item is not None and item.text():
-                source_id = self.source_id_for_row(row)
-                if source_id:
-                    ids.append(source_id)
-        return ids
-
     def select_checked(self) -> None:
         """Select every row marked as checked, so Export writes just those."""
-        rows = [
-            row
-            for row in range(self.rowCount())
-            if (item := self.item(row, self._COL_CHECKED)) is not None and item.text()
-        ]
-        self._select_rows(rows)
+        self._select_rows(
+            [
+                self._row_by_source[source_id]
+                for source_id in self._queue.checked_source_ids()
+                if source_id in self._row_by_source
+            ]
+        )
 
     def _select_rows(self, rows: list[int]) -> None:
         """Select exactly *rows*; nothing happens for an empty list."""
@@ -691,21 +548,7 @@ class ResultsTable(QTableWidget):
 
     def _has_result(self, row: int) -> bool:
         """Whether *row*'s document has something to show: text that was read or a page."""
-        stored = self._rows.get(self.source_id_for_row(row))
-        return bool(stored is not None and stored.openable)
-
-    def checkable_source_ids(self) -> list[str]:
-        """Return the documents that can be opened in the Check tab, in queue order.
-
-        A row without a result (waiting, failed, skipped, running) does not open: there would
-        be nothing to check.
-        """
-        ids: list[str] = []
-        for row in range(self.rowCount()):
-            source_id = self.source_id_for_row(row)
-            if source_id and self._has_result(row):
-                ids.append(source_id)
-        return ids
+        return self._queue.has_result(self.source_id_for_row(row))
 
     def selected_source_ids(self) -> list[str]:
         """Return selected source IDs in row order."""
@@ -716,42 +559,6 @@ class ResultsTable(QTableWidget):
             if source_id:
                 ids.append(source_id)
         return ids
-
-    def queued_source_ids(self) -> list[str]:
-        """Return all queued source IDs in row order."""
-        ids: list[str] = []
-        for row in range(self.rowCount()):
-            source_id = self.source_id_for_row(row)
-            if source_id:
-                ids.append(source_id)
-        return ids
-
-    def files(self, ids: list[str] | None = None) -> list[Path]:
-        """Return the queued files in queue order, restricted to *ids* when given."""
-        wanted = None if ids is None else set(ids)
-        files: list[Path] = []
-        for source_id in self.queued_source_ids():
-            row = self._rows.get(source_id)
-            if row is not None and (wanted is None or source_id in wanted):
-                files.append(row.path)
-        return files
-
-    def recognised_files(self) -> set[Path]:
-        """Return the queued files whose text is stored, so a run does not read them again."""
-        return {
-            row.path
-            for source_id in self.queued_source_ids()
-            if (row := self._rows.get(source_id)) is not None and row.ocr is StageState.DONE
-        }
-
-    def queued_file_names(self) -> list[str]:
-        """Return all currently queued file names in row order."""
-        names: list[str] = []
-        for row in range(self.rowCount()):
-            item = self.item(row, self._COL_FILE)
-            if item is not None:
-                names.append(item.text())
-        return names
 
     # ── Opening a document ────────────────────────────────────────────────
 
@@ -794,9 +601,9 @@ class ResultsTable(QTableWidget):
         _check_font.setBold(True)
         check.setFont(_check_font)
         check.setEnabled(len(selected_source_ids) == 1 and self._has_result(rows[0]))
-        select_checked = menu.addAction(txt.SELECT_CHECKED)
-        select_checked.setToolTip(txt.SELECT_CHECKED_TOOLTIP)
-        select_checked.setEnabled(bool(self.checked_source_ids()))
+        select_checked = menu.addAction(win.SELECT_CHECKED)
+        select_checked.setToolTip(win.SELECT_CHECKED_TOOLTIP)
+        select_checked.setEnabled(bool(self._queue.checked_source_ids()))
         menu.addSeparator()
         rerun_ocr = menu.addAction(win.MENU_RERUN_RECOGNITION)
         rerun_correction = menu.addAction(win.MENU_RERUN_PROOFREADING)
@@ -825,3 +632,15 @@ class ResultsTable(QTableWidget):
             self.export_requested.emit(selected_source_ids, export_kinds[action])
         elif action is what_is_sent:
             self.what_is_sent_requested.emit(selected_source_ids[0])
+
+
+@dataclass(frozen=True)
+class QueueView:
+    """The queue and the table that shows it: what a controller reads of both.
+
+    A controller that works on the queue asks *queue* what a run takes, opens or did; the rows
+    the teacher marked are the table's, so it asks *table* for the selection.
+    """
+
+    queue: QueueModel
+    table: ResultsTable

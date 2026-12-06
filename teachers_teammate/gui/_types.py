@@ -7,12 +7,16 @@ from typing import TypedDict
 
 
 class StageStatus(StrEnum):
-    """Status of a pipeline stage for a single file, mirroring the symbols in the results table."""
+    """How the cell of one stage of one file reads in the results table."""
 
     PENDING = "-"
     RUNNING = "▶"
     DONE = "✓"
     ERROR = "✗"
+    SKIPPED = "skipped"
+    """The run leaves the file out of this stage (recognition is off)."""
+    STOPPED = "stopped"
+    """The teacher stopped the run while this stage was working on the file."""
 
 
 class SettingsDict(TypedDict, total=False):

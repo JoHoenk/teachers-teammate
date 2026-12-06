@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 from ...domain.correction_policy import cut_off_tries
 from ...domain.engine_specs import ProofreadSpec, ReadSpec, ReviewSpec
 from ...domain.formatted_text import MARKDOWN, PLAIN
+from ...domain.language import Language
 from ...domain.proofreading.result import ExchangeCost, StepName
 from ...domain.request_figures import RequestFigures
 from ...exceptions import OnlineOcrNotAllowedError
@@ -124,7 +125,7 @@ class TextEngines:
         return proofread_spec(
             config,
             self._windows,
-            online=self._online(config.correction_provider, config.effective_correction_model),
+            online=self._online(config.proofreading.provider, config.proofreading.effective_model),
         )
 
     def review_spec(self, config: Config) -> ReviewSpec:
@@ -233,7 +234,7 @@ class TextEngines:
             recipe=spec.recipe,
             reader=build(spec),
             notation=self._notation,
-            language=spec.language,
+            language=Language(spec.language),
             stop_event=self._pages.stop_event,
             on_figures=self._sinks.figures,
         )

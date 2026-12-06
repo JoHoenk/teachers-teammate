@@ -81,7 +81,7 @@ def test_config_panel_to_config_allows_missing_output_when_docx_disabled(
 
     cfg = panel.to_config()
 
-    assert cfg.docx_enabled is False
+    assert cfg.output.docx_enabled is False
     assert cfg.output_dir == input_dir
 
 
@@ -148,14 +148,14 @@ def test_a_review_without_proofreading_counts_as_off_in_every_config(qtbot, tmp_
     panel.set_input_dir(str(input_dir))
     panel._evaluation_enabled.setChecked(True)
     panel._correction_enabled.setChecked(True)
-    assert panel.to_config().evaluation_enabled is True
-    assert panel.lookup_config().evaluation_enabled is True
+    assert panel.to_config().review.enabled is True
+    assert panel.lookup_config().review.enabled is True
 
     panel._correction_enabled.setChecked(False)
 
-    assert panel.to_config().correction_enabled is False
-    assert panel.to_config().evaluation_enabled is False
-    assert panel.lookup_config().evaluation_enabled is False
+    assert panel.to_config().proofreading.enabled is False
+    assert panel.to_config().review.enabled is False
+    assert panel.lookup_config().review.enabled is False
 
 
 @pytest.mark.gui
@@ -278,7 +278,7 @@ def test_the_level_sits_in_step_two_and_reaches_the_config(qtbot, tmp_path) -> N
     panel._correction_level.setCurrentText("B1")
 
     assert panel._correction_level.parentWidget() is panel._language.parentWidget()
-    assert panel.to_config().correction_level == "B1"
+    assert panel.to_config().proofreading.level == "B1"
 
 
 @pytest.mark.gui
@@ -352,11 +352,11 @@ def test_the_lookup_config_carries_the_results_step(qtbot) -> None:
 
     config = panel.lookup_config()
 
-    assert config.text_anonymized_enabled is True
-    assert config.docx_enabled is False
-    assert config.text_enabled is False
+    assert config.output.text_anonymized_enabled is True
+    assert config.output.docx_enabled is False
+    assert config.output.text_enabled is False
     assert config.hardware_profile == "16gb"
-    assert config.proofreading_context == "16384"
+    assert config.proofreading.context == "16384"
 
 
 @pytest.mark.gui
@@ -804,7 +804,7 @@ class _FlowService(_GuardService):
         return DataFlow(
             (
                 DataFlowStage("ocr", here, "page images"),
-                DataFlowStage("correction", cloud, "text", config.anonymization_enabled),
+                DataFlowStage("correction", cloud, "text", config.anonymizer.enabled),
             )
         )
 
@@ -845,7 +845,7 @@ class _StepsService(_FlowService):
 
         here = StageLocation(DataLocation.THIS_COMPUTER, "Ollama")
         eu = StageLocation(DataLocation.ONLINE, "Mistral (EU)", region=DataRegion.EU)
-        hidden = config.anonymization_enabled
+        hidden = config.anonymizer.enabled
         return DataFlow(
             (
                 DataFlowStage("ocr", here, "page images"),
@@ -1219,7 +1219,7 @@ def test_config_panel_round_trips_the_notes(qtbot) -> None:
     qtbot.addWidget(other)
     other.load_from_dict(saved)
 
-    assert other.to_config().correction_notes == "Ignore missing capital letters in headings."
+    assert other.to_config().proofreading.notes == "Ignore missing capital letters in headings."
 
 
 @pytest.mark.gui
@@ -1286,11 +1286,11 @@ def test_lookup_config_carries_the_anonymizer_rules_and_instructions(qtbot) -> N
 
     config = panel.lookup_config()
 
-    assert config.anonymizer_primary_model == "de_core_news_sm"
-    assert config.anonymizer_secondary_model == "none"
-    assert config.anonymizer_patterns == []
-    assert config.correction_notes == "Mein eigener Auftrag."
-    assert config.explanation_language == "German"
+    assert config.anonymizer.primary_model == "de_core_news_sm"
+    assert config.anonymizer.secondary_model == "none"
+    assert config.anonymizer.patterns == ()
+    assert config.proofreading.notes == "Mein eigener Auftrag."
+    assert config.proofreading.explanation_language == "German"
 
 
 @pytest.mark.gui
@@ -1387,8 +1387,8 @@ def test_the_text_file_row_round_trips_all_four_key_combinations(
     assert saved["text_enabled"] is as_written
     assert saved["text_anonymized_enabled"] is anonymized
     config = panel.lookup_config()
-    assert config.text_enabled is (as_written and not anonymized)
-    assert config.text_anonymized_enabled is anonymized
+    assert config.output.text_enabled is (as_written and not anonymized)
+    assert config.output.text_anonymized_enabled is anonymized
 
 
 @pytest.mark.gui
@@ -1510,7 +1510,7 @@ def test_proofreading_dialog_returns_the_explanation_options(qtbot) -> None:
     When   the user picks "Same as the text" and ticks "Corrections only"
     Then   option_values() returns explanation_language "" and correction_output "text"
     """
-    from teachers_teammate.texts import review as txt  # noqa: PLC0415
+    from teachers_teammate.texts import main_window as win_text  # noqa: PLC0415
     from teachers_teammate.gui._config_panel import _ProofreadingDialog  # noqa: PLC0415
 
     dlg = _ProofreadingDialog(
@@ -1529,7 +1529,9 @@ def test_proofreading_dialog_returns_the_explanation_options(qtbot) -> None:
         "skip_task_text": False,
     }
 
-    dlg._explanation_language.setCurrentIndex(dlg._explanation_language.findText(txt.SAME_AS_TEXT))
+    dlg._explanation_language.setCurrentIndex(
+        dlg._explanation_language.findText(win_text.SAME_AS_TEXT)
+    )
     dlg._corrections_only.setChecked(True)
 
     assert dlg.option_values() == {

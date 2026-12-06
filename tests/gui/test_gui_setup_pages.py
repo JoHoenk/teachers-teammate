@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping
+from dataclasses import replace
 from typing import Any
 
 from PySide6.QtCore import QObject, QPoint, Signal
@@ -38,7 +39,7 @@ from teachers_teammate.domain.model_fit import (
 from teachers_teammate.domain.model_tags import short_model_name
 from teachers_teammate.domain.providers import ProviderInfo
 from teachers_teammate.texts.addons import PAGE_MODELS_PROGRESS_STATUS
-from teachers_teammate.texts import review as txt
+from teachers_teammate.texts import privacy as privacy_text
 from teachers_teammate.texts.privacy import PLACE_OWN_SERVER, PLACE_THIS_COMPUTER
 from teachers_teammate.gui.setup import SetupAssistant, SetupContext
 from teachers_teammate.gui.setup._flow import ORDER, SetupPageId
@@ -80,7 +81,7 @@ from teachers_teammate.gui.setup._summary import SummaryRow, SummaryRows, summar
 
 from tests._places import locate
 
-from ._service_stubs import services_of
+from ._service_stubs import services_of, setup_context
 from ._settings_stubs import SetupAppService
 
 
@@ -98,9 +99,9 @@ def _context(
     """
     values: dict[str, Any] = dict(DEFAULTS)
     values.update(settings)
-    return SetupContext(
-        settings=values,
-        app_service=services_of(service),
+    return setup_context(
+        service,
+        values,
         language=start_language,
         first_start=first_start,
     )
@@ -126,7 +127,7 @@ def _summary(qtbot, service: SetupAppService):
 
 def _show_plan(page, assistant: SetupAssistant) -> SetupPlan:
     """Work the setup plan out for the assistant's answers and put it on *page*."""
-    plan = assistant._context.app_service.setup.plan_setup(
+    plan = assistant._context.setup.plan_setup(
         assistant.answers(), dict(assistant._context.settings)
     )
     page._on_plan(plan, None)
@@ -633,7 +634,7 @@ def test_the_privacy_page_uses_the_shared_step_name(qtbot) -> None:
     """
     assistant = _assistant(qtbot, _context(SetupAppService()))
     page = _page(assistant, SetupPageId.PRIVACY)
-    assert page._remove.text() == txt.REMOVE_PERSONAL_INFO
+    assert page._remove.text() == privacy_text.REMOVE_PERSONAL_INFO
 
 
 # ── The answers the pages hand back ───────────────────────────────────────────
@@ -686,7 +687,7 @@ def test_the_answers_are_a_mapping_of_the_settings(qtbot) -> None:
     """
     values: Mapping[str, Any] = dict(DEFAULTS)
     before = dict(values)
-    context = SetupContext(settings=values, app_service=services_of(SetupAppService()))
+    context = setup_context(SetupAppService(), values)
     _assistant(qtbot, context)
     assert dict(values) == before
 
@@ -921,7 +922,8 @@ def test_the_summary_puts_every_download_on_its_own_line() -> None:
                     _download("correction", "qwen3:8b"),
                 ),
             )
-        )
+        ),
+        "",
     )
     boxes = list(rows._boxes.values())
     assert all(box.text().endswith(f" · {SIZE_GB.format(size=8.0)}") for box in boxes)
@@ -961,7 +963,8 @@ def test_a_download_whose_licence_restricts_use_says_so_in_its_tooltip() -> None
                     _download("ocr", "gemma4:12b"),
                 ),
             )
-        )
+        ),
+        "",
     )
     assert "check the licence" in rows._boxes[DEFAULT_OCR_MODEL].toolTip()
     assert rows._boxes["gemma4:12b"].toolTip() == "gemma4:12b"
@@ -983,7 +986,8 @@ def test_the_summary_hands_back_only_the_ticked_downloads() -> None:
                     _download("correction", "qwen3:8b"),
                 ),
             )
-        )
+        ),
+        "",
     )
     rows._boxes["qwen3:8b"].setChecked(False)
     assert [item.name for item in rows.downloads()] == ["gemma4:12b"]
@@ -1147,11 +1151,7 @@ class _FakePullManager(QObject):
 def _done(qtbot, service: SetupAppService, manager: _FakePullManager | None = None):
     """Return the assistant, its summary page and its done page over *service*."""
     values: dict[str, Any] = dict(DEFAULTS)
-    context = SetupContext(
-        settings=values,
-        app_service=services_of(service),
-        pull_manager=manager or _FakePullManager(),
-    )
+    context = setup_context(service, values, pull_manager=manager or _FakePullManager())
     assistant = _assistant(qtbot, context)
     return (
         assistant,
@@ -1358,7 +1358,8 @@ def test_a_failed_pull_does_not_fail_the_readers_download(qtbot) -> None:
         [
             PlannedDownload(kind=DownloadKind.READER_MODEL, name="ppocr", stage="ocr"),
             PlannedDownload(kind=DownloadKind.OLLAMA_MODEL, name="gemma4:12b", stage="correction"),
-        ]
+        ],
+        "",
     )
     rows.started(READER_ITEM)
     rows.pull_progress("Built-in reader", 1_000_000.0, 31_000_000.0)
@@ -1386,7 +1387,8 @@ def test_the_page_models_row_shows_its_own_progress(qtbot) -> None:
         [
             PlannedDownload(kind=DownloadKind.PAGE_MODELS, name="page_models", stage="ocr"),
             PlannedDownload(kind=DownloadKind.OLLAMA_MODEL, name="gemma4:12b", stage="correction"),
-        ]
+        ],
+        "",
     )
     rows.started(InstallItem(InstallKind.OLLAMA, "gemma4:12b"))
     ollama_line = rows._labels["gemma4:12b"].text()
@@ -1513,7 +1515,7 @@ def test_the_done_page_follows_the_reader_download_in_megabytes(qtbot) -> None:
     rows = _DownloadRows()
     qtbot.addWidget(rows)
     reader = PlannedDownload(kind=DownloadKind.READER_MODEL, name="ppocr", stage="ocr")
-    rows.set_downloads([reader])
+    rows.set_downloads([reader], "")
 
     rows.started(READER_ITEM)
     assert rows._state["ppocr"] == DONE_RUNNING
@@ -1773,11 +1775,8 @@ def test_the_privacy_page_for_everything_on_this_computer_says_so_and_offers_hid
            which is unticked and carries into the answers when ticked
     """
     assistant = _assistant(qtbot, _context(SetupAppService(), anonymization_enabled=False))
-    assistant._context = SetupContext(
-        settings=assistant._context.settings,
-        app_service=assistant._context.app_service,
-        display_anonymized=False,
-    )
+    before = assistant._context
+    assistant._context = replace(before, display_anonymized=False)
     page = _page(assistant, SetupPageId.PRIVACY)
     page._context = assistant._context
 
@@ -1945,7 +1944,7 @@ def test_the_done_page_says_when_there_is_nothing_to_download(qtbot, monkeypatch
     """
     _fake_speed(monkeypatch)
     assistant, _summary, done = _done(qtbot, SetupAppService())
-    done._rows.set_downloads([])
+    done._rows.set_downloads([], "")
 
     done._refresh()
 

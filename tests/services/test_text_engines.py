@@ -141,13 +141,13 @@ def test_the_spec_of_a_config_is_what_the_run_asks(
 
     spec = _engines(config).proofread_spec(config)
 
-    assert spec.provider == config.correction_provider
-    assert spec.model == config.effective_correction_model
+    assert spec.provider == config.proofreading.provider
+    assert spec.model == config.proofreading.effective_model
     assert spec.steps == steps
-    assert spec.level == config.correction_level
+    assert spec.level == config.proofreading.level
     assert spec.language == config.language
-    assert spec.explanation_language == config.explanation_language
-    assert spec.teacher_notes == config.correction_notes
+    assert spec.explanation_language == config.proofreading.explanation_language
+    assert spec.teacher_notes == config.proofreading.notes
     assert spec.online is online
 
 
@@ -168,9 +168,9 @@ def test_the_review_spec_of_a_config_names_the_review_model(tmp_path: Path) -> N
 
     spec = _engines(config).review_spec(config)
 
-    assert (spec.provider, spec.model) == ("openai", config.effective_evaluate_model)
+    assert (spec.provider, spec.model) == ("openai", config.review.effective_model)
     assert spec.prompt == "Say what to improve."
-    assert spec.temperature == config.evaluate_temperature
+    assert spec.temperature == config.review.temperature
 
 
 def test_a_run_and_a_comparison_send_the_same_requests(tmp_path: Path) -> None:

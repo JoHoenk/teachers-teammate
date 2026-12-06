@@ -17,6 +17,7 @@ from ...config import Config
 from ...domain.anonymization import AnonymizerConfig
 from ...domain.document_view import DocumentStateView
 from ...domain.formatted_text import PLAIN, normalize_text_format
+from ...domain.language import Language
 from ...domain.output_document import TEXT, WORD, OutputDocument
 from ...domain.output_files import feeds_inputs, output_path
 from ...domain.text import Text
@@ -35,6 +36,21 @@ class WouldOverwriteInput(ValueError):
     def __init__(self, target: Path) -> None:
         super().__init__(f"{target.name} is an input document")
         self.target = target
+
+
+@dataclass(frozen=True)
+class AnonymizeText:
+    """How a copy or a text export hides the personal data of a document.
+
+    One value for the two things the anonymizer is built with, so a caller that hands over the
+    text hands over the language it is read in too: a document whose language nobody named is
+    hidden as English, which is a guess and not an answer.
+    """
+
+    language: Language
+    """The document's language, as the teacher set it."""
+    config: AnonymizerConfig | None = None
+    """The anonymizer's settings; ``None`` takes the app's own."""
 
 
 @dataclass(frozen=True)
@@ -105,9 +121,7 @@ class ExportService:
         view: DocumentStateView,
         *,
         corrected: bool = False,
-        anonymize: bool = False,
-        language: str = "English",
-        anonymizer_config: AnonymizerConfig | None = None,
+        anonymize: AnonymizeText | None = None,
     ) -> str:
         """Return the text of *view* as plain text, the way a text export writes it.
 
@@ -115,15 +129,17 @@ class ExportService:
         same document never differ.  *corrected* takes the proofread text instead of the
         transcription.  With *anonymize* the personal data is replaced by placeholders
         (``[PERSON_1]``, ...) on the text in its stored notation, as the pipeline and the
-        privacy preview do.
+        privacy preview do, in the document's language and with the settings it names.
 
         Raises:
             ImportError: *anonymize* is set and spacy is not installed.
             OSError: a required spacy model is not downloaded.
         """
         text = view.corrected if corrected else view.transcription
-        if anonymize:
-            text, _mapping = self._anonymization.anonymize_text(text, language, anonymizer_config)
+        if anonymize is not None:
+            text, _mapping = self._anonymization.anonymize_text(
+                text, anonymize.language, anonymize.config
+            )
         return Text.parse(text, normalize_text_format(view.text_format)).plain
 
     def export_text(
@@ -132,9 +148,7 @@ class ExportService:
         source: Path,
         out_path: Path,
         *,
-        anonymize: bool = False,
-        language: str = "English",
-        anonymizer_config: AnonymizerConfig | None = None,
+        anonymize: AnonymizeText | None = None,
         protected: Collection[Path] = (),
     ) -> None:
         """Write the transcription of *source* to *out_path* as a UTF-8 text file.
@@ -163,12 +177,7 @@ class ExportService:
         view = self._documents.load_view(config, source)
         if view is None or not view.transcription.strip():
             raise NothingToExport(source.name)
-        text = self.text_for_copy(
-            view,
-            anonymize=anonymize,
-            language=language,
-            anonymizer_config=anonymizer_config,
-        )
+        text = self.text_for_copy(view, anonymize=anonymize)
         self._writer.write(
             OutputDocument(
                 transcription=text,

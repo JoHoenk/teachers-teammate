@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 import yaml
 
+from teachers_teammate.domain.language import Language
 from teachers_teammate.domain.local_models import PPOCR_SMALL_DET, PPOCR_SMALL_REC
 from teachers_teammate.infrastructure.onnx.runner import CvDnnNet
 from teachers_teammate.infrastructure.ppocr import detect as detect_module
@@ -123,7 +124,9 @@ def test_a_drawn_page_is_read_exactly(tmp_path: Path) -> None:
     When   the built-in reader reads it
     Then   the text is exactly the 8 lines
     """
-    text = PpOcrProcessor(reader_store(tmp_path)).process_image(_drawn_page(tmp_path))
+    text = PpOcrProcessor(reader_store(tmp_path)).process_image(
+        _drawn_page(tmp_path), Language("English")
+    )
 
     assert text.split("\n") == _LINES
 
@@ -134,7 +137,9 @@ def test_a_drawn_page_gives_the_lines_it_was_read_as(tmp_path: Path) -> None:
     When   the page is read with read
     Then   the lines' texts make the page's text, and their corners and confidence are the page's
     """
-    reading = PpOcrProcessor(reader_store(tmp_path)).read(_drawn_page(tmp_path), language="English")
+    reading = PpOcrProcessor(reader_store(tmp_path)).read(
+        _drawn_page(tmp_path), language=Language("English")
+    )
 
     assert [line.text for line in reading.lines] == _LINES
     assert "\n".join(line.text for line in reading.lines) == reading.text
@@ -150,6 +155,8 @@ def test_umlauts_and_sharp_s_are_decoded(tmp_path: Path) -> None:
     When   the built-in reader reads it
     Then   the umlauts and the ß come out right
     """
-    text = PpOcrProcessor(reader_store(tmp_path)).process_image(_FIXTURES / "umlaut_line.png")
+    text = PpOcrProcessor(reader_store(tmp_path)).process_image(
+        _FIXTURES / "umlaut_line.png", Language("English")
+    )
 
     assert text == "Größe Übung für Äpfel"

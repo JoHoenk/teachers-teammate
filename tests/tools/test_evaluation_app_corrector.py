@@ -172,7 +172,7 @@ def test_the_tools_spec_of_a_setup_is_the_one_a_run_builds(tmp_path: Path) -> No
     ours = proofread_spec_for(
         Exchange.TEXT_FIRST,
         ALL_STEPS,
-        model=config.effective_correction_model,
+        model=config.proofreading.effective_model,
         temperature=DEFAULT_REQUEST_PROFILE.temperature,
         profile=DEFAULT_REQUEST_PROFILE,
         num_ctx=run.window,

@@ -24,7 +24,7 @@ from teachers_teammate.application.run._freshness import (
 )
 from teachers_teammate.domain.system_facts import GpuInfo
 from teachers_teammate.infrastructure.storage_root import document_stem
-from tests.conftest import make_config, make_key_facts
+from tests.conftest import make_config, make_key_facts, with_settings
 from tests.fakes.fake_hardware_probe import FakeHardwareProbe
 from tests.fakes.fake_result_cache import FakeResultCache
 from ._service_helpers import (
@@ -384,7 +384,7 @@ def test_describe_sent_texts_shows_the_cached_text_that_a_run_sends(tmp_path: Pa
     anonymizer = MagicMock()
     anonymizer.anonymize.return_value = ("[PERSON_1] wrote", {"[PERSON_1]": "Anna"})
     svc, source = _svc_with_document(tmp_path, reading="Anna wrote")
-    config = dataclasses.replace(
+    config = with_settings(
         make_config(tmp_path),
         correction_enabled=True,
         anonymization_enabled=True,
@@ -415,7 +415,7 @@ def test_describe_sent_texts_without_anonymization_sends_names_as_written(
     Then   the text is the extracted text, and no spaCy model is loaded
     """
     svc, source = _svc_with_document(tmp_path, reading="Anna wrote")
-    config = dataclasses.replace(
+    config = with_settings(
         make_config(tmp_path), correction_enabled=True, anonymization_enabled=False
     )
 
@@ -437,7 +437,7 @@ def test_describe_sent_texts_carries_the_prompts_the_steps_send(tmp_path: Path) 
     Then   the section carries every step the exchange sends, with its own prompt
     """
     svc, source = _svc_with_document(tmp_path, reading="Anna schrieb das.")
-    config = dataclasses.replace(make_config(tmp_path, language="German"), correction_enabled=True)
+    config = with_settings(make_config(tmp_path, language="German"), correction_enabled=True)
 
     view = svc.documents.load_view(config, source)
     assert view is not None
@@ -454,7 +454,7 @@ def test_describe_sent_texts_carries_the_notes_for_the_ai(tmp_path: Path) -> Non
     Then   the languages, the level and the notes travel with the section, apart from the prompts
     """
     svc, source = _svc_with_document(tmp_path, reading="Anna wrote this.")
-    config = dataclasses.replace(
+    config = with_settings(
         make_config(tmp_path),
         correction_enabled=True,
         correction_level="B1",

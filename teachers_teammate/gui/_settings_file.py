@@ -16,8 +16,9 @@ from PySide6.QtCore import QObject, QSettings, QTimer
 from PySide6.QtWidgets import QMainWindow, QSplitter
 
 from .. import __version__
-from ..application.stored_results import RunInProgressError
-from ..composition import AppServices, set_log_detail
+from ..application.settings import SettingsService
+from ..application.stored_results import RunInProgressError, StoredResults
+from ..composition import set_log_detail
 from ..domain.releases import version_tuple
 from ..domain.settings_notice import SettingNotice, SettingNoticeKind
 from ..messages import log_failure, message_of
@@ -39,6 +40,8 @@ APP_VERSION_KEY = "gui/app_version"
 class SettingsFileHooks:
     """What reading the settings asks of the window."""
 
+    #: A line for the status bar: what was read, what was written, what was deleted.
+    say: Callable[[str], None]
     #: No settings file yet: ask the first-start questions on top of the window.
     ask_first_start: Callable[[], None]
     #: A settings file was read: show what is cached for the folder it names.
@@ -55,19 +58,19 @@ class SettingsFile(QObject):
         self,
         window: QMainWindow,
         *,
-        services: AppServices,
+        settings: SettingsService,
+        stored: StoredResults,
         panel: ConfigPanel,
         splitter: QSplitter,
-        say: Callable[[str], None],
         settings_store: Callable[[], QSettings],
         hooks: SettingsFileHooks,
     ) -> None:
         super().__init__(window)
         self._window = window
-        self._services = services
+        self._settings_service = settings
+        self._stored_results = stored
         self._panel = panel
         self._splitter = splitter
-        self._say = say
         self._settings_store = settings_store
         self._hooks = hooks
         self._config_path: Path | None = None
@@ -102,10 +105,10 @@ class SettingsFile(QObject):
 
     def load_if_present(self) -> None:
         """Read the settings file, or ask the first-start questions when there is none."""
-        config_path = self._services.settings.resolve_config_path(None)
+        config_path = self._settings_service.resolve_config_path(None)
         self.restore_gui_state()
 
-        installer_choices = self._services.settings.first_start_settings(config_path)
+        installer_choices = self._settings_service.first_start_settings(config_path)
         if installer_choices is not None or config_path is None:
             # First start (no ocr.toml yet, or only what the installer wrote): the assistant
             # asks what only the teacher knows and works the models out from the answers.  It
@@ -119,7 +122,7 @@ class SettingsFile(QObject):
             return
         self._config_path = config_path
         try:
-            loaded = self._services.settings.load(config_path)
+            loaded = self._settings_service.load(config_path)
             values = loaded.values
             base = config_path.parent.resolve()
             for key in ("input", "output"):
@@ -137,7 +140,7 @@ class SettingsFile(QObject):
             # final refresh after the full config is loaded so cached state is
             # shown consistently on startup.
             self._hooks.queue_loaded()
-            self._say(win.settings_loaded(config_path))
+            self._hooks.say(win.settings_loaded(config_path))
             for notice in loaded.notices:
                 self.show_notice(notice)
             if self._remember_version():
@@ -170,12 +173,12 @@ class SettingsFile(QObject):
             self._panel.get_settings_dict().get("results_keep_days", DEFAULTS["results_keep_days"])
         )
         try:
-            removed = self._services.stored.expire(days)
+            removed = self._stored_results.expire(days)
         except RunInProgressError:
             _logger.warning(win.stored_results_kept())
             return
         if removed:
-            self._say(win.stored_results_expired(removed))
+            self._hooks.say(win.stored_results_expired(removed))
 
     def _keep_unreadable_file(self, path: Path) -> None:
         """Keep a settings file that cannot be read, say so, and hold the save back.
@@ -192,13 +195,13 @@ class SettingsFile(QObject):
     def _copy_broken_file(self, path: Path) -> Path | None:
         """Copy a settings file that cannot be read; ``None`` when there is no copy."""
         try:
-            backup = self._services.settings.keep_broken_copy(path)
+            backup = self._settings_service.keep_broken_copy(path)
         except OSError as exc:
             log_failure(_logger, "A copy of the unreadable settings file was not kept", exc)
             return None
         if backup is not None:
             self._backup = backup
-            self._say(win.settings_backup(backup))
+            self._hooks.say(win.settings_backup(backup))
         return backup
 
     def _announce_once(self, notice: Callable[[], Notice], *, silent: bool = False) -> None:
@@ -229,7 +232,7 @@ class SettingsFile(QObject):
         out = (
             self._config_path
             if self._config_path is not None
-            else self._services.settings.default_config_path()
+            else self._settings_service.default_config_path()
         )
         if not self._may_replace(out, silent=silent_on_error):
             _logger.warning(win.settings_save_refused(out))
@@ -238,12 +241,12 @@ class SettingsFile(QObject):
             )
             return
         try:
-            self._services.settings.save(out, values)
+            self._settings_service.save(out, values)
             self._load_failed = False
             self._backup = None
             self._apply_log_detail()  # the teacher changed it, so it takes effect now
             if notify:
-                self._say(win.settings_saved(out.resolve()))
+                self._hooks.say(win.settings_saved(out.resolve()))
         except OSError as exc:
             log_failure(_logger, "The settings file could not be written", exc)
             if not silent_on_error:

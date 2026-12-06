@@ -10,7 +10,8 @@ from PySide6.QtWidgets import QComboBox, QLineEdit, QTextEdit
 from teachers_teammate.application.documents import CheckDocument
 from teachers_teammate.application.documents._check import check_document_of
 from teachers_teammate.domain.teacher_work import WorkStatus
-from teachers_teammate.texts import review as txt
+from teachers_teammate.texts import privacy as privacy_text
+from teachers_teammate.texts import check as check_text
 from teachers_teammate.gui._export_menu import ExportKind
 from teachers_teammate.gui.check import CheckPage, CopyKind, CopyState, RunState
 from teachers_teammate.gui.check._page import _escape_is_for_the_focus
@@ -231,9 +232,12 @@ def test_check_page_copy_state_without_the_privacy_addon(qtbot) -> None:
     assert page._save_actions[ExportKind.TEXT_ANONYMIZED].isEnabled() is False
     assert (
         page._copy_actions[CopyKind.RAW_ANONYMIZED].toolTip()
-        == txt.HIDE_PERSONAL_INFO_UNAVAILABLE_TIP
+        == privacy_text.HIDE_PERSONAL_INFO_UNAVAILABLE_TIP
     )
-    assert page._copy_actions[CopyKind.RAW].toolTip() != txt.HIDE_PERSONAL_INFO_UNAVAILABLE_TIP
+    assert (
+        page._copy_actions[CopyKind.RAW].toolTip()
+        != privacy_text.HIDE_PERSONAL_INFO_UNAVAILABLE_TIP
+    )
 
 
 @pytest.mark.gui
@@ -344,9 +348,9 @@ def test_escape_belongs_to_an_editable_combo(qtbot) -> None:
 @pytest.mark.parametrize(
     ("work", "shown", "checked"),
     [
-        (WorkStatus(), txt.MARK_AS_CHECKED, False),
-        (WorkStatus(transcription_checked=True), txt.TEXT_CHECKED_BUTTON, True),
-        (WorkStatus(corrections_checked=True), txt.CHECKED_BUTTON, True),
+        (WorkStatus(), check_text.MARK_AS_CHECKED, False),
+        (WorkStatus(transcription_checked=True), check_text.TEXT_CHECKED_BUTTON, True),
+        (WorkStatus(corrections_checked=True), check_text.CHECKED_BUTTON, True),
     ],
 )
 def test_check_page_checked_toggle_says_what_was_checked(
@@ -394,7 +398,7 @@ def test_check_page_checked_toggle_is_disabled_while_the_run_holds_the_document(
     qtbot.addWidget(page)
     page.show_document(_document("a.pdf", "/tmp/a.pdf", transcription="what was read"), 1, 1)
 
-    page.set_lock(txt.BEING_PROOFREAD)
+    page.set_lock(check_text.BEING_PROOFREAD)
     locked = page._checked_btn.isEnabled()
     page.set_lock(None)
 
@@ -447,7 +451,7 @@ def test_check_page_records_nothing_as_looked_at_while_the_run_holds_the_documen
     page = CheckPage()
     qtbot.addWidget(page)
     page.show_document(_document("a.pdf", "/tmp/a.pdf", transcription="what was read"), 1, 1)
-    page.set_lock(txt.BEING_PROOFREAD)
+    page.set_lock(check_text.BEING_PROOFREAD)
 
     held = page.mark_looked_at("edit:1")
     page.set_lock(None)
@@ -473,7 +477,7 @@ def test_check_page_refresh_checked_puts_the_button_back_to_what_the_document_sa
     page.refresh_checked()
 
     assert page._checked_btn.isChecked() is False
-    assert page._checked_btn.text() == txt.MARK_AS_CHECKED
+    assert page._checked_btn.text() == check_text.MARK_AS_CHECKED
 
 
 @pytest.mark.gui
@@ -519,7 +523,7 @@ def test_the_next_step_strip_tells_what_to_do_after_reading(qtbot) -> None:
     page.show_document(_document("a.png", "/tmp/a.png", transcription="Hallo"), 1, 1)
 
     assert not page._next_step.isHidden()
-    assert page._next_step.button.text() == txt.PROOFREAD_THIS_DOCUMENT
+    assert page._next_step.button.text() == check_text.PROOFREAD_THIS_DOCUMENT
     page._next_step.button.click()
     assert asked == ["proofread"]
 
@@ -536,7 +540,7 @@ def test_the_next_step_strip_goes_while_a_run_holds_the_document(qtbot) -> None:
     page.show_document(_document("a.png", "/tmp/a.png", transcription="Hallo"), 1, 1)
     assert not page._next_step.isHidden()
 
-    page.set_lock(txt.BEING_PROOFREAD)
+    page.set_lock(check_text.BEING_PROOFREAD)
     assert page._next_step.isHidden()
 
     page.set_lock(None)

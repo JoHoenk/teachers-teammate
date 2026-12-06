@@ -218,7 +218,7 @@ class SummaryRows(QWidget):
         self._downloads: dict[str, PlannedDownload] = {}
         self._texts: list[str] = []
 
-    def set_rows(self, rows: Sequence[SummaryRow], language: str = "") -> None:
+    def set_rows(self, rows: Sequence[SummaryRow], language: str) -> None:
         """Replace the lines with *rows*, every download ticked.
 
         *language* is the document language, which names the name-detection model.

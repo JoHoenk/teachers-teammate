@@ -34,6 +34,19 @@ _LANGUAGE_BY_CODE: dict[str, str] = {
 _LANGUAGE_BY_NAME: dict[str, str] = {name.lower(): name for name in _LANGUAGE_BY_CODE.values()}
 
 
+class Language(str):
+    """A document's language, as the app writes it: ``Language("german")`` is ``"German"``.
+
+    The settings hold whatever the teacher typed and the picker offers more names than the app
+    has sentences for, so the name is canonicalised once, on the way to an engine, and every
+    engine sees the same one.  It is a ``str``: a sentence that names the language takes it as it
+    is.
+    """
+
+    def __new__(cls, value: str) -> Language:
+        return super().__new__(cls, language_name(value))
+
+
 def language_name(value: str) -> str:
     """Return the language name as the app writes it: ``"german"`` → ``"German"``.
 

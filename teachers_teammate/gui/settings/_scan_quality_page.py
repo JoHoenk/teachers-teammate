@@ -18,7 +18,7 @@ from ...texts import settings as st
 from ...texts.models import EXPERT_SETTINGS
 from .. import _theme
 from .._collapsible_section import CollapsibleSection
-from .._ocr_config_selector import ScanQualityControls
+from .._ocr_config_selector import OcrServices, ScanQualityControls
 from ._page import SettingsContext, SettingsPage, SettingsPageBase
 
 #: The settings keys :class:`ScanQualityControls` shows (the temperature lives on AI models).
@@ -53,7 +53,7 @@ class ScanQualityPage(SettingsPageBase):
         group = QGroupBox(st.PREPARING_GROUP)
         group_layout = QVBoxLayout(group)
         self._controls = ScanQualityControls(
-            app_service=context.app_service,
+            services=OcrServices(ai=context.ai, reader=context.reader),
             show_preview_button=True,
             show_pdf_text_layer=True,
             show_temperature=False,

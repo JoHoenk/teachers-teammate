@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING
 from rapidfuzz.distance import Levenshtein
 
 from ...domain.formatted_text import join_labelled_pages, normalize_text_format
+from ...domain.language import Language
 from ...domain.ocr_text import clean_ocr_text
 from ...domain.page_layout import LineAt, Opcode, PageReading, ScanBox, place
 from ...domain.text import Text
@@ -128,7 +129,7 @@ class ScanPlaces:
         self._alongside = alongside
         self._stop_event = stop_event
 
-    def begin(self, pages: Sequence[Path], language: str) -> PendingPlaces:
+    def begin(self, pages: Sequence[Path], language: Language) -> PendingPlaces:
         """Start what the places of *pages* need while the run's reader reads them."""
         pending = PendingPlaces(self._stop_event)
         if self._alongside is not None and pages:
@@ -145,7 +146,7 @@ class PendingPlaces:
         self._thread: threading.Thread | None = None
         self._read: tuple[PageReading, ...] = ()
 
-    def start(self, reader: PageReader, pages: tuple[Path, ...], language: str) -> None:
+    def start(self, reader: PageReader, pages: tuple[Path, ...], language: Language) -> None:
         """Read *pages* with *reader* on a thread of its own."""
         self._thread = threading.Thread(
             target=self._read_pages,
@@ -196,7 +197,7 @@ class PendingPlaces:
         self._thread.join()
         return self._read
 
-    def _read_pages(self, reader: PageReader, pages: tuple[Path, ...], language: str) -> None:
+    def _read_pages(self, reader: PageReader, pages: tuple[Path, ...], language: Language) -> None:
         read: list[PageReading] = []
         try:
             for page in pages:

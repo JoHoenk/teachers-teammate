@@ -16,8 +16,9 @@ from typing import Any
 from PySide6.QtCore import QObject
 from PySide6.QtWidgets import QDialog, QLabel, QVBoxLayout, QWidget
 
-from ..application.documents import SentKind, SentTexts
-from ..composition import AppServices
+from ..application.anonymization import AnonymizationService
+from ..application.data_flow import DataFlowService
+from ..application.documents import DocumentQueries, SentKind, SentTexts
 from ..domain.anonymization import AnonymizerConfig
 from ..messages import message_of
 from ..texts import check as check_text
@@ -29,7 +30,7 @@ from ._config_panel import ConfigPanel
 from ._error_text import spacy_problem
 from ._errors import show_failure, show_notice
 from ._privacy_settings import display_anonymized, set_display_anonymized
-from ._results_table import ResultsTable
+from ._queue_model import QueueModel
 from ._what_is_sent_dialog import WhatIsSentDialog
 
 
@@ -45,6 +46,17 @@ class PrivacyHooks:
     """A rule of the anonymizer changed: what the queue says about stored results may too."""
 
 
+@dataclass(frozen=True)
+class PrivacyView:
+    """The Check tab the privacy view belongs to, and what it reads and writes around it."""
+
+    panel: ConfigPanel
+    queue: QueueModel
+    check: CheckController
+    settings_store: Callable[[], Any]
+    """The settings the "View" choice is written to."""
+
+
 class PrivacyViewController(QObject):
     """Whether names can be hidden, the hiding of the open text, and what a file sent."""
 
@@ -52,24 +64,25 @@ class PrivacyViewController(QObject):
         self,
         window: QWidget,
         *,
-        services: AppServices,
-        panel: ConfigPanel,
-        table: ResultsTable,
-        check: CheckController,
-        settings_store: Callable[[], Any],
+        anonymization: AnonymizationService,
+        data_flow: DataFlowService,
+        documents: DocumentQueries,
+        view: PrivacyView,
         hooks: PrivacyHooks,
     ) -> None:
         super().__init__(window)
         self._window = window
-        self._services = services
-        self._panel = panel
-        self._table = table
-        self._check = check
-        self._page = check.page
-        self._settings_store = settings_store
+        self._anonymization = anonymization
+        self._data_flow = data_flow
+        self._documents = documents
+        self._panel = view.panel
+        self._queue = view.queue
+        self._check = view.check
+        self._page = view.check.page
+        self._settings_store = view.settings_store
         self._hooks = hooks
         #: The "Hide personal information in texts" view setting (not part of Config).
-        self._display_anonymized = display_anonymized(settings_store)
+        self._display_anonymized = display_anonymized(self._settings_store)
         #: Whether the texts can be hidden for the current document language.
         self._available = True
         #: The text and language of the running hiding job, to not start it twice.
@@ -129,12 +142,12 @@ class PrivacyViewController(QObject):
         cached: the answer is cheap, and a cache is what went stale when a download finished
         after the window that started it had closed.
         """
-        available = self._services.anonymization.anonymizer_available(
+        available = self._anonymization.anonymizer_available(
             self._panel.lookup_language(), self._panel.build_anonymizer_config()
         )
         self._available = available
         self._page.set_display_anonymized_available(
-            available, run_hides=self._panel.lookup_config().anonymization_enabled
+            available, run_hides=self._panel.lookup_config().anonymizer.enabled
         )
         if available:
             # The wish wins over the answer: it was read from the settings before the first
@@ -156,10 +169,9 @@ class PrivacyViewController(QObject):
             return  # already being worked out, with these rules
         self._anonymize_key = key
         self._anonymize_running = True
-        service = self._services
 
         def _anonymize() -> object:
-            return service.anonymization.anonymize_text(transcription, language, anon_config)
+            return self._anonymization.anonymize_text(transcription, language, anon_config)
 
         def _on_done(result: object, error: BaseException | None) -> None:
             self._finish_anonymization(result, error)
@@ -210,7 +222,7 @@ class PrivacyViewController(QObject):
         if not literal or before is None:
             return
         sent = self._page.sent_kind is SentKind.SENT
-        changed = self._services.anonymization.with_hiding(before, literal, hide=hide)
+        changed = self._anonymization.with_hiding(before, literal, hide=hide)
         if changed != before:
             self._panel.update_anonymizer_config(changed)
             self._hooks.save_settings()
@@ -231,9 +243,9 @@ class PrivacyViewController(QObject):
 
     def on_what_is_sent_requested(self, source_id: str) -> None:
         """Open "What is sent for this file…" for one row of the results table."""
-        row = self._table.row_for(source_id)
+        row = self._queue.row_for(source_id)
         name = row.name if row is not None else Path(source_id).name
-        if not self._table.has_text(source_id):
+        if not self._queue.has_text(source_id):
             show_notice(self._window, privacy.what_is_sent_without_text())
             return
 
@@ -243,14 +255,13 @@ class PrivacyViewController(QObject):
         busy.setWindowTitle(privacy.what_is_sent_title(name))
         busy_vbox = QVBoxLayout(busy)
         busy_vbox.addWidget(QLabel(privacy.WHAT_IS_SENT_WORKING))
-        service = self._services
 
         def _describe() -> object:
             # The stored results say what really went out; the report says what would go next.
-            view = service.documents.load_view(config, Path(source_id))
+            view = self._documents.load_view(config, Path(source_id))
             if view is None:
                 return None
-            return service.documents.describe_sent_texts(config, view)
+            return self._documents.describe_sent_texts(config, view)
 
         def _on_done(result: object, error: BaseException | None) -> None:
             busy.accept()
@@ -274,7 +285,7 @@ class PrivacyViewController(QObject):
         self._last_sent_texts = report
         WhatIsSentDialog(
             report,
-            sent_location=self._services.data_flow.sent_location,
+            sent_location=self._data_flow.sent_location,
             file_name=name,
             parent=self._window,
         ).exec()

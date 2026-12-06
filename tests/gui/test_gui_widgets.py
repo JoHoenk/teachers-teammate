@@ -1126,12 +1126,12 @@ def test_the_caption_names_steps_in_words_and_ignores_the_gray_conversion(qtbot)
     Then   every acting step has its words, the gray conversion none, and the rotation tag alone
            reads "Original page (rotation tag applied)"
     """
-    from teachers_teammate.texts import review as txt  # noqa: PLC0415
+    from teachers_teammate.texts import check as check_text  # noqa: PLC0415
 
     assert (
-        txt.prepared_caption(["page", "turn", "size", "light", "deskew", "grayscale"])
+        check_text.prepared_caption(["page", "turn", "size", "light", "deskew", "grayscale"])
         == "Fixed for reading: page cut out, page turned, scaled down, shadows evened out, tilt corrected"
     )
-    assert txt.prepared_caption(["flatten"]) == "Fixed for reading: page flattened"
-    assert txt.prepared_caption(["grayscale"]) == "As scanned — no fixes needed"
-    assert txt.prepared_caption(["turned by tag"]) == "Original page (rotation tag applied)"
+    assert check_text.prepared_caption(["flatten"]) == "Fixed for reading: page flattened"
+    assert check_text.prepared_caption(["grayscale"]) == "As scanned — no fixes needed"
+    assert check_text.prepared_caption(["turned by tag"]) == "Original page (rotation tag applied)"

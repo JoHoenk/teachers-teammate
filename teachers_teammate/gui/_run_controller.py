@@ -17,7 +17,8 @@ from PySide6.QtCore import QObject, QTimer
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QLabel, QProgressBar, QPushButton, QStyle, QWidget
 
-from ..composition import AppServices
+from ..application.ai_resources import SpeedEstimateService
+from ..application.run import RunService
 from ..config import Config
 from ..domain.ollama_discovery import WaitDetail
 from ..domain.performance_estimate import TimeRange
@@ -54,14 +55,14 @@ from ..domain.stages import Stage
 from ..texts import check as check_text
 from ..texts import dialogs as dlg
 from ..texts import main_window as txt
-from ..texts import run
+from ..texts import run as run_text
 from ..texts.run import BATTERY_WARNING
 from . import _handles, _theme
 from ._background import LatestTask
 from ._chart_widget import ChartWidget
 from ._errors import show_notice
 from ._qt import present
-from ._results_table import ResultsTable
+from ._results_table import QueueView
 from ._run_session import (
     PROGRESS_RESOLUTION,
     PROGRESS_TICK_MS,
@@ -131,16 +132,19 @@ class RunController(QObject):
         self,
         window: QWidget,
         *,
-        services: AppServices,
-        table: ResultsTable,
+        run: RunService,
+        speeds: SpeedEstimateService,
+        view: QueueView,
         session: RunSession,
         chart: ChartWidget,
         hooks: RunHooks,
     ) -> None:
         super().__init__(window)
         self._window = window
-        self._services = services
-        self._table = table
+        self._run = run
+        self._speeds = speeds
+        self._queue = view.queue
+        self._table = view.table
         self._session = session
         self._chart = chart
         self._hooks = hooks
@@ -155,9 +159,9 @@ class RunController(QObject):
             )
         )
         _theme.set_role(self.run_button, _theme.Role.PRIMARY)
-        self.stop_button = QPushButton(run.STOP)
+        self.stop_button = QPushButton(run_text.STOP)
         self.stop_button.setObjectName(_handles.STOP_BUTTON)
-        self.stop_button.setToolTip(run.STOP_TOOLTIP)
+        self.stop_button.setToolTip(run_text.STOP_TOOLTIP)
         self.stop_button.setIcon(
             QIcon.fromTheme(
                 "media-playback-stop",
@@ -170,7 +174,7 @@ class RunController(QObject):
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
         self.progress_bar.setTextVisible(True)
-        self.progress_bar.setFormat(run.IDLE)
+        self.progress_bar.setFormat(run_text.IDLE)
         self.awake_note = QLabel()
         self.awake_note.setWordWrap(True)
         _theme.set_role(self.awake_note, _theme.Role.NOTE)
@@ -207,14 +211,14 @@ class RunController(QObject):
         self.run_button.setEnabled(True)
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
-        self.progress_bar.setFormat(run.IDLE)
+        self.progress_bar.setFormat(run_text.IDLE)
 
     def show_checking(self) -> None:
         """Say on the bar that the requirements of a run are being checked."""
         self.run_button.setEnabled(False)
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
-        self.progress_bar.setFormat(run.CHECKING_REQUIREMENTS)
+        self.progress_bar.setFormat(run_text.CHECKING_REQUIREMENTS)
 
     def warn_busy(self) -> None:
         """Say on the window that a run is already going."""
@@ -287,7 +291,7 @@ class RunController(QObject):
         self._worker = worker_factory(
             config,
             files,
-            run_service=self._services.run,
+            run_service=self._run,
         )
         self._worker.progress.connect(self._on_event)
 
@@ -301,16 +305,16 @@ class RunController(QObject):
         """Move the Stop button to *stage*: its text, tooltip and whether it can be pressed."""
         self._session.stop_stage = stage
         if stage is StopStage.AFTER_FILE:
-            self.stop_button.setText(run.STOP_NOW)
-            self.stop_button.setToolTip(run.STOP_NOW_TOOLTIP)
+            self.stop_button.setText(run_text.STOP_NOW)
+            self.stop_button.setToolTip(run_text.STOP_NOW_TOOLTIP)
             self.stop_button.setEnabled(True)
             self._set_progress_text(self._session.progress_base)
         elif stage is StopStage.NOW:
             self.stop_button.setEnabled(False)
-            self.progress_bar.setFormat(run.STOPPING)
+            self.progress_bar.setFormat(run_text.STOPPING)
         else:
-            self.stop_button.setText(run.STOP)
-            self.stop_button.setToolTip(run.STOP_TOOLTIP)
+            self.stop_button.setText(run_text.STOP)
+            self.stop_button.setToolTip(run_text.STOP_TOOLTIP)
             self.stop_button.setEnabled(stage is StopStage.RUNNING)
         self._hooks.refresh_check_run()
 
@@ -329,8 +333,7 @@ class RunController(QObject):
         self._session.start_pace(first, len(files), further)
         if not files:
             return
-        service = self._services
-        self._pages_task.submit(lambda: service.run.page_counts(files), self._on_pages_known)
+        self._pages_task.submit(lambda: self._run.page_counts(files), self._on_pages_known)
 
     def _estimate_per_page(self, config: Config) -> tuple[TimeRange | None, TimeRange | None]:
         """Return how long a file's first page and each further page take on this computer.
@@ -338,8 +341,8 @@ class RunController(QObject):
         ``(None, None)`` when nothing is known.
         """
         try:
-            choices = self._services.speeds.choices_for_config(config)
-            summary = self._services.speeds.speed_summary(choices)
+            choices = self._speeds.choices_for_config(config)
+            summary = self._speeds.speed_summary(choices)
         except Exception:  # noqa: BLE001  # an estimate must never keep a run from starting
             return None, None
         return summary.per_page, summary.further_page
@@ -360,7 +363,9 @@ class RunController(QObject):
         self._session.progress_base = text
         if self._session.stop_stage is StopStage.NOW:
             return
-        suffix = run.STOPPING_SUFFIX if self._session.stop_stage is StopStage.AFTER_FILE else ""
+        suffix = (
+            run_text.STOPPING_SUFFIX if self._session.stop_stage is StopStage.AFTER_FILE else ""
+        )
         self.progress_bar.setFormat(text + self._time_left_suffix() + suffix)
 
     def _time_left_suffix(self) -> str:
@@ -405,11 +410,11 @@ class RunController(QObject):
         """Say under the progress bar whether the computer is kept awake, and warn on battery."""
         if state.enabled:
             if state.held:
-                text = run.AWAKE_HELD
+                text = run_text.AWAKE_HELD
             elif state.available:
-                text = run.AWAKE_REFUSED
+                text = run_text.AWAKE_REFUSED
             else:
-                text = run.AWAKE_UNAVAILABLE
+                text = run_text.AWAKE_UNAVAILABLE
             self.awake_note.setText(text)
         self.awake_note.setVisible(state.enabled)
         self.battery_note.setVisible(bool(state.enabled and state.on_battery))
@@ -478,7 +483,7 @@ class RunController(QObject):
         self._end_read_first()
         self._reading_first = source_id
         self._set_progress_text(self._session.read_first(source_id, name, idx, total))
-        self._table.mark_processing(source_id)
+        self._queue.mark_processing(source_id)
         self._hooks.apply_lock()
         self._hooks.refresh_check_run()
 
@@ -486,7 +491,7 @@ class RunController(QObject):
         """The reading pass left its file: the row shows the reading it stored."""
         source_id, self._reading_first = self._reading_first, ""
         if source_id:
-            self._table.mark_stage_running(source_id, "")
+            self._queue.mark_stage_running(source_id, "")
             self._hooks.sync_row(source_id)
 
     def _on_file_started(self, source_id: str, name: str, idx: int, total: int) -> None:
@@ -494,7 +499,7 @@ class RunController(QObject):
         self._set_steps_done((idx - 1) * self._session.steps_per_file)
         self._session.file_started(source_id, name, idx, total)
         self._set_progress_text(self._session.progress_base)
-        self._table.mark_processing(source_id)
+        self._queue.mark_processing(source_id)
         self._hooks.apply_lock()
         # The text format is deliberately kept: the row still shows the previous texts, and
         # a format that no longer matches them would save an edit in the wrong notation.
@@ -534,14 +539,14 @@ class RunController(QObject):
             self._set_progress_text(f"[{idx}/{total}] {name} — {check_text.PROGRESS_CORRECTING}")
             # The reading is stored, so the row can be opened while the proofreading runs.
             self._hooks.sync_row(source_id)
-            self._table.mark_stage_running(source_id, Stage.CORRECTION)
+            self._queue.mark_stage_running(source_id, Stage.CORRECTION)
 
     def _on_file_done(self, event: FileDone) -> None:
         outcome = event.outcome
         source_id = outcome.source_id
         self._places.pop(source_id, None)
         ocr_s, correction_s = event.seconds.reading, event.seconds.proofreading
-        self._table.add_result(outcome, event.seconds.total)
+        self._queue.add_result(outcome, event.seconds.total)
         self._hooks.enable_export()
         # A failed, skipped or stopped file is not a question: its row says why, and the final
         # line and the tray count them.  One box per failed file would cover the window.

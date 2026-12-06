@@ -30,9 +30,9 @@ from ...domain.install_item import InstallItem
 from ...domain.ollama_address import normalize_ollama_url
 from ...settings_schema import DEFAULTS, normalize_saved_ollama_url
 from ...texts import models as mdl
-from ...texts import review as txt
 from ...texts import servers as srv
 from ...texts import settings as st
+from ...texts import speed as speed_text
 from .. import _html, _theme
 from .._hardware_profile_selector import HardwareProfileSelector
 from .._ollama_status_line import OllamaStatusLine
@@ -64,7 +64,8 @@ class AiSetupPage(SettingsPageBase):
 
     def __init__(self, context: SettingsContext, parent: QWidget | None = None) -> None:
         super().__init__(context, parent)
-        self._app_service = context.app_service
+        self._ollama = context.ollama
+        self._ai = context.ai
         self._speed_settings_provider: Callable[[], Mapping[str, Any]] | None = None
         settings = context.settings
         # Known before any widget is built: "My computer" must detect for the
@@ -117,7 +118,7 @@ class AiSetupPage(SettingsPageBase):
         url_row.addWidget(self._find_server_btn)
         form.addRow(srv.SERVER_URL_LABEL, url_row)
 
-        self._status_line = OllamaStatusLine(app_service=self._app_service, url=self._url)
+        self._status_line = OllamaStatusLine(ollama=self._ollama, url=self._url)
         self._status_line.use_server_requested.connect(self.set_server_url)
         form.addRow("", self._status_line)
 
@@ -142,10 +143,11 @@ class AiSetupPage(SettingsPageBase):
         block = QWidget()
         layout = QVBoxLayout(block)
         layout.setContentsMargins(0, 8, 0, 0)
-        heading = QLabel(_html.bold(txt.SPEED_HEADING))
+        heading = QLabel(_html.bold(speed_text.SPEED_HEADING))
         layout.addWidget(heading)
         self._speed_panel = SpeedPanel(
-            app_service=self._app_service,
+            ollama=self._ollama,
+            speeds=self._ai.speeds,
             settings_provider=self._speed_settings,
             profile_selector=self._hardware_selector,
             ollama_url=self._url,
@@ -181,7 +183,7 @@ class AiSetupPage(SettingsPageBase):
         form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
 
         self._hardware_selector = HardwareProfileSelector(
-            app_service=self._app_service,
+            recommendations=self._ai.recommendations,
             setting=hardware_profile,
             ollama_url=self._url,
         )
@@ -243,7 +245,7 @@ class AiSetupPage(SettingsPageBase):
         """Open the search dialog; a server picked there goes into the address field."""
         from ._server_search_dialog import ServerSearchDialog  # noqa: PLC0415
 
-        dialog = ServerSearchDialog(self._app_service, self.window())
+        dialog = ServerSearchDialog(self._ollama, self.window())
         dialog.server_chosen.connect(self.set_server_url)
         dialog.manual_entry_requested.connect(self._focus_url_field)
         dialog.exec()

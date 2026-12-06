@@ -31,14 +31,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ....composition import AppServices
+from ....application.ai_resources import ModelRecommendationService
 from ....domain.hardware_profile import HardwareProfile, HardwareProfileSetting, active_profile
 from ....domain.install_item import InstallItem, InstallKind
 from ....domain.model_catalog import ModelCategory, ModelUses, OllamaModelSpec, find_spec
 from ....domain.model_fit import ModelRating, Suitability, best_model, suitability_rank
 from ....domain.model_tags import normalize_tag
 from ....texts import dialogs as dlg
-from ....texts import review as txt
+from ....texts import speed as speed_text
 from ....texts.models import (
     ADD_BUTTON,
     ADD_MODEL_LABEL,
@@ -103,14 +103,14 @@ class OllamaModelsTab(QWidget):
     def __init__(
         self,
         *,
-        app_service: AppServices,
+        recommendations: ModelRecommendationService,
         hardware_setting: HardwareProfileSetting,
         ollama_url: str,
         pull_manager: Any = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self._svc = app_service
+        self._recommendations = recommendations
         self._ollama_url = ollama_url
         # Owned by the main window and outliving this tab: the tab only marks its pulls.
         self._pull_manager = pull_manager
@@ -144,7 +144,9 @@ class OllamaModelsTab(QWidget):
 
         # The read-only "My computer" line; it is changed on the This computer page.
         self._profile_line = ProfileLine(
-            app_service=self._svc, setting=hardware_setting, ollama_url=self._ollama_url
+            recommendations=self._recommendations,
+            setting=hardware_setting,
+            ollama_url=self._ollama_url,
         )
         self._profile_line.change_requested.connect(self.profile_change_requested.emit)
         self._hardware_selector = self._profile_line.selector
@@ -277,7 +279,7 @@ class OllamaModelsTab(QWidget):
             category = self._group_category(item) if item is not None else None
             if category is None:
                 continue
-            rating = self._svc.recommendations.rate_ollama_models(
+            rating = self._recommendations.rate_ollama_models(
                 [tag],
                 category,
                 profile,
@@ -342,7 +344,7 @@ class OllamaModelsTab(QWidget):
             self._group_items[key] = group_item
         # "Other models" stays hidden while empty.
         self._group_items["other"].setHidden(True)
-        for spec in self._svc.recommendations.ollama_catalog():
+        for spec in self._recommendations.ollama_catalog():
             self._add_model_row(spec.tag, "ocr" if spec.category == "ocr" else "general")
         tree.itemChanged.connect(self._on_model_item_changed)
         return tree
@@ -512,7 +514,7 @@ class OllamaModelsTab(QWidget):
             if category is not None and tags:
                 ratings = {
                     r.tag: r
-                    for r in self._svc.recommendations.rate_ollama_models(
+                    for r in self._recommendations.rate_ollama_models(
                         tags,
                         category,
                         profile,
@@ -523,7 +525,7 @@ class OllamaModelsTab(QWidget):
                     )
                 }
             elif tags:
-                abilities = self._svc.recommendations.classify_ollama_models(
+                abilities = self._recommendations.classify_ollama_models(
                     tags, self._ollama_url, cached_only=True
                 )
             decorated: list[tuple[int, str, QTreeWidgetItem, Suitability, float | None, bool]] = []
@@ -541,7 +543,7 @@ class OllamaModelsTab(QWidget):
                 if category is not None:
                     label = compact_suitability_text(value, category, very_slow=very_slow)
                     if expected is not None:
-                        label = f"{label} · {txt.speed_expected_label(expected)}"
+                        label = f"{label} · {speed_text.speed_expected_label(expected)}"
                     child.setText(1, label)
                 else:
                     # Models outside the catalog: say what they can do, not how good.
@@ -574,7 +576,7 @@ class OllamaModelsTab(QWidget):
                         else ""
                     )
                     if expected is not None:
-                        note = f"{note}\n{txt.speed_expected_note(expected)}"
+                        note = f"{note}\n{speed_text.speed_expected_note(expected)}"
                     child.setToolTip(1, note)
 
     def _on_select_best_models(self) -> None:

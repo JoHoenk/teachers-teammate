@@ -13,7 +13,7 @@ from collections.abc import Mapping, Sequence
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QGroupBox, QLabel, QVBoxLayout, QWidget
 
-from ....composition import AppServices
+from ....application.ai_resources import ReaderService
 from ....domain.install_item import PAGE_MODELS_ITEM, READER_ITEM, InstallItem, InstallKind
 from ....texts import addons as txt
 from ....texts.settings import TAB_READING_MODELS
@@ -24,9 +24,9 @@ from ._common import ScrolledTab, apply_installed, tick_enabled
 class ReadingModelsTab(ScrolledTab):
     """The built-in reader and the page models, each with its own box."""
 
-    def __init__(self, app_service: AppServices, parent: QWidget | None = None) -> None:
+    def __init__(self, reader: ReaderService, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self._svc = app_service
+        self._reader = reader
         self._pending: list[InstallItem] = []
 
         group = QGroupBox(TAB_READING_MODELS)
@@ -46,7 +46,7 @@ class ReadingModelsTab(ScrolledTab):
         _theme.set_role(page_models_hint, _theme.Role.NOTE)
         group_layout.addWidget(page_models_hint)
 
-        folder = QLabel(txt.saved_in(str(self._svc.reader.models_dir())))
+        folder = QLabel(txt.saved_in(str(self._reader.models_dir())))
         _theme.set_role(folder, _theme.Role.NOTE)
         folder.setWordWrap(True)
         folder.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)

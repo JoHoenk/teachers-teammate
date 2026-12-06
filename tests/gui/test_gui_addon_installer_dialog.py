@@ -13,7 +13,7 @@ from ._service_stubs import services_of
 
 from teachers_teammate.domain.local_models import PRIVACY_ADDON_ID
 from teachers_teammate.exceptions import ModelDownloadCancelledError, ModelDownloadError
-from teachers_teammate.gui import _addon_installer_dialog as mod
+from teachers_teammate.gui import _addon_installer_dialog as mod, _download_jobs
 from teachers_teammate.gui._addon_installer_dialog import (
     PageModelsDownloadDialog,
     ReaderDownloadDialog,
@@ -23,8 +23,6 @@ from teachers_teammate.gui._addon_installer_dialog import (
 from teachers_teammate.messages import detail
 
 from ._gui_harness import real_service
-
-_SVC = "teachers_teammate.gui._addon_installer_dialog.inject_addon_packages_dir"
 
 
 class _FakeThread:
@@ -104,7 +102,12 @@ def test_spacy_dialog_preselects_default_model(qtbot) -> None:
     When   the dialog is built
     Then   the combo box pre-selects that model
     """
-    dlg = SpacyModelDownloadDialog(default_model="de_core_news_sm", service=real_service())
+    services = real_service()
+    dlg = SpacyModelDownloadDialog(
+        default_model="de_core_news_sm",
+        anonymization=services.anonymization,
+        addons=services.addons,
+    )
     qtbot.addWidget(dlg)
 
     assert dlg._model_combo.currentData() == "de_core_news_sm"
@@ -118,12 +121,17 @@ def test_spacy_dialog_on_ok_emits_model_downloaded(qtbot) -> None:
     When   _on_download_ok fires
     Then   model_downloaded is emitted with the selected package name
     """
-    dlg = SpacyModelDownloadDialog(default_model="fr_core_news_sm", service=real_service())
+    services = real_service()
+    dlg = SpacyModelDownloadDialog(
+        default_model="fr_core_news_sm",
+        anonymization=services.anonymization,
+        addons=services.addons,
+    )
     qtbot.addWidget(dlg)
     received: list[str] = []
     dlg.model_downloaded.connect(received.append)
 
-    with patch(_SVC):
+    with patch.object(services.addons, "make_importable"):
         dlg._on_download_ok()
 
     assert received == ["fr_core_news_sm"]
@@ -137,7 +145,8 @@ def test_spacy_dialog_on_err_reenables_controls(qtbot) -> None:
     When   _on_download_err fires
     Then   the download button and model combo are re-enabled
     """
-    dlg = SpacyModelDownloadDialog(service=real_service())
+    services = real_service()
+    dlg = SpacyModelDownloadDialog(anonymization=services.anonymization, addons=services.addons)
     qtbot.addWidget(dlg)
     dlg._download_btn.setEnabled(False)
     dlg._model_combo.setEnabled(False)
@@ -163,7 +172,7 @@ def _all_label_texts(dlg) -> list[str]:
 def test_install_thread_run_emits_finished_ok() -> None:
     """Given a successful install / When _InstallThread.run executes / Then finished_ok is emitted."""
     service = MagicMock()
-    thread = mod._InstallThread(services_of(service), PRIVACY_ADDON_ID)
+    thread = mod._InstallThread(services_of(service).addons, PRIVACY_ADDON_ID)
     ok = MagicMock()
     thread.finished_ok.connect(ok)
 
@@ -178,7 +187,7 @@ def test_install_thread_run_emits_finished_err_on_failure() -> None:
     """Given install raises / When _InstallThread.run executes / Then finished_err carries the message."""
     service = MagicMock()
     service.install_addon.side_effect = RuntimeError("pip failed")
-    thread = mod._InstallThread(services_of(service), PRIVACY_ADDON_ID)
+    thread = mod._InstallThread(services_of(service).addons, PRIVACY_ADDON_ID)
     err: list[Any] = []
     thread.finished_err.connect(err.append)
 
@@ -190,9 +199,11 @@ def test_install_thread_run_emits_finished_err_on_failure() -> None:
 @pytest.mark.gui
 @pytest.mark.use_case("Language_Model_Download")
 def test_model_download_thread_run_emits_finished_ok() -> None:
-    """Given a successful download / When _ModelDownloadThread.run executes / Then finished_ok is emitted."""
+    """Given a successful download / When ModelDownloadThread.run executes / Then finished_ok is emitted."""
     service = MagicMock()
-    thread = mod._ModelDownloadThread(services_of(service), "en_core_web_sm", Path("/tmp/pkg"))
+    thread = _download_jobs.ModelDownloadThread(
+        services_of(service).anonymization, "en_core_web_sm", Path("/tmp/pkg")
+    )
     ok = MagicMock()
     thread.finished_ok.connect(ok)
 
@@ -265,7 +276,7 @@ def test_reader_dialog_downloads_and_reports_progress_in_mb(qtbot) -> None:
     Then   the bar fills, the status shows MB, and "downloaded" is emitted
     """
     service = _FakeReaderService()
-    dlg = ReaderDownloadDialog(services_of(service))
+    dlg = ReaderDownloadDialog(services_of(service).reader)
     qtbot.addWidget(dlg)
 
     with qtbot.waitSignal(dlg.downloaded, timeout=5000):
@@ -286,7 +297,7 @@ def test_reader_dialog_shows_the_error_sentence_and_offers_retry(qtbot) -> None:
     Then   the sentence is shown and the button becomes Retry
     """
     service = _FakeReaderService(error=ModelDownloadError("Could not reach huggingface.co."))
-    dlg = ReaderDownloadDialog(services_of(service))
+    dlg = ReaderDownloadDialog(services_of(service).reader)
     qtbot.addWidget(dlg)
 
     dlg._start_btn.click()
@@ -305,7 +316,7 @@ def test_reader_dialog_cancel_stops_the_thread_and_installs_nothing(qtbot) -> No
     Then   the thread is told to stop, nothing is installed and the dialog says so
     """
     service = _FakeReaderService(wait_for_cancel=True)
-    dlg = ReaderDownloadDialog(services_of(service))
+    dlg = ReaderDownloadDialog(services_of(service).reader)
     qtbot.addWidget(dlg)
     dlg._start_btn.click()
     qtbot.waitUntil(service.started.is_set, timeout=5000)
@@ -327,7 +338,7 @@ def test_page_models_dialog_downloads_the_page_models_and_names_them(qtbot) -> N
            the models do and where they are kept, and "downloaded" is emitted
     """
     service = _FakeReaderService()
-    dlg = PageModelsDownloadDialog(services_of(service))
+    dlg = PageModelsDownloadDialog(services_of(service).reader)
     qtbot.addWidget(dlg)
     text = dlg.findChildren(mod.QLabel)[0].text()
 

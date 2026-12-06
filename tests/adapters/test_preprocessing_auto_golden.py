@@ -23,6 +23,7 @@ import cv2
 import numpy as np
 import pytest
 
+from teachers_teammate.domain.page_preparation import PreparedPage
 from teachers_teammate.domain.setting_values import PreprocessMethod
 from teachers_teammate.config import OcrConfig
 from teachers_teammate.infrastructure.onnx.store import ModelStore
@@ -58,7 +59,7 @@ def digest_of(image_path: Path, steps: list[str]) -> str:
     return h.hexdigest()[:16]
 
 
-def prepare(source: Path, folder: Path) -> tuple[Path, list[str]]:
+def prepare(source: Path, folder: Path) -> PreparedPage:
     """Prepare *source* the way a run does for the built-in reader without page models."""
     ocr = OcrConfig(engine="ppocr", preprocess_method=PreprocessMethod.AUTO)
     pipeline = StepPipeline(steps_for(ocr.recipe, ModelStore(folder / "no_models")), tmp_dir=folder)
@@ -115,7 +116,7 @@ def test_the_automatic_preparation_gives_the_pixels_it_always_gave(
     else:
         source = _write_drawn(name, tmp_path)
 
-    out, steps = prepare(source, tmp_path)
+    page = prepare(source, tmp_path)
 
-    actual = digest_of(out, steps)
-    assert actual == pictures.GOLDEN.get(name), f'"{name}": "{actual}"  (steps: {steps})'
+    actual = digest_of(page.path, list(page.steps))
+    assert actual == pictures.GOLDEN.get(name), f'"{name}": "{actual}"  (steps: {page.steps})'

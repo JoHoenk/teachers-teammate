@@ -329,8 +329,9 @@ thread.
   whether a step may run where it would. The run session asks it again at start, so GUI and CLI
   meet the same refusal.
 - *Run session* — keeps the computer awake and counts the run; opens the output folder's
-  *ResultCache*; gets a reader, a proofreader and a reviewer from the Text engines by spec, and the
-  windows from AI resources; ends with the summary.
+  *ResultCache*; gets the engines of its job (`EngineJob`) from the one `JobBuilder` the run, the
+  comparison and the speed test ask, then a reader, a proofreader and a reviewer from them by spec
+  and the windows from AI resources; ends with the summary.
 - *Task-text pass* — when the run leaves the printed text alone: reads every file up to its
   transcription first, finds the lines that repeat across the queue, and stores the marks with
   each document.

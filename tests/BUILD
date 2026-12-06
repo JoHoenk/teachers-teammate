@@ -1293,6 +1293,15 @@ app_test(
     deps = [":import_resolution"],
 )
 
+# One job is put together in one place, and the composition root decides nothing of a job.
+app_test(
+    "architecture/test_one_job_builder.py",
+    data = [
+        "//teachers_teammate:all_sources",
+        "//tools:all_sources",
+    ],
+)
+
 app_test(
     "adapters/test_subprocess_env.py",
     data = ["//teachers_teammate:all_sources"],

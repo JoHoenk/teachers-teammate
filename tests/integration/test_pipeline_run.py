@@ -1228,33 +1228,43 @@ def test_a_failing_model_check_ends_the_run_without_contacting_a_server(tmp_path
     assert checked == ["my-model"]
 
 
-def test_the_runs_one_client_comes_from_the_factory_with_its_stop_event(tmp_path: Path) -> None:
+def test_the_one_client_the_factory_builds_is_the_models_check(tmp_path: Path) -> None:
     """
     Given  a run given a client factory, and the stop event its "Stop now" sets
-    When   the run reads a page
-    Then   the client is built by that factory, once, with the run's event and the sink of its
-           statistics: one client serves the whole run, and both a stop and a sample reach it
+    When   the run checks its reading model before reading a page
+    Then   that factory builds the check's client, once, with the run's event: the engines send
+           through the client the root builds of their job, so a stop reaches the check as it
+           reaches every request
     """
     from tests.fakes.fake_client_factory import RecordingClientFactory  # noqa: PLC0415
 
-    cfg = make_config(tmp_path, ocr_engine="ppocr", correction_enabled=False, docx_enabled=False)
-    _place_image(cfg.input_dir)
     stop = threading.Event()
     factory = RecordingClientFactory()
-
     reader = mock_reader()
     reader.process_image.return_value = "Hello World"
 
-    with patch(
-        "teachers_teammate.composition.PpOcrProcessor",
-        return_value=reader,
-    ):
-        summary = RunBatch(
-            cfg,
-            FileDiscovery().collect_input_files(cfg),
-            stop,
-            dependencies=pipeline_dependencies(tmp_path, client_factory=factory),
-        ).run()
+    with FakeOllama() as server:
+        server.install("my-model")
+        cfg = make_config(
+            tmp_path,
+            ocr_engine="ollama",
+            ocr_model="my-model",
+            ollama_url=server.url,
+            correction_enabled=False,
+            docx_enabled=False,
+            preprocess_method="none",
+        )
+        _place_image(cfg.input_dir)
+        with patch(
+            "teachers_teammate.composition.OllamaOCRProcessor",
+            return_value=reader,
+        ):
+            summary = RunBatch(
+                cfg,
+                FileDiscovery().collect_input_files(cfg),
+                stop,
+                dependencies=pipeline_dependencies(tmp_path, client_factory=factory),
+            ).run()
 
     assert summary.exit_code == 0
     build = factory.only_build()

@@ -28,7 +28,7 @@ from teachers_teammate.infrastructure.onnx.store import ModelStore
 from teachers_teammate.infrastructure.ppocr.detect import DetectorSettings
 from teachers_teammate.infrastructure.preprocessing.recipes import RecipePreparer, steps_for
 from teachers_teammate.infrastructure.speed_store import FileSpeedStore
-from tests.conftest import make_config, text_engines
+from tests.conftest import job_builder, make_config, text_engines
 from tests.fakes.fake_page_reader import FakePageReader
 from tests.fakes.recorded_events import RecordedEvents
 
@@ -39,14 +39,19 @@ def _dependencies(tmp_path: Path, *, store: ModelStore):
     from teachers_teammate.composition import RunPorts  # noqa: PLC0415
     from teachers_teammate.infrastructure.key_facts import MachineKeyFacts  # noqa: PLC0415
 
+    names_for = MagicMock(return_value=(MagicMock(), None))
     return run_dependencies(
         RunPorts(
-            names_for=MagicMock(return_value=(MagicMock(), None)),
+            names_for=names_for,
             facts=MachineKeyFacts(store, exchange_identity),
-            online=lambda _provider, _model, _url: False,
             model_files=store,
         ),
         events=RecordedEvents(),
+        jobs=job_builder(
+            names_for,
+            samples=FileSpeedStore(tmp_path),
+            model_store=store,
+        ),
     )
 
 

@@ -22,6 +22,7 @@ from ...messages import message_of, personal_info_not_removed
 from ...run_rules import resolve_run_windows
 from ..engines import ScanPlaces, reading_refusal
 from ..ports import NameHider
+from ._jobs import anonymizer_for
 from ._parts import RunDependencies
 
 
@@ -120,10 +121,7 @@ class RunStages:
         """Return the anonymizer of this config's language and settings.
 
         Privacy resolves the settings into the models and patterns an anonymizer loads, so a run,
-        a comparison and a text export all hide the same names; its notice reaches the teacher
-        here, where the run's events are at hand.
+        a comparison and a text export all hide the same names; what it left out reaches the
+        teacher where the run's events are at hand.
         """
-        anonymizer, notice = self._deps.names_for(self._config)
-        if notice is not None:
-            self._events(Remark(message=notice.message))
-        return anonymizer
+        return anonymizer_for(self._config, names_for=self._deps.names_for, events=self._events)

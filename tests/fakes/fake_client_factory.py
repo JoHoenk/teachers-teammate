@@ -1,29 +1,26 @@
 """A client factory for tests: it builds a real client and remembers what it was given.
 
-What a run, a comparison or the speed test adds to a client — the stop event that abandons a
-waiting request and the two calls that say a request waits and that its answer began — is only
-visible where the client is built.  This factory is that place, so a test can read it back.
+What a run adds to the client it asks a factory for — the stop event that abandons the model
+check, which "Stop now" sets like any other request's — is only visible where the client is built.
+A job's own client is the root's, built from the job.  This factory is the run's place, so a test
+can read it back.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
 import threading
 
-from teachers_teammate.domain.ollama_discovery import WaitDetail
 from teachers_teammate.infrastructure.ollama_client import OllamaClient
 
 
 @dataclass(frozen=True)
 class ClientBuild:
-    """What one build was asked for: the address, the event and the two calls."""
+    """What one build was asked for: the address, the event and the timeout."""
 
     url: str
     cancel_event: threading.Event | None
     timeout: float | None
-    on_wait: Callable[[WaitDetail], None] | None = None
-    on_first_token: Callable[[], None] | None = None
 
 
 class RecordingClientFactory:
@@ -38,18 +35,10 @@ class RecordingClientFactory:
         *,
         cancel_event: threading.Event | None = None,
         timeout: float | None = None,
-        on_wait: Callable[[WaitDetail], None] | None = None,
-        on_first_token: Callable[[], None] | None = None,
     ) -> OllamaClient:
         """Build the client of *url* with what the caller passes, and remember it."""
-        self.builds.append(ClientBuild(url, cancel_event, timeout, on_wait, on_first_token))
-        return OllamaClient(
-            url,
-            cancel_event=cancel_event,
-            timeout=timeout,
-            on_wait=on_wait,
-            on_first_token=on_first_token,
-        )
+        self.builds.append(ClientBuild(url, cancel_event, timeout))
+        return OllamaClient(url, cancel_event=cancel_event, timeout=timeout)
 
     def only_build(self) -> ClientBuild:
         """Return the one build that happened."""

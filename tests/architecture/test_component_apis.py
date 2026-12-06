@@ -253,6 +253,7 @@ ROOT_ONLY = frozenset(
     {
         "CheckServices",
         "EngineJob",
+        "JobBuilder",
         "RunBatch",
         "RunDependencies",
         "RunParts",
@@ -289,6 +290,7 @@ AI_RESOURCES_API = frozenset(
         "SpeedSummary",
         "StepEstimate",
         "UnmeasuredStep",
+        "windows_of",
         # The setup
         "DownloadKind",
         "HandIn",
@@ -312,7 +314,6 @@ AI_RESOURCES_ROOT_ONLY = frozenset(
         "SpeedTest",
         "SpeedTestParts",
         "ThisComputer",
-        "windows_of",
     }
 )
 

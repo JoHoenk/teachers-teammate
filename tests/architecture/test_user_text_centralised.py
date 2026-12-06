@@ -218,10 +218,10 @@ def test_a_sentence_in_a_field_or_a_constant_is_a_finding() -> None:
 def test_a_sentence_assigned_to_an_attribute_is_a_finding() -> None:
     """
     Given  a field the GUI assigns a sentence: an f-string with a space in its words, a plain
-           literal and an appended one, beside a name, a separator, a space inside a placeholder
-           only and a local variable
+           literal, an appended one and one in a chained assignment that starts with a local,
+           beside a name, a separator, a space inside a placeholder only and a local variable
     When   the source is scanned under the GUI's path and under a layer below it
-    Then   the GUI's three are findings and the others are not, so a window that keeps the text it
+    Then   the GUI's four are findings and the others are not, so a window that keeps the text it
            shows in a field is held to the same rule as one that hands it to a widget
     """
     source = (
@@ -233,6 +233,7 @@ def test_a_sentence_assigned_to_an_attribute_is_a_finding() -> None:
         '    local = "not a field of the session"\n'
         '    self.sum = f"{count + 1}x"\n'
         '    self.line += "Waiting for the server"\n'
+        '    first = self.note = "Check the folder"\n'
     )
 
     window = inventory.scan_source(source, path="teachers_teammate/gui/_run_session.py")
@@ -246,6 +247,7 @@ def test_a_sentence_assigned_to_an_attribute_is_a_finding() -> None:
         ),
         ("self.tip", inventory.ATTRIBUTE, "Ask again later"),
         ("self.line", inventory.ATTRIBUTE, "Waiting for the server"),
+        ("self.note", inventory.ATTRIBUTE, "Check the folder"),
     ]
     assert below == []
 

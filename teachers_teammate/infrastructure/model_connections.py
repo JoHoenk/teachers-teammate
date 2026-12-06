@@ -39,7 +39,7 @@ class ModelConnections:
     timeout: float
     """How long one request may wait for the server, in seconds."""
     ollama_client: OllamaClient
-    """The run's client, so every stage sends through the one the run can stop."""
+    """The job's client, so every stage sends through the one the job can stop."""
     build_llm: LlmBuilder
     """Builds the chat model of an online provider, with the key the app holds for it."""
 

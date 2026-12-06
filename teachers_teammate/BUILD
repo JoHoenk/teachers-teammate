@@ -303,6 +303,7 @@ _RUN_SRCS = [
     "application/run/_file.py",
     "application/run/_files.py",
     "application/run/_freshness.py",
+    "application/run/_jobs.py",
     "application/run/_names.py",
     "application/run/_output.py",
     "application/run/_parts.py",

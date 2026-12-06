@@ -1,9 +1,10 @@
-"""What a run is handed from outside: its stores, its ports and the engines of one job.
+"""What a run is handed from outside: its stores, its ports and the builder of its engines.
 
 A run builds none of these: the composition root builds each adapter once and hands it over, so a
 run and the window that started it read and write the same folders.  The one exception is the
 engines: they are assembled per job, because a job carries its stop, its anonymizer and its
-language — the root answers that with :class:`EngineJob`, one call each.
+language — a job says what it is (:class:`EngineJob`) and the one
+:class:`~teachers_teammate.application.run._jobs.JobBuilder` makes the engines of it.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ if TYPE_CHECKING:
     from ...domain.hardware_profile import HardwareDetection
     from ...domain.key_facts import KeyFacts
     from ...domain.ollama_address import ServerLocator
+    from ...domain.ollama_discovery import WaitDetail
     from ...domain.run_events import Events
     from ...domain.run_summary import KeepAwakeState
     from ..engines import JobAdditions, TextEngines
@@ -39,26 +41,51 @@ if TYPE_CHECKING:
         TaskTextMarker,
         WorkLookup,
     )
+    from ._jobs import JobBuilder
 
 
 @dataclass(frozen=True)
-class EngineJob:
-    """One job's engines: the client it asks, the folder its pages go to and what it carries.
+class ServerNotes:
+    """What a job's client says of the server it asks, while a request is made."""
 
-    A run builds one per start, and the comparison, the speed test and a tool build their own; the
-    engines are assembled from it by the root's one builder, so every job reads a page, proofreads a
-    text and reviews it the same way.
-    """
+    #: Told what the server is doing while a request waits; ``None`` keeps quiet about it.
+    on_wait: Callable[[WaitDetail], None] | None = None
+    #: Called when the answer of a request begins, which is where a run's clock starts.
+    on_first_token: Callable[[], None] | None = None
 
-    #: The Ollama client this job asks, carrying its stop and its statistics sink.
-    client: RunClient
-    #: Where the prepared pages go; ``None`` builds engines that read no pages (a comparison).
-    tmp_dir: Path | None
+
+@dataclass(frozen=True)
+class JobPages:
+    """What a job that reads pages is given for them."""
+
+    #: Where the prepared pages go.
+    tmp_dir: Path
     #: Whether the preparation keeps its steps, as the debug folder asks.
     save_steps: bool
     #: Why reading pages with a spec is refused: the privacy rule above every reader.
     refusal: Callable[[ReadSpec], str]
-    #: What this job adds to the engines: its stop, its anonymizer, its sampler, its figures.
+
+
+@dataclass(frozen=True)
+class EngineJob:
+    """One job's engines: the server it asks, the pages it reads and what it carries.
+
+    A run asks for one per start, and the comparison and the speed test ask the same builder for
+    theirs (:class:`~teachers_teammate.application.run._jobs.JobBuilder`), so every job reads a
+    page, proofreads a text and reviews it the same way.  The client itself is not the job's: the
+    root builds the one client from the address, the job's stop and its notes.
+    """
+
+    #: The Ollama server this job asks; the root builds the one client that carries its stop.
+    ollama_url: str
+    #: What this job says as it works; ``None`` for a job whose narrative nobody shows.
+    events: Events | None
+    #: What the client of this job says of the server.
+    notes: ServerNotes
+    #: The pages this job reads; ``None`` builds engines that read none (a comparison).
+    pages: JobPages | None
+    #: What this job adds to the engines: its stop, its anonymizer, its figures.  Its stop also
+    #: builds the one client the engines send their requests through.
     added: JobAdditions
     #: The context windows its requests ask for and are checked against.
     windows: RunWindows
@@ -97,11 +124,11 @@ class RunDependencies:
     #: Where the teacher's work is.  The application layer passes the store the window writes to,
     #: so a run reads the corrections the teacher made.
     work_store: WorkLookup
-    #: Builds every Ollama client a run uses, so a run's clients carry its stop event and its
-    #: statistics sink.
+    #: Builds the one client a run keeps for itself: the model check, which carries the run's stop
+    #: event.  A job's engines send through the client the root builds of that job.
     client_factory: OllamaClientFactory[RunClient]
-    #: Assembles one job's engines, as the comparison, the speed test and a run ask for them.
-    engines_for: BuildEngines
+    #: Builds the engines of a job: the one builder the comparison and the speed test ask too.
+    jobs: JobBuilder
     #: Builds the preparation of a run's pages, into the folder the run names.
     preparer_for: PreparerFor
     #: Builds the built-in reader that keeps the places of a scan's lines.
@@ -124,9 +151,6 @@ class RunDependencies:
     #: Says whose computer the Ollama address is.  The app's one answer, so a stage and the
     #: privacy badge cannot disagree about a run.
     locate: ServerLocator
-    #: Privacy's classification of a writing model: ``(provider, model, ollama_url)`` → whether a
-    #: request leaves this computer.
-    llm_online: Callable[[str, str, str], bool]
     #: Finds the printed text the queue shares, between the reading pass and the rest.  ``None``
     #: proofreads every file as it was read.
     task_text: TaskTextMarker | None = None

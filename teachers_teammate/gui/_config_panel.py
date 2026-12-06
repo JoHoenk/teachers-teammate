@@ -928,13 +928,20 @@ class ConfigPanel(QScrollArea):
             problem = self._folders_problem()
             if problem is not None:
                 raise ValueError(dlg.folder_problem_text(problem, input_text=input_text))
-        return Config.from_settings(
+        config = Config.from_settings(
             values,
             input_dir=input_dir,
             output_dir=Path(output_text) if output_text else input_dir,
             # The GUI is intentionally always-recursive; no toggle is exposed.
             recursive=True,
         )
+        if config.review.enabled and not config.review_runs:
+            # The tick stays in the settings; the config is what runs, so a run does not report
+            # a review the panel already shows as off.
+            config = dataclasses.replace(
+                config, review=dataclasses.replace(config.review, enabled=False)
+            )
+        return config
 
     def load_from_dict(self, values: Mapping[str, object]) -> None:
         """Populate fields from a mapping (e.g. loaded from ocr.toml).

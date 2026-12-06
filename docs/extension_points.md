@@ -109,10 +109,13 @@ so background thread only. See {doc}`development` → "Text recognition switch".
   answer is older than `SNAPSHOT_TTL_S` (`domain/ollama_snapshot.py`) or lists no model,
   `cached_snapshot(url)` never asks, `forget(url)` drops it and a pull forgets by itself. Nothing
   else caches an answer of the server.
-- Every client comes from one factory, `application/ports.py:OllamaClientFactory`, which the root
-  hands in as the class `OllamaClient`; a run calls it with its own stop event and statistics
-  sink. The caller names the part of the client it drives (`RunClient` for a run, `OllamaClient`
-  for `OllamaServerClient`). A stage is given the run's client and never builds one.
+- Every client is built by the composition root; no stage and no service builds one. A job's
+  engines send through the one client the root makes of that job (`composition._engines_for`):
+  the job's address, its stop event and its two notes (`EngineJob.on_wait`, `on_first_token`). A
+  run asks one further client of
+  `application/ports.py:OllamaClientFactory`, on the same address and stop, which checks the
+  reading model alone — what it drives is `RunClient`. `OllamaServerClient` is given
+  `OllamaClient` itself.
 
 ## Stopping a run / its result
 

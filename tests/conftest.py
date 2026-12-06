@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import faulthandler
+import functools
 import importlib.util
 import ipaddress
 import logging
@@ -29,18 +30,23 @@ from tests.fakes.recorded_events import RecordedEvents
 
 if TYPE_CHECKING:
     from teachers_teammate.application.api_keys import ApiKeys
-    from teachers_teammate.application.engines import ProofreadText, TextEngines
+    from teachers_teammate.application.engines import TextEngines
+    from teachers_teammate.application.run import JobBuilder
     from teachers_teammate.config import Config
     from teachers_teammate.domain.hardware_profile import HardwareDetection
     from teachers_teammate.domain.ollama_address import ServerLocator
     from teachers_teammate.domain.request_figures import RequestFigures
-    from teachers_teammate.domain.run_events import Events, Remark
+    from teachers_teammate.domain.run_events import Events
+    from teachers_teammate.infrastructure.model_connections import LlmBuilder
     from teachers_teammate.infrastructure.onnx.store import ModelStore
     from langchain_core.language_models import BaseChatModel
-    from teachers_teammate.composition import AnonymizerBuilder
+    from teachers_teammate.composition import AnonymizerBuilder, EngineParts
     from teachers_teammate.infrastructure.teacher_work_store import TeacherWorkStore
-    from teachers_teammate.application.ports import OllamaClientFactory, SecretStore, SpeedStore
-    from teachers_teammate.infrastructure.ollama_client import OllamaClient
+    from teachers_teammate.application.ports import (
+        ProofreadingUnit,
+        SecretStore,
+        SpeedStore,
+    )
 
 # Use headless Qt in CI/local Bazel test runs unless explicitly overridden.
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -458,8 +464,6 @@ def pipeline_dependencies(tmp_path: Path, **fields: object):
     ports = RunPorts(
         names_for=cast(Any, fields.pop("anonymizer", None) or app_anonymizer()),
         facts=MachineKeyFacts(model_store, exchange_identity),
-        online=cast(Any, fields.pop("llm_online", None) or llm_online),
-        llm=cast(Any, fields.pop("llm", None) or unkeyed_llm),
         reader=cast(Any, fields.pop("reader", None) or InputFiles()),
         writer=cast(Any, fields.pop("writer", None) or OutputFiles()),
         result_cache=cast(
@@ -470,11 +474,18 @@ def pipeline_dependencies(tmp_path: Path, **fields: object):
         samples=cast(Any, fields.pop("samples", None) or FileSpeedStore(tmp_path)),
         work_store=cast(Any, fields.pop("work_store", None) or teacher_work_store()),
         model_files=model_store,
+    )
+    jobs = job_builder(
+        cast(Any, ports.names_for),
+        samples=cast(Any, ports.samples),
+        model_store=model_store,
+        llm=cast(Any, fields.pop("llm", None)),
         engines=engines,
     )
     dependencies = run_dependencies(
         ports,
         events=cast(Any, fields.pop("events", None)) or RecordedEvents(),
+        jobs=jobs,
         task_text=cast(Any, task_text),
     )
     # What a test replaces besides the ports is a field of the run's dependencies: a stand-in
@@ -526,6 +537,43 @@ def app_anonymizer() -> AnonymizerBuilder:
     return AnonymizationService(names=SpacyModels(), system_language=system_language).anonymizer_for
 
 
+def job_builder(
+    names_for: AnonymizerBuilder,
+    *,
+    samples: SpeedStore,
+    model_store: ModelStore | None = None,
+    llm: LlmBuilder | None = None,
+    engines: EngineParts | None = None,
+    hardware: HardwareDetection | None = None,
+    locate: ServerLocator = locate,
+) -> JobBuilder:
+    """Return the one builder of a job's engines, over the parts a test hands in.
+
+    The app's own assembly of one job's engines (``composition._engines_for``) is handed in, so a
+    run, a comparison and the speed test read a page, proofread a text and review it here as they
+    do in the app.  *engines* stands a page reader, a corrector or a review in; *hardware* sizes a
+    local model's context window, as a run's hardware does.
+    """
+    from teachers_teammate.application.run import JobBuilder  # noqa: PLC0415
+    from teachers_teammate.composition import EngineParts, _engines_for  # noqa: PLC0415
+    from teachers_teammate.infrastructure.onnx.store import ModelStore  # noqa: PLC0415
+    from teachers_teammate.run_rules import resolve_run_windows  # noqa: PLC0415
+
+    return JobBuilder(
+        names_for=names_for,
+        llm_online=functools.partial(llm_online, locate=locate),
+        locate=locate,
+        samples=samples,
+        engines_for=functools.partial(
+            _engines_for,
+            model_files=model_store or ModelStore(),
+            llm=llm or unkeyed_llm,
+            engines=engines or EngineParts(),
+        ),
+        windows_for=lambda config: resolve_run_windows(config, hardware),
+    )
+
+
 def text_engines(  # noqa: PLR0913  # one keyword per part a run hands the engines
     config: Config,
     *,
@@ -533,59 +581,68 @@ def text_engines(  # noqa: PLR0913  # one keyword per part a run hands the engin
     samples: SpeedStore,
     stop_event: threading.Event | None = None,
     model_store: ModelStore | None = None,
-    client_factory: OllamaClientFactory[OllamaClient] | None = None,
     hardware: HardwareDetection | None = None,
     locate: ServerLocator = locate,
     tmp_dir: Path | None = None,
     figures: Callable[[RequestFigures], None] | None = None,
     **seams: Any,
 ) -> TextEngines:
-    """Return the text engines of *config*, built as a comparison builds them.
+    """Return the text engines of *config*, built as a run or a comparison builds them.
 
-    One client carries the stop event, and the engines are put together by the one builder a run
-    and a comparison ask (:func:`~teachers_teammate.composition.run_dependencies`).  Building
-    contacts no server.  *tmp_dir* gives the engines page ports (a comparison passes ``None``),
-    and *figures* is told what every request cost — the run's samples, unless a test asks for the
-    speed test's.  *seams* replaces one of the parts the root hands in (``llm``, ``anonymizer``,
-    ``page_reader``, ``client_factory``).
+    The engines are put together by the one builder a run, a comparison and the speed test ask
+    (:class:`~teachers_teammate.application.run.JobBuilder`), over the root's own assembly of them.
+    Building contacts no server.  *tmp_dir* gives the engines page ports as a run's are (without
+    it they are a comparison's, which reads no pages), and *figures* is told what every request
+    cost — the run's samples, unless a test asks for the speed test's.  *seams* replaces one of
+    the parts the root hands in (``llm``, ``anonymizer``, ``page_reader``).
     """
     from teachers_teammate.application.engines import (  # noqa: PLC0415
         JobAdditions,
-        exchange_identity,
         reading_refusal,
     )
     from teachers_teammate.application.run import (  # noqa: PLC0415
-        EngineJob,
         RunStatsCollector,
         StepSampler,
     )
-    from teachers_teammate.composition import (  # noqa: PLC0415
-        EngineParts,
-        RunPorts,
-        run_dependencies,
-    )
-    from teachers_teammate.infrastructure.key_facts import MachineKeyFacts  # noqa: PLC0415
-    from teachers_teammate.infrastructure.ollama_client import OllamaClient  # noqa: PLC0415
+    from teachers_teammate.composition import EngineParts  # noqa: PLC0415
+    from teachers_teammate.domain.run_events import Remark  # noqa: PLC0415
     from teachers_teammate.infrastructure.onnx.store import ModelStore  # noqa: PLC0415
-    from teachers_teammate.infrastructure.speed_store import FileSpeedStore  # noqa: PLC0415
     from teachers_teammate.run_rules import resolve_run_windows  # noqa: PLC0415
 
     stand_in = seams.pop("page_reader", None)
     unknown = set(seams) - {"llm", "anonymizer"}
     assert not unknown, f"not a part of a run: {sorted(unknown)}"
     anonymizer = cast(Any, seams.pop("anonymizer", None) or app_anonymizer())
-    store = model_store or ModelStore()
+    narrative = events or RecordedEvents()
+    jobs = job_builder(
+        anonymizer,
+        samples=samples,
+        model_store=model_store or ModelStore(),
+        llm=seams.pop("llm", None),
+        engines=EngineParts(page_reader=stand_in),
+        hardware=hardware,
+        locate=locate,
+    )
     collector = RunStatsCollector(config.ollama_url, samples.add, samples.stamp)
-    client = (client_factory or OllamaClient)(config.ollama_url, cancel_event=stop_event)
     names = None
     if config.anonymizer.enabled:
         names, notice = anonymizer(config)
-        if notice is not None and events is not None:
-            events(Remark(message=notice.message))
-    job = EngineJob(
-        client=client,
+        if notice is not None:
+            narrative(Remark(message=notice.message))
+    added = JobAdditions(
+        stop_event=stop_event,
+        names=names,
+        sampler=StepSampler(collector),
+        figures=figures or collector.record,
+    )
+    windows = resolve_run_windows(config, hardware)
+    if tmp_dir is None:
+        return jobs.pageless_engines(config, events=narrative, added=added, windows=windows)
+    return jobs.run_engines(
+        config,
+        events=narrative,
         tmp_dir=tmp_dir,
-        save_steps=config.debug,
+        added=added,
         refusal=lambda spec: reading_refusal(
             spec.engine,
             spec.model,
@@ -593,40 +650,36 @@ def text_engines(  # noqa: PLR0913  # one keyword per part a run hands the engin
             ollama_url=config.ollama_url,
             recognition=config.recognition_enabled,
         ),
-        added=JobAdditions(
-            stop_event=stop_event,
-            names=names,
-            sampler=StepSampler(collector),
-            figures=figures or collector.record,
-        ),
-        windows=resolve_run_windows(config, hardware),
-        timeout=float(config.ocr_timeout),
-        online=lambda provider, model: llm_online(
-            provider, model, config.ollama_url, locate=locate
-        ),
+        windows=windows,
     )
-    dependencies = run_dependencies(
-        RunPorts(
-            names_for=anonymizer,
-            facts=cast(Any, MachineKeyFacts(store, exchange_identity)),
-            online=cast(Any, llm_online),
-            llm=cast(Any, seams.pop("llm", None) or unkeyed_llm),
-            model_files=store,
-            engines=EngineParts(page_reader=stand_in),
-        ),
-        events=events or RecordedEvents(),
-    )
-    return dependencies.engines_for(job)
 
 
-def proofreading_unit(config: Config, **engines: Any) -> ProofreadText:
+def proofreading_unit(config: Config, **parts: Any) -> ProofreadingUnit:
     """Return the unit that proofreads one text with *config*, built as a comparison builds it.
 
-    A test that needs the real unit behind a comparison's ``unit_for`` gets it here, from the
-    same engines (:func:`text_engines`) and the same spec a run uses.
+    A test that needs the real unit behind a comparison's ``unit_for`` gets it here, from the one
+    builder a comparison asks (:meth:`JobBuilder.proofreading_unit
+    <teachers_teammate.application.run.JobBuilder.proofreading_unit>`), so what a comparison
+    measures is what a run sends.  *parts* names what a test replaces: ``samples``,
+    ``model_store``, ``llm``, ``anonymizer``, ``page_reader``, ``hardware``, ``locate``,
+    ``events`` and the ``stop_event`` that ends a request.
     """
-    built = text_engines(config, **engines)
-    return built.proofreader(built.proofread_spec(config))
+    from teachers_teammate.composition import EngineParts  # noqa: PLC0415
+
+    cost = parts.pop("samples")
+    events = parts.pop("events", None)
+    stop_event = parts.pop("stop_event", None)
+    jobs = job_builder(
+        parts.pop("anonymizer", None) or app_anonymizer(),
+        samples=cost,
+        model_store=parts.pop("model_store", None),
+        llm=parts.pop("llm", None),
+        engines=EngineParts(page_reader=parts.pop("page_reader", None)),
+        hardware=parts.pop("hardware", None),
+        locate=parts.pop("locate", locate),
+    )
+    assert not parts, f"not a part of a run: {sorted(parts)}"
+    return jobs.proofreading_unit(config, events=events, stop_event=stop_event)
 
 
 # ── Network isolation ──────────────────────────────────────────────────────

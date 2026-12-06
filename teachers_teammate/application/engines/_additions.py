@@ -17,10 +17,10 @@ if TYPE_CHECKING:
 class JobAdditions:
     """What one job adds to the engines its settings describe, besides the events.
 
-    All six are optional and most jobs add none of them: a comparison adds nothing, a run adds
-    its stop, its anonymizer and its sample sink, the speed test listens to what every request
-    cost, and a test stands a corrector or a review in.  They travel as one value so the builders
-    that take them keep one parameter per concern instead of one per seam.
+    All six are optional and most jobs add none of them: a comparison adds its anonymizer and its
+    sample sink, a run adds its stop, its anonymizer and its sample sink, the speed test listens to
+    what every request cost, and a test stands a corrector or a review in.  They travel as one
+    value so the builders that take them keep one parameter per concern instead of one per seam.
     """
 
     stop_event: threading.Event | None = None

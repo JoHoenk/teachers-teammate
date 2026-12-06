@@ -139,8 +139,8 @@ def test_a_review_without_proofreading_does_not_run_in_any_config(qtbot, tmp_pat
     """
     Given  "Review content" ticked and "Proofread" unticked
     When   the panel builds its run config and its lookup config
-    Then   both say the review does not run, so no check counts a review the run would drop,
-           and the tick itself is kept
+    Then   both say the review does not run, so no check counts a review the run would drop and
+           a run reports none, and the tick itself is kept in the panel's values
     """
     input_dir = tmp_path / "in"
     input_dir.mkdir()
@@ -157,7 +157,9 @@ def test_a_review_without_proofreading_does_not_run_in_any_config(qtbot, tmp_pat
     assert panel.to_config().proofreading.enabled is False
     assert panel.to_config().review_runs is False
     assert panel.lookup_config().review_runs is False
-    assert panel.to_config().review.enabled is True
+    assert panel.to_config().review.enabled is False
+    assert panel.lookup_config().review.enabled is False
+    assert panel.to_dict()["evaluation_enabled"] is True
 
 
 @pytest.mark.gui

@@ -19,7 +19,7 @@ import os
 from pathlib import Path
 import tempfile
 import time
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 import teachers_teammate
 
@@ -32,12 +32,10 @@ from .application.ai_resources import (
     ReaderService,
     ServiceOffers,
     SetupService,
-    SpeedChoices,
     SpeedEstimateService,
     SpeedTest,
     SpeedTestParts,
     ThisComputer,
-    windows_of,
 )
 from .application.anonymization import AnonymizationService
 from .application.api_keys import ApiKeys
@@ -47,12 +45,10 @@ from .application.documents import DocumentCommands, DocumentQueries, ExportServ
 from .application.documents import forget as forget_documents
 from .application.engines import (
     EngineSinks,
-    JobAdditions,
     PagePorts,
     PagePreview,
     TextEngines,
     exchange_identity,
-    reading_refusal,
 )
 from .application.model_comparison import ComparisonParts, ModelComparisonService
 from .application.ports import (
@@ -79,12 +75,11 @@ from .application.releases import ReleaseService
 from .application.run import (
     CheckServices,
     EngineJob,
+    JobBuilder,
     RunChecks,
     RunDependencies,
     RunParts,
     RunService,
-    RunStatsCollector,
-    StepSampler,
     TaskTextService,
 )
 from .application.sending_answers import SendingAnswersService
@@ -93,7 +88,7 @@ from .application.stored_results import StoredResults
 from .cache_keys import correction_key
 from .domain import text_memos
 from .domain.ocr_engines import ENGINE_OLLAMA, ENGINE_PPOCR
-from .domain.run_events import Events, Remark
+from .domain.run_events import Events
 from .infrastructure import logging_setup, power, qt_log, system_locale
 from .infrastructure.addon_imports import inject_packages_dir
 from .infrastructure.addon_staging import prepare_packages_dir_once
@@ -140,8 +135,7 @@ from .infrastructure.storage_root import (
 from .infrastructure.stored_files import empty_folder
 from .infrastructure.teacher_work_store import TeacherWorkStore
 from .infrastructure.test_page import draw_test_page
-from .run_rules import resolve_run_windows
-from .settings_schema import DEFAULTS, LogDetail
+from .settings_schema import LogDetail
 from .texts.issues import issue_text
 
 if TYPE_CHECKING:
@@ -155,14 +149,13 @@ if TYPE_CHECKING:
         NameHider,
         NotationReader,
         PageReader,
-        ProofreadingUnit,
     )
     from .config import Config
     from .domain.anonymization import AnonymizerNotice
+    from .domain.context_budget import RunWindows
     from .domain.engine_specs import ReadSpec
     from .domain.key_facts import KeyFacts
     from .domain.ollama_address import ServerLocator
-    from .domain.request_figures import RequestFigures
     from .infrastructure.diagnostics import Diagnostics
     from .infrastructure.ppocr.detect import DetectorSettings
 
@@ -347,11 +340,21 @@ def build_app_services(
         ollama=ollama or OllamaParts(),
     )
     providers, reader = _reading(parts)
-    speeds = _speed_estimates(parts, providers)
     anonymization = _anonymization(parts)
     addons = _addons(parts, providers, reader, anonymization)
     data_flow = _data_flow(parts, providers, anonymization)
     offers = ServiceOffers(providers=providers, locate_llm=data_flow.describe_llm_location)
+
+    # One builder of one job, for the run, the comparison and the speed test.  A comparison's
+    # windows are the advice's, and the advice's ratings ask the speed estimates, which measure
+    # through these engines: the builder asks the advice only when a comparison runs, which is
+    # after this function built it.
+    def windows_for(config: Config) -> RunWindows:
+        """Return the windows a run with *config* uses: the advice's, so the same key is made."""
+        return recommendations.windows_for(config)
+
+    jobs = _job_builder(parts, providers, anonymization, windows_for=windows_for)
+    speeds = _speed_estimates(parts, providers, jobs)
     recommendations = _recommendations(parts, providers, speeds)
     setup = _setup(parts, providers, reader, recommendations, anonymization, addons)
     key_facts = MachineKeyFacts(parts.model_store, exchange_identity)
@@ -359,14 +362,14 @@ def build_app_services(
     run_checks = _run_checks(
         parts, providers, reader, recommendations, anonymization, addons, documents
     )
-    run = _run(parts, providers, recommendations, anonymization, key_facts, run_checks)
+    run = _run(parts, recommendations, anonymization, key_facts, run_checks, jobs)
     comparison, compare_candidates = _comparison(
         parts,
         _ModelServices(providers, speeds, recommendations, data_flow),
-        anonymization,
         documents,
         run,
         key_facts,
+        jobs,
     )
     return AppServices(
         run=run,
@@ -494,7 +497,9 @@ def _page_preview(parts: _Parts) -> PagePreview:
     )
 
 
-def _speed_estimates(parts: _Parts, providers: ProviderService) -> SpeedEstimateService:
+def _speed_estimates(
+    parts: _Parts, providers: ProviderService, jobs: JobBuilder
+) -> SpeedEstimateService:
     """Return the speed service, on the one sample store this process keeps."""
     # A run writes what it measured and the estimates read it; two stores would keep two locks
     # on one file.
@@ -502,62 +507,52 @@ def _speed_estimates(parts: _Parts, providers: ProviderService) -> SpeedEstimate
         effective_model=providers.effective_model,
         ollama=parts.servers,
         store=parts.speed_store,
-        speed_test=SpeedTest(_speed_test_parts(parts, providers)),
+        speed_test=SpeedTest(_speed_test_parts(parts, jobs)),
         conditions=MeasuringConditions(now=parts.speed_store.stamp, on_battery=power.on_battery),
     )
 
 
-def _speed_test_parts(parts: _Parts, providers: ProviderService) -> SpeedTestParts:
+def _speed_test_parts(parts: _Parts, jobs: JobBuilder) -> SpeedTestParts:
     """Return what the speed test measures through: a run's engines, and a drawn page.
 
-    The test is handed a way to build the engines of the choices it measures — the same
-    connections, context windows and page ports a run builds — so its requests are a run's
-    requests.  Only the drawing of the test page is the test's own; keeping it here is what makes
-    the page and the folder it lives in the composition's business.
+    The test is handed the one builder of a job, so its requests are a run's requests.  Only the
+    drawing of the test page is the test's own; keeping it here is what makes the page and the
+    folder it lives in the composition's business.
     """
-    online = functools.partial(
-        llm_online, provider_info=providers.get_provider_info, locate=parts.locate
-    )
-
-    def engines_for(
-        choices: SpeedChoices,
-        *,
-        stop_event: threading.Event | None,
-        figures: Callable[[RequestFigures], None],
-        tmp_dir: Path,
-    ) -> TextEngines:
-        """Return the engines a run with *choices* would use, over a client *stop_event* ends."""
-        client = OllamaClient(choices.ollama_url, cancel_event=stop_event)
-        job = EngineJob(
-            client=client,
-            tmp_dir=tmp_dir,
-            save_steps=False,
-            # A drawn page on the server the choices name: the same rule a run meets.
-            refusal=lambda spec: reading_refusal(
-                spec.engine,
-                spec.model,
-                locate=parts.locate,
-                ollama_url=choices.ollama_url,
-                recognition=True,
-            ),
-            added=JobAdditions(stop_event=stop_event, figures=figures),
-            windows=windows_of(choices),
-            timeout=float(DEFAULTS["ocr_timeout"]),
-            online=lambda provider, model: online(provider, model, choices.ollama_url),
-        )
-        return _engines_for(
-            job,
-            model_files=parts.model_store,
-            llm=_llm_with_keys(parts.keys),
-            events=None,
-            engines=EngineParts(),
-        )
-
     return SpeedTestParts(
         ollama=parts.servers,
-        engines_for=engines_for,
+        engines_for=jobs.speed_test_engines,
         draw_page=draw_test_page,
         scratch=tempfile.TemporaryDirectory,
+    )
+
+
+def _job_builder(
+    parts: _Parts,
+    providers: ProviderService,
+    anonymization: AnonymizationService,
+    *,
+    windows_for: Callable[[Config], RunWindows],
+) -> JobBuilder:
+    """Return the one builder of a job's engines: a run's, a comparison's, the speed test's.
+
+    *windows_for* is the advice's windows, so the key a comparison computes is the key a run
+    writes.
+    """
+    return JobBuilder(
+        names_for=anonymization.anonymizer_for,
+        llm_online=functools.partial(
+            llm_online, provider_info=providers.get_provider_info, locate=parts.locate
+        ),
+        locate=parts.locate,
+        samples=parts.speed_store,
+        engines_for=functools.partial(
+            _engines_for,
+            model_files=parts.model_store,
+            llm=_llm_with_keys(parts.keys),
+            engines=EngineParts(),
+        ),
+        windows_for=windows_for,
     )
 
 
@@ -708,10 +703,6 @@ class RunPorts:
     names_for: AnonymizerBuilder
     #: What this computer adds to a cache key: the queue and the run key a result the same way.
     facts: KeyFacts
-    #: Privacy's classification of a writing model: whether a request leaves this computer.
-    online: Callable[[str, str, str], bool]
-    #: Builds a provider's chat model, with the key the app holds for it.
-    llm: LlmBuilder | None = None
     #: The files a run reads: the ones a folder holds, and what one of them holds.
     reader: InputReader | None = None
     #: The one writer of output files: the Word document and the text files.
@@ -724,25 +715,24 @@ class RunPorts:
     work_store: WorkLookup | None = None
     #: The model files a run's page reading loads: the page models and the reader's own.
     model_files: ModelStore | None = None
-    #: The engines this app builds, or a test's stand-ins for one of them.
-    engines: EngineParts | None = None
 
 
 def run_dependencies(
     ports: RunPorts,
     *,
     events: Events,
+    jobs: JobBuilder,
     task_text: TaskTextMarker | None = None,
 ) -> RunDependencies:
     """Assemble what one run is handed: its ports, its stores and the builder of its engines.
 
     The one assembly of a run, so the window, the command line and a test start a run the same
-    way.  Nothing here decides anything for a run: the privacy rule of reading a page, the scan
-    places, the anonymizer and the windows are the run's own
+    way.  *jobs* builds the engines of a job — the one builder the comparison and the speed test
+    ask (:func:`_job_builder`).  Nothing here decides anything for a run: the privacy rule of
+    reading a page, the scan places, the anonymizer and the windows are the run's own
     (:class:`~teachers_teammate.application.run._stages.RunStages`).
     """
     model_files = ports.model_files or ModelStore()
-    llm = ports.llm or _llm_with_keys(ApiKeys(CredentialStore(), os.environ.get))
     samples = ports.samples or FileSpeedStore()
     return RunDependencies(
         events=events,
@@ -751,13 +741,7 @@ def run_dependencies(
         samples=samples,
         work_store=ports.work_store or TeacherWorkStore(resolve_data_folder("work")),
         client_factory=OllamaClient,
-        engines_for=functools.partial(
-            _engines_for,
-            model_files=model_files,
-            llm=llm,
-            events=events,
-            engines=ports.engines or EngineParts(),
-        ),
+        jobs=jobs,
         preparer_for=lambda tmp_dir, save_steps: _build_page_preparer(
             tmp_dir=tmp_dir, save_steps=save_steps, store=model_files
         ),
@@ -772,7 +756,6 @@ def run_dependencies(
         monotonic=time.monotonic,
         key_facts=ports.facts,
         locate=ollama_server,
-        llm_online=ports.online,
         task_text=task_text,
     )
 
@@ -782,23 +765,28 @@ def _engines_for(
     *,
     model_files: ModelStore,
     llm: LlmBuilder,
-    events: Events | None,
     engines: EngineParts,
 ) -> TextEngines:
     """Assemble one job's text engines, as a run, the comparison and the speed test ask them.
 
     The one place the engines are put together, so every job gets the same connections, windows,
-    ports and sinks.  *job* carries its client, its refusal, its stop, its anonymizer and its
-    windows; ``job.tmp_dir`` is ``None`` for a job that reads no pages (a comparison).
+    ports and sinks.  *job* names the server it asks, its notes, its pages, its windows and what
+    it adds, its stop among that; ``job.pages`` is ``None`` for a job that reads none (a
+    comparison).
     """
-    # A job's client is a ``RunClient`` — the part of it a run drives; the engines send through
-    # the whole adapter, and the root is what builds one.
-    client = cast("OllamaClient", job.client)
+    # The one client of the engines is built here: a job says which server, which stop and which
+    # two notes, so no caller hands a client over and none is cast to the whole adapter.
+    client = OllamaClient(
+        job.ollama_url,
+        cancel_event=job.added.stop_event,
+        on_wait=job.notes.on_wait,
+        on_first_token=job.notes.on_first_token,
+    )
     pages = None
-    if job.tmp_dir is not None:
+    if job.pages is not None:
         pages = PagePorts(
             preparer=_build_page_preparer(
-                tmp_dir=job.tmp_dir, save_steps=job.save_steps, store=model_files
+                tmp_dir=job.pages.tmp_dir, save_steps=job.pages.save_steps, store=model_files
             ),
             readers=page_readers(
                 client=client,
@@ -806,7 +794,7 @@ def _engines_for(
                 stop_event=job.added.stop_event,
                 page_reader=engines.page_reader,
             ),
-            refusal=job.refusal,
+            refusal=job.pages.refusal,
             stop_event=job.added.stop_event,
         )
     return _text_engines(
@@ -815,7 +803,6 @@ def _engines_for(
         llm=llm,
         notation=OcrOutputPostprocessor(),
         pages=pages,
-        events=events,
         engines=engines,
     )
 
@@ -872,7 +859,6 @@ def _text_engines(
     llm: LlmBuilder,
     notation: NotationReader,
     pages: PagePorts | None,
-    events: Events | None,
     engines: EngineParts,
 ) -> TextEngines:
     """Return one job's text engines: the connections, windows, sinks and page ports it asks."""
@@ -881,7 +867,7 @@ def _text_engines(
         online=job.online,
         notation=notation,
         windows=job.windows,
-        sinks=EngineSinks(events=events, sampler=job.added.sampler, figures=job.added.figures),
+        sinks=EngineSinks(events=job.events, sampler=job.added.sampler, figures=job.added.figures),
         pages=pages,
         additions=replace(job.added, corrector=engines.corrector, evaluator=engines.evaluator),
     )
@@ -958,11 +944,11 @@ def _llm_with_keys(keys: ApiKeys) -> LlmBuilder:
 
 def _run(
     parts: _Parts,
-    providers: ProviderService,
     recommendations: ModelRecommendationService,
     anonymization: AnonymizationService,
     key_facts: KeyFacts,
     checks: RunChecks,
+    jobs: JobBuilder,
 ) -> RunService:
     """Return the run itself: the service the adapters start a batch on.
 
@@ -974,10 +960,6 @@ def _run(
     ports = RunPorts(
         names_for=anonymization.anonymizer_for,
         facts=key_facts,
-        online=functools.partial(
-            llm_online, provider_info=providers.get_provider_info, locate=parts.locate
-        ),
-        llm=_llm_with_keys(parts.keys),
         reader=parts.reader,
         writer=parts.writer,
         result_cache=parts.result_cache,
@@ -991,6 +973,7 @@ def _run(
         return run_dependencies(
             ports,
             events=events,
+            jobs=jobs,
             task_text=TaskTextService(
                 state_store_factory=lambda config: parts.result_cache.documents_of(
                     config.output_dir
@@ -1026,23 +1009,16 @@ class _ModelServices:
 def _comparison(
     parts: _Parts,
     models: _ModelServices,
-    anonymization: AnonymizationService,
     documents: DocumentQueries,
     run: RunService,
     facts: KeyFacts,
+    jobs: JobBuilder,
 ) -> tuple[ModelComparisonService, ComparisonCandidates]:
     """Return the model comparison and the models it can ask, over one store of answers.
 
-    A comparison proofreads like a run does and builds its corrector the same way, so the shared
-    anonymizer comes in as it does for a run: the same text costs one spaCy pass per session.
+    A comparison proofreads like a run does — the same builder of one job, so the same
+    connections, windows and anonymizer — and the key it computes is the key a run writes.
     """
-    online = functools.partial(
-        llm_online, provider_info=models.providers.get_provider_info, locate=parts.locate
-    )
-
-    unit_for = _proofreading_unit(
-        parts, anonymization.anonymizer_for, online, models.recommendations
-    )
 
     def key_of(config: Config) -> str:
         """Return the proofreading key a run with *config* would write on this computer."""
@@ -1053,7 +1029,7 @@ def _comparison(
         ComparisonParts(
             store=store,
             option_marks=OptionMarkStore(_marks_root()),
-            unit_for=unit_for,
+            unit_for=jobs.proofreading_unit,
             documents=documents.load_view,
             key_of=key_of,
             facts=facts,
@@ -1071,63 +1047,6 @@ def _comparison(
         describe_location=models.data_flow.describe_llm_location,
     )
     return service, candidates
-
-
-def _proofreading_unit(
-    parts: _Parts,
-    anonymizer: AnonymizerBuilder,
-    online: Callable[[str, str, str], bool],
-    recommendations: ModelRecommendationService,
-) -> Callable[..., ProofreadingUnit]:
-    """Return the builder of the unit a comparison proofreads one text with.
-
-    It is built the way a run builds it: the same connections, the same context windows (the key
-    computed here is the key a run writes) and the same proofreader, so what a comparison measures
-    is what the teacher's run sends.
-    """
-
-    def unit_for(
-        config: Config, *, events: Events | None = None, stop_event: threading.Event | None = None
-    ) -> ProofreadingUnit:
-        """Return the unit that proofreads one text with *config*, as a run's does."""
-        collector = RunStatsCollector(
-            config.ollama_url, parts.speed_store.add, parts.speed_store.stamp
-        )
-        client = OllamaClient(config.ollama_url, cancel_event=stop_event)
-        names = None
-        if config.anonymizer.enabled:
-            names, notice = anonymizer(config)
-            if notice is not None and events is not None:
-                events(Remark(message=notice.message))
-        job = EngineJob(
-            client=client,
-            # A comparison reads no pages, so it has no page ports and nothing to refuse.
-            tmp_dir=None,
-            save_steps=False,
-            refusal=lambda _spec: "",
-            # What the answers report becomes samples of this machine's speed, as a run's do, so
-            # the AI models page learns every model the teacher tried.
-            added=JobAdditions(
-                names=names, sampler=StepSampler(collector), figures=collector.record
-            ),
-            # The window a run with these settings would use: the key computed here is its key.
-            windows=resolve_run_windows(
-                config,
-                recommendations.cached_hardware_profile(config.hardware_profile, config.ollama_url),
-            ),
-            timeout=float(config.ocr_timeout),
-            online=lambda provider, model: online(provider, model, config.ollama_url),
-        )
-        engines = _engines_for(
-            job,
-            model_files=parts.model_store,
-            llm=_llm_with_keys(parts.keys),
-            events=events,
-            engines=EngineParts(),
-        )
-        return engines.proofreader(engines.proofread_spec(config))
-
-    return unit_for
 
 
 def _marks_root() -> Path:

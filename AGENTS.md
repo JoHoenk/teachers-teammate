@@ -30,11 +30,11 @@ Dependencies point inward: domain ← application ← infrastructure, presentati
 | presentation | `gui/`, `cli.py`, `texts/` | domain values, application services and the ports they name |
 | composition root | `composition.py`, `gui/composition.py`, `gui/__main__.py`, `cli_composition.py`, `tool_composition.py`, `tool_files.py`, `__main__.py`, `frozen_entry.py`, `frozen_modes.py` | everything; the only modules that build concrete classes |
 
-- Where today's code crosses this table, `tests/architecture/test_layer_imports.py` lists the module
-  (`TOOL_CROSSINGS`, `BUILD_TOOL_ADAPTERS`) and says why. The lists
-  only shrink: new code adds no entry, a fix removes one.
-- The Bazel libraries' `deps` in `teachers_teammate/BUILD` are the same frame; the same test holds
-  every import to its library's deps.
+- `tests/architecture/test_layer_imports.py` holds every import in the package to this table, with
+  no exception, and to the `deps` of its Bazel library in `teachers_teammate/BUILD`.
+- The tools in `tools/` have their own rows in `docs/architecture.md` → "Layers". An import beyond
+  them is listed in `TOOL_CROSSINGS` with its reason; new code adds no entry, a fix removes one. A
+  build tool's adapter of a shipped file is listed in `BUILD_TOOL_ADAPTERS` with its reason.
 - An adapter names the port it satisfies, from `application/ports.py`. The text engines
   (`application/engines/`) are called through their `__init__` only.
 - A name has one home; no module re-exports a name it does not define. A component package's
@@ -85,8 +85,8 @@ Dependencies point inward: domain ← application ← infrastructure, presentati
   memory").
 - A setting lives on exactly one page of `gui/settings/` (or in `ConfigPanel` if per batch).
 - What a teacher cannot rebuild lives in the config or data root, never the cache.
-- Diagnostics go to `logging`; nothing prints. An `except` that only passes, continues or returns a
-  constant says why in a comment.
+- Diagnostics go to `logging`; only the output of `cli.py` and of a script in `tools/` is printed
+  (ruff `T20`). An `except` that only passes, continues or returns a constant says why in a comment.
 - Log once, where the error is handled; never log and re-raise. A catch-all and a failure shown to
   the teacher log through `messages.log_failure`. `docs/error_handling.md` has the rest: expected
   errors against bugs, and the process's nets.

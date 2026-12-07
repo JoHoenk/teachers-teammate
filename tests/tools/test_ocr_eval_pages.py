@@ -40,7 +40,7 @@ def test_page_files_finds_images_of_every_folder_below(tmp_path: Path) -> None:
 def test_cases_reads_the_transcription_beside_each_page(tmp_path: Path) -> None:
     """Given a page with a transcription and a page without one
     When   cases() is called on the folder
-    Then   one case is returned, its group the folder's name, and the missing one is said on stderr
+    Then   one case is returned, its group the folder's name, and the missing one is warned about
     """
     _page(tmp_path / "handwritten_scan", "s01.png", "Hallo Welt")
     (tmp_path / "handwritten_scan" / "s02.png").write_bytes(b"an image")
@@ -132,7 +132,7 @@ def test_split_holds_whole_writers_out(tmp_path: Path) -> None:
     assert check
 
 
-def test_a_page_is_taken_with_the_transcription_beside_it(tmp_path: Path, capsys) -> None:
+def test_a_page_is_taken_with_the_transcription_beside_it(tmp_path: Path, caplog) -> None:
     """
     Given  a folder of one page with a ``.gt.txt`` and one without
     When   the cases are read
@@ -149,11 +149,11 @@ def test_a_page_is_taken_with_the_transcription_beside_it(tmp_path: Path, capsys
     assert [(case.image.name, case.group, case.reference, case.page) for case in cases] == [
         ("s01.png", "handwritten", "Der Hund läuft\n", None)
     ]
-    assert "s02.png: no s02.gt.txt, skipped" in capsys.readouterr().err
+    assert "s02.png: no s02.gt.txt, skipped" in caplog.text
 
 
 def test_a_one_page_pdf_takes_the_transcription_of_its_name(
-    tmp_path: Path, sample_pdf: Path, capsys
+    tmp_path: Path, sample_pdf: Path, caplog
 ) -> None:
     """
     Given  a PDF of one page and the transcription named after the file
@@ -170,11 +170,11 @@ def test_a_one_page_pdf_takes_the_transcription_of_its_name(
     assert [(case.image.name, case.page, case.reference) for case in cases] == [
         ("sample.pdf", 0, "Der Hund läuft\n")
     ]
-    assert capsys.readouterr().err == ""
+    assert caplog.records == []
 
 
 def test_each_page_of_a_longer_pdf_takes_its_own_transcription(
-    tmp_path: Path, sample_multipage_pdf, capsys
+    tmp_path: Path, sample_multipage_pdf, caplog
 ) -> None:
     """
     Given  a PDF of three pages with a transcription for its second page only
@@ -191,16 +191,16 @@ def test_each_page_of_a_longer_pdf_takes_its_own_transcription(
     assert [(case.image.name, case.page, case.reference) for case in cases] == [
         ("scan.pdf", 1, "Der Hund läuft\n")
     ]
-    err = capsys.readouterr().err
+    err = caplog.text
     assert "scan.pdf page 1: no scan_p1.gt.txt, skipped" in err
     assert "scan.pdf page 3: no scan_p3.gt.txt, skipped" in err
 
 
-def test_a_pdf_that_cannot_be_read_is_named_and_skipped(tmp_path: Path, capsys) -> None:
+def test_a_pdf_that_cannot_be_read_is_named_and_skipped(tmp_path: Path, caplog) -> None:
     """
     Given  a file that is called a PDF but is not one
     When   the cases are read
-    Then   it is skipped with a line on stderr, not a traceback
+    Then   it is skipped with a warning, not a traceback
     """
     group = tmp_path / "photographed"
     group.mkdir()
@@ -208,7 +208,7 @@ def test_a_pdf_that_cannot_be_read_is_named_and_skipped(tmp_path: Path, capsys) 
     (group / "broken.gt.txt").write_text("Der Hund läuft\n", encoding="utf-8")
 
     assert pages.cases([group]) == []
-    assert "broken.pdf: cannot be read, skipped" in capsys.readouterr().err
+    assert "broken.pdf: cannot be read, skipped" in caplog.text
 
 
 def test_every_page_of_a_pdf_is_rendered_the_way_a_run_renders_it(

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 import json
+import logging
 from pathlib import Path
 import re
 from typing import Any
@@ -18,6 +19,8 @@ from ...core.labels import ReferenceLabel
 from .. import labels
 from ..labels import M2Sentence
 from ._base import CorpusAdapter, ResolvedItem, pointers
+
+_logger = logging.getLogger(__name__)
 
 
 def read_rows(path: Path) -> list[dict]:
@@ -163,7 +166,9 @@ def labels_of(
 ) -> tuple[ReferenceLabel, ...]:
     """Return the corpus labels of an English essay, or none when its M2 sentences are missing."""
     if block is None:
-        print(f"no labels for an English essay starting {source[:40]!r}: M2 sentences not found")
+        _logger.warning(
+            "no labels for an English essay starting %r: M2 sentences not found", source[:40]
+        )
         return ()
     first, spans = block
     return labels.label_reference(

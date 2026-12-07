@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
+import logging
 from pathlib import Path
 import re
 from typing import Any
@@ -31,6 +32,8 @@ from ...core.labels import ReferenceLabel
 from .. import labels
 from ..labels import M2Sentence
 from ._base import CorpusAdapter, ResolvedItem, pointers
+
+_logger = logging.getLogger(__name__)
 
 
 def detokenize(text: str) -> str:
@@ -186,7 +189,9 @@ class FalkoMerlin(CorpusAdapter):
         sentences = labels.read_m2(path)
         rows = self.rows(split)
         if len(sentences) != sum(len(entries) for entries in rows.values()):
-            print(f"{path}: {len(sentences)} sentences, not as many as the test files: no labels")
+            _logger.warning(
+                "%s: %d sentences, not as many as the test files: no labels", path, len(sentences)
+            )
             return empty
         result: dict[str, dict[str, list[M2Sentence]]] = {}
         first = 0
@@ -223,7 +228,9 @@ class FalkoMerlin(CorpusAdapter):
         """Return the corpus labels of a German excerpt, or none when its M2 sentences do not fit."""
         located = labels.locate(source, sentences) if sentences else None
         if located is None or len(located) != len(sentences):
-            print(f"no labels for a German text starting {source[:40]!r}: M2 sentences do not fit")
+            _logger.warning(
+                "no labels for a German text starting %r: M2 sentences do not fit", source[:40]
+            )
             return ()
         return labels.label_reference(source, reference, list(zip(sentences, located, strict=True)))
 

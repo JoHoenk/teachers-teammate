@@ -26,9 +26,9 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 import json
+import logging
 from pathlib import Path
 import random
-import sys
 
 from teachers_teammate.domain.input_payload import ImageUnit
 from teachers_teammate.domain.language import language_name
@@ -36,6 +36,8 @@ from teachers_teammate.infrastructure.input_providers import PdfInputProvider, p
 from tools.evaluation.core.hashing import file_sha256, sha256_json
 
 from .records import ALL, CHECK, TUNE
+
+_logger = logging.getLogger(__name__)
 
 _IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".tif", ".tiff"})
 _PDF_SUFFIXES = frozenset({".pdf"})
@@ -133,13 +135,13 @@ def cases(paths: Sequence[Path]) -> list[Case]:
     for file in (file for path in paths for file in page_files(path)):
         count = page_count(file)
         if not count:
-            print(f"{file.name}: cannot be read, skipped", file=sys.stderr)
+            _logger.warning("%s: cannot be read, skipped", file.name)
             continue
         for number in range(count):
             reference = transcription(file, number, count)
             if not reference.is_file():
                 where = file.name if count == 1 else f"{file.name} page {number + 1}"
-                print(f"{where}: no {reference.name}, skipped", file=sys.stderr)
+                _logger.warning("%s: no %s, skipped", where, reference.name)
                 continue
             found.append(
                 Case(

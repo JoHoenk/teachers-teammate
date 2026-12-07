@@ -7,7 +7,7 @@ frame of ``docs/architecture.md`` → "Layers": the layers and what each may imp
 
 The same frame holds the evaluation tools, the second driving app beside the presentation: they
 call the application's Engine and AI-resources APIs and read domain values, and ``TOOL_CROSSINGS``
-names the tool that still reaches the infrastructure.  A build or licence tool reads domain values,
+names each tool that reaches beyond that.  A build or licence tool reads domain values,
 and a file the app ships through the adapter that reads it: ``BUILD_TOOL_ADAPTERS`` names each
 such adapter class or function with its reason.  A name is passed on nowhere, in the package or in the tools.
 """
@@ -303,7 +303,7 @@ def test_the_build_is_read_with_its_indirect_deps(tmp_path: Path) -> None:
 #: Layer -> the layers it may import.  ``ports`` are the part of the application an adapter may
 #: name: the stage ABCs of ``application/ports.py``; a composition root wires them all.  A driving
 #: adapter names the one port it asks rather than the whole service behind it, so the presentation
-#: reads the ports too.  Where the code still crosses this table, the module list below names it.
+#: reads the ports too.
 ALLOWED: dict[str, frozenset[str]] = {
     "domain": frozenset(),
     "ports": frozenset({"domain", "application"}),
@@ -341,7 +341,7 @@ _TARGET_OF_FOLDER = {
 #: Outside libraries the inner layers may import: pure, no I/O.
 APPROVED_LIBRARIES: dict[str, frozenset[str]] = {
     "domain": frozenset({"markdown_it"}),
-    "application": frozenset({"markdown_it", "pydantic", "rapidfuzz"}),
+    "application": frozenset({"pydantic", "rapidfuzz"}),
 }
 
 #: Standard-library modules that reach outside the process (files, environment, processes,

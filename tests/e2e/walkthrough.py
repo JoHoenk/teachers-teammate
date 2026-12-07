@@ -1187,7 +1187,7 @@ class Walk:
                 if len(self._qt_messages) < QT_MESSAGES_KEPT:
                     self._qt_messages.append(f"{kind.name}: {message}")
             if sys.stderr is not None:  # a windowed build on Windows has none
-                print(message, file=sys.stderr)
+                print(message, file=sys.stderr)  # noqa: T201
         except Exception:  # noqa: BLE001
             pass
 

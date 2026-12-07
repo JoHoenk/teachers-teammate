@@ -19,7 +19,7 @@ from teachers_teammate.infrastructure.ollama_client import OllamaClient
 from teachers_teammate.infrastructure.ollama_request import ChatStats
 from teachers_teammate.tool_composition import tool_engines
 from tools.evaluation.core.modes import ALL_STEPS, Exchange, Step
-from tools.evaluation.run.app_corrector import proofreader_factory
+from tools.evaluation.run.app_corrector import ENGINE_EXCHANGES, proofreader_factory
 
 from ._request_goldens import GOLDENS, SHAPES, digest_of
 
@@ -108,7 +108,7 @@ def _requests_of(
 ) -> list[dict[str, Any]]:
     """Return the requests one setup sends for one text, through the app's engines."""
     client = _RecordingClient()
-    engines = tool_engines(client.base_url, client=client, timeout=30.0)
+    engines = tool_engines(client.base_url, exchanges=ENGINE_EXCHANGES, client=client, timeout=30.0)
     corrector = proofreader_factory(
         engines,
         exchange=exchange,

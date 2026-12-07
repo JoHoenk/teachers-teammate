@@ -5,8 +5,6 @@ Two frames, and they answer two questions.  The libraries of ``teachers_teammate
 depends on, so a test that lists only its layer finds everything it imports.  ``ALLOWED`` is the
 frame of ``docs/architecture.md`` → "Layers": the layers and what each may import.
 
-Where the code still crosses the target frame, ``CROSSINGS`` names the module, and it only shrinks.
-
 The same frame holds the evaluation tools, the second driving app beside the presentation: they
 call the application's Engine and AI-resources APIs and read domain values, and ``TOOL_CROSSINGS``
 names the tool that still reaches the infrastructure.  A build or licence tool reads domain values,
@@ -340,20 +338,6 @@ _TARGET_OF_FOLDER = {
     "gui": "presentation",
 }
 
-#: Where today's code crosses the target layers: crossing -> the modules that still make it.  Each
-#: set only shrinks.
-CROSSINGS: dict[tuple[str, str], frozenset[str]] = {
-    # Windows handed ``AppServices``: each gets only the APIs it uses.
-    ("presentation", "composition root"): frozenset(
-        {
-            "cli.py",
-            "gui/_app_bootstrap.py",
-            "gui/_errors.py",
-            "gui/_settings_file.py",
-        }
-    ),
-}
-
 #: Outside libraries the inner layers may import: pure, no I/O.
 APPROVED_LIBRARIES: dict[str, frozenset[str]] = {
     "domain": frozenset({"markdown_it"}),
@@ -444,16 +428,14 @@ def _target_crossings() -> dict[tuple[str, str], set[str]]:
     return found
 
 
-def test_every_import_keeps_to_the_target_layers_or_is_a_listed_crossing() -> None:
+def test_every_import_keeps_to_the_target_layers() -> None:
     """
     Given  the target layers of docs/architecture.md and the module each part of today's package
            belongs to
     When   every import of every module is read
-    Then   it keeps to the target table, or its module is listed under its crossing; a listed
-           module that no longer crosses is taken off the list, so the list only shrinks
+    Then   it keeps to the target table: no module reaches a layer that may not import it
     """
-    found = _target_crossings()
-    _assert_only_shrinks(found, CROSSINGS, "CROSSINGS")
+    assert _target_crossings() == {}
 
 
 def _outside_imports(path: Path) -> set[str]:

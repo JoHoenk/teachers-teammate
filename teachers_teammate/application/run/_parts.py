@@ -29,7 +29,8 @@ if TYPE_CHECKING:
     from ..engines import JobAdditions, TextEngines
     from ..ports import (
         DocumentWriter,
-        InputReader,
+        InputFile,
+        InputFolder,
         ModelFiles,
         NameHider,
         OllamaClientFactory,
@@ -115,8 +116,11 @@ class RunDependencies:
 
     #: What the run says as it works, as the events its adapters word: a run has no line of its own.
     events: Events
-    #: The files a run reads: the ones a folder holds, and what one of them holds.
-    reader: InputReader
+    #: The files a run reads: the ones a folder holds, and the suffixes they may carry.
+    input_folder: InputFolder
+    #: What one of those files holds: its pages or its text, its count and the stamp it is keyed
+    #: by.
+    input_file: InputFile
     #: The results a run stores, one cache per output folder.
     result_cache: ResultCache
     #: The one sample store of this process: the speed estimates read what a run writes.

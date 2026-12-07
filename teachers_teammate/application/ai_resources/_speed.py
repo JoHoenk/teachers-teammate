@@ -73,7 +73,7 @@ from ...domain.speed_records import (
 )
 from ...domain.system_facts import ServerFacts
 from ...settings_schema import DEFAULTS, normalize_saved_ollama_url
-from ..engines import exchange_cost
+from ..engines import APP_EXCHANGES, exchange_cost
 from ..ports import SpeedStore
 from ._servers import OllamaServerService
 from ._speed_test import SpeedTest
@@ -829,7 +829,7 @@ def _page_time(
     return proofreading_time(
         speed,
         words,
-        exchange_cost(profile.exchange.value),
+        exchange_cost(profile.exchange.value, exchanges=APP_EXCHANGES),
         _proofreading_steps(profile, corrections_only=corrections_only),
         answer=answer,
     )

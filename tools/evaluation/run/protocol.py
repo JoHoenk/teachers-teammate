@@ -63,6 +63,7 @@ from ..core.modes import (
     setup_label,
 )
 from .app_corrector import (
+    ENGINE_EXCHANGES,
     ONE_REQUEST_EXCHANGES,
     RUNNABLE_SETUPS,
     proofreader_factory,
@@ -265,7 +266,9 @@ def _captured(
     """
     capture = _OneRequestCapture()
     corrector = proofreader_factory(
-        tool_capture_engines(capture, window=BASE_NUM_CTX, timeout=60.0),
+        tool_capture_engines(
+            capture, exchanges=ENGINE_EXCHANGES, window=BASE_NUM_CTX, timeout=60.0
+        ),
         exchange=exchange,
         steps=ALL_STEPS,
         profile=profile,
@@ -363,7 +366,10 @@ def _captured_exchange(
     """
     port = _CapturingPort()
     engines = engines_over(
-        _CapturingConnections(port), online=lambda _provider, _model: False, window=BASE_NUM_CTX
+        _CapturingConnections(port),
+        exchanges=ENGINE_EXCHANGES,
+        online=lambda _provider, _model: False,
+        window=BASE_NUM_CTX,
     )
     corrector = proofreader_factory(
         engines, exchange=Exchange.TEXT_FIRST, steps=steps, profile=profile, num_ctx=BASE_NUM_CTX

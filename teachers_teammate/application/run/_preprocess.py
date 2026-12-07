@@ -18,7 +18,7 @@ from ...messages import (
 
 if TYPE_CHECKING:
     from ...config import OcrConfig
-    from ..ports import InputReader
+    from ..ports import InputFile
 
 
 class PreparedInput(NamedTuple):
@@ -62,21 +62,21 @@ class PreprocessService:
         *,
         tmp_dir: Path,
         prepare: Callable[[Path], PreparedPage],
-        reader: InputReader,
+        input_file: InputFile,
         ocr: OcrConfig,
     ) -> None:
         """*prepare* is the text engines' preparation of one page, as the run's recipe asks.
 
-        *reader* loads a file into its pages or its text; *ocr* is how a PDF is read.
+        *input_file* loads a file into its pages or its text; *ocr* is how a PDF is read.
         """
         self._tmp_dir = tmp_dir
         self._prepare = prepare
-        self._reader = reader
+        self._input_file = input_file
         self._ocr = ocr
 
     def load_input(self, file: Path) -> InputPayload:
         """Load *file* into the pages or the text the app reads from it."""
-        return self._reader.load(file, tmp_dir=self._tmp_dir, ocr=self._ocr)
+        return self._input_file.load(file, tmp_dir=self._tmp_dir, ocr=self._ocr)
 
     def preprocess_input(
         self,

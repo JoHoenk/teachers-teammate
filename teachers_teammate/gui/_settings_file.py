@@ -18,11 +18,10 @@ from PySide6.QtWidgets import QMainWindow, QSplitter
 from .. import __version__
 from ..application.settings import SettingsService
 from ..application.stored_results import RunInProgressError, StoredResults
-from ..composition import set_log_detail
 from ..domain.releases import version_tuple
 from ..domain.settings_notice import SettingNotice, SettingNoticeKind
 from ..messages import log_failure, message_of
-from ..settings_schema import DEFAULTS, log_detail_of
+from ..settings_schema import DEFAULTS, LogDetail, log_detail_of
 from ..texts import dialogs as dlg
 from ..texts import main_window as win
 from ..texts._types import Notice
@@ -49,6 +48,8 @@ class SettingsFileHooks:
     #: The app is another version than the one that last ran with this setup: offer the
     #: assistant again (it changes nothing unless the teacher presses Set up).
     ask_after_update: Callable[[], None]
+    #: Makes the log hold the detail the file names; a flag of the command line wins over it.
+    log_detail: Callable[[LogDetail], object]
 
 
 class SettingsFile(QObject):
@@ -152,7 +153,7 @@ class SettingsFile(QObject):
     def _apply_log_detail(self) -> None:
         """Send the saved log detail to the log: the setting decides unless a flag did."""
         stored = self._panel.get_settings_dict().get("log_detail", DEFAULTS["log_detail"])
-        set_log_detail(log_detail_of(stored), from_setting=True)
+        self._hooks.log_detail(log_detail_of(stored))
 
     def _remember_version(self) -> bool:
         """Store the running app version; return whether it is newer than the one stored before."""

@@ -84,7 +84,8 @@ def _deps(**overrides: Any) -> RunDependencies:
     """What a run is handed in these tests: the ports its decisions ask, ``None`` for the rest."""
     values: dict[str, Any] = {
         "events": RecordedEvents(),
-        "reader": _UNUSED,
+        "input_folder": _UNUSED,
+        "input_file": _UNUSED,
         "result_cache": _UNUSED,
         "samples": _UNUSED,
         "work_store": _UNUSED,

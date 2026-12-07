@@ -21,7 +21,14 @@ from typing import TYPE_CHECKING, Any
 from .application import ports
 from .application.ai_resources import OllamaServerService
 from .application.data_flow import llm_online
-from .application.engines import EngineSinks, PagePorts, TextEngines, reading_refusal
+from .application.engines import (
+    EngineSinks,
+    ExchangeFactory,
+    ExchangeParts,
+    PagePorts,
+    TextEngines,
+    reading_refusal,
+)
 from .application.ports import (
     InstalledModelFiles,
     ModelPort,
@@ -176,12 +183,31 @@ AnswerChat = Callable[[SentChat], str]
 """``(sent) -> text``: how a capture answers a request; it raises what the client raises."""
 
 
-def tool_capture_engines(answer: AnswerChat, *, window: int, timeout: float) -> TextEngines:
+def tool_capture_engines(
+    answer: AnswerChat,
+    *,
+    exchanges: Mapping[str, ExchangeFactory],
+    window: int,
+    timeout: float,
+) -> TextEngines:
     """Return the app's engines over a client that sends nothing: *answer* gets every request.
 
     The connections and ports are the app's own, so what is captured is what a measured run sends.
+
+    Args:
+        answer: ``(sent) -> text``: what answers every captured request.
+        exchanges: The exchanges the engines may build
+            (:data:`~tools.evaluation.run.app_corrector.ENGINE_EXCHANGES` for a measuring tool).
+        window: The context window a local model is asked for, in tokens.
+        timeout: Seconds one request may wait for its first token.
     """
-    return tool_engines(_UNSENT_URL, client=_UnsentClient(answer), timeout=timeout, window=window)
+    return tool_engines(
+        _UNSENT_URL,
+        client=_UnsentClient(answer),
+        exchanges=exchanges,
+        timeout=timeout,
+        window=window,
+    )
 
 
 def tool_page_ports(
@@ -258,6 +284,7 @@ def tool_notation() -> NotationReader:
 def tool_engines(
     ollama_url: str,
     *,
+    exchanges: Mapping[str, ExchangeFactory],
     client: OllamaClient | None = None,
     timeout: float = 120.0,
     window: int = BASE_NUM_CTX,
@@ -272,6 +299,10 @@ def tool_engines(
 
     Args:
         ollama_url: The server the tool measures.
+        exchanges: The exchanges the engines may build
+            (:data:`~tools.evaluation.run.app_corrector.ENGINE_EXCHANGES` for a measuring tool,
+            :data:`~teachers_teammate.application.engines.APP_EXCHANGES` for one that runs the
+            app's own).
         client: The tool's own client, when it records what it sends; ``None`` builds the app's.
         timeout: Seconds one request may wait for its first token.
         window: The context window a local model is asked for, in tokens.
@@ -284,6 +315,7 @@ def tool_engines(
     """
     return engines_over(
         _wrapped(tool_connections(ollama_url, client=client, timeout=timeout), wrap),
+        exchanges=exchanges,
         pages=pages,
         figures=figures,
         online=functools.partial(
@@ -374,6 +406,7 @@ def _prepared_by_the_tool() -> PagePreparer:
 def engines_over(
     connections: ports.ModelConnections,
     *,
+    exchanges: Mapping[str, ExchangeFactory],
     online: Callable[[str, str], bool],
     window: int,
     pages: PagePorts | None = None,
@@ -387,7 +420,7 @@ def engines_over(
     return TextEngines(
         connections=connections,
         online=online,
-        notation=tool_notation(),
+        exchange_parts=ExchangeParts(exchanges=exchanges, notation=tool_notation()),
         windows=RunWindows(proofreading=window, evaluation=window),
         sinks=EngineSinks(figures=figures),
         pages=pages,

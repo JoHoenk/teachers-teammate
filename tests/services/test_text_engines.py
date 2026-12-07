@@ -14,8 +14,10 @@ from unittest.mock import MagicMock
 import pytest
 
 from teachers_teammate.application.engines import (
+    APP_EXCHANGES,
     ChunkingCorrector,
     EngineSinks,
+    ExchangeParts,
     ExchangeCorrector,
     PagePorts,
     TextEngines,
@@ -603,7 +605,7 @@ def _reading_engines(refusal: str, reader: FakePageReader, preparer: FakePagePre
     engines = TextEngines(
         connections=MagicMock(),
         online=lambda _provider, _model: False,
-        notation=OcrOutputPostprocessor(),
+        exchange_parts=ExchangeParts(APP_EXCHANGES, OcrOutputPostprocessor()),
         windows=RunWindows(proofreading=4096, evaluation=4096),
         sinks=EngineSinks(),
         pages=PagePorts(
@@ -659,7 +661,7 @@ def test_engines_without_page_ports_read_no_pages() -> None:
     engines = TextEngines(
         connections=MagicMock(),
         online=lambda _provider, _model: False,
-        notation=OcrOutputPostprocessor(),
+        exchange_parts=ExchangeParts(APP_EXCHANGES, OcrOutputPostprocessor()),
         windows=RunWindows(proofreading=4096, evaluation=4096),
         sinks=EngineSinks(),
         pages=None,

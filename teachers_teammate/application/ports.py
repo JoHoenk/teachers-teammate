@@ -1220,13 +1220,11 @@ class ResultCache(StoredFiles, Protocol):
         ...
 
 
-class InputReader(Protocol):
-    """The files a run reads: which ones a folder holds, and what one of them holds.
+class InputFolder(Protocol):
+    """Which files a folder holds: the ones a run reads, and every suffix it accepts.
 
-    ``infrastructure.input_files.InputFiles`` implements it over the file discovery, the input
-    providers and the hash the cache keys a document by.  A page is counted and hashed without
-    being read, and a PDF is asked whether it carries a text layer; both open the file, so a
-    caller that is a window asks from a background thread.
+    ``infrastructure.input_files.InputFiles`` implements it over the file discovery.  The queue
+    and the file pickers ask this; nothing here opens a file.
     """
 
     def files(self, config: Config) -> list[Path]:
@@ -1240,6 +1238,16 @@ class InputReader(Protocol):
     def suffixes(self) -> frozenset[str]:
         """Return every input suffix the app accepts."""
         ...
+
+
+class InputFile(Protocol):
+    """What one input file holds: its pages or its text, and the facts a run keys it by.
+
+    ``infrastructure.input_files.InputFiles`` implements it over the input providers and the
+    hash the cache keys a document by.  A page is counted and hashed without being read, and a
+    PDF is asked whether it carries a text layer; both open the file, so a caller that is a
+    window asks from a background thread.
+    """
 
     def load(self, file: Path, *, tmp_dir: Path, ocr: OcrConfig) -> InputPayload:
         """Read *file* into its pages or its text, writing the pages into *tmp_dir*.
@@ -1271,6 +1279,15 @@ class InputReader(Protocol):
         A run keys its cached answers on the stamp of the file they were made from.
         """
         ...
+
+
+class InputReader(InputFolder, InputFile, Protocol):
+    """Both input ports at once: the one object ``InputFiles`` is.
+
+    No client takes it: a queue asks :class:`InputFolder`, and what one file holds is
+    :class:`InputFile`.  It names what the composition root holds and passes twice, so one
+    adapter stands behind both.
+    """
 
 
 class DocumentWriter(Protocol):

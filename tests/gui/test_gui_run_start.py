@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QLabel
 
 from teachers_teammate.application.run import RunChecks, RunPreflight
 from teachers_teammate.cli import run_cli
+from teachers_teammate.cli_composition import cli_services
 from teachers_teammate.domain.data_location import DataFlow
 from teachers_teammate.domain.requirements import IssueKind, RequirementIssue
 from teachers_teammate.domain.run_summary import RunSummary
@@ -128,7 +129,7 @@ def test_the_command_line_states_the_blocker_in_the_words_of_texts(
 
     rc = run_cli(
         argv=["-i", str(tmp_path), "--no-docx"],
-        app_service=services_of(_BlockedRun(issue)),
+        services=cli_services(services_of(_BlockedRun(issue))),
     )
 
     err = capsys.readouterr().err

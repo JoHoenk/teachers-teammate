@@ -31,6 +31,7 @@ from ._corrector import (
     exchange_identity,
     exchange_prompts,
 )
+from ._exchanges import ExchangeFactory
 from ._page_reading import PageReadingService
 from ._proofread_text import ProofreadText, SpeedSampler
 from ._specs import proofread_spec, read_spec, review_spec
@@ -80,6 +81,16 @@ class PagePorts:
     """The run's *stop now*, which abandons the page being read."""
 
 
+@dataclass(frozen=True)
+class ExchangeParts:
+    """What a model is asked with, and how its answer is read."""
+
+    exchanges: Mapping[str, ExchangeFactory]
+    """The exchanges a spec may name: the app's own, or a tool's with the baselines beside them."""
+    notation: NotationReader
+    """Reads a model's answer into the app's notation."""
+
+
 class TextEngines:
     """The text engines of one run or one comparison: the one place a caller asks."""
 
@@ -88,7 +99,7 @@ class TextEngines:
         *,
         connections: ModelConnections,
         online: Callable[[str, str], bool],
-        notation: NotationReader,
+        exchange_parts: ExchangeParts,
         windows: RunWindows,
         sinks: EngineSinks,
         pages: PagePorts | None,
@@ -100,7 +111,7 @@ class TextEngines:
             connections: Opens the connection to a model, per model and stage.
             online: ``online(provider, model)``: whether a request leaves this computer, as
                 Privacy classifies it; it sets how often a cut-off answer is asked again.
-            notation: Reads a model's answer into the app's notation.
+            exchange_parts: The exchanges a spec may name, and the reader of their answers.
             windows: The context windows of this run.
             sinks: Where the status lines, the warnings and the speed samples go.
             pages: What reading a page needs; ``None`` for engines that read no pages (the
@@ -110,10 +121,11 @@ class TextEngines:
         """
         self._connections = connections
         self._online = online
-        self._notation = notation
+        self._notation = exchange_parts.notation
         self._windows = windows
         self._sinks = sinks
         self._pages = pages
+        self._exchanges = exchange_parts.exchanges
         self._names = additions.names
         self._corrector = additions.corrector
         self._evaluator = additions.evaluator
@@ -183,6 +195,7 @@ class TextEngines:
             spec=spec,
             cut_off_tries=cut_off_tries(online=spec.online, temperature=spec.profile.temperature),
             on_figures=self._sinks.figures,
+            exchanges=self._exchanges,
         )
         return ProofreadText(
             _chunked(corrector, spec.language),
@@ -243,15 +256,19 @@ class TextEngines:
 
     def prompts(self, spec: ProofreadSpec) -> tuple[tuple[StepName, str], ...]:
         """Return the system prompts of the steps *spec* runs, in step order."""
-        return exchange_prompts(spec.profile, steps=spec.steps, exchange=spec.exchange_id)
+        return exchange_prompts(
+            spec.profile, steps=spec.steps, exchanges=self._exchanges, exchange=spec.exchange_id
+        )
 
     def cache_part(self, spec: ProofreadSpec) -> str:
         """Return what names *spec*'s requests in a cache key."""
-        return exchange_identity(spec.profile, steps=spec.steps, exchange=spec.exchange_id)
+        return exchange_identity(
+            spec.profile, steps=spec.steps, exchanges=self._exchanges, exchange=spec.exchange_id
+        )
 
     def cost(self, spec: ProofreadSpec) -> ExchangeCost:
         """Return what *spec*'s exchange costs per page and per 100 words."""
-        return exchange_cost(spec.exchange_id)
+        return exchange_cost(spec.exchange_id, exchanges=self._exchanges)
 
 
 def _chunked(corrector: Corrector, language: str) -> Corrector:

@@ -115,13 +115,19 @@ def _start_gui() -> int:
 
     try:
         from teachers_teammate.gui import main_gui  # noqa: PLC0415
+        from teachers_teammate.gui.composition import (  # noqa: PLC0415
+            build_main_window,
+            gui_start,
+        )
+
+        start = gui_start()
     except BaseException:
         # A failed import must not leave the splash covering the error dialog.
         if splash is not None:
             splash.close()
         raise
 
-    main_gui(early_splash=splash)
+    main_gui(window_factory=build_main_window, early_splash=splash, start=start)
     return 0
 
 

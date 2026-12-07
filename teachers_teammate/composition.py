@@ -44,7 +44,9 @@ from .application.data_flow import DataFlowService, llm_online
 from .application.documents import DocumentCommands, DocumentQueries, ExportService
 from .application.documents import forget as forget_documents
 from .application.engines import (
+    APP_EXCHANGES,
     EngineSinks,
+    ExchangeParts,
     PagePorts,
     PagePreview,
     TextEngines,
@@ -221,7 +223,7 @@ class AppServices:
 class _Parts:
     """What the services are built from: this process's one store, blocker, server and folders."""
 
-    reader: InputReader
+    inputs: InputReader
     """The files a run reads: what a folder holds, and what one of them holds."""
     result_cache: ResultCache
     """The results of earlier runs: one cache per output folder, and the root they live under."""
@@ -357,7 +359,9 @@ def build_app_services(
     speeds = _speed_estimates(parts, providers, jobs)
     recommendations = _recommendations(parts, providers, speeds)
     setup = _setup(parts, providers, reader, recommendations, anonymization, addons)
-    key_facts = MachineKeyFacts(parts.model_store, exchange_identity)
+    key_facts = MachineKeyFacts(
+        parts.model_store, functools.partial(exchange_identity, exchanges=APP_EXCHANGES)
+    )
     documents, commands = _documents(parts, recommendations, data_flow, anonymization, key_facts)
     run_checks = _run_checks(
         parts, providers, reader, recommendations, anonymization, addons, documents
@@ -454,7 +458,7 @@ def _parts(
     return _Parts(
         keys=keys,
         online=online,
-        reader=overrides.inputs or InputFiles(),
+        inputs=overrides.inputs or InputFiles(),
         result_cache=overrides.result_cache or _result_folders(),
         writer=overrides.writer or OutputFiles(),
         work_store=overrides.work_store or TeacherWorkStore(resolve_data_folder("work")),
@@ -679,7 +683,7 @@ def _run_checks(
             anonymization=anonymization,
             addons=addons,
             documents=documents,
-            files=parts.reader,
+            input_file=parts.inputs,
             locate=parts.locate,
         ),
     )
@@ -704,7 +708,7 @@ class RunPorts:
     #: What this computer adds to a cache key: the queue and the run key a result the same way.
     facts: KeyFacts
     #: The files a run reads: the ones a folder holds, and what one of them holds.
-    reader: InputReader | None = None
+    inputs: InputReader | None = None
     #: The one writer of output files: the Word document and the text files.
     writer: DocumentWriter | None = None
     #: The results of earlier runs: one cache per output folder, and the root they live under.
@@ -734,9 +738,12 @@ def run_dependencies(
     """
     model_files = ports.model_files or ModelStore()
     samples = ports.samples or FileSpeedStore()
+    # One object stands behind both input ports: the folder a run queues, and a file it reads.
+    inputs = ports.inputs or InputFiles()
     return RunDependencies(
         events=events,
-        reader=ports.reader or InputFiles(),
+        input_folder=inputs,
+        input_file=inputs,
         result_cache=ports.result_cache or _result_folders(),
         samples=samples,
         work_store=ports.work_store or TeacherWorkStore(resolve_data_folder("work")),
@@ -865,7 +872,7 @@ def _text_engines(
     return TextEngines(
         connections=ModelConnections(timeout=job.timeout, ollama_client=client, build_llm=llm),
         online=job.online,
-        notation=notation,
+        exchange_parts=ExchangeParts(exchanges=APP_EXCHANGES, notation=notation),
         windows=job.windows,
         sinks=EngineSinks(events=job.events, sampler=job.added.sampler, figures=job.added.figures),
         pages=pages,
@@ -960,7 +967,7 @@ def _run(
     ports = RunPorts(
         names_for=anonymization.anonymizer_for,
         facts=key_facts,
-        reader=parts.reader,
+        inputs=parts.inputs,
         writer=parts.writer,
         result_cache=parts.result_cache,
         samples=parts.speed_store,
@@ -985,7 +992,8 @@ def _run(
     return RunService(
         parts=RunParts(
             run=dependencies,
-            reader=parts.reader,
+            input_folder=parts.inputs,
+            input_file=parts.inputs,
             keep_awake=parts.keep_awake,
             keep_awake_reason=power.KEEP_AWAKE_REASON,
             on_battery=power.on_battery,

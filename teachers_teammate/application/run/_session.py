@@ -186,7 +186,7 @@ class RunBatch:
             return RunSummary(error=said)
         files = self._files
         if not files:
-            self._emit(NoSupportedFiles(suffixes=tuple(self._deps.reader.suffixes())))
+            self._emit(NoSupportedFiles(suffixes=tuple(self._deps.input_folder.suffixes())))
             return RunSummary()
         self._emit(FilesQueued(count=len(files)))
         unread = self._mark_task_text(files, file_processor)
@@ -401,7 +401,7 @@ class RunBatch:
         preprocess_service = PreprocessService(
             tmp_dir=tmp_dir,
             prepare=page_reading.prepare,
-            reader=self._deps.reader,
+            input_file=self._deps.input_file,
             ocr=cfg.ocr,
         )
         return FileProcessor(
@@ -411,7 +411,7 @@ class RunBatch:
                 text_anonymizer=text_anonymizer,
                 language=Language(cfg.language),
                 cache_service=cache_service,
-                reader=self._deps.reader,
+                input_file=self._deps.input_file,
                 writer=writer,
                 preprocess_service=preprocess_service,
                 page_reading=page_reading,

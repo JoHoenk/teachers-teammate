@@ -2,8 +2,8 @@
 
 Before the app proofread through an exchange, it sent one request: the corrected text, or a
 structured review with the corrections and their explanations.  The evaluation tools still
-measure that request — a saved run was made with it — so it is registered as an exchange of its
-own instead of being assembled beside the engines.
+measure that request — a saved run was made with it — so it is an exchange of its own, handed to
+the engines beside the app's table, instead of being assembled beside them.
 
 Two ids, one per answer mode: :data:`ONE_REQUEST_REVIEW` asks for the review and falls back to
 text mode for a file whose review answer cannot be used, :data:`ONE_REQUEST_TEXT` asks for the
@@ -13,15 +13,16 @@ only the request itself and the reading of its answer live here.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from teachers_teammate.application.engines import (
+    ExchangeFactory,
     ExchangeResult,
     ProofreadContext,
     StepAnswer,
     StepRunner,
-    register_exchange,
 )
 from teachers_teammate.application.ports import StepRequest
 from teachers_teammate.domain.context_budget import REVIEW_ANSWER_FACTOR
@@ -302,7 +303,18 @@ def _text_baseline(
     )
 
 
-register_exchange(ONE_REQUEST_REVIEW, _review_baseline)
-register_exchange(ONE_REQUEST_TEXT, _text_baseline)
+TOOL_EXCHANGES: Mapping[str, ExchangeFactory] = MappingProxyType(
+    {
+        ONE_REQUEST_REVIEW: _review_baseline,
+        ONE_REQUEST_TEXT: _text_baseline,
+    }
+)
+"""The tools' own exchanges, by id: what a caller passes beside the app's own table."""
 
-__all__ = ["FALLBACK_WARNING", "ONE_REQUEST_REVIEW", "ONE_REQUEST_TEXT", "OneRequestExchange"]
+__all__ = [
+    "FALLBACK_WARNING",
+    "ONE_REQUEST_REVIEW",
+    "ONE_REQUEST_TEXT",
+    "TOOL_EXCHANGES",
+    "OneRequestExchange",
+]

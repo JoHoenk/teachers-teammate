@@ -18,17 +18,15 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 import sys
 
 from . import __version__
-from .application.run import RunPreflight
-from .composition import (
-    AppServices,
-    console_wanted,
-    inject_addon_packages_dir,
-    start_logging,
-)
+from .application.ai_resources import ProviderService, ReaderService
+from .application.data_flow import DataFlowService
+from .application.run import RunChecks, RunPreflight, RunService
+from .application.settings import SettingsService
 from .config import Config, OutputConfig
 from .domain.data_location import DataFlow
 from .domain.ocr_engines import LOCAL_OCR_ENGINES
@@ -55,6 +53,24 @@ from .texts import dialogs as dlg
 from .texts import report as report_text
 from .texts import run as run_text
 from .texts.issues import issue_text
+
+
+@dataclass(frozen=True)
+class CliServices:
+    """What one command asks of the app: the services it uses, and nothing else."""
+
+    providers: ProviderService
+    """The LLM providers: what each is, and the environment key it reads."""
+    settings: SettingsService
+    """The settings file a teacher saved: which one this start reads, and what it holds."""
+    reader: ReaderService
+    """Text recognition: the models a command downloads before a run."""
+    run: RunService
+    """The run: the files it is given, and the summary it leaves."""
+    run_checks: RunChecks
+    """What a run asks before it starts."""
+    data_flow: DataFlowService
+    """Where each step of a run takes place, as the command line reports it before a run."""
 
 
 def _bounded_int(
@@ -578,19 +594,19 @@ def _download_models(
     return 0
 
 
-def _download_reader(service: AppServices) -> int:
+def _download_reader(service: CliServices) -> int:
     """Download the built-in reader with a progress line on stderr; return the exit code."""
     return _download_models(service.reader.download_reader, cli_text.READER, cli_text.READER_READY)
 
 
-def _download_page_models(service: AppServices) -> int:
+def _download_page_models(service: CliServices) -> int:
     """Download the page models with a progress line on stderr; return the exit code."""
     return _download_models(
         service.reader.download_page_models, cli_text.PAGE_MODELS, cli_text.PAGE_MODELS_READY
     )
 
 
-def _download_only(args: argparse.Namespace, service: AppServices) -> int | None:
+def _download_only(args: argparse.Namespace, service: CliServices) -> int | None:
     """Run the download the flags ask for and return its exit code; ``None`` if none was asked."""
     if args.download_reader:
         return _download_reader(service)
@@ -600,7 +616,7 @@ def _download_only(args: argparse.Namespace, service: AppServices) -> int | None
 
 
 def _preflight_exit(
-    preflight: RunPreflight, service: AppServices, *, ignore_memory_check: bool
+    preflight: RunPreflight, service: CliServices, *, ignore_memory_check: bool
 ) -> int | None:
     """Print what the preflight found on stderr; return the exit code, or ``None`` to go on.
 
@@ -664,12 +680,10 @@ def _folder_exit(args: argparse.Namespace, *, input_text: str, output_text: str)
 def run_cli(
     argv: Sequence[str] | None = None,
     *,
-    app_service: AppServices,
+    services: CliServices,
 ) -> int:
     """Parse args and execute the CLI flow, returning process exit code."""
-    # Where a warning or an unexpected error goes: always the log file, and the console with -v.
-    start_logging(console=console_wanted(argv), argv=argv)
-    service = app_service
+    service = services
     providers = service.providers.list_providers()
 
     # ── First pass: extract --config before the full parse ─────────────────
@@ -733,25 +747,3 @@ def run_cli(
         config_file=config_path,
         events=said,
     ).exit_code
-
-
-def main(
-    app_service: AppServices | None = None,
-    *,
-    argv: Sequence[str] | None = None,
-    exit_fn: Callable[[int], None] = sys.exit,
-) -> None:
-    """CLI entry point that exits the process with the computed return code."""
-    # A wheel install starts here, not in __main__ or frozen_entry.py: packages added under
-    # Settings → Add-ons must be importable after a restart in every way of starting the app.
-    exit_on_version(argv)
-    inject_addon_packages_dir()
-    if app_service is None:
-        from .cli_composition import build_cli_app_service  # noqa: PLC0415  # imports this module
-
-        app_service = build_cli_app_service()
-    exit_fn(run_cli(argv=argv, app_service=app_service))
-
-
-if __name__ == "__main__":
-    main()

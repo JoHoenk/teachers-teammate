@@ -9,7 +9,7 @@ from ..domain.formatted_text import TextFormat
 from ..domain.prompt_text import migrate_saved_default
 from ..domain.review_prompts import notation_hint
 from ..settings_schema import DEFAULTS
-from .engines import exchange_prompts
+from .engines import APP_EXCHANGES, exchange_prompts
 
 
 def proofreading_prompts(config: Config) -> tuple[tuple[str, str], ...]:
@@ -20,7 +20,11 @@ def proofreading_prompts(config: Config) -> tuple[tuple[str, str], ...]:
     step ① alone; a model without the unclear check leaves step ③ out.  The step is a key:
     the adapter names it, through :func:`teachers_teammate.texts.prompts.prompt_step_title`.
     """
-    return exchange_prompts(config.proofreading.profile, steps=config.proofreading.steps)
+    return exchange_prompts(
+        config.proofreading.profile,
+        steps=config.proofreading.steps,
+        exchanges=APP_EXCHANGES,
+    )
 
 
 def evaluation_fixed_instructions(text_format: TextFormat) -> str:

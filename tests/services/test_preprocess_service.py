@@ -41,7 +41,7 @@ def _make_svc(
     svc = PreprocessService(
         tmp_dir=tmp_path / "tmp",
         prepare=preprocessor,
-        reader=reader,
+        input_file=reader,
         ocr=make_config(tmp_path).ocr,
     )
     return svc, reader, preprocessor
@@ -90,7 +90,7 @@ def test_preprocess_input_multiple_image_units_keep_their_own_steps(tmp_path: Pa
     svc = PreprocessService(
         tmp_dir=tmp_path / "tmp",
         prepare=preprocessor,
-        reader=FakeInputReader(payload=payload),
+        input_file=FakeInputReader(payload=payload),
         ocr=make_config(tmp_path).ocr,
     )
 
@@ -153,7 +153,7 @@ def test_preprocess_input_keeps_each_page_as_it_was_loaded(tmp_path: Path) -> No
     svc = PreprocessService(
         tmp_dir=tmp_path / "tmp",
         prepare=preprocessor,
-        reader=FakeInputReader(payload=payload),
+        input_file=FakeInputReader(payload=payload),
         ocr=make_config(tmp_path).ocr,
     )
 

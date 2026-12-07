@@ -40,6 +40,7 @@ from tools.evaluation.checks.structured_check import (
 )
 from tools.evaluation.core.modes import ALL_STEPS, Exchange
 from teachers_teammate.tool_composition import tool_engines
+from tools.evaluation.run.app_corrector import ENGINE_EXCHANGES
 from tests.tools._scripted_ports import ports_over
 from tools.evaluation.run.app_corrector import (
     exchange_budget,
@@ -229,7 +230,13 @@ def _corrector(
 ):
     """Return the tools' corrector for one setup, sending through *client*."""
     return proofreader_factory(
-        tool_engines("http://capture.invalid", client=client, timeout=timeout, window=num_ctx),
+        tool_engines(
+            "http://capture.invalid",
+            exchanges=ENGINE_EXCHANGES,
+            client=client,
+            timeout=timeout,
+            window=num_ctx,
+        ),
         exchange=exchange,
         steps=steps,
         profile=profile,

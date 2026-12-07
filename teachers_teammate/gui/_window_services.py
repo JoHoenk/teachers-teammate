@@ -6,7 +6,9 @@ a window exactly what it uses and the window cannot reach for a service it never
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 
 from ..application.ai_resources import (
     AddonService,
@@ -27,6 +29,7 @@ from ..application.run import RunChecks, RunService
 from ..application.sending_answers import SendingAnswersService
 from ..application.settings import SettingsService
 from ..application.stored_results import StoredResults
+from ..settings_schema import LogDetail
 from ._ai_services import AiServices
 
 
@@ -110,6 +113,10 @@ class WindowServices:
     """The "don't ask again" answers before a run that sends content away."""
     settings: SettingsService
     """The settings file a teacher saved: what it holds, and writing it back."""
+    log_folder: Callable[[], Path]
+    """The folder of the log, which Help → Open Log Folder shows."""
+    log_detail: Callable[[LogDetail], object]
+    """Makes the log hold the detail the settings file names, unless a flag of the start did."""
 
 
 def panel_services(services: WindowServices) -> PanelServices:

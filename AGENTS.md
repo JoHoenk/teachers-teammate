@@ -31,7 +31,7 @@ Dependencies point inward: domain ← application ← infrastructure, presentati
 | composition root | `composition.py`, `gui/composition.py`, `gui/__main__.py`, `cli_composition.py`, `tool_composition.py`, `tool_files.py`, `__main__.py`, `frozen_entry.py`, `frozen_modes.py` | everything; the only modules that build concrete classes |
 
 - Where today's code crosses this table, `tests/architecture/test_layer_imports.py` lists the module
-  (`CROSSINGS`, `TOOL_CROSSINGS`, `BUILD_TOOL_ADAPTERS`) and says why. The lists
+  (`TOOL_CROSSINGS`, `BUILD_TOOL_ADAPTERS`) and says why. The lists
   only shrink: new code adds no entry, a fix removes one.
 - The Bazel libraries' `deps` in `teachers_teammate/BUILD` are the same frame; the same test holds
   every import to its library's deps.

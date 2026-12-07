@@ -13,7 +13,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from types import MappingProxyType
 from typing import Protocol
 
 from ...domain.engine_specs import EXPLAIN, FULL_REVIEW, UNCLEAR
@@ -108,42 +107,46 @@ class Exchange(Protocol):
         ...
 
 
-ExchangeFactory = Callable[..., Exchange]
-"""``factory(port, *, notation, cut_off_tries, clause_check)``; see :func:`build_exchange`."""
+class ExchangeFactory(Protocol):
+    """Builds one exchange on a port: an entry of an exchange table.
 
-_EXCHANGES: dict[str, ExchangeFactory] = {}
+    A class whose ``__init__`` has this shape (the app's own exchange) and a function with it (a
+    tool's baseline) are both one.
+    """
 
-EXCHANGES: Mapping[str, ExchangeFactory] = MappingProxyType(_EXCHANGES)
-"""The exchanges this build can run, by the id a profile or a spec names.
-
-:mod:`teachers_teammate.application.engines` registers the app's own through
-:func:`register_exchange`; the evaluation tools register the baseline they measure beside it.  The
-table is read-only: no caller can drop an exchange a profile points at.
-"""
-
-
-def register_exchange(exchange: str, factory: ExchangeFactory) -> None:
-    """Make *factory* the exchange *exchange* names."""
-    _EXCHANGES[exchange] = factory
+    def __call__(
+        self,
+        port: ModelPort,
+        *,
+        notation: NotationReader,
+        cut_off_tries: int = 1,
+        clause_check: Callable[[str, str], bool] | None = None,
+    ) -> Exchange:
+        """Return the exchange, on *port*."""
+        ...
 
 
 def build_exchange(
     exchange: str,
     port: ModelPort,
     *,
+    exchanges: Mapping[str, ExchangeFactory],
     notation: NotationReader,
     cut_off_tries: int = 1,
     clause_check: Callable[[str, str], bool] | None = None,
 ) -> Exchange:
-    """Return the exchange *exchange* names, on *port*.
+    """Return the exchange *exchange* names in *exchanges*, on *port*.
 
-    *notation* reads a model's answer back into the notation of the text it answers.
+    *notation* reads a model's answer back into the notation of the text it answers.  *exchanges*
+    is the table the caller runs with — the app's own
+    (:data:`~._app_exchanges.APP_EXCHANGES`), or a tool's with its baselines beside them — so which
+    exchanges exist is what a caller passes, never what happens to be imported.
 
     Raises:
-        ValueError: *exchange* names no exchange this build can run.
+        ValueError: *exchanges* names no such exchange.
     """
-    factory = EXCHANGES.get(exchange)
+    factory = exchanges.get(exchange)
     if factory is None:
-        known = ", ".join(sorted(EXCHANGES)) or "none"
+        known = ", ".join(sorted(exchanges)) or "none"
         raise ValueError(f"unknown exchange {exchange!r} (known: {known})")
     return factory(port, notation=notation, cut_off_tries=cut_off_tries, clause_check=clause_check)

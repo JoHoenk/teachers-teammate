@@ -1,18 +1,18 @@
 """Shared QApplication bootstrap for the GUI, and the start of the window.
 
 :func:`create_app` needs the application name/icon, the Linux desktop-file hint and the qdarkstyle
-theme before it builds a widget; :func:`main_gui` is what ``python -m teachers_teammate.gui``,
-``teachers-teammate-gui`` and the frozen bundle run.
+theme before it builds a widget; :func:`main_gui` is the Qt start that
+``python -m teachers_teammate.gui``, ``teachers-teammate-gui`` and the frozen bundle run.
 
-Qt's own messages go into the log file rather than to a stderr the window lacks.
-
-The opt-in diagnostics and the Qt log are started through
-:mod:`teachers_teammate.composition`.
+What belongs to the process rather than to a window — the log, the Qt log, the net for a bug that
+reached no handler, the opt-in diagnostics — is what only a composition root can start, so
+:class:`GuiStart` carries those calls in and :mod:`teachers_teammate.gui.composition` builds it.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 import logging
 import os
 from pathlib import Path
@@ -23,36 +23,57 @@ from PySide6.QtCore import QCoreApplication, Qt, QTimer
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication, QSplashScreen
 
-from .. import __version__ as _APP_VERSION
-from ..composition import (
-    diagnostics_phase,
-    inject_addon_packages_dir,
-    install_qt_log,
-    start_diagnostics,
-    start_logging,
-)
 from ..texts import app as app_text
 from . import _theme
-from ._errors import install_notices, show_unexpected_anywhere
 from ._image_utils import load_icon, load_pixmap
 
 if TYPE_CHECKING:
     from ._main_window import MainWindow
 
 
+def _nothing() -> None:
+    """Do nothing: the start of a process that has nothing to start."""
+
+
+def _no_phase(line: str) -> None:
+    """Do nothing with *line*: a start without the opt-in diagnostics."""
+
+
+@dataclass(frozen=True)
+class GuiStart:
+    """What starting the window asks of the process: the calls only a composition root makes.
+
+    A window starts the same way however the app was started: the calls it does not own come in
+    here, so nothing below the composition root reaches for the log or the add-on folder itself.
+    """
+
+    start_logging: Callable[[], object] = _nothing
+    """Where the warnings and a bug that reached no handler go, with the net for the latter."""
+    install_qt_log: Callable[[], None] = _nothing
+    """Qt's own messages into the log, before the first ``QApplication``."""
+    install_notices: Callable[[], None] = _nothing
+    """The window's net for a bug that reached no handler, and the folder of the log it offers."""
+    phase: Callable[[str], None] = _no_phase
+    """Records that the start reached *line*, for the opt-in diagnostics."""
+    beat: Callable[[], None] | None = None
+    """The GUI thread's heartbeat, timed while the window runs; ``None`` without diagnostics."""
+
+
 def create_app(
     *,
     icon_factory: Callable[[], QIcon | None] | None = None,
     apply_theme: bool = True,
+    install_qt_log: Callable[[], None] = _nothing,
 ) -> QApplication:
     """Return the singleton :class:`QApplication`, configured with name/icon/theme.
 
     Reuses an existing instance when present so multiple windows share one app.
     ``icon_factory`` is invoked *after* the QApplication exists — building a
     :class:`QIcon`/``QPixmap`` before that aborts with "Must construct a
-    QGuiApplication before a QPixmap".
+    QGuiApplication before a QPixmap".  *install_qt_log* puts Qt's own messages into the log, and
+    runs before the QApplication so the messages of its own start are caught.
     """
-    install_qt_log()  # before the QApplication, so the messages of its own start are caught
+    install_qt_log()
     existing = QApplication.instance()
     # ``instance()`` is typed as the base class; the app is a QApplication by construction.
     app = cast("QApplication", existing) if existing is not None else QApplication(sys.argv)
@@ -131,13 +152,6 @@ def finish_process(
     (exit_fn or sys.exit)(code)
 
 
-def _default_window_factory() -> MainWindow:
-    """Build the window with the process's services, for ``teachers-teammate-gui``."""
-    from .composition import build_main_window  # noqa: PLC0415  # imports this module
-
-    return build_main_window()
-
-
 def _splash_to_show(early: QSplashScreen | None) -> QSplashScreen | None:
     """Return the splash to keep up: *early*, or a new one made from the app's image now."""
     if early is not None:
@@ -164,54 +178,46 @@ def _splash_to_show(early: QSplashScreen | None) -> QSplashScreen | None:
 
 def main_gui(
     *,
-    window_factory: Callable[[], MainWindow] | None = None,
+    window_factory: Callable[[], MainWindow],
+    start: GuiStart,
     early_splash: QSplashScreen | None = None,
 ) -> None:
     """Launch the Teacher's Teammate GUI.
 
     Args:
-        window_factory: Override the default window factory (used in tests).
+        window_factory: Builds the window; the composition root hands in the one of its process.
         early_splash:   A :class:`QSplashScreen` that was shown before the heavy GUI imports
                         so it is already visible during startup.  When provided the internal
                         splash-creation logic is skipped and the caller's splash is reused.
+        start:          The calls into the process; ``GuiStart()`` makes none.
     """
-    # Opt-in (--diagnose): where the start and any freeze of the window spend their time.
-    diagnostics = start_diagnostics(_APP_VERSION)
-    if diagnostics is not None:
-        diagnostics.phase("main_gui entered (imports and the early splash are done)")
-        diagnostics.start_watching()
-    # Idempotent: frozen_entry.py and __main__.py did it already; a wheel install's entry point
-    # did not, and a language model downloaded in a session would be lost after a restart.
-    inject_addon_packages_dir()
-    diagnostics_phase("add-on packages folder on sys.path")
     # Suppress Qt's D-Bus tray warning when org.kde.StatusNotifierWatcher is absent.
     os.environ.setdefault("QT_LOGGING_RULES", "qt.qpa.tray*=false")
     # Where a warning or an unexpected error goes: the log file, and stderr when there is one.
     # A bug that reached no handler also gets the one notice the window shows for it.
-    start_logging(on_unexpected=show_unexpected_anywhere)
+    start.start_logging()
     # Theme is applied after the splash is shown (below) so startup feels fast.
     # app_icon is passed as a factory: it builds a QPixmap, which must not run
     # before the QApplication exists.
-    app = create_app(icon_factory=app_icon, apply_theme=False)
-    install_notices()  # a bug may be shown from here on
-    diagnostics_phase("QApplication created")
-    if diagnostics is not None:
+    app = create_app(icon_factory=app_icon, apply_theme=False, install_qt_log=start.install_qt_log)
+    start.install_notices()  # a bug may be shown from here on
+    start.phase("QApplication created")
+    if start.beat is not None:
         # The GUI thread's heartbeat: the watching thread reports when it stays silent.
         heartbeat = QTimer(app)
-        heartbeat.timeout.connect(diagnostics.beat)
+        heartbeat.timeout.connect(start.beat)
         heartbeat.start(50)
 
     _splash = _splash_to_show(early_splash)
     _theme.apply_theme(app)
-    diagnostics_phase("theme applied")
+    start.phase("theme applied")
 
-    factory = window_factory or _default_window_factory
     try:
-        window = factory()
-        diagnostics_phase("main window built")
+        window = window_factory()
+        start.phase("main window built")
         window.show()
-        diagnostics_phase("main window shown")
-        QTimer.singleShot(0, lambda: diagnostics_phase("first turn of the event loop"))
+        start.phase("main window shown")
+        QTimer.singleShot(0, lambda: start.phase("first turn of the event loop"))
     except BaseException:
         # Never leave the splash up behind an error dialog or a failed start.
         if _splash is not None:

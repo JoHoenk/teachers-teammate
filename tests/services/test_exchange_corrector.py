@@ -9,7 +9,7 @@ import pytest
 from teachers_teammate.domain.engine_specs import CORRECTIONS_ONLY, ProofreadSpec
 from teachers_teammate.domain.proofreading.review import align, fits
 from teachers_teammate.exceptions import StageError, StageErrorKind
-from teachers_teammate.application.engines import ChunkingCorrector
+from teachers_teammate.application.engines import APP_EXCHANGES, ChunkingCorrector
 from teachers_teammate.messages import correct_failed, detail, explanations_missing
 from teachers_teammate.application.engines import ExchangeCorrector, TextFirstExchange
 from teachers_teammate.application.engines._corrector import build_exchange_corrector
@@ -100,7 +100,7 @@ def test_a_long_text_is_split_by_the_budget_of_the_exchange() -> None:
     from teachers_teammate.domain.context_budget import ContextBudget  # noqa: PLC0415
 
     port = FakePort(window=ContextBudget(8192))
-    corrector = build_exchange_corrector(port, notation=NOTATION)
+    corrector = build_exchange_corrector(port, exchanges=APP_EXCHANGES, notation=NOTATION)
     limit = corrector.max_text_chars("German", text_format="plain")
     assert limit is not None and limit > 0
 
@@ -132,7 +132,7 @@ def test_corrections_only_sends_step_one_alone() -> None:
     assert outcome.review is None
     assert outcome.failed is False
     full = build_exchange_corrector(
-        FakePort(window=ContextBudget(8192)), notation=NOTATION
+        FakePort(window=ContextBudget(8192)), exchanges=APP_EXCHANGES, notation=NOTATION
     ).max_text_chars("German", text_format="plain")
     limited = corrector.max_text_chars("German", text_format="plain")
     assert full is not None

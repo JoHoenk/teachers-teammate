@@ -15,7 +15,7 @@ The three functions beside it answer what a run sends without sending anything:
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 import hashlib
 from typing import TYPE_CHECKING
 
@@ -33,7 +33,7 @@ from ...domain.stages import Stage
 from ...exceptions import StageError, StageErrorKind
 from ...messages import Message, MessageKey, proofreading_failed, proofreading_no_answer
 from ..ports import Corrector, ModelPort, NotationReader
-from ._exchanges import Exchange, ProofreadContext, build_exchange
+from ._exchanges import Exchange, ExchangeFactory, ProofreadContext, build_exchange
 
 if TYPE_CHECKING:
     from ...domain.formatted_text import TextFormat
@@ -160,29 +160,38 @@ class _NullNotation:
         raise RuntimeError("this notation reader reads no answer")
 
 
-def _exchange_of(exchange: str) -> Exchange:
-    """Return the exchange *exchange* without a connection, for its prompts and its cost."""
+def _exchange_of(exchange: str, exchanges: Mapping[str, ExchangeFactory]) -> Exchange:
+    """Return the exchange *exchange* of *exchanges*, without a connection: its prompts, its cost."""
     return build_exchange(
         exchange,
         _NullPort(),  # ty: ignore[invalid-argument-type]
+        exchanges=exchanges,
         notation=_NullNotation(),  # ty: ignore[invalid-argument-type]
     )
 
 
 def exchange_prompts(
-    profile: RequestProfile, *, steps: tuple[StepName, ...], exchange: str = ""
+    profile: RequestProfile,
+    *,
+    steps: tuple[StepName, ...],
+    exchanges: Mapping[str, ExchangeFactory],
+    exchange: str = "",
 ) -> tuple[tuple[StepName, str], ...]:
     """Return the system prompts of *steps*, in step order.
 
     What the *Options…* dialog shows read-only and what *What is sent* lists, taken from the
-    exchange itself so neither can drift from the requests.  *exchange* is an exchange's id;
-    empty takes the one *profile* names.
+    exchange itself so neither can drift from the requests.  *exchanges* is the table the caller
+    runs with; *exchange* is an exchange's id, and empty takes the one *profile* names.
     """
-    return _exchange_of(exchange or profile.exchange.value).prompts(profile, steps=steps)
+    return _exchange_of(exchange or profile.exchange.value, exchanges).prompts(profile, steps=steps)
 
 
 def exchange_identity(
-    profile: RequestProfile, *, steps: tuple[StepName, ...], exchange: str = ""
+    profile: RequestProfile,
+    *,
+    steps: tuple[StepName, ...],
+    exchanges: Mapping[str, ExchangeFactory],
+    exchange: str = "",
 ) -> str:
     """Return what names this exchange's requests in a cache key.
 
@@ -190,7 +199,7 @@ def exchange_identity(
     an edited prompt invalidates the stored results), and the model's request profile (which
     carries every temperature, the thinking and the sampling values).
     """
-    prompts = exchange_prompts(profile, steps=steps, exchange=exchange)
+    prompts = exchange_prompts(profile, steps=steps, exchanges=exchanges, exchange=exchange)
     digest = hashlib.sha256("\n".join(text for _step, text in prompts).encode("utf-8")).hexdigest()
     own = exchange in ("", profile.exchange.value)
     return "|".join(
@@ -203,9 +212,9 @@ def exchange_identity(
     )
 
 
-def exchange_cost(exchange: str) -> ExchangeCost:
-    """Return what the exchange *exchange* names costs per page and per 100 words."""
-    return _exchange_of(exchange).cost_model()
+def exchange_cost(exchange: str, *, exchanges: Mapping[str, ExchangeFactory]) -> ExchangeCost:
+    """Return what the exchange *exchange* of *exchanges* costs per page and per 100 words."""
+    return _exchange_of(exchange, exchanges).cost_model()
 
 
 def build_exchange_corrector(
@@ -216,16 +225,19 @@ def build_exchange_corrector(
     cut_off_tries: int = 1,
     clause_check: Callable[[str, str], bool] | None = None,
     on_figures: Callable[[RequestFigures], None] | None = None,
+    exchanges: Mapping[str, ExchangeFactory],
 ) -> ExchangeCorrector:
     """Return the corrector of the exchange *spec* names, on *port*.
 
     The port is the connection: an :class:`~.ollama_port.OllamaPort` for a local server, a
     :class:`~.langchain_port.LangChainPort` for an online provider, or a recording one in a test.
+    *exchanges* is the table *spec*'s exchange is looked up in.
     """
     the_spec = spec or ProofreadSpec()
     exchange = build_exchange(
         the_spec.exchange_id,
         port,
+        exchanges=exchanges,
         notation=notation,
         cut_off_tries=cut_off_tries,
         clause_check=clause_check,

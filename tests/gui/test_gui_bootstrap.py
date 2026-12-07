@@ -7,12 +7,14 @@ window's ``closeEvent`` thread teardown.
 
 from __future__ import annotations
 
+import runpy
 import sys
 
 import pytest
 from PySide6.QtWidgets import QApplication, QWidget
 
-from teachers_teammate.gui import _app_bootstrap, _main_window
+from teachers_teammate import composition as app_composition
+from teachers_teammate.gui import _app_bootstrap
 from teachers_teammate.gui import composition as gui_composition
 from teachers_teammate.gui._app_bootstrap import create_app, finish_process
 from teachers_teammate.gui._app_bootstrap import main_gui
@@ -85,7 +87,7 @@ def test_main_gui_constructs_and_shows_window(qtbot, monkeypatch) -> None:
         shown.append(win)
         return win
 
-    main_gui(window_factory=factory)
+    main_gui(window_factory=factory, start=_app_bootstrap.GuiStart())
     assert shown and shown[0].isVisible()
 
 
@@ -194,36 +196,31 @@ def test_a_long_job_that_finished_does_not_force_a_hard_exit(monkeypatch) -> Non
 
 
 @pytest.mark.gui
-def test_the_gui_entry_point_injects_the_add_on_folder_first(qtbot, monkeypatch) -> None:
+def test_the_gui_entry_point_injects_the_add_on_folder_first(monkeypatch) -> None:
     """
     Given  a wheel install, where nothing else put the add-on folder on sys.path
-    When   main_gui() starts
-    Then   the add-on folder is injected before the window is built
+    When   the process is started through the gui entry point
+    Then   the add-on folder is injected on the way in, before the window is built, and
+           main_gui gets the window factory and the start the root built
     """
     calls: list[str] = []
-    monkeypatch.setattr(_app_bootstrap, "inject_addon_packages_dir", lambda: calls.append("inject"))
-    monkeypatch.setattr(QApplication, "exec", lambda self: 0)
-    monkeypatch.setattr(sys, "exit", lambda *a: None)
+    handed: dict[str, object] = {}
 
-    def factory():
+    def _inject() -> None:
+        calls.append("inject")
+
+    def _main_gui(**kwargs: object) -> None:
+        handed.update(kwargs)
         calls.append("window")
-        win = build_main_window()
-        qtbot.addWidget(win)
-        return win
 
-    main_gui(window_factory=factory)
+    monkeypatch.setattr(app_composition, "inject_addon_packages_dir", _inject)
+    monkeypatch.setattr(gui_composition, "gui_start", lambda: "the start")
+    monkeypatch.setattr(_app_bootstrap, "main_gui", _main_gui)
 
-    assert calls[:2] == ["inject", "window"]
+    # Run the module afresh, after the patches and without leaving it in sys.modules.
+    entry = runpy.run_module("teachers_teammate.gui.__main__")
+    entry["main"]()
 
-
-@pytest.mark.gui
-def test_the_default_window_factory_builds_the_window(qtbot) -> None:
-    """
-    Given  the console script, which starts main_gui() with no factory
-    When   the default factory runs
-    Then   it builds the window with services of its own, with nothing looked up globally
-    """
-    main = _app_bootstrap._default_window_factory()
-    qtbot.addWidget(main)
-
-    assert isinstance(main, _main_window.MainWindow)
+    assert calls == ["inject", "window"]
+    assert handed["window_factory"] is entry["build_main_window"]
+    assert handed["start"] == "the start"

@@ -19,6 +19,7 @@ from tools.evaluation.core.performance import LoadedModel, Performance, RequestS
 from tools.evaluation.core.records import RunFile, RunHeader, Session
 from tools.evaluation.run import defaults, measure, protocol
 from tools.evaluation.run.agent_client import MIB, AgentClient, AgentError
+from tools.evaluation.run.app_corrector import ENGINE_EXCHANGES
 from tools.evaluation.run.measure import (
     AgentSampler,
     CardUsedError,
@@ -59,7 +60,9 @@ def server() -> Iterator[FakeOllama]:
 
 def _port(server: FakeOllama, recorder: Recorder) -> RecordedPort:
     """Return the app's connection to ``m`` on *server*, with *recorder* watching what it sends."""
-    engines = tool_engines(server.url, timeout=120.0, window=BASE_NUM_CTX)
+    engines = tool_engines(
+        server.url, exchanges=ENGINE_EXCHANGES, timeout=120.0, window=BASE_NUM_CTX
+    )
     return RecordedPort(tool_ports(engines, window=BASE_NUM_CTX)("m"), recorder=recorder, model="m")
 
 

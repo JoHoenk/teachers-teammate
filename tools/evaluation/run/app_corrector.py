@@ -3,7 +3,8 @@
 A tool proofreads through the app's own engines — :meth:`~TextEngines.proofreader` — so what it
 measures is the request a teacher's run sends: the same exchange, chunking and connection.  The
 evaluation baseline (the one-request proofreading the app used before) is an exchange of its
-own (:mod:`.one_request.exchange`), so it is asked for in the same words as the app's.
+own (:mod:`.one_request.exchange`), handed to the engines beside the app's table
+(:data:`ENGINE_EXCHANGES`), so it is asked for in the same words as the app's.
 
 The rest of this module is the checks' side: a port that records what it was asked, one that
 answers from a saved run, and the exchange as a check reads it.  This module needs no server and
@@ -12,11 +13,17 @@ imports nothing from :mod:`.measure`, :mod:`.report` or the command line.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from types import MappingProxyType
 from typing import TYPE_CHECKING, cast
 
-from teachers_teammate.application.engines import ProofreadText, TextEngines
+from teachers_teammate.application.engines import (
+    APP_EXCHANGES,
+    ExchangeFactory,
+    ProofreadText,
+    TextEngines,
+)
 from teachers_teammate.application.ports import Corrector
 from teachers_teammate.domain.context_budget import BASE_NUM_CTX, ContextBudget
 from teachers_teammate.domain.engine_specs import ProofreadSpec, steps_of
@@ -27,7 +34,7 @@ from teachers_teammate.messages import Message, MessageKey, plain_text
 from teachers_teammate.tool_composition import tool_notation
 
 from ..core.modes import ALL_STEPS, Exchange, Setup, Step
-from .one_request import exchange as _one_request  # noqa: F401  registers the baseline exchanges
+from .one_request.exchange import TOOL_EXCHANGES
 
 if TYPE_CHECKING:
     from teachers_teammate.application.engines import ProofreadContext, TextFirstExchange
@@ -51,6 +58,11 @@ ONE_REQUEST_EXCHANGES: tuple[Exchange, ...] = (
 
 BUILT_EXCHANGES: tuple[Exchange, ...] = (Exchange.TEXT_FIRST, *ONE_REQUEST_EXCHANGES)
 """The exchanges :func:`proofreader_factory` builds a corrector for."""
+
+ENGINE_EXCHANGES: Mapping[str, ExchangeFactory] = MappingProxyType(
+    {**APP_EXCHANGES, **TOOL_EXCHANGES}
+)
+"""The exchanges a measuring tool's engines run: the app's own, and the baselines beside them."""
 
 
 RUNNABLE_SETUPS: tuple[Setup, ...] = (

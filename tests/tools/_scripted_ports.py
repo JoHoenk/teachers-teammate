@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, cast
 
 from teachers_teammate.domain.context_budget import BASE_NUM_CTX
 from teachers_teammate.tool_composition import PortFor, tool_engines, tool_ports
+from tools.evaluation.run.app_corrector import ENGINE_EXCHANGES
 
 if TYPE_CHECKING:
     from teachers_teammate.infrastructure.ollama_client import OllamaClient
@@ -24,6 +25,7 @@ def ports_over(client: object, *, window: int = BASE_NUM_CTX, timeout: float = 1
     """Return how a check asks one model: the app's connection over *client*, the scripted one."""
     engines = tool_engines(
         _SCRIPTED_URL,
+        exchanges=ENGINE_EXCHANGES,
         client=cast("OllamaClient", client),
         timeout=timeout,
         window=window,

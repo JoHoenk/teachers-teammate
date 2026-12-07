@@ -238,6 +238,7 @@ _PORTS_SRCS = [
 _ENGINES_SRCS = [
     "application/engines/__init__.py",
     "application/engines/_additions.py",
+    "application/engines/_app_exchanges.py",
     "application/engines/_chunking.py",
     "application/engines/_content_review.py",
     "application/engines/_corrector.py",

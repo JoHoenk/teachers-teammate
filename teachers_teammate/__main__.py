@@ -13,6 +13,6 @@ from .infrastructure.addon_staging import prepare_packages_dir  # noqa: E402
 prepare_packages_dir()
 inject_packages_dir()
 
-from .cli_composition import run_cli_entrypoint  # noqa: E402
+from .cli_composition import main  # noqa: E402
 
-run_cli_entrypoint()
+main()

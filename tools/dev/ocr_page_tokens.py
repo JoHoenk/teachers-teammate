@@ -28,7 +28,7 @@ from statistics import median
 import sys
 import tempfile
 
-from teachers_teammate.application.engines import TextEngines
+from teachers_teammate.application.engines import APP_EXCHANGES, TextEngines
 from teachers_teammate.application.ports import InstalledModelFiles
 from teachers_teammate.config import OcrConfig
 from teachers_teammate.domain.engine_specs import ReadSpec
@@ -264,6 +264,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     store = tool_model_store()
     engines = tool_engines(
         args.url,
+        exchanges=APP_EXCHANGES,
         client=client,
         pages=tool_page_ports(args.url, client=client, store=store),
         figures=figures.add,

@@ -153,7 +153,11 @@ def _gui_start(order: list[str], *, import_fails: bool = False) -> dict[str, obj
     if not import_fails:
         gui = types.ModuleType("teachers_teammate.gui")
         gui.main_gui = lambda **_kw: order.append("main_gui")
+        composition = types.ModuleType("teachers_teammate.gui.composition")
+        composition.build_main_window = lambda: None
+        composition.gui_start = lambda: order.append("gui_start") or "the start"
         modules["teachers_teammate.gui"] = gui
+        modules["teachers_teammate.gui.composition"] = composition
     else:
         modules["teachers_teammate.gui"] = None  # an import of it raises ImportError
     return modules
@@ -181,7 +185,7 @@ def test_a_normal_start_logs_before_it_imports_the_gui(monkeypatch: pytest.Monke
     ):
         assert frozen_entry.main() == 0
 
-    assert order == ["qt_log", "QApplication", "start_logging", "main_gui"]
+    assert order == ["qt_log", "QApplication", "start_logging", "gui_start", "main_gui"]
 
 
 def test_a_gui_that_cannot_be_imported_is_still_after_the_log_started(

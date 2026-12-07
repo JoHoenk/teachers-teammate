@@ -21,7 +21,7 @@ import sys
 import time
 from typing import Protocol
 
-from teachers_teammate.application.engines import TextEngines
+from teachers_teammate.application.engines import APP_EXCHANGES, TextEngines
 from teachers_teammate.application.ports import InstalledModelFiles, ModelPort, PageReader
 from teachers_teammate.config import DEFAULTS
 from teachers_teammate.domain.engine_specs import ReadSpec
@@ -208,7 +208,14 @@ def readings_for(
         page_reader=page_reader,
     )
     return Readings(
-        engines=tool_engines(url, client=client, wrap=wrap, pages=pages, figures=figures.add),
+        engines=tool_engines(
+            url,
+            exchanges=APP_EXCHANGES,
+            client=client,
+            wrap=wrap,
+            pages=pages,
+            figures=figures.add,
+        ),
         requests=tool_requests(url),
         probe=probe or ServerProbe(url),
         figures=figures,

@@ -119,7 +119,7 @@ rectangle "Application layer — use cases with their APIs, memory and ports; th
   Privacy -down- RamPriv
   Settings -down- RamKeys
 
-  rectangle "**Pipeline ports**\nInputReader\nPagePreparer · PageReader\nNotationReader · NameHider\nDocumentWriter" <<port>> as PPipe
+  rectangle "**Pipeline ports**\nInputFolder · InputFile\nPagePreparer · PageReader\nNotationReader · NameHider\nDocumentWriter" <<port>> as PPipe
   rectangle "**Model ports**\nModelConnections → ModelPort\nOllamaServer · OllamaProgram\nServerDiscovery · ProviderPlugins" <<port>> as PModel
   rectangle "**Store ports**\nResultCache · TeacherWork\nCompareResults · OptionMarks\nSpeedStore · SettingsStore\nSecretStore" <<port>> as PStore
   rectangle "**Resource ports**\nModelFiles\nAddonPackages\nNameModels" <<port>> as PRes

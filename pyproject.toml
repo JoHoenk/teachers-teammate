@@ -80,8 +80,8 @@ dev = [
 ]
 
 [project.scripts]
-teachers-teammate = "teachers_teammate.cli:main"
-teachers-teammate-gui = "teachers_teammate.gui:main_gui"
+teachers-teammate = "teachers_teammate.cli_composition:main"
+teachers-teammate-gui = "teachers_teammate.gui.__main__:main"
 
 [build-system]
 # `wheel` is not needed: setuptools builds wheels itself since 70.1.  `license` as an SPDX

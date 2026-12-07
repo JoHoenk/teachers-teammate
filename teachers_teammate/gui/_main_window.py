@@ -233,6 +233,7 @@ class MainWindow(QMainWindow):
                 ask_first_start=lambda: self._setup_launcher.open(first_start=True),
                 ask_after_update=self._setup_launcher.open,
                 queue_loaded=self._refresh_queue_from_inputs,
+                log_detail=self._services.log_detail,
             ),
         )
 
@@ -509,7 +510,7 @@ class MainWindow(QMainWindow):
 
     def _open_log_folder(self) -> None:
         """Help → Open Log Folder: show where the app writes down what went wrong."""
-        open_log_folder()
+        open_log_folder(self._services.log_folder())
 
     def _build_left_panel(self) -> QWidget:
         left = QWidget()

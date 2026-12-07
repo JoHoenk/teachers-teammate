@@ -2,9 +2,9 @@
 
 Run, Comparison, the speed test and the evaluation tools ask this package, so the same work sends
 the same requests.  What it offers: :class:`TextEngines` — the proofreader, the reviewer and the
-reader of one run, each by spec — the preview of a page's preparation, the ports and sinks it is built with, the exchange registry a
-plug-in registers at, the step runner an exchange sends its requests with, the places of a scan's
-lines, and the exchange's part of a cache key.
+reader of one run, each by spec — the preview of a page's preparation, the ports and sinks it is
+built with, the exchanges the app ships, the step runner an exchange sends its requests with, the
+places of a scan's lines, and the exchange's part of a cache key.
 
 The insides are private modules.  What a caller names is here, so the parts can move inside the
 package without a caller following.  Some names are exported only because the run's modules in the
@@ -15,8 +15,8 @@ shrinks.
 
 from __future__ import annotations
 
-from ...domain.proofreading.result import ExchangeKind
 from ._additions import NOTHING_ADDED, JobAdditions
+from ._app_exchanges import APP_EXCHANGES
 from ._chunking import ChunkingCorrector
 from ._corrector import (
     ExchangeCorrector,
@@ -24,15 +24,13 @@ from ._corrector import (
     exchange_identity,
     exchange_prompts,
 )
-from ._engines import EngineSinks, PagePorts, TextEngines
+from ._engines import EngineSinks, ExchangeParts, PagePorts, TextEngines
 from ._exchanges import (
-    EXCHANGES,
     Exchange,
     ExchangeFactory,
     ExchangeResult,
     ProofreadContext,
     build_exchange,
-    register_exchange,
 )
 from ._page_preview import PagePreview
 from ._page_reading import DocumentRead, PageReadingService, reading_refusal
@@ -48,10 +46,8 @@ from ._runner import StepAnswer, StepRunner
 from ._scan_places import PendingPlaces, ScanPlaces, opcodes
 from ._text_first import TextFirstExchange
 
-register_exchange(ExchangeKind.TEXT_FIRST.value, TextFirstExchange)
-
 __all__ = [
-    "EXCHANGES",
+    "APP_EXCHANGES",
     "NOTHING_ADDED",
     "ChunkingCorrector",
     "DocumentRead",
@@ -59,6 +55,7 @@ __all__ = [
     "Exchange",
     "ExchangeCorrector",
     "ExchangeFactory",
+    "ExchangeParts",
     "ExchangeResult",
     "JobAdditions",
     "PagePorts",
@@ -82,6 +79,5 @@ __all__ = [
     "names_left_hidden",
     "opcodes",
     "reading_refusal",
-    "register_exchange",
     "restore_personal_info",
 ]

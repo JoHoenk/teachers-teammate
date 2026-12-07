@@ -91,12 +91,13 @@ def test_a_config_file_that_cannot_be_read_stops_the_run(
     Then   it stops with exit code 1 and one line that names the file and what is wrong
     """
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
     from teachers_teammate.texts import dialogs as dlg  # noqa: PLC0415
 
     path = tmp_path / "ocr.toml"
     path.write_bytes(content)
 
-    rc = run_cli(argv=["--config", str(path)], app_service=build_app_services())
+    rc = run_cli(argv=["--config", str(path)], services=cli_services(build_app_services()))
 
     assert rc == 1
     assert capsys.readouterr().err.strip() == dlg.cli_error(str(said(path)))
@@ -240,7 +241,7 @@ def test_version_prints_the_notice_and_needs_no_folder(capsys, monkeypatch) -> N
            the log, the services or the config file are touched
     """
     from teachers_teammate import __version__  # noqa: PLC0415
-    from teachers_teammate import cli  # noqa: PLC0415
+    from teachers_teammate import cli_composition  # noqa: PLC0415
     from teachers_teammate.texts import app as app_text  # noqa: PLC0415
 
     class _UntouchedAppService(_AppServiceStub):
@@ -255,10 +256,10 @@ def test_version_prints_the_notice_and_needs_no_folder(capsys, monkeypatch) -> N
     def _no_log() -> None:
         raise AssertionError("--version must not start the log")
 
-    monkeypatch.setattr(cli, "start_logging", _no_log)
+    monkeypatch.setattr(cli_composition, "start_logging", _no_log)
 
     with pytest.raises(SystemExit) as exit_info:
-        cli.main(
+        cli_composition.main(
             services_of(_UntouchedAppService()),
             argv=["--config", "/nonexistent/ocr.toml", "--version"],
         )
@@ -286,12 +287,13 @@ def test_main_exits_when_no_input_given(tmp_path: Path, monkeypatch) -> None:
 
     import teachers_teammate.infrastructure.storage_root as storage_module  # noqa: PLC0415
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
 
     monkeypatch.setattr(storage_module, "default_config_path", lambda: tmp_path / "ocr.toml")
     original_cwd = os.getcwd()
     try:
         os.chdir(tmp_path)  # ensure no ocr.toml in CWD either
-        rc = run_cli(argv=["-o", str(tmp_path)], app_service=build_app_services())
+        rc = run_cli(argv=["-o", str(tmp_path)], services=cli_services(build_app_services()))
     finally:
         os.chdir(original_cwd)
     assert rc == 1
@@ -308,6 +310,7 @@ def test_main_exits_when_no_output_and_docx_enabled(tmp_path: Path, monkeypatch)
 
     import teachers_teammate.infrastructure.storage_root as storage_module  # noqa: PLC0415
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
 
     class _FakeAppService(_AppServiceStub):
         """No override: every CLI answer is harmless, so a run must not start."""
@@ -317,7 +320,8 @@ def test_main_exits_when_no_output_and_docx_enabled(tmp_path: Path, monkeypatch)
     try:
         os.chdir(tmp_path)  # ensure no ocr.toml in CWD either
         rc = run_cli(
-            argv=["-i", str(tmp_path), "--docx"], app_service=services_of(_FakeAppService())
+            argv=["-i", str(tmp_path), "--docx"],
+            services=cli_services(services_of(_FakeAppService())),
         )
     finally:
         os.chdir(original_cwd)
@@ -335,6 +339,7 @@ def test_main_allows_missing_output_when_no_docx(tmp_path: Path, monkeypatch) ->
 
     import teachers_teammate.infrastructure.storage_root as storage_module  # noqa: PLC0415
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
 
     captured: list = []
 
@@ -348,7 +353,8 @@ def test_main_allows_missing_output_when_no_docx(tmp_path: Path, monkeypatch) ->
     try:
         os.chdir(tmp_path)
         rc = run_cli(
-            argv=["-i", str(tmp_path), "--no-docx"], app_service=services_of(_FakeAppService())
+            argv=["-i", str(tmp_path), "--no-docx"],
+            services=cli_services(services_of(_FakeAppService())),
         )
     finally:
         os.chdir(original_cwd)
@@ -369,6 +375,7 @@ def test_the_proofreading_context_flag_reaches_the_config(tmp_path: Path, monkey
 
     import teachers_teammate.infrastructure.storage_root as storage_module  # noqa: PLC0415
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
 
     captured: list = []
 
@@ -389,7 +396,7 @@ def test_the_proofreading_context_flag_reaches_the_config(tmp_path: Path, monkey
                 "--proofreading-context",
                 "16384",
             ],
-            app_service=services_of(_FakeAppService()),
+            services=cli_services(services_of(_FakeAppService())),
         )
     finally:
         os.chdir(original_cwd)
@@ -419,12 +426,13 @@ def test_main_exits_when_input_dir_does_not_exist(tmp_path: Path) -> None:
     Then   return code 1 is returned
     """
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
 
     non_existent = tmp_path / "does_not_exist"
     assert (
         run_cli(
             argv=["-i", str(non_existent), "-o", str(tmp_path)],
-            app_service=build_app_services(),
+            services=cli_services(build_app_services()),
         )
         == 1
     )
@@ -438,6 +446,7 @@ def test_main_loads_config_file_defaults(tmp_path: Path) -> None:
     Then   the application service run path is called and config has language='German'
     """
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
 
     in_dir = tmp_path / "input"
     in_dir.mkdir()
@@ -457,7 +466,7 @@ def test_main_loads_config_file_defaults(tmp_path: Path) -> None:
 
     rc = run_cli(
         argv=["--config", str(cfg_file), "-i", str(in_dir), "-o", str(out_dir)],
-        app_service=services_of(_FakeAppService()),
+        services=cli_services(services_of(_FakeAppService())),
     )
 
     assert rc == 0
@@ -471,7 +480,7 @@ def test_main_uses_exit_fn_with_run_cli_result(tmp_path: Path) -> None:
     When   main() is called with an injected app_service and exit_fn callback
     Then   exit_fn receives the exit code of the run summary (1: a file failed)
     """
-    from teachers_teammate.cli import main  # noqa: PLC0415
+    from teachers_teammate.cli_composition import main  # noqa: PLC0415
 
     out_dir = tmp_path / "out"
     captured_codes: list[int] = []
@@ -497,6 +506,7 @@ def test_main_exits_1_when_config_file_missing(tmp_path: Path) -> None:
     Then   run_cli returns 1 (ConfigFileNotFoundError is caught and reported)
     """
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
 
     non_existent = str(tmp_path / "no_such_config.toml")
     input_dir = tmp_path / "input"
@@ -504,7 +514,7 @@ def test_main_exits_1_when_config_file_missing(tmp_path: Path) -> None:
 
     rc = run_cli(
         argv=["--config", non_existent, "-i", str(input_dir)],
-        app_service=build_app_services(),
+        services=cli_services(build_app_services()),
     )
     assert rc == 1
 
@@ -653,6 +663,7 @@ def test_run_cli_propagates_preprocessing_to_config(tmp_path: Path, monkeypatch)
 
     import teachers_teammate.infrastructure.storage_root as storage_module  # noqa: PLC0415
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
 
     captured: list = []
 
@@ -675,7 +686,7 @@ def test_run_cli_propagates_preprocessing_to_config(tmp_path: Path, monkeypatch)
                 "--pdf-render-dpi",
                 "150",
             ],
-            app_service=services_of(_FakeAppService()),
+            services=cli_services(services_of(_FakeAppService())),
         )
     finally:
         os.chdir(original_cwd)
@@ -741,6 +752,7 @@ def test_run_cli_tells_where_documents_are_processed(tmp_path: Path, capsys) -> 
     Then   stderr lists every step, flags the one that leaves, and warns about it first
     """
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
     from teachers_teammate.domain.data_location import (  # noqa: PLC0415
         DataFlowStage,
         DataLocation,
@@ -773,7 +785,8 @@ def test_run_cli_tells_where_documents_are_processed(tmp_path: Path, capsys) -> 
             return RunSummary()
 
     rc = run_cli(
-        argv=["-i", str(tmp_path), "--no-docx"], app_service=services_of(_FakeAppService())
+        argv=["-i", str(tmp_path), "--no-docx"],
+        services=cli_services(services_of(_FakeAppService())),
     )
 
     err = capsys.readouterr().err
@@ -795,6 +808,7 @@ def test_run_cli_refuses_online_text_recognition_before_anything_starts(
     Then   it prints the reason, exits with 1, and neither announces a data flow nor runs
     """
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
 
     class _FakeAppService(_AppServiceStub):
         def check_run_preflight(self, config, **kwargs) -> RunPreflight:
@@ -808,7 +822,7 @@ def test_run_cli_refuses_online_text_recognition_before_anything_starts(
 
     rc = run_cli(
         argv=["-i", str(tmp_path), "--no-docx", "--ocr-model", "gpt-oss:120b-cloud"],
-        app_service=services_of(_FakeAppService()),
+        services=cli_services(services_of(_FakeAppService())),
     )
 
     assert rc == 1
@@ -823,6 +837,7 @@ def test_run_cli_says_how_to_download_a_missing_reader(tmp_path: Path, capsys) -
     Then   it prints the sentence of the issue and the download command, and starts nothing
     """
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
     from teachers_teammate.texts.cli import cli_issue_hint  # noqa: PLC0415
     from teachers_teammate.texts.issues import issue_text  # noqa: PLC0415
 
@@ -831,7 +846,7 @@ def test_run_cli_says_how_to_download_a_missing_reader(tmp_path: Path, capsys) -
 
     rc = run_cli(
         argv=["-i", str(tmp_path), "--no-docx", "--ocr-engine", "ppocr"],
-        app_service=services_of(service),
+        services=cli_services(services_of(service)),
     )
 
     err = capsys.readouterr().err
@@ -849,6 +864,7 @@ def test_run_cli_names_the_environment_variable_of_a_missing_key(tmp_path: Path,
     Then   it prints the sentence of the issue and names the environment variable to set
     """
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
     from teachers_teammate.texts.issues import issue_text  # noqa: PLC0415
 
     issue = RequirementIssue(IssueKind.KEY_MISSING, provider="openai", name="OpenAI")
@@ -857,7 +873,9 @@ def test_run_cli_names_the_environment_variable_of_a_missing_key(tmp_path: Path,
         env_key="OPENAI_API_KEY",
     )
 
-    rc = run_cli(argv=["-i", str(tmp_path), "--no-docx"], app_service=services_of(service))
+    rc = run_cli(
+        argv=["-i", str(tmp_path), "--no-docx"], services=cli_services(services_of(service))
+    )
 
     err = capsys.readouterr().err
     assert rc == 1
@@ -874,12 +892,15 @@ def test_run_cli_says_how_to_download_a_missing_ollama_model(tmp_path: Path, cap
     Then   it prints the sentence of the issue and the command that downloads the model
     """
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
     from teachers_teammate.texts.issues import issue_text  # noqa: PLC0415
 
     issue = RequirementIssue(IssueKind.MODEL_MISSING, models=("qwen3-vl:8b",))
     service = _TextFlagsAppService(preflight=RunPreflight(missing_models=("qwen3-vl:8b",)))
 
-    rc = run_cli(argv=["-i", str(tmp_path), "--no-docx"], app_service=services_of(service))
+    rc = run_cli(
+        argv=["-i", str(tmp_path), "--no-docx"], services=cli_services(services_of(service))
+    )
 
     err = capsys.readouterr().err
     assert rc == 1
@@ -896,6 +917,7 @@ def test_run_cli_stops_when_ollama_is_not_running(tmp_path: Path, capsys) -> Non
     Then   it prints the sentence of the issue and says to start Ollama, and starts nothing
     """
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
     from teachers_teammate.texts.issues import issue_text  # noqa: PLC0415
 
     issue = RequirementIssue(IssueKind.OLLAMA_NOT_RUNNING)
@@ -903,7 +925,9 @@ def test_run_cli_stops_when_ollama_is_not_running(tmp_path: Path, capsys) -> Non
         preflight=RunPreflight(ollama_unreachable=detail("Connection refused"), ollama_issue=issue)
     )
 
-    rc = run_cli(argv=["-i", str(tmp_path), "--no-docx"], app_service=services_of(service))
+    rc = run_cli(
+        argv=["-i", str(tmp_path), "--no-docx"], services=cli_services(services_of(service))
+    )
 
     err = capsys.readouterr().err
     assert rc == 1
@@ -920,13 +944,16 @@ def test_run_cli_says_when_the_first_file_waits_for_another_model(tmp_path: Path
     Then   it prints the note that the first file waits, and the run goes ahead
     """
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
     from teachers_teammate.domain.ollama_discovery import WaitDetail, WaitKind  # noqa: PLC0415
     from teachers_teammate.texts.check import wait_detail_text  # noqa: PLC0415
 
     wait = WaitDetail(WaitKind.QUEUED, model="qwen3:8b", other="gemma3:4b")
     service = _TextFlagsAppService(preflight=RunPreflight(ollama_wait=wait))
 
-    rc = run_cli(argv=["-i", str(tmp_path), "--no-docx"], app_service=services_of(service))
+    rc = run_cli(
+        argv=["-i", str(tmp_path), "--no-docx"], services=cli_services(services_of(service))
+    )
 
     assert rc == 0
     assert wait_detail_text(wait) in capsys.readouterr().err
@@ -943,6 +970,7 @@ def test_run_cli_stops_when_no_queued_file_can_be_used_without_recognition(
     Then   it prints the sentence of the issue and starts nothing
     """
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
     from teachers_teammate.texts.issues import issue_text  # noqa: PLC0415
 
     issue = RequirementIssue(IssueKind.NOTHING_TO_READ)
@@ -950,7 +978,7 @@ def test_run_cli_stops_when_no_queued_file_can_be_used_without_recognition(
 
     rc = run_cli(
         argv=["-i", str(tmp_path), "--no-docx", "--no-recognition"],
-        app_service=services_of(service),
+        services=cli_services(services_of(service)),
     )
 
     err = capsys.readouterr().err
@@ -967,6 +995,7 @@ def test_download_reader_flag_downloads_and_exits_without_input(capsys) -> None:
     Then   the reader is downloaded with a progress line on stderr, and the exit code is 0
     """
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
 
     calls: list[str] = []
 
@@ -976,7 +1005,7 @@ def test_download_reader_flag_downloads_and_exits_without_input(capsys) -> None:
             assert on_progress is not None
             on_progress(5_000_000, 31_000_000)
 
-    rc = run_cli(argv=["--download-reader"], app_service=services_of(_FakeAppService()))
+    rc = run_cli(argv=["--download-reader"], services=cli_services(services_of(_FakeAppService())))
 
     err = capsys.readouterr().err
     assert rc == 0
@@ -992,13 +1021,14 @@ def test_download_reader_flag_reports_the_error_sentence(capsys) -> None:
     Then   the sentence is printed after ERROR and the exit code is 1
     """
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
     from teachers_teammate.exceptions import ModelDownloadError  # noqa: PLC0415
 
     class _FakeAppService(_AppServiceStub):
         def download_reader(self, on_progress=None, cancel=None) -> None:
             raise ModelDownloadError("Could not reach huggingface.co.")
 
-    rc = run_cli(argv=["--download-reader"], app_service=services_of(_FakeAppService()))
+    rc = run_cli(argv=["--download-reader"], services=cli_services(services_of(_FakeAppService())))
 
     assert rc == 1
     assert "ERROR: Could not reach huggingface.co." in capsys.readouterr().err
@@ -1012,6 +1042,7 @@ def test_download_page_models_flag_downloads_and_exits_without_input(capsys) -> 
     Then   the page models are downloaded with a progress line on stderr, and the exit code is 0
     """
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
 
     calls: list[str] = []
 
@@ -1021,7 +1052,9 @@ def test_download_page_models_flag_downloads_and_exits_without_input(capsys) -> 
             assert on_progress is not None
             on_progress(5_000_000, 38_000_000)
 
-    rc = run_cli(argv=["--download-page-models"], app_service=services_of(_FakeAppService()))
+    rc = run_cli(
+        argv=["--download-page-models"], services=cli_services(services_of(_FakeAppService()))
+    )
 
     err = capsys.readouterr().err
     assert rc == 0
@@ -1038,13 +1071,16 @@ def test_download_page_models_flag_reports_the_error_sentence(capsys) -> None:
     Then   the sentence is printed after ERROR and the exit code is 1
     """
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
     from teachers_teammate.exceptions import ModelDownloadError  # noqa: PLC0415
 
     class _FakeAppService(_AppServiceStub):
         def download_page_models(self, on_progress=None, cancel=None) -> None:
             raise ModelDownloadError("Could not reach huggingface.co.")
 
-    rc = run_cli(argv=["--download-page-models"], app_service=services_of(_FakeAppService()))
+    rc = run_cli(
+        argv=["--download-page-models"], services=cli_services(services_of(_FakeAppService()))
+    )
 
     assert rc == 1
     assert "ERROR: Could not reach huggingface.co." in capsys.readouterr().err
@@ -1060,6 +1096,7 @@ def test_a_run_with_missing_page_models_prints_one_line_and_still_runs(
     Then   the one-line notice goes to stderr and the run starts (it is a notice, not a refusal)
     """
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
 
     started: list[bool] = []
 
@@ -1072,7 +1109,8 @@ def test_a_run_with_missing_page_models_prints_one_line_and_still_runs(
             return RunSummary()
 
     rc = run_cli(
-        argv=["-i", str(tmp_path), "--no-docx"], app_service=services_of(_FakeAppService())
+        argv=["-i", str(tmp_path), "--no-docx"],
+        services=cli_services(services_of(_FakeAppService())),
     )
 
     assert rc == 0
@@ -1130,6 +1168,7 @@ def test_run_cli_passes_text_file_flags_to_config(tmp_path: Path) -> None:
     Then   the Config asks for the anonymized text file and no Word document
     """
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
 
     service = _TextFlagsAppService()
 
@@ -1142,7 +1181,7 @@ def test_run_cli_passes_text_file_flags_to_config(tmp_path: Path) -> None:
             "--no-docx",
             "--text-anonymized",
         ],
-        app_service=services_of(service),
+        services=cli_services(services_of(service)),
     )
 
     assert rc == 0
@@ -1171,12 +1210,15 @@ def test_run_cli_text_files_need_an_output_folder(
     """
     import teachers_teammate.infrastructure.storage_root as storage_module  # noqa: PLC0415
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
 
     monkeypatch.setattr(storage_module, "default_config_path", lambda: tmp_path / "ocr.toml")
     monkeypatch.chdir(tmp_path)
     service = _TextFlagsAppService()
 
-    rc = run_cli(argv=["-i", str(tmp_path), "--no-docx", flag], app_service=services_of(service))
+    rc = run_cli(
+        argv=["-i", str(tmp_path), "--no-docx", flag], services=cli_services(services_of(service))
+    )
 
     assert rc == 1
     assert "No output folder specified. Use -o/--output" in capsys.readouterr().err
@@ -1194,12 +1236,13 @@ def test_run_cli_without_an_input_folder_says_how_to_give_one(
     """
     import teachers_teammate.infrastructure.storage_root as storage_module  # noqa: PLC0415
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
 
     monkeypatch.setattr(storage_module, "default_config_path", lambda: tmp_path / "ocr.toml")
     monkeypatch.chdir(tmp_path)
     service = _TextFlagsAppService()
 
-    rc = run_cli(argv=[], app_service=services_of(service))
+    rc = run_cli(argv=[], services=cli_services(services_of(service)))
 
     assert rc == 1
     assert (
@@ -1220,12 +1263,15 @@ def test_run_cli_with_a_missing_input_folder_names_it(
     """
     import teachers_teammate.infrastructure.storage_root as storage_module  # noqa: PLC0415
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
 
     monkeypatch.setattr(storage_module, "default_config_path", lambda: tmp_path / "ocr.toml")
     monkeypatch.chdir(tmp_path)
     missing = tmp_path / "nowhere"
 
-    rc = run_cli(argv=["-i", str(missing)], app_service=services_of(_TextFlagsAppService()))
+    rc = run_cli(
+        argv=["-i", str(missing)], services=cli_services(services_of(_TextFlagsAppService()))
+    )
 
     assert rc == 1
     assert f"ERROR: Input folder does not exist: {missing}" in capsys.readouterr().err
@@ -1239,6 +1285,7 @@ def test_run_cli_refuses_an_output_folder_the_service_rejects(tmp_path: Path, ca
     Then   it prints the reason, exits with 1 and does not start the run
     """
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
     from teachers_teammate.texts.issues import issue_text  # noqa: PLC0415
 
     issue = RequirementIssue(IssueKind.OUTPUT_IN_INPUT_FOLDER)
@@ -1248,7 +1295,7 @@ def test_run_cli_refuses_an_output_folder_the_service_rejects(tmp_path: Path, ca
 
     rc = run_cli(
         argv=["-i", str(tmp_path), "-o", str(tmp_path), "--no-docx", "--text"],
-        app_service=services_of(service),
+        services=cli_services(services_of(service)),
     )
 
     err = capsys.readouterr().err
@@ -1265,6 +1312,7 @@ def test_run_cli_over_no_files_does_not_ask_the_preflight(tmp_path: Path) -> Non
     Then   the preflight is not asked, so the run itself says there is nothing to do
     """
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
 
     asked: list[bool] = []
 
@@ -1278,7 +1326,9 @@ def test_run_cli_over_no_files_does_not_ask_the_preflight(tmp_path: Path) -> Non
 
     service = _FakeAppService()
 
-    rc = run_cli(argv=["-i", str(tmp_path), "--no-docx"], app_service=services_of(service))
+    rc = run_cli(
+        argv=["-i", str(tmp_path), "--no-docx"], services=cli_services(services_of(service))
+    )
 
     assert rc == 0
     assert asked == []
@@ -1292,6 +1342,7 @@ def test_run_cli_refuses_a_run_that_would_make_the_computer_swap(tmp_path: Path,
     Then   it prints the reason with the way to override it, exits with 1 and does not run
     """
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
     from teachers_teammate.texts.dialogs import memory_shortfall_text  # noqa: PLC0415
 
     shortfall = MemoryShortfall("qwen3.5:9b", 7.0, 6.0)
@@ -1299,7 +1350,7 @@ def test_run_cli_refuses_a_run_that_would_make_the_computer_swap(tmp_path: Path,
 
     rc = run_cli(
         argv=["-i", str(tmp_path), "-o", str(tmp_path), "--no-docx", "--text"],
-        app_service=services_of(service),
+        services=cli_services(services_of(service)),
     )
 
     err = capsys.readouterr().err
@@ -1316,6 +1367,7 @@ def test_run_cli_runs_anyway_when_the_memory_check_is_ignored(tmp_path: Path, ca
     Then   the run starts and the warning is still printed (as a WARNING, not an ERROR)
     """
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
     from teachers_teammate.texts.dialogs import memory_shortfall_text  # noqa: PLC0415
 
     shortfall = MemoryShortfall("qwen3.5:9b", 7.0, 6.0)
@@ -1331,7 +1383,7 @@ def test_run_cli_runs_anyway_when_the_memory_check_is_ignored(tmp_path: Path, ca
             "--text",
             "--ignore-memory-check",
         ],
-        app_service=services_of(service),
+        services=cli_services(services_of(service)),
     )
 
     err = capsys.readouterr().err
@@ -1367,6 +1419,7 @@ def test_run_cli_passes_anonymizer_settings_from_the_config_file(tmp_path: Path)
     Then   the Config carries them, so a CLI run and a GUI run share placeholders and cache key
     """
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
 
     in_dir = tmp_path / "input"
     in_dir.mkdir()
@@ -1389,7 +1442,7 @@ def test_run_cli_passes_anonymizer_settings_from_the_config_file(tmp_path: Path)
 
     rc = run_cli(
         argv=["--config", str(cfg_file), "-o", str(tmp_path / "out")],
-        app_service=services_of(_FakeAppService()),
+        services=cli_services(services_of(_FakeAppService())),
     )
 
     assert rc == 0
@@ -1406,13 +1459,15 @@ def test_a_stopped_run_exits_with_zero(tmp_path: Path) -> None:
     Then   the exit code is 0, a stop is not an error
     """
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
 
     class _FakeAppService(_AppServiceStub):
         def run_selected(self, config, files, /, **kwargs) -> RunSummary:
             return RunSummary(stopped=("a.png",), not_started=("b.png",))
 
     rc = run_cli(
-        argv=["-i", str(tmp_path), "--no-docx"], app_service=services_of(_FakeAppService())
+        argv=["-i", str(tmp_path), "--no-docx"],
+        services=cli_services(services_of(_FakeAppService())),
     )
 
     assert rc == 0
@@ -1430,6 +1485,7 @@ def test_the_keep_awake_flags_reach_the_config(tmp_path: Path, flags, expected) 
     Then   the config the run gets has keep_awake set accordingly (on by default)
     """
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
 
     captured: list = []
 
@@ -1439,7 +1495,8 @@ def test_the_keep_awake_flags_reach_the_config(tmp_path: Path, flags, expected) 
             return RunSummary()
 
     run_cli(
-        argv=["-i", str(tmp_path), "--no-docx", *flags], app_service=services_of(_FakeAppService())
+        argv=["-i", str(tmp_path), "--no-docx", *flags],
+        services=cli_services(services_of(_FakeAppService())),
     )
 
     assert captured[0].keep_awake is expected
@@ -1454,6 +1511,7 @@ def test_the_task_text_switch_reaches_the_config(tmp_path: Path, flags, expected
     Then   the config the run gets skips the task text unless the flag says to proofread it
     """
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
 
     captured: list = []
 
@@ -1463,7 +1521,8 @@ def test_the_task_text_switch_reaches_the_config(tmp_path: Path, flags, expected
             return RunSummary()
 
     run_cli(
-        argv=["-i", str(tmp_path), "--no-docx", *flags], app_service=services_of(_FakeAppService())
+        argv=["-i", str(tmp_path), "--no-docx", *flags],
+        services=cli_services(services_of(_FakeAppService())),
     )
 
     assert captured[0].proofreading.skip_task_text is expected
@@ -1481,6 +1540,7 @@ def test_the_scan_marks_flags_reach_the_config(tmp_path: Path, flags, expected) 
     Then   the config the run gets keeps the scan's places accordingly (on by default)
     """
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
 
     captured: list = []
 
@@ -1490,7 +1550,8 @@ def test_the_scan_marks_flags_reach_the_config(tmp_path: Path, flags, expected) 
             return RunSummary()
 
     run_cli(
-        argv=["-i", str(tmp_path), "--no-docx", *flags], app_service=services_of(_FakeAppService())
+        argv=["-i", str(tmp_path), "--no-docx", *flags],
+        services=cli_services(services_of(_FakeAppService())),
     )
 
     assert captured[0].scan_marks is expected
@@ -1499,19 +1560,24 @@ def test_the_scan_marks_flags_reach_the_config(tmp_path: Path, flags, expected) 
 @pytest.mark.use_case("Runtime_Addon_Installation")
 def test_main_injects_the_add_on_folder_before_it_runs(monkeypatch) -> None:
     """
-    Given  a wheel install, started through the cli entry point
+    Given  a wheel install, started through the command line's entry point
     When   main() runs
     Then   the add-on folder is injected first, then the run's exit code is passed on
     """
-    from teachers_teammate import cli  # noqa: PLC0415
+    from teachers_teammate import cli_composition  # noqa: PLC0415
 
     calls: list[object] = []
-    monkeypatch.setattr(cli, "inject_addon_packages_dir", lambda: calls.append("inject"))
-    monkeypatch.setattr(cli, "run_cli", lambda **_k: calls.append("run") or 7)
+    monkeypatch.setattr(
+        cli_composition, "inject_addon_packages_dir", lambda: calls.append("inject")
+    )
+    monkeypatch.setattr(cli_composition, "start_logging", lambda **_k: calls.append("log"))
+    monkeypatch.setattr(cli_composition, "build_cli_app_service", lambda: "the app's services")
+    monkeypatch.setattr(cli_composition, "cli_services", lambda service: service)
+    monkeypatch.setattr(cli_composition, "run_cli", lambda **_k: calls.append("run") or 7)
 
-    cli.main(exit_fn=calls.append)
+    cli_composition.main(exit_fn=calls.append)
 
-    assert calls == ["inject", "run", 7]
+    assert calls == ["inject", "log", "run", 7]
 
 
 @pytest.mark.use_case("Headless_CLI_Batch")
@@ -1644,25 +1710,32 @@ def test_the_command_line_writes_its_log_and_says_it_only_with_v(
 ) -> None:
     """
     Given  a data root of its own and a command line that will stop for a missing folder
-    When   run_cli() runs, without -v and then with it
+    When   main() runs, without -v and then with it
     Then   the log file is written either way, and stderr shows the log's lines only with -v
     """
     import os  # noqa: PLC0415
 
+    from teachers_teammate import cli_composition  # noqa: PLC0415
     import teachers_teammate.infrastructure.storage_root as storage_module  # noqa: PLC0415
-    from teachers_teammate.cli import run_cli  # noqa: PLC0415
     from teachers_teammate.infrastructure import logging_setup  # noqa: PLC0415
 
     monkeypatch.setattr(logging_setup, "resolve_data_root", lambda: tmp_path / "data")
     monkeypatch.setattr(storage_module, "default_config_path", lambda: tmp_path / "ocr.toml")
+    # The add-on folder belongs to the process's own start, not to this test.
+    monkeypatch.setattr(cli_composition, "inject_addon_packages_dir", lambda: None)
     original_cwd = os.getcwd()
+    codes: list[int] = []
     try:
         os.chdir(tmp_path)
-        rc = run_cli(argv=[*flags, "-o", str(tmp_path)], app_service=services_of(_AppServiceStub()))
+        cli_composition.main(
+            services_of(_AppServiceStub()),
+            argv=[*flags, "-o", str(tmp_path)],
+            exit_fn=codes.append,
+        )
     finally:
         os.chdir(original_cwd)
 
-    assert rc == 1
+    assert codes == [1]
     header = (tmp_path / "data" / "logs" / logging_setup.LOG_NAME).read_text(encoding="utf-8")
     assert "Session:" in header
     assert ("Session:" in capsys.readouterr().err) is printed

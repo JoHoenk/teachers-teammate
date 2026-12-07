@@ -284,9 +284,9 @@ def test_every_profile_names_an_exchange_the_app_can_build() -> None:
     """
     Given  the catalog's models and every provider the app offers
     When   their request profiles are read
-    Then   each names an exchange of ``EXCHANGES``, so no profile points at nothing
+    Then   each names an exchange of ``APP_EXCHANGES``, so no profile points at nothing
     """
-    from teachers_teammate.application.engines import EXCHANGES  # noqa: PLC0415
+    from teachers_teammate.application.engines import APP_EXCHANGES  # noqa: PLC0415
     from teachers_teammate.domain.providers import (  # noqa: PLC0415
         DEFAULT_WRITING_MODEL,
         PROVIDERS,
@@ -296,7 +296,7 @@ def test_every_profile_names_an_exchange_the_app_can_build() -> None:
     profiles += [request_profile(DEFAULT_WRITING_MODEL, provider) for provider in sorted(PROVIDERS)]
 
     assert profiles
-    assert {profile.exchange.value for profile in profiles} <= set(EXCHANGES)
+    assert {profile.exchange.value for profile in profiles} <= set(APP_EXCHANGES)
 
 
 def test_unknown_models_get_the_default_profile_and_the_measured_step_one_temperature() -> None:

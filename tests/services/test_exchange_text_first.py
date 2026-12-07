@@ -14,6 +14,7 @@ from teachers_teammate.domain.correction_prompts import (
 from teachers_teammate.domain.engine_specs import CORRECT, CORRECTIONS_ONLY, EXPLAIN, FULL_REVIEW
 from teachers_teammate.domain.request_profile import RequestProfile, StepProfile
 from teachers_teammate.application.engines import (
+    APP_EXCHANGES,
     ProofreadContext,
     TextFirstExchange,
     exchange_identity,
@@ -744,6 +745,6 @@ def test_a_stored_proofreading_is_still_found_after_the_exchange_was_renamed() -
     Then   it still starts at ``T``, so proofreading stored before the rename is reused instead of
            being read again
     """
-    identity = exchange_identity(RequestProfile(), steps=FULL_REVIEW)
+    identity = exchange_identity(RequestProfile(), steps=FULL_REVIEW, exchanges=APP_EXCHANGES)
 
     assert identity.split("|")[0] == "T"

@@ -1,7 +1,8 @@
 """The files a run reads: which ones a folder holds, and what one of them holds.
 
-Adapter of :class:`~teachers_teammate.application.ports.InputReader`, over the file discovery, the
-input providers that read a PDF, an image or a text file, and the hash a document is keyed by.
+Adapter of :class:`~teachers_teammate.application.ports.InputFolder` and
+:class:`~teachers_teammate.application.ports.InputFile`, over the file discovery, the input
+providers that read a PDF, an image or a text file, and the hash a document is keyed by.
 """
 
 from __future__ import annotations

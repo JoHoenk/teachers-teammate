@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from teachers_teammate.application.engines import (
+    APP_EXCHANGES,
     ChunkingCorrector,
     ExchangeCorrector,
     ExchangeResult,
@@ -293,7 +294,12 @@ _OFFLINE_URL = "http://replay.invalid"
 
 def _text_first(port: ModelPort) -> TextFirstExchange:
     """Return the app's text-first exchange on *port*, the connection to the model."""
-    exchange = build_exchange(ExchangeKind.TEXT_FIRST.value, port, notation=tool_notation())
+    exchange = build_exchange(
+        ExchangeKind.TEXT_FIRST.value,
+        port,
+        exchanges=APP_EXCHANGES,
+        notation=tool_notation(),
+    )
     if not isinstance(exchange, TextFirstExchange):
         raise TypeError(f"the text-first exchange is a {type(exchange).__name__}")
     return exchange

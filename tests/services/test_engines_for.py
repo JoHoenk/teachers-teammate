@@ -8,6 +8,7 @@ parts to hold what a job sends, so the requests a run, a comparison and a tool m
 
 from __future__ import annotations
 
+import functools
 from pathlib import Path
 import threading
 from typing import Any
@@ -35,7 +36,10 @@ from tests.fakes.recorded_events import RecordedEvents
 
 def _dependencies(tmp_path: Path, *, store: ModelStore):
     """What a run is handed from outside, over a model folder inside the test."""
-    from teachers_teammate.application.engines import exchange_identity  # noqa: PLC0415
+    from teachers_teammate.application.engines import (  # noqa: PLC0415
+        APP_EXCHANGES,
+        exchange_identity,
+    )
     from teachers_teammate.composition import RunPorts  # noqa: PLC0415
     from teachers_teammate.infrastructure.key_facts import MachineKeyFacts  # noqa: PLC0415
 
@@ -43,7 +47,9 @@ def _dependencies(tmp_path: Path, *, store: ModelStore):
     return run_dependencies(
         RunPorts(
             names_for=names_for,
-            facts=MachineKeyFacts(store, exchange_identity),
+            facts=MachineKeyFacts(
+                store, functools.partial(exchange_identity, exchanges=APP_EXCHANGES)
+            ),
             model_files=store,
         ),
         events=RecordedEvents(),

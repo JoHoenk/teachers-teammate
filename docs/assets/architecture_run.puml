@@ -69,7 +69,7 @@ rectangle "Run — application layer" as Run #E8F5E9 {
   collections "run activity\nPDF text-layer\nanswers" as Ram
 
   rectangle "Ports" as Ports #FFFFFF {
-    rectangle "**InputReader**\nfile → pages or text\npage count" <<port>> as PInput
+    rectangle "**InputFolder · InputFile**\na folder's files\nfile → pages or text" <<port>> as PInput
     rectangle "**ResultCache**\nopen(output folder):\nstate · page images" <<port>> as PCache
     rectangle "**TeacherWork**\nload by source hash" <<port>> as PWork
     rectangle "**DocumentWriter**\nWord · text" <<port>> as PWrite

@@ -26,7 +26,7 @@ from ..engines import PageReadingService, ProofreadText, ScanPlaces
 from ..ports import (
     DocumentWriter,
     Evaluator,
-    InputReader,
+    InputFile,
     NameHider,
 )
 from ._freshness import CacheContext, CacheReconciliationService
@@ -50,8 +50,9 @@ class FileProcessorDeps:
     output_dir: Path
     language: Language
     cache_service: CacheReconciliationService
-    reader: InputReader
-    """Reads what one file holds: the hash that keys the teacher's work on it, and its pages."""
+    input_file: InputFile
+    """Reads what one file holds: the hash that keys the teacher's work on it, and whether it is
+    still there."""
     events: Events
     """What the file says as it goes: which step began, when its pages are read."""
     writer: DocumentWriter
@@ -112,7 +113,7 @@ class FileProcessor:
         )
         self._review = ReviewStage(shared, evaluation=config.evaluation, names=self._names)
         # One writer per processor, i.e. per run: the claims of its outputs span every file.
-        self._reader = config.reader
+        self._input_file = config.input_file
         self._outputs = OutputWriter(
             output_dir=config.output_dir,
             writer=config.writer,
@@ -222,9 +223,9 @@ class FileProcessor:
     def _prepare_cache(self, file: Path) -> CacheContext:
         try:
             return self._shared.cache_service.prepare(
-                file, source_hash=self._reader.content_hash(file)
+                file, source_hash=self._input_file.content_hash(file)
             )
         except OSError as exc:
-            if isinstance(exc, FileNotFoundError) and not self._reader.is_present(file):
+            if isinstance(exc, FileNotFoundError) and not self._input_file.is_present(file):
                 raise FileSkipped(file_gone()) from exc
             raise stage_error(input_read_failed, exc, StageErrorKind.STORAGE) from exc

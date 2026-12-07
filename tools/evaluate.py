@@ -79,6 +79,7 @@ from tools.evaluation.core.records import Answer, question_sha256
 from tools.evaluation.run import defaults, protocol, replay, run_log, runner
 from tools.evaluation.run.app_corrector import (
     BUILT_EXCHANGES,
+    ENGINE_EXCHANGES,
     CorrectorFactory,
     proofreader_factory,
 )
@@ -204,6 +205,7 @@ def _seams(args: argparse.Namespace) -> runner.Seams:
         # the request the app sends — there is no second way to send one.
         engines = tool_engines(
             args.ollama_url,
+            exchanges=ENGINE_EXCHANGES,
             timeout=args.timeout,
             window=BASE_NUM_CTX,
             wrap=recorder.wrap,
@@ -232,7 +234,12 @@ def _seams(args: argparse.Namespace) -> runner.Seams:
         variant = defaults.request_profile_for(model, prompt=args.prompt).correct.prompt
         # The setup, not the session: one pass covers every repeat and every language of it.
         ports = tool_ports(
-            tool_engines(args.ollama_url, timeout=args.timeout, window=BASE_NUM_CTX),
+            tool_engines(
+                args.ollama_url,
+                exchanges=ENGINE_EXCHANGES,
+                timeout=args.timeout,
+                window=BASE_NUM_CTX,
+            ),
             window=BASE_NUM_CTX,
         )
         if exchange is Exchange.ONE_REQUEST_REVIEW:

@@ -1,7 +1,7 @@
 """The run's preview: what the preparation makes of each page, and nothing read.
 
 A preview is for the teacher to see what the reader would be sent: every selected file is loaded
-through the *InputReader*, each page goes through the preparation the run would use, and the
+through the *InputFile*, each page goes through the preparation the run would use, and the
 prepared pages are reported.  No page is read, no text proofread, no output written.
 
 :func:`run_preview` is the preview of a batch;
@@ -65,7 +65,7 @@ def run_preview(
 
     events(PreviewStarted(settings=settings_of(config), preview_dir=artifacts))
     if not files:
-        events(NoSupportedFiles(suffixes=tuple(dependencies.reader.suffixes())))
+        events(NoSupportedFiles(suffixes=tuple(dependencies.input_folder.suffixes())))
         summary = RunSummary()
         events(RunFinished(summary=summary))
         return summary
@@ -76,7 +76,7 @@ def run_preview(
     service = PreprocessService(
         tmp_dir=artifacts,
         prepare=lambda image: preparer.prepare(image, recipe),
-        reader=dependencies.reader,
+        input_file=dependencies.input_file,
         ocr=config.ocr,
     )
     try:

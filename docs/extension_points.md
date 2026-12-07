@@ -209,12 +209,13 @@ A file suffix a run can read. The kind is a declaration, not a branch: add it to
 from), and add a builder for that kind to `infrastructure/input_provider_factory.py:_BUILDERS`,
 which returns an `InputProvider` — `PdfInputProvider`, `ImageInputProvider`, `TextInputProvider`;
 a new one follows the same shape (`load()` into pages or into a text). Nothing else asks a
-suffix: the file pickers, the queue and the run's checks read `InputReader.suffixes()`.
+suffix: the file pickers, the queue and the run's checks read `InputFolder.suffixes()`.
 `tests/adapters/test_input_provider_factory.py` builds a provider for every offered suffix.
 
-The port is `InputReader` (`application/ports.py`), implemented by
-`infrastructure/input_files.py:InputFiles`. A page count or a text layer opens a file, so a window
-asks from a background thread.
+The ports are `InputFolder` (`files`, `files_below`, `suffixes`) and `InputFile` (`load`,
+`page_count`, `has_text_layer`, `content_hash`, `is_present`, `stamp`) in `application/ports.py`,
+both implemented by `infrastructure/input_files.py:InputFiles`. A page count or a text layer opens
+a file, so a window asks from a background thread.
 
 PDF embedded text: thresholds/modes in `domain/pdf_text_layer.py`; measurement in
 `PdfInputProvider` (`infrastructure/input_providers.py`); the setting is
@@ -353,11 +354,12 @@ profiles: temperatures and prompts per model"
 ## New proofreading exchange
 
 Implement `Exchange` (`proofread`, `max_text_chars`, `prompts`, `cost_model`) in a private module of
-`application/engines/` and register its factory under its id with `register_exchange()` (the app's
-own ids are the `ExchangeKind` values, `domain/proofreading/result.py`); it is built through
-`build_exchange()`, so the port, the notation reader, the cut-off tries and the clause check arrive
-the same way. Map the exchange's own answer schema to `ExchangeResult`:
-nothing outside `application/engines/` may see it.
+`application/engines/` and list its factory in `APP_EXCHANGES` under its id (the app's own ids are
+the `ExchangeKind` values, `domain/proofreading/result.py`); it is built through `build_exchange()`,
+so the port, the notation reader, the cut-off tries and the clause check arrive the same way. An
+exchange of your own, outside the app, is a table of its own that you pass beside `APP_EXCHANGES`
+(the evaluation tools' one-request baseline is one). Map the exchange's own answer schema to
+`ExchangeResult`: nothing outside `application/engines/` may see it.
 
 What step ① sends is not quite the text it was given: `domain/proofreading/markdown_shield.py`
 strips the notation of a Markdown text, and `domain/proofreading/paragraph_gaps.py` narrows a run

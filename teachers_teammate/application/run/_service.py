@@ -24,7 +24,7 @@ from ...domain.run_summary import KeepAwakeState, RunSummary
 from ...messages import Message, log_failure, run_not_ready
 from ..ai_resources import ModelRecommendationService
 from ..documents import source_id_of
-from ..ports import InputReader, KeepAwake
+from ..ports import InputFile, InputFolder, KeepAwake
 from ._parts import RunDependencies
 from ._preflight import RunChecks
 from ._session import RunBatch
@@ -39,8 +39,10 @@ class RunParts:
     #: The files a run reads, and every stage it runs: the run is given its ports once.
     run: Callable[..., RunDependencies]
     """Builds what one run is handed: its stores, its ports and the builder of its stages."""
-    #: The files of a folder, their suffixes and their pages: asked before a run starts.
-    reader: InputReader
+    #: The files of a folder, and their suffixes: asked before a run starts.
+    input_folder: InputFolder
+    #: What one of those files holds: its page count, asked for a run's time estimate.
+    input_file: InputFile
     #: Held around a run only (see run_selected); ``None`` where this computer has no way to be
     #: asked, a fake in tests, the platform's own here.
     keep_awake: KeepAwake | None
@@ -65,7 +67,8 @@ class RunService:
         recommendations: ModelRecommendationService,
     ) -> None:
         self._parts = parts
-        self._reader = parts.reader
+        self._input_folder = parts.input_folder
+        self._input_file = parts.input_file
         self._recommendations = recommendations
         # How many runs this process is running right now: 0 unless one is inside its call.
         self._runs_going = 0
@@ -199,15 +202,15 @@ class RunService:
 
     def collect_input_files(self, config: Config) -> list[Path]:
         """Return supported source files for the current config."""
-        return self._reader.files(config)
+        return self._input_folder.files(config)
 
     def list_supported_suffixes(self) -> frozenset[str]:
         """Return input file suffixes accepted by the pipeline."""
-        return self._reader.suffixes()
+        return self._input_folder.suffixes()
 
     def collect_input_files_from_dir(self, input_dir: Path, recursive: bool) -> list[Path]:
         """Collect supported input files without a full Config (for partial GUI state)."""
-        return self._reader.files_below(input_dir, recursive=recursive)
+        return self._input_folder.files_below(input_dir, recursive=recursive)
 
     def page_counts(self, files: Collection[Path]) -> dict[str, int]:
         """Return how many pages each of *files* has, keyed by resolved path.
@@ -216,4 +219,4 @@ class RunService:
         read counts as one: the figure feeds a time estimate, which must not fail over a file
         the run itself will report.  Opens PDFs: call it from a background thread.
         """
-        return {source_id_of(file): self._reader.page_count(file) or 1 for file in files}
+        return {source_id_of(file): self._input_file.page_count(file) or 1 for file in files}

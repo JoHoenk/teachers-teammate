@@ -1553,10 +1553,10 @@ stores and every reader reads.
 | `infrastructure/proofreading/langchain_port.py` | `LangChainPort` and the LangChain calls behind it: the provider binds the schema and owns the window |
 | `application/engines/_runner.py` | `StepRunner`: cut-off tries, one repair, window check, timeout |
 | `application/engines/_schemas.py` | the answer schemas of steps ② and ③ with their parsers |
-| `application/engines/` | the API (`__init__`): `TextEngines`, the `Exchange` protocol and its `EXCHANGES` registry; `TextFirstExchange` in `_text_first.py`, `PortEvaluator` in `_content_review.py` |
+| `application/engines/` | the API (`__init__`): `TextEngines`, the `Exchange` protocol and its factories (`ExchangeFactory`, the `APP_EXCHANGES` table in `_app_exchanges.py`); `TextFirstExchange` in `_text_first.py`, `PortEvaluator` in `_content_review.py` |
 | `application/engines/_chunking.py` | `ChunkingCorrector`: a text longer than one request is proofread in pieces and the results joined; `Corrector.pieces()` counts them |
 | `application/engines/_proofread_text.py` | `ProofreadText`: the proofreading step of a run — hide the names, cut out the task text, proofread, put the names back and move the review with them; `pieces()` says how many requests a text takes |
-| `application/engines/_engines.py` | `TextEngines`: what a run, a comparison, the speed test and the tools ask — `proofreader`, `reviewer`, `reader`, `prompts`, `cache_part`, `cost` for a spec; `PagePorts` and `EngineSinks`, what it is built with |
+| `application/engines/_engines.py` | `TextEngines`: what a run, a comparison, the speed test and the tools ask — `proofreader`, `reviewer`, `reader`, `prompts`, `cache_part`, `cost` for a spec; `PagePorts`, `ExchangeParts` and `EngineSinks`, what it is built with |
 | `application/engines/_specs.py` | the spec a `Config` gives: `proofread_spec`, `review_spec`, `read_spec` |
 | `infrastructure/model_connections.py` | the *ModelConnections* adapter: opens the `ModelPort` of a provider and model; whether a request leaves this computer is Privacy's `data_flow.llm_online` |
 
@@ -1647,8 +1647,9 @@ because ① is the step whose answer is as long as the text.  The spec carries w
 `strict_schema`) belong to the port.
 
 **Adding an exchange.** Implement `Exchange` (`proofread`, `max_text_chars`, `cost_model`),
-register it in `EXCHANGES` under its `ExchangeKind`, and build it through `build_exchange()`
-so the port, the cut-off tries and the clause check arrive the same way for every exchange.
+list its factory in `APP_EXCHANGES` under its id, and build it through `build_exchange()` — which
+reads the table its caller hands in — so the port, the cut-off tries and the clause check arrive the
+same way for every exchange.
 Nothing outside `application/engines/` sees an exchange's own answer schema: each
 exchange maps its answer to `ExchangeResult`, and the GUI, the DOCX builder and the cache read
 `CorrectionReview` only.
@@ -1939,9 +1940,9 @@ installed Windows app: a shortcut whose target ends in ` --diagnose`, or
 `set TEACHERS_TEAMMATE_DIAGNOSE=1` in a terminal) and `logs/diagnostics.log` appears in the data
 folder (`resolve_data_root()`; on Windows `%LOCALAPPDATA%\teachers_teammate`). It holds
 
-- one line per phase of the start, with the seconds since the process began (imports and the
-  early splash are before the first line; `main_gui` writes the rest: the add-on folder, the
-  application, the theme, the window built and shown, the first turn of the event loop), and
+- one line per phase of the start, with the seconds since the process began (the imports and
+  the early splash are before the first line; `main_gui` writes the rest: the application, the
+  theme, the window built and shown, the first turn of the event loop), and
 - a report whenever the GUI thread stays silent for more than 0.3 s: the calls it is in (module,
   line, function) and where the other threads are, repeated at 1, 3, 10 and 30 s, then a line
   when it answers again.
@@ -1983,10 +1984,10 @@ OpenCV) is deleted by its `RECORD` files only; numpy is left alone.  It is then 
 - After every successful install or model download, so the newly installed package is
   usable in the same session without a restart.
 
-It is idempotent.  Every entry point calls it first
-(`composition.inject_addon_packages_dir()`): `frozen_entry.py` and `__main__.py`,
-and `main_gui()` and `cli.main()` for a wheel install, so a spaCy model
-downloaded in one session is found after a restart however the app was started.
+It is idempotent.  Every way in calls it first
+(`composition.inject_addon_packages_dir()`): `frozen_entry.py`, `gui/__main__.py`,
+`teachers_teammate/__main__.py` and `cli_composition.main()` of a wheel install, so a spaCy
+model downloaded in one session is found after a restart however the app was started.
 
 ### The bundle's constraints and add-ons after an app update (frozen builds)
 

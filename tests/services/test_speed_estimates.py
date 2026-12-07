@@ -44,7 +44,7 @@ from teachers_teammate.domain.performance_estimate import (
     proofreading_time,
 )
 from teachers_teammate.domain.proofreading.result import StepName
-from teachers_teammate.application.engines import exchange_cost
+from teachers_teammate.application.engines import APP_EXCHANGES, exchange_cost
 from teachers_teammate.domain.speed_records import (
     RunSample,
     SampleKey,
@@ -209,7 +209,7 @@ def _exchange_time(
     return proofreading_time(
         ModelSpeed(read_tps=1000.0, write_tps=100.0, chars_per_token=chars_per_token),
         words,
-        exchange_cost(profile.exchange.value),
+        exchange_cost(profile.exchange.value, exchanges=APP_EXCHANGES),
         steps,
         answer=answer,
     )

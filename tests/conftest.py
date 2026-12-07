@@ -420,11 +420,15 @@ def make_key_facts():
     The cache keys a document gets are worked out from these; a test never reads the models of
     the machine it runs on.
     """
-    from teachers_teammate.application.engines import exchange_identity  # noqa: PLC0415
+    from teachers_teammate.application.engines import (  # noqa: PLC0415
+        APP_EXCHANGES,
+        exchange_identity,
+    )
     from teachers_teammate.infrastructure.key_facts import MachineKeyFacts  # noqa: PLC0415
     from teachers_teammate.infrastructure.onnx.store import ModelStore  # noqa: PLC0415
 
-    return MachineKeyFacts(ModelStore(), exchange_identity)
+    identity = functools.partial(exchange_identity, exchanges=APP_EXCHANGES)
+    return MachineKeyFacts(ModelStore(), identity)
 
 
 def pipeline_dependencies(tmp_path: Path, **fields: object):
@@ -438,7 +442,10 @@ def pipeline_dependencies(tmp_path: Path, **fields: object):
     """
     from dataclasses import replace  # noqa: PLC0415
 
-    from teachers_teammate.application.engines import exchange_identity  # noqa: PLC0415
+    from teachers_teammate.application.engines import (  # noqa: PLC0415
+        APP_EXCHANGES,
+        exchange_identity,
+    )
     from teachers_teammate.composition import (  # noqa: PLC0415
         EngineParts,
         RunPorts,
@@ -463,8 +470,10 @@ def pipeline_dependencies(tmp_path: Path, **fields: object):
     )
     ports = RunPorts(
         names_for=cast(Any, fields.pop("anonymizer", None) or app_anonymizer()),
-        facts=MachineKeyFacts(model_store, exchange_identity),
-        reader=cast(Any, fields.pop("reader", None) or InputFiles()),
+        facts=MachineKeyFacts(
+            model_store, functools.partial(exchange_identity, exchanges=APP_EXCHANGES)
+        ),
+        inputs=cast(Any, fields.pop("inputs", None) or InputFiles()),
         writer=cast(Any, fields.pop("writer", None) or OutputFiles()),
         result_cache=cast(
             Any,

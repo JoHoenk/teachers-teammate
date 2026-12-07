@@ -46,7 +46,7 @@ from ..ai_resources import (
 from ..anonymization import AnonymizationService
 from ..data_flow import ocr_refusal
 from ..documents import DocumentQueries, WorkedOn
-from ..ports import HardwareProbe, InputReader
+from ..ports import HardwareProbe, InputFile
 
 _logger = logging.getLogger(__name__)
 
@@ -159,8 +159,8 @@ class CheckServices:
     addons: AddonService
     #: What the store says about a file: what a run would replace, and what needs no reading.
     documents: DocumentQueries
-    #: The files a run reads: whether a PDF carries a text layer, so no page is read.
-    files: InputReader
+    #: What one file holds: whether a PDF carries a text layer, so no page is read, and its stamp.
+    input_file: InputFile
 
 
 class RunChecks:
@@ -176,7 +176,7 @@ class RunChecks:
         self._anonymization = services.anonymization
         self._addons = services.addons
         self._documents = services.documents
-        self._files = services.files
+        self._input_file = services.input_file
         # Whether a PDF has a usable text layer, by (path, size, mtime, mode): the readiness
         # check asks again after every settings change, and opening a PDF is not free.  A
         # preview, a run and the readiness check share these answers, so every access takes the
@@ -260,7 +260,7 @@ class RunChecks:
 
     def _pdf_has_text_layer(self, file: Path, mode: PdfTextLayerMode) -> bool:
         """Return whether *file* would be read from its embedded text (``True`` if unknown)."""
-        stamp = self._files.stamp(file)
+        stamp = self._input_file.stamp(file)
         if stamp is None:
             _logger.debug("Cannot read %s: it is taken to carry a text layer", file.name)
             return True
@@ -270,7 +270,7 @@ class RunChecks:
         if cached is not None:
             return cached
         try:
-            answer = self._files.has_text_layer(file, mode)
+            answer = self._input_file.has_text_layer(file, mode)
         except Exception:  # noqa: BLE001  # an unreadable PDF is reported by the run itself
             return True
         with self._pdf_text_guard:

@@ -27,8 +27,8 @@ def app_wheel(name, version, tags = []):
         distribution = "teachers-teammate",
         entry_points = {
             "console_scripts": [
-                "teachers-teammate = teachers_teammate.cli:main",
-                "teachers-teammate-gui = teachers_teammate.gui:main_gui",
+                "teachers-teammate = teachers_teammate.cli_composition:main",
+                "teachers-teammate-gui = teachers_teammate.gui.__main__:main",
             ],
         },
         extra_distinfo_files = {

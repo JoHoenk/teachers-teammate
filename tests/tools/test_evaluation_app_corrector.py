@@ -27,6 +27,7 @@ from teachers_teammate.infrastructure.onnx.store import ModelStore
 from teachers_teammate.infrastructure.speed_store import FileSpeedStore
 from teachers_teammate.texts import run as run_text
 from teachers_teammate.tool_composition import tool_connections, tool_engines
+from tools.evaluation.run.app_corrector import ENGINE_EXCHANGES
 from tests.conftest import make_config, text_engines
 from tools.evaluation.core.modes import ALL_STEPS, Exchange, Step
 from tools.evaluation.run.app_corrector import (
@@ -91,7 +92,9 @@ def _corrector(
     profile: RequestProfile = DEFAULT_REQUEST_PROFILE,
 ) -> Corrector:
     """Return the tools' corrector for one setup, sending through *client*."""
-    engines = tool_engines("http://x", client=client, timeout=5.0, window=num_ctx)
+    engines = tool_engines(
+        "http://x", exchanges=ENGINE_EXCHANGES, client=client, timeout=5.0, window=num_ctx
+    )
     return proofreader_factory(
         engines, exchange=exchange, steps=steps, profile=profile, num_ctx=num_ctx
     )("gemma4:e4b", 0.2)
@@ -108,7 +111,9 @@ def test_the_tools_corrector_sends_the_apps_requests() -> None:
            tools measuring something else
     """
     client = _RecordingClient()
-    engines = tool_engines("http://x", client=cast(OllamaClient, client), timeout=5.0)
+    engines = tool_engines(
+        "http://x", exchanges=ENGINE_EXCHANGES, client=cast(OllamaClient, client), timeout=5.0
+    )
     spec = replace(
         proofread_spec_for(
             Exchange.TEXT_FIRST,

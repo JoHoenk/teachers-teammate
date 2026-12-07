@@ -50,12 +50,16 @@ class StaleAnswersError(ValueError):
 
 def model_ports(url: str, *, window: int, timeout: float) -> PortFor:
     """Return how a check asks one model on *url*: the app's own connection, by its tag."""
+    from teachers_teammate.application.engines import APP_EXCHANGES  # noqa: PLC0415
     from teachers_teammate.tool_composition import (  # noqa: PLC0415
         tool_engines,
         tool_ports,
     )
 
-    return tool_ports(tool_engines(url, timeout=timeout, window=window), window=window)
+    return tool_ports(
+        tool_engines(url, exchanges=APP_EXCHANGES, timeout=timeout, window=window),
+        window=window,
+    )
 
 
 def open_check(

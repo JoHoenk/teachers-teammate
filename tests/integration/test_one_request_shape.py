@@ -41,7 +41,7 @@ from tests.fakes.fake_ollama import CHAT_ANSWER, FakeOllama, ProofreadingAnswers
 from tests.fakes.fake_ollama_program import FakeOllamaProgram
 from tests.fakes.fake_server_discovery import FakeServerDiscovery
 from tools.evaluation.core.modes import Exchange, Step
-from tools.evaluation.run.app_corrector import proofreader_factory
+from tools.evaluation.run.app_corrector import ENGINE_EXCHANGES, proofreader_factory
 
 MODEL = "gemma4:e4b"
 """The writing model: a catalogued tag, so the profile a request is built from is a real one."""
@@ -159,7 +159,7 @@ def _tool(cfg: Any, paragraph: str) -> None:
     """Proofread *paragraph* as ``evaluate run`` does: the tools' engines and their corrector."""
     profile = cfg.proofreading.profile
     build = proofreader_factory(
-        tool_engines(cfg.ollama_url, window=BASE_NUM_CTX),
+        tool_engines(cfg.ollama_url, exchanges=ENGINE_EXCHANGES, window=BASE_NUM_CTX),
         exchange=Exchange.TEXT_FIRST,
         steps=(Step.CORRECT,),
         profile=profile,

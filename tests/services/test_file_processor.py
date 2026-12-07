@@ -67,7 +67,7 @@ from teachers_teammate.exceptions import (
 from teachers_teammate.application.ports import (
     Corrector,
     DocumentWriter,
-    InputReader,
+    InputFile,
     NotationReader,
     PortAnswer,
     StepRequest,
@@ -227,7 +227,7 @@ def _make_processor(  # noqa: PLR0913  # one keyword per part a test varies
     stop_event: threading.Event | None = None,
     events: Events | None = None,
     notation: NotationReader | None = None,
-    reader: InputReader | None = None,
+    input_file: InputFile | None = None,
     input_dir: Path | None = None,
     recursive: bool = True,
     write_text: bool = False,
@@ -296,7 +296,7 @@ def _make_processor(  # noqa: PLR0913  # one keyword per part a test varies
         page_reading=page_reading,
         correction=correction,
         evaluation=evaluator,
-        reader=reader or FakeInputReader(),
+        input_file=input_file or FakeInputReader(),
         events=events,
         writer=writer or OutputFiles(),
         plan=OutputPlan(
@@ -464,7 +464,7 @@ def test_a_file_that_is_gone_is_skipped_not_failed(tmp_path: Path) -> None:
     Then   the file is skipped, not failed, and nothing else ran
     """
     doc = tmp_path / "doc.png"
-    fp, cache_svc, _, _ = _make_processor(tmp_path, reader=FakeInputReader(gone=[doc]))
+    fp, cache_svc, _, _ = _make_processor(tmp_path, input_file=FakeInputReader(gone=[doc]))
     cache_svc.prepare.side_effect = FileNotFoundError("gone")
 
     result = fp.process(doc)
@@ -1599,7 +1599,7 @@ def test_no_output_written_names_no_file(tmp_path: Path) -> None:
         page_reading=page_reading,
         correction=None,
         evaluation=None,
-        reader=FakeInputReader(),
+        input_file=FakeInputReader(),
         events=RecordedEvents(),
         writer=FakeDocumentWriter(),
         plan=OutputPlan(write_docx=False, docx_layout="table", labels_language=""),

@@ -199,11 +199,12 @@ AI_RESOURCES_PRIVATE_USERS: dict[str, str] = {
 #: What the engines offer by the target (``docs/architecture.md`` → "Text engines").
 API = frozenset(
     {
+        "APP_EXCHANGES",
         "DocumentRead",
-        "EXCHANGES",
         "EngineSinks",
         "Exchange",
         "ExchangeFactory",
+        "ExchangeParts",
         "ExchangeResult",
         "JobAdditions",
         "NOTHING_ADDED",
@@ -220,7 +221,6 @@ API = frozenset(
         "TextEngines",
         "exchange_identity",
         "reading_refusal",
-        "register_exchange",
     }
 )
 

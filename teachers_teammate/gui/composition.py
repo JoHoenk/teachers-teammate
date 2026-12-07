@@ -3,10 +3,23 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import functools
 
-from ..composition import AppServices, build_app_services
+from .. import __version__
+from ..composition import (
+    AppServices,
+    build_app_services,
+    diagnostics_phase,
+    install_qt_log,
+    log_folder,
+    set_log_detail,
+    start_diagnostics,
+    start_logging,
+)
 from ..infrastructure.ollama_host import warm_up_own_host_names
 from ._ai_services import AiServices
+from ._app_bootstrap import GuiStart
+from ._errors import install_notices, show_unexpected_anywhere
 from ._main_window import MainWindow
 from ._run_controller import WorkerLike
 from ._window_services import PageServices, WindowServices
@@ -54,6 +67,28 @@ def window_services(app_service: AppServices) -> WindowServices:
         releases=app_service.releases,
         sending_answers=app_service.sending_answers,
         settings=app_service.settings,
+        log_folder=log_folder,
+        # The window's setting for the log loses to a detail the start was asked for.
+        log_detail=functools.partial(set_log_detail, from_setting=True),
+    )
+
+
+def gui_start() -> GuiStart:
+    """Return what starting this process's window asks: the log, the Qt log and the error net.
+
+    The diagnostics are the opt-in ``--diagnose``: with it, the window records what its start
+    spends its time on and beats a heartbeat the watching thread checks.
+    """
+    diagnostics = start_diagnostics(__version__)
+    if diagnostics is not None:
+        diagnostics.phase("main_gui entered (imports and the early splash are done)")
+        diagnostics.start_watching()
+    return GuiStart(
+        start_logging=lambda: start_logging(on_unexpected=show_unexpected_anywhere),
+        install_qt_log=install_qt_log,
+        install_notices=lambda: install_notices(log_folder=log_folder),
+        phase=diagnostics_phase,
+        beat=diagnostics.beat if diagnostics is not None else None,
     )
 
 

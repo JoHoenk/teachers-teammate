@@ -171,7 +171,7 @@ the newest release, the log folder and its detail.
 
 | Port | Operations | Used by | Adapter | Reaches |
 |---|---|---|---|---|
-| InputReader | a file into pages or text; page count | Run, Text engines (a preview's first page) | input providers | Input folder |
+| InputFolder / InputFile | a folder's files and their suffixes / a file into pages or text, its count, hash and stamp | Run, Text engines (a preview's first page) | input providers | Input folder |
 | PagePreparer | run a preparation recipe's steps | Text engines | OpenCV and ONNX page models | model files |
 | PageReader | page → text, lines, request figures | Text engines | built-in reader; Ollama vision reader | model files; Ollama server |
 | NotationReader | a model's answer → document | Text engines | notation parsers (`markdown-it-py`, `lxml`) | — |
@@ -340,7 +340,7 @@ thread.
 - *Freshness* — the file's hash, its stored state and the teacher's work (*TeacherWork*); the
   domain's cache keys say which stored step is still valid.
 - *Reading step* — the stored reading, the teacher's fixed transcription, the PDF text layer
-  (*InputReader*), or the pages read by the Text engines.
+  (*InputFile*), or the pages read by the Text engines.
 - *Proofreading step*, *Review step* — the stored answer while its key matches, otherwise the Text
   engines; what was sent is stored with the answer (`SentRecord`).
 - *Output step* — claims each output file once per run and writes Word, text and the anonymized
@@ -519,6 +519,13 @@ Each store in detail: {doc}`development` → "Storage, hashing & caching".
   root is outside the application.
 - **A port earns a `Protocol`** when policy is tested against a fake of it or more than one
   adapter stands behind it; a single call with no policy around it is a callable passed in.
+- **A plug-in's table is handed in, not filled by imports.** The app's exchanges are
+  `application/engines:APP_EXCHANGES`, a read-only mapping; a caller that runs exchanges of its own
+  passes them beside it (the evaluation tools' one-request baseline). Which exchanges exist is what
+  a caller passes, never what happens to be imported.
+- **`messages.set_renderer` stays a hook**: the wording is installed when `texts` is imported, so
+  `str(message)` and `str(exc)` word a failure wherever the presentation shows one. Unlike the
+  exchange table it cannot be handed in, because every layer raises `Message`s.
 - **The run's narrative is events.** One stream of run events carries the run's lines, the
   engines' remarks and what the server is doing; the CLI prints them and the GUI shows and logs
   them, both through `texts/report.py`.
@@ -555,7 +562,7 @@ Where the code differs, a test holds the difference and it only shrinks:
 
 | Test | Holds |
 |---|---|
-| `tests/architecture/test_layer_imports.py` | the `deps` of `teachers_teammate/BUILD`: every import stays inside its library's; `ALLOWED`: the "May import" table of "Layers"; `CROSSINGS`: the modules that still cross it — the start-up, the error net, the settings file and the command line, which build or reach the composition root themselves; no inner module touches files, the environment or processes; `TOOL_CROSSINGS`: the evaluation tool that still reaches the infrastructure, with its reason; `BUILD_TOOL_ADAPTERS`: the shipped-file adapters of the build tools' row, each with its reason |
+| `tests/architecture/test_layer_imports.py` | the `deps` of `teachers_teammate/BUILD`: every import stays inside its library's; `ALLOWED`: the "May import" table of "Layers", which every import keeps to; no inner module touches files, the environment or processes; `TOOL_CROSSINGS`: the evaluation tool that still reaches the infrastructure, with its reason; `BUILD_TOOL_ADAPTERS`: the shipped-file adapters of the build tools' row, each with its reason |
 | `tests/architecture/test_no_hidden_defaults.py` | no module builds a store or the Ollama client for itself; `TOOL_NOTATION_DEFAULTS`: the function of the tools that still guesses a text's notation |
 | `tests/architecture/test_names_have_one_home.py` | `_STAGE_WORDS_LEFT`: the stage words still spelled outside `domain/stages.py`; `_SELF_HOSTED_REFERENCES_LEFT`: the windows and the command line that still ask a provider's kind (`is_self_hosted`) themselves |
 | `tests/architecture/test_plugin_id_branches.py` | `_PROVIDER_LITERALS_LEFT`, `_REFERENCES_LEFT`: the module that still writes a plug-in's id or asks its kind by name |

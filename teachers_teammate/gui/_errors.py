@@ -18,15 +18,16 @@ must not bury the teacher in boxes.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 import logging
+from pathlib import Path
 import time
 
 from PySide6.QtCore import QObject, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QWidget
 
-from ..composition import log_folder
 from ..messages import log_once
 from ..texts import dialogs as dlg
 from ..texts._types import Notice
@@ -48,6 +49,8 @@ class _State:
     showing: bool = False
     #: The bridge to the GUI thread, made by :func:`install_notices`.
     bridge: _UnexpectedBridge | None = None
+    #: The folder of the log, as the start that installed the notices knows it.
+    log_folder: Callable[[], Path] | None = None
 
 
 _state = _State()
@@ -90,7 +93,7 @@ def show_unexpected(parent: QWidget | None, error: BaseException) -> None:
     finally:
         _state.showing = False
     if answer.choice is dlg.OPEN_LOG_FOLDER_CHOICE:
-        open_log_folder()
+        _open_installed_log_folder()
 
 
 def _worth_showing(kind: type[BaseException]) -> bool:
@@ -103,9 +106,14 @@ def _worth_showing(kind: type[BaseException]) -> bool:
     return True
 
 
-def open_log_folder() -> None:
-    """Show the folder the app writes its log into."""
-    folder = log_folder()
+def _open_installed_log_folder() -> None:
+    """Show the log's folder from a notice, which has no window to ask for it."""
+    if _state.log_folder is not None:  # ``None``: no start installed the notices
+        open_log_folder(_state.log_folder())
+
+
+def open_log_folder(folder: Path) -> None:
+    """Show *folder*, the one the app writes its log into."""
     try:
         folder.mkdir(parents=True, exist_ok=True)
     except OSError:
@@ -131,8 +139,12 @@ class _UnexpectedBridge(QObject):
             show_unexpected(None, error)
 
 
-def install_notices() -> None:
-    """Let a bug that reached no handler be shown in a window (once, on the GUI thread)."""
+def install_notices(*, log_folder: Callable[[], Path]) -> None:
+    """Let a bug that reached no handler be shown in a window (once, on the GUI thread).
+
+    *log_folder* is the folder of the log, which the window offers to open with the notice.
+    """
+    _state.log_folder = log_folder
     if _state.bridge is None:
         _state.bridge = _UnexpectedBridge()
 

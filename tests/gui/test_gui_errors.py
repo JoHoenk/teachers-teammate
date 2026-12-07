@@ -80,8 +80,9 @@ def test_a_bug_offers_the_folder_the_log_is_written_to(monkeypatch) -> None:
     When   the window says so
     Then   the teacher is offered the folder of the log, and no word of the error is shown
     """
-    opened: list[bool] = []
-    monkeypatch.setattr(_errors, "open_log_folder", lambda: opened.append(True))
+    opened: list[Path] = []
+    _errors.install_notices(log_folder=lambda: Path("logs"))
+    monkeypatch.setattr(_errors, "open_log_folder", opened.append)
     asked: list = []
     monkeypatch.setattr(
         _dialogs,
@@ -93,7 +94,7 @@ def test_a_bug_offers_the_folder_the_log_is_written_to(monkeypatch) -> None:
 
     assert len(asked) == 1
     assert SECRET not in asked[0].body
-    assert opened == [True]
+    assert opened == [Path("logs")]
 
 
 @pytest.mark.gui
@@ -162,7 +163,7 @@ def test_a_bug_from_another_thread_reaches_the_window(qtbot, monkeypatch) -> Non
     Then   the window is asked about it on the GUI thread
     """
     asked: list = []
-    _errors.install_notices()
+    _errors.install_notices(log_folder=lambda: Path("unused"))
     seen_on: list[threading.Thread] = []
     monkeypatch.setattr(
         _dialogs,

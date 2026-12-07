@@ -473,10 +473,11 @@ def test_help_opens_the_folder_the_log_is_written_to(main_window, monkeypatch, t
     Then   the file manager is sent exactly that folder
     """
     from teachers_teammate.gui import _errors  # noqa: PLC0415
+    from teachers_teammate.infrastructure import logging_setup  # noqa: PLC0415
 
+    monkeypatch.setattr(logging_setup, "resolve_data_root", lambda: tmp_path / "data")
     folder = tmp_path / "data" / "logs"
     opened: list[str] = []
-    monkeypatch.setattr(_errors, "log_folder", lambda: folder)
     monkeypatch.setattr(
         _errors.QDesktopServices, "openUrl", lambda url: opened.append(url.toLocalFile())
     )

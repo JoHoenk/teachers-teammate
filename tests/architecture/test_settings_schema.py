@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 from teachers_teammate.application.run import RunPreflight
 from teachers_teammate.cli import run_cli
+from teachers_teammate.cli_composition import cli_services
 from teachers_teammate.config import (
     AnonymizerSettings,
     Config,
@@ -395,7 +396,7 @@ def test_the_window_and_the_command_line_read_one_file_the_same(
     panel.load_from_dict(values)
 
     service = _RecordingService()
-    exit_code = run_cli(argv=["--config", str(path)], app_service=services_of(service))
+    exit_code = run_cli(argv=["--config", str(path)], services=cli_services(services_of(service)))
 
     assert exit_code == 0, capsys.readouterr().err
     assert len(service.configs) == 1

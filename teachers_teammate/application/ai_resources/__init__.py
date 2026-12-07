@@ -4,7 +4,8 @@ One package answers what the app does to get, keep and choose AI resources, in s
 
 * :mod:`._servers` — the Ollama server's memory and what it holds, :class:`OllamaServerService`
   and :class:`OllamaStatus`.
-* :mod:`._providers` — the LLM providers and their models, :class:`ProviderService`.
+* :mod:`._providers` — the LLM providers, :class:`ProviderService`, and the models each offers,
+  :class:`ProviderModels`.
 * :mod:`._offers` — the list of AI services a picker shows, grouped by where each runs,
   :class:`ServiceOffers`.
 * :mod:`._downloads` — the reader's model files and the add-on packages,
@@ -27,6 +28,7 @@ from __future__ import annotations
 
 from ._advice import ModelRecommendationService
 from ._downloads import AddonService, ReaderService
+from ._models import ProviderModels
 from ._offers import ServiceOffer, ServiceOffers, ServicePlace
 from ._providers import ProviderService
 from ._servers import OllamaServerService, OllamaStatus
@@ -71,6 +73,7 @@ __all__ = [
     "PlannedStep",
     "PrivacyCase",
     "ProofreadingPlace",
+    "ProviderModels",
     "ProviderService",
     "ReaderService",
     "ServiceOffer",

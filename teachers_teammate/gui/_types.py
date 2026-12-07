@@ -20,7 +20,7 @@ class StageStatus(StrEnum):
 
 
 class SettingsDict(TypedDict, total=False):
-    """Dict emitted by :meth:`~teachers_teammate.gui._config_panel.ConfigPanel.to_dict`
+    """Dict emitted by :meth:`~teachers_teammate.gui._panel_values.PanelValues.to_dict`
     and consumed by :meth:`~teachers_teammate.gui._config_panel.ConfigPanel.load_from_dict`."""
 
     ocr_engine: str

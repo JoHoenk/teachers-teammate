@@ -52,6 +52,7 @@ from ._fix_targets import (
 )
 from ._readiness_line import ReadinessLine, readiness
 from ._results_table import QueueView
+from ._timers import single_shot
 from .check import CheckPage
 
 #: Whose computer a found server is on, as the readiness line says it.
@@ -87,15 +88,6 @@ class ReadinessHooks:
     """Fill the queue again: a chosen server changes what a run over it says."""
     provider_name: Callable[[str], str]
     """The name a teacher knows a provider by."""
-
-
-def _timer(parent: QObject, interval_ms: int, slot: Callable[[], None]) -> QTimer:
-    """Return a single-shot timer that calls *slot* once *interval_ms* have passed."""
-    timer = QTimer(parent)
-    timer.setSingleShot(True)
-    timer.setInterval(interval_ms)
-    timer.timeout.connect(slot)
-    return timer
 
 
 class ReadinessController(QObject):
@@ -137,12 +129,12 @@ class ReadinessController(QObject):
         self._readiness_task = LatestTask(self)
         self._server_search_task = LatestTask(self)
         # Settings change in bursts (a checkbox, a model, a language): check once, soon after.
-        self._debounce = _timer(self, READINESS_DEBOUNCE_MS, self.start_check)
+        self._debounce = single_shot(self, READINESS_DEBOUNCE_MS, self.start_check)
         # An unreachable Ollama is checked again every few seconds: it may be started after
         # the app.
-        self._ollama_retry = _timer(self, OLLAMA_RETRY_MS, self.start_check)
+        self._ollama_retry = single_shot(self, OLLAMA_RETRY_MS, self.start_check)
         # "Checking…" shows only when the first answer takes a noticeable moment.
-        self._checking = _timer(self, CHECKING_DELAY_MS, self._show_checking)
+        self._checking = single_shot(self, CHECKING_DELAY_MS, self._show_checking)
 
     # ── Asking ────────────────────────────────────────────────────────────
 
@@ -160,7 +152,7 @@ class ReadinessController(QObject):
         self._debounce.stop()
         if not self._first_check_answered:
             self._checking.start()
-        config = self._panel.lookup_config()
+        config = self._panel.values.lookup_config()
         # The table is read here, on the GUI thread: the task only gets what it was handed.
         files = self._queue.files()
         recognised = self._queue.recognised_files()
@@ -246,7 +238,7 @@ class ReadinessController(QObject):
         self.update()
 
     def _current_ollama_url(self) -> str:
-        return normalize_saved_ollama_url(self._panel.get_settings_dict().get("ollama_url"))
+        return normalize_saved_ollama_url(self._panel.values.get("ollama_url"))
 
     # ── Showing ───────────────────────────────────────────────────────────
 
@@ -261,7 +253,7 @@ class ReadinessController(QObject):
         if self.blocker is not None:
             stage, issue = self.blocker
             blocker_fix = fix_for(
-                stage, issue, self._hooks.provider_name, language=panel.lookup_language()
+                stage, issue, self._hooks.provider_name, language=panel.values.lookup_language()
             )
             if issue.kind in _OLLAMA_KINDS and self._found_server is not None:
                 blocker_fix = found_server_fix(
@@ -309,9 +301,11 @@ class ReadinessController(QObject):
     def _results_problem(self) -> Fix | None:
         """Return the fix for a Results step that a run would refuse, or ``None``."""
         panel = self._panel
-        if panel.results_problem():
+        if panel.results.problem():
             return results_fix(RESULTS_NO_FOLDER)
-        if panel.get_input_dir() and self._run_checks.output_problem_for_run(panel.lookup_config()):
+        if panel.get_input_dir() and self._run_checks.output_problem_for_run(
+            panel.values.lookup_config()
+        ):
             return results_fix(RESULTS_TEXT_IN_INPUT)
         return None
 
@@ -324,7 +318,7 @@ class ReadinessController(QObject):
         elif action.command == COMMAND_RETRY:
             self.start_check(fresh=True)
         elif action.command == COMMAND_CHOOSE_FOLDER:
-            self._panel.choose_output_dir()
+            self._panel.results.choose()
         elif action.command == COMMAND_TURN_ON_RECOGNITION:
             self._panel.turn_on_recognition()
         elif action.command == COMMAND_USE_SERVER:
@@ -368,7 +362,7 @@ class ReadinessController(QObject):
             stage,
             issue,
             self._hooks.provider_name,
-            language=self._panel.lookup_language(),
+            language=self._panel.values.lookup_language(),
         )
         guard = DependencyGuardDialog(txt.RUN_BLOCKED_TITLE, issues, fix.actions, self._window)
         guard.action_chosen.connect(self.run_fix)

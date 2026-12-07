@@ -20,6 +20,7 @@ from teachers_teammate.domain.hardware_profile import (
 from teachers_teammate.domain.model_fit import ModelRating, Suitability
 from teachers_teammate.domain.ollama_address import ServerPlace
 from teachers_teammate.domain.ollama_discovery import OllamaState
+from teachers_teammate.domain.ollama_snapshot import InstalledModel, ServerSnapshot
 
 #: The setup plan's own module: which model a plan recommends is decided there, so that is where
 #: the test stands in for the catalog's best model.
@@ -66,7 +67,7 @@ def test_the_setup_plan_comes_from_the_facts_and_the_ratings() -> None:
             "ollama_status",
             return_value=OllamaStatus(OllamaState.RUNNING, ServerPlace.THIS_COMPUTER),
         ),
-        patch.object(setup._providers, "list_provider_models", return_value=[]),
+        patch.object(setup._ollama, "snapshot", return_value=ServerSnapshot()),
         patch.object(setup._recommendations, "resolve_hardware_profile", return_value=hardware),
         patch.object(setup._anonymization, "anonymizer_available", return_value=False),
         patch.object(setup._addons, "is_addon_available", return_value=True),
@@ -136,7 +137,9 @@ def test_the_plan_and_the_model_choices_are_made_from_one_set_of_facts() -> None
             return_value=OllamaStatus(OllamaState.RUNNING, ServerPlace.THIS_COMPUTER),
         ),
         patch.object(
-            setup._providers, "list_provider_models", return_value=["mymodel:7b"]
+            setup._ollama,
+            "snapshot",
+            return_value=ServerSnapshot(models=(InstalledModel("mymodel:7b"),)),
         ) as listing,
         patch.object(setup._recommendations, "resolve_hardware_profile", return_value=hardware),
         patch.object(setup._anonymization, "anonymizer_available", return_value=False),

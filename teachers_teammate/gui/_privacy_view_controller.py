@@ -26,9 +26,9 @@ from ..texts import dialogs as dlg
 from ..texts import privacy
 from ._background import LatestTask
 from ._check_controller import CheckController
-from ._config_panel import ConfigPanel
 from ._error_text import spacy_problem
 from ._errors import show_failure, show_notice
+from ._panel_values import PanelValues
 from ._privacy_settings import display_anonymized, set_display_anonymized
 from ._queue_model import QueueModel
 from ._what_is_sent_dialog import WhatIsSentDialog
@@ -50,7 +50,7 @@ class PrivacyHooks:
 class PrivacyView:
     """The Check tab the privacy view belongs to, and what it reads and writes around it."""
 
-    panel: ConfigPanel
+    values: PanelValues
     queue: QueueModel
     check: CheckController
     settings_store: Callable[[], Any]
@@ -75,7 +75,7 @@ class PrivacyViewController(QObject):
         self._anonymization = anonymization
         self._data_flow = data_flow
         self._documents = documents
-        self._panel = view.panel
+        self._values = view.values
         self._queue = view.queue
         self._check = view.check
         self._page = view.check.page
@@ -143,17 +143,17 @@ class PrivacyViewController(QObject):
         after the window that started it had closed.
         """
         available = self._anonymization.anonymizer_available(
-            self._panel.lookup_language(), self._panel.build_anonymizer_config()
+            self._values.lookup_language(), self._values.build_anonymizer_config()
         )
         self._available = available
         self._page.set_display_anonymized_available(
-            available, run_hides=self._panel.lookup_config().anonymizer.enabled
+            available, run_hides=self._values.lookup_config().anonymizer.enabled
         )
         if available:
             # The wish wins over the answer: it was read from the settings before the first
             # check, and a missing add-on must not lose it.
             self._page.set_display_anonymized(self._display_anonymized)
-        self._check.refresh_copy_state()
+        self._check.edits.refresh_copy_state()
 
     # ── the hiding behind the preview ────────────────────────────────────
 
@@ -162,8 +162,8 @@ class PrivacyViewController(QObject):
         if not transcription.strip():
             self._page.set_anonymization({})
             return
-        language = self._panel.lookup_language()
-        anon_config = self._panel.build_anonymizer_config()
+        language = self._values.lookup_language()
+        anon_config = self._values.build_anonymizer_config()
         key = (transcription, language, anon_config)
         if self._anonymize_running and self._anonymize_key == key:
             return  # already being worked out, with these rules
@@ -218,13 +218,13 @@ class PrivacyViewController(QObject):
         (:class:`~..domain.teacher_work.SentRecord`).
         """
         literal = literal.strip()
-        before = self._panel.build_anonymizer_config()
+        before = self._values.build_anonymizer_config()
         if not literal or before is None:
             return
         sent = self._page.sent_kind is SentKind.SENT
         changed = self._anonymization.with_hiding(before, literal, hide=hide)
         if changed != before:
-            self._panel.update_anonymizer_config(changed)
+            self._values.update_anonymizer_config(changed)
             self._hooks.save_settings()
             self._hooks.rules_changed()
             self._page.forget_anonymization()
@@ -249,7 +249,7 @@ class PrivacyViewController(QObject):
             show_notice(self._window, privacy.what_is_sent_without_text())
             return
 
-        config = self._panel.lookup_config()
+        config = self._values.lookup_config()
 
         busy = QDialog(self._window)
         busy.setWindowTitle(privacy.what_is_sent_title(name))

@@ -399,7 +399,8 @@ the step.  What it relies on:
   that can be asked answers in `models()` (Google asks its REST endpoint like Mistral does,
   because the SDK behind `langchain-google-genai` changes between versions); the plug-in's own
   list is what a failed ask falls back on.  `LlmFactoryProviders` is the *ProviderPlugins* port,
-  `ProviderService.list_provider_models_checked()` the answer the pages read.  Only a live or
+  `ProviderModels.list_provider_models_checked()` (`application/ai_resources/_models.py`) the
+  answer the pages read.  Only a live or
   by-design built-in answer is cached, so a key entered a moment later is noticed.
 - **Choosing another provider asks that provider.** The change handler shows the built-in
   names and starts a fetch tagged with the provider; an answer for any other provider is

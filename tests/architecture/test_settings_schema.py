@@ -400,7 +400,7 @@ def test_the_window_and_the_command_line_read_one_file_the_same(
 
     assert exit_code == 0, capsys.readouterr().err
     assert len(service.configs) == 1
-    assert panel.to_config() == service.configs[0]
+    assert panel.values.to_config() == service.configs[0]
 
 
 @pytest.mark.gui
@@ -413,7 +413,7 @@ def test_the_panel_writes_no_key_outside_the_schema(qtbot) -> None:
     panel = make_config_panel()
     qtbot.addWidget(panel)
 
-    assert frozenset(panel.to_dict()) <= _SCHEMA_KEYS
+    assert frozenset(panel.values.to_dict()) <= _SCHEMA_KEYS
 
 
 @pytest.mark.gui
@@ -426,11 +426,11 @@ def test_restoring_the_defaults_resets_the_anonymizer_patterns(qtbot) -> None:
     panel = make_config_panel()
     qtbot.addWidget(panel)
     panel.load_from_dict({"anonymizer_patterns": []})
-    assert panel.to_dict().get("anonymizer_patterns") == []
+    assert panel.values.to_dict().get("anonymizer_patterns") == []
 
     panel.restore_defaults()
 
-    assert panel.get_settings_dict()["anonymizer_patterns"] is None
+    assert panel.values["anonymizer_patterns"] is None
 
 
 @pytest.mark.gui
@@ -445,8 +445,8 @@ def test_a_loaded_recursive_is_not_kept_by_the_panel(qtbot) -> None:
 
     panel.load_from_dict({"recursive": True, "debug": True})
 
-    assert "recursive" not in panel.to_dict()
-    assert panel.to_dict()["debug"] is True
+    assert "recursive" not in panel.values.to_dict()
+    assert panel.values.to_dict()["debug"] is True
 
 
 @pytest.mark.gui
@@ -461,8 +461,8 @@ def test_a_language_typed_by_hand_survives_a_reload(qtbot) -> None:
 
     panel.load_from_dict({"language": "Swahili"})
 
-    assert panel.lookup_language() == "Swahili"
-    assert panel.lookup_config().language == "Swahili"
+    assert panel.values.lookup_language() == "Swahili"
+    assert panel.values.lookup_config().language == "Swahili"
 
 
 @pytest.mark.parametrize("saved", [None, "", "   "])

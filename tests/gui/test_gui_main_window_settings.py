@@ -151,7 +151,7 @@ def test_ok_in_settings_applies_saves_and_rechecks(main_window, monkeypatch) -> 
 
     main_window.open_settings(SettingsPage.AI_MODELS)
 
-    settings = main_window._config_panel.get_settings_dict()
+    settings = dict(main_window._config_panel.values)
     assert settings["ocr_model"] == "my-reader:1b"
     assert settings["hardware_profile"] == "16gb"
     assert calls == ["save", "check", "queue"]
@@ -202,9 +202,9 @@ def test_ok_in_settings_can_turn_on_removal_of_personal_info(main_window, monkey
     monkeypatch.setattr(
         main_window,
         "_save_settings",
-        lambda **_kw: saved.append(panel.get_settings_dict()["anonymization_enabled"]),
+        lambda **_kw: saved.append(panel.values["anonymization_enabled"]),
     )
-    assert not panel.get_settings_dict()["anonymization_enabled"]
+    assert not panel.values["anonymization_enabled"]
 
     main_window.open_settings(SettingsPage.AI_MODELS)
 
@@ -223,7 +223,7 @@ def test_cancel_in_settings_changes_nothing(main_window, monkeypatch) -> None:
     install_scripted_settings_window(
         monkeypatch, accepted=False, result=SettingsResult(settings={"ocr_model": "other"})
     )
-    before = main_window._config_panel.get_settings_dict()
+    before = dict(main_window._config_panel.values)
     calls: list[str] = []
     monkeypatch.setattr(
         main_window._readiness_controller, "start_check", lambda **_kw: calls.append("check")
@@ -232,7 +232,7 @@ def test_cancel_in_settings_changes_nothing(main_window, monkeypatch) -> None:
 
     main_window.open_settings(SettingsPage.AI_MODELS)
 
-    assert main_window._config_panel.get_settings_dict() == before
+    assert dict(main_window._config_panel.values) == before
     assert calls == []
 
 
@@ -256,7 +256,7 @@ def test_ok_in_settings_persists_a_profile_change_to_ocr_toml(
 
     main_window.open_settings(SettingsPage.AI_SETUP)
 
-    assert main_window._config_panel.get_settings_dict()["hardware_profile"] == "16gb"
+    assert main_window._config_panel.values["hardware_profile"] == "16gb"
     assert 'hardware_profile = "16gb"' in (tmp_path / "ocr.toml").read_text(encoding="utf-8")
 
 
@@ -284,7 +284,7 @@ def test_restore_all_resets_the_panel_and_saves(main_window, monkeypatch) -> Non
 
     main_window.open_settings(SettingsPage.PRIVACY)
 
-    settings = main_window._config_panel.get_settings_dict()
+    settings = dict(main_window._config_panel.values)
     assert settings["ocr_model"] == DEFAULTS["ocr_model"]
     assert settings["docx_enabled"] is DEFAULTS["docx_enabled"]
     assert saved == [True]
@@ -445,12 +445,12 @@ def test_the_settings_window_gets_the_current_state(main_window, monkeypatch) ->
     window = scripted.instances[0]
     context = window.context
     assert context.settings["output"] == "/tmp/out"
-    assert context.language == main_window._config_panel.lookup_language()
+    assert context.language == main_window._config_panel.values.lookup_language()
     assert context.pull_manager is main_window._pull_manager
     services = main_window._services.pages
     assert context.ollama is services.ollama
     assert context.addons is services.addons
-    assert context.anonymizer_config == main_window._config_panel.build_anonymizer_config()
+    assert context.anonymizer_config == main_window._config_panel.values.build_anonymizer_config()
 
 
 @pytest.mark.gui
@@ -788,7 +788,7 @@ def test_results_step_change_saves_and_refreshes_the_queue(main_window, monkeypa
     monkeypatch.setattr(main_window, "_save_settings", lambda **_kw: calls.append("save"))
     monkeypatch.setattr(main_window, "_refresh_queue_from_inputs", lambda: calls.append("queue"))
 
-    main_window._config_panel._results._text_enabled.setChecked(True)
+    main_window._config_panel.results._text_enabled.setChecked(True)
 
     assert calls == ["save", "queue"]
 
@@ -1225,7 +1225,7 @@ def test_a_settings_file_from_the_installer_is_still_a_first_start(
     qtbot.waitUntil(lambda: bool(opened), timeout=5000)
     qtbot.waitUntil(lambda: "check_for_updates = false" in settings.read_text("utf-8"))
 
-    assert win._config_panel.get_settings_dict()["check_for_updates"] is False
+    assert win._config_panel.values["check_for_updates"] is False
 
 
 @pytest.mark.use_case("Recommended_Models_On_First_Start")
@@ -1246,7 +1246,7 @@ def test_first_start_selects_best_models_for_profile(qtbot, monkeypatch, tmp_pat
     win = _make_first_start_window(qtbot, monkeypatch, tmp_path, detection)
     qtbot.waitUntil(lambda: bool(shown), timeout=5000)
 
-    settings = win._config_panel.get_settings_dict()
+    settings = dict(win._config_panel.values)
     best_16gb = RECOMMENDED["general"][HardwareProfile.CARD_16GB][0]  # not the default: 8 GB
     assert settings["ocr_model"] == DEFAULT_OCR_MODEL
     assert settings["correction_model"] == best_16gb
@@ -1295,7 +1295,7 @@ def test_existing_config_models_untouched(qtbot, monkeypatch, tmp_path: Path) ->
     win = build_main_window(app_service=real_service(), worker_factory=DummyWorker)
     qtbot.addWidget(win)
 
-    settings = win._config_panel.get_settings_dict()
+    settings = dict(win._config_panel.values)
     assert settings["ocr_model"] == "my-model:latest"
     assert settings["correction_model"] == "my-writer:latest"
     assert detect_calls == []
@@ -1310,10 +1310,10 @@ def test_first_start_non_ollama_correction_provider_untouched(
     When   background detection finishes
     Then   correction_model is not replaced
     """
-    from teachers_teammate.gui import _config_panel  # noqa: PLC0415
+    from teachers_teammate.gui import _panel_values  # noqa: PLC0415
 
-    # The panel seeds its settings from this module's ``DEFAULTS``: patch it there.
-    monkeypatch.setattr(_config_panel, "DEFAULTS", {**DEFAULTS, "correction_provider": "openai"})
+    # The panel's values seed their settings from this module's ``DEFAULTS``: patch it there.
+    monkeypatch.setattr(_panel_values, "DEFAULTS", {**DEFAULTS, "correction_provider": "openai"})
     detection = HardwareDetection(
         profile=HardwareProfile.CARD_16GB,
         reason=DetectionReason.GPU_DETECTED,
@@ -1323,7 +1323,7 @@ def test_first_start_non_ollama_correction_provider_untouched(
     shown = record_notices(monkeypatch)
     win = _make_first_start_window(qtbot, monkeypatch, tmp_path, detection)
     qtbot.waitUntil(lambda: bool(shown), timeout=5000)
-    settings = win._config_panel.get_settings_dict()
+    settings = dict(win._config_panel.values)
     assert settings["correction_model"] == DEFAULTS["correction_model"]
     assert settings["ocr_model"] == DEFAULT_OCR_MODEL  # ocr provider still updated
 
@@ -1493,9 +1493,9 @@ def test_the_setup_result_is_applied_without_a_guard_dialog(
         )
     )
 
-    settings = main_window._config_panel.get_settings_dict()
+    settings = dict(main_window._config_panel.values)
     assert settings["correction_model"] == "qwen3:8b"
-    assert main_window._config_panel.lookup_language() == "German"
+    assert main_window._config_panel.values.lookup_language() == "German"
     assert guarded == []
     assert saved == [{"notify": False}]
     assert checked == ["check"]
@@ -1521,7 +1521,7 @@ def test_missing_model_dialog_opens_addons_with_models_preselected(
     monkeypatch.setattr(
         DependencyGuardDialog, "exec", lambda self: self.action_chosen.emit(self.fix_actions[0])
     )
-    monkeypatch.setattr(main_window._config_panel, "to_config", lambda: MagicMock())
+    monkeypatch.setattr(main_window._config_panel.values, "to_config", lambda: MagicMock())
     monkeypatch.setattr(
         RunChecks,
         "check_run_preflight",

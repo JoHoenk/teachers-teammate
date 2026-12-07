@@ -78,12 +78,12 @@ from tests.gui._main_window_helpers import (
 @pytest.mark.gui
 def test_main_window_run_shows_error_for_invalid_config(main_window, monkeypatch) -> None:
     """
-    Given  a MainWindow whose ConfigPanel raises a configuration error
+    Given  a MainWindow whose config panel values raise a configuration error
     When   the Run action is triggered
     Then   a warning is shown and no worker is created
     """
     monkeypatch.setattr(
-        main_window._config_panel,
+        main_window._config_panel.values,
         "to_config",
         lambda: (_ for _ in ()).throw(ValueError("bad config")),
     )
@@ -105,7 +105,7 @@ def test_main_window_run_shows_info_when_no_files(
     Then   an information dialog is shown and processing does not start
     """
     cfg = make_config(tmp_path)
-    monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
+    monkeypatch.setattr(main_window._config_panel.values, "to_config", lambda: cfg)
     shown = record_notices(monkeypatch)
 
     main_window._run_start.start()
@@ -125,7 +125,7 @@ def test_main_window_run_starts_worker_and_updates_ui(
     Then   a worker is started and run/stop/progress UI enters active state
     """
     cfg = make_config(tmp_path)
-    monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
+    monkeypatch.setattr(main_window._config_panel.values, "to_config", lambda: cfg)
     first, second = tmp_path / "a.png", tmp_path / "b.txt"
     main_window._queue.set_queue(
         [queue_entry(str(first.resolve())), queue_entry(str(second.resolve()))]
@@ -153,7 +153,7 @@ def test_main_window_passes_its_service_to_the_worker(
            window's previews and exports read
     """
     cfg = make_config(tmp_path)
-    monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
+    monkeypatch.setattr(main_window._config_panel.values, "to_config", lambda: cfg)
 
     main_window._queue.set_queue([queue_entry("a.png")])
     main_window._results_table.selectRow(0)
@@ -174,7 +174,7 @@ def test_main_window_run_shows_info_when_no_selection(
     Then   an information dialog is shown and no worker is started
     """
     cfg = make_config(tmp_path)
-    monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
+    monkeypatch.setattr(main_window._config_panel.values, "to_config", lambda: cfg)
     shown = record_notices(monkeypatch)
     main_window._queue.set_queue([queue_entry("a.png"), queue_entry("b.txt")])
 
@@ -539,14 +539,14 @@ def test_main_window_on_ocr_done_updates_progress_in_two_step(main_window) -> No
 @pytest.mark.gui
 def test_stage_run_warns_on_config_error(main_window, monkeypatch) -> None:
     """
-    Given  the config panel cannot build a Config
+    Given  the config panel values cannot build a Config
     When   start_stage is invoked
     Then   a warning dialog is shown and no worker starts
     """
     from unittest.mock import patch  # noqa: PLC0415
 
     monkeypatch.setattr(
-        main_window._config_panel,
+        main_window._config_panel.values,
         "to_config",
         lambda: (_ for _ in ()).throw(ValueError("bad config")),
     )
@@ -569,7 +569,7 @@ def test_stage_run_force_runs_correction_when_checkbox_disabled(main_window, mon
     """
     cfg = make_config(Path("/tmp"), correction_enabled=False)
     _queue_a(main_window)
-    monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
+    monkeypatch.setattr(main_window._config_panel.values, "to_config", lambda: cfg)
     captured: list = []
     monkeypatch.setattr(
         main_window._services.commands,
@@ -595,7 +595,7 @@ def test_stage_run_force_runs_evaluation_when_checkbox_disabled(main_window, mon
     """
     cfg = make_config(Path("/tmp"), evaluation_enabled=False, correction_enabled=False)
     _queue_a(main_window)
-    monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
+    monkeypatch.setattr(main_window._config_panel.values, "to_config", lambda: cfg)
     captured: list = []
     monkeypatch.setattr(
         main_window._services.commands,
@@ -636,7 +636,7 @@ def test_stage_run_informs_when_the_selection_is_not_in_the_queue(main_window, m
     Then   a 'Selection mismatch' dialog is shown, nothing is invalidated and no worker starts
     """
     cfg = make_config(Path("/tmp"))
-    monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
+    monkeypatch.setattr(main_window._config_panel.values, "to_config", lambda: cfg)
     invalidated: list = []
     monkeypatch.setattr(
         main_window._services.commands,
@@ -666,7 +666,7 @@ def test_stage_run_warns_on_invalidation_failure(main_window, monkeypatch) -> No
 
     cfg = make_config(Path("/tmp"))
     _queue_a(main_window)
-    monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
+    monkeypatch.setattr(main_window._config_panel.values, "to_config", lambda: cfg)
     monkeypatch.setattr(
         main_window._services.commands,
         "invalidate_from_stage",
@@ -692,7 +692,7 @@ def test_stage_run_starts_worker_on_success(main_window, monkeypatch) -> None:
     """
     cfg = make_config(Path("/tmp"), correction_enabled=False)
     _queue_a(main_window)
-    monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
+    monkeypatch.setattr(main_window._config_panel.values, "to_config", lambda: cfg)
     monkeypatch.setattr(
         main_window._services.commands,
         "invalidate_from_stage",
@@ -778,7 +778,7 @@ def test_run_with_ollama_unreachable_shows_clear_message_and_does_not_start(
     )
 
     cfg = make_config(tmp_path)
-    monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
+    monkeypatch.setattr(main_window._config_panel.values, "to_config", lambda: cfg)
     monkeypatch.setattr(
         RunChecks,
         "check_run_preflight",
@@ -811,7 +811,7 @@ def test_run_checks_requirements_off_the_gui_thread(
            continues after the check finished
     """
     cfg = make_config(tmp_path)
-    monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
+    monkeypatch.setattr(main_window._config_panel.values, "to_config", lambda: cfg)
     main_window._queue.set_queue([queue_entry("/tmp/a.png", "a.png")])
     main_window._results_table.selectRow(0)
     release = threading.Event()
@@ -844,7 +844,7 @@ def test_run_shows_unmet_stage_requirement_dialog(
     )
 
     cfg = make_config(tmp_path)
-    monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
+    monkeypatch.setattr(main_window._config_panel.values, "to_config", lambda: cfg)
     monkeypatch.setattr(
         RunChecks,
         "check_run_preflight",
@@ -875,7 +875,7 @@ def test_insufficient_memory_runs_anyway_only_when_the_user_says_so(
     Then   the run continues (a worker starts) — the warning is not a refusal
     """
     cfg = make_config(tmp_path)
-    monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
+    monkeypatch.setattr(main_window._config_panel.values, "to_config", lambda: cfg)
     monkeypatch.setattr(
         RunChecks,
         "check_run_preflight",
@@ -906,7 +906,7 @@ def test_cancelling_the_memory_warning_does_not_start_the_run(
     Then   no run starts and the Run button is usable again
     """
     cfg = make_config(tmp_path)
-    monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
+    monkeypatch.setattr(main_window._config_panel.values, "to_config", lambda: cfg)
     monkeypatch.setattr(
         RunChecks,
         "check_run_preflight",
@@ -937,7 +937,7 @@ def test_run_refuses_online_ocr_with_an_explanation(
     )
 
     cfg = make_config(tmp_path)
-    monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
+    monkeypatch.setattr(main_window._config_panel.values, "to_config", lambda: cfg)
     monkeypatch.setattr(
         RunChecks,
         "check_run_preflight",
@@ -966,7 +966,7 @@ def test_run_with_text_files_in_the_input_folder_is_refused(
            Run stays usable
     """
     cfg = make_config(tmp_path, output_dir=tmp_path / "input", text_enabled=True)
-    monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
+    monkeypatch.setattr(main_window._config_panel.values, "to_config", lambda: cfg)
     preflight: list[object] = []
     monkeypatch.setattr(
         RunChecks,
@@ -1197,7 +1197,7 @@ def test_a_removed_local_engine_in_saved_settings_is_announced(
     assert f"used {name} for text recognition" in text
     assert "built-in reader" in text and "31 MB" in text
     assert "Settings → Add-ons → Reading models" in text
-    assert win._config_panel._settings_dict["ocr_engine"] == "ppocr"
+    assert win._config_panel.values["ocr_engine"] == "ppocr"
 
 
 @pytest.mark.gui
@@ -1260,7 +1260,7 @@ def test_stage_rerun_with_unmet_requirement_keeps_the_cached_results(
     )
 
     cfg = make_config(tmp_path)
-    monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
+    monkeypatch.setattr(main_window._config_panel.values, "to_config", lambda: cfg)
     monkeypatch.setattr(
         RunChecks,
         "check_run_preflight",
@@ -1297,7 +1297,7 @@ def test_run_pressed_while_requirements_are_checked_starts_nothing_twice(
     Then   both are refused, and only the first run starts a worker once the check ended
     """
     cfg = make_config(tmp_path)
-    monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
+    monkeypatch.setattr(main_window._config_panel.values, "to_config", lambda: cfg)
     main_window._queue.set_queue([queue_entry("/tmp/a.png", "a.png")])
     main_window._results_table.selectRow(0)
     release = threading.Event()
@@ -1334,7 +1334,7 @@ def test_stage_rerun_is_refused_while_a_worker_runs(
     Then   the user is told to wait; no check runs and the cache is untouched
     """
     cfg = make_config(tmp_path)
-    monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
+    monkeypatch.setattr(main_window._config_panel.values, "to_config", lambda: cfg)
     worker = DummyWorker(cfg)
     worker.start()
     main_window._run_controller._worker = worker

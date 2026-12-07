@@ -41,7 +41,7 @@ from ._background import LatestTask, wait_for_background_tasks
 from ._chart_widget import ChartWidget
 from ._check_controller import CheckController, CheckHooks, CheckView
 from ._compare_launcher import CompareLauncher, LauncherHooks
-from ._config_panel import ConfigPanel, config_or_lookup
+from ._config_panel import ConfigPanel
 from ._errors import open_log_folder, show_notice
 from ._export_controller import ExportController
 from ._hardware_probe import ensure_hardware_known
@@ -116,7 +116,7 @@ class MainWindow(QMainWindow):
         self._load_toml_if_present()
         start_update_check(
             self,
-            self._config_panel.get_settings_dict(),
+            dict(self._config_panel.values),
             self._services.releases.newer_release,
             self._show_update_banner,
         )
@@ -345,7 +345,7 @@ class MainWindow(QMainWindow):
             commands=self._services.commands,
             export=self._services.export,
             view=CheckView(
-                panel=self._config_panel,
+                values=self._config_panel.values,
                 queue_view=self._queue_view,
                 session=self._run_session,
                 tabs=self._tabs,
@@ -359,7 +359,7 @@ class MainWindow(QMainWindow):
             data_flow=self._services.ai.data_flow,
             documents=self._services.documents,
             view=PrivacyView(
-                panel=self._config_panel,
+                values=self._config_panel.values,
                 queue=self._queue,
                 check=self._check_controller,
                 settings_store=self._settings_store,
@@ -648,8 +648,8 @@ class MainWindow(QMainWindow):
 
         # Only a runnable config asks about this computer's card: the probe is a request to the
         # Ollama server, and a setting that is not valid yet cannot run.
-        config = config_or_lookup(
-            self._config_panel, when_complete=self._ensure_hardware_known_for_cache_state
+        config = self._config_panel.values.config_or_lookup(
+            when_complete=self._ensure_hardware_known_for_cache_state
         )
         rows = self._services.documents.queue_entries(config, files)
         self._queue.set_queue(rows)
@@ -717,7 +717,7 @@ class MainWindow(QMainWindow):
         A row is the store's answer, so every action that changes a document ends here
         instead of patching cells: a stage that ran, an edit, a *Checked* mark.
         """
-        config = config_or_lookup(self._config_panel)
+        config = self._config_panel.values.config_or_lookup()
         try:
             rows = self._services.documents.queue_entries(config, [Path(s) for s in source_ids])
         except OSError, ValueError:
@@ -800,7 +800,7 @@ class MainWindow(QMainWindow):
         show_update(self._update_banner, version, url)
 
     def _current_ollama_url(self) -> str:
-        return normalize_saved_ollama_url(self._config_panel.get_settings_dict().get("ollama_url"))
+        return normalize_saved_ollama_url(self._config_panel.values.get("ollama_url"))
 
     # ── Settings window ───────────────────────────────────────────────────
 

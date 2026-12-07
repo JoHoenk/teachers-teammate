@@ -151,7 +151,7 @@ class ExportController(QObject):
         # Suggested starting directory: last run output dir → config output → input dir
         start_dir = self._table.get_output_dir()
         if start_dir is None:
-            d = self._panel.get_output_dir() or self._panel.get_input_dir()
+            d = self._panel.values.get_output_dir() or self._panel.get_input_dir()
             start_dir = Path(d) if d else Path.home()
 
         # For a single file show Save As; for multiple files show a folder picker.
@@ -228,14 +228,14 @@ class ExportController(QObject):
         return _dialogs.ask(self._window, dlg.save_into_input_folder())
 
     def _export_docx(self, targets: list[tuple[str, Path]], errors: list[str]) -> None:
-        settings = self._panel.get_settings_dict()
+        settings = self._panel.values
         docx_format = str(settings.get("docx_format", "table"))
         # "Same as the text" (empty) means the language of the text, as in the pipeline.
         explanation_language = str(
-            settings.get("explanation_language") or self._panel.to_dict().get("language", "")
+            settings.get("explanation_language") or settings.get("language", "")
         )
         try:
-            config = self._panel.to_config()
+            config = self._panel.values.to_config()
         except ValueError as exc:
             errors.append(str(exc))
             show_failure(self._window, dlg.word_export_failed(errors), exc)
@@ -265,12 +265,14 @@ class ExportController(QObject):
     ) -> None:
         """Write the extracted text of each target; anonymizing is slow, so it runs off-thread."""
         hide = (
-            AnonymizeText(self._panel.lookup_language(), self._panel.build_anonymizer_config())
+            AnonymizeText(
+                self._panel.values.lookup_language(), self._panel.values.build_anonymizer_config()
+            )
             if anonymize
             else None
         )
         try:
-            config = self._panel.to_config()
+            config = self._panel.values.to_config()
         except ValueError as exc:
             errors.append(str(exc))
             self._show_text_export_errors(errors)

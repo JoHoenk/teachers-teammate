@@ -26,7 +26,7 @@ from teachers_teammate.domain.hardware_profile import (
 )
 from teachers_teammate.gui import _dialogs, _handles, _theme
 from teachers_teammate.gui import _main_window as main_window_module
-from teachers_teammate.gui._config_panel import ConfigPanel
+from teachers_teammate.gui._panel_values import PanelValues
 from teachers_teammate.gui._main_window import MainWindow
 from teachers_teammate.gui._run_start import RunStartController
 from teachers_teammate.gui._readiness_controller import ReadinessController
@@ -141,7 +141,7 @@ def _queue_a(main_window) -> None:
 def _capture_stage_run(main_window, monkeypatch, cfg, stage: str):
     """Trigger a right-click stage run and return the config the worker would get."""
     _queue_a(main_window)
-    monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
+    monkeypatch.setattr(main_window._config_panel.values, "to_config", lambda: cfg)
     monkeypatch.setattr(
         main_window._services.commands,
         "invalidate_from_stage",
@@ -204,7 +204,7 @@ def _queue_with_text(window: MainWindow, folder: Path, texts: dict[str, str]) ->
     """
     folder.mkdir(parents=True, exist_ok=True)
     cfg = make_config(folder.parent)
-    window._config_panel.to_config = lambda: cfg  # ty: ignore[invalid-assignment]
+    window._config_panel.values.to_config = lambda: cfg  # ty: ignore[invalid-assignment]
     ids = [str(folder / name) for name in texts]
     rows: list[QueueEntry] = []
     for source_id, name, text in zip(ids, texts, texts.values(), strict=True):
@@ -290,7 +290,7 @@ def _settle(qtbot, controller: ReadinessController) -> None:
 
 
 def _window_with_update_setting(qtbot, monkeypatch, value: bool | None) -> tuple[MainWindow, list]:
-    """Build a MainWindow whose panel reports *value* for ``check_for_updates``.
+    """Build a MainWindow whose panel starts with *value* for ``check_for_updates``.
 
     ``None`` leaves the key out of the settings dict, which is what an ``ocr.toml``
     written before the switch existed looks like.  Returns the window and the list of
@@ -299,17 +299,17 @@ def _window_with_update_setting(qtbot, monkeypatch, value: bool | None) -> tuple
     asked = record_update_checks(monkeypatch)
     monkeypatch.setattr(MainWindow, "_load_toml_if_present", lambda self: None)
     monkeypatch.setattr(ReadinessController, "start_check", lambda self, **_kw: None)
-    real = ConfigPanel.get_settings_dict
+    real = PanelValues.defaults
 
-    def settings_dict(self) -> dict:
-        settings = real(self)
+    def defaults(input_dir):
+        values = real(input_dir)
         if value is None:
-            settings.pop("check_for_updates", None)
+            values.pop("check_for_updates", None)
         else:
-            settings["check_for_updates"] = value
-        return settings
+            values["check_for_updates"] = value
+        return values
 
-    monkeypatch.setattr(ConfigPanel, "get_settings_dict", settings_dict)
+    monkeypatch.setattr(PanelValues, "defaults", defaults)
     win = build_main_window(app_service=real_service(), worker_factory=DummyWorker)
     qtbot.addWidget(win)
     return win, asked

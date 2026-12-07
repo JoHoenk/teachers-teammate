@@ -35,7 +35,7 @@ def test_list_ocr_models_leaves_out_ollama_cloud_models(
     """
     services = build_app_services()
     monkeypatch.setattr(
-        services.providers,
+        services.models,
         "list_provider_models",
         lambda *_a, **_k: ["qwen3-vl:8b", "qwen3-vl:235b-cloud"],
     )

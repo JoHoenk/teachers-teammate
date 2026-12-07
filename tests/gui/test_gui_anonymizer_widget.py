@@ -657,7 +657,7 @@ def test_privacy_rules_button_asks_for_the_privacy_page(qtbot) -> None:
         panel._anon_configure_btn.click()
 
     language, config = blocker.args
-    assert language == panel.lookup_language()
+    assert language == panel.values.lookup_language()
     assert isinstance(config, AnonymizerConfig)
 
 
@@ -673,9 +673,9 @@ def test_changed_rules_update_the_config_panel(qtbot) -> None:
     qtbot.addWidget(panel)
     widget = _make_dialog(qtbot, config=AnonymizerConfig(patterns=(("TEST", r"\d+"),)))
 
-    panel.update_anonymizer_config(widget.anonymizer_config)
+    panel.values.update_anonymizer_config(widget.anonymizer_config)
 
-    assert ("TEST", r"\d+") in panel.build_anonymizer_config().patterns
+    assert ("TEST", r"\d+") in panel.values.build_anonymizer_config().patterns
 
 
 @pytest.mark.gui
@@ -798,17 +798,17 @@ def test_primary_model_survives_save_and_reload(qtbot, tmp_path) -> None:
     (tmp_path / "in").mkdir()
     (tmp_path / "out").mkdir()
     panel.set_input_dir(str(tmp_path / "in"))
-    panel._settings_dict["output"] = str(tmp_path / "out")
-    panel.update_anonymizer_config(AnonymizerConfig(primary_model="de_core_news_sm"))
+    panel.values["output"] = str(tmp_path / "out")
+    panel.values.update_anonymizer_config(AnonymizerConfig(primary_model="de_core_news_sm"))
     config_path = tmp_path / "ocr.toml"
-    config_path.write_text(TomlSettingsFile().dump(panel.to_dict()), encoding="utf-8")
+    config_path.write_text(TomlSettingsFile().dump(panel.values.to_dict()), encoding="utf-8")
 
     reloaded = make_config_panel()
     qtbot.addWidget(reloaded)
     reloaded.load_from_dict(TomlSettingsFile().load(config_path).values)
 
-    assert reloaded.build_anonymizer_config().primary_model == "de_core_news_sm"
-    assert reloaded.to_config().anonymizer.primary_model == "de_core_news_sm"
+    assert reloaded.values.build_anonymizer_config().primary_model == "de_core_news_sm"
+    assert reloaded.values.to_config().anonymizer.primary_model == "de_core_news_sm"
 
 
 @pytest.mark.gui
@@ -824,12 +824,12 @@ def test_primary_auto_is_not_persisted_as_a_model(qtbot, tmp_path) -> None:
     (tmp_path / "in").mkdir()
     (tmp_path / "out").mkdir()
     panel.set_input_dir(str(tmp_path / "in"))
-    panel._settings_dict["output"] = str(tmp_path / "out")
-    panel.update_anonymizer_config(AnonymizerConfig(primary_model="de_core_news_sm"))
-    panel.update_anonymizer_config(AnonymizerConfig(primary_model=None))
+    panel.values["output"] = str(tmp_path / "out")
+    panel.values.update_anonymizer_config(AnonymizerConfig(primary_model="de_core_news_sm"))
+    panel.values.update_anonymizer_config(AnonymizerConfig(primary_model=None))
 
-    assert panel.build_anonymizer_config().primary_model is None
-    assert panel.to_config().anonymizer.primary_model is None
+    assert panel.values.build_anonymizer_config().primary_model is None
+    assert panel.values.to_config().anonymizer.primary_model is None
 
 
 def _panel_with_dirs(qtbot, tmp_path):
@@ -840,7 +840,7 @@ def _panel_with_dirs(qtbot, tmp_path):
     (tmp_path / "in").mkdir()
     (tmp_path / "out").mkdir()
     panel.set_input_dir(str(tmp_path / "in"))
-    panel._settings_dict["output"] = str(tmp_path / "out")
+    panel.values["output"] = str(tmp_path / "out")
     return panel
 
 
@@ -856,9 +856,9 @@ def test_earlier_default_patterns_resolve_to_current_defaults(qtbot, tmp_path) -
     )
 
     panel = _panel_with_dirs(qtbot, tmp_path)
-    panel._settings_dict["anonymizer_patterns"] = list(_LEGACY_DEFAULT_PATTERNS)
+    panel.values["anonymizer_patterns"] = list(_LEGACY_DEFAULT_PATTERNS)
 
-    assert panel.build_anonymizer_config().patterns == tuple(DEFAULT_PATTERNS)
+    assert panel.values.build_anonymizer_config().patterns == tuple(DEFAULT_PATTERNS)
 
 
 @pytest.mark.gui
@@ -869,12 +869,12 @@ def test_unchanged_default_patterns_are_stored_as_none(qtbot, tmp_path) -> None:
     Then   no pattern list is stored, so later changes to the defaults reach this user
     """
     panel = _panel_with_dirs(qtbot, tmp_path)
-    panel._settings_dict["anonymizer_patterns"] = [("ORIG", r"\w+")]
+    panel.values["anonymizer_patterns"] = [("ORIG", r"\w+")]
 
-    panel.update_anonymizer_config(AnonymizerConfig())
+    panel.values.update_anonymizer_config(AnonymizerConfig())
 
-    assert panel._settings_dict["anonymizer_patterns"] is None
-    assert panel.to_config().anonymizer.patterns is None
+    assert panel.values["anonymizer_patterns"] is None
+    assert panel.values.to_config().anonymizer.patterns is None
 
 
 @pytest.mark.gui
@@ -889,17 +889,17 @@ def test_empty_pattern_list_survives_save_and_reload(qtbot, tmp_path) -> None:
     )
 
     panel = _panel_with_dirs(qtbot, tmp_path)
-    panel.update_anonymizer_config(AnonymizerConfig(patterns=()))
-    assert panel.to_config().anonymizer.patterns == ()
+    panel.values.update_anonymizer_config(AnonymizerConfig(patterns=()))
+    assert panel.values.to_config().anonymizer.patterns == ()
     config_path = tmp_path / "ocr.toml"
-    config_path.write_text(TomlSettingsFile().dump(panel.to_dict()), encoding="utf-8")
+    config_path.write_text(TomlSettingsFile().dump(panel.values.to_dict()), encoding="utf-8")
 
     reloaded = make_config_panel()
     qtbot.addWidget(reloaded)
     reloaded.load_from_dict(TomlSettingsFile().load(config_path).values)
 
-    assert reloaded.build_anonymizer_config().patterns == ()
-    assert reloaded.to_config().anonymizer.patterns == ()
+    assert reloaded.values.build_anonymizer_config().patterns == ()
+    assert reloaded.values.to_config().anonymizer.patterns == ()
 
 
 # ── The hide and keep lists ───────────────────────────────────────────────

@@ -13,6 +13,7 @@ from pathlib import Path
 from ..application.ai_resources import (
     AddonService,
     OllamaServerService,
+    ProviderModels,
     ProviderService,
     ReaderService,
     SetupService,
@@ -64,7 +65,9 @@ class PanelServices:
     run_checks: RunChecks
     """What a run and a single stage ask before they start."""
     providers: ProviderService
-    """The LLM providers: what each is, and the model lists it offers."""
+    """The LLM providers: what each is, and what it needs."""
+    models: ProviderModels
+    """The models each provider offers, and the list kept for an online one."""
 
 
 @dataclass(frozen=True)
@@ -125,6 +128,7 @@ def panel_services(services: WindowServices) -> PanelServices:
         data_flow=services.ai.data_flow,
         run_checks=services.run_checks,
         providers=services.ai.providers,
+        models=services.ai.models,
     )
 
 

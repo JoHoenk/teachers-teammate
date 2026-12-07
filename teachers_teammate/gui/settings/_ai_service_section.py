@@ -472,7 +472,7 @@ class AiServiceSection(QWidget):
             # The local list changes whenever a model is pulled or removed, and is cheap to
             # ask for.  An online service's list fetched a moment ago is still good (a failed
             # one is never cached), so it is kept; "Try again" drops it on request.
-            self._services.providers.invalidate_model_cache(provider, self._ollama_url)
+            self._services.models.invalidate_model_cache(provider, self._ollama_url)
         # Hint line and "Use best choice" button exist only for Ollama.
         self._guidance.setVisible(is_self_hosted(provider))
         self._update_package_hint(provider)
@@ -518,7 +518,7 @@ class AiServiceSection(QWidget):
         Mistral EU share a key).
         """
         for provider in self._drafts.providers_of(env_key):
-            self._services.providers.invalidate_model_cache(provider, self._ollama_url)
+            self._services.models.invalidate_model_cache(provider, self._ollama_url)
         if env_key == self._key_row.env_key:
             self._key_row.show_value(self._drafts.value(env_key))
             self._key_row.refresh_line()
@@ -558,7 +558,7 @@ class AiServiceSection(QWidget):
     def _refetch_models(self) -> None:
         """Invalidate the model cache of the current service and fetch the list again."""
         provider = self.provider()
-        self._services.providers.invalidate_model_cache(provider, self._ollama_url)
+        self._services.models.invalidate_model_cache(provider, self._ollama_url)
         self._auto_fetch()
 
     def _service_name(self, provider: str) -> str:

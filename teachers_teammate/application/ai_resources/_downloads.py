@@ -28,7 +28,7 @@ from ...domain.ocr_engines import LOCAL_OCR_ENGINES
 from ...domain.providers import OLLAMA_PROVIDER
 from ..anonymization import AnonymizationService
 from ..ports import AddonPackages, ModelFiles
-from ._providers import ProviderService
+from ._models import ProviderModels
 
 
 class ReaderService:
@@ -38,10 +38,10 @@ class ReaderService:
         self,
         *,
         model_files: ModelFiles,
-        providers: ProviderService,
+        models: ProviderModels,
     ) -> None:
         self._model_files = model_files
-        self._providers = providers
+        self._models = models
 
     # ── The engines of text recognition ───────────────────────────────────
 
@@ -53,7 +53,7 @@ class ReaderService:
         """Return the Ollama models usable for text recognition (cloud models are left out)."""
         return [
             model
-            for model in self._providers.list_provider_models(OLLAMA_PROVIDER, base_url=base_url)
+            for model in self._models.list_provider_models(OLLAMA_PROVIDER, base_url=base_url)
             if not is_ollama_cloud_model(model)
         ]
 
@@ -107,14 +107,14 @@ class AddonService:
         self,
         *,
         model_files: ModelFiles,
-        providers: ProviderService,
+        models: ProviderModels,
         reader: ReaderService,
         anonymization: AnonymizationService,
         packages: AddonPackages,
     ) -> None:
         self._model_files = model_files
         self._packages = packages
-        self._providers = providers
+        self._models = models
         self._reader = reader
         self._anonymization = anonymization
 
@@ -159,7 +159,7 @@ class AddonService:
                 # Compare normalised tags: "llama3.2" and "llama3.2:latest" are one model.
                 pulled = {
                     normalize_tag(name)
-                    for name in self._providers.list_provider_models(
+                    for name in self._models.list_provider_models(
                         OLLAMA_PROVIDER, base_url=ollama_url
                     )
                 }

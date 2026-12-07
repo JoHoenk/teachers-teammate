@@ -165,7 +165,7 @@ def test_the_line_asks_for_a_results_folder_and_choose_opens_the_dialog(
     from teachers_teammate.gui import _config_panel  # noqa: PLC0415
 
     panel = ready_window._config_panel
-    panel._results._docx_enabled.setChecked(True)
+    panel.results._docx_enabled.setChecked(True)
     ready_window._readiness_controller.update()
     assert "Choose where to save the results" in _line(ready_window)
     assert _buttons(ready_window) == ["Choose…"]
@@ -173,7 +173,7 @@ def test_the_line_asks_for_a_results_folder_and_choose_opens_the_dialog(
 
     ready_window._readiness_line._buttons[0].click()
 
-    assert panel.get_output_dir() == str(tmp_path)
+    assert panel.values.get_output_dir() == str(tmp_path)
     assert "Choose where to save the results" not in _line(ready_window)
 
 
@@ -499,8 +499,8 @@ def test_ticking_a_results_box_asks_the_readiness_check_again(ready_window, monk
     )
     panel = ready_window._config_panel
 
-    panel._results._text_enabled.setChecked(True)
-    panel._results._text_mode.setCurrentText("anonymized")
+    panel.results._text_enabled.setChecked(True)
+    panel.results._text_mode.setCurrentText("anonymized")
 
     assert scheduled
 
@@ -518,9 +518,9 @@ def test_the_line_warns_about_text_files_saved_in_a_subfolder_of_the_documents(
     panel = ready_window._config_panel
     panel.set_input_dir(str(tmp_path))
     results = str(tmp_path / "results")
-    panel._results._output_dir.setText(results)
-    panel._settings_dict["output"] = results
-    panel._results._text_enabled.setChecked(True)
+    panel.results._output_dir.setText(results)
+    panel.values["output"] = results
+    panel.results._text_enabled.setChecked(True)
     ready_window._results_table.selectAll()
 
     ready_window._readiness_controller.update()

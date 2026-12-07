@@ -223,7 +223,7 @@ keeps it through `QSettings`.
 | State | Owner | Key | Lifetime | Sensitivity |
 |---|---|---|---|---|
 | Server snapshot, capabilities | AI resources | Ollama URL; URL and digest | `SNAPSHOT_TTL_S`; forgotten after a pull | — |
-| Provider model lists | AI resources | provider (a self-hosted one's: the server snapshot) | `ProviderService._MODEL_CACHE_TTL_S` | — |
+| Provider model lists | AI resources | provider (a self-hosted one's: the server snapshot) | `ProviderModels._MODEL_CACHE_TTL_S` | — |
 | Provider packages looked for | AI resources (the offers) | provider | until an install asks for the scan again | — |
 | Hardware probe | AI resources | — | once per process; refreshed on request | — |
 | Speed memo | AI resources (its store) | the file's stamp | until the file changes | — |
@@ -405,8 +405,9 @@ The models the app can use: which servers and providers there are and what they 
 download, what suits this computer, how fast it is, and the Setup Assistant's plan. Nothing here
 reads or proofreads a teacher's text.
 
-**AI resources API.** One part per question — servers, providers, downloads, advice, speed,
-setup — each described under "Inside"; a window gets only the parts it uses.
+**AI resources API.** One part per question — servers, providers and their model lists,
+offers, downloads, advice, speed, setup — each described under "Inside"; a window gets only
+the parts it uses.
 
 A pull, a download, an install, the speed test and the search for servers start only on the
 teacher's request, report progress as events and work on the caller's thread.
@@ -417,12 +418,13 @@ teacher's request, report progress as events and work on the caller's thread.
   `SNAPSHOT_TTL_S` and forgotten after a pull. Capabilities per model. Whether an address is this
   computer: *Locality*.
 - *Providers* — the plug-ins' declarations (`ProviderInfo`): label, region, key, package, whether
-  self-hosted, known models. A self-hosted provider gets its models from *Servers*; an online
-  provider from its plug-in. A self-hosted provider's list is held per address, an online
-  one's per provider; a caller hands over the address it has and the service decides which list
-  needs it. Keys come from Settings & keys; the model for a task from the catalog. Rules ask
-  `is_self_hosted()`, never a provider's name; where a name is needed as a value it is
-  `OLLAMA_PROVIDER`.
+  self-hosted, known models. Keys come from Settings & keys; the model for a task from the
+  catalog. Rules ask `is_self_hosted()`, never a provider's name; where a name is needed as a
+  value it is `OLLAMA_PROVIDER`.
+- *Provider models* — what each provider can be asked for. A self-hosted provider gets its models
+  from *Servers*; an online provider from its plug-in. A self-hosted provider's list is held per
+  address, an online one's per provider; a caller hands over the address it has and the service
+  decides which list needs it.
 - *Downloads* — the model files each OCR engine declares (`EngineInfo`), the page models, the
   add-on packages a plug-in names, the name models.
 - *Advice* — this computer, probed once per process and again on request; how each catalog model
@@ -572,7 +574,7 @@ The parts that are not a package yet, and where they live today:
 
 | Component or part | Lives today in |
 |---|---|
-| Comparison | `application/model_comparison.py`, `compare_candidates.py` (with `ModelAdvice`, `PageTimes` and `ProviderCatalogue`, its narrow views of the AI resources) |
+| Comparison | `application/model_comparison.py`, `compare_candidates.py` (with `ModelAdvice`, `PageTimes`, `ProviderFacts` and `ProviderCatalogue`, its narrow views of the AI resources) |
 | Privacy | `application/data_flow.py`, `anonymization.py`, `sending_answers.py` |
 | Settings & keys | `infrastructure/settings_store.py` (the file itself), `application/settings.py` (which file this start reads, loading and saving it, for the window and the command line), `config.py` (values), `settings_schema.py` (keys), `application/api_keys.py`, `gui/_settings_file.py` |
 | Housekeeping | `application/stored_results.py`, `releases.py`; the logging helpers of `composition.py` |

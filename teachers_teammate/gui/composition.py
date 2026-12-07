@@ -29,6 +29,7 @@ def ai_services(app_service: AppServices) -> AiServices:
     """Return the AI-service group the GUI is handed, over *app_service*."""
     return AiServices(
         providers=app_service.providers,
+        models=app_service.models,
         offers=app_service.offers,
         keys=app_service.keys,
         data_flow=app_service.data_flow,

@@ -764,11 +764,7 @@ class SetupService:
             card_gb=hardware.card_gb,
             ollama_running=running,
             ollama_here=local,
-            installed_tags=(
-                frozenset(self._providers.list_provider_models(OLLAMA_PROVIDER, base_url=url))
-                if running
-                else frozenset()
-            ),
+            installed_tags=(frozenset(self._ollama.snapshot(url).tags) if running else frozenset()),
             free_disk_gb=self._ollama.free_disk_gb() if local else None,
             removal_on=bool(current.get("anonymization_enabled")),
             name_detection=self._anonymization.anonymizer_available(answers.language),

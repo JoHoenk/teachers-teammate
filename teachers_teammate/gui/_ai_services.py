@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 from ..application.ai_resources import (
     ModelRecommendationService,
+    ProviderModels,
     ProviderService,
     ServiceOffers,
     SpeedEstimateService,
@@ -23,7 +24,9 @@ class AiServices:
     """Every AI service, with its key and where it runs, and what a model is rated for."""
 
     providers: ProviderService
-    """The LLM providers: what each is, what it needs, and the model lists it offers."""
+    """The LLM providers: what each is, and what it needs."""
+    models: ProviderModels
+    """The models each provider offers, and the list kept for an online one."""
     offers: ServiceOffers
     """The same providers as a picker lists them: each one's place, and what it still needs."""
     keys: ApiKeys

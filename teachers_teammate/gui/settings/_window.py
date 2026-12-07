@@ -472,7 +472,7 @@ class SettingsWindow(QDialog):
         for built in self._pages.values():
             built.shutdown()
         if result != QDialog.DialogCode.Accepted:
-            discard_key_drafts(self._key_drafts, self._context.ai.providers)
+            discard_key_drafts(self._key_drafts, self._context.ai.models)
         qs = app_settings()
         qs.setValue(GEOMETRY_KEY, self.saveGeometry())
         qs.setValue(LAST_PAGE_KEY, self.current_page().value)

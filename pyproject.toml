@@ -146,6 +146,7 @@ select = [
     "PLC",  # pylint convention
     "PLR",  # pylint refactor
     "PLW",  # pylint warning
+    "T20",  # flake8-print — diagnostics go to logging
 ]
 ignore = [
     "E501",    # line-length: enforced by the formatter instead
@@ -162,6 +163,21 @@ ignore = [
     "PT018",   # Some assertions intentionally bundle state+truthiness checks.
     "RUF059",  # Unused unpacked values are acceptable in negative-path checks.
     "SLF001",  # Tests intentionally touch private members to validate behavior.
+]
+"teachers_teammate/cli.py" = [
+    "T20",     # The command line's output.
+]
+"tools/{build,ci,dev,licenses,packaging,release,style,user_text}/**.py" = [
+    "T20",     # A script's output.
+]
+"tools/{evaluate,extract_test_specs,prepare_gec_testset,report,store,verify_model_catalog}.py" = [
+    "T20",     # A script's output.
+]
+"tools/evaluation/run/gpu_agent.py" = [
+    "T20",     # A script's output.
+]
+"tools/ocr_eval/cli.py" = [
+    "T20",     # A script's output.
 ]
 "tools/user_text/allowlist.py" = [
     "RUF001",  # The entries reproduce a source sentence verbatim, its dashes and quotes included.

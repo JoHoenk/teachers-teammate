@@ -560,11 +560,12 @@ Each store in detail: {doc}`development` → "Storage, hashing & caching".
 
 ## The code today
 
-Where the code differs, a test holds the difference and it only shrinks:
+Where the code differs, a test holds the difference and it only shrinks. A list of what is
+allowed (`BUILD_TOOL_ADAPTERS`, a component's API) is no difference.
 
 | Test | Holds |
 |---|---|
-| `tests/architecture/test_layer_imports.py` | the `deps` of `teachers_teammate/BUILD`: every import stays inside its library's; `ALLOWED`: the "May import" table of "Layers", which every import keeps to; no inner module touches files, the environment or processes; `TOOL_CROSSINGS`: the evaluation tool that still reaches the infrastructure, with its reason; `BUILD_TOOL_ADAPTERS`: the shipped-file adapters of the build tools' row, each with its reason |
+| `tests/architecture/test_layer_imports.py` | the `deps` of `teachers_teammate/BUILD`: every import stays inside its library's; `ALLOWED`: the "May import" table of "Layers", which every import keeps to; no inner module touches files, the environment or processes; `TOOL_CROSSINGS`: each tool that reaches beyond the tools' rows, with its reason; `BUILD_TOOL_ADAPTERS`: the shipped-file adapters of the build tools' row, each with its reason |
 | `tests/architecture/test_no_hidden_defaults.py` | no module builds a store or the Ollama client for itself; `TOOL_NOTATION_DEFAULTS`: the function of the tools that still guesses a text's notation |
 | `tests/architecture/test_names_have_one_home.py` | `_STAGE_WORDS_LEFT`: the stage words still spelled outside `domain/stages.py`; `_SELF_HOSTED_REFERENCES_LEFT`: the windows and the command line that still ask a provider's kind (`is_self_hosted`) themselves |
 | `tests/architecture/test_plugin_id_branches.py` | `_PROVIDER_LITERALS_LEFT`, `_REFERENCES_LEFT`: the module that still writes a plug-in's id or asks its kind by name |

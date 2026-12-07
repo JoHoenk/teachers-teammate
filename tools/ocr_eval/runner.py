@@ -32,8 +32,8 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
+import logging
 from pathlib import Path
-import sys
 from tempfile import TemporaryDirectory
 import time
 
@@ -71,6 +71,8 @@ from .prepare import Preparation, Prepared
 from .presets import Preset
 from .readings import ReadingCache, key_of
 from .records import ALL, APP, SCORER_VERSION, Header, PageNumbers, RunRecord
+
+_logger = logging.getLogger(__name__)
 
 LANGUAGE = "German"
 """The language a page is asked in when ``pages.jsonl`` names none for it."""
@@ -372,7 +374,7 @@ class _Session:
             given = max(_since(started), self._plan.timeout or 0.0)
             answer = Answer(text="", seconds=given, done_reason=DEADLINE)
         except OCRError as exc:
-            print(f"{case.page_id}: {message_of(exc).key}, read as empty", file=sys.stderr)
+            _logger.warning("%s: %s, read as empty", case.page_id, message_of(exc).key)
             return Answer(text="", seconds=_since(started))
         self._cache.put(key, answer)
         return answer

@@ -17,6 +17,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
+import logging
 from pathlib import Path
 from typing import Any, ClassVar, TypeVar
 
@@ -27,6 +28,8 @@ from ...metrics.offsets import char_spans_to_tokens
 from ...metrics.quality import untouched_spans
 
 T = TypeVar("T")
+
+_logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -265,7 +268,7 @@ class CorpusAdapter(ABC):
         try:
             tokens = char_spans_to_tokens(source, spans)
         except ValueError as error:
-            print(f"no sentence spans for a text starting {source[:40]!r}: {error}")
+            _logger.warning("no sentence spans for a text starting %r: %s", source[:40], error)
             return (), ()
         untouched = untouched_spans(source, reference, tokens)
         return spans, tuple(

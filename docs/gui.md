@@ -149,8 +149,8 @@ they cannot open behind it.
   same answer (`ticked_steps`), so places are asked once per refresh.
 - The review is a child of proofreading: `Config.review_runs` (ticked **and** proofreading
   ticked) is the one rule. The run, the preflight, the data-flow box, the model list and the
-  memory check all ask it, so nothing counts a review the pipeline would drop. The tick itself
-  is saved.
+  memory check all ask it, so nothing counts a review the pipeline would drop. The panel's
+  config reports the review off where it cannot run; the tick itself is saved.
 
 ### Requirements and their fixes
 

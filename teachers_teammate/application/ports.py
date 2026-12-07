@@ -48,7 +48,7 @@ if TYPE_CHECKING:
     from ..domain.language import Language
     from ..domain.local_models import LocalModel
     from ..domain.model_listing import ModelListing
-    from ..domain.ollama_discovery import DiscoveredServer, WaitDetail
+    from ..domain.ollama_discovery import DiscoveredServer
     from ..domain.ollama_snapshot import ServerSnapshot
     from ..domain.output_document import OutputDocument
     from ..domain.page_layout import PageReading
@@ -195,17 +195,18 @@ class ServerDiscovery(Protocol):
 
 
 class OllamaClientFactory[C](Protocol):
-    """Builds the Ollama client *C* of one address: the app's one client factory.
+    """Builds a client *C* of the Ollama server at one address, for a caller that keeps its own.
 
-    ``OllamaClient`` is the only implementation and the root hands the class itself to everything
-    that asks, so no second protocol names a factory.  A caller names the part of the client it
-    drives: :class:`RunClient` for a run, ``OllamaClient`` for the server adapter.  A run builds a
-    client per start rather than taking one, because the stop event and the two notes it puts in
-    the client are the run's own and exist only once it runs.
+    ``OllamaClient`` is the only implementation and the root hands the class itself to whoever
+    asks, so no second protocol names a factory.  A caller names the part of the client it
+    drives: :class:`RunClient` for a run's model check, ``OllamaClient`` for the server adapter.
+    The engines of a job do not take one: the root builds their client from the job
+    (``composition._engines_for``).  A run builds the client of its check per start rather than
+    taking one, because the stop event it puts in the client is the run's own and exists only
+    once it runs.
 
-    *cancel_event* makes a waiting request abandonable, *timeout* bounds one that must answer,
-    *on_wait* what a request is waiting for and *on_first_token* that its answer began.  What a
-    request cost is read off its answer (``RequestFigures``), so the client keeps no sink.
+    *cancel_event* makes a waiting request abandonable and *timeout* bounds one that must answer.
+    What a request cost is read off its answer (``RequestFigures``), so the client keeps no sink.
     """
 
     def __call__(
@@ -214,8 +215,6 @@ class OllamaClientFactory[C](Protocol):
         *,
         cancel_event: threading.Event | None = None,
         timeout: float | None = None,
-        on_wait: Callable[[WaitDetail], None] | None = None,
-        on_first_token: Callable[[], None] | None = None,
     ) -> C: ...
 
 
@@ -224,8 +223,7 @@ class RunClient(Protocol):
 
     ``infrastructure/ollama_client.py:OllamaClient`` implements it, built through
     ``OllamaClientFactory``.  A run asks the server whether the model that reads its pages is
-    there; what a request waits for and when its answer began are given to the client as it is
-    built.
+    there, before it reads a page.
     """
 
     def check_model(self, model_name: str) -> tuple[Message, ...]:

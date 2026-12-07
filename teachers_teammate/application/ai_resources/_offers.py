@@ -67,7 +67,7 @@ class ServiceOffers:
         self._providers = providers
         self._locate_llm = locate_llm
         self._packages: dict[str, str | None] = {}
-        #: The list is asked for from the GUI today, but nothing ties a caller to one thread.
+        #: Any thread may ask for the list.
         self._package_lock = threading.Lock()
 
     def grouped(
@@ -75,8 +75,8 @@ class ServiceOffers:
     ) -> tuple[tuple[ServiceOffer, ...], ...]:
         """Return every AI service, grouped by where it runs, each with what it still needs.
 
-        Order: the services the teacher runs (this computer, or the one server set in Settings), then the
-        online services in the EU, then every other online service.  Inside a group they are
+        Order: the services the teacher runs (this computer, or the one server set in Settings), then
+        the online services in the EU, then every other online service.  Inside a group they are
         sorted by name.  ``self_hosted=False`` leaves the local ones out: a place that offers only
         online services (the Setup Assistant's proofreading page) must not offer a model it
         cannot download there.  *rescan_packages* looks for the providers' packages again, which

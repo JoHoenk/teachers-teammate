@@ -61,9 +61,9 @@ class EngineSinks:
     figures: Callable[[RequestFigures], None] | None = None
     """Told what every request of these engines cost; ``None`` reports nothing.
 
-    A run's samples come from the client it shares (:attr:`sampler`); a caller that measures one
-    request — the speed test — reads it here instead, so what a request cost never has to be
-    counted a second time by rebuilding it."""
+    A run's samples are made of it by :attr:`sampler`; a caller that measures one request — the
+    speed test — reads it here instead, so what a request cost never has to be counted a second
+    time by rebuilding it."""
 
 
 @dataclass(frozen=True)

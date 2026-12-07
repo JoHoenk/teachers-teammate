@@ -69,7 +69,7 @@ def uses_ollama(config: Config) -> bool:
     """Return whether any enabled stage of *config* talks to an Ollama server."""
     return (
         (config.recognition_enabled and reads_with_model(config.ocr.engine))
-        or (config.proofreading.enabled and is_self_hosted(config.proofreading.provider))
+        or proofreads_on_server(config)
         or (config.review_runs and is_self_hosted(config.review.provider))
     )
 

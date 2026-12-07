@@ -513,12 +513,13 @@ def _attribute_findings(
     if not path.startswith(_ATTRIBUTE_PATHS) or node.value is None:
         return []
     targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-    if not any(isinstance(target, ast.Attribute) for target in targets):
+    fields = [target for target in targets if isinstance(target, ast.Attribute)]
+    if not fields:
         return []
     literal = _literal_parts(node.value)
     if " " not in literal or not any(character.isalpha() for character in literal):
         return []
-    finding = _finding(path, node.value, ast.unparse(targets[0]), ATTRIBUTE)
+    finding = _finding(path, node.value, ast.unparse(fields[0]), ATTRIBUTE)
     return [] if finding is None else [finding]
 
 

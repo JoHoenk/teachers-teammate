@@ -1,4 +1,4 @@
-"""One run: the folders it opens, the client it shares, and its file loop.
+"""One run: the folders it opens, the client that checks its model, and its file loop.
 
 :class:`RunBatch` is what one start over the selected files is: it refuses a run that may not
 write, opens the output folder's cache, builds this run's engines and hands each file to
@@ -67,7 +67,7 @@ from ._file import FileProcessor, FileProcessorDeps
 from ._files import run_files as _run_files_coordinator
 from ._freshness import CacheReconciliationService
 from ._output import OutputPlan, create_output_folder
-from ._parts import EngineJob, RunDependencies
+from ._parts import RunDependencies, ServerNotes
 from ._preprocess import PreprocessService
 from ._results import ProcessingResult
 from ._samples import RunStatsCollector, StepSampler
@@ -172,14 +172,14 @@ class RunBatch:
             self._refused(refusal)
             return RunSummary(error=refusal)
         start = self._prepare_run()
-        # One client for the whole run, built before the model check so that check can be
-        # abandoned by "Stop now" like any other request.
+        # The model check has a client of its own, built here so that "Stop now" abandons it like
+        # any other request.
         client, run_stats = self._ollama_client()
         unreadable = self._check_ocr_model(client)
         if unreadable is not None:
             return RunSummary(error=unreadable)
         try:
-            file_processor = self._setup_services(start.tmp_dir, start.cache, client, run_stats)
+            file_processor = self._setup_services(start.tmp_dir, start.cache, run_stats)
         except (ValueError, RuntimeError, ProviderNotAvailableError) as exc:
             said = message_of(exc)
             self._refused(said)
@@ -355,33 +355,25 @@ class RunBatch:
         self._emit(FirstToken(file=self._current_file, source_id=self._current_id()))
 
     def _ollama_client(self) -> tuple[RunClient, RunStatsCollector]:
-        """Return the one client every Ollama stage shares, and the collector it fills.
+        """Return the client that checks the reading model, and the collector this run fills.
 
-        It comes from the factory composition passes in, with this run's stop event — so "Stop
-        now" abandons the request being made, whichever stage made it.  What each request costs
-        is read off its answer, so the run's figures reach the collector through the engines and
-        the client keeps no sink of its own.
+        The client is the run's own, with this run's stop event — so "Stop now" abandons the
+        check like any other request — and it carries nothing else: the engines send through the
+        one client the root builds of their job.  What each request costs is read off its answer,
+        so the run's figures reach the collector through the engines and the client keeps no sink
+        of its own.
         """
         cfg = self._config
         run_stats = RunStatsCollector(
             cfg.ollama_url, self._deps.samples.add, clock=self._deps.clock
         )
-        # The client is the only place that sees a request waiting for the server, so it is where
-        # the run learns what the server is doing and when the answer really began: it is built
-        # with the run's two notes, not told them afterwards.
-        client = self._deps.client_factory(
-            cfg.ollama_url,
-            cancel_event=self._stop_event,
-            on_wait=self._waiting,
-            on_first_token=self._first_token,
-        )
+        client = self._deps.client_factory(cfg.ollama_url, cancel_event=self._stop_event)
         return client, run_stats
 
     def _setup_services(
         self,
         tmp_dir: Path,
         cache: OutputCache,
-        ollama_client: RunClient,
         run_stats: RunStatsCollector,
     ) -> FileProcessor:
         """Build all pipeline services and return a ready-to-use FileProcessor."""
@@ -389,8 +381,7 @@ class RunBatch:
         stages = self._stages
 
         anonymizer = stages.build_anonymizer_for_run()
-        job = self._engine_job(tmp_dir, ollama_client, anonymizer, run_stats)
-        engines = self._deps.engines_for(job)
+        engines = self._engines(tmp_dir, anonymizer, run_stats)
         page_reading = engines.reader(engines.read_spec(cfg))
 
         correction, evaluation = self._text_steps(engines)
@@ -436,30 +427,32 @@ class RunBatch:
             )
         )
 
-    def _engine_job(
+    def _engines(
         self,
         tmp_dir: Path,
-        client: RunClient,
         anonymizer: NameHider | None,
         stats: RunStatsCollector,
-    ) -> EngineJob:
-        """Return what this run's engines are assembled from: its client and what it carries."""
+    ) -> TextEngines:
+        """Return this run's engines: its server, its stop and what it carries into them.
+
+        The two notes are the run's own: the client the engines send through tells it what the
+        server is doing, and when an answer really began.
+        """
         cfg = self._config
         stages = self._stages
-        return EngineJob(
-            client=client,
+        return self._deps.jobs.run_engines(
+            cfg,
+            events=self._deps.events,
             tmp_dir=tmp_dir,
-            save_steps=cfg.debug,
-            refusal=stages.reading_refusal,
+            notes=ServerNotes(on_wait=self._waiting, on_first_token=self._first_token),
             added=JobAdditions(
                 stop_event=self._stop_event,
                 names=anonymizer,
                 sampler=StepSampler(stats),
                 figures=stats.record,
             ),
+            refusal=stages.reading_refusal,
             windows=stages.resolved_windows(),
-            timeout=float(cfg.ocr_timeout),
-            online=lambda provider, model: self._deps.llm_online(provider, model, cfg.ollama_url),
         )
 
     def _text_steps(self, engines: TextEngines) -> tuple[ProofreadText | None, Evaluator | None]:

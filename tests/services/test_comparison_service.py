@@ -954,7 +954,6 @@ def test_a_missing_provider_package_is_a_runtime_error(tmp_path: Path) -> None:
                 model_store=MagicMock(),
                 events=events,
                 samples=FileSpeedStore(tmp_path),
-                client_factory=OllamaClient,
                 locate=locate,
                 stop_event=stop_event,
             ),
@@ -991,7 +990,6 @@ def test_proofreading_switched_off_is_a_rows_words(tmp_path: Path) -> None:
                 model_store=MagicMock(),
                 events=events,
                 samples=FileSpeedStore(tmp_path),
-                client_factory=OllamaClient,
                 locate=locate,
                 stop_event=stop_event,
             ),
@@ -1228,13 +1226,56 @@ def test_a_stop_event_that_is_set_ends_the_request_of_a_local_model(tmp_path: Pa
             config,
             model_store=MagicMock(),
             samples=FileSpeedStore(tmp_path),
-            client_factory=OllamaClient,
             locate=locate,
             stop_event=event,
         )
 
         with pytest.raises(RunStoppedError):
             unit(TEXT, text_format="plain")
+
+
+def test_a_stop_as_a_model_is_asked_ends_that_attempt_as_stopped(tmp_path: Path) -> None:
+    """
+    Given  a comparison whose unit is built as a run builds it, and a teacher who presses Stop
+           at the moment the model is asked
+    When   the comparison comes back from that attempt
+    Then   it is stopped rather than failed and nothing is stored: the stop reaches the engines'
+           client, as it reaches a run's, and ends the request that is waiting
+    """
+    import threading  # noqa: PLC0415
+
+    event = threading.Event()
+    results = _Results()
+    with FakeOllama() as fake:
+        fake.install("qwen3:8b")
+        config = with_settings(
+            _config(tmp_path),
+            ollama_url=fake.url,
+            correction_model="qwen3:8b",
+            anonymization_enabled=False,
+        )
+        service = _service(
+            tmp_path,
+            unit=lambda config, *, events=None, stop_event=None: proofreading_unit(
+                config,
+                events=events,
+                samples=FileSpeedStore(tmp_path),
+                locate=locate,
+                stop_event=stop_event,
+            ),
+            results=results,
+        )
+
+        (ran,) = service.run(
+            config,
+            _source(),
+            [_candidate("qwen3:8b")],
+            hooks=JobHooks(stop_event=event, on_start=lambda _candidate: event.set()),
+        )
+
+    assert ran.stopped is True
+    assert ran.result is None and ran.failure is None
+    assert results.saved == {}
 
 
 def test_an_answer_made_with_other_settings_is_not_a_column(tmp_path: Path) -> None:

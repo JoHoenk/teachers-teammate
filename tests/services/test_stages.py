@@ -89,7 +89,7 @@ def _deps(**overrides: Any) -> RunDependencies:
         "samples": _UNUSED,
         "work_store": _UNUSED,
         "client_factory": _UNUSED,
-        "engines_for": _UNUSED,
+        "jobs": _UNUSED,
         "preparer_for": _UNUSED,
         "places_reader": _PlacesReader(),
         "model_files": FakeModelFiles(),
@@ -100,7 +100,6 @@ def _deps(**overrides: Any) -> RunDependencies:
         "monotonic": lambda: 0.0,
         "key_facts": _UNUSED,
         "locate": locate,
-        "llm_online": lambda *_args: False,
     }
     values.update(overrides)
     return RunDependencies(**values)

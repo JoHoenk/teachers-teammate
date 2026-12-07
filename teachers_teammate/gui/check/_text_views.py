@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from itertools import pairwise
 from typing import cast
 
-from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, Qt, Signal
 from PySide6.QtGui import (
     QAction,
     QColor,
@@ -49,6 +49,7 @@ from .._formatted_text import (
     render_html,
     style_of,
 )
+from .._timers import single_shot
 from . import _style
 from ._masking import Masking
 from ._plain_map import PlainMap
@@ -516,10 +517,7 @@ class _EditableView(CheckTextView):
         self.setReadOnly(False)
         self._formatting: list[QAction] = []
         self._stored = ""
-        self._timer = QTimer(self)
-        self._timer.setSingleShot(True)
-        self._timer.setInterval(EDIT_COMMIT_DELAY_MS)
-        self._timer.timeout.connect(self.flush)
+        self._timer = single_shot(self, EDIT_COMMIT_DELAY_MS, self.flush)
         self.textChanged.connect(self._on_changed)
         self.focus_lost.connect(self.flush)
 

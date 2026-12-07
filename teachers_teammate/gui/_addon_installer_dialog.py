@@ -7,6 +7,7 @@ import sys
 from typing import cast
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -63,7 +64,32 @@ class _InstallThread(LongJobThread):
         return txt.addon_failure_message(exc)
 
 
-class AddonInstallerDialog(QDialog):
+class _DialogWithRunningJob(QDialog):
+    """A dialog that starts a job on its own thread: it does not close while the job runs.
+
+    A close would leave the job reporting into widgets that are gone, so the window refuses it
+    until the job is done; the log keeps saying what the job does and the cancel button is the
+    way out.
+    """
+
+    _thread: LongJobThread | None = None
+
+    def reject(self) -> None:
+        if self._job_running():
+            return
+        super().reject()
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        if self._job_running():
+            event.ignore()
+            return
+        super().closeEvent(event)
+
+    def _job_running(self) -> bool:
+        return self._thread is not None and self._thread.isRunning()
+
+
+class AddonInstallerDialog(_DialogWithRunningJob):
     """Modal dialog that installs an optional addon package group at runtime.
 
     Emits ``installed(addon_name)`` on success so callers can refresh their UI.
@@ -76,7 +102,6 @@ class AddonInstallerDialog(QDialog):
         meta = _ADDON_META.get(addon, _ADDON_META[PRIVACY_ADDON_ID])
         self._addons = addons
         self._addon = addon
-        self._thread: _InstallThread | None = None
 
         self.setWindowTitle(meta["title"])
         self.setMinimumWidth(520)
@@ -147,23 +172,6 @@ class AddonInstallerDialog(QDialog):
         self._install_btn.setEnabled(True)
         self._install_btn.setText(txt.BUTTON_RETRY)
 
-    # ── guard against closing while installing ─────────────────────────────────
-
-    def reject(self) -> None:
-        if self._thread is not None and self._thread.isRunning():
-            # Don't close mid-install; let the thread finish.
-            return
-        super().reject()
-
-    def closeEvent(self, event: object) -> None:
-        from PySide6.QtGui import QCloseEvent  # noqa: PLC0415
-
-        if self._thread is not None and self._thread.isRunning():
-            if isinstance(event, QCloseEvent):
-                event.ignore()
-            return
-        super().closeEvent(event)  # ty: ignore[invalid-argument-type]  # event is typed object to match the overridden signature; QDialog.closeEvent wants QCloseEvent
-
     # ── non-frozen builds: show a pip command instead ─────────────────────────
 
     @staticmethod
@@ -183,7 +191,7 @@ class AddonInstallerDialog(QDialog):
 # ── The built-in reader's model files ──────────────────────────────────────────
 
 
-class ReaderDownloadDialog(QDialog):
+class ReaderDownloadDialog(_DialogWithRunningJob):
     """Modal dialog that downloads the built-in reader with a progress bar in MB.
 
     Emits ``downloaded()`` on success so callers can refresh what depends on it.  A subclass
@@ -199,7 +207,6 @@ class ReaderDownloadDialog(QDialog):
     def __init__(self, reader: ReaderService, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._reader = reader
-        self._thread: ReaderDownloadThread | None = None
 
         self.setWindowTitle(self._TITLE)
         self.setMinimumWidth(480)
@@ -267,20 +274,6 @@ class ReaderDownloadDialog(QDialog):
         self._cancel_btn.setEnabled(True)
         self._cancel_btn.setText(txt.BUTTON_CLOSE)
 
-    def reject(self) -> None:
-        if self._thread is not None and self._thread.isRunning():
-            return
-        super().reject()
-
-    def closeEvent(self, event: object) -> None:
-        from PySide6.QtGui import QCloseEvent  # noqa: PLC0415
-
-        if self._thread is not None and self._thread.isRunning():
-            if isinstance(event, QCloseEvent):
-                event.ignore()
-            return
-        super().closeEvent(event)  # ty: ignore[invalid-argument-type]  # event is typed object to match the overridden signature; QDialog.closeEvent wants QCloseEvent
-
 
 class PageModelsDownloadDialog(ReaderDownloadDialog):
     """Modal dialog that downloads the page models of the automatic image preparation."""
@@ -293,7 +286,7 @@ class PageModelsDownloadDialog(ReaderDownloadDialog):
 # ── spaCy model download ───────────────────────────────────────────────────────
 
 
-class SpacyModelDownloadDialog(QDialog):
+class SpacyModelDownloadDialog(_DialogWithRunningJob):
     """Modal dialog that downloads a spaCy model package at runtime.
 
     Emits ``model_downloaded(package_name)`` on success so callers can refresh
@@ -313,7 +306,6 @@ class SpacyModelDownloadDialog(QDialog):
         super().__init__(parent)
         self._anonymization = anonymization
         self._addons = addons
-        self._thread: ModelDownloadThread | None = None
         # No model given: preselect the one for the language this computer is set to.
         default_model = default_model or _model_for_system_language(self._anonymization)
 
@@ -391,20 +383,6 @@ class SpacyModelDownloadDialog(QDialog):
         self._download_btn.setEnabled(True)
         self._download_btn.setText(txt.BUTTON_RETRY)
         self._model_combo.setEnabled(True)
-
-    def reject(self) -> None:
-        if self._thread is not None and self._thread.isRunning():
-            return
-        super().reject()
-
-    def closeEvent(self, event: object) -> None:
-        from PySide6.QtGui import QCloseEvent  # noqa: PLC0415
-
-        if self._thread is not None and self._thread.isRunning():
-            if isinstance(event, QCloseEvent):
-                event.ignore()
-            return
-        super().closeEvent(event)  # ty: ignore[invalid-argument-type]  # event is typed object to match the overridden signature; QDialog.closeEvent wants QCloseEvent
 
     @staticmethod
     def is_available() -> bool:

@@ -142,7 +142,7 @@ def test_main_window_file_done_shows_how_the_finished_results_were_sent(
         },
     )
     cfg = make_config(tmp_path)
-    monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
+    monkeypatch.setattr(main_window._config_panel.values, "to_config", lambda: cfg)
     monkeypatch.setattr(
         main_window._services.documents,
         "queue_entries",

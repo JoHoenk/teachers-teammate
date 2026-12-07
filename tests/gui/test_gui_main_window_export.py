@@ -575,7 +575,7 @@ def test_main_window_probes_this_computer_in_the_background_for_the_cache_keys(
            shown again with the keys of the detected computer once it has finished
     """
     cfg = make_config(tmp_path)
-    monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
+    monkeypatch.setattr(main_window._config_panel.values, "to_config", lambda: cfg)
     service = main_window._services
     loads: list[int] = []
     monkeypatch.setattr(service.documents, "queue_entries", lambda *_a, **_k: loads.append(1) or [])

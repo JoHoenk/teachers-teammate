@@ -200,7 +200,7 @@ class SetupAssistant(QWizard):
             page.shutdown()
         self._round.detach()
         if not self._committed:
-            discard_key_drafts(self._drafts, self._context.ai.providers)
+            discard_key_drafts(self._drafts, self._context.ai.models)
         super().done(result)
 
     # ── the window's look ─────────────────────────────────────────────────────

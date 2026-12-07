@@ -3,7 +3,9 @@
 What changes per batch lives here: the documents, the language, which steps run, their
 instructions, and where the results go.  What is set up once (which AI models, scan
 quality, privacy rules, this computer, add-ons) is edited in the Settings window and stored
-in ``_settings_dict`` alongside.
+alongside.  The values the steps hold, and the run they make, are
+:class:`~teachers_teammate.gui._panel_values.PanelValues`: the panel shows them, and answers no
+rule of its own.
 """
 
 from __future__ import annotations
@@ -11,7 +13,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 import dataclasses
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
@@ -35,24 +37,22 @@ from ..application.correction_options import (
     proofreading_prompts,
 )
 from ..application.data_flow import ticked_steps
-from ..config import Config, OutputConfig
-from ..domain.anonymization import SECONDARY_MODEL_NONE, AnonymizerConfig
+from ..config import Config
+from ..domain.anonymization import AnonymizerConfig
 from ..domain.correction_policy import LEVELS, CorrectionOutput
 from ..domain.correction_prompts import NOTES_LIMIT
 from ..domain.data_location import STAGE_ANONYMIZATION, DataFlow
 from ..domain.install_item import InstallItem
-from ..domain.language import LANGUAGES, Language
+from ..domain.language import LANGUAGES
 from ..domain.ocr_engines import reads_with_model
-from ..domain.output_files import FolderProblem, folder_problem
 from ..domain.stages import Stage
-from ..settings_schema import DEFAULTS, normalize_notes, normalize_settings
-from ..texts import dialogs as dlg
+from ..settings_schema import DEFAULTS, normalize_settings
 from ..texts import main_window as win
 from ..texts import privacy as privacy_text
 from ..texts import prompts as prompt_text
 from ..texts import run as run_text
 from ..texts.privacy import uses_tooltip
-from . import _anonymizer_settings, _theme
+from . import _theme
 from ._busy import set_combo
 from ._data_flow_summary import (
     DataFlowSummary,
@@ -62,6 +62,7 @@ from ._data_flow_summary import (
     uses_line,
 )
 from ._input_selection import InputSelection, SelectionHooks
+from ._panel_values import PanelValues
 from ._prompt_editor import PromptEditor
 from ._results_step import (
     ResultsHooks,
@@ -71,7 +72,6 @@ from ._results_step import (
 )
 from ._stage_guard import GuardHooks, StageGuard
 from ._step_section import separator, step_header
-from ._types import SettingsDict
 from ._window_services import PanelServices
 from .settings._page import FOCUS_OCR, FOCUS_PROOFREADING, FOCUS_REVIEW, SettingsPage
 
@@ -283,27 +283,13 @@ class _ProofreadingDialog(QDialog):
         self._prompts_view.setPlainText(prompt_text.prompts_block(steps))
 
 
-def config_or_lookup(
-    panel: ConfigPanel, *, when_complete: Callable[[Config], None] | None = None
-) -> Config:
-    """Return the panel's :meth:`~ConfigPanel.to_config`, or its lookup config.
-
-    A setting that is not valid yet (no output folder) must not hide stored results: reading the
-    store needs no more than the lookup config does, so a queue the teacher can still see is not
-    a run.  *when_complete* is called with a config a run could start with, and not with the
-    lookup one — the window asks about this computer's card only then.
-    """
-    try:
-        config = panel.to_config()
-    except ValueError:
-        return panel.lookup_config()
-    if when_complete is not None:
-        when_complete(config)
-    return config
-
-
 class ConfigPanel(QScrollArea):
-    """Left-hand panel: main pipeline configuration as a numbered workflow."""
+    """Left-hand panel: main pipeline configuration as a numbered workflow.
+
+    A facade over its sections: the documents row, the Results step and the requirement guard are
+    objects of their own, and the settings they and the boxes write are
+    :attr:`values` — so what a run would be is never spelled twice.
+    """
 
     paths_changed = Signal()
     anonymizer_configure_requested = Signal(str, object)  # language, AnonymizerConfig
@@ -329,10 +315,6 @@ class ConfigPanel(QScrollArea):
         self.setMinimumWidth(340)
         self.setMaximumWidth(420)
 
-        # The one store of every setting: the widgets write their key here on change, and
-        # ``to_dict`` is this dict plus the input folder.
-        self._settings_dict: SettingsDict = self._initial_settings()
-
         inner = QWidget()
         self._layout = QVBoxLayout(inner)
         self._layout.setContentsMargins(8, 8, 8, 8)
@@ -343,7 +325,10 @@ class ConfigPanel(QScrollArea):
         self._selection = InputSelection(
             SelectionHooks(changed=self.paths_changed.emit, dialog_parent=self), self
         )
-        self._results = ResultsStep(self._results_hooks(), self)
+        # The one store of every setting: the widgets write their key here on change, and
+        # ``to_dict`` is these values plus the input folder.
+        self.values = PanelValues.defaults(self._selection.folder)
+        self.results = ResultsStep(self._results_hooks(), self)
         self._stage_guard = StageGuard(self._guard_hooks(), self)
         self._layout.addWidget(self._data_flow_summary)
         self._layout.addWidget(separator())
@@ -365,50 +350,6 @@ class ConfigPanel(QScrollArea):
         self._update_correction_visibility()
         self._loading = False
         self.refresh_data_flow()
-
-    def _initial_settings(self) -> SettingsDict:
-        """Return the settings a fresh panel holds: the defaults, and the empty paths."""
-        settings: SettingsDict = {
-            "ocr_engine": DEFAULTS["ocr_engine"],
-            "ocr_model": DEFAULTS["ocr_model"],
-            "ollama_url": DEFAULTS["ollama_url"],
-            "hardware_profile": DEFAULTS["hardware_profile"],
-            "ocr_timeout": DEFAULTS["ocr_timeout"],
-            "recognition_enabled": DEFAULTS["recognition_enabled"],
-            "preprocess_method": DEFAULTS["preprocess_method"],
-            "pdf_render_dpi": DEFAULTS["pdf_render_dpi"],
-            "pdf_text_layer": DEFAULTS["pdf_text_layer"],
-            "language": DEFAULTS["language"],
-            "correction_provider": DEFAULTS["correction_provider"],
-            "correction_model": DEFAULTS["correction_model"],
-            "correction_level": DEFAULTS["correction_level"],
-            "correction_notes": DEFAULTS["correction_notes"],
-            "explanation_language": DEFAULTS["explanation_language"],
-            "correction_output": DEFAULTS["correction_output"],
-            "evaluate_provider": DEFAULTS["evaluate_provider"],
-            "evaluate_model": DEFAULTS["evaluate_model"],
-            # "" = the built-in instructions, never copied, so a code change still applies.
-            "evaluate_prompt": "",
-            "output": "",
-            "docx_format": DEFAULTS["docx_format"],
-            "docx_enabled": DEFAULTS["docx_enabled"],
-            "text_enabled": DEFAULTS["text_enabled"],
-            "text_anonymized_enabled": DEFAULTS["text_anonymized_enabled"],
-            "evaluation_enabled": DEFAULTS["evaluation_enabled"],
-            "anonymization_enabled": DEFAULTS["anonymization_enabled"],
-            "debug": DEFAULTS["debug"],
-            "keep_awake": DEFAULTS["keep_awake"],
-            "check_for_updates": DEFAULTS["check_for_updates"],
-            "results_keep_days": DEFAULTS["results_keep_days"],
-            "log_detail": DEFAULTS["log_detail"],
-        }
-        settings["anonymizer_primary_model"] = None
-        # SECONDARY_MODEL_AUTO by default; SECONDARY_MODEL_NONE = the user chose "(none)".
-        settings["anonymizer_secondary_model"] = DEFAULTS["anonymizer_secondary_model"]
-        settings["anonymizer_patterns"] = None
-        settings["anonymizer_hide"] = None
-        settings["anonymizer_keep"] = None
-        return settings
 
     # ── hooks ─────────────────────────────────────────────────────────────────────
 
@@ -564,20 +505,20 @@ class ConfigPanel(QScrollArea):
                 win.STEP_RESULTS_TOOLTIP,
             )
         )
-        self._layout.addWidget(self._results.root)
+        self._layout.addWidget(self.results.root)
 
     # ── results step ──────────────────────────────────────────────────────────────
 
     def _on_results_widget_changed(self) -> None:
         """Store the Results choices and tell the main window."""
-        self._store_results(self._results.values())
+        self._store_results(self.results.values())
         if not self._loading:
             self.results_changed.emit()
 
     def _on_output_dir_edited(self) -> None:
         """Store a new results folder, which the data-flow box depends on."""
-        values = self._results.values()
-        if values.output == str(self._settings_dict.get("output", "") or "").strip():
+        values = self.results.values()
+        if values.output == str(self.values.get("output", "") or "").strip():
             return  # the folder was chosen again, nothing to store
         self._store_results(values)
         self.refresh_data_flow()
@@ -586,19 +527,7 @@ class ConfigPanel(QScrollArea):
 
     def _store_results(self, values: ResultsValues) -> None:
         """Write the Results step into the settings dict, which is the one store."""
-        self._settings_dict.update(cast("SettingsDict", values.as_settings()))
-
-    def _settings(self) -> dict[str, Any]:
-        """Return the settings dict as a plain dict, for helpers that take one by key."""
-        return cast("dict[str, Any]", self._settings_dict)
-
-    def results_problem(self) -> bool:
-        """Return whether a file output is on but no folder to write it to is chosen."""
-        return self._results.problem()
-
-    def choose_output_dir(self) -> None:
-        """Ask for the results folder (the "…" button and the readiness line's "Choose…")."""
-        self._results.choose()
+        self.values.update(values.as_settings())
 
     # ── input selection ───────────────────────────────────────────────────────────
 
@@ -614,7 +543,7 @@ class ConfigPanel(QScrollArea):
 
     def _proofreading_prompts(self, corrections_only: bool) -> tuple[tuple[str, str], ...]:
         """Return the prompts the AI is asked for, for the dialog's read-only section."""
-        base = self.lookup_config()
+        base = self.values.lookup_config()
         config = dataclasses.replace(
             base,
             proofreading=dataclasses.replace(
@@ -625,10 +554,10 @@ class ConfigPanel(QScrollArea):
         return proofreading_prompts(config)
 
     def _on_configure_correction_prompt(self) -> None:
-        settings = self._settings_dict
+        settings = self.values
         dialog = _ProofreadingDialog(
             prompt_text.CORRECTION_PROMPT_DIALOG_TITLE,
-            self.get_correction_notes(),
+            self.values.get_correction_notes(),
             self._proofreading_prompts,
             self,
             explanations=(
@@ -638,7 +567,7 @@ class ConfigPanel(QScrollArea):
             skip_task_text=bool(settings.get("skip_task_text", DEFAULTS["skip_task_text"])),
         )
         if dialog.exec() == QDialog.DialogCode.Accepted:
-            self.set_correction_notes(dialog.notes())
+            self.values.set_correction_notes(dialog.notes())
             self.update_settings(dialog.option_values())
             self.instructions_changed.emit()
 
@@ -649,25 +578,25 @@ class ConfigPanel(QScrollArea):
     def _on_configure_evaluation_prompt(self) -> None:
         dialog = _PromptDialog(
             prompt_text.EVALUATION_PROMPT_DIALOG_TITLE,
-            self.get_evaluation_prompt(),
+            self.values.get_evaluation_prompt(),
             self,
             builtin_text=str(DEFAULTS["evaluate_prompt"]),
             fixed_text=self._evaluation_fixed_text(),
         )
         if dialog.exec() == QDialog.DialogCode.Accepted:
-            self.set_evaluation_prompt(dialog.prompt())
+            self.values.set_evaluation_prompt(dialog.prompt())
             self.instructions_changed.emit()
 
     # ── language change ───────────────────────────────────────────────────────────
 
     def _on_language_changed(self, _language: str) -> None:
         """Store the language and re-render what it decides: the models and the data flow."""
-        self._settings_dict["language"] = self._language.currentText().strip()
+        self.values["language"] = self._language.currentText().strip()
         self.refresh_data_flow()
 
     def _on_level_changed(self, level: str) -> None:
         """Store the CEFR level the teacher picked."""
-        self._settings_dict["correction_level"] = level
+        self.values["correction_level"] = level
 
     # ── visibility updates ────────────────────────────────────────────────────────
 
@@ -679,7 +608,7 @@ class ConfigPanel(QScrollArea):
         """
         if self._loading:
             return
-        config = self.lookup_config()
+        config = self.values.lookup_config()
         # Ask once: the box shows the ticked steps, the lines under the steps show every step.
         steps = self._services.data_flow.describe_steps(config)
         self._data_flow = ticked_steps(
@@ -736,7 +665,7 @@ class ConfigPanel(QScrollArea):
 
     def _on_recognition_changed(self, checked: bool) -> None:
         """The teacher switched text recognition on or off."""
-        self._settings_dict["recognition_enabled"] = checked
+        self.values["recognition_enabled"] = checked
         self.refresh_data_flow()
         # The note belongs to the old state; the readiness check that follows says what is
         # skipped (or not needed) now.
@@ -771,7 +700,7 @@ class ConfigPanel(QScrollArea):
         self._recognition_enabled.setChecked(True)
 
     def _update_correction_visibility(self, checked: bool = True) -> None:
-        self._settings_dict["correction_enabled"] = checked
+        self.values["correction_enabled"] = checked
         self._sync_review_enabled()
         self.refresh_data_flow()
         if not checked:
@@ -793,7 +722,7 @@ class ConfigPanel(QScrollArea):
         self._evaluation_enabled.setToolTip("" if proofreading else win.REVIEW_NEEDS_PROOFREADING)
 
     def _on_evaluation_enabled_changed(self, checked: bool) -> None:
-        self._settings_dict["evaluation_enabled"] = checked
+        self.values["evaluation_enabled"] = checked
         self.refresh_data_flow()
         if checked:
             self._guard_stage(Stage.EVALUATION)
@@ -807,34 +736,22 @@ class ConfigPanel(QScrollArea):
         self._anonymization_enabled.setChecked(enabled)
 
     def _on_anonymization_changed(self, checked: bool = True) -> None:
-        self._settings_dict["anonymization_enabled"] = checked
+        self.values["anonymization_enabled"] = checked
         self.refresh_data_flow()
         if checked:
             self._guard_stage("anonymizer")
 
-    def build_anonymizer_config(self) -> AnonymizerConfig | None:
-        """Build an :class:`AnonymizerConfig` from the current settings dict.
-
-        Centralised here so callers (this panel and the main window's privacy
-        preview) do not each rebuild the config from raw settings keys.
-        """
-        return _anonymizer_settings.build(self._settings_dict)
-
     def _on_configure_anonymizer(self) -> None:
         language = self._language.currentText().strip()
-        self.anonymizer_configure_requested.emit(language, self.build_anonymizer_config())
+        self.anonymizer_configure_requested.emit(language, self.values.build_anonymizer_config())
 
     def anonymizer_context(self) -> tuple[str, AnonymizerConfig | None]:
         """Return ``(document language, current AnonymizerConfig)`` for the privacy dialog."""
-        return self._language.currentText().strip(), self.build_anonymizer_config()
+        return self._language.currentText().strip(), self.values.build_anonymizer_config()
 
     def request_anonymizer_config(self) -> None:
         """Emit anonymizer_configure_requested (called from the menu action)."""
         self._on_configure_anonymizer()
-
-    def update_anonymizer_config(self, config: AnonymizerConfig) -> None:
-        """Write an updated AnonymizerConfig back into the settings dict."""
-        _anonymizer_settings.store(self._settings(), config)
 
     # ── public API ────────────────────────────────────────────────────────────────
 
@@ -859,89 +776,12 @@ class ConfigPanel(QScrollArea):
         self._selection.set_files(paths)
         self.paths_changed.emit()
 
-    def get_correction_notes(self) -> str:
-        """Return the notes the teacher added for the AI."""
-        return str(self._settings_dict.get("correction_notes", ""))
-
-    def set_correction_notes(self, text: str) -> None:
-        """Update the notes for the AI (as the options dialog does on OK)."""
-        self._settings_dict["correction_notes"] = normalize_notes(text)
-
-    def get_evaluation_prompt(self) -> str:
-        """Return the current evaluation system prompt text."""
-        return str(self._settings_dict.get("evaluate_prompt", ""))
-
-    def set_evaluation_prompt(self, text: str) -> None:
-        """Update the evaluation system prompt (as the instructions dialog does on OK)."""
-        self._settings_dict["evaluate_prompt"] = text
-
-    def get_output_dir(self) -> str:
-        """Return the configured output directory (set in the Results step)."""
-        return str(self._settings_dict.get("output", "")).strip()
-
-    def get_settings_dict(self) -> dict:
-        """Return a copy of the settings (what the Settings window shows and edits)."""
-        return dict(self._settings_dict)
-
-    def lookup_language(self) -> Language:
-        """Return the document language currently chosen in the panel."""
-        return Language(self._language.currentText())
-
     def update_settings(self, settings: Mapping[str, Any]) -> None:
         """Apply values returned by the Settings window (or another source of settings)."""
         # Callers pass all keys or only a subset (e.g. just ``ollama_url``).
-        self._settings_dict.update(cast("SettingsDict", settings))
-        self._results.apply(ResultsValues.from_settings(self._settings_dict))
+        self.values.update(settings)
+        self.results.apply(ResultsValues.from_settings(self.values))
         self.refresh_data_flow()
-
-    def to_config(self) -> Config:
-        """Build and return a Config from current field values."""
-        return self._build(strict=True)
-
-    def lookup_config(self) -> Config:
-        """Return a Config of the live panel values for requirement lookups.
-
-        Unlike :meth:`to_config` it needs no valid input/output folder, so it also works at
-        start-up and before a folder was chosen.  Every other field is the same, so a lookup
-        and a run never disagree about the state folder or about a stage's settings.
-        """
-        return self._build(strict=False)
-
-    def _folders_problem(self) -> FolderProblem | None:
-        """Return why a run cannot start with the folders as shown, or ``None``."""
-        values = self.to_dict()
-        input_text = str(values.get("input", ""))
-        return folder_problem(
-            input_text,
-            str(values.get("output", "")),
-            input_exists=(Path(input_text) if input_text else Path(".")).is_dir(),
-            writes_output_files=OutputConfig.from_settings(values).writes_output_files,
-        )
-
-    def _build(self, *, strict: bool) -> Config:
-        """Build the Config of the live panel values; *strict* validates the folders."""
-        values = self.to_dict()
-        input_text = str(values.get("input", ""))
-        output_text = str(values.get("output", ""))
-        input_dir = Path(input_text) if input_text else Path(".")
-        if strict:
-            problem = self._folders_problem()
-            if problem is not None:
-                raise ValueError(dlg.folder_problem_text(problem, input_text=input_text))
-        config = Config.from_settings(
-            values,
-            input_dir=input_dir,
-            output_dir=Path(output_text) if output_text else input_dir,
-            # The GUI is intentionally always-recursive; no toggle is exposed.
-            recursive=True,
-        )
-        if config.review.enabled and not config.review_runs:
-            # The tick stays in the settings; the config is what runs, so a run does not report
-            # a review the panel already shows as off.
-            config = dataclasses.replace(
-                config, review=dataclasses.replace(config.review, enabled=False)
-            )
-        return config
 
     def load_from_dict(self, values: Mapping[str, object]) -> None:
         """Populate fields from a mapping (e.g. loaded from ocr.toml).
@@ -963,13 +803,13 @@ class ConfigPanel(QScrollArea):
             if path.is_dir():
                 self._selection.set_folder(path)
         if "output" in loaded:
-            self._settings_dict["output"] = str(loaded["output"])
+            self.values["output"] = str(loaded["output"])
 
         self._load_prompts_and_language(loaded)
 
         if "recognition_enabled" in loaded:
             self._recognition_enabled.setChecked(bool(loaded["recognition_enabled"]))
-            self._settings_dict["recognition_enabled"] = self._recognition_enabled.isChecked()
+            self.values["recognition_enabled"] = self._recognition_enabled.isChecked()
         if "correction_enabled" in loaded:
             self._correction_enabled.setChecked(bool(loaded["correction_enabled"]))
         if "anonymization_enabled" in loaded:
@@ -978,7 +818,7 @@ class ConfigPanel(QScrollArea):
             self._evaluation_enabled.setChecked(bool(loaded["evaluation_enabled"]))
 
         self._apply_settings_dict_values(loaded)
-        self._results.apply(ResultsValues.from_settings(self._settings_dict))
+        self.results.apply(ResultsValues.from_settings(self.values))
 
         self._update_correction_visibility(self._correction_enabled.isChecked())
         self._sync_review_enabled()
@@ -992,10 +832,10 @@ class ConfigPanel(QScrollArea):
         self._language.currentTextChanged.disconnect(self._on_language_changed)
         try:
             if "correction_notes" in values:
-                self._settings_dict["correction_notes"] = values["correction_notes"]
+                self.values["correction_notes"] = values["correction_notes"]
             if "evaluate_prompt" in values:
                 # "" = the built-in default; a saved copy of it means the same.
-                self._settings_dict["evaluate_prompt"] = values["evaluate_prompt"]
+                self.values["evaluate_prompt"] = values["evaluate_prompt"]
             if "correction_level" in values:
                 set_combo(self._correction_level, str(values["correction_level"]))
             if "language" in values:
@@ -1009,7 +849,7 @@ class ConfigPanel(QScrollArea):
         for key, value in values.items():
             if key in _WIDGET_KEYS or key in _UNSTORED_KEYS:
                 continue
-            self._settings_dict[key] = value
+            self.values[key] = value
 
     def _stage_checkbox(self, stage: str) -> QCheckBox:
         """Return the enable checkbox of pipeline *stage*."""
@@ -1026,11 +866,11 @@ class ConfigPanel(QScrollArea):
         return GuardHooks(
             checks=self._services.run_checks,
             providers=self._services.providers,
-            config=self.lookup_config,
+            config=self.values.lookup_config,
             loading=lambda: self._loading,
             checkbox=self._stage_checkbox,
             unticked=self._on_stage_unticked,
-            language=self.lookup_language,
+            language=self.values.lookup_language,
             open_settings=self._open_settings_page,
             dialog_parent=self,
         )
@@ -1051,24 +891,9 @@ class ConfigPanel(QScrollArea):
 
     def _on_stage_unticked(self, stage: str) -> None:
         """Store the unticked *stage* and re-render what its state decides."""
-        self._settings()[_STAGE_KEYS[stage]] = False
+        self.values[_STAGE_KEYS[stage]] = False
         self._sync_review_enabled()
         self.refresh_data_flow()  # signals were blocked: the box must be told itself
 
     def restore_defaults(self) -> None:
         self.load_from_dict(DEFAULTS)
-
-    def to_dict(self) -> dict:
-        """Return current values as a TOML-compatible settings dict.
-
-        The settings dict plus the input folder: every widget writes its key there, so this is
-        the whole state of the panel.  Note: the GUI is intentionally always-recursive (see
-        :meth:`to_config`), so ``recursive`` is deliberately not persisted — writing it would
-        imply a toggle the GUI does not expose.
-        """
-        values = dict(self._settings_dict)
-        values["input"] = self.get_input_dir()
-        if values.get("anonymizer_secondary_model") is None:
-            # None is skipped when writing the file, so an explicit "(none)" would be lost.
-            values["anonymizer_secondary_model"] = SECONDARY_MODEL_NONE
-        return values

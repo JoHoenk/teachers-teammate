@@ -15,7 +15,10 @@ from tests.fakes.fake_hardware_probe import FakeHardwareProbe, as_hardware_probe
 from tests.fakes.fake_ollama_server import FakeOllamaServer, service_over, snapshot_of
 
 from .._places import locate
-from teachers_teammate.application.ai_resources import ModelRecommendationService, ProviderService
+from teachers_teammate.application.ai_resources import (
+    ModelRecommendationService,
+    ProviderModels,
+)
 from tests.conftest import make_api_keys
 from tests.fakes.fake_provider_plugins import FakeProviderPlugins
 from tests.fakes.fake_secret_store import FakeSecretStore
@@ -44,15 +47,12 @@ def _effective_model(provider: str, model: str) -> str:
     return model or default_model(provider)
 
 
-def _providers(
-    server: FakeOllamaServer, online: FakeProviderPlugins | None = None
-) -> ProviderService:
-    """Return the provider service over the same scripted server, as the app wires it."""
-    return ProviderService(
+def _models(server: FakeOllamaServer, online: FakeProviderPlugins | None = None) -> ProviderModels:
+    """Return the provider models over the same scripted server, as the app wires them."""
+    return ProviderModels(
         ollama=service_over(server),
         credentials=make_api_keys(FakeSecretStore()),
         online=online or FakeProviderPlugins(),
-        importable=frozenset,
     )
 
 
@@ -70,11 +70,11 @@ def _service(
 def _service_over(
     scripted: FakeOllamaServer,
     *,
-    providers: ProviderService | None = None,
+    models: ProviderModels | None = None,
     machine_factor: float | None = None,
     hardware: FakeHardwareProbe | None = None,
 ) -> ModelRecommendationService:
-    """Return the service over *scripted*, with the providers of the same server by default."""
+    """Return the service over *scripted*, with the models of the same server by default."""
     return ModelRecommendationService(
         effective_model=_effective_model,
         machine_factor=(
@@ -82,7 +82,7 @@ def _service_over(
         ),
         hardware=as_hardware_probe(hardware if hardware is not None else FakeHardwareProbe()),
         ollama=service_over(scripted),
-        providers=providers or _providers(scripted),
+        models=models or _models(scripted),
         locate=locate,
     )
 
@@ -460,7 +460,7 @@ def test_the_context_choice_resolves_the_models_a_run_would_use() -> None:
         effective_model=effective_model,
         hardware=as_hardware_probe(FakeHardwareProbe()),
         ollama=service_over(server),
-        providers=_providers(server),
+        models=_models(server),
         locate=locate,
     )
     settings: Mapping[str, object] = {
@@ -526,7 +526,7 @@ def test_an_online_service_is_listed_at_once_and_remembered() -> None:
     """
     server = FakeOllamaServer()
     online = FakeProviderPlugins(lambda *_a, **_k: ModelListing(["gpt-a", "gpt-b"]))
-    service = _service_over(server, providers=_providers(server, online))
+    service = _service_over(server, models=_models(server, online))
     reported: list[int] = []
 
     assert service.cached_models_to_pick("openai", base_url=_URL) is None

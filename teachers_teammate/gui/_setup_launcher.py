@@ -85,9 +85,11 @@ class SetupLauncher(QObject):
 
         language = ""
         if first_start:
-            language = self._services.setup.system_language() or self._panel.lookup_language()
+            language = (
+                self._services.setup.system_language() or self._panel.values.lookup_language()
+            )
         context = SetupContext(
-            settings=self._panel.get_settings_dict(),
+            settings=dict(self._panel.values),
             ai=self._services.ai,
             ollama=self._services.ollama,
             addons=self._services.addons,
@@ -160,7 +162,7 @@ class SetupLauncher(QObject):
     def _apply_first_start_model_settings(self) -> None:
         """Start first-start hardware detection in the background."""
         recommendations = self._services.ai.recommendations
-        ollama_url = normalize_saved_ollama_url(self._panel.get_settings_dict().get("ollama_url"))
+        ollama_url = normalize_saved_ollama_url(self._panel.values.get("ollama_url"))
         # Detection must never get in the way of starting the app: any failure
         # simply leaves the static defaults in place.
         self._first_run_task.submit(
@@ -172,7 +174,7 @@ class SetupLauncher(QObject):
         """Replace untouched static defaults with the best models for the profile."""
         if error is not None or not isinstance(detection, HardwareDetection):
             return
-        settings = self._panel.get_settings_dict()
+        settings = dict(self._panel.values)
         best = self._services.ai.recommendations.first_run_model_settings(
             detection.profile,
             system_memory_gb=detection.system_memory_gb,

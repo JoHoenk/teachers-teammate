@@ -64,7 +64,7 @@ from ...exceptions import OllamaUnreachableError
 from ...run_rules import resolve_run_windows
 from ...settings_schema import DEFAULTS
 from ..ports import HardwareProbe
-from ._providers import ProviderService
+from ._models import ProviderModels
 from ._servers import OllamaServerService
 
 _logger = logging.getLogger(__name__)
@@ -104,7 +104,7 @@ class ModelRecommendationService:
         machine_factor: Callable[[str, ModelCategory], float | None] | None = None,
         hardware: HardwareProbe,
         ollama: OllamaServerService,
-        providers: ProviderService,
+        models: ProviderModels,
         locate: ServerLocator,
     ) -> None:
         """Create the service.
@@ -120,14 +120,14 @@ class ModelRecommendationService:
                 probe runs once per process, however often the URL changes.
             ollama: The server the models live on: what a model the catalogue does not know
                 can do.
-            providers: The services and their model lists, which a picker fills itself with
+            models: The model lists of the services, which a picker fills itself with
                 (:meth:`models_to_pick`).
             locate: Whose computer an Ollama address is, so a server elsewhere is not sized
                 against the memory of this one.
         """
         self._effective_model = effective_model
         self._ollama = ollama
-        self._providers = providers
+        self._models = models
         self._locate = locate
         self._machine_factor_of = machine_factor or (lambda _url, _category: None)
         self._hardware = hardware
@@ -376,7 +376,7 @@ class ModelRecommendationService:
         before that starts.  Meant for a background thread: the classification may wait for a
         server.
         """
-        listing = self._providers.list_provider_models_checked(provider, base_url=base_url)
+        listing = self._models.list_provider_models_checked(provider, base_url=base_url)
         if not is_self_hosted(provider):
             return listing
         report(len(listing.models))
@@ -391,7 +391,7 @@ class ModelRecommendationService:
         """
         if is_self_hosted(provider):
             return None
-        return self._providers.get_cached_listing(provider, base_url=base_url)
+        return self._models.get_cached_listing(provider, base_url=base_url)
 
     def rate_ollama_models(
         self,

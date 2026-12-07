@@ -98,7 +98,7 @@ class RunStartController(QObject):
             return
         self._hooks.run_session.from_check = False
         try:
-            config = self._view.config_panel.to_config()
+            config = self._view.config_panel.values.to_config()
         except ValueError as exc:
             show_failure(self._view.window, dlg.configuration_error(str(exc)), exc)
             return
@@ -275,7 +275,7 @@ class RunStartController(QObject):
             self._hooks.run_controller.warn_busy()
             return
         try:
-            config = self._view.config_panel.to_config()
+            config = self._view.config_panel.values.to_config()
         except ValueError as exc:
             show_failure(self._view.window, dlg.configuration_error(str(exc)), exc)
             return

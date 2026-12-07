@@ -28,9 +28,7 @@ def _nothing(_names) -> frozenset[str]:
 def _providers(*, store: FakeSecretStore | None = None, importable=frozenset) -> ProviderService:
     """Return the provider service as the app wires it, over a scripted server and key store."""
     return ProviderService(
-        ollama=service_over(FakeOllamaServer()),
         credentials=make_api_keys(store or FakeSecretStore(), environment=lambda _name: None),
-        online=FakeProviderPlugins(),
         importable=importable,
     )
 

@@ -111,13 +111,13 @@ def test_a_document_opens_although_the_settings_are_not_valid_yet(
     Then   it is shown, because reading stored results needs no valid run settings
     """
     [a] = stored("a.png", raw="what was read")
-    cfg = main_window._config_panel.to_config()
+    cfg = main_window._config_panel.values.to_config()
 
     def _invalid():
         raise ValueError("no output folder")
 
-    monkeypatch.setattr(main_window._config_panel, "to_config", _invalid)
-    monkeypatch.setattr(main_window._config_panel, "lookup_config", lambda: cfg)
+    monkeypatch.setattr(main_window._config_panel.values, "to_config", _invalid)
+    monkeypatch.setattr(main_window._config_panel.values, "lookup_config", lambda: cfg)
 
     assert main_window._check_controller.load(a) is True
     assert "what was read" in main_window._check_controller.page.body.read_view.toPlainText()
@@ -142,7 +142,7 @@ def test_a_stored_edit_reads_the_document_state_once(main_window, monkeypatch, s
 
     monkeypatch.setattr(main_window._services.documents, "load_view", _counting)
 
-    main_window._check_controller.on_corrected_text_edited("corr edited")
+    main_window._check_controller.edits.on_corrected_text_edited("corr edited")
 
     assert calls == ["load_view"]
 
@@ -159,9 +159,9 @@ def test_check_controller_ocr_edit_is_stored_as_the_teachers_work(main_window, s
     main_window._results_table.selectRow(0)
     main_window._check_controller.open_document(source_id)
 
-    main_window._check_controller.on_transcription_edited("row old")
+    main_window._check_controller.edits.on_transcription_edited("row old")
 
-    cfg = main_window._config_panel.to_config()
+    cfg = main_window._config_panel.values.to_config()
     state = StateRepository(resolve_artifact_dir(cfg.output_dir) / "state").load(source)
     assert state is not None
     assert state.reading == "raw old"
@@ -203,9 +203,9 @@ def test_a_reading_fix_away_from_a_correction_keeps_the_proofreading(main_window
     main_window._results_table.selectRow(0)
     main_window._check_controller.open_document(source_id)
 
-    main_window._check_controller.on_transcription_edited("Sie have a dog.")
+    main_window._check_controller.edits.on_transcription_edited("Sie have a dog.")
 
-    cfg = main_window._config_panel.to_config()
+    cfg = main_window._config_panel.values.to_config()
     state = StateRepository(resolve_artifact_dir(cfg.output_dir) / "state").load(source)
     assert state is not None
     assert state.correction_done is True
@@ -240,9 +240,9 @@ def test_a_reading_fix_inside_a_correction_takes_the_proofreading(main_window, s
     main_window._results_table.selectRow(0)
     main_window._check_controller.open_document(source_id)
 
-    main_window._check_controller.on_transcription_edited("She had a dog.")
+    main_window._check_controller.edits.on_transcription_edited("She had a dog.")
 
-    cfg = main_window._config_panel.to_config()
+    cfg = main_window._config_panel.values.to_config()
     state = StateRepository(resolve_artifact_dir(cfg.output_dir) / "state").load(source)
     assert state is not None
     assert state.correction_done is False
@@ -266,9 +266,9 @@ def test_check_controller_correction_edit_is_stored_as_the_teachers_work(
     main_window._results_table.selectRow(0)
     main_window._check_controller.open_document(source_id)
 
-    main_window._check_controller.on_corrected_text_edited("corr edited")
+    main_window._check_controller.edits.on_corrected_text_edited("corr edited")
 
-    cfg = main_window._config_panel.to_config()
+    cfg = main_window._config_panel.values.to_config()
     state = StateRepository(resolve_artifact_dir(cfg.output_dir) / "state").load(source)
     assert state is not None
     assert state.correction_done is True
@@ -297,13 +297,13 @@ def test_check_controller_correction_edit_keeps_the_stored_warning_banner(
     source = Path(source_id)
     main_window._results_table.selectRow(0)
     main_window._check_controller.open_document(source_id)
-    cfg = main_window._config_panel.to_config()
+    cfg = main_window._config_panel.values.to_config()
     repo = StateRepository(resolve_artifact_dir(cfg.output_dir) / "state")
     state = repo.load(source)
     assert state is not None
     repo.save(source, dataclasses.replace(state, answer_warnings=(detail("No explanations."),)))
 
-    main_window._check_controller.on_corrected_text_edited("corr edited")
+    main_window._check_controller.edits.on_corrected_text_edited("corr edited")
 
     assert main_window._check_controller.page.body.banner.text == check_text.READING_FIX_WARNING
     main_window._check_controller.page.body.banner.action_clicked.emit()
@@ -825,7 +825,7 @@ def test_copy_puts_what_was_read_on_the_clipboard(main_window, stored) -> None:
     [a] = stored("a.png")
     main_window._check_controller.open_document(a)
 
-    main_window._check_controller.on_copy_requested(CopyKind.RAW)
+    main_window._check_controller.edits.on_copy_requested(CopyKind.RAW)
 
     assert QApplication.clipboard().text() == "what was read"
     assert main_window._check_controller.page._copied_label.isHidden() is False
@@ -845,7 +845,7 @@ def test_save_goes_through_the_export_path(main_window, monkeypatch, stored) -> 
         main_window._export_controller, "on_requested", lambda ids, kind: asked.append((ids, kind))
     )
 
-    main_window._check_controller.on_save_requested(ExportKind.TEXT)
+    main_window._check_controller.edits.on_save_requested(ExportKind.TEXT)
 
     assert asked == [([a], ExportKind.TEXT)]
 
@@ -883,7 +883,7 @@ def test_an_edit_goes_to_the_open_document_not_to_the_selected_row(
     main_window._check_controller.open_document(str(source_a))
     main_window._results_table.selectRow(1)
 
-    main_window._check_controller.on_transcription_edited("raw edited")
+    main_window._check_controller.edits.on_transcription_edited("raw edited")
 
     work_a = teacher_work_store().load(compute_file_hash(source_a))
     work_b = teacher_work_store().load(compute_file_hash(source_b))
@@ -911,11 +911,11 @@ def test_copy_with_names_hidden_puts_the_anonymized_text_on_the_clipboard(
         lambda view, **_kw: f"hidden:{view.transcription}",
     )
     monkeypatch.setattr(
-        "teachers_teammate.gui._check_controller.run_in_background",
+        "teachers_teammate.gui._check_edits.run_in_background",
         lambda fn, on_done, **_kw: on_done(fn(), None),
     )
 
-    main_window._check_controller.on_copy_requested(CopyKind.RAW_ANONYMIZED)
+    main_window._check_controller.edits.on_copy_requested(CopyKind.RAW_ANONYMIZED)
 
     assert QApplication.clipboard().text() == "hidden:what was read"
 
@@ -938,11 +938,11 @@ def test_a_failing_anonymizer_leaves_the_clipboard_alone(main_window, monkeypatc
 
     monkeypatch.setattr(main_window._services.export, "text_for_copy", _fail)
     monkeypatch.setattr(
-        "teachers_teammate.gui._check_controller.run_in_background",
+        "teachers_teammate.gui._check_edits.run_in_background",
         lambda fn, on_done, **_kw: _call_and_report(fn, on_done),
     )
 
-    main_window._check_controller.on_copy_requested(CopyKind.RAW_ANONYMIZED)
+    main_window._check_controller.edits.on_copy_requested(CopyKind.RAW_ANONYMIZED)
 
     assert warned
     assert QApplication.clipboard().text() == "before"
@@ -972,7 +972,7 @@ def test_copy_saves_a_half_typed_edit_first(main_window, monkeypatch, stored) ->
         main_window._check_controller.page, "flush_pending_edit", lambda: flushed.append(True)
     )
 
-    main_window._check_controller.on_copy_requested(CopyKind.RAW)
+    main_window._check_controller.edits.on_copy_requested(CopyKind.RAW)
 
     assert flushed == [True]
 
@@ -1138,9 +1138,9 @@ def test_an_edit_that_cannot_be_stored_says_so(main_window, monkeypatch, stored,
     monkeypatch.setattr(TeacherWorkStore, "update", refuse)
 
     if kind == "raw":
-        main_window._check_controller.on_transcription_edited("raw edited")
+        main_window._check_controller.edits.on_transcription_edited("raw edited")
     else:
-        main_window._check_controller.on_corrected_text_edited("corr edited")
+        main_window._check_controller.edits.on_corrected_text_edited("corr edited")
 
     assert len(shown) == 1
     assert shown[0].title == "Not saved"
@@ -1266,7 +1266,7 @@ def alone(qtbot, monkeypatch, tmp_path: Path) -> _Alone:
     qtbot.addWidget(panel)
     cfg = make_config(tmp_path)
     cfg.input_dir.mkdir(parents=True, exist_ok=True)
-    monkeypatch.setattr(panel, "to_config", lambda: cfg)
+    monkeypatch.setattr(panel.values, "to_config", lambda: cfg)
     queue = QueueModel()
     table = ResultsTable(queue, sent_location=stored_location)
     qtbot.addWidget(table)
@@ -1297,7 +1297,7 @@ def alone(qtbot, monkeypatch, tmp_path: Path) -> _Alone:
         commands=services.commands,
         export=services.export,
         view=CheckView(
-            panel=panel,
+            values=panel.values,
             queue_view=QueueView(queue, table),
             session=session,
             tabs=tabs,

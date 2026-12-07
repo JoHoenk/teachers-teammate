@@ -12,7 +12,7 @@ controller gets what it needs from the window as a hooks object and holds its to
 |---|---|
 | `RunStartController` (`_run_start.py`) | from Run to a started run: requirement check, the three questions, the worker; re-running one stage |
 | `RunController`, `RunSession` (`_run_controller.py`, `_run_session.py`) | the worker, progress bar and time left, the two-step Stop (`StopStage`), what a finished file or run does to the window |
-| `CheckController` (`_check_controller.py`) | the Check tab: opening a document, storing an edit, the lock, the tab labels |
+| `CheckController`, `CheckEdits` (`_check_controller.py`, `_check_edits.py`) | the Check tab: opening a document, the lock, the tab labels; the typed edits, *Checked* and the Copy menu |
 | `ReadinessController` (`_readiness_controller.py`) | the line above Run |
 | `StageGuard` (`_stage_guard.py`) | the requirement check after a step is ticked |
 | `SettingsLauncher`, `SetupLauncher` | opening the Settings window and the Setup Assistant, applying their result |
@@ -133,6 +133,10 @@ they cannot open behind it.
 
 `ConfigPanel` has four steps: Documents, Language (with Level), What should happen, Results.
 
+The keys the steps hold are one value, `PanelValues` (`_panel_values.py`): a step writes
+`values["language"]` and reads it back, and what follows from those keys alone — the `Config`, the
+folders' problem, the anonymizer's config — is answered there, so it can be had without a widget.
+
 - Documents and Results each have a `PathRow` (`_path_row.py`): a read-only field, chosen only
   with its buttons (*Folder…* / *Files…*, *Choose…*), never typed.
 - A run writes one text file, *as written* or *anonymized* (`text_enabled` /
@@ -185,7 +189,7 @@ problem, no documents, no files, nothing selected, "Checking…", ready).
   restore, a finished install or download, start-up, window activation while blocked, a queue
   refresh (the files decide whether an engine is needed), and periodically while Ollama is
   unreachable. "Check again" and activation pass `fresh=True`.
-- `ConfigPanel.lookup_config()` is recursive like `to_config()`, so line and Run agree.
+- `PanelValues.lookup_config()` is recursive like `to_config()`, so line and Run agree.
 - The line never disables Run; Run checks again (`RunStartController`). A model download takes the
   line over (`show_download`) and hands it back with a new check.
 
@@ -291,7 +295,7 @@ removal takes one adjacent space, and words never join across a block boundary.
 
 ### Where an edit goes
 
-`CheckController` calls `edit_transcription` or `edit_corrected_text` on `DocumentCommands`, which
+`CheckEdits` calls `edit_transcription` or `edit_corrected_text` on `DocumentCommands`, which
 writes the teacher's work and returns the merged view; the queue row is filled from it. An edit
 never writes the cache, so the machine result stays what the models produced.
 

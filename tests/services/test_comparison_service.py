@@ -371,15 +371,18 @@ def _lister(
     speeds: _Speeds | None = None,
 ) -> ComparisonCandidates:
     """Return the models to choose from: two installed ones and one online one."""
+    # One fake answers both halves: the providers' facts and the lists they offer.
+    scripted = (
+        providers
+        if providers is not None
+        else _Providers({"ollama": ["gemma3:12b", "qwen3:8b"], "mistral": ["mistral-large-latest"]})
+    )
     return ComparisonCandidates(
         store=results if results is not None else _Results(),
         key_of=_key,
         advice=advice if advice is not None else _Advice(_RATINGS if ratings is None else ratings),
-        providers=providers
-        if providers is not None
-        else _Providers(
-            {"ollama": ["gemma3:12b", "qwen3:8b"], "mistral": ["mistral-large-latest"]}
-        ),
+        providers=scripted,
+        models=scripted,
         speeds=speeds if speeds is not None else _Speeds(times),
         describe_location=_location,
     )

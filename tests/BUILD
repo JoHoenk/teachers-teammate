@@ -995,12 +995,16 @@ app_test(
     ] + _AI_RESOURCES_LIB,
 )
 
-# What each provider is, needs and offers, cached per provider and address.
+# What each provider is, and what it needs.
 app_test(
     "services/test_provider_service.py",
-    # It builds the whole set of services to check a provider, so the pipeline comes with it.
-    deps = _COMPOSITION_LIB + _PIPELINE_DEPS + _APPLICATION_LIB + ["@ocr_test_dependencies//ollama:pkg"] + [
-        ":fake_ollama",
+    deps = _APPLICATION_LIB + [":fake_secret_store"] + _AI_RESOURCES_LIB,
+)
+
+# The models each provider offers, cached per provider and address.
+app_test(
+    "services/test_provider_models.py",
+    deps = _COMPOSITION_LIB + _PIPELINE_DEPS + _APPLICATION_LIB + [
         ":fake_ollama_server",
         ":fake_provider_plugins",
         ":fake_secret_store",
@@ -2647,6 +2651,12 @@ app_test(
     "gui/test_gui_results_table.py",
     size = "medium",
     deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + _AI_RESOURCES_LIB,
+)
+
+# The panel's settings and the run they make, without a widget.
+app_test(
+    "gui/test_panel_values.py",
+    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
 )
 
 # The queue's rules without a widget: what a run takes, opens and marks, and how it is drawn.

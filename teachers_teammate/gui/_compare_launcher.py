@@ -65,7 +65,7 @@ class CompareLauncher:
                 service=comparison,
                 candidates=candidates.candidates,
                 refresh_models=candidates.refresh,
-                config=panel.lookup_config,
+                config=panel.values.lookup_config,
                 documents=hooks.documents,
                 use_model=self.use_model,
                 say=hooks.say,

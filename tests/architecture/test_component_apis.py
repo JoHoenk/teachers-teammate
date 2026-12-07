@@ -274,6 +274,7 @@ AI_RESOURCES_API = frozenset(
         "OllamaStatus",
         # The providers
         "ProviderService",
+        "ProviderModels",
         # The offers
         "ServiceOffer",
         "ServiceOffers",

@@ -79,7 +79,7 @@ class SettingsLauncher(QObject):
         """Everything the Settings window is built from."""
         language, anonymizer_config = self._panel.anonymizer_context()
         return SettingsContext(
-            settings=self._panel.get_settings_dict(),
+            settings=dict(self._panel.values),
             ai=self._services.ai,
             reader=self._services.reader,
             anonymization=self._services.anonymization,
@@ -147,9 +147,9 @@ class SettingsLauncher(QObject):
             # the data-flow box; it comes before the save so the choice is kept.
             self._panel.set_anonymization_enabled(True)
         if result.anonymizer_config is not None:
-            before = self._panel.build_anonymizer_config()
-            self._panel.update_anonymizer_config(result.anonymizer_config)
-            if self._panel.build_anonymizer_config() != before:
+            before = self._panel.values.build_anonymizer_config()
+            self._panel.values.update_anonymizer_config(result.anonymizer_config)
+            if self._panel.values.build_anonymizer_config() != before:
                 # New models or patterns produce different placeholders for the shown text.
                 self._check.page.forget_anonymization()
         if result.display_anonymized is not None and hiding_was_possible:

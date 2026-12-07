@@ -1793,7 +1793,7 @@ class Walk:
         image = Path(self._source(PNG_NAME))
         # The app forgets a model list after a while; the window has to ask for it again, as it
         # does for a teacher who opens it long after the run listed the models.
-        self._service.providers.invalidate_model_cache(OLLAMA_PROVIDER, setup.url)
+        self._service.models.invalidate_model_cache(OLLAMA_PROVIDER, setup.url)
         opener = self._button(_handles.CHECK_COMPARE_BUTTON)
         self._settle(opener.isVisible, "Compare models… over the proofread document", UI_S)
         opener.click()

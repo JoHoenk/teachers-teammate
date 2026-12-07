@@ -152,7 +152,7 @@ class SettingsFile(QObject):
 
     def _apply_log_detail(self) -> None:
         """Send the saved log detail to the log: the setting decides unless a flag did."""
-        stored = self._panel.get_settings_dict().get("log_detail", DEFAULTS["log_detail"])
+        stored = self._panel.values.get("log_detail", DEFAULTS["log_detail"])
         self._hooks.log_detail(log_detail_of(stored))
 
     def _remember_version(self) -> bool:
@@ -170,9 +170,7 @@ class SettingsFile(QObject):
         A run in progress is left alone, and so is everything when the retention is off (``0``).
         A change of the setting takes effect at the next start, which is what the page says.
         """
-        days = int(
-            self._panel.get_settings_dict().get("results_keep_days", DEFAULTS["results_keep_days"])
-        )
+        days = int(self._panel.values.get("results_keep_days", DEFAULTS["results_keep_days"]))
         try:
             removed = self._stored_results.expire(days)
         except RunInProgressError:
@@ -229,7 +227,7 @@ class SettingsFile(QObject):
         qs.setValue("gui/geometry", self._window.saveGeometry())
         qs.setValue("gui/panel_sizes", self._splitter.sizes())
 
-        values = self._panel.to_dict()
+        values = self._panel.values.to_dict()
         out = (
             self._config_path
             if self._config_path is not None

@@ -675,7 +675,7 @@ def test_keeping_a_model_writes_it_into_the_settings(main_window, monkeypatch) -
 
     main_window._compare.use_model("ollama", "gemma3:12b")
 
-    settings = main_window._config_panel.get_settings_dict()
+    settings = dict(main_window._config_panel.values)
     assert settings["correction_provider"] == "ollama"
     assert settings["correction_model"] == "gemma3:12b"
     assert saved == [True]

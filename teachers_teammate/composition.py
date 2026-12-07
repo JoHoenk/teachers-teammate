@@ -28,6 +28,7 @@ from .application.ai_resources import (
     MeasuringConditions,
     ModelRecommendationService,
     OllamaServerService,
+    ProviderModels,
     ProviderService,
     ReaderService,
     ServiceOffers,
@@ -178,7 +179,9 @@ class AppServices:
     ollama: OllamaServerService
     """The Ollama server: discovery, status, model sizes and pulls."""
     providers: ProviderService
-    """The LLM providers: what each is, what it needs, and the model lists it offers."""
+    """The LLM providers: what each is, and what it needs."""
+    models: ProviderModels
+    """The models each provider offers, and the list kept for an online one."""
     offers: ServiceOffers
     """The AI services a picker lists: where each runs, and what it still needs."""
     reader: ReaderService
@@ -341,9 +344,9 @@ def build_app_services(
         files=files or FileParts(),
         ollama=ollama or OllamaParts(),
     )
-    providers, reader = _reading(parts)
+    providers, models, reader = _reading(parts)
     anonymization = _anonymization(parts)
-    addons = _addons(parts, providers, reader, anonymization)
+    addons = _addons(parts, models, reader, anonymization)
     data_flow = _data_flow(parts, providers, anonymization)
     offers = ServiceOffers(providers=providers, locate_llm=data_flow.describe_llm_location)
 
@@ -357,7 +360,7 @@ def build_app_services(
 
     jobs = _job_builder(parts, providers, anonymization, windows_for=windows_for)
     speeds = _speed_estimates(parts, providers, jobs)
-    recommendations = _recommendations(parts, providers, speeds)
+    recommendations = _recommendations(parts, providers, models, speeds)
     setup = _setup(parts, providers, reader, recommendations, anonymization, addons)
     key_facts = MachineKeyFacts(
         parts.model_store, functools.partial(exchange_identity, exchanges=APP_EXCHANGES)
@@ -369,7 +372,7 @@ def build_app_services(
     run = _run(parts, recommendations, anonymization, key_facts, run_checks, jobs)
     comparison, compare_candidates = _comparison(
         parts,
-        _ModelServices(providers, speeds, recommendations, data_flow),
+        _ModelServices(providers, models, speeds, recommendations, data_flow),
         documents,
         run,
         key_facts,
@@ -380,6 +383,7 @@ def build_app_services(
         run_checks=run_checks,
         ollama=parts.servers,
         providers=providers,
+        models=models,
         offers=offers,
         keys=parts.keys,
         reader=reader,
@@ -478,16 +482,16 @@ def _parts(
     )
 
 
-def _reading(parts: _Parts) -> tuple[ProviderService, ReaderService]:
-    """Return the providers and the text recognition: what reads a page, and with what."""
-    providers = ProviderService(
+def _reading(parts: _Parts) -> tuple[ProviderService, ProviderModels, ReaderService]:
+    """Return the providers, their models and the text recognition: what reads a page, and with what."""
+    providers = ProviderService(credentials=parts.keys, importable=parts.addons.importable)
+    models = ProviderModels(
         ollama=parts.servers,
         credentials=parts.keys,
         online=parts.online,
-        importable=parts.addons.importable,
     )
-    reader = ReaderService(model_files=parts.model_store, providers=providers)
-    return providers, reader
+    reader = ReaderService(model_files=parts.model_store, models=models)
+    return providers, models, reader
 
 
 def _page_preview(parts: _Parts) -> PagePreview:
@@ -562,14 +566,14 @@ def _job_builder(
 
 def _addons(
     parts: _Parts,
-    providers: ProviderService,
+    models: ProviderModels,
     reader: ReaderService,
     anonymization: AnonymizationService,
 ) -> AddonService:
     """Return the add-ons: what is installed, and the installs themselves."""
     return AddonService(
         model_files=parts.model_store,
-        providers=providers,
+        models=models,
         reader=reader,
         anonymization=anonymization,
         packages=parts.addons,
@@ -589,7 +593,10 @@ def _data_flow(
 
 
 def _recommendations(
-    parts: _Parts, providers: ProviderService, speeds: SpeedEstimateService
+    parts: _Parts,
+    providers: ProviderService,
+    models: ProviderModels,
+    speeds: SpeedEstimateService,
 ) -> ModelRecommendationService:
     """Return the model advice: hardware detection, classification and ratings."""
     return ModelRecommendationService(
@@ -597,7 +604,7 @@ def _recommendations(
         machine_factor=lambda url, task: speeds.machine_factors(url).for_category(task),
         hardware=parts.hardware,
         ollama=parts.servers,
-        providers=providers,
+        models=models,
         locate=parts.locate,
     )
 
@@ -1009,6 +1016,7 @@ class _ModelServices:
     """The services that answer about a writing model: offered, fitting, fast, and where."""
 
     providers: ProviderService
+    models: ProviderModels
     speeds: SpeedEstimateService
     recommendations: ModelRecommendationService
     data_flow: DataFlowService
@@ -1016,7 +1024,7 @@ class _ModelServices:
 
 def _comparison(
     parts: _Parts,
-    models: _ModelServices,
+    services: _ModelServices,
     documents: DocumentQueries,
     run: RunService,
     facts: KeyFacts,
@@ -1030,7 +1038,7 @@ def _comparison(
 
     def key_of(config: Config) -> str:
         """Return the proofreading key a run with *config* would write on this computer."""
-        return correction_key(config, models.recommendations.windows_for(config), facts)
+        return correction_key(config, services.recommendations.windows_for(config), facts)
 
     store = CompareStore(compare_root())
     service = ModelComparisonService(
@@ -1049,10 +1057,11 @@ def _comparison(
     candidates = ComparisonCandidates(
         store=store,
         key_of=key_of,
-        advice=models.recommendations,
-        providers=models.providers,
-        speeds=models.speeds,
-        describe_location=models.data_flow.describe_llm_location,
+        advice=services.recommendations,
+        providers=services.providers,
+        models=services.models,
+        speeds=services.speeds,
+        describe_location=services.data_flow.describe_llm_location,
     )
     return service, candidates
 

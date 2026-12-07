@@ -688,7 +688,7 @@ def stored(main_window, monkeypatch, tmp_path: Path):
     ) -> list[str]:
         cfg = make_config(tmp_path)
         cfg.input_dir.mkdir(parents=True, exist_ok=True)
-        monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
+        monkeypatch.setattr(main_window._config_panel.values, "to_config", lambda: cfg)
         source_ids: list[str] = []
         for name in names:
             source = cfg.input_dir / name

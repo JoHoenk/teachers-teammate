@@ -95,7 +95,7 @@ def _open_document(
     cfg.input_dir.mkdir(parents=True, exist_ok=True)
     source = cfg.input_dir / "page.png"
     source.write_text("page", encoding="utf-8")
-    monkeypatch.setattr(main_window._config_panel, "to_config", lambda: cfg)
+    monkeypatch.setattr(main_window._config_panel.values, "to_config", lambda: cfg)
     repo = StateRepository(resolve_artifact_dir(cfg.output_dir) / "state")
     state = repo.create(source, compute_file_hash(source))
     repo.save(
@@ -470,7 +470,7 @@ def test_the_placeholders_arrive_from_the_service(main_window, monkeypatch, tmp_
 
     wait_until(lambda: not main_window._check_controller.page._masking.pending)
 
-    assert calls == [(RAW, main_window._config_panel.lookup_language())]
+    assert calls == [(RAW, main_window._config_panel.values.lookup_language())]
     assert main_window._check_controller.page.body.read_view.toPlainText() == ANONYMIZED
 
 
@@ -739,7 +739,7 @@ def test_the_run_setting_reaches_the_check_tab(main_window) -> None:
     controller.refresh_availability()
     before = masking.run_hides
     main_window._config_panel.set_anonymization_enabled(not before)
-    after = main_window._config_panel.lookup_config().anonymizer.enabled
+    after = main_window._config_panel.values.lookup_config().anonymizer.enabled
     controller.refresh_availability()
 
     assert after is not before

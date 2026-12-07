@@ -358,7 +358,7 @@ def test_reading_again_clears_the_rows_before_the_run_starts(main_window, stored
     Then   neither row shows a reading any more, so a run that stops early leaves none behind
     """
     source_ids = stored("a.png", "b.png")
-    cfg = main_window._config_panel.to_config()
+    cfg = main_window._config_panel.values.to_config()
 
     main_window._run_start._invalidate_and_run(cfg, source_ids, Stage.OCR)
 
@@ -390,7 +390,7 @@ def test_a_queue_refresh_between_run_and_start_does_not_lose_the_selection(
 
     main_window._refresh_queue_from_inputs()
     assert main_window._queue.queued_source_ids() == source_ids
-    main_window._run_start._continue_run(main_window._config_panel.to_config())
+    main_window._run_start._continue_run(main_window._config_panel.values.to_config())
 
     assert started == [source_ids]
     assert shown == []

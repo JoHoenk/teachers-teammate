@@ -82,23 +82,14 @@ class PageTimes(Protocol):
         ...
 
 
-class ProviderCatalogue(Protocol):
-    """The models to choose from: what is installed or listed, and whether a key is there.
+class ProviderFacts(Protocol):
+    """What a comparison needs to know about one provider, beside the models it offers.
 
-    ``ProviderService`` implements it.  ``get_cached_models`` is the list the app already holds,
-    which a window reads; ``list_provider_models`` may ask the provider, off the GUI thread.
+    ``ProviderService`` implements it.
     """
 
     def list_providers(self) -> list[str]:
         """Return the available LLM providers."""
-        ...
-
-    def list_provider_models(self, provider: str, *, base_url: str = "") -> list[str]:
-        """Return the models of *provider*, asking for them when the held list has expired."""
-        ...
-
-    def get_cached_models(self, provider: str, *, base_url: str = "") -> list[str] | None:
-        """Return the model list of *provider* the app holds, or ``None`` when it holds none."""
         ...
 
     def provider_key_missing(self, provider: str) -> bool:
@@ -107,6 +98,22 @@ class ProviderCatalogue(Protocol):
 
     def missing_provider_package(self, provider: str) -> str | None:
         """Return the package *provider* needs but the app cannot import, else ``None``."""
+        ...
+
+
+class ProviderCatalogue(Protocol):
+    """The models to choose from.
+
+    ``ProviderModels`` implements it.  ``get_cached_models`` is the list the app already holds,
+    which a window reads; ``list_provider_models`` may ask the provider, off the GUI thread.
+    """
+
+    def list_provider_models(self, provider: str, *, base_url: str = "") -> list[str]:
+        """Return the models of *provider*, asking for them when the held list has expired."""
+        ...
+
+    def get_cached_models(self, provider: str, *, base_url: str = "") -> list[str] | None:
+        """Return the model list of *provider* the app holds, or ``None`` when it holds none."""
         ...
 
 
@@ -119,7 +126,8 @@ class ComparisonCandidates:
         store: CompareResults,
         key_of: Callable[[Config], str],
         advice: ModelAdvice,
-        providers: ProviderCatalogue,
+        providers: ProviderFacts,
+        models: ProviderCatalogue,
         speeds: PageTimes,
         describe_location: Callable[[str, str, str], StageLocation],
     ) -> None:
@@ -127,6 +135,7 @@ class ComparisonCandidates:
         self._key = key_of
         self._advice = advice
         self._providers = providers
+        self._models = models
         self._speeds = speeds
         self._describe_location = describe_location
 
@@ -145,16 +154,16 @@ class ComparisonCandidates:
         costs no request.  Never call it on the GUI thread.
         """
         url = config.ollama_url
-        installed = self._providers.list_provider_models(OLLAMA_PROVIDER, base_url=url)
+        installed = self._models.list_provider_models(OLLAMA_PROVIDER, base_url=url)
         if installed:
             self._advice.classify_ollama_models(installed, url)
         for provider in self._online_providers():
-            self._providers.list_provider_models(provider)
+            self._models.list_provider_models(provider)
 
     def _local(self, config: Config, source: CompareSource) -> list[Candidate]:
         """Return the installed Ollama models that can write, with their ratings and times."""
         url = config.ollama_url
-        installed = list(self._providers.get_cached_models(OLLAMA_PROVIDER, base_url=url) or ())
+        installed = list(self._models.get_cached_models(OLLAMA_PROVIDER, base_url=url) or ())
         if not installed:
             return []
         detection = self._advice.cached_hardware_profile(config.hardware_profile, url)
@@ -186,7 +195,7 @@ class ComparisonCandidates:
         return [
             self._candidate(config, source, provider, model)
             for provider in self._online_providers()
-            for model in self._providers.get_cached_models(provider) or ()
+            for model in self._models.get_cached_models(provider) or ()
         ]
 
     def _online_providers(self) -> list[str]:

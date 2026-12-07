@@ -2,195 +2,28 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable
+
 import pytest
 
-from teachers_teammate.composition import build_app_services
-from teachers_teammate.application.ports import ProviderPlugins
 from teachers_teammate.application.ai_resources import ProviderService
-from teachers_teammate.domain.model_listing import ModelListing
-from teachers_teammate.domain.ollama_snapshot import InstalledModel, ServerSnapshot
-from teachers_teammate.messages import check_cannot_connect, detail, model_list_no_key
+from teachers_teammate.application.api_keys import ApiKeys
 
 from tests.conftest import make_api_keys
 
-from ..fakes.fake_ollama_server import FakeOllamaServer, service_over
-from ..fakes.fake_provider_plugins import FakeProviderPlugins
 from ..fakes.fake_secret_store import FakeSecretStore
 
 
-def _as_listing(fake):
-    """Wrap a fake that returns model names as the checked listing the service asks for."""
-    return lambda provider, **kwargs: ModelListing(list(fake(provider, **kwargs)))
-
-
-class _NoServer(FakeOllamaServer):
-    """An Ollama server nothing here asks: these tests are about the providers and their keys."""
-
-    def snapshot(self, url: str, *, timeout: float | None = None) -> ServerSnapshot:
-        """Fail loudly: a test that reaches the server needs the fake below instead."""
-        raise AssertionError(f"the server at {url} was asked")
-
-
-def _service(online: ProviderPlugins | None = None, **kwargs) -> ProviderService:
-    """Return the service over a server that is never asked and scripted online services."""
+def _service(
+    *,
+    credentials: ApiKeys | None = None,
+    importable: Callable[[Iterable[str]], frozenset[str]] = frozenset,
+) -> ProviderService:
+    """Return the service over the app's keys and the packages this test calls absent."""
     return ProviderService(
-        ollama=service_over(_NoServer()),
-        credentials=make_api_keys(FakeSecretStore()),
-        online=online or FakeProviderPlugins(),
-        importable=kwargs.pop("importable", frozenset),
-        **kwargs,
+        credentials=credentials or make_api_keys(FakeSecretStore()),
+        importable=importable,
     )
-
-
-def _service_with(server: FakeOllamaServer) -> ProviderService:
-    """Return the service over the fake Ollama server port *server*."""
-    return ProviderService(
-        ollama=service_over(server),
-        credentials=make_api_keys(FakeSecretStore()),
-        online=FakeProviderPlugins(),
-        importable=frozenset,
-    )
-
-
-# ── the model lists ───────────────────────────────────────────────────────
-
-
-def test_list_provider_models_uses_ttl_cache() -> None:
-    """
-    Given  a ProviderService whose list_provider_models is called once
-    When   list_provider_models() is called a second time within the TTL window
-    Then   the underlying infrastructure function is called only once (cache hit)
-    """
-    call_count = 0
-
-    def _fake_list(provider, **_kwargs):
-        nonlocal call_count
-        call_count += 1
-        return ["model-a", "model-b"]
-
-    providers = _service(FakeProviderPlugins(_as_listing(_fake_list)))
-
-    first = providers.list_provider_models("openai")
-    second = providers.list_provider_models("openai")
-
-    assert first == ["model-a", "model-b"]
-    assert second == ["model-a", "model-b"]
-    assert call_count == 1
-
-
-def test_invalidate_model_cache_forces_refetch() -> None:
-    """
-    Given  a ProviderService with a cached model list for 'openai'
-    When   invalidate_model_cache('openai') is called and then list_provider_models again
-    Then   the underlying infrastructure function is called a second time
-    """
-    call_count = 0
-
-    def _fake_list(provider, **_kwargs):
-        nonlocal call_count
-        call_count += 1
-        return ["model-a"]
-
-    providers = _service(FakeProviderPlugins(_as_listing(_fake_list)))
-
-    providers.list_provider_models("openai")
-    providers.invalidate_model_cache("openai")
-    providers.list_provider_models("openai")
-
-    assert call_count == 2
-
-
-def test_one_ollama_server_is_shared_by_every_service_that_reads_it() -> None:
-    """
-    Given  the built services
-    When   the services that read the Ollama server are looked at
-    Then   they all hold the one instance, so a pull seen by one is seen by all and no second
-           cache can drift away from it
-    """
-    services = build_app_services()
-
-    assert services.providers._ollama is services.ollama
-    assert services.recommendations._ollama is services.ollama
-    assert services.speeds._ollama is services.ollama
-    assert services.run_checks._ollama is services.ollama
-    assert services.comparison._ollama is services.ollama
-
-
-@pytest.mark.use_case("Model_Category_Guidance")
-def test_an_ollama_list_comes_from_the_service_that_owns_the_server() -> None:
-    """
-    Given  an Ollama server that answered which models it has installed
-    When   the models are listed twice and the list is then forgotten
-    Then   every look goes to the service that keeps that answer, not through the provider
-           module, and forgetting is handed to it
-    """
-    server = FakeOllamaServer(answer=ServerSnapshot(models=(InstalledModel("a:latest"),)))
-    servers = service_over(server)
-    providers = ProviderService(
-        ollama=servers,
-        credentials=make_api_keys(FakeSecretStore()),
-        online=FakeProviderPlugins(),
-        importable=frozenset,
-    )
-
-    first = providers.list_provider_models("ollama", base_url="http://host:11434/")
-    second = providers.list_provider_models("ollama", base_url="http://host:11434")
-    providers.invalidate_model_cache("ollama", "http://host:11434")
-
-    assert first == second == ["a:latest"]
-    # The second look is the answer the server kept, asked for under the same address.
-    assert server.calls == 1
-    # Forgetting is the service's, so the next look asks the server again.
-    assert servers.cached_snapshot("http://host:11434") is None
-
-
-def test_an_unreachable_ollama_says_why_instead_of_listing_nothing() -> None:
-    """
-    Given  an Ollama server that cannot be asked
-    When   the models are listed
-    Then   the listing is a failed one that carries the reason without the check line's
-           mark, so a picker can say why in its own line instead of showing an empty list
-    """
-    server = FakeOllamaServer(
-        answer=ServerSnapshot(unreachable=check_cannot_connect("http://127.0.0.1:11434"))
-    )
-    providers = _service_with(server)
-
-    listing = providers.list_provider_models_checked("ollama", base_url="http://127.0.0.1:11434")
-
-    assert listing.models == []
-    assert listing.source == "failed"
-    assert listing.reason == check_cannot_connect("http://127.0.0.1:11434")
-
-
-def test_failed_listing_is_asked_again_while_a_live_one_is_remembered() -> None:
-    """
-    Given  a provider whose first answer is a failed listing (no key) and then a live one
-    When   the models are listed three times
-    Then   the failed answer is not remembered (the second call asks again, and so notices a
-           key entered meanwhile), the live one is, and the cache reports its source
-    """
-    answers = [
-        ModelListing(["built-in"], "failed", model_list_no_key("Mistral")),
-        ModelListing(["glm-live"], "live"),
-    ]
-    calls = 0
-
-    def fake(_provider: str, **_kw: str) -> ModelListing:
-        nonlocal calls
-        calls += 1
-        return answers.pop(0)
-
-    providers = _service(FakeProviderPlugins(fake))
-
-    first = providers.list_provider_models_checked("mistral")
-    second = providers.list_provider_models_checked("mistral")
-    third = providers.list_provider_models_checked("mistral")
-
-    assert (first.source, second.source, third.source) == ("failed", "live", "live")
-    assert calls == 2
-    cached = providers.get_cached_listing("mistral")
-    assert cached is not None and cached.models == ["glm-live"]
 
 
 # ── what a provider needs ─────────────────────────────────────────────────
@@ -250,12 +83,7 @@ def test_provider_key_missing_follows_the_provider_and_environment(
     if key_held:
         keys.remember("MISTRAL_API_KEY", "k")
 
-    service = ProviderService(
-        ollama=service_over(_NoServer()),
-        credentials=keys,
-        online=FakeProviderPlugins(),
-        importable=frozenset,
-    )
+    service = _service(credentials=keys)
 
     assert service.provider_key_missing(provider) is missing
 
@@ -303,6 +131,3 @@ def test_provider_needs_key_follows_the_declaration() -> None:
     assert service.provider_needs_key("ollama") is False
     assert service.provider_needs_key("openai") is True
     assert service.provider_needs_key("nonexistent") is False
-
-
-# ── list_supported_suffixes

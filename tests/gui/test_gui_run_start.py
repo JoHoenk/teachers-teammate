@@ -72,7 +72,9 @@ def test_the_window_states_the_blocker_in_the_words_of_texts(
     """
     issue = _missing_key()
     blocked = RunPreflight(stage=Stage.CORRECTION, stage_issues=(issue,))
-    monkeypatch.setattr(main_window._config_panel, "to_config", lambda: make_config(tmp_path))
+    monkeypatch.setattr(
+        main_window._config_panel.values, "to_config", lambda: make_config(tmp_path)
+    )
     monkeypatch.setattr(RunChecks, "check_run_preflight", lambda self, config, **_kw: blocked)
     shown: list[DependencyGuardDialog] = []
     monkeypatch.setattr(DependencyGuardDialog, "exec", lambda self: shown.append(self))
@@ -105,7 +107,7 @@ def test_the_run_button_asks_the_server_again_which_models_it_has(
             correction_provider="ollama",
             correction_model="qwen3:8b",
         )
-        monkeypatch.setattr(main_window._config_panel, "to_config", lambda: config)
+        monkeypatch.setattr(main_window._config_panel.values, "to_config", lambda: config)
         monkeypatch.setattr(DependencyGuardDialog, "exec", lambda self: 0)
         # What the app holds from a moment ago: a model pulled since would be in neither.
         main_window._services.pages.ollama.snapshot(fake.url)

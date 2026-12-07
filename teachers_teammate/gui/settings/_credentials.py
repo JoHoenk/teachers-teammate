@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 import html
 from urllib.parse import urlparse
 
-from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QObject, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QComboBox,
@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ...application.ai_resources import ProviderService
+from ...application.ai_resources import ProviderModels, ProviderService
 from ...application.api_keys import ApiKeys
 from ...domain.credentials import KeyLocation
 from ...messages import message_of
@@ -40,6 +40,7 @@ from ...texts import credentials as keys_text
 from ...texts import dialogs as dlg
 from .. import _html, _theme
 from .._errors import show_failure, show_notice
+from .._timers import single_shot
 
 #: How long after the last keystroke a typed key counts as entered.
 COMMIT_DELAY_MS = 800
@@ -221,7 +222,7 @@ def store_key_drafts(drafts: ApiKeyDrafts, parent: QWidget | None = None) -> Non
         show_notice(parent, dlg.key_not_in_keychain(services(stored.in_file)))
 
 
-def discard_key_drafts(drafts: ApiKeyDrafts, providers: ProviderService) -> None:
+def discard_key_drafts(drafts: ApiKeyDrafts, models: ProviderModels) -> None:
     """Put the keys back and forget the model lists fetched with the discarded keys.
 
     A list fetched with a key that is no longer in use says nothing about the next one, so it
@@ -229,7 +230,7 @@ def discard_key_drafts(drafts: ApiKeyDrafts, providers: ProviderService) -> None
     """
     for env_key in drafts.discard():
         for provider in drafts.providers_of(env_key):
-            providers.invalidate_model_cache(provider, "")
+            models.invalidate_model_cache(provider, "")
 
 
 class ApiKeyRow(QWidget):
@@ -293,10 +294,7 @@ class ApiKeyRow(QWidget):
         self.line.setVisible(inline)
         layout.addWidget(self.line, 2, 0, 1, 2)
 
-        self._timer = QTimer(self)
-        self._timer.setSingleShot(True)
-        self._timer.setInterval(COMMIT_DELAY_MS)
-        self._timer.timeout.connect(self.commit)
+        self._timer = single_shot(self, COMMIT_DELAY_MS, self.commit)
         self.field.textEdited.connect(lambda _text: self._timer.start())
         self.field.editingFinished.connect(self.commit)
         self.field.textChanged.connect(lambda _text: self._update_remove_button())

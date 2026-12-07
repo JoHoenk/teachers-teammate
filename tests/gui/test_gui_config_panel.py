@@ -31,10 +31,10 @@ def test_config_panel_to_config_maps_values(qtbot, tmp_path: Path) -> None:
     qtbot.addWidget(panel)
 
     panel.set_input_dir(str(input_dir))
-    panel._settings_dict["output"] = str(output_dir)
+    panel.values["output"] = str(output_dir)
     panel._language.setCurrentText("German")
 
-    cfg = panel.to_config()
+    cfg = panel.values.to_config()
 
     assert cfg.input_dir == input_dir
     assert cfg.output_dir == output_dir
@@ -54,10 +54,10 @@ def test_config_panel_to_config_rejects_missing_input(qtbot, tmp_path: Path) -> 
 
     panel = make_config_panel()
     qtbot.addWidget(panel)
-    panel._settings_dict["output"] = str(output_dir)
+    panel.values["output"] = str(output_dir)
 
     with pytest.raises(ValueError, match="Input folder is required"):
-        panel.to_config()
+        panel.values.to_config()
 
 
 @pytest.mark.gui
@@ -76,10 +76,10 @@ def test_config_panel_to_config_allows_missing_output_when_docx_disabled(
     qtbot.addWidget(panel)
 
     panel.set_input_dir(str(input_dir))
-    panel._settings_dict["output"] = ""
-    panel._settings_dict["docx_enabled"] = False
+    panel.values["output"] = ""
+    panel.values["docx_enabled"] = False
 
-    cfg = panel.to_config()
+    cfg = panel.values.to_config()
 
     assert cfg.output.docx_enabled is False
     assert cfg.output_dir == input_dir
@@ -127,7 +127,7 @@ def test_content_review_is_disabled_while_proofreading_is_off(qtbot) -> None:
     assert panel._evaluation_enabled.isEnabled() is False
     assert panel._evaluation_enabled.isChecked() is True
     assert "only together with proofreading" in panel._evaluation_enabled.toolTip()
-    assert panel.to_dict()["evaluation_enabled"] is True
+    assert panel.values.to_dict()["evaluation_enabled"] is True
     panel._correction_enabled.setChecked(True)
     assert panel._evaluation_enabled.isEnabled() is True
     assert panel._evaluation_enabled.toolTip() == ""
@@ -149,17 +149,17 @@ def test_a_review_without_proofreading_does_not_run_in_any_config(qtbot, tmp_pat
     panel.set_input_dir(str(input_dir))
     panel._evaluation_enabled.setChecked(True)
     panel._correction_enabled.setChecked(True)
-    assert panel.to_config().review_runs is True
-    assert panel.lookup_config().review_runs is True
+    assert panel.values.to_config().review_runs is True
+    assert panel.values.lookup_config().review_runs is True
 
     panel._correction_enabled.setChecked(False)
 
-    assert panel.to_config().proofreading.enabled is False
-    assert panel.to_config().review_runs is False
-    assert panel.lookup_config().review_runs is False
-    assert panel.to_config().review.enabled is False
-    assert panel.lookup_config().review.enabled is False
-    assert panel.to_dict()["evaluation_enabled"] is True
+    assert panel.values.to_config().proofreading.enabled is False
+    assert panel.values.to_config().review_runs is False
+    assert panel.values.lookup_config().review_runs is False
+    assert panel.values.to_config().review.enabled is False
+    assert panel.values.lookup_config().review.enabled is False
+    assert panel.values.to_dict()["evaluation_enabled"] is True
 
 
 @pytest.mark.gui
@@ -231,7 +231,7 @@ def test_a_problem_shared_by_proofreading_and_review_is_explained_once(qtbot, mo
 
     assert len(dialogs) == 1
     assert panel._evaluation_enabled.isChecked() is True
-    assert panel.to_dict()["evaluation_enabled"] is True
+    assert panel.values.to_dict()["evaluation_enabled"] is True
 
 
 @pytest.mark.gui
@@ -282,7 +282,7 @@ def test_the_level_sits_in_step_two_and_reaches_the_config(qtbot, tmp_path) -> N
     panel._correction_level.setCurrentText("B1")
 
     assert panel._correction_level.parentWidget() is panel._language.parentWidget()
-    assert panel.to_config().proofreading.level == "B1"
+    assert panel.values.to_config().proofreading.level == "B1"
 
 
 @pytest.mark.gui
@@ -299,8 +299,8 @@ def test_the_lookup_config_is_recursive_like_the_run_config(qtbot, tmp_path) -> 
     qtbot.addWidget(panel)
     panel.set_input_dir(str(input_dir))
 
-    assert panel.lookup_config().recursive is True
-    assert panel.to_config().recursive is True
+    assert panel.values.lookup_config().recursive is True
+    assert panel.values.to_config().recursive is True
 
 
 @pytest.mark.gui
@@ -317,10 +317,10 @@ def test_the_lookup_config_is_the_run_config(qtbot, tmp_path) -> None:
     panel = make_config_panel()
     qtbot.addWidget(panel)
     panel.set_input_dir(str(input_dir))
-    panel._settings_dict["output"] = str(output_dir)
+    panel.values["output"] = str(output_dir)
     panel.update_settings({"hardware_profile": "16gb", "proofreading_context": "16384"})
 
-    assert panel.lookup_config() == panel.to_config()
+    assert panel.values.lookup_config() == panel.values.to_config()
 
 
 @pytest.mark.gui
@@ -336,8 +336,8 @@ def test_without_a_results_folder_both_configs_name_the_same_state_folder(qtbot,
     qtbot.addWidget(panel)
     panel.set_input_dir(str(input_dir))
 
-    assert panel.lookup_config().output_dir == input_dir
-    assert panel.to_config().output_dir == input_dir
+    assert panel.values.lookup_config().output_dir == input_dir
+    assert panel.values.to_config().output_dir == input_dir
 
 
 @pytest.mark.gui
@@ -350,11 +350,11 @@ def test_the_lookup_config_carries_the_results_step(qtbot) -> None:
     panel = make_config_panel()
     qtbot.addWidget(panel)
     panel.update_settings({"hardware_profile": "16gb", "proofreading_context": "16384"})
-    panel._results._docx_enabled.setChecked(False)
-    panel._results._text_enabled.setChecked(True)
-    panel._results._text_mode.setCurrentText("anonymized")
+    panel.results._docx_enabled.setChecked(False)
+    panel.results._text_enabled.setChecked(True)
+    panel.results._text_mode.setCurrentText("anonymized")
 
-    config = panel.lookup_config()
+    config = panel.values.lookup_config()
 
     assert config.output.text_anonymized_enabled is True
     assert config.output.docx_enabled is False
@@ -372,14 +372,14 @@ def test_the_results_problem_is_a_file_output_without_a_folder(qtbot) -> None:
     """
     panel = make_config_panel()
     qtbot.addWidget(panel)
-    panel._results._docx_enabled.setChecked(False)
-    assert panel.results_problem() is False
+    panel.results._docx_enabled.setChecked(False)
+    assert panel.results.problem() is False
 
-    panel._results._text_enabled.setChecked(True)
-    assert panel.results_problem() is True
+    panel.results._text_enabled.setChecked(True)
+    assert panel.results.problem() is True
 
-    panel._results._output_dir.setText("/tmp/results")
-    assert panel.results_problem() is False
+    panel.results._output_dir.setText("/tmp/results")
+    assert panel.results.problem() is False
 
 
 @pytest.mark.gui
@@ -468,7 +468,7 @@ def test_config_panel_enabling_evaluation_sets_flag(qtbot) -> None:
 
     panel._evaluation_enabled.setChecked(True)
 
-    assert panel._settings_dict["evaluation_enabled"] is True
+    assert panel.values["evaluation_enabled"] is True
 
 
 @pytest.mark.gui
@@ -726,7 +726,7 @@ def test_config_panel_to_config_applies_preprocess_and_pdf_settings(qtbot, tmp_p
         }
     )
 
-    ocr = panel.to_config().ocr
+    ocr = panel.values.to_config().ocr
 
     assert ocr.preprocess_method == "none"
     assert ocr.pdf_render_dpi == 150
@@ -750,10 +750,11 @@ def test_a_method_of_the_old_preparation_in_the_settings_reads_as_automatic(
         {"preprocess_method": "clahe", "preprocess_dewarp": False, "preprocess_gamma": True}
     )
 
-    assert panel.to_config().ocr.preprocess_method == "auto"
-    assert panel.to_dict()["preprocess_method"] == "auto"
+    assert panel.values.to_config().ocr.preprocess_method == "auto"
+    assert panel.values.to_dict()["preprocess_method"] == "auto"
     assert not any(
-        key.startswith("preprocess_") and key != "preprocess_method" for key in panel.to_dict()
+        key.startswith("preprocess_") and key != "preprocess_method"
+        for key in panel.values.to_dict()
     )
 
 
@@ -778,11 +779,11 @@ def test_load_from_dict_restores_advanced_ocr_settings(qtbot, tmp_path: Path) ->
         }
     )
 
-    ocr = panel.to_config().ocr
+    ocr = panel.values.to_config().ocr
     assert ocr.pdf_text_layer == "never"
     assert ocr.pdf_render_dpi == 150
     assert ocr.preprocess_method == "none"
-    assert panel.to_dict()["pdf_text_layer"] == "never"
+    assert panel.values.to_dict()["pdf_text_layer"] == "never"
 
 
 class _FlowService(_GuardService):
@@ -986,7 +987,7 @@ def test_a_replaced_engine_in_a_settings_dict_is_taken_over_quietly(
 
     panel.load_from_dict({**_MISTRAL, "ocr_engine": engine})
 
-    assert panel._settings_dict["ocr_engine"] == replacement
+    assert panel.values["ocr_engine"] == replacement
 
 
 @pytest.mark.gui
@@ -1187,8 +1188,8 @@ def test_saved_online_ocr_engine_falls_back_to_the_local_default(qtbot) -> None:
 
     panel.load_from_dict({"ocr_engine": "langchain", "ocr_provider": "openai"})
 
-    assert panel.get_settings_dict()["ocr_engine"] == "ollama"
-    assert "ocr_provider" not in panel.to_dict()
+    assert panel.values["ocr_engine"] == "ollama"
+    assert "ocr_provider" not in panel.values.to_dict()
 
 
 @pytest.mark.gui
@@ -1201,10 +1202,10 @@ def test_config_panel_language_change_keeps_the_notes(qtbot) -> None:
     panel = make_config_panel()
     qtbot.addWidget(panel)
 
-    panel.set_correction_notes("Year 9, second foreign language.")
+    panel.values.set_correction_notes("Year 9, second foreign language.")
     panel._language.setCurrentText("German")
 
-    assert panel.get_correction_notes() == "Year 9, second foreign language."
+    assert panel.values.get_correction_notes() == "Year 9, second foreign language."
 
 
 @pytest.mark.gui
@@ -1216,14 +1217,16 @@ def test_config_panel_round_trips_the_notes(qtbot) -> None:
     """
     panel = make_config_panel()
     qtbot.addWidget(panel)
-    panel.set_correction_notes("Ignore missing capital letters in headings.")
+    panel.values.set_correction_notes("Ignore missing capital letters in headings.")
 
-    saved = panel.to_dict()
+    saved = panel.values.to_dict()
     other = make_config_panel()
     qtbot.addWidget(other)
     other.load_from_dict(saved)
 
-    assert other.to_config().proofreading.notes == "Ignore missing capital letters in headings."
+    assert (
+        other.values.to_config().proofreading.notes == "Ignore missing capital letters in headings."
+    )
 
 
 @pytest.mark.gui
@@ -1238,9 +1241,9 @@ def test_config_panel_cuts_notes_longer_than_the_limit(qtbot) -> None:
     panel = make_config_panel()
     qtbot.addWidget(panel)
 
-    panel.set_correction_notes("x" * (NOTES_LIMIT + 40))
+    panel.values.set_correction_notes("x" * (NOTES_LIMIT + 40))
 
-    assert len(panel.get_correction_notes()) == NOTES_LIMIT
+    assert len(panel.values.get_correction_notes()) == NOTES_LIMIT
 
 
 @pytest.mark.gui
@@ -1263,8 +1266,8 @@ def test_config_panel_ignores_the_removed_proofreading_keys(qtbot) -> None:
         }
     )
 
-    assert panel.get_correction_notes() == ""
-    saved = panel.to_dict()
+    assert panel.values.get_correction_notes() == ""
+    saved = panel.values.to_dict()
     assert "correction_prompt" not in saved
     assert "answer_format_review" not in saved
 
@@ -1286,9 +1289,9 @@ def test_lookup_config_carries_the_anonymizer_rules_and_instructions(qtbot) -> N
             "explanation_language": "German",
         }
     )
-    panel.set_correction_notes("Mein eigener Auftrag.")
+    panel.values.set_correction_notes("Mein eigener Auftrag.")
 
-    config = panel.lookup_config()
+    config = panel.values.lookup_config()
 
     assert config.anonymizer.primary_model == "de_core_news_sm"
     assert config.anonymizer.secondary_model == "none"
@@ -1337,15 +1340,15 @@ def test_results_step_shows_and_saves_the_output_choices(qtbot, tmp_path: Path) 
         }
     )
 
-    assert panel._results._output_dir.text() == str(tmp_path)
-    assert panel._results._docx_enabled.isChecked()
-    assert panel._results._docx_format.currentText() == "comments"
-    assert panel._results._text_enabled.isChecked()
-    assert panel._results._text_mode.currentText() == "as written"
+    assert panel.results._output_dir.text() == str(tmp_path)
+    assert panel.results._docx_enabled.isChecked()
+    assert panel.results._docx_format.currentText() == "comments"
+    assert panel.results._text_enabled.isChecked()
+    assert panel.results._text_mode.currentText() == "as written"
 
-    panel._results._docx_enabled.setChecked(False)
-    panel._results._text_mode.setCurrentText("anonymized")
-    saved = panel.to_dict()
+    panel.results._docx_enabled.setChecked(False)
+    panel.results._text_mode.setCurrentText("anonymized")
+    saved = panel.values.to_dict()
 
     assert saved["output"] == str(tmp_path)
     assert saved["docx_enabled"] is False
@@ -1356,9 +1359,9 @@ def test_results_step_shows_and_saves_the_output_choices(qtbot, tmp_path: Path) 
     reloaded = make_config_panel()
     qtbot.addWidget(reloaded)
     reloaded.load_from_dict(saved)
-    assert not reloaded._results._docx_enabled.isChecked()
-    assert reloaded._results._text_mode.currentText() == "anonymized"
-    assert reloaded.get_output_dir() == str(tmp_path)
+    assert not reloaded.results._docx_enabled.isChecked()
+    assert reloaded.results._text_mode.currentText() == "anonymized"
+    assert reloaded.values.get_output_dir() == str(tmp_path)
 
 
 @pytest.mark.gui
@@ -1384,13 +1387,13 @@ def test_the_text_file_row_round_trips_all_four_key_combinations(
     qtbot.addWidget(panel)
     panel.load_from_dict({"text_enabled": as_written, "text_anonymized_enabled": anonymized})
 
-    assert panel._results._text_enabled.isChecked() is (as_written or anonymized)
-    assert panel._results._text_mode.currentText() == mode
+    assert panel.results._text_enabled.isChecked() is (as_written or anonymized)
+    assert panel.results._text_mode.currentText() == mode
 
-    saved = panel.to_dict()
+    saved = panel.values.to_dict()
     assert saved["text_enabled"] is as_written
     assert saved["text_anonymized_enabled"] is anonymized
-    config = panel.lookup_config()
+    config = panel.values.lookup_config()
     assert config.output.text_enabled is (as_written and not anonymized)
     assert config.output.text_anonymized_enabled is anonymized
 
@@ -1404,15 +1407,15 @@ def test_unticking_the_text_file_keeps_the_choice_for_next_time(qtbot) -> None:
     """
     panel = make_config_panel()
     qtbot.addWidget(panel)
-    panel._results._text_enabled.setChecked(True)
-    panel._results._text_mode.setCurrentText("anonymized")
+    panel.results._text_enabled.setChecked(True)
+    panel.results._text_mode.setCurrentText("anonymized")
 
-    panel._results._text_enabled.setChecked(False)
+    panel.results._text_enabled.setChecked(False)
 
-    assert panel._results._text_mode.currentText() == "anonymized"
-    assert not panel._results._text_mode.isEnabled()
-    assert panel.get_settings_dict()["text_enabled"] is False
-    assert panel.get_settings_dict()["text_anonymized_enabled"] is False
+    assert panel.results._text_mode.currentText() == "anonymized"
+    assert not panel.results._text_mode.isEnabled()
+    assert panel.values["text_enabled"] is False
+    assert panel.values["text_anonymized_enabled"] is False
 
 
 @pytest.mark.gui
@@ -1424,14 +1427,14 @@ def test_word_layout_is_only_enabled_while_word_is_ticked(qtbot) -> None:
     """
     panel = make_config_panel()
     qtbot.addWidget(panel)
-    panel._results._docx_enabled.setChecked(True)
-    assert panel._results._docx_format.isEnabled()
+    panel.results._docx_enabled.setChecked(True)
+    assert panel.results._docx_format.isEnabled()
 
-    panel._results._docx_enabled.setChecked(False)
-    assert not panel._results._docx_format.isEnabled()
+    panel.results._docx_enabled.setChecked(False)
+    assert not panel.results._docx_format.isEnabled()
 
-    panel._results._docx_enabled.setChecked(True)
-    assert panel._results._docx_format.isEnabled()
+    panel.results._docx_enabled.setChecked(True)
+    assert panel.results._docx_format.isEnabled()
 
 
 @pytest.mark.gui
@@ -1455,16 +1458,16 @@ def test_changing_the_results_step_tells_the_main_window(
     assert changes == []
 
     monkeypatch.setattr(_dialogs, "pick_folder", lambda *_a, **_k: tmp_path / "chosen")
-    panel._results._output_browse.click()
+    panel.results._output_browse.click()
     assert changes == [True]
-    assert panel.get_output_dir() == str(tmp_path / "chosen")
+    assert panel.values.get_output_dir() == str(tmp_path / "chosen")
 
-    panel._results._output_browse.click()  # the same folder again: nothing changed
+    panel.results._output_browse.click()  # the same folder again: nothing changed
     assert changes == [True]
 
-    panel._results._text_enabled.setChecked(True)
+    panel.results._text_enabled.setChecked(True)
     assert changes == [True, True]
-    assert panel.get_settings_dict()["text_enabled"] is True
+    assert panel.values["text_enabled"] is True
 
 
 @pytest.mark.gui
@@ -1477,12 +1480,12 @@ def test_text_files_without_a_folder_turn_the_hint_orange(qtbot) -> None:
     panel = make_config_panel()
     qtbot.addWidget(panel)
     panel.update_settings({"output": ""})
-    assert panel._results._text_hint.property("role") == _theme.Role.NOTE
-    assert panel._results._text_hint.property("tone") == _theme.Tone.MUTED
+    assert panel.results._text_hint.property("role") == _theme.Role.NOTE
+    assert panel.results._text_hint.property("tone") == _theme.Tone.MUTED
 
-    panel._results._text_enabled.setChecked(True)
+    panel.results._text_enabled.setChecked(True)
 
-    assert panel._results._text_hint.property("tone") == _theme.Tone.WARNING
+    assert panel.results._text_hint.property("tone") == _theme.Tone.WARNING
 
 
 @pytest.mark.gui
@@ -1499,8 +1502,8 @@ def test_settings_from_the_settings_window_reach_the_results_step(qtbot, tmp_pat
 
     panel.update_settings({"output": str(tmp_path), "docx_format": "comments"})
 
-    assert panel._results._output_dir.text() == str(tmp_path)
-    assert panel._results._docx_format.currentText() == "comments"
+    assert panel.results._output_dir.text() == str(tmp_path)
+    assert panel.results._docx_format.currentText() == "comments"
     assert changes == []
 
 
@@ -1619,7 +1622,7 @@ def test_accepting_the_proofreading_options_saves_the_notes_and_explanations(
 
     panel._correction_prompt_btn.click()
 
-    settings = panel.get_settings_dict()
+    settings = dict(panel.values)
     assert settings["correction_notes"] == "Year 9, second foreign language."
     assert settings["correction_output"] == "text"
     assert settings["explanation_language"] == "French"
@@ -1638,9 +1641,9 @@ def test_both_path_rows_are_read_only(qtbot) -> None:
     qtbot.addWidget(panel)
 
     assert isinstance(panel._selection.row, PathRow)
-    assert isinstance(panel._results._output_row, PathRow)
+    assert isinstance(panel.results._output_row, PathRow)
     assert panel._selection.row.field().isReadOnly()
-    assert panel._results._output_row.field().isReadOnly()
+    assert panel.results._output_row.field().isReadOnly()
 
 
 @pytest.mark.gui
@@ -1675,7 +1678,7 @@ def test_the_pickers_pass_the_panel_and_the_results_start_next_to_the_documents(
 
     panel._selection.folder_button.click()
     panel._selection.files_button.click()
-    panel._results._output_browse.click()
+    panel.results._output_browse.click()
 
     assert [c[0] for c in calls] == ["folder", "files", "folder"]
     assert all(c[1] is panel for c in calls)
@@ -1735,8 +1738,8 @@ def test_the_output_folder_field_does_not_promise_a_blank_folder_works(qtbot) ->
     panel = make_config_panel()
     qtbot.addWidget(panel)
 
-    assert panel._results._output_dir.placeholderText() == "Choose a folder for the results"
-    assert "next to your documents" not in panel._results._output_dir.placeholderText()
+    assert panel.results._output_dir.placeholderText() == "Choose a folder for the results"
+    assert "next to your documents" not in panel.results._output_dir.placeholderText()
 
 
 # ── "Recognize text" is a real step ──────────────────────────────────────────
@@ -1759,13 +1762,13 @@ def test_recognize_text_is_a_ticked_checkbox_that_every_config_reports(qtbot, tm
     panel.set_input_dir(str(input_dir))
     assert isinstance(panel._recognition_enabled, QCheckBox)
     assert panel._recognition_enabled.isChecked() is True
-    assert panel.to_config().recognition_enabled is True
+    assert panel.values.to_config().recognition_enabled is True
 
     panel._recognition_enabled.setChecked(False)
 
-    assert panel.to_config().recognition_enabled is False
-    assert panel.lookup_config().recognition_enabled is False
-    assert panel.to_dict()["recognition_enabled"] is False
+    assert panel.values.to_config().recognition_enabled is False
+    assert panel.values.lookup_config().recognition_enabled is False
+    assert panel.values.to_dict()["recognition_enabled"] is False
     assert panel.recognition_enabled() is False
 
 
@@ -1836,7 +1839,7 @@ def test_ticking_recognition_checks_the_engine_and_unticks_when_it_is_missing(
     qtbot.waitUntil(lambda: not panel._recognition_enabled.isChecked(), timeout=3000)
 
     assert len(dialogs) == 1
-    assert panel.to_dict()["recognition_enabled"] is False
+    assert panel.values.to_dict()["recognition_enabled"] is False
 
 
 @pytest.mark.gui

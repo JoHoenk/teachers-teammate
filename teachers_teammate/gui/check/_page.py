@@ -77,6 +77,7 @@ from .._handles import (
     READ_VIEW,
 )
 from .._qt import present
+from .._timers import single_shot
 from ._masking import Masking
 from ._run_strip import NextStepStrip, RunState, RunStrip
 from ._scan_link import mark_in_corrected
@@ -1174,10 +1175,9 @@ class CheckPage(QWidget):
         self._copied_label.setVisible(False)
         layout.addWidget(self._copied_label)
 
-        self._copied_timer = QTimer(self)
-        self._copied_timer.setSingleShot(True)
-        self._copied_timer.setInterval(_COPIED_MS)
-        self._copied_timer.timeout.connect(lambda: self._copied_label.setVisible(False))
+        self._copied_timer = single_shot(
+            self, _COPIED_MS, lambda: self._copied_label.setVisible(False)
+        )
 
     def _build_switch(self) -> QWidget:
         """Return the three flat buttons that choose which text is in front."""

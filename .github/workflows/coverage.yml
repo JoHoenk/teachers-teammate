@@ -1,7 +1,9 @@
 name: Coverage
 
-# Line coverage per layer, weekly and on request.  It blocks nothing: no threshold gates a merge,
-# it is the trend that matters.  `docs/testing.md` → "Coverage" has the same command for a laptop.
+# Line coverage per layer, weekly and on request: once for the whole suite, once for the
+# end-to-end set (`tests/integration` and the walks), so the summary says what only the unit tests
+# reach.  It blocks nothing: no threshold gates a merge, it is the trend that matters.
+# `docs/testing.md` → "Coverage" has the same commands for a laptop, and why not `bazel coverage`.
 
 on:
   schedule:
@@ -11,20 +13,29 @@ on:
 permissions:
   contents: read
 
+# What this job leaves out: the tests that need a running Ollama.
+env:
+  COVERAGE_MARKS: not needs_ollama
+
 jobs:
   coverage:
     name: Line coverage per layer
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
-      - name: Set up Bazel
-        uses: ./.github/actions/setup-bazel
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
-          disk-cache: coverage
+          python-version-file: .python-version
+
+      # The `dev` venv is the one that carries `pytest-cov`; the `test` extra leaves it out.
+      - name: Create the build environment
+        uses: ./.github/actions/build-venv
+        with:
+          for: dev
 
       - name: Install the Qt system library
         # The GUI tests import the GUI layer, so the window needs its library to import at all.
@@ -34,25 +45,45 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends libegl1
 
-      - name: Measure
-        # The suite is the whole folder tree, integration tests aside (the `coverage_tests` suite);
-        # only the app's own package is instrumented, so the tests do not count against it.
+      # Bazel fetches these for its tests; the venv gets the same pinned files, or every walk of
+      # the real window is skipped.
+      - name: Fetch the model files
         run: |
-          bazel coverage --config=ci //tests:coverage_tests \
-            --instrumentation_filter="//teachers_teammate" \
-            --combined_report=lcov \
-            --test_output=errors
+          python tools/build/fetch_models.py "${RUNNER_TEMP}/models"
+          echo "TEACHERS_TEAMMATE_TEST_MODELS=${RUNNER_TEMP}/models" >> "${GITHUB_ENV}"
 
-      - name: Write the table into the job summary
-        if: always()
+      # A red test is the `Tests` workflow's business; here only a missing report fails the job,
+      # so a week with a broken test still shows the trend.  `[tool.coverage.run]` in
+      # pyproject.toml names the package and the relative paths, and counts the walks, which the
+      # tests start as processes of their own.
+      - name: Measure the whole suite
+        continue-on-error: true
         run: |
-          python3 tools/ci/coverage_summary.py \
-            bazel-out/_coverage/_coverage_report.dat >> "${GITHUB_STEP_SUMMARY}" || true
+          python -m pytest tests -p no:cacheprovider -m "$COVERAGE_MARKS" \
+            --cov --cov-config=pyproject.toml --cov-report=lcov:coverage/all.dat
 
-      - name: Upload the report
-        if: always()
+      # A criterion's flow: a run in process, and the walks that build the real window.
+      - name: Measure the end-to-end set
+        continue-on-error: true
+        run: |
+          python -m pytest -p no:cacheprovider -m "$COVERAGE_MARKS" \
+            --cov --cov-config=pyproject.toml --cov-report=lcov:coverage/e2e.dat \
+            tests/integration \
+            tests/gui/test_gui_main_walkthrough.py \
+            tests/gui/test_gui_setup_walkthrough.py \
+            tests/gui/test_gui_upgrade_walk.py
+
+      - name: Write the tables into the job summary
+        # No `|| true`: a report with no line reached fails the job instead of reporting zero.
+        if: ${{ !cancelled() }}
+        run: |
+          python tools/ci/coverage_summary.py --e2e coverage/e2e.dat coverage/all.dat \
+            >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Upload the reports
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: coverage-lcov
-          path: bazel-out/_coverage/_coverage_report.dat
+          path: coverage
           if-no-files-found: warn

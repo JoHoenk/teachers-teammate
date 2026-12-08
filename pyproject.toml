@@ -259,3 +259,11 @@ markers = [
     "rule: links test to a product rule from rules.trlc",
     "real_update_check: keeps the window's own update check; its release feed is a stand-in",
 ]
+
+# ── Coverage ──────────────────────────────────────────────────────────────
+
+# What the weekly coverage job measures: `docs/testing.md` → "Coverage".
+[tool.coverage.run]
+source = ["teachers_teammate"]
+relative_files = true
+patch = ["subprocess"]

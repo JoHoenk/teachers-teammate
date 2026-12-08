@@ -1,8 +1,10 @@
-"""The build's check that the model folder it bundles holds every pinned file."""
+"""The script that fills a model folder, and the build's check that it holds every pinned file."""
 
 from __future__ import annotations
 
 from pathlib import Path
+
+import pytest
 
 from teachers_teammate.domain.local_models import PAGE_MODELS, READER_MODELS
 from tools.build import fetch_models
@@ -44,3 +46,19 @@ def test_incomplete_names_everything_for_an_empty_folder(tmp_path: Path) -> None
     assert fetch_models.incomplete(tmp_path) == [
         model.key for model in (*READER_MODELS, *PAGE_MODELS)
     ]
+
+
+@pytest.mark.parametrize("given", [True, False], ids=["folder", "default"])
+def test_the_script_fetches_into_the_folder_it_is_given(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, given: bool
+) -> None:
+    """
+    Given  the script, called with a folder or without one
+    When   it runs
+    Then   it fetches into that folder, and without one into the folder the bundle takes
+    """
+    fetched: list[Path] = []
+    monkeypatch.setattr(fetch_models, "fetch", lambda output: fetched.append(output) or 0)
+
+    assert fetch_models.main([str(tmp_path)] if given else []) == 0
+    assert fetched == [tmp_path if given else fetch_models.OUTPUT]

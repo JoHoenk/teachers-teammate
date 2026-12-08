@@ -18,13 +18,12 @@ How to run the tests, write them and measure coverage. Lint and format commands 
 
 ## Running the tests
 
-Bazel brings its own toolchain and isolates every test; use it in CI and for coverage. A venv is
-only for ad-hoc `pytest` runs.
+Bazel brings its own toolchain and isolates every test; use it in CI. A venv runs the coverage
+job (`Coverage` below) and ad-hoc `pytest` runs.
 
 ```bash
 bazel test //tests:fast_tests --test_output=errors       # domain + architecture, seconds
 bazel test //tests:gui_tests --test_output=errors        # pytest-qt, offscreen
-bazel test //tests:coverage_tests --test_output=errors   # every folder but integration
 bazel test //tests:test_config --test_output=errors      # one test file
 pytest tests/ -m "not needs_ollama"                      # ad hoc, without Bazel
 ```
@@ -90,15 +89,25 @@ bazel test //tests:walkthrough_tests --test_output=errors
 ### Coverage
 
 ```bash
-bazel coverage //tests:coverage_tests \
-    --instrumentation_filter="//teachers_teammate" \
-    --combined_report=lcov
-genhtml --ignore-errors unmapped bazel-out/_coverage/_coverage_report.dat -o coverage_html/
+python tools/build/make_venv.py .venv --for dev          # whatever pytest imports
+source .venv/bin/activate
+python tools/build/fetch_models.py coverage/models       # or the walks are skipped
+export TEACHERS_TEAMMATE_TEST_MODELS="$PWD/coverage/models"
+python -m pytest tests -m "not needs_ollama" \
+    --cov --cov-config=pyproject.toml --cov-report=lcov:coverage/all.dat
+genhtml coverage/all.dat -o coverage_html/
 ```
 
-`tools/ci/coverage_summary.py` turns the report into the lines-coverage table per layer. The
-`Coverage` workflow runs exactly that command weekly and on dispatch, writes the table into the
-job's summary and uploads the report. Nothing in it gates a merge.
+`[tool.coverage.run]` in `pyproject.toml` names the package and writes relative paths; its `patch =
+subprocess` also counts the walks the tests start as processes of their own.
+
+Weekly and on dispatch, the `Coverage` workflow measures the whole suite and the end-to-end set
+(`tests/integration` and the walks). `tools/ci/coverage_summary.py --e2e` writes two tables into the
+job's summary: each layer under both, then the modules of `application/` and `gui/` with the most
+lines only the unit tests reach. Nothing gates a merge; a report with no line reached fails the job.
+
+Not with `bazel coverage`: rules_python resolves `py_test` to its own 3.14 toolchain, which carries
+no coverage tool, and the report comes out with every file at `LF:0`.
 
 ---
 

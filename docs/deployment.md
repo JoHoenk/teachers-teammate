@@ -184,8 +184,9 @@ pwsh -File tools/packaging/test_windows_installer.ps1 -Setup dist\teachers-teamm
 
 ### The Python version
 
-`.python-version` holds the full version (`3.14.10`); `MODULE.bazel` names it once more
-(`python.toolchain`). Change both together, then relock:
+`.python-version` holds the full version (`3.14.10`). Bazel's tests run on the patch the
+`rules_python` release maps `3.14` to, so a bump may need a newer `rules_python`;
+`tests/release/test_python_version.py` fails until they agree. Then relock:
 
 ```bash
 bazel run //:requirements.update && bazel run //:requirements_dev.update

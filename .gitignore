@@ -5,12 +5,16 @@ __pycache__/
 dist/
 /build/
 .coverage
+# Data files of a coverage run that stopped before pytest-cov combined them.
+.coverage.*
 # Claude Code: keep local state out, but allow shared .claude/settings.json, skills and rules
 .claude/*
 !.claude/settings.json
 !.claude/skills/
 !.claude/rules/
 coverage_html/
+# The lcov reports the coverage job writes (docs/testing.md → "Coverage").
+/coverage/
 
 # Virtual environments
 .venv/

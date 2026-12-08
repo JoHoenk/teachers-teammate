@@ -13,10 +13,11 @@ there and correct is not fetched again, which is what makes a CI cache of the fo
 
 Usage (from the repo root, inside the build environment, before PyInstaller runs):
 
-    python tools/build/fetch_models.py
+    python tools/build/fetch_models.py [folder]
 
-Output: ``teachers_teammate/_models/`` (git-ignored), which the spec adds to the bundle.
-``build_standalone.py`` calls :func:`fetch` itself.
+Output: ``teachers_teammate/_models/`` (git-ignored), which the spec adds to the bundle, or the
+*folder* given: a test run without Bazel takes the models from one (``docs/testing.md``).
+``build_standalone.py`` runs this script itself.
 """
 
 from __future__ import annotations
@@ -85,12 +86,13 @@ def incomplete(output: Path = OUTPUT) -> list[str]:
     return [model.key for model in store.bundled_missing(bundled_models())]
 
 
-def main() -> int:
-    """Fetch the bundled models and say what the folder holds."""
-    count = fetch()
-    print(f"    {count} model sets in {OUTPUT.relative_to(ROOT)}\n")
+def main(argv: list[str]) -> int:
+    """Fetch the bundled models into the folder *argv* names, else the bundle's, and say so."""
+    output = Path(argv[0]) if argv else OUTPUT
+    count = fetch(output)
+    print(f"    {count} model sets in {output}\n")
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

@@ -56,17 +56,11 @@ bazel_dep(
     dev_dependency = True,
 )
 
-# One Python version for the whole repository: `.python-version` holds the full patch, and
-# rules_python reads it here.  CI's setup-python reads the same file, so the Bazel tests and the
-# bundles cannot drift apart.  Bumped by hand.  `python.defaults` alone would register the
-# toolchain without the coverage tool, so the same patch is named again below for
-# `bazel coverage`: change both together.
+# One Python version for the whole repository: `.python-version` holds the full patch.
+# rules_python reads it here, CI's setup-python reads the same file, and
+# tests/release/test_python_version.py holds the interpreter the tests run on to it.
 python = use_extension("@rules_python//python/extensions:python.bzl", "python")
 python.defaults(python_version_file = "//:.python-version")
-python.toolchain(
-    configure_coverage_tool = True,
-    python_version = "3.14.10",
-)
 
 # Dev-only pip hub: the tools of the [project.optional-dependencies] dev extra.
 pip_dev = use_extension(

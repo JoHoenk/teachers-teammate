@@ -1063,24 +1063,48 @@ READER_MODEL_ENV = {
 """Environment variables (set by the Bazel target) naming the pinned model files."""
 
 
-def _reader_model_files() -> dict[str, Path]:
-    """Return the pinned model files Bazel fetched, by variable name; empty if not available."""
-    root = os.environ.get("TEST_SRCDIR", "")
+FETCHED_MODELS_ENV = "TEACHERS_TEAMMATE_TEST_MODELS"
+"""A folder ``tools/build/fetch_models.py`` filled: the model files of a run without Bazel."""
+
+
+def _model_files(env_map: dict[str, tuple[str, str]]) -> dict[str, Path]:
+    """Return the pinned model files of *env_map* by variable name; empty unless all are there.
+
+    They come from the folder :data:`FETCHED_MODELS_ENV` names, else from Bazel's runfiles.
+    """
+    fetched = os.environ.get(FETCHED_MODELS_ENV)
+    runfiles = os.environ.get("TEST_SRCDIR")
     found: dict[str, Path] = {}
-    for name in READER_MODEL_ENV:
-        value = os.environ.get(name)
-        if not value or not root:
+    for variable, (key, name) in env_map.items():
+        if fetched:
+            path = _fetched_file(Path(fetched).resolve(), key, name)
+        elif runfiles and os.environ.get(variable):
+            path = Path(runfiles) / os.environ[variable]
+        else:
             return {}
-        path = Path(root) / value
         if not path.is_file():
             return {}
-        found[name] = path
+        found[variable] = path
     return found
+
+
+def _fetched_file(folder: Path, key: str, name: str) -> Path:
+    """Return where the store in *folder* holds the file *name* of the model *key*."""
+    from teachers_teammate.domain.local_models import PAGE_MODELS, READER_MODELS  # noqa: PLC0415
+    from teachers_teammate.infrastructure.onnx.store import ModelStore  # noqa: PLC0415
+
+    model = next(model for model in (*READER_MODELS, *PAGE_MODELS) if model.key == key)
+    return ModelStore(folder).folder(model) / name
+
+
+def _reader_model_files() -> dict[str, Path]:
+    """Return the built-in reader's model files; empty if not available."""
+    return _model_files(READER_MODEL_ENV)
 
 
 skip_no_reader_models = pytest.mark.skipif(
     not _reader_model_files(),
-    reason="the built-in reader's model files are only fetched under Bazel",
+    reason="the built-in reader's model files are not fetched",
 )
 
 PAGE_MODEL_ENV = {
@@ -1093,23 +1117,13 @@ PAGE_MODEL_ENV = {
 
 
 def _page_model_files() -> dict[str, Path]:
-    """Return the page models' files Bazel fetched, by variable name; empty if not available."""
-    root = os.environ.get("TEST_SRCDIR", "")
-    found: dict[str, Path] = {}
-    for name in PAGE_MODEL_ENV:
-        value = os.environ.get(name)
-        if not value or not root:
-            return {}
-        path = Path(root) / value
-        if not path.is_file():
-            return {}
-        found[name] = path
-    return found
+    """Return the page models' files; empty if not available."""
+    return _model_files(PAGE_MODEL_ENV)
 
 
 skip_no_page_models = pytest.mark.skipif(
     not _page_model_files(),
-    reason="the page models' files are only fetched under Bazel",
+    reason="the page models' files are not fetched",
 )
 
 

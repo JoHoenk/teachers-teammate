@@ -1375,6 +1375,11 @@ app_test(
 
 # The network guard the whole suite runs under, held to what it refuses and lets through.
 app_test(
+    "harness/test_fetched_models.py",
+    deps = _INFRASTRUCTURE_LIB,
+)
+
+app_test(
     "harness/test_network_guard.py",
     deps = _INFRASTRUCTURE_LIB + ["@ocr_test_dependencies//ollama:pkg"] + [":fake_ollama"],
 )
@@ -3384,20 +3389,6 @@ test_suite(
     tests = [
         ":architecture_tests",
         ":domain_tests",
-    ],
-)
-
-test_suite(
-    name = "coverage_tests",
-    tests = [
-        ":adapters_tests",
-        ":architecture_tests",
-        ":domain_tests",
-        ":gui_tests",
-        ":harness_tests",
-        ":release_tests",
-        ":services_tests",
-        ":tools_tests",
     ],
 )
 

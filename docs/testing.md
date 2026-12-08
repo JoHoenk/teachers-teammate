@@ -266,9 +266,9 @@ such as the data root an earlier version left, is never removed.
 `--after-upgrade <root>` checks the folder an earlier version left instead of playing teacher: it
 reads the settings file that version wrote and fails on a notice this version gives about it,
 builds the real window on the folder and fails if the app copies the file aside as broken, queues
-the documents the old run listed, and runs them. It fails when a stored text or a teacher's
-correction is gone, when the log holds an `ERROR` line or a traceback, or when the settings file
-lost a value it held. A stored result comes back unless `READER_VERSION` or `AUTO_VERSION` asks for
+the documents the old run listed, and runs them. It fails when none of those documents has a stored
+result, when a stored text or a teacher's correction is gone, when the log holds an `ERROR` line or
+a traceback, or when the settings file lost a value it held. A stored result comes back unless `READER_VERSION` or `AUTO_VERSION` asks for
 a new reading; a review that no longer fits is dropped with a warning, as everywhere else.
 
 The add-on folder is the one the old version filled: a folder the update made outdated shows
@@ -296,16 +296,20 @@ on the installed copy: the `.deb` in ubuntu:24.04, ubuntu:26.04 and debian:13, t
 15 and 26, the setup on Windows Server 2022 and 2025. Containers walk a second time under
 `weston --backend=headless` and require `platform: wayland` in the result.
 
-The three install jobs walk once more, over the data the release they updated from left: that
-version's settings file (no `check_for_updates` among its keys) and an add-on folder its own pip
-filled, so the update finds it outdated. The install tests write both before they install the new
-package and walk after the update, through the installed copy and before the uninstaller removes
-the data.
+Each of the three install jobs also upgrades from the newest published release. Before the update,
+that release walks its own window with the walkthrough of its tag
+(`latest_release.py walkthrough`), `--root <dir> --keep`, and installs the name-detection add-on
+with its own pip, which the update then finds outdated. After the update the installed copy walks
+that folder with `--after-upgrade`, before the uninstaller removes the data. A release's walk has
+to leave its documents and their results behind; the upgrade walk fails when it finds none.
+The walk ends on a corrected text and names it in `walk-corrections.json`; the upgrade walk fails
+when that correction is gone, and records a release that left no such file.
 
 Each job uploads `e2e.json` and screenshots even on failure (`<prefix>-<platform>-e2e`, or
-`…-installed-e2e-<image or os>`; plus `e2e-wayland.json` and `weston.log` in containers, and
-`e2e-upgrade.json` with `e2e-upgrade-shots/` for the walk over the old data). The build job walks
-after uploading the packages, so a failed walk never costs a platform its installers.
+`…-installed-e2e-<image or os>`; plus `e2e-wayland.json` and `weston.log` in containers, and from
+an install job `e2e-old.json` and `e2e-upgrade.json`, each with its `-shots/`, for the old
+version's walk and the one over its data). The build job walks after uploading the packages, so a
+failed walk never costs a platform its installers.
 
 ### Adding a step
 

@@ -10,9 +10,10 @@
 #
 # The newest release is installed first, so the replacement is what this script tests (Finder's
 # "Replace" removes the old bundle and copies the new one, which is what the second step does).
-# Its own smoke test is not run: an old build on a newer macOS is not what this is about. This
-# tests the dmg, not Gatekeeper: a downloaded artifact carries no quarantine flag, so the
-# "cannot be verified" dialog never appears here (that stays on the VM list).
+# The old bundle walks its own window, with the walkthrough of its tag (read from git), so the
+# new one has real data to open. This tests the dmg, not Gatekeeper: a downloaded artifact
+# carries no quarantine flag, so the "cannot be verified" dialog never appears here (that stays
+# on the VM list).
 #
 # CI runs this script (build_artifacts.yml, job install-macos).
 
@@ -24,9 +25,11 @@ SMOKE_OUT="${3:?usage: test_macos_install.sh <new.dmg> <old.dmg> <smoke.json> [<
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 APP="/Applications/teachers-teammate.app"
 # Where the walkthrough writes its result and its pictures; both are uploaded by CI. The walk
-# over the data the old version leaves writes its own result beside them.
+# of the old version and the one over the data it leaves write their own results beside them.
 E2E_OUT="${4:-$(pwd)/e2e.json}"
 E2E_SHOTS="$(dirname "${E2E_OUT}")/e2e-shots"
+E2E_OLD_OUT="$(dirname "${E2E_OUT}")/e2e-old.json"
+E2E_OLD_SHOTS="$(dirname "${E2E_OUT}")/e2e-old-shots"
 E2E_UPGRADE_OUT="$(dirname "${E2E_OUT}")/e2e-upgrade.json"
 E2E_UPGRADE_SHOTS="$(dirname "${E2E_OUT}")/e2e-upgrade-shots"
 
@@ -49,26 +52,21 @@ rm -rf "${APP}"
 cp -R "${old_app}" "${APP}"
 hdiutil detach "${OLD_MOUNT}"
 
-# ── What that version leaves behind, for the upgrade walk at the end ──
-# Its settings file in a root of its own, and the name-detection add-on installed the way that
-# version installed it: with its own pip and no constraints, so the packages it shares with the
-# app are the newest ones, not the ones this app was built with.
+# ── The old version walks its own window and leaves its data for the upgrade walk at the end ──
 OLD_DATA="${WORK}/old-data"
-mkdir -p "${OLD_DATA}/Ausgabe"
-cat > "${OLD_DATA}/ocr.toml" <<TOML
-ollama_url = "http://127.0.0.1:9"
-ocr_engine = "ppocr"
-language = "English"
-correction_enabled = false
-evaluation_enabled = false
-anonymization_enabled = false
-docx_enabled = true
-text_enabled = false
-text_anonymized_enabled = false
-output = "${OLD_DATA}/Ausgabe"
-TOML
-# Both versions keep their add-ons in the data folder platformdirs names, and this one must find
-# the folder the old app filled.
+old_version="$(basename "${OLD_DMG}" | sed -e 's/^teachers-teammate-//' -e 's/-macos\.dmg$//')"
+python3 "${ROOT}/tools/packaging/latest_release.py" walkthrough \
+    --tag "v${old_version}" --dir "${WORK}/old-walk"
+if ! "${APP}/Contents/MacOS/teachers-teammate" --_run_script "${WORK}/old-walk/walkthrough.py" \
+    "${E2E_OLD_OUT}" --root "${OLD_DATA}" --keep --screenshots "${E2E_OLD_SHOTS}"; then
+    cat "${E2E_OLD_OUT}" || true
+    exit 1
+fi
+cat "${E2E_OLD_OUT}"
+# The name-detection add-on, installed the way that version installs it: with its own pip and no
+# constraints, so the packages it shares with the app are the newest ones, not the ones this app
+# was built with. Both versions keep their add-ons in the data folder platformdirs names, so the
+# new app finds the folder the old one filled.
 "${APP}/Contents/MacOS/teachers-teammate" --_pip_install_mode install \
     --target "${HOME}/Library/Application Support/teachers_teammate/packages" \
     --prefer-binary spacy

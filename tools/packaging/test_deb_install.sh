@@ -9,13 +9,14 @@
 #   <dist-dir>   holds the new teachers-teammate_*_amd64.deb            (default: dist)
 #   <old-dir>    holds the newest published release's .deb              (default: old)
 #                (python tools/packaging/latest_release.py download --pattern '*_amd64.deb' --dir old)
+#                The walkthrough of that release's tag is read from git.
 #   <smoke-dir>  where the installed copy's smoke test result is written (default: smoke)
 #
 # apt resolves Depends, so a library missing from the control file fails here rather than on a
 # user's machine. The upgrade from the newest release comes first, because it is the one path a
-# fresh install never takes: the old version leaves its settings and an add-on folder, and the
-# new one opens both (--after-upgrade). Then the xcb plugin, the launcher, the smoke test, the
-# app walkthrough and the remove/purge pair. Not a real desktop (no window manager): that stays on
+# fresh install never takes: the old version walks its own window and installs an add-on, and
+# the new one opens what that left (--after-upgrade). Then the xcb plugin, the launcher, the
+# smoke test, the app walkthrough and the remove/purge pair. Not a real desktop (no window manager): that stays on
 # the VM list, and the walkthrough brings the one font its window needs.
 #
 # CI runs this script (build_artifacts.yml, job install-linux); nothing else is in the workflow.
@@ -30,10 +31,19 @@ SMOKE="${4:-${ROOT}/smoke}"
 mkdir -p "${SMOKE}"
 SMOKE="$(cd "${SMOKE}" && pwd)"
 
+# The old release's own walkthrough: the container has no git to read it with.
+old_deb_name="$(basename "$(find "${OLD}" -name "teachers-teammate_*_amd64.deb" | head -n 1)")"
+old_version="${old_deb_name#teachers-teammate_}"
+OLD_WALK="$(mktemp -d)"
+trap 'rm -rf "${OLD_WALK}"' EXIT
+python3 "${ROOT}/tools/packaging/latest_release.py" walkthrough \
+    --tag "v${old_version%_amd64.deb}" --dir "${OLD_WALK}"
+
 echo "==> ${IMAGE}"
 docker run --rm \
     -v "${DIST}:/dist:ro" \
     -v "${OLD}:/old:ro" \
+    -v "${OLD_WALK}:/old-walk:ro" \
     -v "${SMOKE}:/smoke" \
     -v "${ROOT}/LICENSE:/LICENSE:ro" \
     -v "${ROOT}/tools/packaging/check_desktop_entry.py:/check_desktop_entry.py:ro" \
@@ -61,26 +71,18 @@ docker run --rm \
     dpkg-deb --fsys-tarfile "$old_deb" | tar -t | grep -v "/$" \
         | sed -e "s|^\./|/|" | sort -u > /tmp/old-files
 
-    # What the old version leaves behind, for L3b: its settings file in the folder
-    # TEACHERS_TEAMMATE_TMPDIR names, and the name-detection add-on installed the way that
-    # version installed it — with its own pip and no constraints, so the packages it shares with
-    # the app are the newest ones, not the ones this app was built with. An update over that
-    # folder makes it outdated, which is the branch only the installed app can reach.
-    mkdir -p /tmp/old-data/Ausgabe
-    cat > /tmp/old-data/ocr.toml <<"TOML"
-ollama_url = "http://127.0.0.1:9"
-ocr_engine = "ppocr"
-language = "English"
-correction_enabled = false
-evaluation_enabled = false
-anonymization_enabled = false
-docx_enabled = true
-text_enabled = false
-text_anonymized_enabled = false
-output = "/tmp/old-data/Ausgabe"
-TOML
-    # Both versions keep their add-ons in the data folder platformdirs names, and this one must
-    # find the folder the old app filled.
+    # The old version walks its own window and leaves its data for L3b: settings, documents,
+    # stored results and GUI state.
+    if ! xvfb-run -a teachers-teammate --_run_script /old-walk/walkthrough.py /smoke/e2e-old.json \
+        --root /tmp/old-data --keep --screenshots /smoke/e2e-old-shots; then
+        cat /smoke/e2e-old.json || true
+        exit 1
+    fi
+    # The name-detection add-on, installed the way that version installs it: with its own pip and
+    # no constraints, so the packages it shares with the app are the newest ones, not the ones
+    # this app was built with. An update over that folder makes it outdated, which is the branch
+    # only the installed app can reach. Both versions keep their add-ons in the data folder
+    # platformdirs names, so the new app finds the folder the old one filled.
     teachers-teammate --_pip_install_mode install \
         --target "${HOME}/.local/share/teachers_teammate/packages" --prefer-binary spacy
 
@@ -103,8 +105,6 @@ TOML
     [ "$left" -eq 0 ]
 
     # ── L3b: the new app opens what the old version left ──
-    # The data of the old version, and an add-on folder its own pip filled: the new app runs the
-    # same three steps a teacher takes after an update, over that settings file and add-on folder.
     if ! xvfb-run -a teachers-teammate --_run_script /walkthrough.py /smoke/e2e-upgrade.json \
         --after-upgrade /tmp/old-data --screenshots /smoke/e2e-upgrade-shots; then
         cat /smoke/e2e-upgrade.json || true

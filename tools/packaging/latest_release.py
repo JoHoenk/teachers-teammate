@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Find the newest published release and download one of its assets.
+"""Find the newest published release, download one of its assets and extract its walkthrough.
 
 The installer tests need "the version a teacher has today": the newest release that is neither
 a draft nor a pre-release.  ``gh release view`` without a tag answers exactly that, so the three
@@ -9,10 +9,13 @@ Usage (from the repository root, with ``gh`` on PATH and ``GH_TOKEN`` set):
 
     python tools/packaging/latest_release.py tag
     python tools/packaging/latest_release.py download --pattern '*-w64-setup.exe' --dir /tmp/old
+    python tools/packaging/latest_release.py walkthrough --tag v1.2.3 --dir /tmp/old-walk
 
 ``tag`` prints the tag, ``download`` prints the path of the one asset that matches the pattern.
-A missing release, a failed download or a pattern that matches nothing exits non-zero: the test
-must fail loudly, never skip, so a renamed asset cannot switch the test off silently.
+``walkthrough`` needs ``git`` only: it writes the walkthrough of a tag, with which that version
+walks its own window.  A missing release, a failed download or a pattern that matches nothing
+exits non-zero: the test must fail loudly, never skip, so a renamed asset cannot switch the test
+off silently.
 """
 
 from __future__ import annotations
@@ -22,6 +25,23 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+#: The walkthrough and the driver it imports from beside it; a tag may hold no driver.
+WALKTHROUGH_FILES = ("walkthrough.py", "_drivers.py")
+
+
+def _git(*arguments: str) -> bytes:
+    """Run ``git`` in this checkout with *arguments* and return its stdout.
+
+    Raises:
+        SystemExit: ``git`` exited non-zero.
+    """
+    result = subprocess.run(["git", "-C", str(ROOT), *arguments], capture_output=True, check=False)
+    if result.returncode != 0:
+        detail = result.stderr.decode(errors="replace").strip() or f"exit code {result.returncode}"
+        raise SystemExit(f"git {' '.join(arguments)} failed: {detail}")
+    return result.stdout
 
 
 def _gh(*arguments: str) -> str:
@@ -70,16 +90,47 @@ def download(tag: str, pattern: str, directory: Path) -> Path:
     return matches[0]
 
 
+def walkthrough(tag: str, directory: Path) -> Path:
+    """Write the walkthrough of *tag* into *directory* and return the script's path.
+
+    A bundle runs only the exact bytes its build recorded, so the files go through the line-ending
+    conversion of this checkout (``--filters``), as the build's checkout did.
+
+    Raises:
+        SystemExit: the tag cannot be fetched, or it holds no walkthrough.
+    """
+    if not _git("tag", "--list", tag).strip():
+        # ``--depth`` only in a shallow checkout: in a full one it would cut the history.
+        shallow = _git("rev-parse", "--is-shallow-repository").strip() == b"true"
+        depth = ["--depth=1"] if shallow else []
+        _git("fetch", "--no-tags", *depth, "origin", f"refs/tags/{tag}:refs/tags/{tag}")
+    listed = _git("ls-tree", "--name-only", f"refs/tags/{tag}", "tests/e2e/").decode().split()
+    if f"tests/e2e/{WALKTHROUGH_FILES[0]}" not in listed:
+        raise SystemExit(f"{tag} holds no walkthrough")
+    directory.mkdir(parents=True, exist_ok=True)
+    for name in WALKTHROUGH_FILES:
+        if f"tests/e2e/{name}" in listed:
+            content = _git("cat-file", "--filters", f"refs/tags/{tag}:tests/e2e/{name}")
+            (directory / name).write_bytes(content)
+    return directory / WALKTHROUGH_FILES[0]
+
+
 def main(argv: list[str] | None = None) -> int:
-    """Print the newest release's tag, or download one of its assets."""
+    """Print the newest release's tag, download one of its assets or write a tag's walkthrough."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("tag", help="print the tag of the newest published release")
     fetch = commands.add_parser("download", help="download one asset of the newest release")
     fetch.add_argument("--pattern", required=True, help="the asset name, as a glob")
     fetch.add_argument("--dir", type=Path, required=True, help="where to put the file")
+    walk = commands.add_parser("walkthrough", help="write the walkthrough of a tag")
+    walk.add_argument("--tag", required=True, help="the tag of the installed old version")
+    walk.add_argument("--dir", type=Path, required=True, help="an empty folder for the files")
     args = parser.parse_args(argv)
 
+    if args.command == "walkthrough":
+        print(walkthrough(args.tag, args.dir))
+        return 0
     tag = latest_tag()
     if args.command == "tag":
         print(tag)

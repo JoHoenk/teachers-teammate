@@ -116,11 +116,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/packaging/latest_release.py download --pattern '*_amd64.deb' --dir old
 
-      # The limits below cover everything the step does, the walks included (the upgrade walk,
-      # xcb, and Wayland when the bundle carries that plugin): a walk that hangs is ended by the
-      # script's own watchdog, after 900 s for the upgrade walk and 600 s for the others, so three
-      # walks, two add-on installs and the installs around them fit, and none can run into the
-      # job's six hours.
+      # The limits below cover everything the step does, the walks included (the old version's, the
+      # upgrade walk, xcb, and Wayland when the bundle carries that plugin): a walk that hangs is
+      # ended by the script's own watchdog, after 900 s for the upgrade walk and 600 s for the
+      # others, so four walks, two add-on installs and the installs around them fit, and none can
+      # run into the job's six hours.
       - name: Install, upgrade, remove and purge the .deb in a clean container
         timeout-minutes: 55
         shell: bash
@@ -145,6 +145,8 @@ jobs:
           path: |
             smoke/e2e.json
             smoke/e2e-shots/
+            smoke/e2e-old.json
+            smoke/e2e-old-shots/
             smoke/e2e-upgrade.json
             smoke/e2e-upgrade-shots/
             smoke/e2e-wayland.json
@@ -188,7 +190,8 @@ jobs:
 
       # M2 (a teacher who already has the app drags the new one over it), the licenses in the
       # dmg, the replaced bundle, M1 (version, identifier, floor, icon), the installed app's
-      # smoke test, its walkthrough and the walk over the old version's data: all in the script.
+      # smoke test, its walkthrough and the old version's walk with the one over its data: all in
+      # the script.
       - name: Install the newest release, replace it with the new dmg and start it
         timeout-minutes: 30
         shell: bash
@@ -211,6 +214,8 @@ jobs:
           path: |
             e2e.json
             e2e-shots/
+            e2e-old.json
+            e2e-old-shots/
             e2e-upgrade.json
             e2e-upgrade-shots/
           if-no-files-found: warn
@@ -282,6 +287,8 @@ jobs:
           path: |
             e2e.json
             e2e-shots/
+            e2e-old.json
+            e2e-old-shots/
             e2e-upgrade.json
             e2e-upgrade-shots/
           if-no-files-found: warn

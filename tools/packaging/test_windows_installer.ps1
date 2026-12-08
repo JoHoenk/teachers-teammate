@@ -33,8 +33,9 @@
 
 .PARAMETER WalkthroughResult
     Where the app walkthrough writes its JSON result (default: e2e.json in the current folder),
-    and its pictures in an e2e-shots folder beside it. The upgrade walk writes e2e-upgrade.json
-    and e2e-upgrade-shots next to them. All are kept for a CI upload.
+    and its pictures in an e2e-shots folder beside it. The old version's walk writes
+    e2e-old.json and the upgrade walk e2e-upgrade.json, each with its -shots folder next to
+    them. All are kept for a CI upload.
 
 .PARAMETER SkipOldVersion
     Skip the update-from-v0.5.6 step (it downloads v0.5.6 from GitHub).
@@ -63,11 +64,12 @@ $WalkthroughResult = [System.IO.Path]::GetFullPath($WalkthroughResult, (Get-Loca
 # bundle runs it with its own runner, so nothing of the test lives in what a teacher gets.
 $WalkthroughScript = Join-Path $PSScriptRoot '..\..\tests\e2e\walkthrough.py'
 $WalkthroughShots = Join-Path (Split-Path -Parent $WalkthroughResult) 'e2e-shots'
-# The walk over the data an older version left, in step 10.
+# In step 10, the older version's walk and the walk over the data it left.
+$OldResult = Join-Path (Split-Path -Parent $WalkthroughResult) 'e2e-old.json'
+$OldShots = Join-Path (Split-Path -Parent $WalkthroughResult) 'e2e-old-shots'
 $UpgradeResult = Join-Path (Split-Path -Parent $WalkthroughResult) 'e2e-upgrade.json'
 $UpgradeShots = Join-Path (Split-Path -Parent $WalkthroughResult) 'e2e-upgrade-shots'
-# The settings and the results the older version leaves, and nothing else: the walk needs a root
-# of its own, and it is removed once the step is done.
+# What the older version leaves; removed once the step is done.
 $OldData = Join-Path $env:TEMP 'tt-old-data'
 $LatestRelease = Join-Path $PSScriptRoot 'latest_release.py'
 
@@ -257,80 +259,69 @@ function Assert-SmokeTestPasses([string]$Directory) {
     Assert-True ($json -match '"ok":\s*true') "the smoke test result says ok"
 }
 
-function Assert-WalkthroughPasses([string]$Directory) {
-    <# The installed copy must work like an opened app: walk through it and keep the result. #>
-    $walkthrough = (Resolve-Path $WalkthroughScript).Path
+function Assert-Walk {
+    <# Run a walkthrough with the installed exe; it passes on exit 0 and a result that says ok. #>
+    param(
+        [string]$Directory,
+        [string]$Script,
+        [string]$Result,
+        [string[]]$Arguments,
+        [string]$Message
+    )
     # Quoted: Start-Process joins the elements, and a maintainer's checkout can sit under a
     # path with a space in it (C:\Users\First Last\...).
-    $arguments = @(
-        '--_run_script', "`"$walkthrough`"", "`"$WalkthroughResult`"",
-        '--screenshots', "`"$WalkthroughShots`"")
+    $all = @('--_run_script', "`"$Script`"", "`"$Result`"") + $Arguments
     $process = Start-Process -FilePath (Join-Path $Directory 'teachers-teammate.exe') `
-        -ArgumentList $arguments -Wait -PassThru
+        -ArgumentList $all -Wait -PassThru
     if ($process.ExitCode -ne 0) {
         # A windowed build has no stderr, so the result file is where a crash shows. It is
         # missing altogether when Qt aborts before the script's first line.
-        if (Test-Path -LiteralPath $WalkthroughResult) {
-            Write-Host (Get-Content -LiteralPath $WalkthroughResult -Raw)
+        if (Test-Path -LiteralPath $Result) {
+            Write-Host (Get-Content -LiteralPath $Result -Raw)
         } else {
-            Write-Host "the walkthrough wrote no result at $WalkthroughResult"
+            Write-Host "the walkthrough wrote no result at $Result"
         }
     }
-    Assert-Equal 0 $process.ExitCode 'the installed copy walks through the app'
+    Assert-Equal 0 $process.ExitCode $Message
     # The top level only: every step that passed inside "steps" says "ok": true as well.
-    $result = if (Test-Path -LiteralPath $WalkthroughResult) {
-        Get-Content -LiteralPath $WalkthroughResult -Raw | ConvertFrom-Json
+    $json = if (Test-Path -LiteralPath $Result) {
+        Get-Content -LiteralPath $Result -Raw | ConvertFrom-Json
     } else {
         $null
     }
-    $saysOk = $null -ne $result -and $null -ne $result.PSObject.Properties['ok'] -and $result.ok
-    Assert-True $saysOk 'the walkthrough result says ok'
+    $saysOk = $null -ne $json -and $null -ne $json.PSObject.Properties['ok'] -and $json.ok
+    Assert-True $saysOk "$Message (the result says ok)"
+}
+
+function Assert-WalkthroughPasses([string]$Directory) {
+    <# The installed copy must work like an opened app: walk through it and keep the result. #>
+    Assert-Walk -Directory $Directory -Script (Resolve-Path $WalkthroughScript).Path `
+        -Result $WalkthroughResult -Arguments @('--screenshots', "`"$WalkthroughShots`"") `
+        -Message 'the installed copy walks through the app'
+}
+
+function Assert-OldVersionWalkPasses([string]$Directory, [string]$OldVersion, [string]$OldRoot) {
+    <# The older copy walks its own window, with its tag's walkthrough, and leaves its data. #>
+    $files = Join-Path $env:TEMP 'tt-old-walk'
+    Remove-Item -LiteralPath $files -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $OldRoot -Recurse -Force -ErrorAction SilentlyContinue
+    & python $LatestRelease walkthrough --tag "v$OldVersion" --dir $files | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        throw "FAILED: could not read the walkthrough of v$OldVersion ($LASTEXITCODE)"
+    }
+    Assert-Walk -Directory $Directory -Script (Join-Path $files 'walkthrough.py') `
+        -Result $OldResult `
+        -Arguments @('--root', "`"$OldRoot`"", '--keep', '--screenshots', "`"$OldShots`"") `
+        -Message "$OldVersion walks through its own window"
+    Remove-Item -LiteralPath $files -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 function Assert-UpgradeWalkthroughPasses([string]$Directory, [string]$OldRoot) {
-    <# The new copy opens what the older version left: its settings and its add-on folder. #>
-    $walkthrough = (Resolve-Path $WalkthroughScript).Path
-    $arguments = @(
-        '--_run_script', "`"$walkthrough`"", "`"$UpgradeResult`"",
-        '--after-upgrade', "`"$OldRoot`"", '--screenshots', "`"$UpgradeShots`"")
-    $process = Start-Process -FilePath (Join-Path $Directory 'teachers-teammate.exe') `
-        -ArgumentList $arguments -Wait -PassThru
-    if ($process.ExitCode -ne 0) {
-        if (Test-Path -LiteralPath $UpgradeResult) {
-            Write-Host (Get-Content -LiteralPath $UpgradeResult -Raw)
-        } else {
-            Write-Host "the upgrade walkthrough wrote no result at $UpgradeResult"
-        }
-    }
-    Assert-Equal 0 $process.ExitCode 'the installed copy opens the data of the older version'
-    $result = if (Test-Path -LiteralPath $UpgradeResult) {
-        Get-Content -LiteralPath $UpgradeResult -Raw | ConvertFrom-Json
-    } else {
-        $null
-    }
-    $saysOk = $null -ne $result -and $null -ne $result.PSObject.Properties['ok'] -and $result.ok
-    Assert-True $saysOk 'the upgrade walkthrough result says ok'
-}
-
-function Write-OldVersionData([string]$Root) {
-    <# What the older version leaves: its settings file, its output folder and its add-on folder. #>
-    Remove-Item -LiteralPath $Root -Recurse -Force -ErrorAction SilentlyContinue
-    New-Item -ItemType Directory -Path (Join-Path $Root 'Ausgabe') -Force | Out-Null
-    # Keys both versions know, without check_for_updates. ASCII: a byte order mark would make the
-    # settings file unreadable for the new version.
-    $lines = @(
-        'ollama_url = "http://127.0.0.1:9"',
-        'ocr_engine = "ppocr"',
-        'language = "English"',
-        'correction_enabled = false',
-        'evaluation_enabled = false',
-        'anonymization_enabled = false',
-        'docx_enabled = true',
-        'text_enabled = false',
-        'text_anonymized_enabled = false',
-        "output = `"$($Root.Replace('\', '/'))/Ausgabe`""
-    )
-    Set-Content -LiteralPath (Join-Path $Root 'ocr.toml') -Value $lines -Encoding ascii
+    <# The new copy opens what the older version left: its data and its add-on folder. #>
+    Assert-Walk -Directory $Directory -Script (Resolve-Path $WalkthroughScript).Path `
+        -Result $UpgradeResult `
+        -Arguments @('--after-upgrade', "`"$OldRoot`"", '--screenshots', "`"$UpgradeShots`"") `
+        -Message 'the installed copy opens the data of the older version'
 }
 
 function Install-OldVersionAddon([string]$Directory) {
@@ -560,11 +551,6 @@ if ($SkipOldVersion) {
     $oldProcess = Start-Process -FilePath $oldSetup.FullName -ArgumentList @('/S') -Wait -PassThru
     Assert-Equal 0 $oldProcess.ExitCode 'v0.5.6 installs'
     Assert-Present (Join-Path $AllUsersDir 'teachers-teammate.exe') 'v0.5.6 landed in Program Files'
-    # What that version leaves behind, so the new copy can be asked to open it. Step 10 writes the
-    # same for its own release; this one is the only update step while the newest release is
-    # v0.5.6, which is the release step 10 would otherwise install.
-    Write-OldVersionData $OldData
-    Install-OldVersionAddon $AllUsersDir
     # A marker only the old uninstaller would remove: the new installer must not run it.
     New-Item -Path $QtKey -Force | Out-Null
     Set-ItemProperty -LiteralPath $QtKey -Name 'ci_marker' -Value 'keep me'
@@ -580,9 +566,6 @@ if ($SkipOldVersion) {
     Assert-Equal $Version (Get-UninstallValue "HKLM:\$UninstKey32" 'DisplayVersion') 'one Apps entry, with the new version'
     Assert-Equal 'keep me' (Get-UninstallValue $QtKey 'ci_marker') 'the old uninstaller was not run'
     Assert-UpdateKeptShortcuts
-    # The new copy opens the data of the version it replaced, and repairs an add-on folder that
-    # the update made outdated. Before the uninstaller, which removes the data.
-    Assert-UpgradeWalkthroughPasses $AllUsersDir $OldData
     Invoke-Uninstaller -Directory $AllUsersDir -AppsKey "HKLM:\$UninstKey32"
     Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue
 }
@@ -597,37 +580,32 @@ $latestSetup = Get-LatestReleaseSetup $latest
 Assert-Present $latestSetup 'the newest release setup was downloaded'
 $latestVersion = (Split-Path $latestSetup -Leaf) -replace '^teachers-teammate-', '' -replace '-w64-setup\.exe$', ''
 Write-Host "   ..  the newest release is $latestVersion" -ForegroundColor DarkGray
-if ((-not $SkipOldVersion) -and $latestVersion -eq '0.5.6') {
-    # Step 9 already updated from exactly this release, shortcuts included.
-    Write-Host '   ..  the newest release is the one step 9 updated from: nothing more to test' -ForegroundColor DarkGray
-} else {
-    # Plain /S only: elevated, every version installs for all users.
-    $latestProcess = Start-Process -FilePath $latestSetup -ArgumentList @('/S') -Wait -PassThru
-    Assert-Equal 0 $latestProcess.ExitCode "the $latestVersion setup installs"
-    Assert-Present (Join-Path $AllUsersDir 'teachers-teammate.exe') "$latestVersion landed in Program Files"
-    # What that version leaves behind, so the new one can be asked to open it: its settings file
-    # and the name-detection add-on installed with its own pip and no constraints.
-    Write-OldVersionData $OldData
-    Install-OldVersionAddon $AllUsersDir
-    New-Item -Path $QtKey -Force | Out-Null
-    Set-ItemProperty -LiteralPath $QtKey -Name 'ci_marker' -Value 'keep me'
-    $update = @('/SCOPE=all')
-    if ([version]($Version -replace '-.*$', '') -lt [version]($latestVersion -replace '-.*$', '')) {
-        # A test build (v0.0.0-rc.1) is older than anything published. Equal is a reinstall, not a refusal.
-        Assert-Equal 11 (Invoke-Setup $update) "a build older than $latestVersion is refused without /ALLOWDOWNGRADE"
-        $update += '/ALLOWDOWNGRADE'
-    }
-    Assert-Equal 0 (Invoke-Setup $update) 'the new installer updates it in place'
-    Assert-Equal $Version (Get-UninstallValue "HKLM:\$UninstKey32" 'DisplayVersion') 'one Apps entry, with the new version'
-    Assert-Equal 'keep me' (Get-UninstallValue $QtKey 'ci_marker') 'the old uninstaller was not run'
-    # The shortcut rules after an update: the Start-menu entries point at the new copy, and the
-    # desktop shortcut the old setup made is kept rather than recreated.
-    Assert-UpdateKeptShortcuts
-    # The new copy has to open what the older version left, and repair the add-on folder an update
-    # made outdated. Before the uninstaller, which removes the data.
-    Assert-UpgradeWalkthroughPasses $AllUsersDir $OldData
-    Invoke-Uninstaller -Directory $AllUsersDir -AppsKey "HKLM:\$UninstKey32"
+# Plain /S only: elevated, every version installs for all users.
+$latestProcess = Start-Process -FilePath $latestSetup -ArgumentList @('/S') -Wait -PassThru
+Assert-Equal 0 $latestProcess.ExitCode "the $latestVersion setup installs"
+Assert-Present (Join-Path $AllUsersDir 'teachers-teammate.exe') "$latestVersion landed in Program Files"
+# The older version leaves its data, so the new one can be asked to open it: what its own walk
+# left, and the name-detection add-on installed with its own pip and no constraints.
+Assert-OldVersionWalkPasses $AllUsersDir $latestVersion $OldData
+Install-OldVersionAddon $AllUsersDir
+New-Item -Path $QtKey -Force | Out-Null
+Set-ItemProperty -LiteralPath $QtKey -Name 'ci_marker' -Value 'keep me'
+$update = @('/SCOPE=all')
+if ([version]($Version -replace '-.*$', '') -lt [version]($latestVersion -replace '-.*$', '')) {
+    # A test build (v0.0.0-rc.1) is older than anything published. Equal is a reinstall, not a refusal.
+    Assert-Equal 11 (Invoke-Setup $update) "a build older than $latestVersion is refused without /ALLOWDOWNGRADE"
+    $update += '/ALLOWDOWNGRADE'
 }
+Assert-Equal 0 (Invoke-Setup $update) 'the new installer updates it in place'
+Assert-Equal $Version (Get-UninstallValue "HKLM:\$UninstKey32" 'DisplayVersion') 'one Apps entry, with the new version'
+Assert-Equal 'keep me' (Get-UninstallValue $QtKey 'ci_marker') 'the old uninstaller was not run'
+# The shortcut rules after an update: the Start-menu entries point at the new copy, and the
+# desktop shortcut the old setup made is kept rather than recreated.
+Assert-UpdateKeptShortcuts
+# The new copy has to open what the older version left, and repair the add-on folder an update
+# made outdated. Before the uninstaller, which removes the data.
+Assert-UpgradeWalkthroughPasses $AllUsersDir $OldData
+Invoke-Uninstaller -Directory $AllUsersDir -AppsKey "HKLM:\$UninstKey32"
 Remove-Item -LiteralPath $latest -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $OldData -Recurse -Force -ErrorAction SilentlyContinue
 

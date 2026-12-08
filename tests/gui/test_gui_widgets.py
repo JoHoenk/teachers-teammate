@@ -124,7 +124,7 @@ def test_diff_widget_set_texts_no_correction(qtbot) -> None:
 
 
 @pytest.mark.gui
-@pytest.mark.use_case("Privacy_Preview_Diff")
+@pytest.mark.criterion("Privacy_Preview_Diff_Compares_With_Marks")
 def test_diff_widget_set_texts_with_diff(qtbot) -> None:
     """
     Given  a DiffWidget with two differing strings
@@ -323,7 +323,7 @@ def _system_usage(cpu: float = 25.0, ram: float = 50.0) -> SystemUsage:
 
 
 @pytest.mark.gui
-@pytest.mark.use_case("System_Resource_Monitoring")
+@pytest.mark.criterion("System_Resource_Monitoring_Live_Use")
 def test_stats_widget_shows_the_first_reading_at_once(qtbot) -> None:
     """
     Given  a computer at 25% processor load and half its memory used
@@ -420,7 +420,7 @@ def test_stats_widget_shows_a_note_when_the_computer_gives_no_reading(qtbot) -> 
 
 
 @pytest.mark.gui
-@pytest.mark.use_case("System_Resource_Monitoring")
+@pytest.mark.criterion("System_Resource_Monitoring_Live_Use")
 def test_stats_widget_shows_the_gpu_rows_when_the_card_answers(qtbot, monkeypatch) -> None:
     """
     Given  the graphics card reports 42% load and half its memory used
@@ -441,6 +441,7 @@ def test_stats_widget_shows_the_gpu_rows_when_the_card_answers(qtbot, monkeypatc
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("System_Resource_Monitoring_Without_A_Readable_Card")
 def test_stats_widget_shows_only_cpu_and_ram_without_a_readable_card(qtbot, monkeypatch) -> None:
     """
     Given  no graphics card the app can read (no NVIDIA driver, no AMD sysfs files)
@@ -840,6 +841,7 @@ def _stage(
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("See_Where_Each_Step_Runs_Box_Names_The_Least_Private_Step")
 def test_data_flow_summary_reassures_when_everything_is_local(qtbot) -> None:
     """
     Given  a data flow where every step runs on this computer
@@ -866,6 +868,7 @@ def test_data_flow_summary_reassures_when_everything_is_local(qtbot) -> None:
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("See_Where_Each_Step_Runs_Box_Names_The_Least_Private_Step")
 def test_data_flow_summary_warns_and_advises_for_online_steps(qtbot) -> None:
     """
     Given  proofreading on an online service with names not hidden
@@ -935,6 +938,7 @@ def test_data_flow_summary_shows_an_anonymized_eu_service_in_yellow(qtbot) -> No
         ("vendor", "http://127.0.0.1:11434", False),
     ],
 )
+@pytest.mark.criterion("See_Where_Each_Step_Runs_Plain_Http_Is_Named")
 def test_plain_http_note_warns_for_a_server_of_the_teachers_choosing(
     location: str, url: str, warned: bool
 ) -> None:

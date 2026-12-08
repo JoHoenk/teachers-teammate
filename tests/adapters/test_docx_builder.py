@@ -22,7 +22,7 @@ from teachers_teammate.infrastructure.docx_builder import DocxDocumentCreator
 # ── table format ───────────────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("DOCX_Report_Export")
+@pytest.mark.criterion("DOCX_Report_Export_Table_And_Comments_Layout")
 def test_create_table_format_produces_docx_file(tmp_path: Path, sample_png: Path) -> None:
     """
     Given  a DocxDocumentCreator in table format with raw + corrected text
@@ -135,7 +135,7 @@ def test_create_table_with_none_corrected_text(tmp_path: Path) -> None:
 # ── comments format ────────────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("DOCX_Report_Export")
+@pytest.mark.criterion("DOCX_Report_Export_Table_And_Comments_Layout")
 def test_create_comments_format_produces_docx_file(tmp_path: Path) -> None:
     """
     Given  a DocxDocumentCreator in comments format

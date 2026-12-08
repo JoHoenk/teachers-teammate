@@ -155,6 +155,8 @@ def test_a_stored_edit_reads_the_document_state_once(
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Keep_Worked_On_Corrections_My_Work_Is_Stored_Apart")
+@pytest.mark.criterion("Manual_Text_Editing_Typing_Is_Saved_By_Itself")
 def test_check_controller_ocr_edit_is_stored_as_the_teachers_work(
     main_window, driver, stored
 ) -> None:
@@ -188,6 +190,7 @@ def test_check_controller_ocr_edit_is_stored_as_the_teachers_work(
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Manual_Text_Editing_Edit_Away_Keeps_The_Proofreading")
 def test_a_reading_fix_away_from_a_correction_keeps_the_proofreading(
     main_window, driver, stored
 ) -> None:
@@ -227,6 +230,7 @@ def test_a_reading_fix_away_from_a_correction_keeps_the_proofreading(
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Manual_Text_Editing_Edit_Near_A_Correction_Takes_It_Away")
 def test_a_reading_fix_inside_a_correction_takes_the_proofreading(
     main_window, driver, stored
 ) -> None:
@@ -265,6 +269,8 @@ def test_a_reading_fix_inside_a_correction_takes_the_proofreading(
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Keep_Worked_On_Corrections_My_Work_Is_Stored_Apart")
+@pytest.mark.criterion("Manual_Text_Editing_Typing_Is_Saved_By_Itself")
 def test_check_controller_correction_edit_is_stored_as_the_teachers_work(
     main_window,
     driver,
@@ -1034,7 +1040,7 @@ def test_the_header_follows_a_rename_of_the_row(main_window, driver, stored) -> 
 
 
 @pytest.mark.gui
-@pytest.mark.use_case("Mark_Document_Checked")
+@pytest.mark.criterion("Mark_Document_Checked_Mark_Shows_In_The_List")
 def test_checked_marks_the_corrections_and_shows_in_the_queue(main_window, driver, stored) -> None:
     """
     Given  a document with a stored proofreading, open in the Check tab
@@ -1057,7 +1063,7 @@ def test_checked_marks_the_corrections_and_shows_in_the_queue(main_window, drive
 
 
 @pytest.mark.gui
-@pytest.mark.use_case("Mark_Document_Checked")
+@pytest.mark.criterion("Mark_Document_Checked_Mark_Shows_In_The_List")
 def test_checked_without_a_proofreading_marks_the_text_and_keeps_a_copy(
     main_window, driver, stored
 ) -> None:
@@ -1117,7 +1123,6 @@ def test_showing_a_card_records_that_the_teacher_looked_at_it(main_window, drive
 
 
 @pytest.mark.gui
-@pytest.mark.use_case("Mark_Document_Checked")
 def test_checked_is_its_own_undo(main_window, driver, stored) -> None:
     """
     Given  a document marked as checked

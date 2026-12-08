@@ -57,7 +57,7 @@ opens once by itself, so you can check the setup against what is new.
 
 ## Running a batch
 
-Select the files you want (or none, to process all) and click **Run Selected**. Each file goes
+Select the files you want (**Ctrl+A** for all) and click **Run Selected**. Each file goes
 through the steps you ticked. The results list shows each step of a file as waiting (`-`), running
 (`▶`), done (`✓`) or failed (`✗`); *skipped* marks a scan left out because **Recognize text** is off.
 You can switch to another program meanwhile.
@@ -94,8 +94,8 @@ The arrows in the header of the **Check** tab move to the previous and next docu
 **Three views of the text:**
 
 - **What was read** — the transcription. Fix reading mistakes here. With names hidden it shows
-  the text as it was sent to the proofreading, or as it will be sent, and a line above it says
-  which. A word you select can be hidden from now on (**Hide this**), and a stand-in can be sent
+  the text as it was sent to the proofreading, or as it will be sent; where the names go out as
+  written, they are hidden on this screen only. A line above it says which. A word you select can be hidden from now on (**Hide this**), and a stand-in can be sent
   as the name it stands for (**Don't hide this**): right-click the selection. The choice applies
   to the next proofreading and is listed under **Settings → Privacy…**.
 - **With corrections** — the student's words struck through, the corrections marked. Read-only.

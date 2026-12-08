@@ -170,6 +170,7 @@ def test_a_mark_the_text_no_longer_holds_leaves_no_range() -> None:
     assert doc.task_segments == ()
 
 
+@pytest.mark.criterion("Leave_The_Printed_Text_Alone_Grey_And_Counted")
 def test_the_printed_text_is_drawn_grey_under_the_marks(qtbot) -> None:
     """
     Given  the reading of a document whose first words are printed text
@@ -288,6 +289,7 @@ def test_the_chosen_item_is_scrolled_to_without_selecting_its_words(qtbot) -> No
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Correction_Take_Out_And_Put_Back_One_Card_Per_Change")
 def test_a_click_on_a_mark_tells_the_page_which_item_it_is(qtbot) -> None:
     """
     Given  a shown final text with a mark
@@ -620,7 +622,7 @@ def test_a_read_only_view_takes_no_typing(qtbot) -> None:
 
 
 @pytest.mark.gui
-@pytest.mark.use_case("Manual_Text_Editing")
+@pytest.mark.criterion("Manual_Text_Editing_Typing_Is_Saved_By_Itself")
 def test_an_edit_is_stored_after_the_pause(qtbot) -> None:
     """
     Given  an editable view of a stored text
@@ -678,7 +680,7 @@ def test_a_plain_text_that_ends_with_a_line_break_is_not_an_edit(qtbot) -> None:
 
 
 @pytest.mark.gui
-@pytest.mark.use_case("Correction_Take_Out_And_Put_Back")
+@pytest.mark.criterion("Correction_Take_Out_And_Put_Back_Undo_Takes_One_Action")
 def test_a_card_action_is_one_undo_step(qtbot) -> None:
     """
     Given  a final text with a correction

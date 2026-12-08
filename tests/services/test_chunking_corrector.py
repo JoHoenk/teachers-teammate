@@ -129,7 +129,7 @@ def test_a_short_text_goes_to_the_wrapped_corrector_unchanged() -> None:
     assert outcome.text == "EIN KURZER SATZ."
 
 
-@pytest.mark.use_case("AI_Proofreading_Correction")
+@pytest.mark.criterion("AI_Proofreading_Correction_Long_Text_Is_Joined")
 def test_a_long_text_is_proofread_in_three_requests() -> None:
     """
     Given  a German text of about 25,000 characters and a budget of 10,000
@@ -193,7 +193,7 @@ def test_the_pieces_are_the_original_text_piece_by_piece() -> None:
     )
 
 
-@pytest.mark.use_case("AI_Proofreading_Correction")
+@pytest.mark.criterion("AI_Proofreading_Correction_Long_Text_Is_Joined")
 def test_the_reviews_of_all_pieces_are_merged_onto_the_whole_text() -> None:
     """
     Given  a long text whose every piece explains one edit and one unclear expression
@@ -228,7 +228,7 @@ def test_a_markdown_text_keeps_its_offsets_in_the_plain_whole_text() -> None:
     assert fits(outcome.review, Text.parse(text, "markdown").plain)
 
 
-@pytest.mark.use_case("AI_Proofreading_Correction")
+@pytest.mark.criterion("AI_Proofreading_Correction_Missing_Parts_Are_Said")
 def test_a_piece_whose_review_does_not_fit_loses_it_and_warns() -> None:
     """
     Given  a long text whose pieces answer with a review that quotes words not at its offsets
@@ -268,7 +268,6 @@ def test_a_piece_whose_review_does_not_fit_loses_it_and_warns() -> None:
     assert outcome.warnings == (explanations_missing(),)
 
 
-@pytest.mark.use_case("AI_Proofreading_Correction")
 def test_one_failed_piece_fails_the_whole_file() -> None:
     """
     Given  a long text whose second piece fails
@@ -309,7 +308,6 @@ class _Unusable(Corrector):
         return CorrectionOutcome(text=reading.upper())
 
 
-@pytest.mark.use_case("AI_Proofreading_Correction")
 def test_a_piece_with_an_unusable_answer_fails_the_whole_text_with_the_original() -> None:
     """
     Given  a long text whose second piece comes back as a failed outcome
@@ -329,7 +327,6 @@ def test_a_piece_with_an_unusable_answer_fails_the_whole_text_with_the_original(
     assert len(inner.calls) == 2
 
 
-@pytest.mark.use_case("AI_Proofreading_Correction")
 def test_an_unusable_piece_without_a_reason_says_the_file_failed() -> None:
     """
     Given  a long text whose second piece fails without a reason of its own
@@ -363,7 +360,7 @@ def test_a_failure_without_a_message_reaches_the_caller_unchanged() -> None:
         ChunkingCorrector(_Silent()).correct(text, "German", text_format="plain")
 
 
-@pytest.mark.use_case("AI_Proofreading_Correction")
+@pytest.mark.criterion("AI_Proofreading_Correction_Missing_Parts_Are_Said")
 def test_a_piece_that_fell_back_to_text_mode_only_warns() -> None:
     """
     Given  a long text whose second piece produced no review answer

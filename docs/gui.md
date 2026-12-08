@@ -536,8 +536,9 @@ keys, one `PlannedStep` per summary row, `PlannedDownload`s, the review-model ch
 - **A working choice is kept:** an installed model that fits is not replaced, so running the
   assistant again changes nothing. A chosen built-in reader is kept too; if its files are missing
   `build_setup_plan` adds a `DownloadKind.READER_MODEL` download. The assistant never proposes the reader.
-- **Nothing is turned off:** "Remove personal info" is only set to `True`; a review with its own
-  model keeps it.
+- **Off only on an answer:** a step is switched off only when an answer asks for it (typed texts:
+  recognition; "not now": proofreading). "Remove personal info" is only set to `True`; a review
+  with its own model keeps it.
 - **Only existing keys:** the assistant writes keys the Settings window or main window already own,
   so `Config`, `DEFAULTS`, the TOML keys and the CLI are untouched; no migration.
 - **Page models** (`DOC_ORI` / `UVDOC`) serve *Automatic* preparation for every engine and are
@@ -644,12 +645,13 @@ whether the text has words the student crossed out.
 
 | Situation | `SentKind` | The box holds |
 |---|---|---|
-| proofreading sent with names hidden | `SENT` | `sent_text` as stored (the transcription for a result an older version stored) |
+| proofreading sent with names hidden, the eye is on | `SENT` | `sent_text` as stored (the anonymizer's text of the transcription for a result an older version stored) |
 | that proofreading, with the names shown again | `NAMES_SHOWN` | the transcription |
-| proofreading sent as written | `AS_WRITTEN` | the transcription |
+| proofreading sent as written, the eye is on, answer arrived | `SENT_HIDDEN_HERE` | the anonymizer's text of the transcription: only this screen hides the names |
+| proofreading sent as written, the eye is off | `AS_WRITTEN` | the transcription |
 | no proofreading, the run hides names, the eye is on, answer arrived | `WILL_BE_SENT` | the anonymizer's text of the transcription |
 | no proofreading, the run does not hide names, the eye is on, answer arrived | `HIDDEN_HERE` | the same text: only this screen hides the names |
-| no proofreading, the eye is on, answer still out or failed | `WORKING` | the transcription |
+| the eye is on, a text to be made by the anonymizer is still out or failed | `WORKING` | the transcription |
 | no proofreading, the run hides names, the eye is off | `NAMES_SHOWN` | the transcription |
 | no proofreading, the run does not hide names, the eye is off | `AS_WRITTEN` | the transcription |
 | no proofreading, the run hides names, no add-on | `UNAVAILABLE` | the transcription |

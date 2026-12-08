@@ -52,7 +52,6 @@ def _seconds(_source_id: str) -> FileSeconds:
 # ── All succeed ────────────────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Batch_OCR_Processing")
 def test_run_files_all_succeed(tmp_path: Path) -> None:
     """
     Given  two files and a process_file function that succeeds for both
@@ -139,7 +138,7 @@ def test_run_files_an_unexpected_error_fails_only_its_file(
     assert any("the stage broke" in line for line in caplog.text.splitlines())
 
 
-@pytest.mark.use_case("Batch_OCR_Processing")
+@pytest.mark.criterion("Batch_OCR_Processing_Failed_File_Does_Not_End_The_Run")
 def test_a_review_that_cannot_be_counted_fails_only_its_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -260,7 +259,6 @@ def test_run_files_a_skipped_file_is_neither_succeeded_nor_failed(tmp_path: Path
 # ── What the run says ─────────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Batch_OCR_Processing")
 def test_run_files_says_which_file_it_starts(tmp_path: Path) -> None:
     """
     Given  two files
@@ -285,7 +283,6 @@ def test_run_files_says_which_file_it_starts(tmp_path: Path) -> None:
     ]
 
 
-@pytest.mark.use_case("Batch_OCR_Processing")
 def test_run_files_says_how_each_file_ended(tmp_path: Path) -> None:
     """
     Given  one file that is saved with the document it wrote

@@ -51,7 +51,6 @@ from teachers_teammate.domain.model_fit import (
 )
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_recommended_lists_reference_existing_catalog_entries() -> None:
     """
     Given  the RECOMMENDED mapping
@@ -77,7 +76,6 @@ _TIER_MEMORY_GB: dict[HardwareProfile, float] = {
 }
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_every_recommended_model_runs_on_its_profile() -> None:
     """
     Given  the RECOMMENDED mapping
@@ -100,7 +98,6 @@ def test_every_recommended_model_runs_on_its_profile() -> None:
                 assert rated.very_slow is False, tag
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 @pytest.mark.parametrize(
     ("tag", "profile", "expected"),
     [
@@ -133,6 +130,7 @@ def test_every_recommended_model_runs_on_its_profile() -> None:
         ("mistral-nemo:12b", HardwareProfile.CARD_8GB, Suitability.TOO_LARGE),
     ],
 )
+@pytest.mark.criterion("Model_Recommendation_By_Hardware_Marks_What_Does_Not_Fit")
 def test_suitability_examples_per_profile(
     tag: str, profile: HardwareProfile, expected: Suitability
 ) -> None:
@@ -146,7 +144,6 @@ def test_suitability_examples_per_profile(
     assert suitability(tag, category, profile) is expected
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 @pytest.mark.parametrize(
     ("profile", "system_memory_gb", "expected"),
     [
@@ -185,6 +182,7 @@ def test_suitability_examples_per_profile(
         ),  # fits the card: main memory is irrelevant
     ],
 )
+@pytest.mark.criterion("Model_Recommendation_By_Hardware_Marks_What_Does_Not_Fit")
 def test_a_model_too_big_for_the_card_is_slow_only_when_main_memory_holds_the_rest(
     profile: HardwareProfile, system_memory_gb: float | None, expected: Suitability
 ) -> None:
@@ -200,7 +198,6 @@ def test_a_model_too_big_for_the_card_is_slow_only_when_main_memory_holds_the_re
     assert rated is expected
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_a_model_that_fits_the_card_is_not_called_slow() -> None:
     """
     Given  a model within the card's budget
@@ -213,7 +210,6 @@ def test_a_model_that_fits_the_card_is_not_called_slow() -> None:
     )
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_slow_models_sort_between_works_and_too_large() -> None:
     """
     Given  the suitability sort ranks
@@ -234,7 +230,6 @@ def test_slow_models_sort_between_works_and_too_large() -> None:
     assert len(set(ranks)) == len(ranks)
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_rate_model_passes_the_computers_memory_on() -> None:
     """
     Given  a model too big for an 8 GB card
@@ -253,7 +248,7 @@ def test_rate_model_passes_the_computers_memory_on() -> None:
     )
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
+@pytest.mark.criterion("Model_Category_Guidance_Warns_About_An_Unsuitable_Model")
 def test_suitability_general_model_for_ocr_task_is_wrong_kind() -> None:
     """
     Given  a writing model asked for as a reading model
@@ -264,7 +259,6 @@ def test_suitability_general_model_for_ocr_task_is_wrong_kind() -> None:
     assert suitability("gemma4:e4b", "ocr", HardwareProfile.CARD_8GB) is Suitability.WRONG_KIND
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_qwen35_is_a_good_reading_alternative_but_no_writing_pick() -> None:
     """
     Given  qwen3.5:9b, a writing model that can also read scanned pages
@@ -279,11 +273,11 @@ def test_qwen35_is_a_good_reading_alternative_but_no_writing_pick() -> None:
     assert suitability("qwen3.5:9b", "general", HardwareProfile.CARD_8GB) is Suitability.WORKS
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 @pytest.mark.parametrize(
     "profile", [HardwareProfile.CPU, HardwareProfile.CARD_8GB, HardwareProfile.CARD_16GB]
 )
 @pytest.mark.parametrize("tag", [spec.tag for spec in OLLAMA_CATALOG if spec.category == "ocr"])
+@pytest.mark.criterion("Model_Category_Guidance_Warns_About_An_Unsuitable_Model")
 def test_suitability_catalog_reading_model_for_general_task_is_wrong_kind(
     tag: str, profile: HardwareProfile
 ) -> None:
@@ -295,7 +289,6 @@ def test_suitability_catalog_reading_model_for_general_task_is_wrong_kind(
     assert suitability(tag, "general", profile) is Suitability.WRONG_KIND
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_suitability_unknown_tag_without_detected_uses_is_unknown() -> None:
     """
     Given  a model that is neither catalogued nor classified
@@ -305,7 +298,6 @@ def test_suitability_unknown_tag_without_detected_uses_is_unknown() -> None:
     assert suitability("llama3.2:latest", "ocr", HardwareProfile.CARD_8GB) is Suitability.UNKNOWN
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_suitability_unknown_tag_with_detected_uses_is_rated() -> None:
     """
     Given  an uncatalogued model whose server-reported uses are known
@@ -331,7 +323,6 @@ def test_suitability_unknown_tag_with_detected_uses_is_rated() -> None:
     ) is (Suitability.WRONG_KIND)
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_uses_from_capabilities_vision_means_reading_and_writing() -> None:
     """
     Given  capability sets as reported by Ollama
@@ -343,7 +334,6 @@ def test_uses_from_capabilities_vision_means_reading_and_writing() -> None:
     assert uses_from_capabilities(set()) == frozenset({"general"})
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_models_for_sorts_by_suitability_then_name() -> None:
     """
     Given  the reading-model catalog
@@ -362,7 +352,6 @@ def test_models_for_sorts_by_suitability_then_name() -> None:
     assert values[-1] is Suitability.WORKS
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_rate_model_bundles_everything_a_widget_needs() -> None:
     """
     Given  a catalogued model and a custom, detected vision model
@@ -468,7 +457,6 @@ def test_a_model_of_the_wrong_kind_gets_no_expected_speed() -> None:
     assert rating.speed is None
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_apple_silicon_does_not_offload_into_memory_its_profile_already_counts() -> None:
     """
     Given  an Apple Silicon computer with 16 GB of shared memory (profile 8gb: 66% of it)
@@ -487,7 +475,6 @@ def test_apple_silicon_does_not_offload_into_memory_its_profile_already_counts()
     assert rated is Suitability.TOO_LARGE
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_a_recommended_model_is_not_best_where_it_cannot_work() -> None:
     """
     Given  the recommended model for computers without a card (3.6 GB) and computers with 8, 12
@@ -509,7 +496,6 @@ def test_a_recommended_model_is_not_best_where_it_cannot_work() -> None:
     assert rate_model("gemma4:e2b", "general", HardwareProfile.CPU).suitability is Suitability.BEST
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_the_rating_uses_the_real_card_not_the_nominal_one() -> None:
     """
     Given  mistral-nemo:12b (8.5 GB, no recommendation on any profile) on a computer in the 8gb
@@ -530,7 +516,7 @@ def test_the_rating_uses_the_real_card_not_the_nominal_one() -> None:
     assert nominal.very_slow is False
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
+@pytest.mark.criterion("Model_Recommendation_By_Hardware_Marks_What_Does_Not_Fit")
 def test_a_model_of_which_little_fits_the_card_is_very_slow() -> None:
     """
     Given  gpt-oss:20b (14 GB) on the 8gb profile and mistral-nemo:12b (8.5 GB)
@@ -551,7 +537,6 @@ def test_a_model_of_which_little_fits_the_card_is_very_slow() -> None:
     )
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_a_small_card_decides_the_rating_even_though_the_profile_is_cpu() -> None:
     """
     Given  a 6 GB graphics card (5.1 GB usable) with 16 GB of main memory
@@ -573,7 +558,6 @@ def test_a_small_card_decides_the_rating_even_though_the_profile_is_cpu() -> Non
     assert ram_needed_gb(7.2, HardwareProfile.CPU, card) == pytest.approx(2.1)
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_best_model_skips_a_model_too_large_for_the_main_memory() -> None:
     """
     Given  a computer in the 8gb profile with 10 GB of main memory, so the 9.5 GB model does not
@@ -613,8 +597,8 @@ def _page_seconds(tag: str) -> float:
     ).typical_s
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 @pytest.mark.parametrize("profile", HARDWARE_PROFILES)
+@pytest.mark.criterion("Model_Recommendation_By_Hardware_Best_And_Faster_Model")
 def test_every_writing_tier_has_a_quality_model_first_in_its_list(profile: HardwareProfile) -> None:
     """
     Given  a hardware profile
@@ -630,8 +614,8 @@ def test_every_writing_tier_has_a_quality_model_first_in_its_list(profile: Hardw
     assert role_of(picks[ModelRole.QUALITY], profile) is ModelRole.QUALITY
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 @pytest.mark.parametrize("profile", HARDWARE_PROFILES)
+@pytest.mark.criterion("Model_Recommendation_By_Hardware_Best_And_Faster_Model")
 def test_a_writing_tier_names_a_speed_model_only_where_it_is_a_quarter_quicker(
     profile: HardwareProfile,
 ) -> None:
@@ -649,7 +633,7 @@ def test_a_writing_tier_names_a_speed_model_only_where_it_is_a_quarter_quicker(
     assert _page_seconds(speed) <= _page_seconds(quality) * (1 - SPEED_ROLE_FASTER_SHARE)
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
+@pytest.mark.criterion("Model_Recommendation_By_Hardware_Best_And_Faster_Model")
 def test_a_quality_model_too_large_for_the_memory_hands_its_role_to_the_speed_model() -> None:
     """
     Given  an 8 GB card with 8 GB of main memory, too little for gemma4:12b beside the reserve
@@ -666,7 +650,7 @@ def test_a_quality_model_too_large_for_the_memory_hands_its_role_to_the_speed_mo
     assert (large.suitability, large.role) == (Suitability.TOO_LARGE, None)
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
+@pytest.mark.criterion("Model_Recommendation_By_Hardware_Best_And_Faster_Model")
 def test_a_quality_model_that_runs_very_slowly_on_a_small_card_is_no_pick() -> None:
     """
     Given  a 7 GB card, the smallest the 8gb profile takes, where under 70 % of gemma4:12b fits
@@ -692,7 +676,6 @@ def test_a_quality_model_that_runs_very_slowly_on_a_small_card_is_no_pick() -> N
     )
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_an_8_gb_card_keeps_both_picks() -> None:
     """
     Given  an 8 GB card with enough main memory, where gemma4:12b spills a little off the card
@@ -704,7 +687,6 @@ def test_an_8_gb_card_keeps_both_picks() -> None:
     ) == {ModelRole.QUALITY: "gemma4:12b", ModelRole.SPEED: "gemma4:e2b"}
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_no_pick_holds_where_even_the_smallest_is_too_large() -> None:
     """
     Given  a computer without a card and with 8 GB of main memory, all of it the system's reserve
@@ -715,7 +697,6 @@ def test_no_pick_holds_where_even_the_smallest_is_too_large() -> None:
     assert best_model("general", HardwareProfile.CPU, system_memory_gb=8.0) == "gemma4:e2b"
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_a_reading_model_and_an_unlisted_writing_model_play_no_role() -> None:
     """
     Given  the reading model of the 8gb profile and a writing model no tier names
@@ -727,7 +708,6 @@ def test_a_reading_model_and_an_unlisted_writing_model_play_no_role() -> None:
     assert role_of("gemma4:e4b", HardwareProfile.CARD_8GB) is None
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_a_rating_carries_the_role_its_tier_names_it_for() -> None:
     """
     Given  the 16gb writing tier, whose picks are a quality and a speed model

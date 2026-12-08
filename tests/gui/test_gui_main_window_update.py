@@ -46,6 +46,7 @@ from tests.gui._main_window_helpers import (
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Check_For_Updates_At_Start_Once_Per_Start")
 def test_the_update_check_runs_when_the_switch_is_on(qtbot, monkeypatch) -> None:
     """
     Given  settings with check_for_updates on
@@ -58,6 +59,7 @@ def test_the_update_check_runs_when_the_switch_is_on(qtbot, monkeypatch) -> None
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Check_For_Updates_At_Start_Can_Be_Switched_Off")
 def test_no_update_check_runs_when_the_switch_is_off(qtbot, monkeypatch) -> None:
     """
     Given  settings with check_for_updates off
@@ -124,7 +126,8 @@ def test_an_old_config_without_the_key_still_checks(qtbot, monkeypatch) -> None:
 
 
 @pytest.mark.gui
-@pytest.mark.use_case("Keep_Worked_On_Corrections")
+@pytest.mark.criterion("Keep_Worked_On_Corrections_Each_Answer_Does_What_It_Says")
+@pytest.mark.criterion("Keep_Worked_On_Corrections_Run_Asks_Once")
 def test_the_run_start_question_keeps_the_changes_by_default(
     main_window, app_services, monkeypatch, tmp_path: Path
 ) -> None:
@@ -158,7 +161,7 @@ def test_the_run_start_question_keeps_the_changes_by_default(
 
 
 @pytest.mark.gui
-@pytest.mark.use_case("Keep_Worked_On_Corrections")
+@pytest.mark.criterion("Keep_Worked_On_Corrections_Each_Answer_Does_What_It_Says")
 def test_the_run_start_question_proofreads_again_when_asked(
     main_window, app_services, monkeypatch, tmp_path: Path
 ) -> None:
@@ -187,7 +190,7 @@ def test_the_run_start_question_proofreads_again_when_asked(
 
 
 @pytest.mark.gui
-@pytest.mark.use_case("Keep_Worked_On_Corrections")
+@pytest.mark.criterion("Keep_Worked_On_Corrections_Each_Answer_Does_What_It_Says")
 def test_the_run_start_question_cancels_the_run(main_window, monkeypatch, tmp_path: Path) -> None:
     """
     Given  a run whose proofreading settings changed and a document the teacher worked on
@@ -208,7 +211,6 @@ def test_the_run_start_question_cancels_the_run(main_window, monkeypatch, tmp_pa
 
 
 @pytest.mark.gui
-@pytest.mark.use_case("Keep_Worked_On_Corrections")
 def test_the_run_start_question_only_continues_when_nothing_is_stored(
     main_window, monkeypatch, tmp_path: Path
 ) -> None:
@@ -231,7 +233,7 @@ def test_the_run_start_question_only_continues_when_nothing_is_stored(
 
 
 @pytest.mark.gui
-@pytest.mark.use_case("Keep_Worked_On_Corrections")
+@pytest.mark.criterion("Keep_Worked_On_Corrections_Run_Asks_Once")
 def test_no_question_when_the_teacher_worked_on_nothing(main_window, monkeypatch, tmp_path) -> None:
     """
     Given  a run over documents the teacher did nothing to
@@ -249,6 +251,7 @@ def test_no_question_when_the_teacher_worked_on_nothing(main_window, monkeypatch
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Stage_Specific_Rerun_Asks_Before_Replacing_My_Work")
 def test_rerunning_the_proofreading_asks_before_it_drops_the_changes(
     main_window, monkeypatch, tmp_path: Path
 ) -> None:
@@ -304,6 +307,7 @@ def test_rerunning_the_proofreading_goes_ahead_when_confirmed(
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Stage_Specific_Rerun_Asks_Before_Replacing_My_Work")
 def test_rerunning_the_recognition_asks_before_it_replaces_the_transcription(
     main_window, monkeypatch, tmp_path: Path
 ) -> None:

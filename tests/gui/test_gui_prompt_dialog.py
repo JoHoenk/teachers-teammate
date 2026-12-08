@@ -262,6 +262,7 @@ def test_explanations_options_round_trip_in_the_dialog(qtbot) -> None:
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Leave_The_Printed_Text_Alone_Can_Be_Switched_Off")
 def test_the_task_text_switch_round_trips_in_the_dialog(qtbot) -> None:
     """
     Given  the proofreading options opened with the task text switch off

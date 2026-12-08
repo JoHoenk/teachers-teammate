@@ -91,7 +91,6 @@ def _reading(
     return engines.reader(engines.read_spec(config))
 
 
-@pytest.mark.use_case("Batch_OCR_Processing")
 @pytest.mark.parametrize(
     ("method", "first_step"),
     [(PreprocessMethod.AUTO, "measure"), (PreprocessMethod.NONE, None)],
@@ -116,7 +115,6 @@ def test_the_run_prepares_its_pages_by_the_chosen_method(
     assert [step.name for step in steps][:1] == ([first_step] if first_step else [])
 
 
-@pytest.mark.use_case("Batch_OCR_Processing")
 def test_the_page_preparer_gets_the_run_s_model_store(tmp_path: Path) -> None:
     """
     Given  a run's dependencies over a model store
@@ -132,6 +130,7 @@ def test_the_page_preparer_gets_the_run_s_model_store(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("engine", ["langchain", "openai"])
+@pytest.mark.criterion("Multi_Provider_Stage_Configuration_Online_Never_Reads")
 def test_the_run_reading_refuses_online_engines(tmp_path: Path, engine: str) -> None:
     """
     Given  a Config whose OCR engine is an online vision model

@@ -9,10 +9,12 @@ import threading
 from unittest.mock import MagicMock, patch
 import pytest
 from teachers_teammate.application import run as run_package
-from teachers_teammate.application.run import RunService
+from teachers_teammate.application.documents import WorkedOn
+from teachers_teammate.application.run import RunPreflight, RunService
 from teachers_teammate.composition import AppServices, FileParts, Overrides, build_app_services
 from teachers_teammate.domain.anonymization import AnonymizerConfig
 from teachers_teammate.domain.proofreading.review import fits
+from teachers_teammate.domain.requirements import MemoryShortfall
 from teachers_teammate.domain.run_summary import RunStatus, RunSummary
 from teachers_teammate.messages import MessageKey
 from teachers_teammate.infrastructure import power
@@ -106,7 +108,7 @@ def test_run_selected_passes_both_stop_events_to_the_batch(
     assert batch.call_args.kwargs["stop_after_file_event"] is after_file
 
 
-@pytest.mark.use_case("Keep_The_Computer_Awake")
+@pytest.mark.criterion("Keep_The_Computer_Awake_No_Sleep_During_A_Run")
 def test_run_selected_holds_the_computer_awake_around_the_whole_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -179,7 +181,7 @@ def test_run_selected_reports_a_refusal_when_a_blocker_exists(
     assert (state.held, state.available) == (False, True)
 
 
-@pytest.mark.use_case("Service_Availability_Check")
+@pytest.mark.criterion("Service_Availability_Check_Run_Asks_Again_As_It_Starts")
 def test_run_selected_refuses_a_run_whose_requirement_is_unmet(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -350,7 +352,6 @@ def test_the_run_asks_the_shared_anonymizer_of_its_dependencies(
     assert len(svc.anonymization._anonymization_cache) == 1
 
 
-@pytest.mark.use_case("AI_Proofreading_Correction")
 def test_a_run_through_the_services_leaves_a_document_the_check_tab_loads(
     tmp_path: Path,
 ) -> None:
@@ -391,7 +392,6 @@ def test_a_run_through_the_services_leaves_a_document_the_check_tab_loads(
     assert fits(view.answer_review, raw)
 
 
-@pytest.mark.use_case("AI_Proofreading_Correction")
 def test_the_run_and_the_check_tab_reach_one_cache(tmp_path: Path) -> None:
     """
     Given  the services built with one result cache, a TXT file in the queue and a stand-in
@@ -436,7 +436,7 @@ def test_the_run_and_the_check_tab_reach_one_cache(tmp_path: Path) -> None:
     assert view.corrected == corrected
 
 
-@pytest.mark.use_case("Service_Availability_Check")
+@pytest.mark.criterion("Service_Availability_Check_Failing_Check_Stops_Nothing")
 def test_run_selected_runs_when_the_check_itself_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -514,3 +514,28 @@ def test_every_way_a_run_returns_ends_its_events_with_one_end(tmp_path: Path, wa
 
     assert events.kinds().count("RunFinished") == 1
     assert events.kinds()[-1] == "RunFinished"
+
+
+@pytest.mark.criterion("Service_Availability_Check_Callers_Questions_Never_Stop_A_Run")
+def test_run_selected_runs_over_little_free_memory_and_over_the_teachers_work(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    Given  a check that finds too little free memory and a document the teacher worked on
+    When   run_selected() is called
+    Then   the batch runs: both are questions the caller asks, not requirements
+    """
+    batch = _batch(monkeypatch, RunSummary(succeeded=("essay.txt",)))
+    svc = _build_services(keep_awake=None)
+    cfg = make_config(tmp_path)
+    source = cfg.input_dir / "essay.txt"
+    preflight = RunPreflight(
+        memory_shortfall=MemoryShortfall("qwen3.5:9b", 7.0, 6.0),
+        worked_on=WorkedOn(worked_on=(source,)),
+    )
+    monkeypatch.setattr(svc.run_checks, "check_run_preflight", lambda *_a, **_k: preflight)
+
+    summary = _run(svc, cfg, [source])
+
+    assert summary.succeeded == ("essay.txt",)
+    batch.return_value.run.assert_called_once()

@@ -237,6 +237,7 @@ def test_fix_for_a_missing_key_picks_the_key_row_of_the_step(stage: str, focus: 
     assert fix.actions == (FixAction("Enter key…", SettingsPage.AI_MODELS, focus),)
 
 
+@pytest.mark.criterion("Runtime_Addon_Installation_Outdated_Add_On_Is_Named")
 def test_fix_for_outdated_add_ons_opens_the_update_line_of_add_ons() -> None:
     """
     Given  add-ons that wait for an update after the app update
@@ -255,6 +256,7 @@ def test_fix_for_outdated_add_ons_opens_the_update_line_of_add_ons() -> None:
     assert action.tooltip
 
 
+@pytest.mark.criterion("Runtime_Addon_Installation_Restart_Is_Said")
 def test_fix_for_a_package_that_waits_for_a_restart_offers_no_button() -> None:
     """
     Given  an install that could not replace a file the running app has loaded
@@ -269,6 +271,7 @@ def test_fix_for_a_package_that_waits_for_a_restart_offers_no_button() -> None:
     assert fix.actions == ()
 
 
+@pytest.mark.criterion("PII_Anonymization_Before_Correction_Missing_Name_Model_Stops_The_Start")
 def test_fix_for_missing_name_detection_ticks_the_spacy_model() -> None:
     """
     Given  name detection whose model is not downloaded for German
@@ -291,6 +294,7 @@ def test_fix_for_missing_name_detection_ticks_the_spacy_model() -> None:
     assert _fix("anonymizer", issue).line == fixes_text.name_model_missing("")
 
 
+@pytest.mark.criterion("PII_Anonymization_Before_Correction_Missing_Name_Model_Stops_The_Start")
 def test_fix_for_a_missing_spacy_installs_it_with_the_model() -> None:
     """
     Given  spaCy itself not installed, so no name detection model can run

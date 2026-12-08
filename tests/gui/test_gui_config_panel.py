@@ -820,6 +820,7 @@ class _FlowService(_GuardService):
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("See_Where_Each_Step_Runs_Box_Names_The_Least_Private_Step")
 def test_summary_follows_the_step_3_checkbox(qtbot) -> None:
     """
     Given  a panel whose proofreading is online
@@ -998,6 +999,7 @@ def test_a_replaced_engine_in_a_settings_dict_is_taken_over_quietly(
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Multi_Provider_Stage_Configuration_Each_Step_Names_Its_Model")
 def test_the_review_line_names_its_own_model_when_it_differs(qtbot) -> None:
     """
     Given  a review model that is not the proofreading model
@@ -1280,6 +1282,7 @@ def test_config_panel_ignores_the_removed_proofreading_keys(qtbot) -> None:
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Privacy_Preview_Diff_Uses_A_Runs_Settings")
 def test_lookup_config_carries_the_anonymizer_rules_and_instructions(qtbot) -> None:
     """
     Given  a panel with an own extra model, no regex patterns and a custom prompt
@@ -1381,6 +1384,7 @@ def test_results_step_shows_and_saves_the_output_choices(qtbot, tmp_path: Path) 
         (True, True, "anonymized"),
     ],
 )
+@pytest.mark.criterion("Text_File_Export_As_Written_Or_Anonymized")
 def test_the_text_file_row_round_trips_all_four_key_combinations(
     qtbot, as_written: bool, anonymized: bool, mode: str
 ) -> None:

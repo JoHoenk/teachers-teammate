@@ -43,7 +43,7 @@ ADDON_LLM_OPENAI = "llm_openai"
 # ── install_addon_subprocess ──────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Runtime_Addon_Installation")
+@pytest.mark.criterion("Runtime_Addon_Installation_Installs_Without_A_Terminal")
 def test_install_addon_subprocess_uses_pip_install_mode_flag(tmp_path: Path) -> None:
     """
     Given  a frozen build
@@ -207,7 +207,7 @@ class _FakeProc:
         pass
 
 
-@pytest.mark.use_case("Language_Model_Download")
+@pytest.mark.criterion("Language_Model_Download_Downloads_For_My_Language")
 def test_download_spacy_model_uses_spacy_download_mode_flag(tmp_path: Path) -> None:
     """
     Given  a spaCy model name and a frozen build

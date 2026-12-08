@@ -348,6 +348,7 @@ def test_cache_hit_restoring_preview_keeps_recorded_original_and_steps(tmp_path:
     )
 
 
+@pytest.mark.criterion("Batch_OCR_Processing_Gone_Page_Fails_Its_File")
 def test_cache_hit_without_its_page_uses_the_stored_text(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -373,6 +374,7 @@ def test_cache_hit_without_its_page_uses_the_stored_text(
     assert not [record for record in caplog.records if record.levelname == "WARNING"]
 
 
+@pytest.mark.criterion("Batch_OCR_Processing_Gone_Page_Fails_Its_File")
 def test_a_prepared_page_that_is_gone_fails_the_file(tmp_path: Path) -> None:
     """
     Given  a file whose prepared page is gone when its preview is stored
@@ -392,7 +394,7 @@ def test_a_prepared_page_that_is_gone_fails_the_file(tmp_path: Path) -> None:
     assert ocr_svc.calls == []
 
 
-@pytest.mark.use_case("Config_Aware_Cache_Reuse")
+@pytest.mark.criterion("Config_Aware_Cache_Reuse_Unchanged_Run_Asks_Nothing_Again")
 def test_cache_hit_skips_ocr_and_returns_cached_text(tmp_path: Path) -> None:
     """
     Given  a file whose OCR is already cached (ocr_done=True, reading non-empty)
@@ -831,7 +833,7 @@ def test_the_anonymizer_pre_pass_is_skipped_when_stopping(tmp_path: Path) -> Non
 # ── Text input path ────────────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("TXT_Ingestion_Without_OCR")
+@pytest.mark.criterion("TXT_Ingestion_Without_OCR_Text_File_Is_Taken_As_It_Is")
 def test_text_input_skips_ocr_stage(tmp_path: Path) -> None:
     """
     Given  preprocess_service returns a raw_text_hint (text input, not image)
@@ -851,7 +853,6 @@ def test_text_input_skips_ocr_stage(tmp_path: Path) -> None:
     assert ocr_svc.calls == []
 
 
-@pytest.mark.use_case("Batch_OCR_Processing")
 def test_pdf_text_layer_skips_ocr_and_reports_embedded_text(tmp_path: Path) -> None:
     """
     Given  preprocess_service returns the embedded text of a PDF (text_origin="pdf_text_layer")
@@ -874,7 +875,6 @@ def test_pdf_text_layer_skips_ocr_and_reports_embedded_text(tmp_path: Path) -> N
     assert "→ Embedded PDF text used (OCR skipped)" in events.lines
 
 
-@pytest.mark.use_case("Batch_OCR_Processing")
 def test_pdf_text_layer_fallback_reports_reason_before_ocr(tmp_path: Path) -> None:
     """
     Given  a PDF whose text layer was rejected (text_layer_note set)
@@ -906,7 +906,6 @@ def test_pdf_text_layer_fallback_reports_reason_before_ocr(tmp_path: Path) -> No
 # ── Fresh OCR ─────────────────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Batch_OCR_Processing")
 def test_fresh_ocr_single_page(tmp_path: Path) -> None:
     """
     Given  a fresh file with a single OCR page result
@@ -922,7 +921,7 @@ def test_fresh_ocr_single_page(tmp_path: Path) -> None:
     assert _source(result.transcription) == "hello world"
 
 
-@pytest.mark.use_case("Batch_OCR_Processing")
+@pytest.mark.criterion("Batch_OCR_Processing_Pages_Of_A_Pdf_Become_One_Text")
 def test_fresh_ocr_multi_page_joins_with_prefix(tmp_path: Path) -> None:
     """
     Given  a fresh file with two OCR pages
@@ -982,7 +981,7 @@ def test_empty_ocr_response_returns_false(tmp_path: Path) -> None:
 # ── Correction ─────────────────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Config_Aware_Cache_Reuse")
+@pytest.mark.criterion("Config_Aware_Cache_Reuse_Unchanged_Run_Asks_Nothing_Again")
 def test_correction_cache_hit_skips_corrector(tmp_path: Path) -> None:
     """
     Given  correction_done=True and non-empty answer_text in cached state
@@ -1013,7 +1012,6 @@ def test_correction_cache_hit_skips_corrector(tmp_path: Path) -> None:
     corrector.correct.assert_not_called()
 
 
-@pytest.mark.use_case("AI_Proofreading_Correction")
 def test_fresh_correction_calls_corrector_and_records(tmp_path: Path) -> None:
     """
     Given  correction_done=False and a corrector is provided
@@ -1187,7 +1185,6 @@ def test_cached_evaluation_replays_its_stored_warning(tmp_path: Path) -> None:
 # ── Evaluation ─────────────────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Config_Aware_Cache_Reuse")
 def test_evaluation_cache_hit_skips_evaluator(tmp_path: Path) -> None:
     """
     Given  evaluation_done=True and non-empty evaluation_text
@@ -1221,7 +1218,8 @@ def test_evaluation_cache_hit_skips_evaluator(tmp_path: Path) -> None:
     evaluator.evaluate.assert_not_called()
 
 
-@pytest.mark.use_case("Automatic_Content_Evaluation")
+@pytest.mark.criterion("PII_Anonymization_Before_Correction_Real_Values_Come_Back")
+@pytest.mark.criterion("PII_Anonymization_Before_Correction_Stand_Ins_Before_Anything_Is_Sent")
 def test_evaluation_never_sees_real_names_when_anonymizing(tmp_path: Path) -> None:
     """
     Given  anonymization is on and the proofread text contains a real name
@@ -1256,7 +1254,6 @@ def test_evaluation_never_sees_real_names_when_anonymizing(tmp_path: Path) -> No
     )
 
 
-@pytest.mark.use_case("Automatic_Content_Evaluation")
 def test_failed_restore_after_evaluation_is_a_clean_failure(tmp_path: Path) -> None:
     """
     Given  anonymization is on and restoring names into the review fails
@@ -1292,7 +1289,6 @@ def test_failed_restore_after_evaluation_is_a_clean_failure(tmp_path: Path) -> N
     assert _source(result.corrected) == result.evaluation_text == ""
 
 
-@pytest.mark.use_case("Automatic_Content_Evaluation")
 def test_evaluation_text_is_unchanged_without_anonymizer(tmp_path: Path) -> None:
     """
     Given  no anonymizer is configured
@@ -1415,7 +1411,7 @@ def test_the_review_records_how_many_names_were_hidden(tmp_path: Path) -> None:
     assert cache.record_evaluation.call_args.kwargs["names_hidden"] == 2
 
 
-@pytest.mark.use_case("Automatic_Content_Evaluation")
+@pytest.mark.criterion("Automatic_Content_Evaluation_Run_Reviews_After_Proofreading")
 def test_fresh_evaluation_calls_evaluator(tmp_path: Path) -> None:
     """
     Given  evaluation_done=False and an evaluator is provided with correction present
@@ -1437,7 +1433,6 @@ def test_fresh_evaluation_calls_evaluator(tmp_path: Path) -> None:
     evaluator.evaluate.assert_called_once()
 
 
-@pytest.mark.use_case("Automatic_Content_Evaluation")
 def test_evaluation_skipped_when_no_correction_text(tmp_path: Path) -> None:
     """
     Given  an evaluator is provided but answer_text ends up empty
@@ -2903,6 +2898,7 @@ def test_the_exchange_sends_placeholders_and_stores_the_real_names(tmp_path: Pat
     assert [key.mode for key, _sample in samples] == ["exchange"]
 
 
+@pytest.mark.criterion("AI_Proofreading_Correction_Corrections_Only")
 def test_corrections_only_sends_one_request_and_is_stored_as_text(tmp_path: Path) -> None:
     """
     Given  a corrector set to corrections only, and a port that answers step ①

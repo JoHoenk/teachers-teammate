@@ -608,7 +608,6 @@ def _make_show_mock_ollama(show_resp: object) -> MagicMock:
     return mock_ollama
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_model_capabilities_uses_show_capabilities_on_new_servers(monkeypatch) -> None:
     """
     Given  a newer Ollama server whose show() response lists capabilities
@@ -624,7 +623,6 @@ def test_model_capabilities_uses_show_capabilities_on_new_servers(monkeypatch) -
     assert caps == frozenset({"completion", "vision"})
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_model_capabilities_falls_back_to_families_heuristic(monkeypatch) -> None:
     """
     Given  an older server whose show() response has no capabilities but families ["clip"]
@@ -641,7 +639,6 @@ def test_model_capabilities_falls_back_to_families_heuristic(monkeypatch) -> Non
     assert OllamaClient("http://127.0.0.1:11434").model_capabilities("x") == frozenset({"vision"})
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_model_capabilities_old_server_text_family_means_completion(monkeypatch) -> None:
     """
     Given  an older server reporting families ["general"] (no vision family)
@@ -660,7 +657,6 @@ def test_model_capabilities_old_server_text_family_means_completion(monkeypatch)
     )
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_model_capabilities_returns_none_on_error(monkeypatch) -> None:
     """
     Given  show() raises an exception
@@ -676,7 +672,6 @@ def test_model_capabilities_returns_none_on_error(monkeypatch) -> None:
     assert OllamaClient("http://127.0.0.1:11434").model_capabilities("x") is None
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 @pytest.mark.parametrize(
     "error",
     [ConnectionError("refused"), TimeoutError("slow")],
@@ -699,7 +694,6 @@ def test_model_capabilities_raises_when_the_server_is_unreachable(monkeypatch, e
         OllamaClient("http://127.0.0.1:11434").model_capabilities("x")
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_client_passes_its_timeout_to_the_ollama_library(monkeypatch) -> None:
     """
     Given  a client created with a short timeout
@@ -741,7 +735,7 @@ def _make_check_model_ollama(
     return mock_ollama
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
+@pytest.mark.criterion("Model_Category_Guidance_Warns_About_An_Unsuitable_Model")
 def test_check_model_reports_a_model_that_cannot_read_images(monkeypatch) -> None:
     """
     Given  an installed model whose capabilities contain no "vision"
@@ -757,7 +751,6 @@ def test_check_model_reports_a_model_that_cannot_read_images(monkeypatch) -> Non
     assert findings == (vision_not_supported("llama3:latest"),)
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_check_model_says_nothing_about_a_vision_model(monkeypatch) -> None:
     """
     Given  an installed model with the "vision" capability

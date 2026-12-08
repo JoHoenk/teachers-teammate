@@ -78,7 +78,6 @@ def _config(tmp_path: Path):
     )
 
 
-@pytest.mark.use_case("Batch_OCR_Processing")
 def test_the_narrative_of_a_run_over_two_files(tmp_path: Path) -> None:
     """
     Given  two images, the second of which the reader cannot read
@@ -97,7 +96,7 @@ def test_the_narrative_of_a_run_over_two_files(tmp_path: Path) -> None:
     assert said == GOLDEN_TWO_FILES
 
 
-@pytest.mark.use_case("Batch_OCR_Processing")
+@pytest.mark.criterion("Config_Aware_Cache_Reuse_Unchanged_Run_Asks_Nothing_Again")
 def test_the_narrative_of_a_run_that_reads_a_stored_step(tmp_path: Path) -> None:
     """
     Given  a file whose reading a run already stored
@@ -116,7 +115,6 @@ def test_the_narrative_of_a_run_that_reads_a_stored_step(tmp_path: Path) -> None
     assert said == GOLDEN_STORED_READING
 
 
-@pytest.mark.use_case("Batch_OCR_Processing")
 def test_the_narrative_names_the_storage_root_it_resolved(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -145,7 +143,6 @@ def test_the_narrative_names_the_storage_root_it_resolved(
     )
 
 
-@pytest.mark.use_case("Batch_OCR_Processing")
 def test_every_event_about_a_file_carries_the_runs_one_id_for_it(tmp_path: Path) -> None:
     """
     Given  a run over one image

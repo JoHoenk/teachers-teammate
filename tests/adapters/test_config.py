@@ -78,7 +78,6 @@ def test_resolve_artifact_dir_is_under_output_dir() -> None:
 # ── effective_correction_model ─────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Multi_Provider_Stage_Configuration")
 @pytest.mark.parametrize(
     ("provider", "expected_default"),
     [
@@ -584,7 +583,6 @@ def test_hardware_profile_default_is_auto() -> None:
     assert DEFAULTS["hardware_profile"] == "auto"
 
 
-@pytest.mark.use_case("Hardware_Profile_Override")
 def test_load_keeps_valid_hardware_profile(tmp_path: Path) -> None:
     """
     Given  an ocr.toml with a valid hardware_profile value
@@ -598,7 +596,6 @@ def test_load_keeps_valid_hardware_profile(tmp_path: Path) -> None:
     assert type(values["hardware_profile"]) is HardwareProfileSetting
 
 
-@pytest.mark.use_case("Hardware_Profile_Override")
 def test_load_folds_case_and_spaces_of_the_hardware_profile(tmp_path: Path) -> None:
     """
     Given  an ocr.toml whose hardware_profile is spelled " 16GB "
@@ -610,7 +607,6 @@ def test_load_folds_case_and_spaces_of_the_hardware_profile(tmp_path: Path) -> N
     assert _load(path)["hardware_profile"] is HardwareProfileSetting.CARD_16GB
 
 
-@pytest.mark.use_case("Hardware_Profile_Override")
 def test_load_drops_invalid_hardware_profile_with_a_notice(tmp_path: Path) -> None:
     """
     Given  an ocr.toml with an invalid hardware_profile value
@@ -628,7 +624,7 @@ def test_load_drops_invalid_hardware_profile_with_a_notice(tmp_path: Path) -> No
     assert loaded.notices[0].detail == "supercomputer"
 
 
-@pytest.mark.use_case("Hardware_Profile_Override")
+@pytest.mark.criterion("Hardware_Profile_Override_Everywhere_The_Same")
 def test_dump_round_trips_hardware_profile(tmp_path: Path) -> None:
     """
     Given  a settings dict containing hardware_profile
@@ -724,6 +720,7 @@ def test_load_ignores_the_removed_proofreading_keys(tmp_path: Path) -> None:
     assert "correction_prompt" not in _STORE.dump(result)
 
 
+@pytest.mark.criterion("Automatic_Content_Evaluation_Asks_My_Instructions")
 def test_load_keeps_a_custom_evaluation_prompt(tmp_path: Path) -> None:
     """
     Given  a settings file with a teacher's own content-review instructions

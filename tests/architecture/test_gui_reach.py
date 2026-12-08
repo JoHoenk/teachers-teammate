@@ -28,7 +28,7 @@ WINDOW_NAMES = frozenset({"main_window", "window", "win", "app_window"})
 #: What a driver's results start from.
 DRIVER_ROOTS = frozenset({"driver", "MainWindowDriver"})
 
-WINDOW_READS = 539
+WINDOW_READS = 536
 """How often a GUI test reads a private attribute of the window or of what its driver returns."""
 
 SENTENCE_LITERALS = 199

@@ -80,7 +80,6 @@ def test_ollama_host_names_the_server_a_url_points_at(url: str, host: str) -> No
 # ── locate_server ──────────────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Hardware_Profile_Override")
 @pytest.mark.parametrize(
     ("url", "place"),
     [
@@ -126,7 +125,6 @@ def test_locate_server_answers_loopback_without_looking_up_own_names(url: str) -
     )
 
 
-@pytest.mark.use_case("Hardware_Profile_Override")
 @pytest.mark.parametrize(
     ("url", "place"),
     [
@@ -168,7 +166,6 @@ def test_a_computer_reachable_only_by_a_public_name_is_not_on_a_private_network(
     assert address.is_private is False
 
 
-@pytest.mark.use_case("Hardware_Profile_Override")
 @pytest.mark.parametrize(
     ("windows_hosts", "place", "is_this_computer"),
     [

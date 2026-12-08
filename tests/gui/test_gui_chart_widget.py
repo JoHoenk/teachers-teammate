@@ -40,8 +40,13 @@ def _chart(qtbot) -> ChartWidget:
     return widget
 
 
+@pytest.mark.criterion("System_Resource_Monitoring_Time_Per_File")
 def test_bars_are_painted_for_two_files(qtbot) -> None:
-    """Given two files, When the chart is rendered, Then both segments appear, OCR left of proofreading."""
+    """
+    Given  two files with their step times
+    When   the chart is rendered
+    Then   both segments appear, recognition left of proofreading
+    """
     widget = _chart(qtbot)
     widget.update_data(["a.png", "b.png"], [1.0, 2.0], [0.5, 0.5])
     qtbot.waitUntil(lambda: widget._progress == 1.0)

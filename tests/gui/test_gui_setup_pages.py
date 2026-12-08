@@ -345,6 +345,7 @@ def test_the_online_section_offers_no_ollama(qtbot) -> None:
     assert "openai" in offered
 
 
+@pytest.mark.criterion("Runtime_Addon_Installation_Installs_Without_A_Terminal")
 def test_install_now_installs_the_package_through_the_round(qtbot, monkeypatch) -> None:
     """
     Given  an online service whose package is missing
@@ -1090,6 +1091,7 @@ def test_the_summary_says_where_ollama_runs(qtbot) -> None:
         ("http://203.0.113.7:11434", f"Ollama · {DataRegion.UNKNOWN.label}"),
     ],
 )
+@pytest.mark.criterion("See_Where_Each_Step_Runs_Outside_Address_Counts_As_Online")
 def test_the_summary_says_where_a_remote_ollama_runs(qtbot, url: str, expected: str) -> None:
     """
     Given  an Ollama address on the school's network, or one on the internet
@@ -1799,7 +1801,7 @@ def test_hiding_names_that_is_on_already_is_ticked_and_left_alone(qtbot) -> None
     """
     Given  names already hidden in the app, and name detection installed
     When   the privacy page is shown
-    Then   the box is ticked and disabled with "Already on.", so the assistant turns nothing off
+    Then   the box is ticked and disabled with "Already on.", so the assistant does not turn it off
     """
     assistant = _assistant(qtbot, _context(SetupAppService()))
     page = _page(assistant, SetupPageId.PRIVACY)

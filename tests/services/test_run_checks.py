@@ -145,6 +145,7 @@ def test_a_run_over_files_that_were_read_before_needs_no_reader(tmp_path: Path) 
     assert result.blocked is False
 
 
+@pytest.mark.criterion("TXT_Ingestion_Without_OCR_Recognition_Off_Still_Runs_Existing_Text")
 def test_a_scan_read_before_is_usable_with_recognition_off(tmp_path: Path) -> None:
     """
     Given  recognition switched off and a scan whose recognised text an earlier run stored
@@ -738,6 +739,7 @@ def test_stage_requirements_report_a_missing_api_key_after_the_package_check(
     assert keyed.run_checks.check_stage_requirements(cfg, "correction") == []
 
 
+@pytest.mark.criterion("Runtime_Addon_Installation_Outdated_Add_On_Is_Named")
 def test_stage_requirements_ask_for_the_add_on_update_after_an_app_update(
     tmp_path: Path,
 ) -> None:
@@ -782,6 +784,7 @@ def test_stage_requirements_ask_for_the_install_of_a_failed_add_on_update(
     assert [i.kind for i in issues] == [IssueKind.PRIVACY_ADDON_MISSING]
 
 
+@pytest.mark.criterion("Runtime_Addon_Installation_Restart_Is_Said")
 def test_stage_requirements_ask_for_a_restart_while_a_package_waits(tmp_path: Path) -> None:
     """
     Given  spaCy waiting in packages.pending/ after an install that could not replace a file
@@ -1021,6 +1024,7 @@ def test_a_missing_spacy_is_told_apart_from_a_missing_model(tmp_path: Path) -> N
 # ── What is sent for this file ─────────────────────────────────────────────────
 
 
+@pytest.mark.criterion("Language_Model_Download_Used_Without_A_Restart")
 def test_a_spacy_model_downloaded_while_the_app_runs_is_found_at_once(tmp_path: Path) -> None:
     """
     Given  an app that is running with spaCy in its add-on folder and no German model, so name
@@ -1059,6 +1063,7 @@ def test_a_spacy_model_downloaded_while_the_app_runs_is_found_at_once(tmp_path: 
 # ── Text recognition switched off ────────────────────────────────────────────
 
 
+@pytest.mark.criterion("TXT_Ingestion_Without_OCR_Recognition_Off_Still_Runs_Existing_Text")
 def test_recognition_plan_separates_files_with_text_from_scans(tmp_path: Path) -> None:
     """
     Given  a text file, an image, a recognised image, and two PDFs (one with a text layer)
@@ -1114,6 +1119,7 @@ def test_preflight_with_recognition_off_and_only_scans_has_nothing_to_read(tmp_p
     assert list(result.skipped) == scans
 
 
+@pytest.mark.criterion("TXT_Ingestion_Without_OCR_Recognition_Off_Still_Runs_Existing_Text")
 def test_preflight_with_recognition_off_runs_the_text_and_lists_the_skipped_scans(
     tmp_path: Path,
 ) -> None:
@@ -1168,7 +1174,6 @@ def test_cloud_ocr_settings_are_not_refused_while_recognition_is_off(tmp_path: P
     assert ollama_models(cfg) == ()
 
 
-@pytest.mark.use_case("Keep_Worked_On_Corrections")
 def test_preflight_reads_a_scan_the_teacher_transcribed_with_recognition_off(
     tmp_path: Path,
 ) -> None:
@@ -1195,7 +1200,6 @@ def test_preflight_reads_a_scan_the_teacher_transcribed_with_recognition_off(
     assert result.skipped == ()
 
 
-@pytest.mark.use_case("Keep_Worked_On_Corrections")
 def test_preflight_looks_at_the_teachers_work_only_when_asked(tmp_path: Path) -> None:
     """
     Given  a proofread document whose transcription the teacher fixed
@@ -1234,3 +1238,23 @@ def test_the_memory_check_does_not_probe_the_graphics_cards(tmp_path: Path, monk
 
     assert _memory_shortfall_of(svc, cfg) is not None
     assert "gpus" not in probe.asked
+
+
+@pytest.mark.criterion("PII_Anonymization_Before_Correction_Missing_Name_Model_Stops_The_Start")
+def test_preflight_blocks_a_run_without_the_name_model_of_its_language(tmp_path: Path) -> None:
+    """
+    Given  Remove personal info on for German documents, with no German name model installed
+    When   check_run_preflight() runs
+    Then   the run is blocked at name removal, and the issue names the model to install
+    """
+    cfg = make_config(tmp_path, ocr_engine="ppocr", language="German", anonymization_enabled=True)
+    svc = _make_svc(addons=FakeAddonPackages())
+
+    with patch.object(svc.anonymization, "list_installed_spacy_models", return_value=[]):
+        result = svc.run_checks.check_run_preflight(cfg)
+
+    assert result.blocked
+    assert result.stage == "anonymizer"
+    [issue] = result.stage_issues
+    assert issue.kind is IssueKind.NAME_DETECTION_MISSING
+    assert issue.models == (svc.anonymization.spacy_model_for_language("German"),)

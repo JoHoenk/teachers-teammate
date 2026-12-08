@@ -56,7 +56,7 @@ sphinx_build_binary(
 )
 
 # The page of test specifications: every test file of the suite, and the requirements it is
-# grouped by, the app's first. A file without a use_case tag contributes nothing, so no list of
+# grouped by, the app's first. A file without a requirement tag contributes nothing, so no list of
 # test files is kept by hand.
 genrule(
     name = "test_specs_rst",

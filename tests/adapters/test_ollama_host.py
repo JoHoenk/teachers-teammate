@@ -56,7 +56,6 @@ def test_ollama_server_says_where_the_address_is(
     assert (server.is_this_computer, server.is_private) == (this_computer, private)
 
 
-@pytest.mark.use_case("Hardware_Profile_Override")
 def test_own_host_names_collects_name_and_addresses_and_survives_lookup_errors(
     monkeypatch,
 ) -> None:
@@ -86,7 +85,6 @@ def test_own_host_names_collects_name_and_addresses_and_survives_lookup_errors(
     assert uncached() == frozenset({"studio-pc", "studio-pc.local"})
 
 
-@pytest.mark.use_case("Hardware_Profile_Override")
 def test_warm_up_resolves_own_names_once_in_the_background(monkeypatch) -> None:
     """
     Given  an empty cache of this computer's own names

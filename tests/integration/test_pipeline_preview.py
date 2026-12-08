@@ -22,7 +22,6 @@ from tests.conftest import make_config, pipeline_dependencies
 from tests.fakes.recorded_events import RecordedEvents
 
 
-@pytest.mark.use_case("Preview_Preprocessing")
 def test_pipeline_run_preview_only_propagates_failure_for_corrupt_image(tmp_path: Path) -> None:
     """
     Given  a PNG file containing bytes that are not a valid image
@@ -47,7 +46,6 @@ def test_pipeline_run_preview_only_propagates_failure_for_corrupt_image(tmp_path
     assert summary.failed == ("corrupt.png",)
 
 
-@pytest.mark.use_case("Preview_Preprocessing")
 def test_a_preview_run_keeps_the_stored_preview_of_a_file_named_page2(
     tmp_path: Path, sample_png: Path
 ) -> None:
@@ -79,7 +77,6 @@ def test_a_preview_run_keeps_the_stored_preview_of_a_file_named_page2(
     assert stored.is_file()
 
 
-@pytest.mark.use_case("Preview_Preprocessing")
 def test_a_preview_run_says_it_skipped_the_preparation_of_a_text_file(tmp_path: Path) -> None:
     """
     Given  a text file in the input folder, which no preparation reads
@@ -101,7 +98,6 @@ def test_a_preview_run_says_it_skipped_the_preparation_of_a_text_file(tmp_path: 
     assert report_text.PREPROCESSING_TEXT_INPUT in events.texts()
 
 
-@pytest.mark.use_case("Preview_Preprocessing")
 def test_a_preview_over_no_file_shows_its_banner_and_says_which_files_it_reads(
     tmp_path: Path,
 ) -> None:
@@ -122,7 +118,7 @@ def test_a_preview_over_no_file_shows_its_banner_and_says_which_files_it_reads(
     assert "PDF" in events.texts()[-1]
 
 
-@pytest.mark.use_case("Service_Availability_Check")
+@pytest.mark.criterion("Service_Availability_Check_Output_Folder_Is_Checked_First")
 def test_a_preview_whose_output_folder_cannot_be_made_does_not_start(tmp_path: Path) -> None:
     """
     Given  an output folder below a file, so it cannot be created

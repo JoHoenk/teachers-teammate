@@ -111,6 +111,7 @@ def test_a_long_text_is_split_by_the_budget_of_the_exchange() -> None:
     assert chunks is not None and len(chunks) > 1
 
 
+@pytest.mark.criterion("AI_Proofreading_Correction_Corrections_Only")
 def test_corrections_only_sends_step_one_alone() -> None:
     """
     Given  a run set to corrections only

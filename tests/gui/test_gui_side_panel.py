@@ -127,6 +127,7 @@ def _counts_line(
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Correction_Take_Out_And_Put_Back_One_Card_Per_Change")
 def test_the_list_has_one_row_per_item(qtbot) -> None:
     """
     Given  a document with two corrections
@@ -450,6 +451,7 @@ def test_the_card_of_a_taken_out_correction_offers_put_back(qtbot) -> None:
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Correction_Take_Out_And_Put_Back_Suggestion_Replaces_The_Passage")
 def test_the_card_of_an_unclear_passage_offers_the_suggestion(qtbot) -> None:
     """
     Given  a document with one unclear passage the model only suggests wording for
@@ -624,7 +626,7 @@ def test_a_model_change_without_a_category_is_filed_under_other(qtbot) -> None:
 
 
 @pytest.mark.gui
-@pytest.mark.use_case("Correction_Take_Out_And_Put_Back")
+@pytest.mark.criterion("Correction_Take_Out_And_Put_Back_Take_Out_And_Put_Back")
 def test_the_buttons_ask_for_their_action(qtbot) -> None:
     """
     Given  a side panel with a chosen correction
@@ -704,6 +706,8 @@ def test_the_card_hides_the_names(qtbot) -> None:
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Automatic_Content_Evaluation_Report_Appears_Under_Content")
+@pytest.mark.criterion("Manual_Evaluation_On_Demand_Report_Stays_Under_Content")
 def test_the_content_review_has_a_tab_of_its_own(qtbot) -> None:
     """
     Given  a document with a content review

@@ -549,6 +549,7 @@ def test_describe_data_flow_places_ollama_by_its_address(
     assert flow.leaves_computer is (expected is not DataLocation.THIS_COMPUTER)
 
 
+@pytest.mark.criterion("See_Where_Each_Step_Runs_Outside_Address_Counts_As_Online")
 def test_describe_data_flow_names_the_public_ollama_server(tmp_path: Path) -> None:
     """
     Given  proofreading on an Ollama server on the internet

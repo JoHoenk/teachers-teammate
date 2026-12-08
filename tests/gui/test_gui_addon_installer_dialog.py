@@ -115,7 +115,7 @@ def test_spacy_dialog_preselects_default_model(qtbot) -> None:
 
 
 @pytest.mark.gui
-@pytest.mark.use_case("Language_Model_Download")
+@pytest.mark.criterion("Language_Model_Download_Downloads_For_My_Language")
 def test_spacy_dialog_on_ok_emits_model_downloaded(qtbot) -> None:
     """
     Given  a SpacyModelDownloadDialog
@@ -169,7 +169,6 @@ def _all_label_texts(dlg) -> list[str]:
 
 
 @pytest.mark.gui
-@pytest.mark.use_case("Runtime_Addon_Installation")
 def test_install_thread_run_emits_finished_ok() -> None:
     """Given a successful install / When _InstallThread.run executes / Then finished_ok is emitted."""
     service = MagicMock()
@@ -198,7 +197,6 @@ def test_install_thread_run_emits_finished_err_on_failure() -> None:
 
 
 @pytest.mark.gui
-@pytest.mark.use_case("Language_Model_Download")
 def test_model_download_thread_run_emits_finished_ok() -> None:
     """Given a successful download / When ModelDownloadThread.run executes / Then finished_ok is emitted."""
     service = MagicMock()

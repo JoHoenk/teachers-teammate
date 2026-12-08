@@ -50,7 +50,6 @@ def test_the_answer_arrives_on_the_gui_thread(qtbot) -> None:
     assert thread == threading.get_ident()
 
 
-@pytest.mark.use_case("Check_For_Updates_At_Start")
 @pytest.mark.gui
 def test_nothing_is_reported_when_there_is_no_newer_release(qtbot) -> None:
     """

@@ -237,7 +237,6 @@ def test_an_installed_package_box_is_left_out_of_the_install(qtbot) -> None:
     assert tab.pip_packages() == []
 
 
-@pytest.mark.use_case("Runtime_Addon_Installation")
 def test_the_ollama_tab_lists_the_catalog_and_marks_a_downloaded_model(qtbot) -> None:
     """
     Given  the AI models for this computer tab and a check that finds one model downloaded

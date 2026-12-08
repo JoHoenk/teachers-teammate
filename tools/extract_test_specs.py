@@ -1,15 +1,17 @@
 """Extract Given/When/Then test specifications from tagged pytest test functions.
 
-Scans test files for functions decorated with @pytest.mark.use_case("UC_NAME") or
-@pytest.mark.rule("RULE_NAME"), extracts their Given/When/Then docstrings, and emits a structured
-RST page grouped by use case and by rule.  A file without a tag is skipped, so the caller can hand
-in every test file of the suite.  When TRLC files are supplied via --use-cases and --rules (once
-per file), each section also includes the description, under the title of the TRLC section that
-holds it.
+Scans test files for functions decorated with @pytest.mark.criterion("CRITERION_NAME"),
+@pytest.mark.use_case("UC_NAME") or @pytest.mark.rule("RULE_NAME"), extracts their
+Given/When/Then docstrings, and emits a structured RST page grouped by use case and by rule.  A
+file without a tag is skipped, so the caller can hand in every test file of the suite.  When TRLC
+files are supplied via --use-cases and --rules (once per file), each section also includes the
+description, under the title of the TRLC section that holds it.
 
-The counts it prints name, per use case and per rule, the tests that carry the tag in each folder
-of ``tests/`` and the steps of the walkthrough that name it, so a requirement no test above the
-domain reaches is visible in a build log.
+A use case with criteria lists each of them with its tests and walkthrough steps; one without
+either reads **open**.  A use case without criteria lists the tests that carry its name.
+
+The counts it prints name, per criterion, use case and rule, the tests that carry the tag in each
+folder of ``tests/`` and the steps of the walkthrough that name it.
 
 Usage:
     python tools/extract_test_specs.py [test_file ...] --output path/to/test_specs.rst
@@ -26,7 +28,7 @@ import argparse
 import ast
 from collections import Counter, defaultdict
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 import re
 import sys
@@ -37,10 +39,14 @@ import textwrap
 # ---------------------------------------------------------------------------
 
 _SECTION = re.compile(r'section\s+"([^"]+)"\s*\{')
-_USE_CASE_BLOCK = re.compile(r"UseCase\s+(\w+)\s*\{([^}]*)\}", re.DOTALL)
-_RULE_BLOCK = re.compile(r"Rule\s+(\w+)\s*\{([^}]*)\}", re.DOTALL)
+#: A block's body up to its closing brace; a brace inside a string does not close it.
+_BODY = r"""((?:'''.*?'''|"(?:\\.|[^"\\])*"|'(?!'')|[^}"'])*)"""
+_USE_CASE_BLOCK = re.compile(rf"UseCase\s+(\w+)\s*\{{{_BODY}\}}", re.DOTALL)
+_RULE_BLOCK = re.compile(rf"Rule\s+(\w+)\s*\{{{_BODY}\}}", re.DOTALL)
+_CRITERION_BLOCK = re.compile(rf"Criterion\s+(\w+)\s*\{{{_BODY}\}}", re.DOTALL)
 _TRIPLE_DESCRIPTION = re.compile(r"description\s*=\s*'''(.*?)'''", re.DOTALL)
 _SINGLE_DESCRIPTION = re.compile(r'description\s*=\s*"(.*?)"', re.DOTALL)
+_OF_USE_CASE = re.compile(r"\buse_case\s*=\s*(\w+)")
 
 
 @dataclass(frozen=True)
@@ -61,6 +67,15 @@ class Rule:
     description: str
 
 
+@dataclass(frozen=True)
+class Criterion:
+    """One thing a use case promises, as a test names it."""
+
+    name: str
+    use_case: str
+    description: str
+
+
 def _section_at(sections: list[tuple[int, str]], offset: int) -> str:
     """Return the title of the last section that opens before *offset*."""
     title = ""
@@ -72,7 +87,7 @@ def _section_at(sections: list[tuple[int, str]], offset: int) -> str:
 
 
 def _description(body: str) -> str:
-    """Return the description of a UseCase block as one paragraph."""
+    """Return the description of a TRLC block as one paragraph."""
     match = _TRIPLE_DESCRIPTION.search(body) or _SINGLE_DESCRIPTION.search(body)
     if match is None:
         return ""
@@ -123,6 +138,19 @@ def parse_rules(paths: list[Path]) -> dict[str, Rule]:
     }
 
 
+def parse_criteria(paths: list[Path]) -> dict[str, Criterion]:
+    """Return {criterion_name: Criterion} for the TRLC files in *paths*, in file order."""
+    found: dict[str, Criterion] = {}
+    for name, _section, body in _blocks(paths, _CRITERION_BLOCK):
+        owner = _OF_USE_CASE.search(body)
+        found[name] = Criterion(
+            name=name,
+            use_case=owner.group(1) if owner else "",
+            description=_description(body),
+        )
+    return found
+
+
 def _assigned(node: ast.stmt) -> ast.expr | None:
     """Return the value a module-level assignment of *node* writes, ``None`` for anything else."""
     if isinstance(node, ast.Assign) and len(node.targets) == 1:
@@ -161,23 +189,23 @@ def walkthrough_steps(path: Path) -> set[str]:
 
 
 def parse_walkthrough(path: Path) -> dict[str, list[str]]:
-    """Return ``{step name: the use cases it names}`` from the walkthrough's USE_CASES mapping.
+    """Return ``{step name: the criteria it names}`` from the walkthrough's CRITERIA mapping.
 
     The walkthrough imports pytest, so it is read rather than imported.
 
     Raises:
-        ValueError: when the file holds no USE_CASES mapping of names.
+        ValueError: when the file holds no CRITERIA mapping of names.
     """
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     for node in tree.body:
         value = _assigned(node)
-        if value is None or getattr(_target_of(node), "id", "") != "USE_CASES":
+        if value is None or getattr(_target_of(node), "id", "") != "CRITERIA":
             continue
         mapping: dict[str, list[str]] = {}
         for step, names in ast.literal_eval(value).items():
             mapping[str(step)] = [str(name) for name in names]
         return mapping
-    raise ValueError(f"{path} holds no USE_CASES mapping")
+    raise ValueError(f"{path} holds no CRITERIA mapping")
 
 
 # ---------------------------------------------------------------------------
@@ -320,16 +348,19 @@ class _Part:
     title: str
     objects: Mapping[str, UseCase | Rule]
     specs: Mapping[str, list[TestSpec]]
+    criteria: Mapping[str, list[Criterion]] = field(default_factory=dict)
+    criterion_specs: Mapping[str, list[TestSpec]] = field(default_factory=dict)
+    steps: Mapping[str, list[str]] = field(default_factory=dict)
 
 
-def _buckets(objects: Mapping[str, UseCase | Rule], specs: Mapping[str, list[TestSpec]]):
+def _buckets(objects: Mapping[str, UseCase | Rule], listed: list[str]):
     """Return [(section title, its names)] in TRLC order; the untitled ones come last."""
     sections: dict[str, list[str]] = {}
     untitled: list[str] = []
     for obj in objects.values():
         if obj.section:
             sections.setdefault(obj.section, [])
-    for name in specs:
+    for name in listed:
         section = objects[name].section if name in objects else ""
         if section:
             sections[section].append(name)
@@ -341,10 +372,32 @@ def _buckets(objects: Mapping[str, UseCase | Rule], specs: Mapping[str, list[Tes
     return groups
 
 
+def _criterion_lines(criterion: Criterion, part: _Part) -> list[str]:
+    """Return the RST lines of one criterion: its sentence, then what verifies it."""
+    lines = [f"``{criterion.name}``", "", criterion.description, ""]
+    proofs = [
+        f"* ``{folder_of(spec.path) or 'tests'}`` · **{spec.function}**"
+        + (f" — Then {spec.then}" if spec.then else "")
+        for spec in part.criterion_specs.get(criterion.name, [])
+    ]
+    proofs += [f"* walkthrough step ``{step}``" for step in part.steps.get(criterion.name, [])]
+    return lines + (proofs or ["**open**"]) + [""]
+
+
+def _spec_lines(spec: TestSpec) -> list[str]:
+    """Return the RST lines of one test, in Given / When / Then form."""
+    lines = [f"**{spec.function}**", ""]
+    for label, text in (("Given", spec.given), ("When", spec.when), ("Then", spec.then)):
+        if text:
+            lines.append(f"   :{label}: {text}")
+    return [*lines, ""]
+
+
 def _render_part(part: _Part) -> list[str]:
-    """Return the RST lines of *part*: its title, then a block per tagged requirement."""
+    """Return the RST lines of *part*: its title, then a block per listed requirement."""
     lines: list[str] = [part.title, _underline(part.title, "="), ""]
-    for section, names in _buckets(part.objects, part.specs):
+    listed = list(part.criteria) + [name for name in part.specs if name not in part.criteria]
+    for section, names in _buckets(part.objects, listed):
         if section and section != part.title:
             lines += [section, _underline(section, "="), ""]
         for name in sorted(names):
@@ -355,15 +408,11 @@ def _render_part(part: _Part) -> list[str]:
             if description:
                 lines += [f"*{description}*", ""]
 
-            for spec in part.specs[name]:
-                lines += [f"**{spec.function}**", ""]
-                if spec.given:
-                    lines.append(f"   :Given: {spec.given}")
-                if spec.when:
-                    lines.append(f"   :When: {spec.when}")
-                if spec.then:
-                    lines.append(f"   :Then: {spec.then}")
-                lines.append("")
+            for criterion in part.criteria.get(name, []):
+                lines += _criterion_lines(criterion, part)
+            if name not in part.criteria:
+                for spec in part.specs[name]:
+                    lines += _spec_lines(spec)
     return lines
 
 
@@ -372,20 +421,36 @@ def render_rst(
     use_cases: dict[str, UseCase] | None = None,
     rule_specs: dict[str, list[TestSpec]] | None = None,
     rules: dict[str, Rule] | None = None,
+    criteria: dict[str, Criterion] | None = None,
+    criterion_specs: dict[str, list[TestSpec]] | None = None,
+    steps: dict[str, list[str]] | None = None,
 ) -> str:
-    """Return the RST page of *specs* and *rule_specs*, grouped by their requirement."""
+    """Return the RST page of the tagged tests, grouped by their requirement."""
     title = "Test Specifications"
     lines: list[str] = [
         _underline(title, "="),
         title,
         _underline(title, "="),
         "",
-        "This page lists all automated test cases that verify the application's "
-        "functional requirements. Tests are grouped by the requirement they cover. "
-        "Each entry shows the test scenario in Given / When / Then form.",
+        "This page lists the automated tests that verify the application's functional "
+        "requirements. Each use case names its criteria, and each criterion the tests and "
+        "walkthrough steps that verify it. A product rule lists its tests in "
+        "Given / When / Then form.",
         "",
     ]
-    lines += _render_part(_Part("Use Cases", use_cases or {}, specs))
+    by_use_case: dict[str, list[Criterion]] = defaultdict(list)
+    for criterion in (criteria or {}).values():
+        by_use_case[criterion.use_case].append(criterion)
+    lines += _render_part(
+        _Part(
+            "Use Cases",
+            use_cases or {},
+            specs,
+            criteria=by_use_case,
+            criterion_specs=criterion_specs or {},
+            steps=steps or {},
+        )
+    )
     if rules or rule_specs:
         lines += _render_part(_Part("Product Rules", rules or {}, rule_specs or {}))
     return "\n".join(lines)
@@ -438,7 +503,7 @@ def main(argv: list[str] | None = None) -> int:
         action="append",
         default=[],
         metavar="TRLC_FILE",
-        help="a TRLC file, once per file; each section includes its use cases' descriptions",
+        help="a TRLC file, once per file; its use cases and their criteria",
     )
     parser.add_argument(
         "--rules",
@@ -453,12 +518,13 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         default=None,
         metavar="FILE",
-        help="the walkthrough script; its USE_CASES mapping names the steps that cover a use case",
+        help="the walkthrough script; its CRITERIA mapping names the steps that cover a criterion",
     )
     args = parser.parse_args(argv)
 
     try:
         use_cases = parse_use_cases(args.use_cases)
+        criteria = parse_criteria(args.use_cases)
         rules = parse_rules(args.rules)
         walkthrough = parse_walkthrough(args.walkthrough) if args.walkthrough else {}
     except ValueError as exc:
@@ -466,12 +532,15 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     specs = collect_specs(args.files)
+    criterion_specs = collect_specs(args.files, marker="criterion")
     rule_specs = collect_specs(args.files, marker="rule")
-    rst = render_rst(specs, use_cases, rule_specs, rules)
-
     steps = steps_of(walkthrough)
+    rst = render_rst(specs, use_cases, rule_specs, rules, criteria, criterion_specs, steps)
+
+    with_criteria = {criterion.use_case for criterion in criteria.values()}
     for title, names, tagged_specs in (
-        ("use cases", list(use_cases) or sorted(specs), specs),
+        ("criteria", list(criteria) or sorted(criterion_specs), criterion_specs),
+        ("use cases", [name for name in use_cases or specs if name not in with_criteria], specs),
         ("rules", list(rules) or sorted(rule_specs), rule_specs),
     ):
         print(f"{title}:", file=sys.stderr)
@@ -481,7 +550,8 @@ def main(argv: list[str] | None = None) -> int:
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(rst, encoding="utf-8")
     print(
-        f"Wrote {len(specs)} use-case and {len(rule_specs)} rule section(s) to {args.output}",
+        f"Wrote {len(criteria)} criteria, {len(specs)} use-case and {len(rule_specs)} rule "
+        f"section(s) to {args.output}",
         file=sys.stderr,
     )
     return 0

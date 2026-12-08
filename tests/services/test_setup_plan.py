@@ -163,6 +163,7 @@ def _step(plan, stage: str):
 # ── reading ─────────────────────────────────────────────────────────────────
 
 
+@pytest.mark.criterion("Recommended_Models_On_First_Start_Pre_Selects_And_Lists")
 def test_a_first_start_with_nothing_installed_proposes_the_best_models_with_their_sizes() -> None:
     """
     Given  a computer with no Ollama model installed and a running server
@@ -186,6 +187,7 @@ def test_a_first_start_with_nothing_installed_proposes_the_best_models_with_thei
     assert plan.disk is DiskVerdict.ENOUGH
 
 
+@pytest.mark.criterion("Recommended_Models_On_First_Start_Run_Again_Keeps_My_Answers")
 def test_an_installed_model_that_fits_is_kept_without_a_download() -> None:
     """
     Given  the reading and proofreading models are installed and rated GOOD and WORKS
@@ -740,6 +742,7 @@ def test_the_chosen_model_is_ignored_for_online_proofreading() -> None:
 # ── the tier's two roles ────────────────────────────────────────────────────
 
 
+@pytest.mark.criterion("Model_Recommendation_By_Hardware_Best_And_Faster_Model")
 def test_a_computer_that_runs_the_quality_model_slowly_gets_the_speed_model() -> None:
     """
     Given  a computer that is expected to run the quality model slowly (band SLOW) and the
@@ -794,6 +797,7 @@ def test_an_installed_quality_model_is_kept_even_where_it_runs_slowly() -> None:
     assert all(d.stage != Stage.CORRECTION for d in _downloads(plan, DownloadKind.OLLAMA_MODEL))
 
 
+@pytest.mark.criterion("Model_Recommendation_By_Hardware_Type_Never_Changes_My_Model")
 def test_the_model_the_teacher_named_wins_over_the_speed_model() -> None:
     """
     Given  a teacher who named the quality model, and a computer that runs it slowly
@@ -985,3 +989,38 @@ def test_an_installed_model_is_offered_even_when_it_is_too_large() -> None:
     )
 
     assert "huge:70b" in [choice.tag for choice in choices.choices]
+
+
+@pytest.mark.criterion("Recommended_Models_On_First_Start_Writes_Only_Own_Settings")
+@pytest.mark.parametrize("hand_in", list(HandIn))
+@pytest.mark.parametrize("proofreading", list(ProofreadingPlace))
+def test_the_assistant_writes_known_settings_and_turns_off_only_what_an_answer_asks(
+    hand_in: HandIn, proofreading: ProofreadingPlace
+) -> None:
+    """
+    Given  a setup with every step switched on, and any answers to the assistant
+    When   the setup plan is built
+    Then   it writes only keys the settings have, and switches off a step only where an
+           answer asks: recognition for typed texts, proofreading for "not now"
+    """
+    current = _current(
+        recognition_enabled=True,
+        correction_enabled=True,
+        evaluation_enabled=True,
+        anonymization_enabled=True,
+        docx_enabled=True,
+    )
+
+    plan = _plan(_answers(hand_in=hand_in, proofreading=proofreading), current=current)
+
+    written = {**plan.settings, **plan.batch}
+    assert set(written) <= set(DEFAULTS)
+    switched_off = {
+        key for key, value in written.items() if value is False and current.get(key) is True
+    }
+    asked_for = set()
+    if hand_in is HandIn.TYPED:
+        asked_for.add("recognition_enabled")
+    if proofreading is ProofreadingPlace.OFF:
+        asked_for.add("correction_enabled")
+    assert switched_off <= asked_for

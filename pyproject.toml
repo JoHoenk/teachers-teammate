@@ -255,7 +255,8 @@ markers = [
     "needs_bazel: reads the Bazel runfiles, so it runs under `bazel test` and is skipped elsewhere",
     "gui: exercises PySide6 widgets/event loop",
     "platform: covers code that differs per operating system; runs on all three",
-    "use_case: links test to a named use case from use_cases.trlc",
+    "criterion: links test to a criterion from use_cases.trlc",
+    "use_case: links test to a use case from evaluation_tools.trlc",
     "rule: links test to a product rule from rules.trlc",
     "real_update_check: keeps the window's own update check; its release feed is a stand-in",
 ]

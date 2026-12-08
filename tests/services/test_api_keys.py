@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 
+import pytest
+
 from teachers_teammate.domain.credentials import KeyLocation
 
 from tests.conftest import make_api_keys
@@ -102,6 +104,8 @@ def test_a_key_only_the_store_has_is_the_key_of_its_provider(monkeypatch) -> Non
     assert store.asked == ["OPENAI_API_KEY"]
 
 
+@pytest.mark.criterion("Headless_CLI_Batch_Keys")
+@pytest.mark.criterion("Keep_Api_Keys_Environment_Wins")
 def test_the_environment_wins_over_the_stored_key(monkeypatch) -> None:
     """
     Given  a key in the environment and another one the store keeps
@@ -134,6 +138,7 @@ def test_a_store_without_the_key_is_asked_once(monkeypatch) -> None:
     assert store.asked == ["OPENAI_API_KEY"]
 
 
+@pytest.mark.criterion("Keep_Api_Keys_Remove")
 def test_saving_and_forgetting_a_key_reaches_the_store(monkeypatch) -> None:
     """
     Given  an app with a store that keeps keys in the app's own key file

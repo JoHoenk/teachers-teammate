@@ -65,7 +65,7 @@ def test_main_prints_the_version_before_anything_starts(monkeypatch, capsys) -> 
     assert "Copyright" in capsys.readouterr().out
 
 
-@pytest.mark.use_case("Keep_Api_Keys")
+@pytest.mark.criterion("Keep_Api_Keys_Old_Key_Moves_On_First_Use")
 def test_the_command_line_moves_a_key_left_in_the_window_store(
     credential_file, monkeypatch
 ) -> None:

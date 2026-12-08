@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import pytest
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction
-from PySide6.QtWidgets import QLabel
+from PySide6.QtWidgets import QLabel, QTextEdit
 
 from teachers_teammate.application.documents import QueueEntry, SentText, SentTexts, StageState
 from teachers_teammate.application.documents._sent import (
@@ -125,8 +126,8 @@ def test_highlighted_html_prefers_the_longer_placeholder() -> None:
 # ── The dialog ──────────────────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Show_What_Is_Sent")
 @pytest.mark.gui
+@pytest.mark.criterion("Show_What_Is_Sent_Every_Step_That_Leaves")
 def test_dialog_lists_one_section_per_outbound_step(qtbot) -> None:
     """
     Given  a report for proofreading and content review that both leave the computer
@@ -150,6 +151,8 @@ def test_dialog_lists_one_section_per_outbound_step(qtbot) -> None:
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Show_What_Is_Sent_Every_Step_That_Leaves")
+@pytest.mark.criterion("Show_What_Is_Sent_Instructions")
 def test_dialog_shows_hidden_names_and_the_prompt_on_request(qtbot) -> None:
     """
     Given  a report whose only step hides names first
@@ -176,6 +179,8 @@ def test_dialog_shows_hidden_names_and_the_prompt_on_request(qtbot) -> None:
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Privacy_Preview_Diff_Compares_With_Marks")
+@pytest.mark.criterion("Show_What_Is_Sent_Personal_Information_Tab")
 def test_dialog_offers_the_personal_information_comparison(qtbot) -> None:
     """
     Given  a report with an anonymized extracted text
@@ -370,6 +375,7 @@ def _sent_tooltip(status: SentStatus) -> str:
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Show_What_Is_Sent_Cell_Says_Where_It_Went")
 def test_the_tooltip_says_how_the_stored_result_was_sent(qtbot) -> None:
     """
     Given  a proofread file whose result went to an online service with two names hidden,
@@ -453,9 +459,9 @@ def test_the_tooltip_tells_hiding_that_found_nothing_from_hiding_that_was_off(qt
     assert privacy.NAMES_AS_WRITTEN in second.toolTip()
 
 
-@pytest.mark.use_case("Show_What_Is_Sent")
 @pytest.mark.rule("What_Was_Sent_Is_Stored")
 @pytest.mark.gui
+@pytest.mark.criterion("Show_What_Is_Sent_Every_Step_That_Leaves")
 def test_the_dialog_lists_how_each_stored_result_was_sent(qtbot) -> None:
     """
     Given  a report whose proofreading and review are stored, one with names hidden
@@ -561,6 +567,7 @@ def test_every_sent_text_of_a_report_carries_its_stage() -> None:
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Show_What_Is_Sent_Every_Step_That_Leaves")
 def test_dialog_names_a_step_that_sends_page_images(qtbot) -> None:
     """
     Given  text recognition on another computer and proofreading off
@@ -576,3 +583,69 @@ def test_dialog_names_a_step_that_sends_page_images(qtbot) -> None:
     assert NOTHING_LEAVES not in text
     assert "page images" in text
     assert "Text recognition" in text
+
+
+def _marked_words(view: QTextEdit) -> set[str]:
+    """Return the words of *view* drawn on a background of their own."""
+    marked: set[str] = set()
+    block = view.document().begin()
+    while block.isValid():
+        fragments = block.begin()
+        while not fragments.atEnd():
+            fragment = fragments.fragment()
+            if fragment.charFormat().background().style() != Qt.BrushStyle.NoBrush:
+                marked.add(fragment.text().strip())
+            fragments += 1
+        block = block.next()
+    return marked
+
+
+@pytest.mark.criterion("Show_What_Is_Sent_Every_Step_That_Leaves")
+@pytest.mark.criterion("Privacy_Preview_Diff_Compares_With_Marks")
+@pytest.mark.gui
+def test_the_hidden_spots_are_highlighted_in_the_sent_text_and_the_comparison(qtbot) -> None:
+    """
+    Given  a report whose only step hides a name first
+    When   the dialog is opened
+    Then   the stand-in is highlighted in the text that is sent, and the comparison shows the
+           name taken out and the stand-in put in, both marked
+    """
+    report = _report(
+        DataFlowStage(Stage.CORRECTION, _EU, "text", personal_info_hidden=True),
+        transcription="Anna wrote this.",
+        anonymized="[PERSON_1] wrote this.",
+        placeholders=("[PERSON_1]",),
+    )
+    dialog = WhatIsSentDialog(report, sent_location=stored_location)
+    qtbot.addWidget(dialog)
+
+    [sent] = dialog.findChildren(QTextEdit, "sent_text")
+    comparison = dialog.findChild(QTextEdit, "personal_info_diff")
+
+    assert comparison is not None
+    assert _marked_words(sent) == {"[PERSON_1]"}
+    assert "wrote" not in " ".join(_marked_words(comparison))
+    assert "Anna" in " ".join(_marked_words(comparison))
+    assert "PERSON_1" in " ".join(_marked_words(comparison))
+
+
+@pytest.mark.criterion("Show_What_Is_Sent_Cell_Says_Where_It_Went")
+@pytest.mark.gui
+def test_the_content_review_cell_says_where_its_result_was_sent(qtbot) -> None:
+    """
+    Given  a file whose stored content review went to an online service
+    When   the row is shown
+    Then   the content review cell says how that result was sent
+    """
+    status = _sent_status()
+    queue = QueueModel()
+    table = ResultsTable(queue, sent_location=stored_location)
+    qtbot.addWidget(table)
+    queue.set_queue([_row(sent={Stage.EVALUATION: status})])
+
+    cell = table.item(0, ResultsTable._COL_EVALUATION)
+
+    assert cell is not None
+    assert cell.toolTip() == "\n".join(
+        privacy.sent_lines(status, Stage.EVALUATION, stored_location(status.record))
+    )

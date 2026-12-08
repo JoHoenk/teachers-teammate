@@ -126,6 +126,7 @@ def _proofreading(qtbot, service=None, values=None, **kwargs) -> AiServiceSectio
         ("https://203.0.113.7:11434", "text is sent over the internet"),
     ],
 )
+@pytest.mark.criterion("See_Where_Each_Step_Runs_Plain_Http_Is_Named")
 def test_the_service_hint_warns_about_an_unencrypted_server(qtbot, url: str, expected: str) -> None:
     """
     Given  a proofreading section whose Ollama server is on this computer, on the school's
@@ -1195,7 +1196,7 @@ def test_a_blank_server_address_means_the_default(computer_page) -> None:
     assert computer_page.values()["ollama_url"] == DEFAULTS["ollama_url"]
 
 
-@pytest.mark.use_case("Hardware_Profile_Override")
+@pytest.mark.criterion("Hardware_Profile_Override_I_Can_Change_It")
 def test_this_computer_returns_the_profile(computer_page) -> None:
     """
     Given  the This computer page with its "My computer" selector
@@ -1205,7 +1206,6 @@ def test_this_computer_returns_the_profile(computer_page) -> None:
     assert computer_page.values()["hardware_profile"] in ("auto", "cpu", "8gb", "16gb")
 
 
-@pytest.mark.use_case("Hardware_Profile_Override")
 def test_typing_the_ollama_url_does_not_redetect_until_editing_finished(qtbot) -> None:
     """
     Given  the This computer page in automatic hardware mode
@@ -1242,7 +1242,7 @@ def test_typing_the_ollama_url_does_not_redetect_until_editing_finished(qtbot) -
     assert announced == ["http://192.168.1.50:11434"]
 
 
-@pytest.mark.use_case("Hardware_Profile_Override")
+@pytest.mark.criterion("Hardware_Profile_Override_I_Can_Change_It")
 def test_changing_the_profile_is_announced(computer_page, qtbot) -> None:
     """
     Given  the This computer page
@@ -1256,7 +1256,6 @@ def test_changing_the_profile_is_announced(computer_page, qtbot) -> None:
     assert blocker.args == ["cpu"]
 
 
-@pytest.mark.use_case("Hardware_Profile_Override")
 def test_this_computer_has_no_gpu_row_of_its_own(computer_page) -> None:
     """
     Given  the This computer page
@@ -1269,7 +1268,6 @@ def test_this_computer_has_no_gpu_row_of_its_own(computer_page) -> None:
     assert not hasattr(computer_page, "_on_detect_gpu")
 
 
-@pytest.mark.use_case("Hardware_Profile_Override")
 def test_detect_again_probes_again_and_redraws_my_computer(qtbot) -> None:
     """
     Given  the This computer page whose first probe already ran
@@ -1293,7 +1291,6 @@ def test_detect_again_probes_again_and_redraws_my_computer(qtbot) -> None:
     assert svc.detect_calls[-1][1] is True
 
 
-@pytest.mark.use_case("Hardware_Profile_Override")
 def test_this_computer_detects_hardware_for_the_configured_url(qtbot) -> None:
     """
     Given  saved settings with Ollama on another computer
@@ -2322,7 +2319,6 @@ def test_no_install_hint_when_the_package_is_installed(qtbot, monkeypatch) -> No
 # ── model guidance in the section ──────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 @pytest.mark.parametrize(
     ("memory_gb", "fragment", "warning"),
     [
@@ -2361,7 +2357,7 @@ def test_hint_for_a_model_too_big_for_the_card_depends_on_the_computers_memory(
     assert hint.startswith("⚠") is warning
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
+@pytest.mark.criterion("Model_Category_Guidance_Warns_About_An_Unsuitable_Model")
 def test_reading_model_shows_a_warning_hint(qtbot) -> None:
     """
     Given  the proofreading section with a reading model installed
@@ -2389,7 +2385,6 @@ def test_reading_model_shows_a_warning_hint(qtbot) -> None:
     assert "Reading model only" in section._model.itemData(index, Qt.ItemDataRole.ToolTipRole)
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_a_measured_model_says_how_long_a_page_takes(qtbot) -> None:
     """
     Given  a proofreading model the speed test measured on this computer, and one it did not
@@ -2417,7 +2412,6 @@ def test_a_measured_model_says_how_long_a_page_takes(qtbot) -> None:
     assert "measured" not in unmeasured
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_a_model_that_was_not_measured_shows_the_speed_it_is_expected_to_reach(qtbot) -> None:
     """
     Given  a computer that reaches half the reference machine's speed, and gemma4:e4b installed
@@ -2443,7 +2437,7 @@ def test_a_model_that_was_not_measured_shows_the_speed_it_is_expected_to_reach(q
     assert "Expected speed on this computer: ok." in tooltip
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
+@pytest.mark.criterion("Model_Recommendation_By_Hardware_Best_And_Faster_Model")
 def test_the_model_list_names_the_best_quality_and_the_faster_model(qtbot) -> None:
     """
     Given  the proofreading section on the 8gb profile, with the tier's two writing models
@@ -2472,7 +2466,6 @@ def test_the_model_list_names_the_best_quality_and_the_faster_model(qtbot) -> No
     assert not label("gemma4:e4b").startswith(("★ Best quality", "Faster"))
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 @pytest.mark.parametrize("spec", _SPECS, ids=["proofreading", "review"])
 @pytest.mark.parametrize(
     ("profile", "same_models", "expected_visible"),
@@ -2512,7 +2505,6 @@ def test_same_model_tip_visibility(
     assert section._same_model_tip_lbl.isHidden() is not expected_visible
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_shutdown_drops_a_running_fetch_without_waiting(qtbot) -> None:
     """
     Given  a proofreading section whose model list is still being fetched
@@ -2544,7 +2536,6 @@ def test_shutdown_drops_a_running_fetch_without_waiting(qtbot) -> None:
     assert section._guidance._models == []
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_typed_model_without_tag_counts_as_installed_latest(qtbot) -> None:
     """
     Given  a proofreading section whose server lists "mistral:latest"
@@ -2566,7 +2557,7 @@ def test_typed_model_without_tag_counts_as_installed_latest(qtbot) -> None:
     assert "not downloaded" in section._guidance._hint_lbl.text()
 
 
-@pytest.mark.use_case("Hardware_Profile_Override")
+@pytest.mark.criterion("Hardware_Profile_Override_I_Can_Change_It")
 def test_download_best_choice_asks_for_add_ons_and_hints_follow_the_profile(qtbot) -> None:
     """
     Given  a proofreading section whose best model is not installed
@@ -2875,6 +2866,7 @@ def test_a_key_the_keychain_refuses_is_reported_as_kept_in_the_file(
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Keep_Api_Keys_Cannot_Be_Saved")
 def test_a_key_that_cannot_be_saved_is_named_and_still_used(monkeypatch, credential_file) -> None:
     """
     Given  no keychain, and a key file that cannot be written
@@ -3222,6 +3214,7 @@ def test_the_override_starts_ticked_only_for_different_effective_models() -> Non
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Automatic_Content_Evaluation_Uses_The_Proofreading_Model")
 def test_unticked_the_review_settings_are_a_copy_of_the_proofreading_ones(qtbot) -> None:
     """
     Given  the AI models page with the override unticked and an empty proofreading model
@@ -3262,6 +3255,7 @@ def test_the_values_round_trip_with_equal_and_with_different_pairs(qtbot) -> Non
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Automatic_Content_Evaluation_Uses_The_Proofreading_Model")
 def test_ticking_the_override_starts_from_the_shared_choice_and_unticking_drops_it(qtbot) -> None:
     """
     Given  the page with one shared model and a review that is not loaded
@@ -3548,6 +3542,7 @@ def test_without_name_detection_the_line_offers_the_install(qtbot, monkeypatch) 
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Language_Model_Download_Downloads_For_My_Language")
 def test_the_name_detection_line_preselects_the_model_of_the_document_language(
     qtbot, monkeypatch
 ) -> None:
@@ -4046,3 +4041,29 @@ def test_choosing_a_found_server_fills_the_address_field_and_tells_the_other_pag
 
     assert computer_page.values()["ollama_url"] == "http://172.31.0.1:11434"
     assert signal.args == ["http://172.31.0.1:11434"]
+
+
+@pytest.mark.gui
+@pytest.mark.criterion("Model_Category_Guidance_Tested_For_Explanations")
+def test_a_model_tested_for_explanations_says_so_in_its_tooltip(qtbot) -> None:
+    """
+    Given  the proofreading section with a writing model tested for explanations and one the
+           catalog does not know
+    When   the model list is filled
+    Then   only the tested one's tooltip says that explanations work with it
+    """
+    service = CatalogAppService(["qwen3.5:9b", "my-model:latest"])
+    section = _proofreading(
+        qtbot,
+        service,
+        {"correction_provider": "ollama", "correction_model": "qwen3.5:9b"},
+        hardware_profile="8gb",
+    )
+    qtbot.waitUntil(lambda: len(section._guidance._models) == 2, timeout=5000)
+
+    def tooltip(tag: str) -> str:
+        index = section._model.findText(tag)
+        return section._model.itemData(index, Qt.ItemDataRole.ToolTipRole)
+
+    assert models_text.EXPLANATIONS_SUPPORTED_TOOLTIP in tooltip("qwen3.5:9b")
+    assert models_text.EXPLANATIONS_SUPPORTED_TOOLTIP not in tooltip("my-model:latest")

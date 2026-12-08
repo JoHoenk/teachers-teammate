@@ -137,7 +137,6 @@ def test_run_returns_none_on_timeout() -> None:
 # ── detect_nvidia ──────────────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_detect_nvidia_parses_name_and_memory_from_one_line(monkeypatch) -> None:
     """
     Given  nvidia-smi returns one "name, memory_mib" line
@@ -148,7 +147,6 @@ def test_detect_nvidia_parses_name_and_memory_from_one_line(monkeypatch) -> None
     assert detect_nvidia() == [GpuInfo("nvidia", "NVIDIA GeForce RTX 4060", 8188)]
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_detect_nvidia_parses_multiple_lines(monkeypatch) -> None:
     """
     Given  nvidia-smi returns two "name, memory_mib" lines
@@ -166,7 +164,6 @@ def test_detect_nvidia_parses_multiple_lines(monkeypatch) -> None:
     ]
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_detect_nvidia_na_memory_yields_none(monkeypatch) -> None:
     """
     Given  nvidia-smi reports "[N/A]" as the memory value
@@ -187,7 +184,6 @@ def test_detect_nvidia_returns_empty_when_no_driver(monkeypatch) -> None:
     assert detect_nvidia() == []
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_nvidia_smi_is_also_looked_up_at_its_windows_install_paths(monkeypatch) -> None:
     """
     Given  Windows, where a packaged app's PATH lacks the driver folder so "nvidia-smi" is not
@@ -225,7 +221,6 @@ def test_nvidia_smi_is_asked_by_name_only_off_windows(monkeypatch) -> None:
     assert gpu_detector._nvidia_smi_commands() == ["nvidia-smi"]
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_nvml_answers_when_nvidia_smi_does_not(monkeypatch) -> None:
     """
     Given  no nvidia-smi anywhere but the pynvml package installed and a driver that answers
@@ -265,7 +260,7 @@ def test_nvml_failing_leaves_the_result_empty(monkeypatch) -> None:
 # ── detect_system_memory_gb ────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("System_Resource_Monitoring")
+@pytest.mark.criterion("System_Resource_Monitoring_Live_Use")
 def test_system_usage_is_read_through_psutil() -> None:
     """
     Given  psutil reporting 30% processor load and 8 of 32 GiB of memory in use
@@ -410,7 +405,6 @@ def test_detect_amd_returns_empty_when_no_tools(monkeypatch) -> None:
     assert detect_amd() == []
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_detect_amd_matches_names_and_memory_by_index(monkeypatch) -> None:
     """
     Given  rocm-smi returns two GPU names and two VRAM values
@@ -437,7 +431,6 @@ def test_detect_amd_matches_names_and_memory_by_index(monkeypatch) -> None:
     ]
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_detect_amd_missing_memory_entries_give_none(monkeypatch) -> None:
     """
     Given  rocm-smi returns two GPU names but only one VRAM value
@@ -464,7 +457,6 @@ def test_detect_amd_missing_memory_entries_give_none(monkeypatch) -> None:
 # ── _parse_rocm_smi_vram / _parse_amd_smi_vram ──────────────────────────────
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_parse_rocm_smi_vram_extracts_bytes_as_mb() -> None:
     """
     Given  rocm-smi --showmeminfo vram output
@@ -479,7 +471,6 @@ def test_parse_rocm_smi_vram_extracts_bytes_as_mb() -> None:
     assert _parse_rocm_smi_vram(output) == [16368, 16384]
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_parse_rocm_smi_vram_skips_noise_and_returns_empty() -> None:
     """
     Given  rocm-smi output with no VRAM Total Memory lines
@@ -489,7 +480,6 @@ def test_parse_rocm_smi_vram_skips_noise_and_returns_empty() -> None:
     assert _parse_rocm_smi_vram("GPU[0] : Card series: Radeon\nnothing\n") == []
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_parse_amd_smi_vram_extracts_mb_values() -> None:
     """
     Given  amd-smi static --vram output
@@ -500,7 +490,6 @@ def test_parse_amd_smi_vram_extracts_mb_values() -> None:
     assert _parse_amd_smi_vram(output) == [16368, 8192]
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_parse_amd_smi_vram_returns_empty_when_no_match() -> None:
     """
     Given  amd-smi output without SIZE lines
@@ -513,7 +502,6 @@ def test_parse_amd_smi_vram_returns_empty_when_no_match() -> None:
 # ── detect_apple_unified_memory_gb ───────────────────────────────────────────
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_detect_apple_unified_memory_gb_on_darwin_arm64(monkeypatch) -> None:
     """
     Given  a Darwin/arm64 machine with 16 GiB of RAM
@@ -531,7 +519,6 @@ def test_detect_apple_unified_memory_gb_on_darwin_arm64(monkeypatch) -> None:
     assert detect_apple_unified_memory_gb() == 16.0
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_detect_apple_unified_memory_gb_none_off_apple(monkeypatch) -> None:
     """
     Given  a non-Apple machine
@@ -543,7 +530,6 @@ def test_detect_apple_unified_memory_gb_none_off_apple(monkeypatch) -> None:
     assert detect_apple_unified_memory_gb() is None
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_detect_apple_unified_memory_gb_none_on_intel_mac(monkeypatch) -> None:
     """
     Given  a Darwin machine on x86_64 (Intel Mac)
@@ -558,7 +544,6 @@ def test_detect_apple_unified_memory_gb_none_on_intel_mac(monkeypatch) -> None:
 # ── detect_gpus ────────────────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("System_Resource_Monitoring")
 def test_detect_gpus_combines_nvidia_and_amd(monkeypatch) -> None:
     """
     Given  one NVIDIA and one AMD GPU are detected
@@ -600,7 +585,6 @@ def test_detect_gpus_skips_vendor_tools_when_os_reports_complete_memory(monkeypa
     assert detect_gpus() == [GpuInfo("amd", "Radeon Pro W6800", 32768)]
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_detect_gpus_completes_nvidia_memory_with_nvidia_smi(monkeypatch) -> None:
     """
     Given  sysfs shows an NVIDIA card (vendor only) and nvidia-smi knows its name and VRAM
@@ -618,7 +602,6 @@ def test_detect_gpus_completes_nvidia_memory_with_nvidia_smi(monkeypatch) -> Non
     assert detect_gpus() == [GpuInfo("nvidia", "RTX 4060", 8188)]
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_detect_gpus_keeps_os_entry_when_tool_is_missing(monkeypatch) -> None:
     """
     Given  sysfs shows an NVIDIA card but nvidia-smi is not installed
@@ -683,7 +666,6 @@ def _make_card(root, name: str, vendor: str, vram_bytes: int | None = None) -> N
         (device / "mem_info_vram_total").write_text(f"{vram_bytes}\n")
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_read_sysfs_adapters_reads_amd_vram_and_nvidia_vendor(tmp_path) -> None:
     """
     Given  sysfs with an AMD card (16 GiB VRAM), an NVIDIA card and an Intel card
@@ -746,7 +728,7 @@ def _make_usage_card(
             (device / file_name).write_text(f"{value}\n")
 
 
-@pytest.mark.use_case("System_Resource_Monitoring")
+@pytest.mark.criterion("System_Resource_Monitoring_Live_Use")
 def test_read_amd_usage_reads_load_and_memory_from_sysfs(tmp_path) -> None:
     """
     Given  an AMD card whose driver publishes load and memory in sysfs
@@ -934,7 +916,6 @@ def _fake_winreg(
     )
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_read_windows_adapters_reads_vendor_name_and_vram(monkeypatch) -> None:
     """
     Given  registry adapters: an NVIDIA card, an AMD card (bytes value), Intel, a virtual
@@ -1005,7 +986,6 @@ def test_read_windows_adapters_empty_off_windows(monkeypatch) -> None:
     assert _read_windows_adapters() is None
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_detect_gpus_on_windows_starts_no_process_when_registry_is_complete(monkeypatch) -> None:
     """
     Given  Windows with an NVIDIA card whose VRAM is in the registry
@@ -1151,7 +1131,6 @@ def test_detect_gpus_on_windows_ignores_amd_integrated_graphics(monkeypatch) -> 
         assert detect_gpus() == []
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_detect_gpus_amd_integrated_does_not_hide_nvidia_with_unknown_memory(
     monkeypatch,
 ) -> None:
@@ -1198,7 +1177,6 @@ def test_read_sysfs_adapters_uses_product_name_when_the_driver_has_one(tmp_path)
     assert _read_sysfs_adapters(tmp_path) == [GpuInfo("amd", "AMD Radeon PRO W7800", 32768)]
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_detect_gpus_asks_the_tool_for_the_name_of_a_generic_amd_card(monkeypatch) -> None:
     """
     Given  sysfs shows an AMD card with 16 GiB but only the generic name

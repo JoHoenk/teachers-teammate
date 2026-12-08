@@ -68,7 +68,6 @@ def test_catalog_memory_and_download_sizes_are_plausible() -> None:
         assert spec.memory_gb >= 0.7 * spec.download_gb, spec.tag
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_default_ocr_model_is_a_catalogued_reading_model() -> None:
     """
     Given  the static DEFAULTS
@@ -106,7 +105,6 @@ def test_a_name_that_is_no_provider_has_no_default_model() -> None:
         default_model("no_such_provider")
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_catalog_notes_do_not_claim_unverified_capabilities() -> None:
     """
     Given  the catalog
@@ -118,7 +116,7 @@ def test_catalog_notes_do_not_claim_unverified_capabilities() -> None:
             assert "image" not in spec.note.lower(), spec.tag
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
+@pytest.mark.criterion("Model_Category_Guidance_Tested_For_Explanations")
 def test_writing_models_offered_first_pass_the_structured_output_check() -> None:
     """
     Given  the default writing model and the RECOMMENDED[general] lists

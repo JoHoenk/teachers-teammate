@@ -117,7 +117,6 @@ def _stages(config: Config, **overrides: Any) -> RunStages:
 # ── the places of a scan's lines ─────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Batch_OCR_Processing")
 def test_the_built_in_reader_is_not_built_alongside_itself(tmp_path: Path) -> None:
     """
     Given  the built-in reader chosen, and a store that holds its models

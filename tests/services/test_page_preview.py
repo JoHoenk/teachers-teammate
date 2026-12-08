@@ -25,8 +25,8 @@ def _preview(tmp_path: Path, source: Path, ocr: OcrConfig) -> PreparedPreview:
     return services.page_preview.prepare(source, ocr, tmp_path)
 
 
-@pytest.mark.use_case("Preview_Preprocessing")
 @pytest.mark.parametrize("method", list(PreprocessMethod))
+@pytest.mark.criterion("Preview_Preprocessing_Shows_Before_And_After")
 def test_a_preview_returns_existing_paths(
     tmp_path: Path, sample_png: Path, method: PreprocessMethod
 ) -> None:
@@ -43,7 +43,7 @@ def test_a_preview_returns_existing_paths(
     assert processed.exists(), f"Processed image path does not exist for method={method}"
 
 
-@pytest.mark.use_case("Preview_Preprocessing")
+@pytest.mark.criterion("Preview_Preprocessing_Automatic_Leaves_A_Clean_Scan")
 def test_a_preview_without_preparation_is_the_original(tmp_path: Path, sample_png: Path) -> None:
     """
     Given  a PNG image and method="none"
@@ -58,7 +58,6 @@ def test_a_preview_without_preparation_is_the_original(tmp_path: Path, sample_pn
     assert steps == ()
 
 
-@pytest.mark.use_case("Preview_Preprocessing")
 def test_a_preview_of_the_automatic_preparation_writes_a_new_image(
     tmp_path: Path, sample_png: Path
 ) -> None:
@@ -75,7 +74,7 @@ def test_a_preview_of_the_automatic_preparation_writes_a_new_image(
     assert steps == ("grayscale",)
 
 
-@pytest.mark.use_case("Preview_Preprocessing")
+@pytest.mark.criterion("Preview_Preprocessing_Shows_Before_And_After")
 def test_a_preview_of_a_pdf_renders_its_first_page(tmp_path: Path, sample_pdf: Path) -> None:
     """
     Given  a single-page PDF and the automatic preparation
@@ -91,7 +90,6 @@ def test_a_preview_of_a_pdf_renders_its_first_page(tmp_path: Path, sample_pdf: P
     assert original.suffix.lower() == ".png"
 
 
-@pytest.mark.use_case("Preview_Preprocessing")
 def test_a_preview_applies_the_steps_a_page_needs(tmp_path: Path) -> None:
     """
     Given  a page lit unevenly (brightness 40 % at the left edge)
@@ -113,7 +111,7 @@ def test_a_preview_applies_the_steps_a_page_needs(tmp_path: Path) -> None:
     assert "light" in steps
 
 
-@pytest.mark.use_case("Preview_Preprocessing")
+@pytest.mark.criterion("Preview_Preprocessing_Shows_Before_And_After")
 def test_a_preview_uses_the_preparer_a_run_applies(
     tmp_path: Path, sample_png: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -145,7 +143,6 @@ def test_a_preview_uses_the_preparer_a_run_applies(
     assert calls == [(tmp_path, False, store)]
 
 
-@pytest.mark.use_case("Preview_Preprocessing")
 def test_a_preview_renders_at_the_configured_pdf_dpi(tmp_path: Path, sample_pdf: Path) -> None:
     """
     Given  an OcrConfig with a non-default pdf_render_dpi
@@ -169,7 +166,6 @@ def test_a_preview_renders_at_the_configured_pdf_dpi(tmp_path: Path, sample_pdf:
     assert widths[1] > widths[0]
 
 
-@pytest.mark.use_case("Preview_Preprocessing")
 def test_a_text_file_has_no_preview(tmp_path: Path) -> None:
     """
     Given  a .txt file (text-only input, no image unit)
@@ -183,7 +179,6 @@ def test_a_text_file_has_no_preview(tmp_path: Path) -> None:
         _preview(tmp_path, source, OcrConfig(preprocess_method=PreprocessMethod.NONE))
 
 
-@pytest.mark.use_case("Preview_Preprocessing")
 def test_every_preview_gets_its_own_folder() -> None:
     """
     Given  the preview service
@@ -197,3 +192,39 @@ def test_every_preview_gets_its_own_folder() -> None:
     assert first.is_dir()
     assert second.is_dir()
     assert first != second
+
+
+@pytest.mark.criterion("Preview_Preprocessing_Automatic_Leaves_A_Clean_Scan")
+def test_the_automatic_preparation_does_nothing_to_a_clean_scan(
+    tmp_path: Path, sample_png: Path
+) -> None:
+    """
+    Given  a flat, evenly lit, upright page for the built-in reader
+    When   its preview is made with the automatic preparation
+    Then   no step is applied to it
+    """
+    _original, _processed, steps = _preview(
+        tmp_path, sample_png, OcrConfig(engine="ppocr", preprocess_method=PreprocessMethod.AUTO)
+    )
+
+    assert steps == ()
+
+
+@pytest.mark.criterion("Preview_Preprocessing_Writes_Nothing")
+def test_a_preview_writes_only_into_its_own_folder(tmp_path: Path, sample_png: Path) -> None:
+    """
+    Given  a scan in a documents folder
+    When   its preview is made
+    Then   the documents folder is as it was, and no stored result or output file appears
+    """
+    documents = tmp_path / "documents"
+    documents.mkdir()
+    source = documents / "scan.png"
+    source.write_bytes(sample_png.read_bytes())
+    work = tmp_path / "preview"
+    work.mkdir()
+    before = {path for path in tmp_path.rglob("*") if work not in (path, *path.parents)}
+
+    _preview(work, source, OcrConfig(preprocess_method=PreprocessMethod.AUTO))
+
+    assert {path for path in tmp_path.rglob("*") if work not in (path, *path.parents)} == before

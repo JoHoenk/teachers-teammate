@@ -7,7 +7,7 @@ import dataclasses
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence, QTextCursor
-from PySide6.QtWidgets import QMenu, QToolTip
+from PySide6.QtWidgets import QListWidget, QMenu, QToolTip
 
 from teachers_teammate.application.documents import CheckDocument, ItemKind
 from teachers_teammate.application.documents._check import check_document_of
@@ -20,6 +20,7 @@ from teachers_teammate.domain.proofreading.review import (
     edit_note,
 )
 from teachers_teammate.domain.stages import Stage
+from teachers_teammate.gui import _handles
 from teachers_teammate.texts import check as check_text
 from teachers_teammate.texts import privacy as privacy_text
 from teachers_teammate.gui.check._masking import Masking
@@ -377,6 +378,7 @@ def test_the_zoom_buttons_resize_all_three_texts(qtbot) -> None:
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("AI_Proofreading_Correction_Missing_Parts_Are_Said")
 def test_the_banner_shows_the_most_important_reason_first(qtbot) -> None:
     """
     Given  a proofread document with a warning, names hidden and a run holding it
@@ -412,6 +414,7 @@ def test_a_failed_hide_stays_in_the_banner(qtbot) -> None:
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Leave_The_Printed_Text_Alone_Grey_And_Counted")
 def test_the_banner_says_that_printed_text_was_left_alone(qtbot) -> None:
     """
     Given  a document marked with its first sentence as printed text
@@ -464,7 +467,11 @@ def test_toggling_privacy_leaves_the_banner_and_the_views_where_they_are(qtbot) 
     When   the names are shown again
     Then   the banner says the same and the two texts keep their height
     """
-    body = _body(qtbot, _document(review=_review(RAW, CORRECTED), warning=WARNING), _masking())
+    masking = _masking()
+    body = _body(qtbot, _document(review=_review(RAW, CORRECTED), warning=WARNING), masking)
+    masking.set_result({}, text=RAW)
+    body.set_masking(masking)
+    deliver_queued_events()
     before = (body.banner.text, body.read_view.height(), body.final_view.height())
 
     body.set_masking(Masking())
@@ -632,6 +639,7 @@ def test_the_lock_makes_both_texts_read_only(qtbot) -> None:
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Hide_Names_On_Screen_Hidden_Texts_Are_Not_Editable")
 def test_hiding_the_names_blocks_typing_and_keeps_the_chosen_item(qtbot) -> None:
     """
     Given  a body that shows a document with a chosen item
@@ -703,6 +711,7 @@ def test_a_content_review_keeps_the_side_panel_on_what_was_read(qtbot) -> None:
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Automatic_Content_Evaluation_Report_Appears_Under_Content")
 def test_what_was_read_puts_the_content_review_in_front(qtbot) -> None:
     """
     Given  a document with a content review
@@ -744,6 +753,7 @@ def test_a_narrow_window_folds_the_scan_and_show_scan_opens_it(qtbot) -> None:
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Correction_Take_Out_And_Put_Back_Take_Out_And_Put_Back")
 def test_take_out_puts_the_students_words_back_and_ctrl_z_restores_them(qtbot) -> None:
     """
     Given  a body that shows a document with one correction
@@ -768,6 +778,7 @@ def test_take_out_puts_the_students_words_back_and_ctrl_z_restores_them(qtbot) -
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Correction_Take_Out_And_Put_Back_Take_Out_And_Put_Back")
 def test_put_back_restores_a_taken_out_correction(qtbot) -> None:
     """
     Given  a document whose correction was taken out
@@ -786,6 +797,7 @@ def test_put_back_restores_a_taken_out_correction(qtbot) -> None:
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Correction_Take_Out_And_Put_Back_Suggestion_Replaces_The_Passage")
 def test_use_suggestion_writes_the_wording_into_the_text(qtbot) -> None:
     """
     Given  a document with an unclear passage and a suggested wording
@@ -907,6 +919,7 @@ def test_take_out_keeps_the_view_and_the_other_struck_words(qtbot) -> None:
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Manual_Text_Editing_Edit_Near_A_Correction_Takes_It_Away")
 def test_a_reading_fix_removes_the_proofreading_and_offers_proofread_this_document(qtbot) -> None:
     """
     Given  a page that shows a proofread document, with *Edit anyway* clicked
@@ -958,6 +971,7 @@ def test_a_card_action_does_not_move_the_choice_and_next_walks_on(qtbot) -> None
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Correction_Take_Out_And_Put_Back_Undo_Takes_One_Action")
 def test_ctrl_z_from_the_list_takes_the_take_out_back(qtbot) -> None:
     """
     Given  a body that shows a document with one correction, and the focus in the list
@@ -1197,21 +1211,25 @@ def test_each_placeholder_of_the_box_is_a_chip_with_its_name_behind_it(qtbot) ->
 
 
 @pytest.mark.gui
-def test_a_proofreading_sent_as_written_shows_the_transcription_and_can_be_typed_in(qtbot) -> None:
+def test_a_proofreading_sent_as_written_is_hidden_on_this_screen_only(qtbot) -> None:
     """
     Given  a stored proofreading whose request carried the names as written
     When   the Check tab shows it with the names hidden
-    Then   the box holds the transcription, which the teacher may fix like any other
+    Then   the box holds the stand-ins, cannot be typed in, and the line says that only this
+           screen hides the names
     """
     doc = _sent_document(review=_review(RAW, CORRECTED), hiding_on=False)
 
-    body = _body(qtbot, doc, _sent_masking())
+    masking = _sent_masking()
+    body = _body(qtbot, doc, masking)
+    masking.set_result(SENT_MAP, text=SENT)  # the window's answer to what the body asked for
+    body.set_masking(masking)
     body.set_view(ViewKind.READ)
-    body._on_banner_action()  # *Edit anyway*: the box holds no placeholder, so it may be typed in
+    body._on_banner_action()  # *Edit anyway* does not open a box that holds stand-ins
 
-    assert body.read_view.toPlainText() == RAW
-    assert body.read_view.isReadOnly() is False
-    assert body._sent_caption.text() == check_text.NAMES_SENT_AS_WRITTEN
+    assert body.read_view.toPlainText() == SENT
+    assert body.read_view.isReadOnly() is True
+    assert body._sent_caption.text() == check_text.NAMES_SENT_HIDDEN_HERE_CAPTION
 
 
 @pytest.mark.gui
@@ -1497,3 +1515,34 @@ def test_the_menu_offers_no_rule_the_next_send_would_not_obey(
 
         assert check_text.HIDE_THIS not in labels
         assert check_text.KEEP_THIS not in labels
+
+
+@pytest.mark.criterion("Correction_Take_Out_And_Put_Back_One_Card_Per_Change")
+@pytest.mark.gui
+def test_the_list_and_the_marks_of_the_text_pick_each_other(qtbot) -> None:
+    """
+    Given  a document with one correction and one unclear passage
+    When   the unclear passage's mark is clicked in the text, and then the correction's card
+    Then   the list holds one card each, the click picks the passage's card, and picking the
+           other card puts the text at the correction's words
+    """
+    review = CorrectionReview(
+        edits=_review(RAW, CORRECTED).edits,
+        unclear=(UnclearNote(16, 21, "bellt", "Laut oder leise?", "kläfft"),),
+    )
+    body = _body(qtbot, _document(review=review))
+    assert body.panel.row_count == 2
+
+    rows = body.findChild(QListWidget, _handles.ITEM_LIST)
+    assert rows is not None
+
+    body.set_view(ViewKind.FINAL)
+
+    body.final_view.item_clicked.emit("unclear:1")
+    clicked = body.chosen
+    rows.setCurrentRow(0)
+
+    assert clicked == "unclear:1"
+    assert body.chosen == "edit:1"
+    caret = body.final_view.textCursor().position()
+    assert body.final_view.toPlainText()[caret:].startswith("braune")

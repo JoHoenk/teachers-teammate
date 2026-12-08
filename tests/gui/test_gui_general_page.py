@@ -15,6 +15,7 @@ def _page(qtbot, **settings) -> GeneralPage:
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Keep_The_Computer_Awake_Switch_Under_General")
 def test_defaults_are_on(qtbot) -> None:
     """
     Given  settings without a keep_awake or check_for_updates key

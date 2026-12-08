@@ -102,8 +102,8 @@ def test_the_summary_counts_the_documents_and_the_space_they_take(tmp_path: Path
     assert summary.bytes_taken > 0
 
 
-@pytest.mark.use_case("Manual_Text_Editing")
-@pytest.mark.use_case("Delete_Stored_Results")
+@pytest.mark.criterion("Delete_Stored_Results_Documents_And_Files_Stay")
+@pytest.mark.criterion("Manual_Text_Editing_Emptying_Results_Keeps_My_Edits")
 def test_deleting_takes_the_cache_and_leaves_the_outputs_and_the_work(tmp_path: Path) -> None:
     """
     Given  a stored result, a Word file in the output folder and the teacher's own corrections
@@ -126,6 +126,8 @@ def test_deleting_takes_the_cache_and_leaves_the_outputs_and_the_work(tmp_path: 
     assert work.is_file()
 
 
+@pytest.mark.criterion("Delete_Stored_Results_My_Work_Only_When_Ticked")
+@pytest.mark.criterion("Manual_Text_Editing_Emptying_Results_Keeps_My_Edits")
 def test_the_work_choice_deletes_the_teachers_corrections_too(tmp_path: Path) -> None:
     """
     Given  the teacher's corrections beside a stored result
@@ -159,6 +161,7 @@ def test_everything_is_kept_while_there_is_nothing_to_delete(tmp_path: Path) -> 
     assert stored.summary() == StoredSummary(documents=0, bytes_taken=0)
 
 
+@pytest.mark.criterion("Delete_Stored_Results_Older_Than_At_Start")
 def test_expiring_keeps_yesterday_and_drops_forty_days_ago(tmp_path: Path) -> None:
     """
     Given  one result written yesterday and one written forty days ago

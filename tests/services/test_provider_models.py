@@ -109,7 +109,6 @@ def test_one_ollama_server_is_shared_by_every_service_that_reads_it() -> None:
     assert services.comparison._ollama is services.ollama
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_an_ollama_list_comes_from_the_service_that_owns_the_server() -> None:
     """
     Given  an Ollama server that answered which models it has installed

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 import threading
 
@@ -118,6 +119,7 @@ def test_export_button_offers_word_text_and_anonymized_text(main_window, driver)
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Text_File_Export_Export_Writes_The_Current_Text")
 def test_export_text_writes_one_file_per_row_and_skips_rows_without_text(
     main_window, monkeypatch, tmp_path: Path
 ) -> None:
@@ -364,6 +366,7 @@ def test_export_skips_documents_that_would_share_an_output_file(
 
 @pytest.mark.gui
 @pytest.mark.parametrize(("answer", "expected"), [(False, "old"), (True, "alpha")])
+@pytest.mark.criterion("DOCX_Report_Export_Sub_Folders_And_Asking_Before_Replacing")
 def test_export_into_a_folder_asks_before_replacing_existing_files(
     main_window, monkeypatch, tmp_path: Path, answer: bool, expected: str
 ) -> None:
@@ -658,3 +661,64 @@ def test_an_export_error_is_told_in_the_teachers_words(error: Exception, expecte
     Then   the two refusals use the sentences of texts/ and any other error its own message
     """
     assert export_controller_module._export_failure("note.png", error).startswith(expected)
+
+
+@pytest.mark.criterion("Mark_Document_Checked_Select_Checked_Then_Export")
+@pytest.mark.gui
+def test_selecting_the_checked_documents_exports_only_those(
+    main_window, driver, monkeypatch, tmp_path: Path
+) -> None:
+    """
+    Given  three read documents, two of them marked as checked
+    When   Select checked is chosen and the selection is exported as text files
+    Then   the files of the two checked documents are written, and no other
+    """
+    ids = _queue_with_text(
+        main_window, tmp_path / "docs", {"a.txt": "one", "b.txt": "two", "c.txt": "three"}
+    )
+    for source_id, label in zip(ids, ("checked", "", "text"), strict=True):
+        row = main_window.queue.row_for(source_id)
+        assert row is not None
+        main_window.queue.update_row(dataclasses.replace(row, checked=label))
+    target = tmp_path / "export"
+    target.mkdir()
+    _pick_folder(monkeypatch, target)
+
+    driver.table().select_checked()
+    driver.action(_handles.EXPORT_ENTRY_PREFIX + ExportKind.TEXT.value).trigger()
+
+    wait_until(lambda: len(list(target.iterdir())) == 2)
+    assert sorted(path.name for path in target.iterdir()) == ["a.txt", "c.txt"]
+
+
+@pytest.mark.gui
+@pytest.mark.criterion("DOCX_Report_Export_Held_Open_File_Is_Named")
+def test_a_word_file_held_open_is_named_and_the_others_are_written(
+    main_window, driver, app_services, monkeypatch, tmp_path: Path
+) -> None:
+    """
+    Given  two documents to export, and a Word file of one that another program holds open
+    When   both are exported as Word files
+    Then   one notice names that document, and the other file is written
+    """
+    out = tmp_path / "out"
+    out.mkdir()
+    _queue_with_text(main_window, tmp_path / "scans", {"a.png": "alpha", "b.png": "beta"})
+    _pick_folder(monkeypatch, out)
+    shown = record_notices(monkeypatch)
+    export_docx = app_services.export.export_docx
+
+    def held_open(config, source, out_path, **kwargs):
+        if source.name == "a.png":
+            raise PermissionError(13, "Permission denied", str(out_path))
+        return export_docx(config, source, out_path, **kwargs)
+
+    monkeypatch.setattr(app_services.export, "export_docx", held_open)
+
+    driver.table().selectAll()
+    driver.button(_handles.EXPORT_BUTTON).menu().actions()[0].trigger()
+    wait_until(lambda: bool(shown) and (out / "b.docx").is_file())
+
+    assert len(shown) == 1
+    assert "a.png" in shown[0].body and "b.png" not in shown[0].body
+    assert (out / "b.docx").is_file()

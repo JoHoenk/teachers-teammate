@@ -439,7 +439,7 @@ NO_INSTRUCTIONS = "(no instructions are sent with this step)"
 NAMES_HIDDEN_NOTE = "Names are hidden before the text is sent."
 NAMES_AS_WRITTEN_NOTE = "Names are sent as written."
 PERSONAL_COMPARE_NOTE = (
-    "Left: the extracted text. Right: what a service sees when names are hidden."
+    "Struck through: the extracted words. Marked: what a service sees in their place."
 )
 
 #: The box under the steps: what it is called, and what the dots under the steps mean.

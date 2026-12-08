@@ -219,11 +219,11 @@ def _settle(qtbot: Any, searches: list[DiscoveryScope]) -> None:
     deliver_queued_events()
 
 
-@pytest.mark.use_case("Check_For_Updates_At_Start")
 @pytest.mark.rule("Downloads_Only_On_Request")
 @pytest.mark.rule("Ollama_Search_On_Request")
 @pytest.mark.gui
 @pytest.mark.real_update_check
+@pytest.mark.criterion("Check_For_Updates_At_Start_Once_Per_Start")
 def test_a_start_up_asks_the_feed_once_and_starts_nothing_else(
     qtbot: Any,
     folder: Path,
@@ -250,10 +250,10 @@ def test_a_start_up_asks_the_feed_once_and_starts_nothing_else(
     assert set(asked) <= {NOWHERE_ADDRESS}, "the start-up contacted more than the saved server"
 
 
-@pytest.mark.use_case("Check_For_Updates_At_Start")
 @pytest.mark.rule("Downloads_Only_On_Request")
 @pytest.mark.gui
 @pytest.mark.real_update_check
+@pytest.mark.criterion("Check_For_Updates_At_Start_Can_Be_Switched_Off")
 def test_a_start_up_asks_the_feed_nothing_when_the_teacher_switched_it_off(
     qtbot: Any,
     folder: Path,

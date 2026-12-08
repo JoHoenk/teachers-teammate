@@ -14,7 +14,7 @@ from teachers_teammate.infrastructure.sending_answers_file import (
 from teachers_teammate.messages import config_file_not_written, message_of
 
 
-@pytest.mark.use_case("Remember_Sending_Answers")
+@pytest.mark.criterion("Remember_Sending_Answers_Kept_On_This_Computer")
 def test_answers_kept_are_read_back_by_the_next_start(tmp_path: Path) -> None:
     """
     Given  no file yet

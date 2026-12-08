@@ -195,7 +195,8 @@ changes.
 | `gui` | uses PySide6 widgets and the event loop |
 | `platform` | code that differs per operating system; runs on Linux, Windows and macOS |
 | `needs_bazel` | reads Bazel's runfiles; skipped unless `TEST_SRCDIR` is set |
-| `use_case` | links the test to a `UseCase` of `docs/requirements/*.trlc` |
+| `criterion` | links the test to a `Criterion` of `docs/requirements/use_cases.trlc` |
+| `use_case` | links the test to a `UseCase` of `docs/requirements/evaluation_tools.trlc` |
 | `rule` | links the test to a product `Rule` of `docs/requirements/rules.trlc` |
 | `real_update_check` | keeps the window's own update check, with a stand-in release feed |
 
@@ -383,9 +384,14 @@ When   <the action or call under test>
 Then   <the expected outcome>
 ```
 
-A test that covers a formal use case is tagged `@pytest.mark.use_case("UC_NAME")`; the catalogue
+A `Criterion` is one thing a `UseCase` promises the teacher, named
+`<UseCase>_<What_It_Promises>`. A test that verifies one is tagged
+`@pytest.mark.criterion("NAME")`, a step of the walkthrough names it in `CRITERIA`; the catalogue
 is {doc}`Test Specifications by Use Case <test_specs>`. A test of a product rule is tagged
-`@pytest.mark.rule("RULE_NAME")`. `tests/architecture/test_test_docstrings.py` holds every test to the three
-lines, `tests/architecture/test_use_case_names.py` every tag to a `UseCase` or a `Rule` of
-`docs/requirements/`, and `tests/architecture/test_requirement_levels.py` every requirement to a test above
-the adapter layer or to a step of the walkthrough.
+`@pytest.mark.rule("RULE_NAME")`, a test of the evaluation tools
+`@pytest.mark.use_case("UC_NAME")`.
+
+Under `tests/architecture/`, `test_test_docstrings.py` holds every test to the three lines,
+`test_use_case_names.py` every tag to a name of `docs/requirements/`, and
+`test_requirement_levels.py` every criterion, rule and evaluation use case to a test above the
+adapter layer or to a step of the walkthrough, and every use case of the app to a criterion.

@@ -12,6 +12,9 @@ import pytest
 from teachers_teammate.application.documents import WorkedOn
 from teachers_teammate.application.run import RunChecks, RunPreflight
 from teachers_teammate.application.settings import SettingsService
+from teachers_teammate.cli import run_cli
+from teachers_teammate.cli_composition import cli_services
+from teachers_teammate.domain.stages import Stage
 from teachers_teammate.domain.requirements import (
     IssueKind,
     MemoryShortfall,
@@ -20,6 +23,7 @@ from teachers_teammate.domain.requirements import (
 from teachers_teammate.gui import _dialogs, _handles, _theme
 from teachers_teammate.gui import _run_controller as run_controller_module
 from teachers_teammate.gui import _run_session as run_session_module
+from teachers_teammate.gui._dependency_guard_dialog import DependencyGuardDialog
 from teachers_teammate.gui._main_window import MainWindow
 from teachers_teammate.gui._readiness_controller import ReadinessController
 from teachers_teammate.gui._results_table import ResultsTable
@@ -127,6 +131,7 @@ def test_main_window_run_shows_info_when_no_files(
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Selective_Queue_Execution_Run_Selected_Takes_The_Selection")
 def test_main_window_run_starts_worker_and_updates_ui(
     qtbot, main_window, driver, workers, monkeypatch, tmp_path: Path
 ) -> None:
@@ -177,6 +182,7 @@ def test_main_window_passes_its_service_to_the_worker(
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Selective_Queue_Execution_Run_Selected_Takes_The_Selection")
 def test_main_window_run_shows_info_when_no_selection(
     qtbot, main_window, driver, workers, monkeypatch, tmp_path: Path
 ) -> None:
@@ -198,6 +204,25 @@ def test_main_window_run_shows_info_when_no_selection(
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Selective_Queue_Execution_Folder_Lists_Its_Files")
+def test_the_list_holds_the_files_of_sub_folders_too(main_window, driver, tmp_path: Path) -> None:
+    """
+    Given  a folder with a scan, and another in a sub-folder of it
+    When   it is chosen as the documents folder
+    Then   the list holds both
+    """
+    cfg = make_config(tmp_path)
+    (cfg.input_dir / "9b").mkdir()
+    (cfg.input_dir / "a.png").touch()
+    (cfg.input_dir / "9b" / "c.png").touch()
+
+    driver.config_panel().set_input_dir(str(cfg.input_dir))
+
+    assert [Path(source).name for source in driver.sources()] == ["c.png", "a.png"]
+
+
+@pytest.mark.gui
+@pytest.mark.criterion("Selective_Queue_Execution_Folder_Lists_Its_Files")
 def test_main_window_refreshes_queue_on_input_folder_change(
     main_window, driver, tmp_path: Path
 ) -> None:
@@ -223,6 +248,7 @@ def test_main_window_refreshes_queue_on_input_folder_change(
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Batch_OCR_Processing_Failed_File_Does_Not_End_The_Run")
 def test_a_run_whose_files_failed_asks_nothing_and_counts_them(
     main_window, driver, app_services, monkeypatch
 ) -> None:
@@ -277,6 +303,7 @@ def test_main_window_finished_updates_progress_and_tray(main_window, driver, mon
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Keep_The_Computer_Awake_No_Sleep_During_A_Run")
 def test_the_awake_note_shows_during_a_run_and_warns_on_battery(main_window, driver) -> None:
     """
     Given  a run that holds the computer awake on battery power
@@ -742,6 +769,7 @@ def test_stage_run_starts_worker_on_success(main_window, driver, app_services, m
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Stage_Specific_Rerun_Later_Steps_Run_Again")
 def test_ocr_rerun_does_not_run_later_stages(main_window, monkeypatch) -> None:
     """
     Given  proofreading, content review and anonymization are all enabled
@@ -794,6 +822,7 @@ def test_ocr_rerun_keeps_panel_settings_untouched(main_window, driver, monkeypat
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Service_Availability_Check_Window_And_Command_Line_Ask_The_Same")
 def test_run_with_ollama_unreachable_shows_clear_message_and_does_not_start(
     qtbot, main_window, driver, workers, monkeypatch, tmp_path: Path
 ) -> None:
@@ -803,10 +832,6 @@ def test_run_with_ollama_unreachable_shows_clear_message_and_does_not_start(
     Then   the dialog says Ollama is not running and offers the server address, no worker
            starts and the Run button is usable again
     """
-    from teachers_teammate.gui._dependency_guard_dialog import (  # noqa: PLC0415
-        DependencyGuardDialog,
-    )
-
     cfg = make_config(tmp_path)
     monkeypatch.setattr(driver.config_panel().values, "to_config", lambda: cfg)
     monkeypatch.setattr(
@@ -828,6 +853,45 @@ def test_run_with_ollama_unreachable_shows_clear_message_and_does_not_start(
     assert [a.label for a in dialog.fix_actions] == ["Find server…"]  # "Check again" is no button
     assert not workers
     assert driver.button(_handles.RUN_BUTTON).isEnabled() is True
+
+
+@pytest.mark.gui
+@pytest.mark.criterion("Service_Availability_Check_Window_And_Command_Line_Ask_The_Same")
+def test_the_window_and_the_command_line_ask_one_check_and_name_what_it_finds(
+    qtbot, main_window, driver, app_services, monkeypatch, capsys, tmp_path: Path
+) -> None:
+    """
+    Given  one requirement check that finds the built-in reader missing
+    When   Run is pressed in the window and the same services run from the command line
+    Then   both ask that check and both name the missing reader
+    """
+    issue = RequirementIssue(IssueKind.READER_MODEL_MISSING)
+    asked: list[str] = []
+
+    def check(_self, config, **_kw) -> RunPreflight:
+        asked.append(str(config.input_dir))
+        return RunPreflight(stage=Stage.OCR, stage_issues=(issue,))
+
+    monkeypatch.setattr(RunChecks, "check_run_preflight", check)
+    cfg = make_config(tmp_path)
+    monkeypatch.setattr(driver.config_panel().values, "to_config", lambda: cfg)
+    shown: list[DependencyGuardDialog] = []
+    monkeypatch.setattr(DependencyGuardDialog, "exec", lambda self: shown.append(self))
+    documents = tmp_path / "documents"
+    documents.mkdir()
+    (documents / "scan.png").write_bytes(b"page")
+
+    driver.click_run()
+    qtbot.waitUntil(lambda: bool(shown), timeout=3000)
+    code = run_cli(
+        argv=["-i", str(documents), "--no-docx", "--ocr-engine", "ppocr"],
+        services=cli_services(app_services),
+    )
+
+    assert code == 1
+    assert len(asked) == 2
+    assert [found.kind for found in shown[0].issues] == [issue.kind]
+    assert issue_text(issue) in capsys.readouterr().err
 
 
 @pytest.mark.gui
@@ -869,10 +933,6 @@ def test_run_shows_unmet_stage_requirement_dialog(
     When   Run is pressed
     Then   the dependency guard dialog is shown and no worker starts
     """
-    from teachers_teammate.gui._dependency_guard_dialog import (  # noqa: PLC0415
-        DependencyGuardDialog,
-    )
-
     cfg = make_config(tmp_path)
     monkeypatch.setattr(driver.config_panel().values, "to_config", lambda: cfg)
     monkeypatch.setattr(
@@ -962,10 +1022,6 @@ def test_run_refuses_online_ocr_with_an_explanation(
     Then   the reason is shown with a way to choose another model, no worker starts and Run
            is usable again
     """
-    from teachers_teammate.gui._dependency_guard_dialog import (  # noqa: PLC0415
-        DependencyGuardDialog,
-    )
-
     cfg = make_config(tmp_path)
     monkeypatch.setattr(driver.config_panel().values, "to_config", lambda: cfg)
     monkeypatch.setattr(
@@ -1076,6 +1132,7 @@ def test_online_run_continues_and_is_asked_again_by_default(
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Remember_Sending_Answers_For_Exactly_These_Settings")
 def test_dont_ask_again_applies_only_to_the_same_data_flow(
     qtbot, main_window, confirm_box, tmp_path: Path
 ) -> None:
@@ -1102,6 +1159,7 @@ def test_dont_ask_again_applies_only_to_the_same_data_flow(
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Remember_Sending_Answers_Listed_And_Asked_Again")
 def test_taking_back_the_answer_in_privacy_settings_asks_again(
     qtbot, main_window, confirm_box, tmp_path: Path, monkeypatch
 ) -> None:
@@ -1285,10 +1343,6 @@ def test_stage_rerun_with_unmet_requirement_keeps_the_cached_results(
     When   "Re-run Proofreading" is chosen from the queue context menu
     Then   the dialog that says the run can't start is shown and the cache is left untouched
     """
-    from teachers_teammate.gui._dependency_guard_dialog import (  # noqa: PLC0415
-        DependencyGuardDialog,
-    )
-
     cfg = make_config(tmp_path)
     monkeypatch.setattr(driver.config_panel().values, "to_config", lambda: cfg)
     monkeypatch.setattr(
@@ -1383,7 +1437,6 @@ def test_stage_rerun_is_refused_while_a_worker_runs(
 
 
 @pytest.mark.gui
-@pytest.mark.use_case("Keep_Worked_On_Corrections")
 def test_the_run_start_question_does_not_start_when_the_proofreading_cannot_be_dropped(
     main_window, app_services, monkeypatch, tmp_path: Path
 ) -> None:
@@ -1414,7 +1467,6 @@ def test_the_run_start_question_does_not_start_when_the_proofreading_cannot_be_d
 
 
 @pytest.mark.gui
-@pytest.mark.use_case("Keep_Worked_On_Corrections")
 def test_the_run_start_question_names_a_document_by_its_resolved_path(
     main_window, app_services, monkeypatch, tmp_path: Path
 ) -> None:
@@ -1449,7 +1501,7 @@ def test_the_run_start_question_names_a_document_by_its_resolved_path(
 
 
 @pytest.mark.gui
-@pytest.mark.use_case("Keep_Worked_On_Corrections")
+@pytest.mark.criterion("Keep_Worked_On_Corrections_Run_Asks_Once")
 def test_the_corrections_of_no_stored_answer_are_dropped_once_the_teacher_went_on(
     main_window, app_services, monkeypatch, tmp_path: Path
 ) -> None:
@@ -1477,6 +1529,7 @@ def test_the_corrections_of_no_stored_answer_are_dropped_once_the_teacher_went_o
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Stage_Specific_Rerun_Asks_Before_Replacing_My_Work")
 def test_rerunning_the_recognition_also_asks_for_corrections_without_a_transcription(
     main_window, monkeypatch, tmp_path: Path
 ) -> None:
@@ -1524,6 +1577,7 @@ def test_a_rerun_does_not_go_ahead_when_what_was_worked_on_is_unknown(
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Mark_Document_Checked_Mark_Shows_In_The_List")
 def test_the_queue_shows_the_checked_mark_when_it_is_loaded(
     main_window, driver, monkeypatch, stored
 ) -> None:

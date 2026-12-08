@@ -46,6 +46,7 @@ from tests.gui._main_window_helpers import (
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Stop_A_Run_First_Click_Finishes_The_File")
 def test_main_window_stop_is_a_two_step_button(main_window, driver) -> None:
     """
     Given  a MainWindow with a running worker
@@ -192,6 +193,7 @@ def test_main_window_a_stopped_run_is_announced_as_stopped_not_as_an_error(
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Stop_A_Run_Closing_Asks_First")
 def test_closing_during_a_run_asks_and_keep_running_changes_nothing(
     main_window, monkeypatch
 ) -> None:
@@ -314,6 +316,7 @@ def test_quit_asks_while_a_run_is_going(main_window, monkeypatch) -> None:
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Stop_A_Run_Closing_Asks_First")
 def test_the_close_question_defaults_to_keep_running(main_window, monkeypatch) -> None:
     """
     Given  the close question

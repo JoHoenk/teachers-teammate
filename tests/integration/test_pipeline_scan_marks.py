@@ -10,7 +10,11 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+from PIL import Image
+import pytest
+
 from teachers_teammate.application.documents import CheckDocument, mark_for_cursor
+from teachers_teammate.application.ports import PageReader
 from teachers_teammate.composition import FileParts, Overrides, build_app_services
 from teachers_teammate.config import Config
 from teachers_teammate.domain.page_layout import Box, PageReading, ReadLine
@@ -44,8 +48,6 @@ _PAGES = (
 
 def _scan(input_dir: Path) -> Path:
     """Write a PDF of two pages without a text layer, so both are read, and return its path."""
-    from PIL import Image  # noqa: PLC0415
-
     pages = [Image.new("RGB", (200, 280), "white") for _ in _PAGES]
     path = input_dir / "essay.pdf"
     pages[0].save(path, save_all=True, append_images=pages[1:])
@@ -104,6 +106,7 @@ def _assert_marks_each_page(doc: CheckDocument) -> None:
     assert dog.shade > cat.shade
 
 
+@pytest.mark.criterion("Show_Where_A_Sentence_Was_Read_Stronger_Means_Harder")
 def test_a_run_with_the_built_in_reader_marks_each_sentence_on_its_page(tmp_path: Path) -> None:
     """
     Given  a two-page scan read by the built-in reader, which gives each page's line and box
@@ -163,6 +166,7 @@ def test_a_run_with_an_ollama_reader_marks_through_the_built_in_reader(tmp_path:
     _assert_marks_each_page(doc)
 
 
+@pytest.mark.criterion("Show_Where_A_Sentence_Was_Read_Can_Be_Switched_Off")
 def test_a_run_with_the_marks_switched_off_marks_nothing(tmp_path: Path) -> None:
     """
     Given  a two-page scan read by the built-in reader, with the scan's marks switched off
@@ -178,6 +182,62 @@ def test_a_run_with_the_marks_switched_off_marks_nothing(tmp_path: Path) -> None
         return_value=_built_in_reader(),
     ):
         assert _run(tmp_path, cfg, store) == 0
+
+    doc = _check_document(cfg, source, store)
+
+    assert doc.scan_boxes == ()
+    assert mark_for_cursor(doc, doc.raw_plain.index("Katze")) is None
+
+
+@pytest.mark.criterion("Show_Where_A_Sentence_Was_Read_Passage_Without_Full_Stop")
+def test_a_passage_no_full_stop_ends_is_marked_by_its_line(tmp_path: Path) -> None:
+    """
+    Given  a page of two lines that no full stop ends, read by the built-in reader
+    When   the Check tab loads it
+    Then   the cursor in one of them marks that line alone
+    """
+    first, second = "Meine Ferien", "am blauen Meer"
+    page = PageReading(
+        f"{first}\n{second}",
+        (
+            ReadLine(first, 0.97, (_box(0.2),), box_texts=(first,)),
+            ReadLine(second, 0.97, (_box(0.6),), box_texts=(second,)),
+        ),
+    )
+    cfg = _config(tmp_path, ocr_engine="ppocr")
+    source = cfg.input_dir / "note.png"
+    Image.new("RGB", (200, 280), "white").save(source)
+    store = ModelStore()
+    reader = MagicMock(spec=PageReader)
+    reader.read.return_value = page
+
+    with patch("teachers_teammate.composition.PpOcrProcessor", return_value=reader):
+        assert _run(tmp_path, cfg, store) == 0
+
+    doc = _check_document(cfg, source, store)
+    mark = mark_for_cursor(doc, doc.raw_plain.index("blauen"))
+
+    assert mark is not None
+    assert mark.polygons == ((0, _box(0.6)),)
+
+
+@pytest.mark.criterion("Show_Where_A_Sentence_Was_Read_Unshaded_Without_The_Reader")
+def test_without_the_built_in_reader_an_ollama_reading_marks_nothing(tmp_path: Path) -> None:
+    """
+    Given  a scan read by an Ollama reader, on a computer without the built-in reader's models
+    When   the run stores the reading and the Check tab loads it
+    Then   the run succeeds and no cursor marks anything on the page
+    """
+    store = ModelStore(tmp_path / "no-models")
+    ollama = mock_reader()
+    ollama.process_image.side_effect = [_CAT, _DOG]
+
+    with FakeOllama() as server:
+        server.install("my-model")
+        cfg = _config(tmp_path, ocr_engine="ollama", ocr_model="my-model", ollama_url=server.url)
+        source = _scan(cfg.input_dir)
+        with patch("teachers_teammate.composition.OllamaOCRProcessor", return_value=ollama):
+            assert _run(tmp_path, cfg, store) == 0
 
     doc = _check_document(cfg, source, store)
 

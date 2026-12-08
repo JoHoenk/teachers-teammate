@@ -187,7 +187,7 @@ def _installing(item: str, number: int, total: int) -> str:
     return txt.addons_status_step(txt.ADDONS_VERB_INSTALL, item, number, total)
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
+@pytest.mark.criterion("Model_Category_Guidance_Reading_And_Writing_Models")
 def test_groups_contain_catalog_models_and_other_is_hidden(qtbot) -> None:
     """
     Given  the Add-ons page
@@ -207,7 +207,6 @@ def test_groups_contain_catalog_models_and_other_is_hidden(qtbot) -> None:
 # ── licence column ──────────────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_only_a_model_whose_licence_restricts_use_says_so_in_its_row(qtbot) -> None:
     """
     Given  the Add-ons page with the catalog
@@ -228,7 +227,7 @@ def test_only_a_model_whose_licence_restricts_use_says_so_in_its_row(qtbot) -> N
 # ── suitability column ──────────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
+@pytest.mark.criterion("Model_Recommendation_By_Hardware_Marks_What_Does_Not_Fit")
 def test_suitability_column_and_sort_order_follow_profile(qtbot) -> None:
     """
     Given  the dialog resolved to the 8gb profile
@@ -246,7 +245,7 @@ def test_suitability_column_and_sort_order_follow_profile(qtbot) -> None:
     assert gpt_oss.text(1) == "Won't fit"
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
+@pytest.mark.criterion("Model_Recommendation_By_Hardware_Marks_What_Does_Not_Fit")
 def test_switching_profile_updates_suitability(qtbot) -> None:
     """
     Given  the page resolved to 8gb
@@ -263,7 +262,6 @@ def test_switching_profile_updates_suitability(qtbot) -> None:
     assert writing.child(0).text(1) == "★ Best"
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_a_model_that_was_not_measured_shows_the_speed_it_is_expected_to_reach(qtbot) -> None:
     """
     Given  a computer whose measured models give a speed factor of 0.5
@@ -282,7 +280,7 @@ def test_a_model_that_was_not_measured_shows_the_speed_it_is_expected_to_reach(q
     assert "(expected)" not in dlg.ollama_models._model_items["gpt-oss:20b"].text(1)
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
+@pytest.mark.criterion("Model_Recommendation_By_Hardware_Marks_What_Does_Not_Fit")
 def test_too_large_rows_are_grey_but_checkable(qtbot) -> None:
     """
     Given  a TOO_LARGE model row on the 8gb profile
@@ -303,7 +301,6 @@ def test_too_large_rows_are_grey_but_checkable(qtbot) -> None:
 # ── select best & pre-ticking ───────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_select_best_ticks_undownloaded_best_models(qtbot) -> None:
     """
     Given  the dialog with nothing installed and deepseek-ocr already ticked
@@ -323,7 +320,6 @@ def test_select_best_ticks_undownloaded_best_models(qtbot) -> None:
     assert deepseek.checkState(0) is Qt.CheckState.Checked
 
 
-@pytest.mark.use_case("Recommended_Models_On_First_Start")
 def test_select_best_reports_when_already_downloaded(qtbot) -> None:
     """
     Given  the dialog with both BEST models already installed
@@ -336,7 +332,6 @@ def test_select_best_reports_when_already_downloaded(qtbot) -> None:
     assert dlg.ollama_models._ollama_hint_lbl.text() == (models_text.BEST_ALREADY_DOWNLOADED)
 
 
-@pytest.mark.use_case("Recommended_Models_On_First_Start")
 def test_pre_ticking_when_no_model_of_category_downloaded(qtbot) -> None:
     """
     Given  no catalogued reading model installed
@@ -351,7 +346,6 @@ def test_pre_ticking_when_no_model_of_category_downloaded(qtbot) -> None:
     assert dlg.ollama_models._model_items[_BEST_WRITING_8GB].checkState(0) is Qt.CheckState.Checked
 
 
-@pytest.mark.use_case("Recommended_Models_On_First_Start")
 def test_no_pre_ticking_when_category_already_downloaded(qtbot) -> None:
     """
     Given  glm-ocr (a reading model) already installed
@@ -367,7 +361,6 @@ def test_no_pre_ticking_when_category_already_downloaded(qtbot) -> None:
     )
 
 
-@pytest.mark.use_case("Recommended_Models_On_First_Start")
 def test_preselect_ticks_given_tags(qtbot) -> None:
     """
     Given  the dialog opened with an Ollama item for the tag glm-ocr:q8_0
@@ -772,7 +765,7 @@ def test_spacy_preselect_leaves_an_installed_spacy_alone(qtbot) -> None:
     assert "Installed" in dlg.name_detection.checkboxes[SPACY_ITEM].text()
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
+@pytest.mark.criterion("Model_Recommendation_By_Hardware_Marks_What_Does_Not_Fit")
 def test_slow_models_are_listed_as_slower_not_greyed_out_and_need_no_confirmation(
     qtbot, monkeypatch
 ) -> None:
@@ -802,7 +795,6 @@ def test_slow_models_are_listed_as_slower_not_greyed_out_and_need_no_confirmatio
     assert dlg.ollama_models.confirm_too_large(["gpt-oss:20b"]) is True
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_without_the_computers_memory_the_same_model_is_still_too_large(qtbot) -> None:
     """
     Given  the same 8 GB computer but its memory unknown (for example a remote server)
@@ -870,7 +862,7 @@ def _answer(monkeypatch, *, download_anyway: bool) -> list[Question]:
     return asked
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
+@pytest.mark.criterion("Model_Recommendation_By_Hardware_Marks_What_Does_Not_Fit")
 def test_too_large_selection_cancel_aborts(qtbot, monkeypatch) -> None:
     """
     Given  a ticked TOO_LARGE model and a confirmation answered with Cancel
@@ -894,7 +886,7 @@ def test_too_large_selection_cancel_aborts(qtbot, monkeypatch) -> None:
     assert "computers of this type have about 8 GB" in asked[0].body
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
+@pytest.mark.criterion("Model_Recommendation_By_Hardware_Marks_What_Does_Not_Fit")
 def test_too_large_selection_download_anyway_proceeds(qtbot, monkeypatch) -> None:
     """
     Given  a ticked TOO_LARGE model and a confirmation answered with Download anyway
@@ -919,7 +911,6 @@ def test_too_large_selection_download_anyway_proceeds(qtbot, monkeypatch) -> Non
 # ── custom models ────────────────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_custom_model_goes_into_other_group(qtbot) -> None:
     """
     Given  a custom model tag added by name
@@ -938,7 +929,6 @@ def test_custom_model_goes_into_other_group(qtbot) -> None:
     assert row.checkState(0) is Qt.CheckState.Checked
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_custom_model_duplicates_are_ignored(qtbot) -> None:
     """
     Given  a custom model already in the list
@@ -953,7 +943,7 @@ def test_custom_model_duplicates_are_ignored(qtbot) -> None:
     assert dlg.ollama_models._group_items["other"].childCount() == 1
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
+@pytest.mark.criterion("Model_Category_Guidance_Reading_And_Writing_Models")
 def test_pulled_custom_model_stays_in_other_and_shows_abilities(qtbot) -> None:
     """
     Given  a custom model that was pulled and that the server reports as able to read images
@@ -971,7 +961,6 @@ def test_pulled_custom_model_stays_in_other_and_shows_abilities(qtbot) -> None:
     assert dlg.ollama_models._model_items["my-vision-model:latest"].text(1) == "Reads & writes"
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_failed_installed_check_still_ticks_best_models_and_preselect(qtbot) -> None:
     """
     Given  an installed-model check that fails (for example the server is unreachable)
@@ -992,7 +981,6 @@ def test_failed_installed_check_still_ticks_best_models_and_preselect(qtbot) -> 
 # ── the profile is read-only here ──────────────────────────────────────────
 
 
-@pytest.mark.use_case("Hardware_Profile_Override")
 def test_the_computer_profile_is_shown_read_only_with_a_change_link(qtbot) -> None:
     """
     Given  the Add-ons page
@@ -1009,7 +997,7 @@ def test_the_computer_profile_is_shown_read_only_with_a_change_link(qtbot) -> No
     assert blocker.args == [SettingsPage.AI_SETUP, "", []]
 
 
-@pytest.mark.use_case("Hardware_Profile_Override")
+@pytest.mark.criterion("Hardware_Profile_Override_I_Can_Change_It")
 def test_the_page_follows_a_profile_chosen_on_this_computer(qtbot) -> None:
     """
     Given  the Add-ons page on the 8 GB profile
@@ -1026,7 +1014,6 @@ def test_the_page_follows_a_profile_chosen_on_this_computer(qtbot) -> None:
     assert _ticked(dlg) == {"glm-ocr:q8_0", _BEST_WRITING_CPU}
 
 
-@pytest.mark.use_case("Hardware_Profile_Override")
 def test_a_new_server_address_starts_a_new_detection(qtbot) -> None:
     """
     Given  an Add-ons page that already detected what is installed
@@ -1050,7 +1037,6 @@ def test_a_new_server_address_starts_a_new_detection(qtbot) -> None:
 # ── what the app carries itself ─────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Runtime_Addon_Installation")
 def test_a_model_the_app_carries_itself_says_included(qtbot) -> None:
     """
     Given  a detection that finds the reader and the page models, carried by the app
@@ -1075,7 +1061,6 @@ def test_a_model_the_app_carries_itself_says_included(qtbot) -> None:
         assert dlg.reading_models.checkboxes[item].isEnabled() is False
 
 
-@pytest.mark.use_case("Runtime_Addon_Installation")
 def test_a_model_that_had_to_be_downloaded_still_says_downloaded(qtbot) -> None:
     """
     Given  a detection that finds the reader, in a build that does not carry it
@@ -1350,7 +1335,6 @@ _SETTING_OF_TEXT = {
 }
 
 
-@pytest.mark.use_case("Recommended_Models_On_First_Start")
 def test_pre_ticking_waits_for_hardware_detection(qtbot) -> None:
     """
     Given  the installed-model check finishes BEFORE the hardware detection and
@@ -1374,7 +1358,7 @@ def test_pre_ticking_waits_for_hardware_detection(qtbot) -> None:
     assert _ticked(dlg) == {"glm-ocr:q8_0", _BEST_WRITING_CPU}
 
 
-@pytest.mark.use_case("Hardware_Profile_Override")
+@pytest.mark.criterion("Hardware_Profile_Override_I_Can_Change_It")
 def test_profile_change_replaces_untouched_auto_ticks_and_keeps_user_ticks(qtbot) -> None:
     """
     Given  automatic ticks for 8 GB and one model the user ticked by hand
@@ -1394,7 +1378,6 @@ def test_profile_change_replaces_untouched_auto_ticks_and_keeps_user_ticks(qtbot
     assert _ticked(dlg) == {"glm-ocr:q8_0", _BEST_WRITING_CPU, "mistral:latest"}
 
 
-@pytest.mark.use_case("Hardware_Profile_Override")
 def test_user_unticking_an_auto_tick_is_respected_after_profile_change(qtbot) -> None:
     """
     Given  an automatic tick the user removed again
@@ -1413,7 +1396,6 @@ def test_user_unticking_an_auto_tick_is_respected_after_profile_change(qtbot) ->
     assert "gemma4:12b" in _ticked(dlg)  # the 16 GB best writing model
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_too_large_tooltip_is_cleared_when_model_fits_again(qtbot) -> None:
     """
     Given  gpt-oss shown as too large on 8 GB (with an explanatory tooltip)
@@ -1431,7 +1413,6 @@ def test_too_large_tooltip_is_cleared_when_model_fits_again(qtbot) -> None:
     assert row.text(1) == "Works"  # 14 GB are within the 16 GB card
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_custom_tag_without_suffix_maps_onto_the_catalog_row(qtbot) -> None:
     """
     Given  the catalog row "deepseek-ocr:latest"
@@ -1446,7 +1427,6 @@ def test_custom_tag_without_suffix_maps_onto_the_catalog_row(qtbot) -> None:
     assert dlg.ollama_models._group_items["other"].childCount() == 0
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_detection_runs_again_when_requested_during_a_running_check(qtbot) -> None:
     """
     Given  an installed-model check that is still running
@@ -1483,7 +1463,6 @@ def _real_service():
     return build_app_services()
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_finished_pull_shows_model_as_downloaded_without_waiting_for_cache(
     qtbot, monkeypatch, fake_ollama
 ) -> None:
@@ -1521,7 +1500,6 @@ def test_finished_pull_shows_model_as_downloaded_without_waiting_for_cache(
     )
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_pulled_custom_models_stay_in_other_with_their_abilities(
     qtbot, monkeypatch, fake_ollama
 ) -> None:
@@ -1570,7 +1548,6 @@ def test_pulled_custom_models_stay_in_other_with_their_abilities(
 # ── tab constants ───────────────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Runtime_Addon_Installation")
 def test_tab_constants_point_at_the_matching_tabs(qtbot) -> None:
     """
     Given  the Add-ons page (the local-models tab is in front)
@@ -1588,7 +1565,6 @@ def test_tab_constants_point_at_the_matching_tabs(qtbot) -> None:
     assert tabs.tabText(AddonsPage.TAB_READING_MODELS) == "Reading models"
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_rated_rows_use_the_theme_text_colour(qtbot) -> None:
     """
     Given  the model tree after the suitability labels were computed
@@ -1612,7 +1588,6 @@ def test_rated_rows_use_the_theme_text_colour(qtbot) -> None:
     assert checked > 0
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_adding_a_listed_model_selects_it_and_says_so(qtbot) -> None:
     """
     Given  a catalog model that is already a row (no duplicate may be created)
@@ -1634,7 +1609,6 @@ def test_adding_a_listed_model_selects_it_and_says_so(qtbot) -> None:
     assert dlg.ollama_models._ollama_custom_input.text() == ""
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_enter_in_the_name_field_adds_the_model(qtbot) -> None:
     """
     Given  a model name typed into the "Add a model by name" field
@@ -1699,6 +1673,7 @@ def test_the_update_banner_shows_only_while_add_ons_are_outdated(qtbot) -> None:
     assert stale.update_banner.button.text() == "Update add-ons"
 
 
+@pytest.mark.criterion("Runtime_Addon_Installation_Outdated_Add_On_Is_Named")
 def test_update_add_ons_installs_only_after_the_click_and_then_hides_the_banner(
     qtbot,
 ) -> None:
@@ -1952,6 +1927,7 @@ def test_the_details_are_hidden_until_they_are_asked_for(qtbot) -> None:
     assert "Collecting spacy" in QApplication.clipboard().text()
 
 
+@pytest.mark.criterion("Runtime_Addon_Installation_Restart_Is_Said")
 def test_a_pending_package_asks_for_a_restart(qtbot) -> None:
     """
     Given  a package that waits for the next start

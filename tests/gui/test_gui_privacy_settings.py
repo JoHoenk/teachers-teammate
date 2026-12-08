@@ -62,6 +62,7 @@ def acks(answers: FakeSendingAnswers) -> FlowAcknowledgements:
 # ── storage ─────────────────────────────────────────────────────────────────
 
 
+@pytest.mark.criterion("Remember_Sending_Answers_For_Exactly_These_Settings")
 def test_a_remembered_answer_is_stored_as_its_fingerprint(acks, answers) -> None:
     """
     Given  an online proofreading flow
@@ -326,6 +327,7 @@ def test_the_checkbox_is_disabled_without_the_privacy_addon(qtbot, acks) -> None
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Remember_Sending_Answers_Listed_And_Asked_Again")
 def test_the_sending_tab_lists_remembered_answers_in_words(qtbot, acks) -> None:
     """
     Given  one remembered answer
@@ -360,6 +362,7 @@ def test_with_nothing_remembered_the_tab_says_you_are_always_asked(qtbot, acks) 
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Remember_Sending_Answers_Listed_And_Asked_Again")
 def test_taking_back_an_answer_is_applied_only_with_ok(qtbot, acks) -> None:
     """
     Given  two remembered answers
@@ -410,7 +413,7 @@ def test_ask_again_for_all_clears_the_list_and_is_applied_with_ok(qtbot, acks) -
 
 
 @pytest.mark.gui
-@pytest.mark.use_case("Remember_Sending_Answers")
+@pytest.mark.criterion("Remember_Sending_Answers_Restore_Defaults_Forgets")
 def test_restore_defaults_resets_the_rules_and_the_remembered_answers(qtbot, acks) -> None:
     """
     Given  a page with a remembered answer, a custom pattern and the hiding switched off
@@ -463,6 +466,7 @@ def test_an_invalid_pattern_makes_the_page_unsaveable(qtbot, acks) -> None:
     ("stored", "expected"),
     [(None, True), ("", True), ("yes", True), ("true", True), ("no", False), ("off", False)],
 )
+@pytest.mark.criterion("Hide_Names_On_Screen_On_By_Default")
 def test_display_anonymized_defaults_to_hidden(stored, expected) -> None:
     """
     Given  a settings store with no answer, or with a stored answer
@@ -507,8 +511,8 @@ def test_the_page_says_how_much_is_stored(qtbot, acks) -> None:
     assert box.delete_button().isEnabled()
 
 
-@pytest.mark.use_case("Delete_Stored_Results")
 @pytest.mark.gui
+@pytest.mark.criterion("Delete_Stored_Results_Documents_And_Files_Stay")
 def test_deleting_asks_first_and_says_what_stays(qtbot, acks) -> None:
     """
     Given  stored results
@@ -530,6 +534,7 @@ def test_deleting_asks_first_and_says_what_stays(qtbot, acks) -> None:
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Delete_Stored_Results_My_Work_Only_When_Ticked")
 def test_the_work_choice_is_what_the_question_warns_about(qtbot, acks) -> None:
     """
     Given  the "also delete my corrections and marks" choice ticked
@@ -548,7 +553,6 @@ def test_the_work_choice_is_what_the_question_warns_about(qtbot, acks) -> None:
     qtbot.waitUntil(lambda: kept.deleted == [True])
 
 
-@pytest.mark.use_case("Delete_Stored_Results")
 @pytest.mark.gui
 def test_a_refused_question_deletes_nothing(qtbot, acks) -> None:
     """

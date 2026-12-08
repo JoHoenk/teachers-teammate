@@ -30,7 +30,7 @@ Each file goes through these steps:
    (see *Setting up* in *Using the app*).
 2. Open a folder: drag it onto the window or click the folder button.
 3. Under **3 What should happen**, tick the steps you want, for example **Proofread**.
-4. Select files (or none, for all) and click **Run Selected**.
+4. Select files (**Ctrl+A** for all) and click **Run Selected**.
 5. Double-click a row to open it in the **Check** tab, fix what is left, and export.
 
 Settings are saved and restored on the next start. Installation and system requirements are on the

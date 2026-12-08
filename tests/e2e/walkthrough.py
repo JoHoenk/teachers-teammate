@@ -285,31 +285,39 @@ UPGRADE_STEPS: tuple[tuple[str, str], ...] = (
     ("log", "_upgrade_log"),
 )
 
-#: The use cases each step exercises (``docs/requirements/use_cases.trlc``), read from this file
-#: by ``tools/extract_test_specs.py``.  A step that checks nothing of a use case names none.
-USE_CASES: dict[str, list[str]] = {
-    "choose-folder": ["Selective_Queue_Execution"],
-    "run": ["Batch_OCR_Processing", "TXT_Ingestion_Without_OCR"],
-    "open": ["Keep_Worked_On_Corrections"],
-    "correct": ["Manual_Text_Editing"],
-    "export": ["DOCX_Report_Export"],
-    "run-again": ["Config_Aware_Cache_Reuse"],
-    "stop-after-file": ["Stop_A_Run"],
-    "stop-now": ["Stop_A_Run"],
-    "finish": ["Selective_Queue_Execution"],
-    "leave-correction": ["Manual_Text_Editing"],
-    "restart": ["Keep_Worked_On_Corrections"],
-    "proofreading-items": ["AI_Proofreading_Correction"],
-    "proofreading-checked": ["Mark_Document_Checked"],
-    "compare-models": ["Compare_Proofreading_Models"],
-    "review-dropped": ["Keep_Worked_On_Corrections"],
-    "export-held-open": ["DOCX_Report_Export"],
-    "old-data": ["Open_The_Data_Of_An_Earlier_Version"],
-    "window": ["Open_The_Data_Of_An_Earlier_Version"],
-    "documents": ["Open_The_Data_Of_An_Earlier_Version"],
-    "results": ["Open_The_Data_Of_An_Earlier_Version"],
-    "add-ons": ["Runtime_Addon_Installation"],
-    "settings": ["Open_The_Data_Of_An_Earlier_Version"],
+#: The criteria each step checks (``docs/requirements/use_cases.trlc``), read from this file by
+#: ``tools/extract_test_specs.py``.  A step that checks no criterion names none.
+CRITERIA: dict[str, list[str]] = {
+    "choose-folder": ["Selective_Queue_Execution_Folder_Lists_Its_Files"],
+    "run": [
+        "Batch_OCR_Processing_Mixed_Folder_Runs_The_Ticked_Steps",
+        "TXT_Ingestion_Without_OCR_Text_File_Is_Taken_As_It_Is",
+    ],
+    "open": ["Keep_Worked_On_Corrections_My_Work_Is_Stored_Apart"],
+    "correct": ["Manual_Text_Editing_Typing_Is_Saved_By_Itself"],
+    "export": ["DOCX_Report_Export_Export_Writes_Current_Texts"],
+    "run-again": ["Config_Aware_Cache_Reuse_Unchanged_Run_Asks_Nothing_Again"],
+    "stop-after-file": ["Stop_A_Run_First_Click_Finishes_The_File"],
+    "stop-now": ["Stop_A_Run_Not_An_Error"],
+    "finish": ["Stop_A_Run_Not_An_Error"],
+    "leave-correction": ["Manual_Text_Editing_Typing_Is_Saved_By_Itself"],
+    "restart": ["Keep_Worked_On_Corrections_My_Work_Is_Stored_Apart"],
+    "proofreading-items": ["AI_Proofreading_Correction_Corrects_Explains_And_Lists_Unclear"],
+    "proofreading-checked": ["Mark_Document_Checked_Mark_Shows_In_The_List"],
+    "compare-models": [
+        "Compare_Proofreading_Models_Lists_Each_Wording",
+        "Compare_Proofreading_Models_Verdict_Counts_For_The_Wording",
+    ],
+    "export-held-open": ["DOCX_Report_Export_Held_Open_File_Is_Named"],
+    "old-data": ["Open_The_Data_Of_An_Earlier_Version_Settings_Keep_Their_Values"],
+    "window": ["Recommended_Models_On_First_Start_Assistant_Opens_By_Itself"],
+    "documents": ["Open_The_Data_Of_An_Earlier_Version_Documents_Are_Listed"],
+    "results": ["Open_The_Data_Of_An_Earlier_Version_Texts_And_Reviews_Come_Back"],
+    "add-ons": [
+        "Open_The_Data_Of_An_Earlier_Version_Add_Ons_Are_Updated",
+        "Runtime_Addon_Installation_Outdated_Add_On_Is_Named",
+    ],
+    "settings": ["Open_The_Data_Of_An_Earlier_Version_Settings_Keep_Their_Values"],
 }
 
 

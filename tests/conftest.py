@@ -998,7 +998,11 @@ def pytest_configure(config: pytest.Config) -> None:
         "markers", "platform: covers code that differs per operating system; runs on all three"
     )
     config.addinivalue_line(
-        "markers", "use_case: links the test to a UseCase of docs/requirements/*.trlc"
+        "markers", "criterion: links the test to a Criterion of docs/requirements/use_cases.trlc"
+    )
+    config.addinivalue_line(
+        "markers",
+        "use_case: links the test to a UseCase of docs/requirements/evaluation_tools.trlc",
     )
     config.addinivalue_line(
         "markers", "rule: links the test to a Rule of docs/requirements/rules.trlc"

@@ -6,246 +6,935 @@ section "Functional Requirements" {
         description = "As a user I want to process mixed document batches (PDF, image, and text files) so that one run produces text recognition and proofreading results for all supported inputs."
     }
 
+    Criterion Batch_OCR_Processing_Mixed_Folder_Runs_The_Ticked_Steps {
+        use_case = Batch_OCR_Processing
+        description = "One run takes scans, PDFs and text files from one folder, and every file goes through the steps I ticked."
+    }
+
+    Criterion Batch_OCR_Processing_List_Shows_Each_Step {
+        use_case = Batch_OCR_Processing
+        description = "The results list shows each step of a file as waiting, running, done or failed."
+    }
+
+    Criterion Batch_OCR_Processing_Failed_File_Does_Not_End_The_Run {
+        use_case = Batch_OCR_Processing
+        description = "A file that fails is marked failed and the run goes on with the next; the line at the end counts the failed files."
+    }
+
+    Criterion Batch_OCR_Processing_Pages_Of_A_Pdf_Become_One_Text {
+        use_case = Batch_OCR_Processing
+        description = "A PDF with several pages becomes one text, page after page."
+    }
+
+    Criterion Batch_OCR_Processing_Gone_Page_Fails_Its_File {
+        use_case = Batch_OCR_Processing
+        description = "A page that is gone when its turn comes fails its file; a stored text of a file whose page is gone is still used."
+    }
+
     UseCase TXT_Ingestion_Without_OCR {
         description = "As a user I want plain text files to bypass image text recognition so that existing text can still enter the proofreading and content review steps."
+    }
+
+    Criterion TXT_Ingestion_Without_OCR_Text_File_Is_Taken_As_It_Is {
+        use_case = TXT_Ingestion_Without_OCR
+        description = "A text file is taken as it is: no page is read, and it goes to proofreading and content review."
+    }
+
+    Criterion TXT_Ingestion_Without_OCR_Recognition_Off_Still_Runs_Existing_Text {
+        use_case = TXT_Ingestion_Without_OCR
+        description = "With Recognize text off, text files, PDFs that contain their text and documents read before still run."
     }
 
     UseCase Preview_Preprocessing {
         description = "As a user I want to preview how image preparation affects my documents before a long run so that I can choose the right setting for my scan quality."
     }
 
+    Criterion Preview_Preprocessing_Shows_Before_And_After {
+        use_case = Preview_Preprocessing
+        description = "Settings → Scan quality → Preview… shows a page before and after the image preparation."
+    }
+
+    Criterion Preview_Preprocessing_Automatic_Leaves_A_Clean_Scan {
+        use_case = Preview_Preprocessing
+        description = "Automatic leaves a clean scan unchanged; Original page shows the page as it is."
+    }
+
+    Criterion Preview_Preprocessing_Writes_Nothing {
+        use_case = Preview_Preprocessing
+        description = "The preview writes no stored result and no output file."
+    }
+
+    Criterion Preview_Preprocessing_No_Page_Asks_For_One {
+        use_case = Preview_Preprocessing
+        description = "With no scan selected or in the documents folder, the preview asks me to choose a page."
+    }
+
     UseCase Selective_Queue_Execution {
         description = "As a user I want to run only selected files from the list so that I can process a subset without reprocessing the entire folder."
+    }
+
+    Criterion Selective_Queue_Execution_Run_Selected_Takes_The_Selection {
+        use_case = Selective_Queue_Execution
+        description = "Run Selected processes the selected rows; with no row selected it asks me to select some and starts nothing."
+    }
+
+    Criterion Selective_Queue_Execution_Folder_Lists_Its_Files {
+        use_case = Selective_Queue_Execution
+        description = "A folder chosen in the File menu, in step 1 or dragged onto the window lists its files, those of sub-folders too."
+    }
+
+    Criterion Selective_Queue_Execution_Finished_Files_Are_Not_Processed_Again {
+        use_case = Selective_Queue_Execution
+        description = "A file that finished in a stopped run is not processed again by the next Run Selected."
     }
 
     UseCase Stage_Specific_Rerun {
         description = "As a user I want to re-run text recognition, proofreading, or content review from a chosen step so that only the affected results are updated without repeating earlier work."
     }
 
+    Criterion Stage_Specific_Rerun_Right_Click_Works_On_Those_Documents {
+        use_case = Stage_Specific_Rerun
+        description = "Right-click → Re-run Text Recognition, Re-run Proofreading or Run Content Review works on the right-clicked documents and no other."
+    }
+
+    Criterion Stage_Specific_Rerun_Later_Steps_Run_Again {
+        use_case = Stage_Specific_Rerun
+        description = "Re-running a step drops the results of the steps after it, which the next run makes again; the steps before it are not repeated."
+    }
+
+    Criterion Stage_Specific_Rerun_Asks_Before_Replacing_My_Work {
+        use_case = Stage_Specific_Rerun
+        description = "When a re-run would replace work I did on the document, the app asks first."
+    }
+
     UseCase Config_Aware_Cache_Reuse {
         description = "As a user I want previously computed results to be reused when neither the source file nor the relevant settings have changed so that unchanged documents are never processed twice."
     }
 
+    Criterion Config_Aware_Cache_Reuse_Unchanged_Run_Asks_Nothing_Again {
+        use_case = Config_Aware_Cache_Reuse
+        description = "A second run over unchanged files with unchanged settings reads and proofreads nothing again."
+    }
+
+    Criterion Config_Aware_Cache_Reuse_Proofreading_Settings_Keep_The_Reading {
+        use_case = Config_Aware_Cache_Reuse
+        description = "Changing only the proofreading settings reuses the text already read."
+    }
+
+    Criterion Config_Aware_Cache_Reuse_Reading_Settings_Read_Again {
+        use_case = Config_Aware_Cache_Reuse
+        description = "Changing the reading method or the image preparation reads the affected files again, except documents I have worked on."
+    }
+
+    Criterion Config_Aware_Cache_Reuse_Changed_File_Is_Read_Again {
+        use_case = Config_Aware_Cache_Reuse
+        description = "A changed file is read again."
+    }
+
     UseCase Manual_Evaluation_On_Demand {
         description = "As a user I want to trigger a content review on selected results at any time so that I can review corrected text without reprocessing the full document."
-        criteria = [
-            "Right-clicking the rows of the results list and choosing Run Content Review reviews those documents and no other.",
-            "The review reads the corrected text: the pages are not read or proofread again.",
-            "The report appears under Content in the Check tab and stays there after a restart.",
-        ]
+    }
+
+    Criterion Manual_Evaluation_On_Demand_Right_Click_Reviews_Those_Only {
+        use_case = Manual_Evaluation_On_Demand
+        description = "Right-clicking the rows of the results list and choosing Run Content Review reviews those documents and no other."
+    }
+
+    Criterion Manual_Evaluation_On_Demand_Pages_Are_Not_Read_Again {
+        use_case = Manual_Evaluation_On_Demand
+        description = "The review reads the corrected text: the pages are not read or proofread again."
+    }
+
+    Criterion Manual_Evaluation_On_Demand_Report_Stays_Under_Content {
+        use_case = Manual_Evaluation_On_Demand
+        description = "The report appears under Content in the Check tab and stays there after a restart."
     }
 
     UseCase Automatic_Content_Evaluation {
         description = "As a user I want content review to run automatically as part of a batch run when enabled so that corrected text is scored without a separate on-demand step."
     }
 
+    Criterion Automatic_Content_Evaluation_Run_Reviews_After_Proofreading {
+        use_case = Automatic_Content_Evaluation
+        description = "With Review content ticked, a run reviews each document after its proofreading."
+    }
+
+    Criterion Automatic_Content_Evaluation_Asks_My_Instructions {
+        use_case = Automatic_Content_Evaluation
+        description = "The review asks what the Instructions box of Review content's Options… says."
+    }
+
+    Criterion Automatic_Content_Evaluation_Uses_The_Proofreading_Model {
+        use_case = Automatic_Content_Evaluation
+        description = "It uses the proofreading model unless Use a different model for content review is ticked."
+    }
+
+    Criterion Automatic_Content_Evaluation_Report_Appears_Under_Content {
+        use_case = Automatic_Content_Evaluation
+        description = "The report of a run appears under Content in the Check tab."
+    }
+
     UseCase AI_Proofreading_Correction {
         description = "As a user I want recognised text proofread by an AI model so that spelling and wording are corrected, independently of whether anonymization is enabled."
+    }
+
+    Criterion AI_Proofreading_Correction_Corrects_Explains_And_Lists_Unclear {
+        use_case = AI_Proofreading_Correction
+        description = "With Proofread ticked, each text is corrected, every change explained, and passages the model could not make sense of listed."
+    }
+
+    Criterion AI_Proofreading_Correction_Asked_With_My_Settings {
+        use_case = AI_Proofreading_Correction
+        description = "The Level, the explanation language, Corrections only and the notes are what the model is asked with."
+    }
+
+    Criterion AI_Proofreading_Correction_Long_Text_Is_Joined {
+        use_case = AI_Proofreading_Correction
+        description = "A long text is proofread in parts and joined into one review."
+    }
+
+    Criterion AI_Proofreading_Correction_Missing_Parts_Are_Said {
+        use_case = AI_Proofreading_Correction
+        description = "A model that cannot give the explanations or the unclear list keeps the corrected text, and a banner says what is missing."
+    }
+
+    Criterion AI_Proofreading_Correction_Corrections_Only {
+        use_case = AI_Proofreading_Correction
+        description = "Corrections only gives the corrected text without explanations and without the unclear list."
+    }
+
+    Criterion AI_Proofreading_Correction_Same_With_Names_Hidden {
+        use_case = AI_Proofreading_Correction
+        description = "Proofreading works the same with Remove personal info on or off; with it on, the model sees stand-ins."
     }
 
     UseCase Multi_Provider_Stage_Configuration {
         description = "As a user I want to configure text recognition, proofreading, and content review providers independently so that I can combine local and cloud AI models per step."
     }
 
+    Criterion Multi_Provider_Stage_Configuration_Each_Step_Names_Its_Model {
+        use_case = Multi_Provider_Stage_Configuration
+        description = "Reading, proofreading and content review each have their own service and model, named in the grey line under the step."
+    }
+
+    Criterion Multi_Provider_Stage_Configuration_Online_Never_Reads {
+        use_case = Multi_Provider_Stage_Configuration
+        description = "An online service is offered for proofreading and review, never for reading."
+    }
+
+    Criterion Multi_Provider_Stage_Configuration_Missing_Key_Is_Named {
+        use_case = Multi_Provider_Stage_Configuration
+        description = "An online service without a key is named in the line above Run Selected, with Enter key…."
+    }
+
     UseCase Manual_Text_Editing {
         description = "As a user I want to edit the recognised and proofread text directly in the Check tab, in the view that holds each of them, so that I can fix individual mistakes without reprocessing the document. My edits are stored as my own work, apart from the machine result, so a run never writes over them and emptying the results cache does not lose them."
-        criteria = [
-            "I type in the view of the text I want to change, and the typing is saved by itself a moment after I stop.",
-            "An edit I make away from every correction keeps the proofreading, and the document is no longer marked as checked.",
-            "An edit next to a correction, or in a text with formatting, takes the proofreading away, and the page then offers Proofread this document.",
-            "Emptying the stored results keeps my edits unless I also delete my corrections, marks and edited texts.",
-        ]
+    }
+
+    Criterion Manual_Text_Editing_Typing_Is_Saved_By_Itself {
+        use_case = Manual_Text_Editing
+        description = "I type in the view of the text I want to change, and the typing is saved by itself a moment after I stop."
+    }
+
+    Criterion Manual_Text_Editing_Edit_Away_Keeps_The_Proofreading {
+        use_case = Manual_Text_Editing
+        description = "An edit I make away from every correction keeps the proofreading, and the document is no longer marked as checked."
+    }
+
+    Criterion Manual_Text_Editing_Edit_Near_A_Correction_Takes_It_Away {
+        use_case = Manual_Text_Editing
+        description = "An edit next to a correction, or in a text with formatting, takes the proofreading away, and the page then offers Proofread this document."
+    }
+
+    Criterion Manual_Text_Editing_Emptying_Results_Keeps_My_Edits {
+        use_case = Manual_Text_Editing
+        description = "Emptying the stored results keeps my edits unless I also delete my corrections, marks and edited texts."
     }
 
     UseCase Mark_Document_Checked {
         description = "As a user I want to mark a document as checked in the Check tab, see that mark in a column of the results list, and select every checked document in one step, so that I can tell what I have finished and export only that."
     }
 
+    Criterion Mark_Document_Checked_Mark_Shows_In_The_List {
+        use_case = Mark_Document_Checked
+        description = "A document marked checked in the Check tab shows the mark in its column of the results list, also after a restart."
+    }
+
+    Criterion Mark_Document_Checked_Select_Checked_Then_Export {
+        use_case = Mark_Document_Checked
+        description = "One step selects every checked document, and Export then writes only those."
+    }
+
+    Criterion Mark_Document_Checked_Changed_Proofreading_Takes_The_Mark {
+        use_case = Mark_Document_Checked
+        description = "Fixing what was read, or proofreading again, takes the mark off a proofread document."
+    }
+
     UseCase Keep_Worked_On_Corrections {
         description = "As a user I want a run with changed settings to keep the corrections I changed or checked, and to be asked once before it replaces them, so that a settings change never silently throws my work away."
     }
 
+    Criterion Keep_Worked_On_Corrections_My_Work_Is_Stored_Apart {
+        use_case = Keep_Worked_On_Corrections
+        description = "My typing, the corrections I took out and my checked marks are stored apart from the results; a run never writes over them."
+    }
+
+    Criterion Keep_Worked_On_Corrections_Run_Asks_Once {
+        use_case = Keep_Worked_On_Corrections
+        description = "A run with changed proofreading settings asks once about the documents whose corrections I changed or checked: Keep my changes (the default), Proofread again or Cancel."
+    }
+
+    Criterion Keep_Worked_On_Corrections_Each_Answer_Does_What_It_Says {
+        use_case = Keep_Worked_On_Corrections
+        description = "Keep my changes leaves those documents as they are; Proofread again replaces their corrections; Cancel starts nothing."
+    }
+
+    Criterion Keep_Worked_On_Corrections_Reading_Change_Leaves_Them {
+        use_case = Keep_Worked_On_Corrections
+        description = "A changed reading method does not read a worked-on document again."
+    }
+
     UseCase Correction_Take_Out_And_Put_Back {
         description = "As a user I want to take a single correction out of the text, put it back, or use the suggestion for an unclear passage, from the list beside the text, so that the corrected text says what I decide without retyping it."
-        criteria = [
-            "The list beside the text holds one card per change and per unclear passage, and it follows the cursor in the text.",
-            "Taking a card out of the text takes its words back; putting it back restores them.",
-            "For an unclear passage the card offers the suggestion, which replaces the passage's words.",
-            "Undo takes one card's action back in one step.",
-        ]
+    }
+
+    Criterion Correction_Take_Out_And_Put_Back_One_Card_Per_Change {
+        use_case = Correction_Take_Out_And_Put_Back
+        description = "The list beside the text holds one card per change and per unclear passage; picking a card shows its words in the text, and clicking a mark picks its card."
+    }
+
+    Criterion Correction_Take_Out_And_Put_Back_Take_Out_And_Put_Back {
+        use_case = Correction_Take_Out_And_Put_Back
+        description = "Taking a card out of the text takes its words back; putting it back restores them."
+    }
+
+    Criterion Correction_Take_Out_And_Put_Back_Suggestion_Replaces_The_Passage {
+        use_case = Correction_Take_Out_And_Put_Back
+        description = "For an unclear passage the card offers the suggestion, which replaces the passage's words."
+    }
+
+    Criterion Correction_Take_Out_And_Put_Back_Undo_Takes_One_Action {
+        use_case = Correction_Take_Out_And_Put_Back
+        description = "Undo takes one card's action back in one step."
     }
 
     UseCase PII_Anonymization_Before_Correction {
         description = "As a user I want personal information (names, e-mails, phone numbers, IBANs) replaced with placeholders before text is sent to a proofreading AI, and restored afterwards, so that sensitive data never leaves my machine while proofreading quality is preserved."
     }
 
+    Criterion PII_Anonymization_Before_Correction_Stand_Ins_Before_Anything_Is_Sent {
+        use_case = PII_Anonymization_Before_Correction
+        description = "With Remove personal info ticked, names, e-mail addresses, phone numbers, IBANs, street addresses and dates are replaced with numbered stand-ins before any text goes to proofreading or content review."
+    }
+
+    Criterion PII_Anonymization_Before_Correction_Real_Values_Come_Back {
+        use_case = PII_Anonymization_Before_Correction
+        description = "The same value gets the same stand-in, and the answer gets the real values back, so Word files and text files hold the original text."
+    }
+
+    Criterion PII_Anonymization_Before_Correction_Always_And_Never_Hidden {
+        use_case = PII_Anonymization_Before_Correction
+        description = "A word on Always hidden is replaced, a word on Never hidden is sent as written, and a word on both is sent as written."
+    }
+
+    Criterion PII_Anonymization_Before_Correction_Hide_This_Applies_Next_Time {
+        use_case = PII_Anonymization_Before_Correction
+        description = "Hide this and Don't hide this in the Check tab apply from the next proofreading."
+    }
+
+    Criterion PII_Anonymization_Before_Correction_Missing_Name_Model_Stops_The_Start {
+        use_case = PII_Anonymization_Before_Correction
+        description = "Without the name detection model for the language, the run does not start and the line above Run Selected names what to install."
+    }
+
     UseCase Privacy_Preview_Diff {
-        description = "As a user I want to preview a side-by-side comparison of original versus anonymized text for a file so that I can confirm the right information is hidden before enabling anonymization for a run."
-        criteria = [
-            "The Personal information tab shows the original and the anonymized text side by side, with the hidden spots marked.",
-            "The preview uses the anonymizer settings of a run, so it shows what a run would send.",
-            "The preview stays on the computer: it asks no service.",
-        ]
+        description = "As a user I want to preview a comparison of original and anonymized text for a file so that I can confirm the right information is hidden before enabling anonymization for a run."
+    }
+
+    Criterion Privacy_Preview_Diff_Compares_With_Marks {
+        use_case = Privacy_Preview_Diff
+        description = "The Personal information tab shows the original and the anonymized text in one comparison, with the hidden spots marked."
+    }
+
+    Criterion Privacy_Preview_Diff_Uses_A_Runs_Settings {
+        use_case = Privacy_Preview_Diff
+        description = "The preview uses the anonymizer settings of a run, so it shows what a run would send."
+    }
+
+    Criterion Privacy_Preview_Diff_Asks_No_Service {
+        use_case = Privacy_Preview_Diff
+        description = "The preview stays on the computer: it asks no service."
     }
 
     UseCase Runtime_Addon_Installation {
-        description = "As a user of a packaged build I want to install optional components (privacy add-on, the built-in reader's model files, graphics card monitoring) from within the app so that I can enable extra features without using a terminal."
+        description = "As a user of a packaged build I want to install optional components (name detection, support for online services, the built-in reader's model files) from within the app so that I can enable extra features without using a terminal."
+    }
+
+    Criterion Runtime_Addon_Installation_Installs_Without_A_Terminal {
+        use_case = Runtime_Addon_Installation
+        description = "Settings → Add-ons installs name detection and support for online services without a terminal."
+    }
+
+    Criterion Runtime_Addon_Installation_Outdated_Add_On_Is_Named {
+        use_case = Runtime_Addon_Installation
+        description = "An add-on an update made outdated is named in the line above Run Selected, and Update add-ons brings it up to date."
+    }
+
+    Criterion Runtime_Addon_Installation_Restart_Is_Said {
+        use_case = Runtime_Addon_Installation
+        description = "An install that needs a restart says so; the new package is used from the next start, and the app never restarts itself."
     }
 
     UseCase Language_Model_Download {
         description = "As a user I want to download a language model for personal-information detection from within the app so that anonymization works for my document language without any command-line steps."
     }
 
+    Criterion Language_Model_Download_Downloads_For_My_Language {
+        use_case = Language_Model_Download
+        description = "Settings → Add-ons → Name detection downloads the model for my documents' language."
+    }
+
+    Criterion Language_Model_Download_Used_Without_A_Restart {
+        use_case = Language_Model_Download
+        description = "A model installed while the app runs is used by the next run, without a restart."
+    }
+
+    Criterion Language_Model_Download_Second_Model_Finds_More {
+        use_case = Language_Model_Download
+        description = "A second model chosen under Settings → Privacy finds names the first one misses."
+    }
+
     UseCase DOCX_Report_Export {
         description = "As a user I want text recognition and proofreading results exported as Word documents — automatically during a run or on demand — so that I can hand off proofread documents in a familiar format."
     }
 
+    Criterion DOCX_Report_Export_Run_Writes_One_Per_Document {
+        use_case = DOCX_Report_Export
+        description = "With Word documents ticked under Results, a run writes one Word file per document into the output folder."
+    }
+
+    Criterion DOCX_Report_Export_Export_Writes_Current_Texts {
+        use_case = DOCX_Report_Export
+        description = "Export writes the Word files from the current texts, so later corrections are in them."
+    }
+
+    Criterion DOCX_Report_Export_Table_And_Comments_Layout {
+        use_case = DOCX_Report_Export
+        description = "The table layout shows page, extracted text and corrected text in three columns; the comments layout shows each correction and unclear passage as a comment."
+    }
+
+    Criterion DOCX_Report_Export_Sub_Folders_And_Asking_Before_Replacing {
+        use_case = DOCX_Report_Export
+        description = "Files from sub-folders keep their sub-folders, and the app asks before it replaces a file."
+    }
+
+    Criterion DOCX_Report_Export_Held_Open_File_Is_Named {
+        use_case = DOCX_Report_Export
+        description = "A Word file another program holds open is named in one notice; the other files are written."
+    }
+
     UseCase Service_Availability_Check {
         description = "As a user I want the app to check whether the text recognition engine and AI providers required by my settings are reachable before I start so that I learn about misconfiguration early."
-        criteria = [
-            "The window and the command line ask the same check, and each names what is missing.",
-            "A run asks the check once more as it starts and writes nothing when a requirement is unmet, so a settings change between the two answers ends the run instead of half of it.",
-            "Free memory and the work a run would replace are the caller's questions: they never stop a run by themselves.",
-            "A check that fails itself stops nothing: the run starts and reports what is really wrong.",
-            "A run whose output folder cannot be made says so before it reads a page."
-        ]
+    }
+
+    Criterion Service_Availability_Check_Window_And_Command_Line_Ask_The_Same {
+        use_case = Service_Availability_Check
+        description = "The window and the command line ask the same check, and each names what is missing."
+    }
+
+    Criterion Service_Availability_Check_Run_Asks_Again_As_It_Starts {
+        use_case = Service_Availability_Check
+        description = "A run asks the check once more as it starts and writes nothing when a requirement is unmet, so a settings change between the two answers ends the run instead of half of it."
+    }
+
+    Criterion Service_Availability_Check_Callers_Questions_Never_Stop_A_Run {
+        use_case = Service_Availability_Check
+        description = "Free memory and the work a run would replace are the caller's questions: they never stop a run by themselves."
+    }
+
+    Criterion Service_Availability_Check_Failing_Check_Stops_Nothing {
+        use_case = Service_Availability_Check
+        description = "A check that fails itself stops nothing: the run starts and reports what is really wrong."
+    }
+
+    Criterion Service_Availability_Check_Output_Folder_Is_Checked_First {
+        use_case = Service_Availability_Check
+        description = "A run whose output folder cannot be made says so before it reads a page."
     }
 
     UseCase System_Resource_Monitoring {
         description = "As a user I want to see live system resource usage and per-file processing times during a run so that I can gauge throughput and spot performance bottlenecks."
     }
 
+    Criterion System_Resource_Monitoring_Time_Per_File {
+        use_case = System_Resource_Monitoring
+        description = "Tools → System Monitor shows how long each file took."
+    }
+
+    Criterion System_Resource_Monitoring_Live_Use {
+        use_case = System_Resource_Monitoring
+        description = "It shows the live use of the processor, the memory and, if present, the graphics card."
+    }
+
+    Criterion System_Resource_Monitoring_Without_A_Readable_Card {
+        use_case = System_Resource_Monitoring
+        description = "Without a graphics card the app can read, it shows the processor and the memory only."
+    }
+
     UseCase Model_Recommendation_By_Hardware {
         description = "As a user without technical background I want the app to recognise how powerful my computer is and suggest AI models that run well on it, so that I get good results without knowing what graphics memory or model sizes are."
+    }
+
+    Criterion Model_Recommendation_By_Hardware_Computer_Has_A_Type {
+        use_case = Model_Recommendation_By_Hardware
+        description = "The app sorts the computer into one of three types from its graphics card (on Apple Silicon from the shared memory), shown as My computer under Settings → This computer."
+    }
+
+    Criterion Model_Recommendation_By_Hardware_Best_And_Faster_Model {
+        use_case = Model_Recommendation_By_Hardware
+        description = "Each type gets a best-quality and a faster writing model; a computer that would run the best one only very slowly gets the faster one in its place."
+    }
+
+    Criterion Model_Recommendation_By_Hardware_Marks_What_Does_Not_Fit {
+        use_case = Model_Recommendation_By_Hardware
+        description = "Settings → Add-ons marks a model Slower, Very slow or Won't fit by the card and the main memory, and asks before it downloads a Won't fit model."
+    }
+
+    Criterion Model_Recommendation_By_Hardware_Type_Never_Changes_My_Model {
+        use_case = Model_Recommendation_By_Hardware
+        description = "The type never changes the model I chose."
     }
 
     UseCase Model_Category_Guidance {
         description = "As a user I want AI models grouped into reading models (for scans) and writing models (for proofreading and review), and to be warned when I pick a model that cannot do a task, so that no step is configured with an unsuitable model."
     }
 
+    Criterion Model_Category_Guidance_Reading_And_Writing_Models {
+        use_case = Model_Category_Guidance
+        description = "Models are listed as reading models (for scans) and writing models (for proofreading and review)."
+    }
+
+    Criterion Model_Category_Guidance_Warns_About_An_Unsuitable_Model {
+        use_case = Model_Category_Guidance
+        description = "Picking a model that cannot do a step shows a warning beside it."
+    }
+
+    Criterion Model_Category_Guidance_Tested_For_Explanations {
+        use_case = Model_Category_Guidance
+        description = "A model tested for explanations says so in its tooltip in the model list."
+    }
+
     UseCase Hardware_Profile_Override {
         description = "As a user I want to change the detected computer type myself, for example when Ollama runs on another computer, and have every settings window use the same choice, so that suggestions match the computer that actually runs the models."
+    }
+
+    Criterion Hardware_Profile_Override_I_Can_Change_It {
+        use_case = Hardware_Profile_Override
+        description = "I can change My computer under Settings → This computer; the suggestions follow my choice."
+    }
+
+    Criterion Hardware_Profile_Override_Everywhere_The_Same {
+        use_case = Hardware_Profile_Override
+        description = "Every settings window and the Setup Assistant use the same choice, also after a restart."
+    }
+
+    Criterion Hardware_Profile_Override_Ollama_Elsewhere_Assumes_8_Gb {
+        use_case = Hardware_Profile_Override
+        description = "For Ollama on another computer the app assumes 8 GB until I choose."
     }
 
     UseCase Recommended_Models_On_First_Start {
         description = "As a first-time user I want the app to pre-select the best reading and writing models for my computer and offer to download them in one step, so that I can start processing without choosing models myself."
     }
 
+    Criterion Recommended_Models_On_First_Start_Assistant_Opens_By_Itself {
+        use_case = Recommended_Models_On_First_Start
+        description = "At the first start the Setup Assistant opens by itself; after an update it opens once."
+    }
+
+    Criterion Recommended_Models_On_First_Start_Pre_Selects_And_Lists {
+        use_case = Recommended_Models_On_First_Start
+        description = "It pre-selects the best reading and writing models for my computer and lists what it will set and download, a box per download, with the space needed."
+    }
+
+    Criterion Recommended_Models_On_First_Start_Nothing_Before_Set_Up {
+        use_case = Recommended_Models_On_First_Start
+        description = "Nothing is downloaded before Set up. Cancel changes nothing, except that a first start then takes my system's language and the best models for my computer."
+    }
+
+    Criterion Recommended_Models_On_First_Start_Run_Again_Keeps_My_Answers {
+        use_case = Recommended_Models_On_First_Start
+        description = "Run again, it starts from my saved answers and keeps a model that works."
+    }
+
+    Criterion Recommended_Models_On_First_Start_Writes_Only_Own_Settings {
+        use_case = Recommended_Models_On_First_Start
+        description = "It writes only settings that Settings or the main window own, and switches a step off only when my answer asks for it."
+    }
+
     UseCase Headless_CLI_Batch {
         description = "As an automation user I want to run the full pipeline from the command line using a settings file so that batch processing can be scripted and reproduced without the graphical interface."
     }
 
+    Criterion Headless_CLI_Batch_Same_Settings_File {
+        use_case = Headless_CLI_Batch
+        description = "The command line reads the same ocr.toml as the window, and its options override the file."
+    }
+
+    Criterion Headless_CLI_Batch_Checks_Before_The_First_File {
+        use_case = Headless_CLI_Batch
+        description = "Before the first file it runs the window's check; when something is missing it says what and how to fix it and exits with 1, touching no file."
+    }
+
+    Criterion Headless_CLI_Batch_Exit_Code {
+        use_case = Headless_CLI_Batch
+        description = "The exit code is 0 when no file failed and 1 when one failed or the run could not start; a skipped scan does not count."
+    }
+
+    Criterion Headless_CLI_Batch_Keys {
+        use_case = Headless_CLI_Batch
+        description = "Saved keys work, a key in the environment wins, and the keychain is asked only when a run needs an online service."
+    }
+
+    Criterion Headless_CLI_Batch_Little_Memory_Needs_The_Flag {
+        use_case = Headless_CLI_Batch
+        description = "Too little free memory stops the run before the first file; --ignore-memory-check runs it anyway, with a warning."
+    }
+
     UseCase Compare_Proofreading_Models {
         description = "As a user I want to send one document to several writing models and see where their answers differ, so that I choose the model that suits my students' texts."
-        criteria = [
-            "Each model is asked with my settings and nothing else, so an answer is what a run with that model would give.",
-            "The list of changes says the student's words, what each model wrote there, and how many models agree.",
-            "A verdict I give a change counts for every model that wrote the same wording, and clicking it again takes it back.",
-            "Stop ends the comparison and nothing half done is kept.",
-            "Nothing leaves the computer before I press Run selected, and an online model is marked as such in its row."
-        ]
+    }
+
+    Criterion Compare_Proofreading_Models_Asked_With_My_Settings {
+        use_case = Compare_Proofreading_Models
+        description = "Each model is asked with my settings and nothing else, so an answer is what a run with that model would give."
+    }
+
+    Criterion Compare_Proofreading_Models_Lists_Each_Wording {
+        use_case = Compare_Proofreading_Models
+        description = "The list of changes says the student's words, what each model wrote there, and how many models agree."
+    }
+
+    Criterion Compare_Proofreading_Models_Verdict_Counts_For_The_Wording {
+        use_case = Compare_Proofreading_Models
+        description = "A verdict I give a change counts for every model that wrote the same wording, and clicking it again takes it back."
+    }
+
+    Criterion Compare_Proofreading_Models_Stop_Keeps_Nothing_Half_Done {
+        use_case = Compare_Proofreading_Models
+        description = "Stop ends the comparison and nothing half done is kept."
+    }
+
+    Criterion Compare_Proofreading_Models_Nothing_Leaves_Before_Run {
+        use_case = Compare_Proofreading_Models
+        description = "Nothing leaves the computer before I press Run selected, and an online model is marked as such in its row."
     }
 
     UseCase Leave_The_Printed_Text_Alone {
         description = "As a user I want the school's header, the tasks and the form labels left alone, because they are not the student's work."
-        criteria = [
-            "A document that leaves passages alone draws them grey, and the strip above the text says how many passages that is.",
-            "The Word file keeps those passages grey and italic.",
-            "Proofread this after all sends the printed text of that one document like the rest, and the next run proofreads it.",
-            "Whether a run leaves printed text alone at all is the switch Don't proofread the task text in the options of Proofread; switched off, everything is proofread.",
-            "Printed text is found when a run works on three documents or more: one or two copies never make a pattern."
-        ]
+    }
+
+    Criterion Leave_The_Printed_Text_Alone_Grey_And_Counted {
+        use_case = Leave_The_Printed_Text_Alone
+        description = "A document that leaves passages alone draws them grey, and the strip above the text says how many passages that is."
+    }
+
+    Criterion Leave_The_Printed_Text_Alone_Grey_And_Italic_In_Word {
+        use_case = Leave_The_Printed_Text_Alone
+        description = "The Word file keeps those passages grey and italic."
+    }
+
+    Criterion Leave_The_Printed_Text_Alone_Proofread_After_All {
+        use_case = Leave_The_Printed_Text_Alone
+        description = "Proofread this after all sends the printed text of that one document like the rest, and the next run proofreads it."
+    }
+
+    Criterion Leave_The_Printed_Text_Alone_Can_Be_Switched_Off {
+        use_case = Leave_The_Printed_Text_Alone
+        description = "Whether a run leaves printed text alone at all is the switch Don't proofread the task text in the options of Proofread; switched off, everything is proofread."
+    }
+
+    Criterion Leave_The_Printed_Text_Alone_Needs_Three_Documents {
+        use_case = Leave_The_Printed_Text_Alone
+        description = "Printed text is found when a run works on three documents or more: one or two copies never make a pattern."
     }
 
     UseCase Show_Where_A_Sentence_Was_Read {
         description = "As a user I want the scan to shade the sentence the cursor stands in, so that I can tell a passage the reading made a mistake on from the page itself."
-        criteria = [
-            "The shade follows the cursor into all three texts of the Check tab.",
-            "The stronger the shade, the harder the line was to read.",
-            "A passage no full stop ends is shaded by its line.",
-            "Without the reading model that comes with the app, the scan shows the page unshaded.",
-            "The shade can be switched off under Settings - Scan quality, and a text read while it was off has no shade until it is read again."
-        ]
+    }
+
+    Criterion Show_Where_A_Sentence_Was_Read_Follows_The_Cursor {
+        use_case = Show_Where_A_Sentence_Was_Read
+        description = "The shade follows the cursor into all three texts of the Check tab."
+    }
+
+    Criterion Show_Where_A_Sentence_Was_Read_Stronger_Means_Harder {
+        use_case = Show_Where_A_Sentence_Was_Read
+        description = "The stronger the shade, the harder the line was to read."
+    }
+
+    Criterion Show_Where_A_Sentence_Was_Read_Passage_Without_Full_Stop {
+        use_case = Show_Where_A_Sentence_Was_Read
+        description = "A passage no full stop ends is shaded by its line."
+    }
+
+    Criterion Show_Where_A_Sentence_Was_Read_Unshaded_Without_The_Reader {
+        use_case = Show_Where_A_Sentence_Was_Read
+        description = "Without the reading model that comes with the app, the scan shows the page unshaded."
+    }
+
+    Criterion Show_Where_A_Sentence_Was_Read_Can_Be_Switched_Off {
+        use_case = Show_Where_A_Sentence_Was_Read
+        description = "The shade can be switched off under Settings → Scan quality, and a text read while it was off has no shade until it is read again."
     }
 
     UseCase Check_For_Updates_At_Start {
         description = "As a user I want the app to tell me once per start when a newer version exists, so that I can update without looking for it myself."
-        criteria = [
-            "The app asks once per start whether a newer version exists and shows a note if one does.",
-            "Nothing about me or my documents is sent by that check.",
-            "The check can be switched off under Settings - General."
-        ]
+    }
+
+    Criterion Check_For_Updates_At_Start_Once_Per_Start {
+        use_case = Check_For_Updates_At_Start
+        description = "The app asks once per start whether a newer version exists and shows a note if one does."
+    }
+
+    Criterion Check_For_Updates_At_Start_Sends_Nothing_About_Me {
+        use_case = Check_For_Updates_At_Start
+        description = "Nothing about me or my documents is sent by that check."
+    }
+
+    Criterion Check_For_Updates_At_Start_Can_Be_Switched_Off {
+        use_case = Check_For_Updates_At_Start
+        description = "The check can be switched off under Settings → General."
     }
 
     UseCase Show_What_Is_Sent {
         description = "As a user I want to see, per step that leaves my computer, the service, whether names are hidden and the exact text that is sent, so that I can decide before paying for a run."
-        criteria = [
-            "What is sent for this file shows the text of every step that leaves the computer, with the stand-ins highlighted.",
-            "Show the instructions sent shows the instructions that go with that text.",
-            "The Personal information tab compares the original and the anonymized text.",
-            "Hovering over a Proofreading or Content review cell of the results list says where that result was sent."
-        ]
+    }
+
+    Criterion Show_What_Is_Sent_Every_Step_That_Leaves {
+        use_case = Show_What_Is_Sent
+        description = "What is sent for this file shows the text of every step that leaves the computer, with the stand-ins highlighted."
+    }
+
+    Criterion Show_What_Is_Sent_Instructions {
+        use_case = Show_What_Is_Sent
+        description = "Show the instructions sent shows the instructions that go with that text."
+    }
+
+    Criterion Show_What_Is_Sent_Personal_Information_Tab {
+        use_case = Show_What_Is_Sent
+        description = "The Personal information tab compares the original and the anonymized text."
+    }
+
+    Criterion Show_What_Is_Sent_Cell_Says_Where_It_Went {
+        use_case = Show_What_Is_Sent
+        description = "Hovering over a Proofreading or Content review cell of the results list says where that result was sent."
     }
 
     UseCase Remember_Sending_Answers {
         description = "As a user I want not to be asked again about a run that sends content away once I have agreed to it, and to be asked again after I reset the settings, so that the question neither nags nor is forgotten by accident."
-        criteria = [
-            "Ticking Don't ask again remembers that answer for exactly the settings of that run, and the next such run does not ask.",
-            "The answer is kept on this computer, outside the settings file, so it survives a restart and a settings file passed on carries no answer.",
-            "Settings - Privacy lists the remembered answers, and Ask again makes the question come back.",
-            "Restore defaults forgets every remembered answer, so the app asks before it sends again.",
-        ]
+    }
+
+    Criterion Remember_Sending_Answers_For_Exactly_These_Settings {
+        use_case = Remember_Sending_Answers
+        description = "Ticking Don't ask again remembers that answer for exactly the settings of that run, and the next such run does not ask."
+    }
+
+    Criterion Remember_Sending_Answers_Kept_On_This_Computer {
+        use_case = Remember_Sending_Answers
+        description = "The answer is kept on this computer, outside the settings file, so it survives a restart and a settings file passed on carries no answer."
+    }
+
+    Criterion Remember_Sending_Answers_Listed_And_Asked_Again {
+        use_case = Remember_Sending_Answers
+        description = "Settings → Privacy lists the remembered answers, and Ask again makes the question come back."
+    }
+
+    Criterion Remember_Sending_Answers_Restore_Defaults_Forgets {
+        use_case = Remember_Sending_Answers
+        description = "Restore defaults forgets every remembered answer, so the app asks before it sends again."
     }
 
     UseCase Keep_Api_Keys {
         description = "As a user I want the API key of an online service kept safely on this computer and touched only when it is used, so that I enter it once and a run that uses no online service never asks for my keychain."
-        criteria = [
-            "A key saved in Settings is kept in the system's keychain, or, where there is none, in a file of its own in the app's settings folder that only my user account can read.",
-            "A key the keychain refuses is kept in that file instead, and the app names the service whose key went there.",
-            "A key that cannot be saved anywhere is named in a notice that says which file could not be written, and it stays in use until the app closes.",
-            "A key set in the environment before the app starts is used instead of a saved one, and the app never writes it.",
-            "A key an earlier version kept in the window settings moves to where keys are kept now the first time it is used, so a command that uses no online service does not touch the keychain.",
-            "Remove takes the key away wherever it is kept."
-        ]
+    }
+
+    Criterion Keep_Api_Keys_Keychain_Or_Own_File {
+        use_case = Keep_Api_Keys
+        description = "A key saved in Settings is kept in the system's keychain, or, where there is none, in a file of its own in the app's settings folder that only my user account can read."
+    }
+
+    Criterion Keep_Api_Keys_Refused_By_The_Keychain {
+        use_case = Keep_Api_Keys
+        description = "A key the keychain refuses is kept in that file instead, and the app names the service whose key went there."
+    }
+
+    Criterion Keep_Api_Keys_Cannot_Be_Saved {
+        use_case = Keep_Api_Keys
+        description = "A key that cannot be saved anywhere is named in a notice that says which file could not be written, and it stays in use until the app closes."
+    }
+
+    Criterion Keep_Api_Keys_Environment_Wins {
+        use_case = Keep_Api_Keys
+        description = "A key set in the environment before the app starts is used instead of a saved one, and the app never writes it."
+    }
+
+    Criterion Keep_Api_Keys_Old_Key_Moves_On_First_Use {
+        use_case = Keep_Api_Keys
+        description = "A key an earlier version kept in the window settings moves to where keys are kept now the first time it is used, so a command that uses no online service does not touch the keychain."
+    }
+
+    Criterion Keep_Api_Keys_Remove {
+        use_case = Keep_Api_Keys
+        description = "Remove takes the key away wherever it is kept."
     }
 
     UseCase Delete_Stored_Results {
         description = "As a user I want to empty the stored results, so that I can free the space they use and decide whether my own work goes with them."
-        criteria = [
-            "Deleting the stored results leaves my documents and the files a run wrote alone.",
-            "The next run reads and proofreads the pages again, so an online service is paid for again.",
-            "Also delete my corrections, marks and edited texts takes my own work as well, and it cannot be brought back.",
-            "Delete stored results older than a number of days drops what was last processed more than that many days ago, at the next start."
-        ]
+    }
+
+    Criterion Delete_Stored_Results_Documents_And_Files_Stay {
+        use_case = Delete_Stored_Results
+        description = "Deleting the stored results leaves my documents and the files a run wrote alone."
+    }
+
+    Criterion Delete_Stored_Results_Next_Run_Reads_Again {
+        use_case = Delete_Stored_Results
+        description = "The next run reads and proofreads the pages again, so an online service is paid for again."
+    }
+
+    Criterion Delete_Stored_Results_My_Work_Only_When_Ticked {
+        use_case = Delete_Stored_Results
+        description = "Also delete my corrections, marks and edited texts takes my own work as well, and it cannot be brought back."
+    }
+
+    Criterion Delete_Stored_Results_Older_Than_At_Start {
+        use_case = Delete_Stored_Results
+        description = "Delete stored results older than a number of days drops what was last processed more than that many days ago, at the next start."
     }
 
     UseCase Open_The_Data_Of_An_Earlier_Version {
         description = "As a user I want an updated app to open the settings, the documents, the stored texts and the reviews an earlier version left, so that an update loses nothing I worked on."
-        criteria = [
-            "The settings are opened without replacing a value.",
-            "The documents the earlier version listed are listed again.",
-            "Their stored texts and reviews come back and open in the Check tab.",
-            "The add-ons are updated and the settings are written back unchanged."
-        ]
+    }
+
+    Criterion Open_The_Data_Of_An_Earlier_Version_Settings_Keep_Their_Values {
+        use_case = Open_The_Data_Of_An_Earlier_Version
+        description = "The settings are opened without replacing a value."
+    }
+
+    Criterion Open_The_Data_Of_An_Earlier_Version_Documents_Are_Listed {
+        use_case = Open_The_Data_Of_An_Earlier_Version
+        description = "The documents the earlier version listed are listed again."
+    }
+
+    Criterion Open_The_Data_Of_An_Earlier_Version_Texts_And_Reviews_Come_Back {
+        use_case = Open_The_Data_Of_An_Earlier_Version
+        description = "Their stored texts, reviews and my own work come back unchanged."
+    }
+
+    Criterion Open_The_Data_Of_An_Earlier_Version_Add_Ons_Are_Updated {
+        use_case = Open_The_Data_Of_An_Earlier_Version
+        description = "The add-ons are updated and the settings are written back unchanged."
     }
 
     UseCase Stop_A_Run {
         description = "As a user I want to stop a run and pick it up later, so that I do not have to wait for a folder I no longer need."
-        criteria = [
-            "One click on Stop finishes the current document and then stops; the button then reads Stop now, which stops at once.",
-            "A request to an online service cannot be taken back, so it finishes first.",
-            "A stopped run is not an error: everything that finished is kept, and the next Run Selected picks up where it left off.",
-            "Closing the window during a run asks first."
-        ]
+    }
+
+    Criterion Stop_A_Run_First_Click_Finishes_The_File {
+        use_case = Stop_A_Run
+        description = "One click on Stop finishes the current document and then stops; the button then reads Stop now, which stops at once."
+    }
+
+    Criterion Stop_A_Run_Online_Request_Finishes_First {
+        use_case = Stop_A_Run
+        description = "A request to an online service cannot be taken back, so it finishes first."
+    }
+
+    Criterion Stop_A_Run_Not_An_Error {
+        use_case = Stop_A_Run
+        description = "A stopped run is not an error: everything that finished is kept, and the next Run Selected picks up where it left off."
+    }
+
+    Criterion Stop_A_Run_Closing_Asks_First {
+        use_case = Stop_A_Run
+        description = "Closing the window during a run asks first."
     }
 
     UseCase Keep_The_Computer_Awake {
-        description = "As a user I want the computer kept awake while a run works, so that a long batch is not cut off by the machine going to sleep."
-        criteria = [
-            "During a run the computer does not go to sleep on its own; the screen may still turn off.",
-            "The app cannot prevent sleep when I close a laptop's lid or the battery runs empty.",
-            "The switch is under Settings - General."
-        ]
+        description = "As a user I want the computer kept awake while a run works, so that a long batch is not cut off by the machine going to sleep. The app cannot prevent sleep when I close a laptop's lid or the battery runs empty."
+    }
+
+    Criterion Keep_The_Computer_Awake_No_Sleep_During_A_Run {
+        use_case = Keep_The_Computer_Awake
+        description = "During a run the computer does not go to sleep on its own; the screen may still turn off."
+    }
+
+    Criterion Keep_The_Computer_Awake_Switch_Under_General {
+        use_case = Keep_The_Computer_Awake
+        description = "The switch is under Settings → General."
+    }
+
+    UseCase See_Where_Each_Step_Runs {
+        description = "As a user I want to see for each step where my documents are processed, so that I know what leaves my computer before I run."
+    }
+
+    Criterion See_Where_Each_Step_Runs_Dot_Per_Step {
+        use_case = See_Where_Each_Step_Runs
+        description = "The dot in front of each step says whether it runs on this computer, on another computer in my network or at an online service, and whether names are hidden."
+    }
+
+    Criterion See_Where_Each_Step_Runs_Box_Names_The_Least_Private_Step {
+        use_case = See_Where_Each_Step_Runs
+        description = "The box Where your documents are processed says what the least private ticked step does with my documents, and what would help."
+    }
+
+    Criterion See_Where_Each_Step_Runs_Outside_Address_Counts_As_Online {
+        use_case = See_Where_Each_Step_Runs
+        description = "An Ollama address that is neither this computer nor in my own network counts as an online service outside the EU."
+    }
+
+    Criterion See_Where_Each_Step_Runs_Plain_Http_Is_Named {
+        use_case = See_Where_Each_Step_Runs
+        description = "Plain http:// to another computer is named as not encrypted next to the engine or service I pick."
+    }
+
+    UseCase Hide_Names_On_Screen {
+        description = "As a user I want stand-ins instead of names in the texts the app shows, so that I can show a text to a colleague or the class."
+    }
+
+    Criterion Hide_Names_On_Screen_On_By_Default {
+        use_case = Hide_Names_On_Screen
+        description = "Hiding names on screen is on by default."
+    }
+
+    Criterion Hide_Names_On_Screen_Texts_Show_Stand_Ins {
+        use_case = Hide_Names_On_Screen
+        description = "While it is on, the texts shown carry stand-ins instead of the names."
+    }
+
+    Criterion Hide_Names_On_Screen_Hidden_Texts_Are_Not_Editable {
+        use_case = Hide_Names_On_Screen
+        description = "While it is on, the texts cannot be edited; clicking the note above the text shows the names and lets me edit."
+    }
+
+    Criterion Hide_Names_On_Screen_Exports_Keep_The_Names {
+        use_case = Hide_Names_On_Screen
+        description = "Exported files are not affected."
+    }
+
+    UseCase Text_File_Export {
+        description = "As a user I want one text file per document, with the names as written or anonymized, so that I can use the text elsewhere."
+    }
+
+    Criterion Text_File_Export_As_Written_Or_Anonymized {
+        use_case = Text_File_Export
+        description = "A run writes the text file as written or anonymized, never both."
+    }
+
+    Criterion Text_File_Export_Export_Writes_The_Current_Text {
+        use_case = Text_File_Export
+        description = "Export writes the text file from the current text."
     }
 
 }

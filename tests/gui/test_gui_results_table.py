@@ -237,6 +237,8 @@ def _menu_picking(label: str):
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Manual_Evaluation_On_Demand_Right_Click_Reviews_Those_Only")
+@pytest.mark.criterion("Stage_Specific_Rerun_Right_Click_Works_On_Those_Documents")
 def test_results_table_context_menu_emits_stage_run_requested(qtbot, monkeypatch) -> None:
     """
     Given  a selected row
@@ -258,6 +260,7 @@ def test_results_table_context_menu_emits_stage_run_requested(qtbot, monkeypatch
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Batch_OCR_Processing_List_Shows_Each_Step")
 def test_the_stage_cells_show_what_the_store_says(qtbot) -> None:
     """
     Given  a row whose recognition is stored and whose proofreading is not
@@ -457,6 +460,7 @@ def test_results_table_failed_correction_shows_cross_with_tooltip(qtbot) -> None
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Batch_OCR_Processing_List_Shows_Each_Step")
 def test_results_table_failed_ocr_shows_cross_with_tooltip(qtbot) -> None:
     """
     Given  a row whose recognition is running (▶)
@@ -543,7 +547,6 @@ def test_unclear_badge_keeps_the_proofreading_stage_done(qtbot) -> None:
 
 
 @pytest.mark.gui
-@pytest.mark.use_case("Keep_Worked_On_Corrections")
 def test_a_kept_proofreading_says_so_and_stays_done(qtbot) -> None:
     """
     Given  a file whose proofreading is stored
@@ -566,7 +569,6 @@ def test_a_kept_proofreading_says_so_and_stays_done(qtbot) -> None:
 
 
 @pytest.mark.gui
-@pytest.mark.use_case("Keep_Worked_On_Corrections")
 def test_a_kept_proofreading_keeps_its_unclear_badge(qtbot) -> None:
     """
     Given  a file whose proofreading is kept and whose review has one unclear expression
@@ -745,7 +747,7 @@ def test_a_stopped_file_keeps_its_stored_review_badge(qtbot) -> None:
 
 
 @pytest.mark.gui
-@pytest.mark.use_case("Mark_Document_Checked")
+@pytest.mark.criterion("Mark_Document_Checked_Mark_Shows_In_The_List")
 def test_the_queue_has_a_checked_column_after_the_content_review(qtbot) -> None:
     """
     Given  a results table
@@ -772,7 +774,7 @@ def test_the_queue_has_a_checked_column_after_the_content_review(qtbot) -> None:
 @pytest.mark.parametrize(
     ("label", "shown"), [("checked", "Checked"), ("text", "Text checked"), ("", "")]
 )
-@pytest.mark.use_case("Mark_Document_Checked")
+@pytest.mark.criterion("Mark_Document_Checked_Mark_Shows_In_The_List")
 def test_the_checked_cell_says_what_was_checked(qtbot, label: str, shown: str) -> None:
     """
     Given  a queued row
@@ -787,7 +789,7 @@ def test_the_checked_cell_says_what_was_checked(qtbot, label: str, shown: str) -
 
 
 @pytest.mark.gui
-@pytest.mark.use_case("Mark_Document_Checked")
+@pytest.mark.criterion("Mark_Document_Checked_Mark_Shows_In_The_List")
 def test_a_finished_file_brings_its_checked_mark(qtbot) -> None:
     """
     Given  a queued row whose document was checked before the run
@@ -810,7 +812,7 @@ def test_a_finished_file_brings_its_checked_mark(qtbot) -> None:
 
 
 @pytest.mark.gui
-@pytest.mark.use_case("Mark_Document_Checked")
+@pytest.mark.criterion("Mark_Document_Checked_Select_Checked_Then_Export")
 def test_select_checked_takes_both_kinds_and_leaves_the_rest(qtbot) -> None:
     """
     Given  four rows, one checked for its corrections, one for its text, two unchecked
@@ -832,7 +834,6 @@ def test_select_checked_takes_both_kinds_and_leaves_the_rest(qtbot) -> None:
 
 
 @pytest.mark.gui
-@pytest.mark.use_case("Mark_Document_Checked")
 def test_a_failed_file_keeps_the_checked_mark_it_had(qtbot) -> None:
     """
     Given  a row marked as checked

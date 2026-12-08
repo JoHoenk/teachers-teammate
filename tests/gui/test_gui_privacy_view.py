@@ -12,6 +12,7 @@ from teachers_teammate.application.documents import QueueEntry, StageState
 from teachers_teammate.application.anonymization import AnonymizationService
 from teachers_teammate.application.run import RunChecks
 from teachers_teammate.gui import _update_check
+from teachers_teammate.gui import _dialogs
 from teachers_teammate.domain.data_location import SentRecord
 from teachers_teammate.gui.composition import build_main_window
 from teachers_teammate.texts import check as check_text
@@ -355,6 +356,7 @@ def test_the_eye_button_says_while_the_names_are_being_hidden(
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Hide_Names_On_Screen_Hidden_Texts_Are_Not_Editable")
 def test_the_eye_button_makes_the_texts_editable(
     main_window, driver, settings, monkeypatch, tmp_path: Path
 ) -> None:
@@ -385,6 +387,7 @@ def test_the_eye_button_makes_the_texts_editable(
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Hide_Names_On_Screen_On_By_Default")
 def test_personal_information_is_hidden_on_the_first_start(main_window, driver, settings) -> None:
     """
     Given  a window started without any stored choice
@@ -465,6 +468,7 @@ def test_the_string_language_without_spacy_disables_the_choice(
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Hide_Names_On_Screen_Texts_Show_Stand_Ins")
 def test_the_placeholders_arrive_from_the_service(
     main_window, driver, monkeypatch, tmp_path: Path
 ) -> None:
@@ -487,6 +491,50 @@ def test_the_placeholders_arrive_from_the_service(
 
     assert calls == [(RAW, driver.config_panel().values.lookup_language())]
     assert driver.check_page().body.read_view.toPlainText() == ANONYMIZED
+
+
+@pytest.mark.gui
+@pytest.mark.criterion("Hide_Names_On_Screen_Texts_Show_Stand_Ins")
+@pytest.mark.parametrize(
+    ("sent", "sent_text"),
+    [
+        (SentRecord(provider="ollama", names_hidden=2, hiding_on=True), ANONYMIZED),
+        (SentRecord(provider="ollama", names_hidden=0, hiding_on=False), ""),
+        (None, ""),
+    ],
+    ids=["sent-hidden", "sent-as-written", "no-record"],
+)
+def test_every_text_of_a_proofread_document_carries_the_stand_ins(
+    main_window, driver, monkeypatch, tmp_path: Path, sent: SentRecord | None, sent_text: str
+) -> None:
+    """
+    Given  a proofread document, whatever was sent of its names, and names hidden on screen
+    When   it is open in the Check tab
+    Then   what was read, the corrections and the final text show stand-ins and no name
+    """
+
+    def _hide(_self, text, _language, _config=None):
+        for stand_in, name in MAPPING.items():
+            text = text.replace(name, stand_in)
+        return text, MAPPING
+
+    monkeypatch.setattr(AnonymizationService, "anonymize_text", _hide)
+    _open_document(
+        main_window,
+        monkeypatch,
+        tmp_path,
+        RAW,
+        CORRECTED,
+        sent=sent,
+        sent_text=sent_text,
+    )
+    wait_until(lambda: not driver.check_page().masking.pending)
+    body = driver.check_page().body
+
+    for view in (body.read_view, body.marked_view, body.final_view):
+        shown = view.toPlainText()
+        assert all(stand_in in shown for stand_in in MAPPING)
+        assert not any(name in shown for name in MAPPING.values())
 
 
 @pytest.mark.gui
@@ -520,6 +568,7 @@ def test_changing_the_language_updates_the_privacy_availability(
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Language_Model_Download_Used_Without_A_Restart")
 def test_a_finished_download_enables_the_setting(main_window, driver, monkeypatch) -> None:
     """
     Given  a window whose model for the document language is not downloaded
@@ -633,6 +682,7 @@ def _record_hooks(main_window) -> tuple[list[str], list[bool], list[bool]]:
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("PII_Anonymization_Before_Correction_Hide_This_Applies_Next_Time")
 def test_hide_this_writes_the_rule_and_hides_the_text_again(
     main_window, driver, monkeypatch, tmp_path: Path
 ) -> None:
@@ -658,6 +708,7 @@ def test_hide_this_writes_the_rule_and_hides_the_text_again(
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("PII_Anonymization_Before_Correction_Hide_This_Applies_Next_Time")
 def test_dont_hide_this_keeps_the_name_in_what_is_sent(
     main_window, driver, monkeypatch, tmp_path: Path
 ) -> None:
@@ -681,18 +732,20 @@ def test_dont_hide_this_keeps_the_name_in_what_is_sent(
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("PII_Anonymization_Before_Correction_Hide_This_Applies_Next_Time")
+@pytest.mark.parametrize("hiding_on", [True, False], ids=["sent-hidden", "sent-as-written"])
 def test_the_line_says_a_rule_applies_to_the_next_proofreading(
-    main_window, driver, monkeypatch, tmp_path: Path
+    main_window, driver, monkeypatch, tmp_path: Path, hiding_on: bool
 ) -> None:
     """
-    Given  a document whose proofreading was stored with its names hidden
+    Given  a stored proofreading, and names hidden on screen
     When   the teacher hides another word
-    Then   the line says the rule applies to the next proofreading, and the box keeps the
-           string that was sent
+    Then   the line says the rule applies to the next proofreading, and the box still shows
+           stand-ins
     """
     _record_anonymize(monkeypatch)
     said, _saved, _changed = _record_hooks(main_window)
-    sent = SentRecord(provider="ollama", names_hidden=1, hiding_on=True)
+    sent = SentRecord(provider="ollama", names_hidden=1, hiding_on=hiding_on)
     _open_document(
         main_window,
         monkeypatch,
@@ -700,11 +753,12 @@ def test_the_line_says_a_rule_applies_to_the_next_proofreading(
         RAW,
         CORRECTED,
         sent=sent,
-        sent_text=ANONYMIZED,
+        sent_text=ANONYMIZED if hiding_on else "",
     )
     wait_until(lambda: not driver.check_page().masking.pending)
 
     driver.check_page().hide_requested.emit("Bernd")
+    wait_until(lambda: not driver.check_page().masking.pending)
 
     assert said == [f"{check_text.hiding_from_now_on('Bernd')} {check_text.NEXT_PROOFREADING_ONLY}"]
     assert driver.check_page().body.read_view.toPlainText() == ANONYMIZED
@@ -761,3 +815,31 @@ def test_the_run_setting_reaches_the_check_tab(main_window, driver) -> None:
 
     assert after is not before
     assert masking.run_hides is after
+
+
+@pytest.mark.gui
+@pytest.mark.criterion("Hide_Names_On_Screen_Exports_Keep_The_Names")
+def test_a_file_exported_while_the_names_are_hidden_holds_the_names(
+    main_window, driver, monkeypatch, tmp_path: Path
+) -> None:
+    """
+    Given  an open document whose names are hidden on screen
+    When   it is exported as a text file
+    Then   the file holds the names
+    """
+    monkeypatch.setattr(
+        AnonymizationService,
+        "anonymize_text",
+        lambda _self, _text, _language, _config=None: (ANONYMIZED, MAPPING),
+    )
+    _open_document(main_window, monkeypatch, tmp_path, RAW)
+    wait_until(lambda: not driver.check_page().masking.pending)
+    assert driver.check_page().body.read_view.toPlainText() == ANONYMIZED
+    out = tmp_path / "exported.txt"
+    monkeypatch.setattr(_dialogs, "save_file", lambda *_a, **_k: out)
+
+    driver.table().selectAll()
+    driver.button(_handles.EXPORT_BUTTON).menu().actions()[1].trigger()
+    wait_until(out.is_file)
+
+    assert out.read_text(encoding="utf-8").strip() == RAW

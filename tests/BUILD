@@ -1037,6 +1037,11 @@ app_test(
 )
 
 app_test(
+    "integration/test_update_check.py",
+    deps = _COMPOSITION_LIB + _PIPELINE_DEPS,
+)
+
+app_test(
     "integration/test_pipeline_preview.py",
     deps = _COMPOSITION_LIB + _RUN_LIB + _PIPELINE_DEPS + _INFRASTRUCTURE_LIB,
 )
@@ -1071,6 +1076,7 @@ app_test(
         ":fake_client_factory",
         ":fake_corrector",
         ":fake_ollama",
+        ":fake_page_reader",
         ":fake_reader",
     ],
 )
@@ -1478,8 +1484,8 @@ app_test(
     ] + _INFRASTRUCTURE_LIB + _TEXTS_LIB,
 )
 
-# Every @pytest.mark.use_case names a UseCase of docs/requirements: a renamed or invented name
-# would drop its tests off the page of test specifications silently.
+# Every criterion, use_case and rule tag names a requirement of docs/requirements: a renamed or
+# invented name would drop its tests off the page of test specifications silently.
 app_test(
     "architecture/test_use_case_names.py",
     data = [
@@ -1509,7 +1515,7 @@ app_test(
     deps = [":test_targets"],
 )
 
-# Every use case and every product rule has a test above the adapter layer.
+# Every criterion, evaluation use case and product rule has a test above the adapter layer.
 app_test(
     "architecture/test_requirement_levels.py",
     data = [
@@ -2526,6 +2532,11 @@ app_test(
     ],
 )
 
+app_test(
+    "tools/test_extract_test_specs.py",
+    deps = ["//tools:extract_test_specs"],
+)
+
 # The diagrams name what the code has: the exception tree, and every diagram a page shows.
 app_test(
     "tools/test_diagrams.py",
@@ -2719,7 +2730,7 @@ _MAIN_WINDOW_DEPS = _GUI_DEPS + _PIPELINE_DEPS + [
 app_test(
     "gui/test_gui_main_window_run.py",
     size = "medium",
-    deps = _RUN_LIB + _MAIN_WINDOW_DEPS + _AI_RESOURCES_LIB,
+    deps = _RUN_LIB + _MAIN_WINDOW_DEPS + _AI_RESOURCES_LIB + _CLI_LIB,
 )
 
 app_test(
@@ -3176,7 +3187,10 @@ app_test(
     "integration/test_pipeline_scenarios.py",
     data = _READER_MODEL_DATA,
     env = _READER_MODEL_ENV,
-    deps = _COMPOSITION_LIB + _RUN_LIB + _PIPELINE_DEPS + _INFRASTRUCTURE_LIB + [":fake_corrector"],
+    deps = _COMPOSITION_LIB + _RUN_LIB + _PIPELINE_DEPS + _INFRASTRUCTURE_LIB + [
+        ":fake_corrector",
+        ":fake_page_reader",
+    ],
 )
 
 app_test(

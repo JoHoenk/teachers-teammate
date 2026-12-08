@@ -184,6 +184,8 @@ class SentKind(StrEnum):
     """Names go out as written, so there is nothing to show but the transcription."""
     HIDDEN_HERE = "hidden_here"
     """A run sends names as written, but the teacher hides them on this screen."""
+    SENT_HIDDEN_HERE = "sent_hidden_here"
+    """A stored proofreading sent names as written, but the teacher hides them on this screen."""
     NAMES_SHOWN = "names_shown"
     """Names are hidden when sent, but the teacher reads them here: hiding is off."""
     UNAVAILABLE = "unavailable"
@@ -224,12 +226,12 @@ def sent_view_of(
     are shown with placeholders.  *preview* is the anonymizer's ``(text, map)`` of the current
     transcription — ``None`` until it arrives, and after a failure, when the names stand in
     what would go out.  A stored proofreading is answered from its own record, so *run_hides*
-    only matters without one.  When a run sends the names as written the box never claims to
-    show what will be sent: it shows the names, or the placeholders the teacher asked for on
+    only matters without one.  When names go out, or went out, as written the box never claims
+    to show them hidden there: it shows the names, or the placeholders the teacher asked for on
     this screen, and says which.
     """
     if doc.has_proofreading:
-        return _stored_view(doc, hiding=hiding)
+        return _stored_view(doc, hiding=available and hiding, preview=preview)
     if not run_hides:
         if not (available and hiding):
             return _shown(doc.transcription, doc, SentKind.AS_WRITTEN)
@@ -241,13 +243,19 @@ def sent_view_of(
     return _anonymized_view(doc, preview, SentKind.WILL_BE_SENT)
 
 
-def _stored_view(doc: CheckDocument, *, hiding: bool) -> SentView:
-    """Return the box for a stored proofreading: what its request carried."""
+def _stored_view(
+    doc: CheckDocument, *, hiding: bool, preview: tuple[str, Mapping[str, str]] | None
+) -> SentView:
+    """Return the box for a stored proofreading: what its request carried, names hidden here."""
     if not _sent_hidden(doc):
-        return _shown(doc.transcription, doc, SentKind.AS_WRITTEN)
-    if hiding:
-        return _shown(doc.sent_text or doc.transcription, doc, SentKind.SENT, doc.sent_map)
-    return _shown(doc.transcription, doc, SentKind.NAMES_SHOWN)
+        if not hiding:
+            return _shown(doc.transcription, doc, SentKind.AS_WRITTEN)
+        return _anonymized_view(doc, preview, SentKind.SENT_HIDDEN_HERE)
+    if not hiding:
+        return _shown(doc.transcription, doc, SentKind.NAMES_SHOWN)
+    if not doc.sent_text:  # a result stored without it: hide the names of the transcription
+        return _anonymized_view(doc, preview, SentKind.SENT)
+    return _shown(doc.sent_text, doc, SentKind.SENT, doc.sent_map)
 
 
 def _anonymized_view(

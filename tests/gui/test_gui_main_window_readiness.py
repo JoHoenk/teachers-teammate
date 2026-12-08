@@ -20,6 +20,7 @@ from teachers_teammate.domain.requirements import (
 )
 from teachers_teammate.gui import _dialogs, _handles, _theme
 from teachers_teammate.gui import _readiness_controller as readiness_controller_module
+from teachers_teammate.gui._dependency_guard_dialog import DependencyGuardDialog
 from teachers_teammate.gui._background import pending_background_tasks, wait_for_background_tasks
 from teachers_teammate.gui._queue_model import QueueModel
 from teachers_teammate.domain.run_events import FileSeconds, FileDone
@@ -45,6 +46,7 @@ from teachers_teammate.texts import fixes as fixes_text
 from teachers_teammate.texts import main_window as win_text
 from teachers_teammate.texts import run as run_text
 from tests.conftest import make_config
+from tests.e2e._drivers import MainWindowDriver
 
 from ._gui_harness import (
     DummyWorker,
@@ -79,6 +81,7 @@ from tests.gui._main_window_helpers import (
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Multi_Provider_Stage_Configuration_Missing_Key_Is_Named")
 def test_the_line_names_a_missing_key_and_its_button_opens_the_key_row(
     qtbot, ready_window, monkeypatch
 ) -> None:
@@ -753,3 +756,33 @@ def test_the_time_left_is_estimated_for_the_steps_the_run_really_runs(
     assert choices.reading_model == "glm-ocr:q8_0"
     assert choices.writing_model == ""
     assert choices.review_model == ""
+
+
+@pytest.mark.criterion("PII_Anonymization_Before_Correction_Missing_Name_Model_Stops_The_Start")
+@pytest.mark.gui
+def test_a_missing_name_model_is_named_above_run_and_no_run_starts(
+    qtbot, ready_window, workers, monkeypatch, tmp_path: Path
+) -> None:
+    """
+    Given  a requirement check that finds no name detection model for the language
+    When   the line above Run is read and Run is pressed
+    Then   the line names what to install, and no run starts
+    """
+    issue = RequirementIssue(IssueKind.NAME_DETECTION_MISSING, models=("de_core_news_sm",))
+    _preflight_returns(monkeypatch, RunPreflight(stage="anonymizer", stage_issues=(issue,)))
+    driver = MainWindowDriver(ready_window)
+    cfg = make_config(tmp_path, language="German", anonymization_enabled=True)
+    monkeypatch.setattr(driver.config_panel().values, "to_config", lambda: cfg)
+    monkeypatch.setattr(driver.config_panel().values, "lookup_language", lambda: "German")
+    ready_window.queue.set_queue([queue_entry(str(tmp_path / "a.png"), "a.png")])
+    driver.table().selectRow(0)
+    shown: list[DependencyGuardDialog] = []
+    monkeypatch.setattr(DependencyGuardDialog, "exec", lambda self: shown.append(self))
+
+    driver.config_panel().refresh_data_flow()
+    qtbot.waitUntil(lambda: fixes_text.name_model_missing("German") in _line(ready_window))
+    driver.click_run()
+    qtbot.waitUntil(lambda: bool(shown), timeout=3000)
+
+    assert [found.kind for found in shown[0].issues] == [IssueKind.NAME_DETECTION_MISSING]
+    assert workers == []

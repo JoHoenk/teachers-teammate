@@ -24,7 +24,6 @@ from teachers_teammate.domain.hardware_profile import (
 from teachers_teammate.domain.model_fit import Suitability, rate_model
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_choose_profile_carries_the_computers_memory_but_not_for_a_remote_server() -> None:
     """
     Given  a local computer with a 16 GB card and 32 GB of memory, and a remote Ollama server
@@ -54,7 +53,6 @@ def test_choose_profile_carries_the_computers_memory_but_not_for_a_remote_server
     assert (no_gpu.profile, no_gpu.system_memory_gb) == (HardwareProfile.CPU, 16.0)
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 @pytest.mark.parametrize(
     ("gpus", "apple", "remote", "expected_profile", "expected_reason"),
     [
@@ -100,6 +98,7 @@ def test_choose_profile_carries_the_computers_memory_but_not_for_a_remote_server
         ([("RTX 4090", 24.0)], None, True, HardwareProfile.CARD_8GB, DetectionReason.REMOTE_SERVER),
     ],
 )
+@pytest.mark.criterion("Model_Recommendation_By_Hardware_Computer_Has_A_Type")
 def test_choose_profile_thresholds(
     gpus: list,
     apple: float | None,
@@ -117,7 +116,6 @@ def test_choose_profile_thresholds(
     assert detection.reason is expected_reason
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_choose_profile_reports_largest_gpu_details() -> None:
     """
     Given  two GPUs with known memory
@@ -134,7 +132,6 @@ def test_choose_profile_reports_largest_gpu_details() -> None:
     assert detection.other_gpu_names == ("GT 1030",)
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_choose_profile_names_the_further_cards_after_the_one_that_decides() -> None:
     """
     Given  three GPUs, one of them without a readable memory size
@@ -245,7 +242,6 @@ def test_profile_setting_reads_a_value_with_one_rule(
     assert profile_setting(value) is expected
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 @pytest.mark.parametrize(
     ("ram_gb", "expected_profile"),
     [
@@ -254,6 +250,7 @@ def test_profile_setting_reads_a_value_with_one_rule(
         (24.0, HardwareProfile.CARD_16GB),
     ],
 )
+@pytest.mark.criterion("Model_Recommendation_By_Hardware_Computer_Has_A_Type")
 def test_apple_detection_reports_the_real_memory(
     ram_gb: float, expected_profile: HardwareProfile
 ) -> None:
@@ -268,7 +265,6 @@ def test_apple_detection_reports_the_real_memory(
     assert detection.memory_gb == ram_gb
 
 
-@pytest.mark.use_case("Hardware_Profile_Override")
 def test_remote_detection_carries_the_host() -> None:
     """
     Given  an Ollama server on another computer
@@ -283,7 +279,6 @@ def test_remote_detection_carries_the_host() -> None:
     assert detection.gpu_name is None
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 @pytest.mark.parametrize(
     ("system_memory_gb", "expected_reserve"),
     [(8.0, 8.0), (16.0, 8.0), (40.0, 8.0), (48.0, 9.6), (64.0, 12.8)],
@@ -299,7 +294,6 @@ def test_the_system_reserve_is_the_larger_of_8_gb_and_20_percent(
     assert system_reserve_gb(system_memory_gb) == pytest.approx(expected_reserve)
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_the_card_budget_is_the_usable_share_of_the_nominal_card() -> None:
     """
     Given  the three hardware profiles
@@ -312,7 +306,6 @@ def test_the_card_budget_is_the_usable_share_of_the_nominal_card() -> None:
     assert card_budget_gb(HardwareProfile.CPU) == 0.0
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_a_computer_without_a_card_runs_small_models_comfortably_and_others_very_slowly() -> None:
     """
     Given  a computer without a graphics card and 32 GB of main memory
@@ -326,7 +319,6 @@ def test_a_computer_without_a_card_runs_small_models_comfortably_and_others_very
     assert (large.suitability, large.very_slow) == (Suitability.SLOW, True)
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_memory_for_models_is_the_card_plus_what_the_reserve_leaves() -> None:
     """
     Given  an 8gb computer with 16 GB of main memory, and one without a card with 12 GB
@@ -339,7 +331,6 @@ def test_memory_for_models_is_the_card_plus_what_the_reserve_leaves() -> None:
     assert memory_for_models_gb(HardwareProfile.CARD_8GB, None) is None
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_the_detection_reports_the_graphics_memory_models_can_use() -> None:
     """
     Given  detections of a 16 GB card, Apple Silicon with 16 GB, a hand-chosen profile and a
@@ -361,7 +352,6 @@ def test_the_detection_reports_the_graphics_memory_models_can_use() -> None:
     assert plain.card_gb is None
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_a_card_under_seven_gigabytes_is_reported_although_the_profile_is_cpu() -> None:
     """
     Given  a detected 6 GB card, which gives the "cpu" profile

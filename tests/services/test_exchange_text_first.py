@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import logging
 
+import pytest
+
 from teachers_teammate.domain.context_budget import ContextBudget, answers_with_the_same_text
 from teachers_teammate.domain.correction_prompts import (
     CORRECT_SYSTEM,
@@ -515,6 +517,7 @@ def test_step_three_can_be_switched_off() -> None:
     assert result.review.unclear == ()
 
 
+@pytest.mark.criterion("AI_Proofreading_Correction_Corrects_Explains_And_Lists_Unclear")
 def test_an_unclear_expression_is_anchored_on_the_students_text() -> None:
     """
     Given  a model that quotes the corrected text

@@ -16,7 +16,6 @@ def discovery() -> FileDiscovery:
     return FileDiscovery()
 
 
-@pytest.mark.use_case("Batch_OCR_Processing")
 def test_collect_input_files_finds_png(
     tmp_path: Path, sample_png: Path, discovery: FileDiscovery
 ) -> None:
@@ -33,7 +32,6 @@ def test_collect_input_files_finds_png(
     assert any(f.name == "image.png" for f in files)
 
 
-@pytest.mark.use_case("Batch_OCR_Processing")
 def test_collect_input_files_finds_pdf(
     tmp_path: Path, sample_pdf: Path, discovery: FileDiscovery
 ) -> None:
@@ -50,7 +48,6 @@ def test_collect_input_files_finds_pdf(
     assert any(f.name == "doc.pdf" for f in files)
 
 
-@pytest.mark.use_case("Batch_OCR_Processing")
 def test_collect_input_files_finds_jpg(tmp_path: Path, discovery: FileDiscovery) -> None:
     """
     Given  an input directory containing one JPEG file
@@ -67,7 +64,6 @@ def test_collect_input_files_finds_jpg(tmp_path: Path, discovery: FileDiscovery)
     assert any(f.name == "photo.jpg" for f in files)
 
 
-@pytest.mark.use_case("Batch_OCR_Processing")
 def test_collect_input_files_includes_txt(tmp_path: Path, discovery: FileDiscovery) -> None:
     """
     Given  an input directory containing only a .txt file

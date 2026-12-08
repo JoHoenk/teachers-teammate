@@ -78,7 +78,7 @@ def _state(cfg, source: Path):
     return StateRepository(resolve_artifact_dir(cfg.output_dir) / "state").load(source)
 
 
-@pytest.mark.use_case("AI_Proofreading_Correction")
+@pytest.mark.criterion("AI_Proofreading_Correction_Corrects_Explains_And_Lists_Unclear")
 def test_a_proofread_file_stores_the_answer_the_review_and_the_word_file(
     tmp_path: Path, server: FakeOllama
 ) -> None:
@@ -107,7 +107,7 @@ def test_a_proofread_file_stores_the_answer_the_review_and_the_word_file(
     assert sent.model == MODEL
 
 
-@pytest.mark.use_case("AI_Proofreading_Correction")
+@pytest.mark.criterion("AI_Proofreading_Correction_Missing_Parts_Are_Said")
 def test_an_answer_without_explanations_is_stored_with_a_warning(
     tmp_path: Path, server: FakeOllama
 ) -> None:
@@ -137,7 +137,7 @@ def test_an_answer_without_explanations_is_stored_with_a_warning(
     assert state.answer_warnings
 
 
-@pytest.mark.use_case("Config_Aware_Cache_Reuse")
+@pytest.mark.criterion("Config_Aware_Cache_Reuse_Unchanged_Run_Asks_Nothing_Again")
 def test_a_second_run_of_the_same_file_sends_no_request(tmp_path: Path, server: FakeOllama) -> None:
     """
     Given  a file that was proofread once
@@ -162,7 +162,6 @@ def test_a_second_run_of_the_same_file_sends_no_request(tmp_path: Path, server: 
 
 
 @pytest.mark.rule("A_Stopped_File_Is_Not_A_Failure")
-@pytest.mark.use_case("AI_Proofreading_Correction")
 def test_a_stop_during_the_exchange_leaves_the_file_stopped(
     tmp_path: Path, server: FakeOllama
 ) -> None:
@@ -190,3 +189,54 @@ def test_a_stop_during_the_exchange_leaves_the_file_stopped(
     assert state is not None
     assert state.correction_done is False
     assert not state.answer_text
+
+
+@pytest.mark.criterion("AI_Proofreading_Correction_Long_Text_Is_Joined")
+def test_a_long_text_is_proofread_in_parts_and_stored_as_one(
+    tmp_path: Path, server: FakeOllama
+) -> None:
+    """
+    Given  a text far longer than one request holds
+    When   the pipeline runs
+    Then   the model is asked several times, and one corrected text with one review is stored
+    """
+    server.answer_chats(ProofreadingAnswers(edits=(("habe", "hat"),)))
+    cfg = _config(tmp_path, server.url, docx_enabled=False)
+    source = cfg.input_dir / "essay.txt"
+    long_text = "\n\n".join(f"{RAW} {number}." for number in range(100))
+    source.write_text(long_text, encoding="utf-8")
+
+    assert _run(cfg) == 0
+
+    state = _state(cfg, source)
+    assert state is not None
+    steps_per_part = 3
+    assert len(server.chats()) > steps_per_part
+    assert state.answer_text.count("hat laut") == 100
+    assert state.review is not None
+    assert len(state.review.edits) == 100
+    assert fits(state.review, Text.parse(long_text, "plain").plain)
+
+
+@pytest.mark.criterion("AI_Proofreading_Correction_Corrections_Only")
+def test_corrections_only_stores_a_corrected_text_and_no_review(
+    tmp_path: Path, server: FakeOllama
+) -> None:
+    """
+    Given  a run set to corrections only
+    When   the pipeline runs
+    Then   the model is asked once, and the corrected text is stored without explanations or an
+           unclear list
+    """
+    server.answer_chats(ProofreadingAnswers(edits=(("habe", "hat"),)))
+    cfg = _config(tmp_path, server.url, docx_enabled=False, correction_output="text")
+    source = cfg.input_dir / "essay.txt"
+    source.write_text(RAW, encoding="utf-8")
+
+    assert _run(cfg) == 0
+
+    state = _state(cfg, source)
+    assert state is not None
+    assert state.answer_text == CORRECTED
+    assert state.review is None
+    assert len(server.chats()) == 1

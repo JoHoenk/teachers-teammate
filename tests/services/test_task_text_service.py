@@ -89,7 +89,7 @@ def _marks(source: Path, tmp_path: Path) -> list[str]:
     return list(state.task_marks)
 
 
-@pytest.mark.use_case("Leave_The_Printed_Text_Alone")
+@pytest.mark.criterion("Leave_The_Printed_Text_Alone_Needs_Three_Documents")
 def test_one_worksheet_is_marked_in_every_document(tmp_path: Path) -> None:
     """
     Given  three documents whose header and task line repeat above the student's own answer
@@ -121,6 +121,7 @@ def test_a_line_the_teacher_called_not_task_is_left_to_the_proofreading(tmp_path
     assert all(_marks(file, tmp_path) == [f"{HEADER}\n{TASK}"] for file in files[1:])
 
 
+@pytest.mark.criterion("Leave_The_Printed_Text_Alone_Needs_Three_Documents")
 def test_fewer_than_three_documents_detect_nothing(tmp_path: Path) -> None:
     """
     Given  two documents that carry the same header and task line

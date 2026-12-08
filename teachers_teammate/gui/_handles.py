@@ -17,6 +17,8 @@ from __future__ import annotations
 RUN_BUTTON = "runButton"
 STOP_BUTTON = "stopButton"
 EXPORT_BUTTON = "exportButton"
+EXPORT_ENTRY_PREFIX = "export_"
+"""Each entry of the *Export* button's menu, followed by the value of its kind."""
 MAIN_TABS = "mainTabs"
 RESULTS_TABLE = "resultsTable"
 OPEN_DOCUMENT = "openDocument"

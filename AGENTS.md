@@ -57,8 +57,8 @@ Dependencies point inward: domain ← application ← infrastructure, presentati
 - The one request at start is the release check (`check_for_updates`, on by default): it asks
   GitHub for a newer version, sends nothing about the teacher or the documents.
 - The Ollama network search only on a user action; `ollama_url` changes only by the teacher's
-  choice. The Setup Assistant writes only keys Settings or the main window own and never turns
-  anything off.
+  choice. The Setup Assistant writes only keys Settings or the main window own and switches a
+  step off only when the teacher's answer asks for it.
 
 **Where code goes**
 - No discovery or availability logic in GUI or CLI: it goes in the owning service.
@@ -151,8 +151,8 @@ Dependencies point inward: domain ← application ← infrastructure, presentati
 - A run's narrative in a test is `tests/fakes/recorded_events.py:RecordedEvents`; a test checks
   events, not sentences. The lines a teacher reads are held to the byte by
   `tests/integration/test_run_narrative.py`.
-- A teacher-visible change adds or updates its `UseCase` and its criteria in
-  `docs/requirements/`, and its tests carry `use_case`. A test of a product rule carries `rule`.
+- A teacher-visible change adds or updates its criteria in `docs/requirements/`; its tests carry
+  `criterion`. A test of a product rule carries `rule`.
 - Real reader models only in tests marked `needs_reader_models`; others use `fake_reader_store`. No
   test touches the network. GUI: pytest-qt.
 - An invariant of the text arithmetic is a property test with a strategy from

@@ -620,6 +620,7 @@ def _handwritten_local(driver: Driver) -> None:
 # ── S1: the whole way through ─────────────────────────────────────────────────
 
 
+@pytest.mark.criterion("Recommended_Models_On_First_Start_Pre_Selects_And_Lists")
 def test_s1_handwritten_pages_are_set_up_on_this_computer(walkthrough) -> None:
     """
     Given  a first run from the Tools menu, an empty Ollama server and a 16 GB computer
@@ -664,6 +665,7 @@ def test_s1_handwritten_pages_are_set_up_on_this_computer(walkthrough) -> None:
 # ── S2: a working choice is kept ──────────────────────────────────────────────
 
 
+@pytest.mark.criterion("Recommended_Models_On_First_Start_Run_Again_Keeps_My_Answers")
 def test_s2_running_the_assistant_again_changes_nothing(walkthrough) -> None:
     """
     Given  a window that was just set up, so the server now holds the models it pulled
@@ -685,6 +687,7 @@ def test_s2_running_the_assistant_again_changes_nothing(walkthrough) -> None:
 # ── S3: a first start, typed texts, the address typed on the Local AI page ────
 
 
+@pytest.mark.criterion("Recommended_Models_On_First_Start_Assistant_Opens_By_Itself")
 def test_s3_first_start_with_typed_texts_asks_for_the_writing_model_only(walkthrough) -> None:
     """
     Given  a computer without an ocr.toml, so the first-start timer opens the assistant
@@ -865,6 +868,7 @@ def held_keys(services: AppServices) -> dict[str, str | None]:
     return {env_key: services.keys.held(env_key) for env_key in env_keys if env_key}
 
 
+@pytest.mark.criterion("Recommended_Models_On_First_Start_Nothing_Before_Set_Up")
 def test_s8_cancel_on_the_summary_changes_nothing(walkthrough) -> None:
     """
     Given  a window that was set up before, so ocr.toml holds a working choice

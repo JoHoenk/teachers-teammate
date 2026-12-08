@@ -25,6 +25,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from teachers_teammate.domain.evaluation import EvaluationOutcome
+from teachers_teammate.domain.page_preparation import PreparationRecipe, PreparedPage
 from teachers_teammate.domain.proofreading.result import CorrectionOutcome
 from teachers_teammate.domain.run_events import (
     FileDone,
@@ -49,6 +50,7 @@ from teachers_teammate.application.run import RunBatch
 from teachers_teammate.infrastructure.state_repository import StateRepository
 from teachers_teammate.infrastructure.storage_root import document_stem, resolve_artifact_dir
 from tests.conftest import make_config, pipeline_dependencies, with_settings
+from tests.fakes.fake_page_reader import FakePagePreparer, FakePageReader
 from tests.fakes.fake_corrector import FakeCorrector
 from tests.fakes.fake_ollama import UNREACHABLE_URL, FakeOllama
 from tests.fakes.fake_reader import mock_reader
@@ -82,7 +84,6 @@ def _place_image(input_dir: Path, name: str = "page.png", *, shadow: bool = Fals
 # ── RunBatch.run() happy path ───────────────────────────────────────────
 
 
-@pytest.mark.use_case("Batch_OCR_Processing")
 def test_pipeline_run_processes_image_and_persists_ocr_state(tmp_path: Path) -> None:
     """
     Given  one PNG in input_dir and a mocked PpOcrProcessor returning "hello world"
@@ -186,7 +187,7 @@ def test_pipeline_run_returns_1_on_ocr_failure(tmp_path: Path) -> None:
     assert rc == 1
 
 
-@pytest.mark.use_case("Batch_OCR_Processing")
+@pytest.mark.criterion("Batch_OCR_Processing_Mixed_Folder_Runs_The_Ticked_Steps")
 def test_pipeline_run_processes_multiple_files(tmp_path: Path) -> None:
     """
     Given  three PNG files in input_dir and a mocked OCR processor
@@ -227,7 +228,7 @@ def test_pipeline_run_processes_multiple_files(tmp_path: Path) -> None:
     assert repo.load(cfg.input_dir / "c.png") is not None
 
 
-@pytest.mark.use_case("Selective_Queue_Execution")
+@pytest.mark.criterion("Selective_Queue_Execution_Run_Selected_Takes_The_Selection")
 def test_pipeline_run_processes_selected_sources_only(tmp_path: Path) -> None:
     """
     Given  three PNG files and a run given a single file path
@@ -265,7 +266,7 @@ def test_pipeline_run_processes_selected_sources_only(tmp_path: Path) -> None:
     assert repo.load(cfg.input_dir / "c.png") is None
 
 
-@pytest.mark.use_case("Selective_Queue_Execution")
+@pytest.mark.criterion("Selective_Queue_Execution_Run_Selected_Takes_The_Selection")
 def test_pipeline_selected_sources_disambiguate_duplicate_basenames(tmp_path: Path) -> None:
     """
     Given  two files with the same basename in different subdirectories
@@ -344,7 +345,7 @@ def test_pipeline_run_returns_1_when_any_file_fails(tmp_path: Path) -> None:
     assert rc == 1
 
 
-@pytest.mark.use_case("Batch_OCR_Processing")
+@pytest.mark.criterion("Batch_OCR_Processing_Failed_File_Does_Not_End_The_Run")
 def test_each_failing_stage_fails_its_own_file_and_the_run_goes_on(tmp_path: Path) -> None:
     """
     Given  three images whose reading, proofreading and anonymization fail in turn
@@ -421,7 +422,7 @@ def test_each_failing_stage_fails_its_own_file_and_the_run_goes_on(tmp_path: Pat
     assert reasons["anonymize.png"] == "Personal info removal failed: no name model"
 
 
-@pytest.mark.use_case("Config_Aware_Cache_Reuse")
+@pytest.mark.criterion("Config_Aware_Cache_Reuse_Unchanged_Run_Asks_Nothing_Again")
 def test_pipeline_cache_reuses_ocr_when_input_hash_unchanged(tmp_path: Path) -> None:
     """
     Given  one PNG already processed once
@@ -475,7 +476,6 @@ def test_pipeline_cache_reuses_ocr_when_input_hash_unchanged(tmp_path: Path) -> 
     second_ocr.process_image.assert_not_called()
 
 
-@pytest.mark.use_case("Preview_Preprocessing")
 def test_pipeline_persists_preview_artifact_for_none_preprocess(tmp_path: Path) -> None:
     """
     Given  preprocess_method='none' and one image input
@@ -518,7 +518,6 @@ def test_pipeline_persists_preview_artifact_for_none_preprocess(tmp_path: Path) 
     assert Path(state.preview_img).exists()
 
 
-@pytest.mark.use_case("Preview_Preprocessing")
 def test_pipeline_reports_progress_and_keeps_original_for_the_automatic_preparation(
     tmp_path: Path,
 ) -> None:
@@ -580,7 +579,7 @@ def test_pipeline_reports_progress_and_keeps_original_for_the_automatic_preparat
     assert Path(state.original_img).exists()
 
 
-@pytest.mark.use_case("Stage_Specific_Rerun")
+@pytest.mark.criterion("Config_Aware_Cache_Reuse_Reading_Settings_Read_Again")
 def test_pipeline_reruns_ocr_when_preprocess_method_changes(tmp_path: Path) -> None:
     """
     Given  a file processed once with preprocess_method='none'
@@ -635,7 +634,6 @@ def test_pipeline_reruns_ocr_when_preprocess_method_changes(tmp_path: Path) -> N
     second_ocr.process_image.assert_called_once()
 
 
-@pytest.mark.use_case("DOCX_Report_Export")
 def test_pipeline_keeps_output_dir_docx_only(tmp_path: Path) -> None:
     """
     Given  a normal run with DOCX output enabled
@@ -874,6 +872,8 @@ def test_pipeline_stops_when_stop_event_is_set_before_first_file(tmp_path: Path)
     mock_proc.process_image.assert_not_called()
 
 
+@pytest.mark.criterion("Stop_A_Run_First_Click_Finishes_The_File")
+@pytest.mark.criterion("Stop_A_Run_Not_An_Error")
 def test_pipeline_stop_after_file_finishes_the_first_image_and_reports_the_rest(
     tmp_path: Path,
 ) -> None:
@@ -925,6 +925,7 @@ def test_pipeline_stop_after_file_finishes_the_first_image_and_reports_the_rest(
     assert "  - second.png" in recorded.texts()
 
 
+@pytest.mark.criterion("Stop_A_Run_Not_An_Error")
 def test_pipeline_stop_now_during_ocr_keeps_nothing_half_done(tmp_path: Path) -> None:
     """
     Given  "Stop now" pressed while the first image is being read
@@ -987,7 +988,7 @@ def test_pipeline_stop_now_during_ocr_keeps_nothing_half_done(tmp_path: Path) ->
 # ── Correction path ────────────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("AI_Proofreading_Correction")
+@pytest.mark.criterion("AI_Proofreading_Correction_Corrects_Explains_And_Lists_Unclear")
 def test_pipeline_run_with_correction_persists_correction_state(tmp_path: Path) -> None:
     """
     Given  correction enabled and a mocked corrector returning "corrected text"
@@ -1036,7 +1037,7 @@ def test_pipeline_run_with_correction_persists_correction_state(tmp_path: Path) 
 # ── DOCX path ──────────────────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("DOCX_Report_Export")
+@pytest.mark.criterion("DOCX_Report_Export_Run_Writes_One_Per_Document")
 def test_pipeline_run_with_docx_creates_docx_file(tmp_path: Path) -> None:
     """
     Given  DOCX output enabled (docx_enabled=True) and a mocked OCR processor
@@ -1078,7 +1079,7 @@ def test_pipeline_run_with_docx_creates_docx_file(tmp_path: Path) -> None:
 # ── Ollama reachability check ──────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Service_Availability_Check")
+@pytest.mark.criterion("Service_Availability_Check_Run_Asks_Again_As_It_Starts")
 def test_pipeline_run_returns_1_when_ollama_unreachable(tmp_path: Path) -> None:
     """
     Given  ocr_engine='ollama' and Ollama refuses the connection
@@ -1108,7 +1109,7 @@ def test_pipeline_run_returns_1_when_ollama_unreachable(tmp_path: Path) -> None:
     assert rc == 1
 
 
-@pytest.mark.use_case("Service_Availability_Check")
+@pytest.mark.criterion("Service_Availability_Check_Run_Asks_Again_As_It_Starts")
 def test_pipeline_run_returns_1_when_ocr_model_not_in_ollama(tmp_path: Path) -> None:
     """
     Given  ocr_engine='ollama', model='my-model', but Ollama only has 'other-model'
@@ -1140,7 +1141,6 @@ def test_pipeline_run_returns_1_when_ocr_model_not_in_ollama(tmp_path: Path) -> 
     assert rc == 1
 
 
-@pytest.mark.use_case("Service_Availability_Check")
 def test_pipeline_run_proceeds_when_ollama_model_found(tmp_path: Path) -> None:
     """
     Given  ocr_engine='ollama', model 'my-model' is available, OCR mock returns text
@@ -1179,7 +1179,6 @@ def test_pipeline_run_proceeds_when_ollama_model_found(tmp_path: Path) -> None:
     assert rc == 0
 
 
-@pytest.mark.use_case("Service_Availability_Check")
 def test_a_failing_model_check_ends_the_run_without_contacting_a_server(tmp_path: Path) -> None:
     """
     Given  ocr_engine='ollama' and an injected model check that refuses
@@ -1335,7 +1334,6 @@ def test_pipeline_refuses_online_ocr_engine_even_for_text_files(tmp_path: Path) 
 # ── run_preview_only ───────────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Preview_Preprocessing")
 def test_pipeline_run_preview_only_saves_preprocessed_images(tmp_path: Path) -> None:
     """
     Given  one PNG in input_dir and the automatic preparation
@@ -1540,7 +1538,6 @@ def test_cleanup_tmp_preserves_files_in_debug_mode(
 # ── Ollama model-check warnings (OllamaClient.check_model, via run()) ──────
 
 
-@pytest.mark.use_case("Service_Availability_Check")
 def test_check_ollama_prints_warning_for_non_vision_model(tmp_path: Path) -> None:
     """
     Given  ocr_engine='ollama', model available, but families contains no clip/vision
@@ -1799,7 +1796,7 @@ def test_pipeline_run_preview_only_prints_failed_files(tmp_path: Path) -> None:
 # ── Ollama model-check error tolerance (OllamaClient.check_model, via run()) ─
 
 
-@pytest.mark.use_case("Service_Availability_Check")
+@pytest.mark.criterion("Service_Availability_Check_Failing_Check_Stops_Nothing")
 def test_check_ollama_request_exception_is_silent(tmp_path: Path) -> None:
     """
     Given  the ollama client's show()/ps() calls raise during the model check
@@ -1855,7 +1852,7 @@ def test_check_ollama_request_exception_is_silent(tmp_path: Path) -> None:
 # ── Batch mixed-type processing (UC1) ────────────────────────────────────
 
 
-@pytest.mark.use_case("Batch_OCR_Processing")
+@pytest.mark.criterion("Batch_OCR_Processing_Mixed_Folder_Runs_The_Ticked_Steps")
 def test_pipeline_batch_mixed_types_all_processed(tmp_path: Path) -> None:
     """
     Given  a PNG file and a TXT file in the same input directory
@@ -1899,7 +1896,7 @@ def test_pipeline_batch_mixed_types_all_processed(tmp_path: Path) -> None:
     assert txt_state.reading == "plain text content"
 
 
-@pytest.mark.use_case("Batch_OCR_Processing")
+@pytest.mark.criterion("Batch_OCR_Processing_Failed_File_Does_Not_End_The_Run")
 def test_pipeline_batch_failure_does_not_stop_remaining_files(tmp_path: Path) -> None:
     """
     Given  two PNG files where OCR fails on the first and succeeds on the second
@@ -1943,7 +1940,6 @@ def test_pipeline_batch_failure_does_not_stop_remaining_files(tmp_path: Path) ->
 # ── Selective queue (UC4) ────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Selective_Queue_Execution")
 def test_a_run_given_a_missing_file_skips_it_and_reads_nothing(tmp_path: Path) -> None:
     """
     Given  one PNG in input_dir and a run given a path that does not exist
@@ -1974,7 +1970,7 @@ def test_a_run_given_a_missing_file_skips_it_and_reads_nothing(tmp_path: Path) -
     mock_proc.process_image.assert_not_called()
 
 
-@pytest.mark.use_case("Selective_Queue_Execution")
+@pytest.mark.criterion("Selective_Queue_Execution_Run_Selected_Takes_The_Selection")
 def test_a_run_given_two_of_three_files_processes_exactly_those_two(tmp_path: Path) -> None:
     """
     Given  three images, one of them in a subfolder, and a run given the other two
@@ -2016,7 +2012,6 @@ def test_a_run_given_two_of_three_files_processes_exactly_those_two(tmp_path: Pa
 # ── Config hash isolation (UC6) ──────────────────────────────────────────
 
 
-@pytest.mark.use_case("Config_Aware_Cache_Reuse")
 def test_pipeline_ocr_and_correction_not_rerun_when_only_evaluation_config_changes(
     tmp_path: Path,
 ) -> None:
@@ -2094,7 +2089,7 @@ def test_pipeline_ocr_and_correction_not_rerun_when_only_evaluation_config_chang
 # ── Multi-provider (UC8) ──────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Multi_Provider_Stage_Configuration")
+@pytest.mark.criterion("Multi_Provider_Stage_Configuration_Each_Step_Names_Its_Model")
 def test_pipeline_run_with_different_providers_per_stage_produces_full_state(
     tmp_path: Path,
 ) -> None:
@@ -2169,7 +2164,6 @@ def _run_with_ocr_output(tmp_path: Path, output: str, **config_overrides):
     return cfg, mock_proc
 
 
-@pytest.mark.use_case("Batch_OCR_Processing")
 def test_pipeline_stores_layout_html_as_markdown(tmp_path: Path) -> None:
     """
     Given  an OCR engine that answers with Chandra-style layout HTML
@@ -2315,7 +2309,6 @@ def _state_of(cfg, name: str):
     )
 
 
-@pytest.mark.use_case("Preview_Preprocessing")
 def test_a_scanned_pdf_keeps_every_prepared_page(tmp_path: Path, sample_multipage_pdf) -> None:
     """
     Given  a three-page scanned PDF
@@ -2342,7 +2335,6 @@ def test_a_scanned_pdf_keeps_every_prepared_page(tmp_path: Path, sample_multipag
     ]
 
 
-@pytest.mark.use_case("Preview_Preprocessing")
 def test_a_second_run_keeps_the_pages_of_the_first(tmp_path: Path, sample_multipage_pdf) -> None:
     """
     Given  a document already recognized with three pages
@@ -2377,7 +2369,6 @@ def test_a_second_run_keeps_the_pages_of_the_first(tmp_path: Path, sample_multip
     assert all(Path(page).exists() for page in state.page_images)
 
 
-@pytest.mark.use_case("Preview_Preprocessing")
 def test_a_shorter_document_drops_the_pages_it_no_longer_has(
     tmp_path: Path, sample_multipage_pdf
 ) -> None:
@@ -2402,7 +2393,6 @@ def test_a_shorter_document_drops_the_pages_it_no_longer_has(
     assert not (artifact_dir / f"{document_stem(cfg.input_dir / 'essay.pdf')}_p3.png").exists()
 
 
-@pytest.mark.use_case("Preview_Preprocessing")
 def test_two_documents_of_one_name_keep_their_own_pages(
     tmp_path: Path, sample_multipage_pdf
 ) -> None:
@@ -2438,7 +2428,6 @@ def test_two_documents_of_one_name_keep_their_own_pages(
     assert set(pages[0]).isdisjoint(pages[1])
 
 
-@pytest.mark.use_case("Preview_Preprocessing")
 def test_a_text_layer_pdf_keeps_every_page_and_an_image_one(tmp_path: Path) -> None:
     """
     Given  a two-page PDF read from its text layer and a single image
@@ -2463,7 +2452,6 @@ def test_a_text_layer_pdf_keeps_every_page_and_an_image_one(tmp_path: Path) -> N
     assert len(image_state.pages) == 1
 
 
-@pytest.mark.use_case("Preview_Preprocessing")
 def test_a_scanned_pdf_keeps_the_original_of_every_page(
     tmp_path: Path, sample_multipage_pdf
 ) -> None:
@@ -2497,7 +2485,6 @@ def test_a_scanned_pdf_keeps_the_original_of_every_page(
     assert state.original_img == state.original_images[0]
 
 
-@pytest.mark.use_case("Preview_Preprocessing")
 def test_a_shorter_document_drops_the_originals_it_no_longer_has(
     tmp_path: Path, sample_multipage_pdf
 ) -> None:
@@ -2529,7 +2516,6 @@ def test_a_shorter_document_drops_the_originals_it_no_longer_has(
     assert not (artifact_dir / f"{stem}_o3.png").exists()
 
 
-@pytest.mark.use_case("Preview_Preprocessing")
 def test_a_document_without_preparation_keeps_no_original(tmp_path: Path, sample_pdf: Path) -> None:
     """
     Given  a scanned PDF and no preprocessing step
@@ -2547,7 +2533,6 @@ def test_a_document_without_preparation_keeps_no_original(tmp_path: Path, sample
     assert state.original_img == ""
 
 
-@pytest.mark.use_case("Preview_Preprocessing")
 def test_a_document_named_like_an_intermediate_keeps_its_pages(
     tmp_path: Path, sample_multipage_pdf
 ) -> None:
@@ -2586,3 +2571,74 @@ def test_a_run_reports_its_speed_samples_to_the_store_it_is_given(tmp_path: Path
     pipeline = RunBatch(cfg, [], dependencies=pipeline_dependencies(tmp_path, samples=store))
 
     assert pipeline._deps.samples is store
+
+
+@pytest.mark.criterion("Selective_Queue_Execution_Finished_Files_Are_Not_Processed_Again")
+def test_a_file_finished_before_a_stop_is_not_read_again(tmp_path: Path) -> None:
+    """
+    Given  a run over two scans that was stopped after its first one
+    When   the run is started again
+    Then   only the second page is read
+    """
+    cfg = make_config(tmp_path, docx_enabled=False)
+    for name in ("a.png", "b.png"):
+        _place_image(cfg.input_dir, name)
+    stop_after_file = threading.Event()
+    reader = FakePageReader(("text",), on_read=lambda _page: stop_after_file.set())
+
+    def run(stop_after_file: threading.Event | None = None):
+        return RunBatch(
+            cfg,
+            FileDiscovery().collect_input_files(cfg),
+            dependencies=pipeline_dependencies(tmp_path, page_reader=reader),
+            stop_after_file_event=stop_after_file,
+        ).run()
+
+    first = run(stop_after_file)
+    second = run()
+
+    assert first.not_started == ("b.png",)
+    assert second.exit_code == 0
+    assert len(reader.calls) == 2
+
+
+class _LosingPreparer(FakePagePreparer):
+    """Names a prepared page that is not there for the scan called ``a.png``."""
+
+    def prepare(self, image: Path, recipe: PreparationRecipe) -> PreparedPage:
+        page = super().prepare(image, recipe)
+        if image.name != "a.png":
+            return page
+        return PreparedPage(path=image.with_name("gone.png"), steps=page.steps)
+
+
+@pytest.mark.criterion("Batch_OCR_Processing_Gone_Page_Fails_Its_File")
+def test_a_page_that_is_gone_fails_its_file_and_a_stored_text_is_still_used(
+    tmp_path: Path,
+) -> None:
+    """
+    Given  two scans, the prepared page of the first gone before it can be read
+    When   the pipeline runs, and again after the stored page of the second is deleted
+    Then   the first file fails each time unread, and the second keeps its stored text
+    """
+    cfg = make_config(tmp_path, docx_enabled=False)
+    for name in ("a.png", "b.png"):
+        _place_image(cfg.input_dir, name)
+    reader = FakePageReader(("text of b",))
+
+    def run():
+        with patch("teachers_teammate.composition.RecipePreparer", return_value=_LosingPreparer()):
+            return RunBatch(
+                cfg,
+                FileDiscovery().collect_input_files(cfg),
+                dependencies=pipeline_dependencies(tmp_path, page_reader=reader),
+            ).run()
+
+    first = run()
+    for stored in resolve_artifact_dir(cfg.output_dir).rglob("*.png"):
+        stored.unlink()
+    second = run()
+
+    assert (first.failed, first.succeeded) == (("a.png",), ("b.png",))
+    assert (second.failed, second.succeeded) == (("a.png",), ("b.png",))
+    assert len(reader.calls) == 1

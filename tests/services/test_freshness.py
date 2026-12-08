@@ -288,7 +288,7 @@ def test_ocr_config_hash_changes_with_engine(tmp_path: Path) -> None:
     assert svc_a._ocr_config_hash(_PDF) != svc_b._ocr_config_hash(_PDF)
 
 
-@pytest.mark.use_case("Config_Aware_Cache_Reuse")
+@pytest.mark.criterion("Config_Aware_Cache_Reuse_Proofreading_Settings_Keep_The_Reading")
 def test_correction_config_hash_independent_of_ocr_engine(tmp_path: Path) -> None:
     """
     Given  two services differing only in ocr_engine (all correction params identical)
@@ -438,7 +438,7 @@ def test_ocr_config_hash_independent_of_correction_provider(tmp_path: Path) -> N
     assert svc_a._ocr_config_hash(_PDF) == svc_b._ocr_config_hash(_PDF)
 
 
-@pytest.mark.use_case("Multi_Provider_Stage_Configuration")
+@pytest.mark.criterion("Multi_Provider_Stage_Configuration_Each_Step_Names_Its_Model")
 def test_three_stage_hashes_are_all_different_when_providers_differ(tmp_path: Path) -> None:
     """
     Given  ocr_engine='ppocr', correction_provider='openai', evaluate_provider='anthropic'
@@ -475,7 +475,6 @@ def test_ocr_config_hash_changes_with_temperature(tmp_path: Path) -> None:
     assert svc_a._ocr_config_hash(_PDF) != svc_b._ocr_config_hash(_PDF)
 
 
-@pytest.mark.use_case("Config_Aware_Cache_Reuse")
 @pytest.mark.parametrize(
     "mutate",
     [
@@ -485,6 +484,7 @@ def test_ocr_config_hash_changes_with_temperature(tmp_path: Path) -> None:
     ],
     ids=["pdf_render_dpi", "method", "engine_output"],
 )
+@pytest.mark.criterion("Config_Aware_Cache_Reuse_Reading_Settings_Read_Again")
 def test_ocr_config_hash_changes_with_each_preprocessing_field(
     tmp_path: Path, mutate: Callable[[OcrConfig], OcrConfig]
 ) -> None:

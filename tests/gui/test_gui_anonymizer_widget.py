@@ -498,7 +498,7 @@ def test_dialog_patterns_accessible_regardless_of_collapse_state(qtbot) -> None:
 
 
 @pytest.mark.gui
-@pytest.mark.use_case("Privacy_Preview_Diff")
+@pytest.mark.criterion("Privacy_Preview_Diff_Compares_With_Marks")
 def test_dialog_run_preview_populates_output_and_mapping(qtbot) -> None:
     """
     Given  the app service returns anonymized text and a placeholder mapping

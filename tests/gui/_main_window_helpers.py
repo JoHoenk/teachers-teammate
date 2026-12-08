@@ -254,11 +254,16 @@ def _detection() -> HardwareDetection:
 
 
 @pytest.fixture
-def ready_window(qtbot, monkeypatch) -> MainWindow:
+def ready_window(qtbot, monkeypatch, workers) -> MainWindow:
     """A MainWindow whose readiness check is the real one (the shared fixture silences it)."""
     monkeypatch.setattr(MainWindow, "_load_toml_if_present", lambda self: None)
     no_update_check(monkeypatch)
-    win = build_main_window(app_service=real_service(), worker_factory=DummyWorker)
+
+    def _worker(config, files=None, run_service=None) -> DummyWorker:
+        workers.append(DummyWorker(config, files, run_service))
+        return workers[-1]
+
+    win = build_main_window(app_service=real_service(), worker_factory=_worker)
     qtbot.addWidget(win)
     return win
 

@@ -5,8 +5,10 @@ from __future__ import annotations
 import dataclasses
 from pathlib import Path
 import shutil
+import sys
 from teachers_teammate.domain.hardware_profile import HardwareProfileSetting
 from teachers_teammate.domain.stages import Stage
+from teachers_teammate.application.ports import NameHider
 from unittest.mock import MagicMock, patch
 import pytest
 from teachers_teammate.application.correction_options import proofreading_prompts
@@ -310,6 +312,7 @@ def test_check_document_answers_for_a_stored_document_and_none_without_one(
 
 
 @pytest.mark.parametrize(("scan_marks", "served"), [(True, 1), (False, 0)])
+@pytest.mark.criterion("Show_Where_A_Sentence_Was_Read_Can_Be_Switched_Off")
 def test_check_document_serves_the_places_only_with_scan_marks_on(
     tmp_path: Path, scan_marks: bool, served: int
 ) -> None:
@@ -375,13 +378,14 @@ def test_expected_cache_keys_never_probe_this_computer(tmp_path: Path, monkeypat
     )
 
 
+@pytest.mark.criterion("Privacy_Preview_Diff_Uses_A_Runs_Settings")
 def test_describe_sent_texts_shows_the_cached_text_that_a_run_sends(tmp_path: Path) -> None:
     """
     Given  a run that anonymized a file's text through the shared cache
     When   describe_sent_texts() is asked what that file's proofreading receives
     Then   it reports the same anonymized text, with one spaCy pass in total
     """
-    anonymizer = MagicMock()
+    anonymizer = MagicMock(spec=NameHider)
     anonymizer.anonymize.return_value = ("[PERSON_1] wrote", {"[PERSON_1]": "Anna"})
     svc, source = _svc_with_document(tmp_path, reading="Anna wrote")
     config = with_settings(
@@ -473,7 +477,7 @@ def test_describe_sent_texts_carries_the_notes_for_the_ai(tmp_path: Path) -> Non
     assert all("Year 9" not in prompt for _step, prompt in sent.instructions)
 
 
-@pytest.mark.use_case("Keep_Worked_On_Corrections")
+@pytest.mark.criterion("Keep_Worked_On_Corrections_Run_Asks_Once")
 def test_worked_on_documents_lists_a_stale_proofreading_the_teacher_worked_on(
     tmp_path: Path,
 ) -> None:
@@ -506,7 +510,6 @@ def test_worked_on_documents_lists_a_stale_proofreading_the_teacher_worked_on(
     assert result.empty is False
 
 
-@pytest.mark.use_case("Keep_Worked_On_Corrections")
 def test_worked_on_documents_asks_nothing_about_a_proofreading_a_run_does_not_replace(
     tmp_path: Path,
 ) -> None:
@@ -531,7 +534,7 @@ def test_worked_on_documents_asks_nothing_about_a_proofreading_a_run_does_not_re
     assert result.unanswered == ()
 
 
-@pytest.mark.use_case("Keep_Worked_On_Corrections")
+@pytest.mark.criterion("Keep_Worked_On_Corrections_Run_Asks_Once")
 def test_worked_on_documents_does_not_ask_again_after_keep_my_changes(tmp_path: Path) -> None:
     """
     Given  a document whose corrections the teacher changed and then kept over these settings
@@ -559,7 +562,6 @@ def test_worked_on_documents_does_not_ask_again_after_keep_my_changes(tmp_path: 
     assert result.unanswered == ()
 
 
-@pytest.mark.use_case("Keep_Worked_On_Corrections")
 def test_worked_on_documents_names_corrections_that_belong_to_no_stored_answer(
     tmp_path: Path,
 ) -> None:
@@ -588,7 +590,7 @@ def test_worked_on_documents_names_corrections_that_belong_to_no_stored_answer(
     assert reading_only.unbound == ()
 
 
-@pytest.mark.use_case("Keep_Worked_On_Corrections")
+@pytest.mark.criterion("Keep_Worked_On_Corrections_Run_Asks_Once")
 def test_worked_on_documents_names_a_transcription_the_teacher_fixed(tmp_path: Path) -> None:
     """
     Given  a document whose transcription the teacher fixed
@@ -609,7 +611,6 @@ def test_worked_on_documents_names_a_transcription_the_teacher_fixed(tmp_path: P
     assert result.transcribed == (source,)
 
 
-@pytest.mark.use_case("Keep_Worked_On_Corrections")
 def test_worked_on_documents_is_empty_without_work(tmp_path: Path) -> None:
     """
     Given  a proofread document the teacher did nothing to
@@ -653,3 +654,38 @@ def test_a_reading_made_with_other_settings_is_not_a_recognised_file(tmp_path: P
 
     assert svc.documents.recognised_files(made, [source]) == {source}
     assert svc.documents.recognised_files(now, [source]) == set()
+
+
+@pytest.mark.criterion("Privacy_Preview_Diff_Asks_No_Service")
+def test_describe_sent_texts_asks_no_service_for_an_online_run(tmp_path: Path) -> None:
+    """
+    Given  proofreading and content review at an online service, with names removed
+    When   the preview of what would be sent is built for a read document
+    Then   no model of that service is ever built: the text is hidden on this computer
+    """
+    anonymizer = MagicMock()
+    anonymizer.anonymize.return_value = ("[PERSON_1] wrote", {"[PERSON_1]": "Anna"})
+    svc, source = _svc_with_document(tmp_path, reading="Anna wrote")
+    config = with_settings(
+        make_config(tmp_path),
+        correction_enabled=True,
+        correction_provider="openai",
+        evaluation_enabled=True,
+        evaluate_provider="openai",
+        anonymization_enabled=True,
+    )
+    openai = MagicMock(spec=["ChatOpenAI"])
+
+    with (
+        patch.dict(sys.modules, {"langchain_openai": openai}),
+        patch(
+            "teachers_teammate.infrastructure.anonymizer.SpacyAnonymizer", return_value=anonymizer
+        ),
+    ):
+        view = svc.documents.load_view(config, source)
+        assert view is not None
+        report = svc.documents.describe_sent_texts(config, view)
+
+    assert report.sections
+    assert report.has_preview
+    assert openai.mock_calls == []

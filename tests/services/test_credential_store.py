@@ -39,7 +39,8 @@ def _keychain(monkeypatch) -> FakeKeyring:
     return fake
 
 
-@pytest.mark.use_case("Keep_Api_Keys")
+@pytest.mark.criterion("Keep_Api_Keys_Keychain_Or_Own_File")
+@pytest.mark.criterion("Keep_Api_Keys_Remove")
 def test_without_a_keychain_keys_live_in_a_file_of_their_own(credential_file) -> None:
     """
     Given  a computer without a system keychain
@@ -71,6 +72,7 @@ def test_a_key_saved_by_an_earlier_session_is_read_from_the_file(credential_file
 
 
 @pytest.mark.skipif(os.name != "posix", reason="a file mode is a POSIX notion")
+@pytest.mark.criterion("Keep_Api_Keys_Keychain_Or_Own_File")
 def test_the_key_file_is_readable_by_its_user_only(credential_file, monkeypatch) -> None:
     """
     Given  a key saved on a computer without a keychain
@@ -85,7 +87,7 @@ def test_the_key_file_is_readable_by_its_user_only(credential_file, monkeypatch)
     assert json.loads(path.read_text(encoding="utf-8")) == {"OPENAI_API_KEY": "sk-1"}
 
 
-@pytest.mark.use_case("Keep_Api_Keys")
+@pytest.mark.criterion("Keep_Api_Keys_Keychain_Or_Own_File")
 def test_with_a_keychain_keys_go_there_and_not_into_the_file(keychain, credential_file) -> None:
     """
     Given  a working system keychain, and an old plain-text copy of the key in the key file
@@ -103,7 +105,7 @@ def test_with_a_keychain_keys_go_there_and_not_into_the_file(keychain, credentia
     assert store.get("OPENAI_API_KEY") == "sk-new"
 
 
-@pytest.mark.use_case("Keep_Api_Keys")
+@pytest.mark.criterion("Keep_Api_Keys_Refused_By_The_Keychain")
 def test_a_keychain_that_refuses_the_write_does_not_lose_the_key(
     monkeypatch, credential_file
 ) -> None:
@@ -121,7 +123,7 @@ def test_a_keychain_that_refuses_the_write_does_not_lose_the_key(
     assert CredentialStore().get("OPENAI_API_KEY") == "sk-1"
 
 
-@pytest.mark.use_case("Keep_Api_Keys")
+@pytest.mark.criterion("Keep_Api_Keys_Remove")
 def test_removing_forgets_the_key_in_both_places(keychain, credential_file) -> None:
     """
     Given  a key in the keychain and a plain copy in the key file
@@ -197,7 +199,7 @@ def test_a_provider_without_a_stored_key_is_not_asked_again(monkeypatch) -> None
     assert store.asked == ["OPENAI_API_KEY"]
 
 
-@pytest.mark.use_case("Keep_Api_Keys")
+@pytest.mark.criterion("Keep_Api_Keys_Environment_Wins")
 def test_a_key_in_the_environment_wins_over_the_stored_one(keychain, monkeypatch) -> None:
     """
     Given  a key in the keychain and another one set in the environment before the app started
@@ -524,7 +526,7 @@ def test_a_key_file_others_could_read_is_made_private_by_the_next_save(credentia
     assert path.stat().st_mode & 0o777 == 0o600
 
 
-@pytest.mark.use_case("Keep_Api_Keys")
+@pytest.mark.criterion("Keep_Api_Keys_Cannot_Be_Saved")
 def test_a_key_that_cannot_be_written_is_reported_not_dropped(credential_file, monkeypatch) -> None:
     """
     Given  no keychain, and a key file that cannot be written
@@ -561,6 +563,7 @@ def test_a_keychain_save_reports_an_older_plain_copy_it_cannot_delete(
         CredentialStore().set("OPENAI_API_KEY", "sk-new")
 
 
+@pytest.mark.criterion("Keep_Api_Keys_Remove")
 def test_forgetting_every_key_goes_on_past_one_that_fails(
     keychain, credential_file, monkeypatch
 ) -> None:

@@ -111,7 +111,7 @@ def _proofreading_config(tmp_path: Path, **overrides: object):
 # ── The transcription is what is proofread ─────────────────────────────────
 
 
-@pytest.mark.use_case("AI_Proofreading_Correction")
+@pytest.mark.criterion("AI_Proofreading_Correction_Asked_With_My_Settings")
 def test_a_proofreading_is_made_from_the_teachers_transcription(tmp_path: Path) -> None:
     """
     Given  a run that only reads the texts, then the teacher fixes both transcriptions and
@@ -153,7 +153,8 @@ def test_a_proofreading_is_made_from_the_teachers_transcription(tmp_path: Path) 
 # ── The reading is frozen while the teacher's transcription is there ───────
 
 
-@pytest.mark.use_case("Config_Aware_Cache_Reuse")
+@pytest.mark.criterion("Config_Aware_Cache_Reuse_Reading_Settings_Read_Again")
+@pytest.mark.criterion("Keep_Worked_On_Corrections_Reading_Change_Leaves_Them")
 def test_a_changed_reading_setting_does_not_read_a_fixed_transcription_again(
     tmp_path: Path,
 ) -> None:
@@ -190,7 +191,7 @@ def test_a_changed_reading_setting_does_not_read_a_fixed_transcription_again(
 # ── Worked-on corrections are kept by default ──────────────────────────────
 
 
-@pytest.mark.use_case("Config_Aware_Cache_Reuse")
+@pytest.mark.criterion("Keep_Worked_On_Corrections_Each_Answer_Does_What_It_Says")
 def test_a_changed_proofreading_setting_keeps_corrections_the_teacher_worked_on(
     tmp_path: Path,
 ) -> None:
@@ -230,7 +231,6 @@ def test_a_changed_proofreading_setting_keeps_corrections_the_teacher_worked_on(
 # ── A proofreading remembers the transcription it was made from ────────────
 
 
-@pytest.mark.use_case("Config_Aware_Cache_Reuse")
 def test_a_proofreading_made_from_a_transcription_that_is_gone_is_stale(
     tmp_path: Path,
 ) -> None:
@@ -263,7 +263,7 @@ def test_a_proofreading_made_from_a_transcription_that_is_gone_is_stale(
 # ── Outputs are snapshots of the current texts ─────────────────────────────
 
 
-@pytest.mark.use_case("DOCX_Report_Export")
+@pytest.mark.criterion("DOCX_Report_Export_Export_Writes_Current_Texts")
 def test_the_outputs_carry_the_teachers_texts(tmp_path: Path) -> None:
     """
     Given  a proofread document whose transcription and corrections the teacher changed
@@ -305,7 +305,7 @@ def test_the_outputs_carry_the_teachers_texts(tmp_path: Path) -> None:
 # ── An emptied cache keeps the transcription, not the corrections ──────────
 
 
-@pytest.mark.use_case("Config_Aware_Cache_Reuse")
+@pytest.mark.criterion("Keep_Worked_On_Corrections_My_Work_Is_Stored_Apart")
 def test_an_emptied_cache_proofreads_the_teachers_transcription(tmp_path: Path) -> None:
     """
     Given  a proofreading the teacher corrected, and then the results cache is emptied
@@ -370,8 +370,8 @@ def _reading_config(tmp_path: Path, **overrides: object):
     return make_config(tmp_path, **settings)
 
 
-@pytest.mark.use_case("Config_Aware_Cache_Reuse")
 @pytest.mark.parametrize("recognition_enabled", [True, False])
+@pytest.mark.criterion("Keep_Worked_On_Corrections_Reading_Change_Leaves_Them")
 def test_an_emptied_cache_does_not_read_a_scan_the_teacher_transcribed(
     tmp_path: Path, recognition_enabled: bool
 ) -> None:
@@ -403,7 +403,7 @@ def test_an_emptied_cache_does_not_read_a_scan_the_teacher_transcribed(
     assert texts.transcription.source == "the essay"
 
 
-@pytest.mark.use_case("Config_Aware_Cache_Reuse")
+@pytest.mark.criterion("Keep_Worked_On_Corrections_Reading_Change_Leaves_Them")
 def test_a_changed_reading_setting_does_not_read_a_scan_whose_corrections_were_worked_on(
     tmp_path: Path,
 ) -> None:

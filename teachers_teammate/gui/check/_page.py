@@ -106,6 +106,7 @@ _SENT_CAPTIONS: dict[SentKind, str] = {
     SentKind.WILL_BE_SENT: check_text.WILL_BE_SENT_CAPTION,
     SentKind.AS_WRITTEN: check_text.NAMES_SENT_AS_WRITTEN,
     SentKind.HIDDEN_HERE: check_text.NAMES_HIDDEN_HERE_CAPTION,
+    SentKind.SENT_HIDDEN_HERE: check_text.NAMES_SENT_HIDDEN_HERE_CAPTION,
     SentKind.NAMES_SHOWN: check_text.NAMES_SHOWN_CAPTION,
     SentKind.UNAVAILABLE: check_text.NAMES_NOT_HIDDEN_CAPTION,
 }
@@ -115,6 +116,7 @@ _SHOWS_SENT = (
     SentKind.SENT,
     SentKind.WILL_BE_SENT,
     SentKind.HIDDEN_HERE,
+    SentKind.SENT_HIDDEN_HERE,
     SentKind.WORKING,
 )
 

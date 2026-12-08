@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import logging
 import math
+import os
 from pathlib import Path
+import time
 from teachers_teammate.domain.install_item import InstallItem, InstallKind
+from teachers_teammate.gui._preprocess_preview import PreprocessPreview
 from teachers_teammate.gui.composition import build_main_window
 from teachers_teammate.messages import detail
 
@@ -24,6 +27,7 @@ from teachers_teammate.application.ai_resources import (
 from teachers_teammate.application.run import RunChecks, RunPreflight
 from teachers_teammate.application.settings import SettingsService
 from teachers_teammate.infrastructure.settings_store import TomlSettingsFile
+from teachers_teammate.infrastructure.storage_root import resolve_artifact_dir
 from teachers_teammate.settings_schema import DEFAULTS, LoadedSettings
 from teachers_teammate.exceptions import ConfigFileParseError
 from teachers_teammate.messages import config_file_not_utf8
@@ -246,6 +250,7 @@ def test_cancel_in_settings_changes_nothing(main_window, driver, monkeypatch) ->
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Hardware_Profile_Override_Everywhere_The_Same")
 def test_ok_in_settings_persists_a_profile_change_to_ocr_toml(
     main_window, driver, monkeypatch, tmp_path: Path
 ) -> None:
@@ -300,7 +305,7 @@ def test_restore_all_resets_the_panel_and_saves(main_window, driver, monkeypatch
 
 
 @pytest.mark.gui
-@pytest.mark.use_case("Remember_Sending_Answers")
+@pytest.mark.criterion("Remember_Sending_Answers_Restore_Defaults_Forgets")
 def test_restore_all_also_forgets_the_remembered_answers_and_the_hide_choice(
     main_window, monkeypatch
 ) -> None:
@@ -684,6 +689,7 @@ def test_the_stats_poll_only_while_the_monitor_is_visible(qtbot, main_window) ->
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("System_Resource_Monitoring_Time_Per_File")
 def test_the_chart_collects_a_run_while_the_monitor_is_hidden(main_window) -> None:
     """
     Given  a hidden System Monitor
@@ -875,6 +881,7 @@ def test_main_window_load_toml_if_present_loads_values(qtbot, monkeypatch, tmp_p
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Recommended_Models_On_First_Start_Assistant_Opens_By_Itself")
 def test_the_setup_assistant_is_offered_once_after_an_update(qtbot, monkeypatch, tmp_path) -> None:
     """
     Given  a saved setup and a store that has not seen this app version
@@ -986,6 +993,7 @@ def test_main_window_drag_enter_event_accepts_urls(main_window) -> None:
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Selective_Queue_Execution_Folder_Lists_Its_Files")
 def test_main_window_drop_event_sets_input_dir(main_window, driver, monkeypatch, tmp_path) -> None:
     """
     Given  a drop event with a directory path URL
@@ -1008,22 +1016,26 @@ def test_main_window_drop_event_sets_input_dir(main_window, driver, monkeypatch,
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Preview_Preprocessing_No_Page_Asks_For_One")
 def test_main_window_on_preprocess_preview_no_source_user_cancels(
     main_window, driver, monkeypatch, tmp_path
 ) -> None:
     """
-    Given  input dir has no images and user cancels the file dialog
-    When   PreprocessPreview.request is called
-    Then   method returns without error and nothing is prepared
+    Given  a documents folder without a scan and nothing selected
+    When   a preview of the image preparation is asked for and the file dialog is cancelled
+    Then   the teacher was asked for a page once
     """
     from teachers_teammate.config import OcrConfig  # noqa: PLC0415
 
     monkeypatch.setattr(driver.config_panel(), "get_input_dir", lambda: str(tmp_path))
-    monkeypatch.setattr(_dialogs, "pick_file", lambda *_a, **_k: None)
-    main_window._preprocess_preview.request(
+    asked: list[object] = []
+    monkeypatch.setattr(_dialogs, "pick_file", lambda _parent, picker: asked.append(picker))
+
+    main_window.findChild(PreprocessPreview).request(
         OcrConfig(preprocess_method=PreprocessMethod.NONE)
-    )  # should not raise
-    assert not main_window._preprocess_preview._busy
+    )
+
+    assert len(asked) == 1
 
 
 @pytest.mark.gui
@@ -1159,7 +1171,7 @@ def _window_reading_config(qtbot, monkeypatch, config_path: Path) -> MainWindow:
 
 
 @pytest.mark.gui
-@pytest.mark.use_case("Remember_Sending_Answers")
+@pytest.mark.criterion("Remember_Sending_Answers_Kept_On_This_Computer")
 def test_a_remembered_answer_survives_a_restart_outside_the_settings_file(
     qtbot, monkeypatch, tmp_path: Path
 ) -> None:
@@ -1183,7 +1195,7 @@ def test_a_remembered_answer_survives_a_restart_outside_the_settings_file(
 
 
 @pytest.mark.gui
-@pytest.mark.use_case("Remember_Sending_Answers")
+@pytest.mark.criterion("Remember_Sending_Answers_Kept_On_This_Computer")
 def test_an_answer_left_in_the_window_store_moves_to_its_file_once(
     qtbot, monkeypatch, tmp_path: Path
 ) -> None:
@@ -1209,6 +1221,7 @@ def test_an_answer_left_in_the_window_store_moves_to_its_file_once(
     assert MainWindowDriver(restarted).remembered_flows() == {old.fingerprint, new.fingerprint}
 
 
+@pytest.mark.criterion("Recommended_Models_On_First_Start_Assistant_Opens_By_Itself")
 def test_a_settings_file_from_the_installer_is_still_a_first_start(
     qtbot, monkeypatch, tmp_path: Path
 ) -> None:
@@ -1244,7 +1257,7 @@ def test_a_settings_file_from_the_installer_is_still_a_first_start(
     assert MainWindowDriver(win).config_panel().values["check_for_updates"] is False
 
 
-@pytest.mark.use_case("Recommended_Models_On_First_Start")
+@pytest.mark.criterion("Recommended_Models_On_First_Start_Nothing_Before_Set_Up")
 def test_first_start_selects_best_models_for_profile(qtbot, monkeypatch, tmp_path: Path) -> None:
     """
     Given  a first start (no ocr.toml) on a detected 16 GB machine
@@ -1272,7 +1285,7 @@ def test_first_start_selects_best_models_for_profile(qtbot, monkeypatch, tmp_pat
     assert f'ocr_model = "{DEFAULT_OCR_MODEL}"' in saved
 
 
-@pytest.mark.use_case("Recommended_Models_On_First_Start")
+@pytest.mark.criterion("Model_Recommendation_By_Hardware_Type_Never_Changes_My_Model")
 def test_existing_config_models_untouched(qtbot, monkeypatch, tmp_path: Path) -> None:
     """
     Given  an existing ocr.toml with a custom model
@@ -1317,7 +1330,6 @@ def test_existing_config_models_untouched(qtbot, monkeypatch, tmp_path: Path) ->
     assert detect_calls == []
 
 
-@pytest.mark.use_case("Recommended_Models_On_First_Start")
 def test_first_start_non_ollama_correction_provider_untouched(
     qtbot, monkeypatch, tmp_path: Path
 ) -> None:
@@ -1344,7 +1356,7 @@ def test_first_start_non_ollama_correction_provider_untouched(
     assert settings["ocr_model"] == DEFAULT_OCR_MODEL  # ocr provider still updated
 
 
-@pytest.mark.use_case("Recommended_Models_On_First_Start")
+@pytest.mark.criterion("Recommended_Models_On_First_Start_Nothing_Before_Set_Up")
 def test_cancelling_the_assistant_on_a_first_start_keeps_todays_setup(
     qtbot, monkeypatch, tmp_path: Path
 ) -> None:
@@ -1372,6 +1384,7 @@ def test_cancelling_the_assistant_on_a_first_start_keeps_todays_setup(
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Recommended_Models_On_First_Start_Nothing_Before_Set_Up")
 def test_cancelling_the_assistant_from_the_tools_menu_saves_nothing(
     main_window, monkeypatch
 ) -> None:
@@ -1521,7 +1534,6 @@ def test_the_setup_result_is_applied_without_a_guard_dialog(
     )
 
 
-@pytest.mark.use_case("Recommended_Models_On_First_Start")
 def test_missing_model_dialog_opens_addons_with_models_preselected(
     qtbot, main_window, driver, monkeypatch
 ) -> None:
@@ -1807,3 +1819,148 @@ def test_the_unreadable_settings_file_is_announced_once(qtbot, monkeypatch, tmp_
 
     assert [notice.title for notice in shown] == ["Settings file kept"]
     assert (tmp_path / "ocr.toml").read_text(encoding="utf-8") == "this is not toml"
+
+
+@pytest.mark.criterion("Delete_Stored_Results_Older_Than_At_Start")
+@pytest.mark.gui
+def test_old_stored_results_are_dropped_as_the_window_opens(
+    qtbot, monkeypatch, tmp_path: Path
+) -> None:
+    """
+    Given  "Delete stored results older than" set to 30 days, with one result last written 40 days
+           ago and one written yesterday
+    When   the app starts
+    Then   the old result is gone, the recent one stays, and the status bar says what happened
+    """
+    cfg = make_config(tmp_path)
+    states = resolve_artifact_dir(cfg.output_dir) / "state"
+    stored: dict[str, set[Path]] = {}
+    for name, days in (("old.txt", 40), ("recent.txt", 1)):
+        source = cfg.input_dir / name
+        source.write_text(name, encoding="utf-8")
+        before = set(states.rglob("*.json"))
+        store_document(cfg, source, raw=name)
+        stored[name] = set(states.rglob("*.json")) - before
+        then = time.time() - days * 86_400
+        for record in stored[name]:
+            os.utime(record, (then, then))
+
+    window = _settings_file_window(
+        qtbot, monkeypatch, tmp_path, content=b"results_keep_days = 30\n"
+    )
+
+    assert stored["old.txt"] and not any(path.exists() for path in stored["old.txt"])
+    assert all(path.exists() for path in stored["recent.txt"])
+    assert MainWindowDriver(window).status()
+
+
+#: The settings of a proofreading step, and the tone of the dot the guide's table gives it.
+_PLACES = {
+    "this computer": ({"correction_provider": "ollama"}, _theme.Tone.SUCCESS),
+    "another computer": (
+        {"correction_provider": "ollama", "ollama_url": "http://192.168.1.9:11434"},
+        _theme.Tone.WARNING,
+    ),
+    "EU service, names hidden": (
+        {"correction_provider": "mistral_eu", "anonymization_enabled": True},
+        _theme.Tone.CAUTION,
+    ),
+    "service outside the EU, names hidden": (
+        {"correction_provider": "openai", "anonymization_enabled": True},
+        _theme.Tone.WARNING,
+    ),
+    "service, names as written": ({"correction_provider": "openai"}, _theme.Tone.ERROR),
+}
+
+
+@pytest.mark.criterion("See_Where_Each_Step_Runs_Dot_Per_Step")
+@pytest.mark.parametrize("place", _PLACES)
+@pytest.mark.gui
+def test_the_dot_of_a_step_says_where_it_runs(main_window, driver, place: str) -> None:
+    """
+    Given  pages read by the built-in reader and proofreading at one of the five kinds of place
+    When   the window shows the steps
+    Then   the dot of reading is green, and the dot of proofreading has the colour of its place
+    """
+    settings, tone = _PLACES[place]
+    panel = driver.config_panel()
+
+    panel.load_from_dict(
+        {
+            "ocr_engine": "ppocr",
+            "correction_enabled": True,
+            "anonymization_enabled": False,
+            **settings,
+        }
+    )
+
+    reading, _names, proofreading, _review = panel.findChildren(UsesLine)
+    assert _theme.TONE_COLOURS[_theme.Tone.SUCCESS] in reading.text()
+    assert _theme.TONE_COLOURS[tone] in proofreading.text()
+
+
+@pytest.mark.criterion("Multi_Provider_Stage_Configuration_Each_Step_Names_Its_Model")
+@pytest.mark.gui
+def test_each_step_names_its_own_service_and_model(main_window, driver) -> None:
+    """
+    Given  pages read by an Ollama model, proofreading at one online service and content review
+           at another
+    When   the window shows the steps
+    Then   the line under each step names its model, and the online ones their service
+    """
+    panel = driver.config_panel()
+
+    panel.load_from_dict(
+        {
+            "ocr_engine": "ollama",
+            "ocr_model": "scanreader:7b",
+            "correction_enabled": True,
+            "correction_provider": "openai",
+            "correction_model": "writer-model",
+            "evaluation_enabled": True,
+            "evaluate_provider": "anthropic",
+            "evaluate_model": "review-model",
+        }
+    )
+
+    reading, _names, proofreading, review = (line.text() for line in panel.findChildren(UsesLine))
+    assert "scanreader" in reading
+    assert "writer-model" in proofreading
+    assert "OpenAI" in proofreading
+    assert "review-model" in review
+    assert "Anthropic" in review
+
+
+@pytest.mark.gui
+@pytest.mark.criterion("Preview_Preprocessing_Shows_Before_And_After")
+def test_the_preview_shows_the_page_before_and_after(
+    main_window, driver, qtbot, monkeypatch, tmp_path: Path, sample_png: Path
+) -> None:
+    """
+    Given  a documents folder with a scan
+    When   a preview of the image preparation is asked for
+    Then   its window shows the page as it is and the page as it is prepared
+    """
+    from PySide6.QtWidgets import QDialog, QLabel  # noqa: PLC0415
+
+    from teachers_teammate.config import OcrConfig  # noqa: PLC0415
+
+    documents = tmp_path / "documents"
+    documents.mkdir()
+    (documents / "scan.png").write_bytes(sample_png.read_bytes())
+    monkeypatch.setattr(driver.config_panel(), "get_input_dir", lambda: str(documents))
+    shown: list[list[str]] = []
+
+    class _Dialog(QDialog):
+        def exec(self) -> int:
+            shown.append([label.text() for label in self.findChildren(QLabel)])
+            return 0
+
+    monkeypatch.setattr(preprocess_module, "QDialog", _Dialog)
+
+    preview = main_window.findChild(PreprocessPreview)
+    preview.request(OcrConfig(preprocess_method=PreprocessMethod.NONE))
+    qtbot.waitUntil(lambda: bool(shown), timeout=THREAD_WAIT_MS)
+
+    assert "Original" in shown[0]
+    assert "Processed (unchanged)" in shown[0]

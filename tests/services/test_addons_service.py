@@ -90,7 +90,6 @@ def test_get_installation_status_includes_langchain_packages() -> None:
     assert status[InstallItem(InstallKind.LANGCHAIN, "openai")] is False
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_installation_status_compares_normalised_tags() -> None:
     """
     Given  an installed model "llama3.2:latest"

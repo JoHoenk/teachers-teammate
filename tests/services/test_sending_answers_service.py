@@ -33,7 +33,7 @@ class _RefusingAnswers(FakeSendingAnswers):
         raise ConfigFileNotWrittenError(config_file_not_written("sending_answers.json"))
 
 
-@pytest.mark.use_case("Remember_Sending_Answers")
+@pytest.mark.criterion("Remember_Sending_Answers_For_Exactly_These_Settings")
 def test_a_remembered_answer_is_kept_beside_the_others() -> None:
     """
     Given  one remembered answer
@@ -47,7 +47,7 @@ def test_a_remembered_answer_is_kept_beside_the_others() -> None:
     assert store.fingerprints == {_flow("Mistral").fingerprint, _flow("OpenAI").fingerprint}
 
 
-@pytest.mark.use_case("Remember_Sending_Answers")
+@pytest.mark.criterion("Remember_Sending_Answers_Listed_And_Asked_Again")
 def test_keep_only_and_forget_all_take_answers_back() -> None:
     """
     Given  two remembered answers

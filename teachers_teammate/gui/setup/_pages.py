@@ -863,7 +863,7 @@ class PrivacyPage(SetupPage):
         remembered = before if before in models else saved
         chosen = remembered if remembered in models else (system if system in models else "")
         self._extra_model.setCurrentIndex(max(self._extra_model.findData(chosen), 0))
-        # A language that is saved as the extra one stays ticked: the assistant turns nothing off.
+        # A language that is saved as the extra one stays ticked: no answer here asks to drop it.
         # While the saved choice is the automatic one, the computer's own language is suggested,
         # because the students' names are in it whatever the text is written in; "(none)" and
         # a choice the teacher made on this page are kept.

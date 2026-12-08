@@ -350,5 +350,5 @@ something is missing it says what and how to fix it, and exits with `1` without 
 - text files would be written into the input folder: use `-o` with another folder;
 - recognition is off and no queued file has text: add `--recognition` or queue text files.
 
-Too little free memory only warns; `--ignore-memory-check` skips the check. When Ollama is busy with
-another model, the first file waits and a line says so.
+Too little free memory also stops the run; `--ignore-memory-check` runs it anyway. When Ollama is
+busy with another model, the first file waits and a line says so.

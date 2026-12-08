@@ -65,7 +65,6 @@ def stub_service() -> _StubService:
 # ── detection status texts ──────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 @pytest.mark.parametrize(
     ("detection", "expected_fragment"),
     [
@@ -126,7 +125,7 @@ def test_detection_status_text_per_reason(
 # ── editable variant ────────────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
+@pytest.mark.criterion("Model_Recommendation_By_Hardware_Computer_Has_A_Type")
 def test_status_label_shows_gpu_detected_text_after_detection(qtbot, stub_service) -> None:
     """
     Given  an editable selector with a patched service
@@ -140,7 +139,7 @@ def test_status_label_shows_gpu_detected_text_after_detection(qtbot, stub_servic
     assert "NVIDIA GeForce RTX 4060 with 8 GB graphics memory" in widget._status_lbl.text()
 
 
-@pytest.mark.use_case("Hardware_Profile_Override")
+@pytest.mark.criterion("Hardware_Profile_Override_I_Can_Change_It")
 def test_combo_change_emits_setting_changed_with_internal_value(qtbot, stub_service) -> None:
     """
     Given  an editable selector
@@ -155,7 +154,6 @@ def test_combo_change_emits_setting_changed_with_internal_value(qtbot, stub_serv
     assert widget.setting() == "16gb"
 
 
-@pytest.mark.use_case("Hardware_Profile_Override")
 def test_detect_again_calls_detect_hardware_with_refresh(qtbot, stub_service) -> None:
     """
     Given  an editable selector in auto mode
@@ -174,7 +172,7 @@ def test_detect_again_calls_detect_hardware_with_refresh(qtbot, stub_service) ->
     ]
 
 
-@pytest.mark.use_case("Hardware_Profile_Override")
+@pytest.mark.criterion("Hardware_Profile_Override_I_Can_Change_It")
 def test_manual_choice_resolves_without_detection(qtbot, stub_service) -> None:
     """
     Given  an editable selector set to a concrete profile
@@ -198,7 +196,6 @@ def test_manual_choice_resolves_without_detection(qtbot, stub_service) -> None:
 # ── the memory free right now ───────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_the_status_line_names_the_memory_free_right_now(qtbot, stub_service) -> None:
     """
     Given  a computer with 16 GB of memory, 9 GB of it free right now
@@ -224,7 +221,6 @@ def test_the_status_line_names_the_memory_free_right_now(qtbot, stub_service) ->
     qtbot.waitUntil(lambda: stub_service.memory_calls > calls, timeout=5000)
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_a_remote_server_shows_no_free_memory(qtbot, stub_service) -> None:
     """
     Given  Ollama on another computer
@@ -245,7 +241,6 @@ def test_a_remote_server_shows_no_free_memory(qtbot, stub_service) -> None:
     assert "free right now" not in widget._status_lbl.text()
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_the_free_memory_is_not_part_of_the_detection(qtbot, stub_service) -> None:
     """
     Given  a computer whose free memory was read
@@ -271,7 +266,6 @@ def test_the_free_memory_is_not_part_of_the_detection(qtbot, stub_service) -> No
 # ── read-only variant ────────────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Hardware_Profile_Override")
 def test_read_only_variant_shows_suggestions_label(qtbot, stub_service) -> None:
     """
     Given  a read-only selector
@@ -293,7 +287,6 @@ def test_read_only_variant_shows_suggestions_label(qtbot, stub_service) -> None:
 # ── lifetime ────────────────────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_closing_while_detection_runs_is_harmless(qtbot) -> None:
     """
     Given  a selector whose hardware detection is still running
@@ -323,7 +316,6 @@ def test_closing_while_detection_runs_is_harmless(qtbot) -> None:
     assert resolved == []
 
 
-@pytest.mark.use_case("Hardware_Profile_Override")
 def test_same_url_does_not_trigger_a_new_resolution(qtbot, stub_service) -> None:
     """
     Given  a resolved selector in automatic mode
@@ -341,7 +333,6 @@ def test_same_url_does_not_trigger_a_new_resolution(qtbot, stub_service) -> None
     assert len(stub_service.detect_calls) == calls
 
 
-@pytest.mark.use_case("Hardware_Profile_Override")
 def test_manual_choice_ignores_url_changes(qtbot, stub_service) -> None:
     """
     Given  a selector set to a concrete profile
@@ -361,7 +352,6 @@ def test_manual_choice_ignores_url_changes(qtbot, stub_service) -> None:
     assert stub_service.detect_calls == []
 
 
-@pytest.mark.use_case("Hardware_Profile_Override")
 def test_refresh_status_resolves_again_without_probing_again(qtbot, stub_service) -> None:
     """
     Given  a selector in auto mode that resolved once
@@ -380,7 +370,6 @@ def test_refresh_status_resolves_again_without_probing_again(qtbot, stub_service
     ]
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_a_failed_check_is_said_and_logged_not_shown_as_no_suggestion(
     qtbot, stub_service, caplog
 ) -> None:
@@ -420,7 +409,7 @@ def test_a_failed_check_is_said_and_logged_not_shown_as_no_suggestion(
     assert failure not in record.getMessage()
 
 
-@pytest.mark.use_case("Hardware_Profile_Override")
+@pytest.mark.criterion("Hardware_Profile_Override_I_Can_Change_It")
 def test_a_chosen_profile_is_resolved_through_the_service_and_keeps_the_memory(
     qtbot, stub_service
 ) -> None:

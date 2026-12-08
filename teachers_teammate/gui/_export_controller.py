@@ -104,6 +104,8 @@ class ExportController(QObject):
         button.setEnabled(False)
         button.setToolTip(txt.EXPORT_TOOLTIP)
         menu, kinds = build_export_menu(button)
+        for action, kind in kinds.items():
+            action.setObjectName(_handles.EXPORT_ENTRY_PREFIX + kind.value)
         menu.triggered.connect(lambda action: self.on_toolbar_action(kinds[action]))
         button.setMenu(menu)
         self._button = button

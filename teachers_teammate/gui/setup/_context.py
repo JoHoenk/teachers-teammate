@@ -58,7 +58,7 @@ class SetupResult:
     ``settings`` are the Settings-window keys, ``panel`` the main-window ones.  Both are
     applied by the main window, which saves them at once.  ``display_anonymized`` is ``True``
     when the teacher asked to see the names hidden in the texts, and ``None`` when the
-    assistant leaves that view setting alone (it never turns anything off).
+    assistant leaves that view setting alone (it never turns it off).
     """
 
     settings: dict[str, Any]

@@ -168,6 +168,7 @@ def test_the_sidebar_lists_the_seven_pages_in_order(qtbot) -> None:
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Keep_The_Computer_Awake_Switch_Under_General")
 def test_general_is_the_first_page_and_its_value_is_in_the_result(qtbot) -> None:
     """
     Given  the Settings window opened on General
@@ -471,6 +472,7 @@ def test_a_key_waiting_for_its_pause_is_not_written_after_cancel(
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Keep_Api_Keys_Refused_By_The_Keychain")
 def test_ok_stores_a_key_and_warns_when_the_keychain_refused_it(
     qtbot, monkeypatch, no_openai_key, credential_file
 ) -> None:
@@ -536,7 +538,7 @@ def test_remembered_answers_are_written_back_on_ok_only(qtbot) -> None:
 # ── shared state between pages ─────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Hardware_Profile_Override")
+@pytest.mark.criterion("Hardware_Profile_Override_Everywhere_The_Same")
 def test_the_profile_chosen_on_this_computer_reaches_the_other_pages(qtbot) -> None:
     """
     Given  AI models, This computer and Add-ons built, all on the "auto" profile
@@ -566,7 +568,7 @@ def test_the_profile_chosen_on_this_computer_reaches_the_other_pages(qtbot) -> N
     assert window._working["hardware_profile"] == "cpu"
 
 
-@pytest.mark.use_case("Hardware_Profile_Override")
+@pytest.mark.criterion("Hardware_Profile_Override_Everywhere_The_Same")
 def test_a_page_built_after_a_profile_change_starts_with_it(qtbot) -> None:
     """
     Given  the profile changed on This computer before Add-ons was ever opened
@@ -805,7 +807,7 @@ def test_the_change_link_on_add_ons_opens_this_computer(qtbot) -> None:
     assert window.current_page() is SettingsPage.AI_SETUP
 
 
-@pytest.mark.use_case("Runtime_Addon_Installation")
+@pytest.mark.criterion("Runtime_Addon_Installation_Installs_Without_A_Terminal")
 def test_a_package_hint_install_switches_to_add_ons_and_the_hint_goes_after_the_install(
     qtbot, monkeypatch
 ) -> None:

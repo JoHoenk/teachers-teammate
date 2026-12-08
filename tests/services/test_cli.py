@@ -20,6 +20,7 @@ from teachers_teammate.domain.stages import Stage
 from teachers_teammate.infrastructure.settings_store import TomlSettingsFile
 from teachers_teammate.messages import Message, config_file_not_utf8, config_file_unreadable, detail
 from teachers_teammate.settings_schema import LoadedSettings
+from tests.conftest import make_config
 
 
 class _AppServiceStub:
@@ -81,7 +82,8 @@ class _AppServiceStub:
         ),
     ],
 )
-@pytest.mark.use_case("Headless_CLI_Batch")
+@pytest.mark.criterion("Headless_CLI_Batch_Exit_Code")
+@pytest.mark.criterion("Headless_CLI_Batch_Same_Settings_File")
 def test_a_config_file_that_cannot_be_read_stops_the_run(
     content: bytes, said: Callable[[Path], Message], tmp_path: Path, capsys
 ) -> None:
@@ -113,7 +115,6 @@ def _toml_error(text: str) -> str:
 # ── _parse_args ────────────────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 def test_parse_args_defaults() -> None:
     """
     Given  no CLI arguments
@@ -135,7 +136,6 @@ def test_parse_args_defaults() -> None:
     assert args.docx_format == "table"
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 def test_parse_args_explicit_input_output() -> None:
     """
     Given  -i /tmp/in -o /tmp/out
@@ -150,7 +150,6 @@ def test_parse_args_explicit_input_output() -> None:
     assert args.output == "/tmp/out"
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 def test_parse_args_no_recognition_switches_text_recognition_off() -> None:
     """
     Given  no flag, then --no-recognition, then --no-recognition --recognition
@@ -168,7 +167,6 @@ def test_parse_args_no_recognition_switches_text_recognition_off() -> None:
     )
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 def test_parse_args_flags() -> None:
     """
     Given  --recursive --debug --no-correction --no-docx
@@ -187,7 +185,6 @@ def test_parse_args_flags() -> None:
     assert args.docx_enabled is False
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 def test_parse_args_ocr_engine_ppocr() -> None:
     """
     Given  --ocr-engine ppocr
@@ -201,7 +198,6 @@ def test_parse_args_ocr_engine_ppocr() -> None:
     assert args.ocr_engine == "ppocr"
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 def test_parse_args_correction_provider() -> None:
     """
     Given  --correction-provider openai
@@ -215,7 +211,7 @@ def test_parse_args_correction_provider() -> None:
     assert args.correction_provider == "openai"
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
+@pytest.mark.criterion("Headless_CLI_Batch_Same_Settings_File")
 def test_parse_args_extra_defaults_override_builtin() -> None:
     """
     Given  extra_defaults={'language': 'German'}
@@ -232,7 +228,6 @@ def test_parse_args_extra_defaults_override_builtin() -> None:
 # ── --version ──────────────────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 def test_version_prints_the_notice_and_needs_no_folder(capsys, monkeypatch) -> None:
     """
     Given  --version, no input or output folder, and a config file that cannot be read
@@ -276,7 +271,6 @@ def test_version_prints_the_notice_and_needs_no_folder(capsys, monkeypatch) -> N
 # ── main() error paths ─────────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 def test_main_exits_when_no_input_given(tmp_path: Path, monkeypatch) -> None:
     """
     Given  -o <dir> but no -i and no config file in CWD or storage root
@@ -299,7 +293,6 @@ def test_main_exits_when_no_input_given(tmp_path: Path, monkeypatch) -> None:
     assert rc == 1
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 def test_main_exits_when_no_output_and_docx_enabled(tmp_path: Path, monkeypatch) -> None:
     """
     Given  -i <dir> with --docx but no -o and no config file in CWD or storage root
@@ -328,7 +321,6 @@ def test_main_exits_when_no_output_and_docx_enabled(tmp_path: Path, monkeypatch)
     assert rc == 1
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 def test_main_allows_missing_output_when_no_docx(tmp_path: Path, monkeypatch) -> None:
     """
     Given  -i <dir> with --no-docx and no -o and no config file
@@ -364,7 +356,6 @@ def test_main_allows_missing_output_when_no_docx(tmp_path: Path, monkeypatch) ->
     assert captured[0].output_dir == tmp_path
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 def test_the_proofreading_context_flag_reaches_the_config(tmp_path: Path, monkeypatch) -> None:
     """
     Given  --proofreading-context 16384
@@ -405,7 +396,6 @@ def test_the_proofreading_context_flag_reaches_the_config(tmp_path: Path, monkey
     assert captured[0].proofreading.context == "16384"
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 def test_the_proofreading_context_flag_rejects_an_unknown_window() -> None:
     """
     Given  --proofreading-context 4096, which is not on the ladder
@@ -418,7 +408,7 @@ def test_the_proofreading_context_flag_rejects_an_unknown_window() -> None:
         _parse_args(argv=["--proofreading-context", "4096"])
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
+@pytest.mark.criterion("Headless_CLI_Batch_Exit_Code")
 def test_main_exits_when_input_dir_does_not_exist(tmp_path: Path) -> None:
     """
     Given  -i <non-existent path> -o <valid dir>
@@ -438,7 +428,7 @@ def test_main_exits_when_input_dir_does_not_exist(tmp_path: Path) -> None:
     )
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
+@pytest.mark.criterion("Headless_CLI_Batch_Same_Settings_File")
 def test_main_loads_config_file_defaults(tmp_path: Path) -> None:
     """
     Given  a TOML config file with language = 'German' and a valid input dir
@@ -473,7 +463,7 @@ def test_main_loads_config_file_defaults(tmp_path: Path) -> None:
     assert captured[0].language == "German"
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
+@pytest.mark.criterion("Headless_CLI_Batch_Exit_Code")
 def test_main_uses_exit_fn_with_run_cli_result(tmp_path: Path) -> None:
     """
     Given  a valid input/output configuration
@@ -498,7 +488,7 @@ def test_main_uses_exit_fn_with_run_cli_result(tmp_path: Path) -> None:
     assert captured_codes == [1]
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
+@pytest.mark.criterion("Headless_CLI_Batch_Exit_Code")
 def test_main_exits_1_when_config_file_missing(tmp_path: Path) -> None:
     """
     Given  --config pointing to a path that does not exist
@@ -519,7 +509,6 @@ def test_main_exits_1_when_config_file_missing(tmp_path: Path) -> None:
     assert rc == 1
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 def test_parse_args_evaluate_flag() -> None:
     """
     Given  --evaluation and --no-evaluation flags
@@ -537,7 +526,6 @@ def test_parse_args_evaluate_flag() -> None:
     assert args_default.evaluation_enabled is False
 
 
-@pytest.mark.use_case("PII_Anonymization_Before_Correction")
 def test_parse_args_anonymize_flag() -> None:
     """
     Given  --anonymization and --no-anonymization flags
@@ -555,7 +543,6 @@ def test_parse_args_anonymize_flag() -> None:
     assert args_default.anonymization_enabled is False
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 def test_parse_args_correction_notes() -> None:
     """
     Given  --correction-notes 'Year 9, second foreign language'
@@ -569,7 +556,6 @@ def test_parse_args_correction_notes() -> None:
     assert args.correction_notes == "Year 9, second foreign language"
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 def test_parse_args_rejects_the_removed_correction_prompt() -> None:
     """
     Given  --correction-prompt, which the app no longer has
@@ -582,7 +568,6 @@ def test_parse_args_rejects_the_removed_correction_prompt() -> None:
         _parse_args(argv=["--correction-prompt", "my custom prompt"])
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 def test_parse_args_preprocess_method_and_dpi() -> None:
     """
     Given  --preprocess-method none plus --pdf-render-dpi 600
@@ -598,7 +583,6 @@ def test_parse_args_preprocess_method_and_dpi() -> None:
     assert _parse_args(argv=[]).preprocess_method == "auto"
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 @pytest.mark.parametrize("bad", ["0", "-100", "50", "700"])
 def test_parse_args_pdf_dpi_out_of_range_exits(bad: str) -> None:
     """
@@ -612,7 +596,6 @@ def test_parse_args_pdf_dpi_out_of_range_exits(bad: str) -> None:
         _parse_args(argv=["--pdf-render-dpi", bad])
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 @pytest.mark.parametrize(
     "removed",
     [
@@ -638,7 +621,6 @@ def test_the_switches_of_the_old_preparation_are_gone(removed: str) -> None:
         _parse_args(argv=[removed])
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 @pytest.mark.parametrize("old_method", ["grayscale", "clahe", "adaptive_threshold"])
 def test_the_methods_of_the_old_preparation_are_not_choices(old_method: str) -> None:
     """
@@ -652,7 +634,6 @@ def test_the_methods_of_the_old_preparation_are_not_choices(old_method: str) -> 
         _parse_args(argv=["--preprocess-method", old_method])
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 def test_run_cli_propagates_preprocessing_to_config(tmp_path: Path, monkeypatch) -> None:
     """
     Given  --preprocess-method none and a PDF DPI on the command line
@@ -697,7 +678,6 @@ def test_run_cli_propagates_preprocessing_to_config(tmp_path: Path, monkeypatch)
     assert ocr.pdf_render_dpi == 150
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 def test_correction_model_help_names_the_catalog_default(capsys) -> None:
     """
     Given  the CLI help for --correction-model
@@ -713,8 +693,8 @@ def test_correction_model_help_names_the_catalog_default(capsys) -> None:
     assert f"{default_model('ollama')} (ollama)" in help_text
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 @pytest.mark.parametrize("engine", ["langchain", "openai"])
+@pytest.mark.criterion("Multi_Provider_Stage_Configuration_Online_Never_Reads")
 def test_ocr_engine_choices_exclude_online_engines(engine: str, capsys) -> None:
     """
     Given  --ocr-engine naming an online engine
@@ -729,7 +709,6 @@ def test_ocr_engine_choices_exclude_online_engines(engine: str, capsys) -> None:
     assert "invalid choice" in capsys.readouterr().err
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 def test_ocr_provider_option_is_gone(capsys) -> None:
     """
     Given  the removed --ocr-provider option
@@ -744,7 +723,6 @@ def test_ocr_provider_option_is_gone(capsys) -> None:
     assert "unrecognized arguments" in capsys.readouterr().err
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 def test_run_cli_tells_where_documents_are_processed(tmp_path: Path, capsys) -> None:
     """
     Given  a run whose proofreading goes to an online service
@@ -798,7 +776,7 @@ def test_run_cli_tells_where_documents_are_processed(tmp_path: Path, capsys) -> 
     assert "Data leaves this computer" in err
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
+@pytest.mark.criterion("Headless_CLI_Batch_Checks_Before_The_First_File")
 def test_run_cli_refuses_online_text_recognition_before_anything_starts(
     tmp_path: Path, capsys
 ) -> None:
@@ -829,7 +807,8 @@ def test_run_cli_refuses_online_text_recognition_before_anything_starts(
     assert "ERROR: Text recognition must stay on your computer." in capsys.readouterr().err
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
+@pytest.mark.criterion("Headless_CLI_Batch_Checks_Before_The_First_File")
+@pytest.mark.criterion("Service_Availability_Check_Window_And_Command_Line_Ask_The_Same")
 def test_run_cli_says_how_to_download_a_missing_reader(tmp_path: Path, capsys) -> None:
     """
     Given  a preflight blocked because the built-in reader is not downloaded
@@ -856,7 +835,7 @@ def test_run_cli_says_how_to_download_a_missing_reader(tmp_path: Path, capsys) -
     assert service.configs == []
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
+@pytest.mark.criterion("Headless_CLI_Batch_Checks_Before_The_First_File")
 def test_run_cli_names_the_environment_variable_of_a_missing_key(tmp_path: Path, capsys) -> None:
     """
     Given  a preflight blocked by a proofreading provider whose API key is not set
@@ -884,7 +863,7 @@ def test_run_cli_names_the_environment_variable_of_a_missing_key(tmp_path: Path,
     assert service.configs == []
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
+@pytest.mark.criterion("Service_Availability_Check_Window_And_Command_Line_Ask_The_Same")
 def test_run_cli_says_how_to_download_a_missing_ollama_model(tmp_path: Path, capsys) -> None:
     """
     Given  a preflight blocked by a model that is not downloaded in Ollama
@@ -909,7 +888,7 @@ def test_run_cli_says_how_to_download_a_missing_ollama_model(tmp_path: Path, cap
     assert service.configs == []
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
+@pytest.mark.criterion("Headless_CLI_Batch_Checks_Before_The_First_File")
 def test_run_cli_stops_when_ollama_is_not_running(tmp_path: Path, capsys) -> None:
     """
     Given  a preflight that cannot reach the Ollama server, which is installed but not started
@@ -936,7 +915,6 @@ def test_run_cli_stops_when_ollama_is_not_running(tmp_path: Path, capsys) -> Non
     assert service.configs == []
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 def test_run_cli_says_when_the_first_file_waits_for_another_model(tmp_path: Path, capsys) -> None:
     """
     Given  a preflight that found Ollama busy with another model
@@ -960,7 +938,7 @@ def test_run_cli_says_when_the_first_file_waits_for_another_model(tmp_path: Path
     assert len(service.configs) == 1
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
+@pytest.mark.criterion("Headless_CLI_Batch_Checks_Before_The_First_File")
 def test_run_cli_stops_when_no_queued_file_can_be_used_without_recognition(
     tmp_path: Path, capsys
 ) -> None:
@@ -987,7 +965,6 @@ def test_run_cli_stops_when_no_queued_file_can_be_used_without_recognition(
     assert service.configs == []
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 def test_download_reader_flag_downloads_and_exits_without_input(capsys) -> None:
     """
     Given  --download-reader and no input folder
@@ -1013,7 +990,6 @@ def test_download_reader_flag_downloads_and_exits_without_input(capsys) -> None:
     assert "5 of 31 MB" in err
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 def test_download_reader_flag_reports_the_error_sentence(capsys) -> None:
     """
     Given  a download that fails with a sentence
@@ -1034,7 +1010,6 @@ def test_download_reader_flag_reports_the_error_sentence(capsys) -> None:
     assert "ERROR: Could not reach huggingface.co." in capsys.readouterr().err
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 def test_download_page_models_flag_downloads_and_exits_without_input(capsys) -> None:
     """
     Given  --download-page-models and no input folder
@@ -1063,7 +1038,6 @@ def test_download_page_models_flag_downloads_and_exits_without_input(capsys) -> 
     assert "The page models are ready." in err
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 def test_download_page_models_flag_reports_the_error_sentence(capsys) -> None:
     """
     Given  a page-models download that fails with a sentence
@@ -1086,7 +1060,6 @@ def test_download_page_models_flag_reports_the_error_sentence(capsys) -> None:
     assert "ERROR: Could not reach huggingface.co." in capsys.readouterr().err
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 def test_a_run_with_missing_page_models_prints_one_line_and_still_runs(
     tmp_path: Path, capsys
 ) -> None:
@@ -1140,7 +1113,7 @@ class _TextFlagsAppService(_AppServiceStub):
         return RunSummary()
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
+@pytest.mark.criterion("Text_File_Export_As_Written_Or_Anonymized")
 def test_parse_args_text_file_flags() -> None:
     """
     Given  --text, --text-anonymized, a call without them, and both together
@@ -1160,7 +1133,6 @@ def test_parse_args_text_file_flags() -> None:
         _parse_args(argv=["-i", "/in", "-o", "/out", "--text", "--text-anonymized"])
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 def test_run_cli_passes_text_file_flags_to_config(tmp_path: Path) -> None:
     """
     Given  --no-docx --text-anonymized with an output folder
@@ -1198,7 +1170,6 @@ def test_run_cli_passes_text_file_flags_to_config(tmp_path: Path) -> None:
     assert config.output.writes_text_files is True
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 @pytest.mark.parametrize("flag", ["--text", "--text-anonymized"])
 def test_run_cli_text_files_need_an_output_folder(
     tmp_path: Path, monkeypatch, capsys, flag: str
@@ -1225,7 +1196,6 @@ def test_run_cli_text_files_need_an_output_folder(
     assert service.configs == []
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 def test_run_cli_without_an_input_folder_says_how_to_give_one(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1252,7 +1222,6 @@ def test_run_cli_without_an_input_folder_says_how_to_give_one(
     assert service.configs == []
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 def test_run_cli_with_a_missing_input_folder_names_it(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1277,7 +1246,7 @@ def test_run_cli_with_a_missing_input_folder_names_it(
     assert f"ERROR: Input folder does not exist: {missing}" in capsys.readouterr().err
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
+@pytest.mark.criterion("Headless_CLI_Batch_Checks_Before_The_First_File")
 def test_run_cli_refuses_an_output_folder_the_service_rejects(tmp_path: Path, capsys) -> None:
     """
     Given  an application service that refuses the output folder (text files in the inputs)
@@ -1335,6 +1304,7 @@ def test_run_cli_over_no_files_does_not_ask_the_preflight(tmp_path: Path) -> Non
     assert len(service.configs) == 1
 
 
+@pytest.mark.criterion("Headless_CLI_Batch_Little_Memory_Needs_The_Flag")
 def test_run_cli_refuses_a_run_that_would_make_the_computer_swap(tmp_path: Path, capsys) -> None:
     """
     Given  an application service that reports too little free memory for the model
@@ -1360,6 +1330,7 @@ def test_run_cli_refuses_a_run_that_would_make_the_computer_swap(tmp_path: Path,
     assert service.configs == []
 
 
+@pytest.mark.criterion("Headless_CLI_Batch_Little_Memory_Needs_The_Flag")
 def test_run_cli_runs_anyway_when_the_memory_check_is_ignored(tmp_path: Path, capsys) -> None:
     """
     Given  the same memory warning
@@ -1393,7 +1364,7 @@ def test_run_cli_runs_anyway_when_the_memory_check_is_ignored(tmp_path: Path, ca
     assert len(service.configs) == 1
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
+@pytest.mark.criterion("Headless_CLI_Batch_Same_Settings_File")
 def test_parse_args_explanations_flag_overrides_a_config_file_that_turned_them_off() -> None:
     """
     Given  defaults that say correction_output = "text" (as a config file would set them)
@@ -1451,7 +1422,7 @@ def test_run_cli_passes_anonymizer_settings_from_the_config_file(tmp_path: Path)
     assert captured[0].anonymizer.patterns == (("EMAIL", "x@y"),)
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
+@pytest.mark.criterion("Headless_CLI_Batch_Exit_Code")
 def test_a_stopped_run_exits_with_zero(tmp_path: Path) -> None:
     """
     Given  a run that was stopped: one file unfinished, one never started, none failed
@@ -1473,7 +1444,6 @@ def test_a_stopped_run_exits_with_zero(tmp_path: Path) -> None:
     assert rc == 0
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 @pytest.mark.parametrize(
     ("flags", "expected"),
     [([], True), (["--allow-sleep"], False), (["--allow-sleep", "--keep-awake"], True)],
@@ -1502,8 +1472,8 @@ def test_the_keep_awake_flags_reach_the_config(tmp_path: Path, flags, expected) 
     assert captured[0].keep_awake is expected
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 @pytest.mark.parametrize(("flags", "expected"), [([], True), (["--proofread-task-text"], False)])
+@pytest.mark.criterion("Leave_The_Printed_Text_Alone_Can_Be_Switched_Off")
 def test_the_task_text_switch_reaches_the_config(tmp_path: Path, flags, expected) -> None:
     """
     Given  no flag, or --proofread-task-text
@@ -1528,7 +1498,6 @@ def test_the_task_text_switch_reaches_the_config(tmp_path: Path, flags, expected
     assert captured[0].proofreading.skip_task_text is expected
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 @pytest.mark.parametrize(
     ("flags", "expected"),
     [([], True), (["--no-scan-marks"], False), (["--no-scan-marks", "--scan-marks"], True)],
@@ -1557,7 +1526,6 @@ def test_the_scan_marks_flags_reach_the_config(tmp_path: Path, flags, expected) 
     assert captured[0].scan_marks is expected
 
 
-@pytest.mark.use_case("Runtime_Addon_Installation")
 def test_main_injects_the_add_on_folder_before_it_runs(monkeypatch) -> None:
     """
     Given  a wheel install, started through the command line's entry point
@@ -1580,7 +1548,6 @@ def test_main_injects_the_add_on_folder_before_it_runs(monkeypatch) -> None:
     assert calls == ["inject", "log", "run", 7]
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 @pytest.mark.parametrize("bad", ["0", "-5", "86401", "soon"])
 def test_parse_args_ocr_timeout_out_of_range_exits(bad: str) -> None:
     """
@@ -1670,6 +1637,7 @@ def test_an_ollama_that_does_not_answer_names_the_address_flag() -> None:
     assert "--ollama-url" in hint
 
 
+@pytest.mark.criterion("Headless_CLI_Batch_Keys")
 def test_the_command_line_uses_the_key_saved_in_settings(monkeypatch) -> None:
     """
     Given  the key saved in Settings, which the store keeps, and none in the environment
@@ -1698,7 +1666,6 @@ def test_the_command_line_uses_the_key_saved_in_settings(monkeypatch) -> None:
     assert built == {"provider": "openai", "key": "sk-stored"}
 
 
-@pytest.mark.use_case("Headless_CLI_Batch")
 @pytest.mark.parametrize(("flags", "printed"), [((), False), (("-v",), True)])
 def test_the_command_line_writes_its_log_and_says_it_only_with_v(
     tmp_path: Path,
@@ -1739,3 +1706,40 @@ def test_the_command_line_writes_its_log_and_says_it_only_with_v(
     header = (tmp_path / "data" / "logs" / logging_setup.LOG_NAME).read_text(encoding="utf-8")
     assert "Session:" in header
     assert ("Session:" in capsys.readouterr().err) is printed
+
+
+@pytest.mark.criterion("Headless_CLI_Batch_Keys")
+@pytest.mark.criterion("Keep_Api_Keys_Old_Key_Moves_On_First_Use")
+def test_a_run_without_an_online_service_never_asks_the_keychain(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    Given  a key store that records what it is asked, and a text file to run with no online step
+    When   the command line runs it
+    Then   the run succeeds and no key was asked for
+    """
+    from teachers_teammate import composition  # noqa: PLC0415
+    from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
+
+    store = FakeSecretStore()
+    monkeypatch.setattr(composition, "CredentialStore", lambda: store)
+    cfg = make_config(tmp_path)
+    (cfg.input_dir / "note.txt").write_text("hello", encoding="utf-8")
+
+    rc = run_cli(
+        argv=[
+            "-i",
+            str(cfg.input_dir),
+            "-o",
+            str(cfg.output_dir),
+            "--no-docx",
+            "--text",
+            "--no-correction",
+            "--no-recognition",
+        ],
+        services=cli_services(build_app_services()),
+    )
+
+    assert rc == 0
+    assert store.asked == []

@@ -153,6 +153,7 @@ def test_the_spec_of_a_config_is_what_the_run_asks(
     assert spec.online is online
 
 
+@pytest.mark.criterion("Automatic_Content_Evaluation_Asks_My_Instructions")
 def test_the_review_spec_of_a_config_names_the_review_model(tmp_path: Path) -> None:
     """
     Given  a config with a content review
@@ -564,6 +565,7 @@ def test_the_request_profile_reaches_every_kind_of_corrector(tmp_path: Path) -> 
     )
 
 
+@pytest.mark.criterion("AI_Proofreading_Correction_Asked_With_My_Settings")
 def test_the_teacher_settings_reach_the_exchange(tmp_path: Path) -> None:
     """
     Given  a config with a level, an explanation language, notes and corrections only

@@ -113,7 +113,6 @@ def test_load_ocr_config_round_trips(selector) -> None:
 
 
 @pytest.mark.gui
-@pytest.mark.use_case("Preview_Preprocessing")
 def test_load_ocr_config_round_trips_preprocessing_fields(selector) -> None:
     """
     Given  an OcrConfig with "Original page" and a non-default PDF DPI loaded into the selector
@@ -129,7 +128,7 @@ def test_load_ocr_config_round_trips_preprocessing_fields(selector) -> None:
 
 
 @pytest.mark.gui
-@pytest.mark.use_case("Preview_Preprocessing")
+@pytest.mark.criterion("Preview_Preprocessing_Shows_Before_And_After")
 def test_preview_button_emits_full_ocr_config(selector, qtbot) -> None:
     """
     Given  the selector with "Original page" and another PDF DPI chosen
@@ -239,7 +238,6 @@ def _ollama_selector(
     return widget
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_ollama_models_sorted_best_first_with_raw_tags(qtbot) -> None:
     """
     Given  the selector with a mixed set of installed Ollama models
@@ -263,7 +261,6 @@ def test_ollama_models_sorted_best_first_with_raw_tags(qtbot) -> None:
     assert selector.get_ocr_config().model == "qwen3-vl:8b"
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_every_model_shows_its_rating_next_to_the_name(qtbot) -> None:
     """
     Given  the selector with a mixed set of installed Ollama models
@@ -279,7 +276,6 @@ def test_every_model_shows_its_rating_next_to_the_name(qtbot) -> None:
     assert labels[""] in (None, "")  # the separator row stays unlabelled
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_picking_a_model_from_the_last_group_saves_its_raw_tag(qtbot) -> None:
     """
     Given  a grouped list whose last group holds the models that cannot read scans
@@ -292,7 +288,7 @@ def test_picking_a_model_from_the_last_group_saves_its_raw_tag(qtbot) -> None:
     assert selector.get_ocr_config().model == "mistral:latest"
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
+@pytest.mark.criterion("Model_Category_Guidance_Warns_About_An_Unsuitable_Model")
 def test_selecting_general_model_shows_wrong_kind_hint(qtbot) -> None:
     """
     Given  the selector with a general model installed
@@ -306,7 +302,6 @@ def test_selecting_general_model_shows_wrong_kind_hint(qtbot) -> None:
     assert DEFAULT_OCR_MODEL in hint  # suggests a reading model example
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_use_best_choice_selects_installed_best_model(qtbot) -> None:
     """
     Given  the BEST reading model is installed
@@ -319,7 +314,6 @@ def test_use_best_choice_selects_installed_best_model(qtbot) -> None:
     assert selector._picker._ocr_model.currentText() == DEFAULT_OCR_MODEL
 
 
-@pytest.mark.use_case("Recommended_Models_On_First_Start")
 def test_download_best_choice_calls_open_downloads(qtbot) -> None:
     """
     Given  the BEST reading model is not installed and a callback is injected
@@ -339,7 +333,6 @@ def test_download_best_choice_calls_open_downloads(qtbot) -> None:
     assert received == [[InstallItem(InstallKind.OLLAMA, DEFAULT_OCR_MODEL)]]
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_non_ollama_engines_have_no_hint_and_button(qtbot) -> None:
     """
     Given  the selector set to the built-in reader
@@ -355,7 +348,7 @@ def test_non_ollama_engines_have_no_hint_and_button(qtbot) -> None:
     qtbot.waitUntil(lambda: selector._picker._guidance.isHidden() is False, timeout=5000)
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
+@pytest.mark.criterion("Multi_Provider_Stage_Configuration_Online_Never_Reads")
 def test_ollama_cloud_models_are_not_offered_for_reading_pages(qtbot) -> None:
     """
     Given  an Ollama server that also lists a cloud model (processed on ollama.com)
@@ -416,6 +409,7 @@ class _LocationAppService(_DummyAppService):
         ),
     ],
 )
+@pytest.mark.criterion("See_Where_Each_Step_Runs_Plain_Http_Is_Named")
 def test_selector_says_where_pages_are_read(qtbot, location, url, expected) -> None:
     """
     Given  the selector and a service that reports where the engine runs

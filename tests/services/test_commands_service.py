@@ -8,7 +8,12 @@ import shutil
 from unittest.mock import MagicMock, patch
 import pytest
 from teachers_teammate.application.documents import DocumentCommands, WorkNotSavedError
-from teachers_teammate.domain.document_state import document_texts_of, OcrResult, task_text_of
+from teachers_teammate.domain.document_state import (
+    CorrectionRecord,
+    document_texts_of,
+    OcrResult,
+    task_text_of,
+)
 from teachers_teammate.domain.freshness import stage_hashes
 from teachers_teammate.domain.proofreading.carry import ReadingFix
 from teachers_teammate.domain.proofreading.edits import edits as word_edits
@@ -56,6 +61,7 @@ def _reader_models_in_place(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     reader_models_in_place(tmp_path, monkeypatch)
 
 
+@pytest.mark.criterion("Leave_The_Printed_Text_Alone_Proofread_After_All")
 def test_proofreading_the_task_text_again_keeps_the_mark_and_writes_one_entry_per_line(
     tmp_path: Path,
 ) -> None:
@@ -99,6 +105,7 @@ def test_proofreading_the_task_text_again_keeps_the_mark_and_writes_one_entry_pe
     assert again is None  # nothing else was in the work, so its file is gone
 
 
+@pytest.mark.criterion("Stage_Specific_Rerun_Right_Click_Works_On_Those_Documents")
 def test_invalidate_from_stage_resets_exactly_the_files_it_is_given(tmp_path: Path) -> None:
     """
     Given  a stored document and a file the store knows nothing about
@@ -225,7 +232,6 @@ def test_edit_corrected_stores_the_teachers_corrections(tmp_path: Path) -> None:
     assert repo.load_valid(source).answer_text == "Hello world."
 
 
-@pytest.mark.use_case("Mark_Document_Checked")
 def test_set_checked_on_a_transcription_stores_a_copy(tmp_path: Path) -> None:
     """
     Given  a document the machine read but did not proofread
@@ -311,6 +317,7 @@ def test_invalidate_from_stage_drops_the_parts_the_stage_takes(tmp_path: Path) -
     assert work_store.load(source_hash) is None
 
 
+@pytest.mark.criterion("Keep_Worked_On_Corrections_My_Work_Is_Stored_Apart")
 def test_a_teachers_transcription_survives_reconcile(tmp_path: Path) -> None:
     """
     Given  a transcription the teacher fixed
@@ -420,6 +427,7 @@ def _document_with_proofreading(
     )
 
 
+@pytest.mark.criterion("Manual_Text_Editing_Edit_Away_Keeps_The_Proofreading")
 def test_edit_transcription_carries_a_fix_away_from_the_corrections(tmp_path: Path) -> None:
     """
     Given  a document whose proofreading corrects ``world`` to ``there``
@@ -507,6 +515,8 @@ def test_a_carried_fix_clears_the_content_review(tmp_path: Path) -> None:
     assert carried.evaluation_text == ""
 
 
+@pytest.mark.criterion("Manual_Text_Editing_Edit_Away_Keeps_The_Proofreading")
+@pytest.mark.criterion("Mark_Document_Checked_Changed_Proofreading_Takes_The_Mark")
 def test_a_carried_fix_rebinds_the_teachers_corrections_and_unchecks_them(tmp_path: Path) -> None:
     """
     Given  a proofread document with the teacher's own corrected text, checked, one item looked at
@@ -532,6 +542,7 @@ def test_a_carried_fix_rebinds_the_teachers_corrections_and_unchecks_them(tmp_pa
     assert work.corrections.looked_at == frozenset({"edit:1"})
 
 
+@pytest.mark.criterion("Manual_Text_Editing_Edit_Near_A_Correction_Takes_It_Away")
 def test_edit_transcription_resets_when_a_fix_touches_a_correction(tmp_path: Path) -> None:
     """
     Given  a document whose proofreading corrects ``world`` to ``there``
@@ -569,6 +580,7 @@ def test_the_teachers_own_text_that_cannot_take_the_fix_drops_the_proofreading(
     assert state.correction_done is False
 
 
+@pytest.mark.criterion("Manual_Text_Editing_Edit_Near_A_Correction_Takes_It_Away")
 def test_a_marked_up_transcription_carries_no_proofreading(tmp_path: Path) -> None:
     """
     Given  a proofread document read as Markdown
@@ -707,7 +719,6 @@ def test_deleting_a_word_and_typing_another_keeps_the_proofreading(tmp_path: Pat
 # ── Run preflight & model-list caching ──────────────────────────────────────
 
 
-@pytest.mark.use_case("Keep_Worked_On_Corrections")
 def test_checking_a_document_whose_proofreading_was_kept_leaves_it_kept(tmp_path: Path) -> None:
     """
     Given  a proofreading the teacher worked on, made with other settings than today's
@@ -732,7 +743,6 @@ def test_checking_a_document_whose_proofreading_was_kept_leaves_it_kept(tmp_path
     assert view.work.corrections_checked is True
 
 
-@pytest.mark.use_case("Keep_Worked_On_Corrections")
 def test_a_stored_mark_shows_a_stage_stale_by_its_settings_as_not_done(tmp_path: Path) -> None:
     """
     Given  a proofread document the teacher did nothing to, and other proofreading settings
@@ -750,7 +760,6 @@ def test_a_stored_mark_shows_a_stage_stale_by_its_settings_as_not_done(tmp_path:
     assert view.work.kept_over_settings is False
 
 
-@pytest.mark.use_case("Keep_Worked_On_Corrections")
 def test_corrections_of_no_stored_answer_are_dropped_and_not_asked_about_again(
     tmp_path: Path,
 ) -> None:
@@ -778,7 +787,6 @@ def test_corrections_of_no_stored_answer_are_dropped_and_not_asked_about_again(
     assert teacher_work_store().load(compute_file_hash(worked)) is None
 
 
-@pytest.mark.use_case("Keep_Worked_On_Corrections")
 def test_corrections_that_apply_are_not_dropped_as_unbound(tmp_path: Path) -> None:
     """
     Given  corrections the teacher worked on whose proofreading is still stored
@@ -801,7 +809,7 @@ def test_corrections_that_apply_are_not_dropped_as_unbound(tmp_path: Path) -> No
     assert work.corrections.text == "corrected by the teacher"
 
 
-@pytest.mark.use_case("Keep_Worked_On_Corrections")
+@pytest.mark.criterion("Keep_Worked_On_Corrections_Run_Asks_Once")
 def test_keeping_the_changes_stamps_the_settings_on_corrections_that_apply(tmp_path: Path) -> None:
     """
     Given  a document whose corrections apply to the stored proofreading
@@ -829,7 +837,7 @@ def test_keeping_the_changes_stamps_the_settings_on_corrections_that_apply(tmp_p
     )
 
 
-@pytest.mark.use_case("Keep_Worked_On_Corrections")
+@pytest.mark.criterion("Keep_Worked_On_Corrections_Run_Asks_Once")
 def test_keeping_the_changes_stamps_the_key_of_a_document_with_task_text(tmp_path: Path) -> None:
     """
     Given  a document with a marked printed line whose corrections apply to the stored answer
@@ -864,7 +872,6 @@ def test_keeping_the_changes_stamps_the_key_of_a_document_with_task_text(tmp_pat
     assert stamped.corrections.kept_under != settings_key
 
 
-@pytest.mark.use_case("Keep_Worked_On_Corrections")
 def test_keeping_the_changes_does_not_stamp_corrections_of_another_answer(tmp_path: Path) -> None:
     """
     Given  corrections the teacher worked on, written on an answer that is not the stored one
@@ -906,3 +913,35 @@ def test_a_rerun_that_cannot_drop_the_work_resets_nothing(tmp_path: Path) -> Non
     assert len(failures) == 1 and source.name in failures[0]
     stored = repo.load_valid(source)
     assert stored is not None and stored.correction_done
+
+
+@pytest.mark.criterion("Mark_Document_Checked_Changed_Proofreading_Takes_The_Mark")
+def test_a_new_proofreading_starts_unchecked(tmp_path: Path) -> None:
+    """
+    Given  a proofread document the teacher marked as checked
+    When   it is proofread again and the answer differs
+    Then   the document no longer reads as checked
+    """
+    repo, source = _document_with_proofreading(tmp_path)
+    commands = _commands_for(repo)
+    config = make_config(tmp_path)
+    checked = commands.set_checked(config, source=source, checked=True)
+    assert checked is not None
+    assert checked.work.corrections_checked is True
+
+    state = repo.load(source)
+    assert state is not None
+    repo.record_correction_result(
+        source,
+        state,
+        CorrectionRecord(
+            answer_text="hello you",
+            correction_config_hash=state.correction_config_hash,
+            source_hash=state.answer_source_hash,
+        ),
+    )
+    work = teacher_work_store().load(compute_file_hash(source))
+
+    status = _texts_of(repo, source, work).status()
+    assert status.corrections_checked is False
+    assert status.checked_label == ""

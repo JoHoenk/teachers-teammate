@@ -198,6 +198,7 @@ def test_export_docx_defaults_to_plain_text(tmp_path: Path) -> None:
     assert "~~keep~~" in Document(str(out)).tables[0].rows[1].cells[1].text
 
 
+@pytest.mark.criterion("DOCX_Report_Export_Export_Writes_Current_Texts")
 def test_export_docx_writes_the_teachers_corrections(tmp_path: Path) -> None:
     """
     Given  a document whose corrections the teacher changed
@@ -220,6 +221,7 @@ def test_export_docx_writes_the_teachers_corrections(tmp_path: Path) -> None:
     assert cells[2].text == "Hello, world!"
 
 
+@pytest.mark.criterion("DOCX_Report_Export_Export_Writes_Current_Texts")
 def test_export_docx_writes_the_teachers_transcription(tmp_path: Path) -> None:
     """
     Given  a transcription the teacher fixed
@@ -285,6 +287,7 @@ def test_export_text_writes_markdown_as_plain_text(tmp_path: Path) -> None:
     assert out.read_text(encoding="utf-8") == "my bold bag"
 
 
+@pytest.mark.criterion("Text_File_Export_Export_Writes_The_Current_Text")
 def test_export_text_writes_the_teachers_transcription(tmp_path: Path) -> None:
     """
     Given  a transcription the teacher fixed
@@ -467,6 +470,7 @@ def test_is_in_input_folder(tmp_path: Path) -> None:
     assert not check(tmp_path / "out", inputs, recursive=True)
 
 
+@pytest.mark.criterion("DOCX_Report_Export_Sub_Folders_And_Asking_Before_Replacing")
 def test_export_target_keeps_input_subfolder(tmp_path: Path) -> None:
     """
     Given  two same-named documents in different subfolders of the input folder

@@ -116,8 +116,8 @@ def _drawn(body: CheckBody) -> list:
     return body.scan.view._mark_items
 
 
-@pytest.mark.use_case("Show_Where_A_Sentence_Was_Read")
 @pytest.mark.gui
+@pytest.mark.criterion("Show_Where_A_Sentence_Was_Read_Follows_The_Cursor")
 def test_the_cursor_in_the_final_text_marks_the_sentence_it_is_in(qtbot, tmp_path) -> None:
     """
     Given  a document whose lines are placed, shown on *Final text*
@@ -135,6 +135,7 @@ def test_the_cursor_in_the_final_text_marks_the_sentence_it_is_in(qtbot, tmp_pat
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Show_Where_A_Sentence_Was_Read_Stronger_Means_Harder")
 def test_the_shade_says_how_hard_the_line_was_to_read(qtbot, tmp_path) -> None:
     """
     Given  a document whose first sentence was read badly and whose second one was read well
@@ -152,6 +153,7 @@ def test_the_shade_says_how_hard_the_line_was_to_read(qtbot, tmp_path) -> None:
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Show_Where_A_Sentence_Was_Read_Follows_The_Cursor")
 def test_the_cursor_in_what_was_read_marks_its_own_sentence(qtbot, tmp_path) -> None:
     """
     Given  a document that was only read, its lines placed
@@ -170,6 +172,7 @@ def test_the_cursor_in_what_was_read_marks_its_own_sentence(qtbot, tmp_path) -> 
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Show_Where_A_Sentence_Was_Read_Follows_The_Cursor")
 def test_a_struck_word_in_with_corrections_marks_the_sentence_it_replaced(qtbot, tmp_path) -> None:
     """
     Given  *With corrections*, which puts the student's word in front of the word that replaced it

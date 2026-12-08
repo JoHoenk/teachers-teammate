@@ -222,7 +222,6 @@ def _record(round_: InstallRound) -> dict[str, list[Any]]:
 # ── the order ────────────────────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Runtime_Addon_Installation")
 def test_a_round_runs_the_reader_between_spacy_and_the_pulls(qtbot, fake_threads) -> None:
     """
     Given  a round with a package, a spaCy model, the built-in reader and an Ollama model
@@ -252,7 +251,7 @@ def test_a_round_runs_the_reader_between_spacy_and_the_pulls(qtbot, fake_threads
     assert seen["finished"] == [True]
 
 
-@pytest.mark.use_case("Runtime_Addon_Installation")
+@pytest.mark.criterion("Runtime_Addon_Installation_Outdated_Add_On_Is_Named")
 def test_the_add_on_update_runs_first_and_alone_is_a_round(qtbot, fake_threads) -> None:
     """
     Given  a round that updates the add-ons and also installs a package
@@ -277,7 +276,6 @@ def test_the_add_on_update_runs_first_and_alone_is_a_round(qtbot, fake_threads) 
     assert seen["finished"] == [True, True]
 
 
-@pytest.mark.use_case("Runtime_Addon_Installation")
 def test_a_failed_add_on_update_stops_the_round_with_pips_sentence(qtbot, fake_threads) -> None:
     """
     Given  an add-on update that fails (offline, or a conflict with the bundle)
@@ -295,7 +293,6 @@ def test_a_failed_add_on_update_stops_the_round_with_pips_sentence(qtbot, fake_t
     assert seen["finished"] == [False]
 
 
-@pytest.mark.use_case("Runtime_Addon_Installation")
 def test_a_round_with_only_the_reader_runs_and_finishes(qtbot, fake_threads) -> None:
     """
     Given  a round that asks for the built-in reader and nothing else
@@ -311,7 +308,6 @@ def test_a_round_with_only_the_reader_runs_and_finishes(qtbot, fake_threads) -> 
     assert seen["finished"] == [True]
 
 
-@pytest.mark.use_case("Runtime_Addon_Installation")
 def test_a_round_downloads_the_page_models_after_the_reader_and_before_the_pulls(
     qtbot, fake_threads
 ) -> None:
@@ -335,7 +331,6 @@ def test_a_round_downloads_the_page_models_after_the_reader_and_before_the_pulls
     assert seen["finished"] == [True]
 
 
-@pytest.mark.use_case("Runtime_Addon_Installation")
 def test_a_round_with_only_the_page_models_runs_and_finishes(qtbot, fake_threads) -> None:
     """
     Given  a round that asks for the page models and nothing else
@@ -351,7 +346,6 @@ def test_a_round_with_only_the_page_models_runs_and_finishes(qtbot, fake_threads
     assert seen["finished"] == [True]
 
 
-@pytest.mark.use_case("Runtime_Addon_Installation")
 def test_a_failed_page_models_download_stops_the_round_with_its_sentence(
     qtbot, fake_threads
 ) -> None:
@@ -372,7 +366,6 @@ def test_a_failed_page_models_download_stops_the_round_with_its_sentence(
     assert seen["finished"] == [False]
 
 
-@pytest.mark.use_case("Runtime_Addon_Installation")
 def test_a_failed_reader_download_stops_the_round_with_its_sentence(qtbot, fake_threads) -> None:
     """
     Given  a reader download that fails
@@ -391,7 +384,6 @@ def test_a_failed_reader_download_stops_the_round_with_its_sentence(qtbot, fake_
     assert seen["finished"] == [False]
 
 
-@pytest.mark.use_case("Runtime_Addon_Installation")
 def test_abort_stops_a_running_reader_download(qtbot, monkeypatch) -> None:
     """
     Given  a round that is downloading the reader
@@ -413,7 +405,7 @@ def test_abort_stops_a_running_reader_download(qtbot, monkeypatch) -> None:
     assert [thread.stopped for thread in _FakeReaderThread.instances] == [True]
 
 
-@pytest.mark.use_case("Runtime_Addon_Installation")
+@pytest.mark.criterion("Runtime_Addon_Installation_Installs_Without_A_Terminal")
 def test_a_round_installs_pip_then_spacy_then_pulls(qtbot, fake_threads) -> None:
     """
     Given  a round with a package, a spaCy model and two Ollama models
@@ -447,7 +439,7 @@ def test_a_round_installs_pip_then_spacy_then_pulls(qtbot, fake_threads) -> None
     assert _failures(seen) == []
 
 
-@pytest.mark.use_case("Runtime_Addon_Installation")
+@pytest.mark.criterion("Runtime_Addon_Installation_Installs_Without_A_Terminal")
 def test_the_packages_dir_is_injected_after_pip_and_after_spacy(
     qtbot, fake_threads, monkeypatch
 ) -> None:
@@ -470,7 +462,6 @@ def test_the_packages_dir_is_injected_after_pip_and_after_spacy(
     assert injected == [True, True]
 
 
-@pytest.mark.use_case("Runtime_Addon_Installation")
 def test_nothing_to_do_starts_nothing(qtbot, fake_threads) -> None:
     """
     Given  a round with no packages, no spaCy models and no Ollama models
@@ -486,7 +477,6 @@ def test_nothing_to_do_starts_nothing(qtbot, fake_threads) -> None:
     assert fake_threads.order == []
 
 
-@pytest.mark.use_case("Runtime_Addon_Installation")
 def test_a_second_start_while_running_is_refused(qtbot, fake_threads) -> None:
     """
     Given  a round that is already running
@@ -503,7 +493,6 @@ def test_a_second_start_while_running_is_refused(qtbot, fake_threads) -> None:
 # ── busy(): only pip and spaCy keep a window open ────────────────────────────
 
 
-@pytest.mark.use_case("Runtime_Addon_Installation")
 def test_busy_only_while_pip_or_spacy_runs(qtbot, monkeypatch) -> None:
     """
     Given  a round whose pip install is still running
@@ -526,7 +515,6 @@ def test_busy_only_while_pip_or_spacy_runs(qtbot, monkeypatch) -> None:
     assert round_.busy() is False
 
 
-@pytest.mark.use_case("Runtime_Addon_Installation")
 def test_a_pull_does_not_keep_the_window_open(qtbot) -> None:
     """
     Given  a round that only pulls Ollama models through the manager
@@ -545,7 +533,6 @@ def test_a_pull_does_not_keep_the_window_open(qtbot) -> None:
 # ── the pull manager ─────────────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Runtime_Addon_Installation")
 def test_the_whole_queue_goes_to_the_manager(qtbot) -> None:
     """
     Given  a round of two models and the main window's manager
@@ -573,7 +560,6 @@ def test_the_whole_queue_goes_to_the_manager(qtbot) -> None:
     assert seen["finished"] == [True]
 
 
-@pytest.mark.use_case("Runtime_Addon_Installation")
 def test_a_pull_survives_detach(qtbot) -> None:
     """
     Given  a round following a pull through the manager
@@ -593,7 +579,6 @@ def test_a_pull_survives_detach(qtbot) -> None:
     assert seen["finished"] == []
 
 
-@pytest.mark.use_case("Runtime_Addon_Installation")
 def test_abort_stops_the_pull(qtbot) -> None:
     """
     Given  a round pulling through the manager
@@ -609,7 +594,6 @@ def test_abort_stops_the_pull(qtbot) -> None:
     assert manager.aborted is True
 
 
-@pytest.mark.use_case("Runtime_Addon_Installation")
 def test_a_running_pull_can_be_followed(qtbot) -> None:
     """
     Given  a manager that is already pulling a model
@@ -633,7 +617,6 @@ def test_a_running_pull_can_be_followed(qtbot) -> None:
     assert seen["finished"] == [True]
 
 
-@pytest.mark.use_case("Runtime_Addon_Installation")
 def test_the_real_manager_can_be_followed_with_the_bytes_of_a_large_model(qtbot) -> None:
     """
     Given  the main window's own download manager (its progress signal carries floats) and a
@@ -657,7 +640,6 @@ def test_the_real_manager_can_be_followed_with_the_bytes_of_a_large_model(qtbot)
 # ── failures ─────────────────────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Runtime_Addon_Installation")
 def test_a_failure_stops_the_round_and_names_the_item(qtbot, fake_threads) -> None:
     """
     Given  a round of a package, a spaCy model and a pull, and the spaCy download fails
@@ -683,7 +665,6 @@ def test_a_failure_stops_the_round_and_names_the_item(qtbot, fake_threads) -> No
     assert round_.running() is False
 
 
-@pytest.mark.use_case("Runtime_Addon_Installation")
 def test_a_failed_pip_install_names_the_first_package(qtbot, fake_threads) -> None:
     """
     Given  a round whose pip install fails
@@ -704,7 +685,6 @@ def test_a_failed_pip_install_names_the_first_package(qtbot, fake_threads) -> No
 # ── without a manager ────────────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Runtime_Addon_Installation")
 def test_without_a_manager_the_round_pulls_by_itself(qtbot, fake_threads) -> None:
     """
     Given  a round with no pull manager (as in a test)
@@ -747,7 +727,6 @@ def test_without_a_manager_the_round_pulls_by_itself(qtbot, fake_threads) -> Non
         ),
     ],
 )
-@pytest.mark.use_case("Runtime_Addon_Installation")
 def test_every_job_a_round_starts_is_held_until_it_ends(
     qtbot, monkeypatch, module, attribute, start_kwargs
 ) -> None:

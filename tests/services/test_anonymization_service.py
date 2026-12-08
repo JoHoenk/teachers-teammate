@@ -108,6 +108,7 @@ def test_anonymizer_is_never_used_by_two_threads_at_once() -> None:
     ctor.assert_called_once()
 
 
+@pytest.mark.criterion("Privacy_Preview_Diff_Uses_A_Runs_Settings")
 def test_anonymizer_for_shares_one_result_between_run_and_preview(tmp_path: Path) -> None:
     """
     Given  a config whose anonymizer a run asks the service for

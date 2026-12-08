@@ -30,7 +30,7 @@ from tests.fakes.fake_page_reader import FakePageReader
 from tests.fakes.recorded_events import RecordedEvents
 
 
-@pytest.mark.use_case("TXT_Ingestion_Without_OCR")
+@pytest.mark.criterion("TXT_Ingestion_Without_OCR_Text_File_Is_Taken_As_It_Is")
 def test_pipeline_run_txt_input_writes_raw_text_without_ocr(tmp_path: Path) -> None:
     """
     Given  a Config with one UTF-8 .txt file and correction disabled
@@ -62,7 +62,6 @@ def test_pipeline_run_txt_input_writes_raw_text_without_ocr(tmp_path: Path) -> N
     assert state.reading == "First line\nSecond line"
 
 
-@pytest.mark.use_case("TXT_Ingestion_Without_OCR")
 def test_pipeline_txt_input_ends_with_one_file_done_event(tmp_path: Path) -> None:
     """
     Given  a RunBatch with one .txt file and a recorder of what the run says
@@ -96,8 +95,7 @@ def test_pipeline_txt_input_ends_with_one_file_done_event(tmp_path: Path) -> Non
     assert seen[0].name == "callback_note.txt"
 
 
-@pytest.mark.use_case("TXT_Ingestion_Without_OCR")
-@pytest.mark.use_case("AI_Proofreading_Correction")
+@pytest.mark.criterion("TXT_Ingestion_Without_OCR_Text_File_Is_Taken_As_It_Is")
 def test_pipeline_txt_input_enters_correction_pipeline(tmp_path: Path) -> None:
     """
     Given  correction_enabled=True and a UTF-8 TXT file
@@ -134,7 +132,7 @@ def test_pipeline_txt_input_enters_correction_pipeline(tmp_path: Path) -> None:
     assert state.answer_text == "corrected text"
 
 
-@pytest.mark.use_case("TXT_Ingestion_Without_OCR")
+@pytest.mark.criterion("TXT_Ingestion_Without_OCR_Text_File_Is_Taken_As_It_Is")
 def test_pipeline_txt_input_non_utf8_falls_back_to_latin1(tmp_path: Path) -> None:
     """
     Given  a TXT file whose bytes are not valid UTF-8 but are valid latin-1
@@ -232,7 +230,8 @@ def test_pipeline_refuses_text_files_in_the_input_folder_before_creating_it(
 
 
 @pytest.mark.rule("A_Skipped_File_Is_Not_An_Error")
-@pytest.mark.use_case("TXT_Ingestion_Without_OCR")
+@pytest.mark.criterion("Headless_CLI_Batch_Exit_Code")
+@pytest.mark.criterion("TXT_Ingestion_Without_OCR_Recognition_Off_Still_Runs_Existing_Text")
 def test_pipeline_with_recognition_off_uses_text_files_and_skips_scans(
     tmp_path: Path, sample_png: Path
 ) -> None:
@@ -311,7 +310,7 @@ def test_a_run_lets_no_log_line_hold_the_text_of_a_document(
     assert "Aufsatz von Mia" not in caplog.text
 
 
-@pytest.mark.use_case("Service_Availability_Check")
+@pytest.mark.criterion("Service_Availability_Check_Output_Folder_Is_Checked_First")
 def test_a_run_whose_output_folder_cannot_be_made_reads_nothing(
     tmp_path: Path, sample_png: Path
 ) -> None:

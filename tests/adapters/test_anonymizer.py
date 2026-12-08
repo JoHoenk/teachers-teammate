@@ -146,7 +146,7 @@ def _mock_nlp(entities: list[tuple[int, int, str, str]]) -> MagicMock:
 # ── anonymize: person names ────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("PII_Anonymization_Before_Correction")
+@pytest.mark.criterion("PII_Anonymization_Before_Correction_Stand_Ins_Before_Anything_Is_Sent")
 def test_anonymize_replaces_person_entity() -> None:
     """
     Given  text with a PERSON entity 'Alice'
@@ -260,7 +260,7 @@ def test_anonymize_no_secondary_model_when_none() -> None:
 # ── anonymize: regex patterns ──────────────────────────────────────────────
 
 
-@pytest.mark.use_case("PII_Anonymization_Before_Correction")
+@pytest.mark.criterion("PII_Anonymization_Before_Correction_Stand_Ins_Before_Anything_Is_Sent")
 def test_anonymize_replaces_email() -> None:
     """
     Given  text containing an email address
@@ -591,7 +591,7 @@ def test_restore_is_noop_for_empty_map() -> None:
     assert anon.restore(text, {}) == text
 
 
-@pytest.mark.use_case("PII_Anonymization_Before_Correction")
+@pytest.mark.criterion("PII_Anonymization_Before_Correction_Real_Values_Come_Back")
 def test_anonymize_restore_roundtrip() -> None:
     """
     Given  text anonymized with anonymize()

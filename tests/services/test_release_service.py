@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from teachers_teammate.application.releases import ReleaseService
 from teachers_teammate.domain.releases import ReleaseOffer
 from teachers_teammate.exceptions import ReleaseFeedError
@@ -24,6 +26,7 @@ class _FakeFeed:
         return self._answer
 
 
+@pytest.mark.criterion("Check_For_Updates_At_Start_Once_Per_Start")
 def test_a_newer_release_is_offered() -> None:
     """
     Given  the feed names v1.0.0 and this build is 0.9.0

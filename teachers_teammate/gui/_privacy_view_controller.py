@@ -221,7 +221,7 @@ class PrivacyViewController(QObject):
         before = self._values.build_anonymizer_config()
         if not literal or before is None:
             return
-        sent = self._page.sent_kind is SentKind.SENT
+        sent = self._page.sent_kind in (SentKind.SENT, SentKind.SENT_HIDDEN_HERE)
         changed = self._anonymization.with_hiding(before, literal, hide=hide)
         if changed != before:
             self._values.update_anonymizer_config(changed)

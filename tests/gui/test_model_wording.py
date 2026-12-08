@@ -17,7 +17,6 @@ from teachers_teammate.texts import models as wording
 # ── detection status line ───────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 @pytest.mark.parametrize(
     ("apple_gb", "expected"),
     [
@@ -37,7 +36,7 @@ def test_apple_status_names_the_memory_the_computer_has(apple_gb: float, expecte
     assert wording.detection_status_text(detection) == expected
 
 
-@pytest.mark.use_case("Hardware_Profile_Override")
+@pytest.mark.criterion("Hardware_Profile_Override_Ollama_Elsewhere_Assumes_8_Gb")
 def test_remote_status_names_the_host() -> None:
     """
     Given  an Ollama URL pointing at another computer
@@ -52,7 +51,6 @@ def test_remote_status_names_the_host() -> None:
     assert "choose it in the list" in text
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 @pytest.mark.parametrize(
     ("detection", "fragment"),
     [
@@ -92,7 +90,6 @@ def test_status_text_per_reason(detection: HardwareDetection, fragment: str) -> 
     assert fragment in wording.detection_status_text(detection)
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 @pytest.mark.parametrize(
     ("detection", "expected"),
     [
@@ -118,6 +115,7 @@ def test_status_text_per_reason(detection: HardwareDetection, fragment: str) -> 
         ),
     ],
 )
+@pytest.mark.criterion("Model_Recommendation_By_Hardware_Computer_Has_A_Type")
 def test_the_status_names_what_the_suggestions_follow(
     detection: HardwareDetection, expected: str
 ) -> None:
@@ -130,7 +128,6 @@ def test_the_status_names_what_the_suggestions_follow(
     assert wording.detection_status_text(detection) == expected
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_the_status_is_one_line_per_fact() -> None:
     """
     Given  a detection that knows the card, the computer's memory and the memory free right now
@@ -161,7 +158,6 @@ def test_the_status_is_one_line_per_fact() -> None:
     assert len(wording.detection_lines(without_memory)) == 2
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_a_second_graphics_card_is_named_after_the_one_that_decides() -> None:
     """
     Given  a computer with two graphics cards
@@ -186,7 +182,6 @@ def test_a_second_graphics_card_is_named_after_the_one_that_decides() -> None:
 # ── too-large wording: never presents the budget as the user's memory ───────
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_too_large_text_for_graphics_card_tiers() -> None:
     """
     Given  a 14 GB model on an 8 GB computer type
@@ -200,7 +195,6 @@ def test_too_large_text_for_graphics_card_tiers() -> None:
     assert "7.5" not in text  # the internal budget never reaches the user
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_too_large_text_for_basic_computers() -> None:
     """
     Given  a large model on a basic computer
@@ -211,7 +205,6 @@ def test_too_large_text_for_basic_computers() -> None:
     assert text == "This model is too large to run quickly without a graphics card."
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 @pytest.mark.parametrize("memory_gb", [14.0, None])
 def test_too_large_text_for_a_basic_computer_with_a_known_card(memory_gb: float | None) -> None:
     """
@@ -225,7 +218,6 @@ def test_too_large_text_for_a_basic_computer_with_a_known_card(memory_gb: float 
     assert "None" not in text
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_too_large_text_without_known_size() -> None:
     """
     Given  a model whose memory need is unknown
@@ -235,7 +227,7 @@ def test_too_large_text_without_known_size() -> None:
     assert "None" not in wording.too_large_text(None, HardwareProfile.CARD_16GB)
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
+@pytest.mark.criterion("Model_Recommendation_By_Hardware_Marks_What_Does_Not_Fit")
 def test_confirmation_paragraph_names_the_model_and_the_consequence() -> None:
     """
     Given  a too-large model on a computer whose memory is known
@@ -251,7 +243,7 @@ def test_confirmation_paragraph_names_the_model_and_the_consequence() -> None:
     assert "not run properly" in text
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
+@pytest.mark.criterion("Model_Recommendation_By_Hardware_Marks_What_Does_Not_Fit")
 def test_too_large_text_gives_the_numbers_when_the_computers_memory_is_known() -> None:
     """
     Given  a 14 GB model, an 8 GB card (6.8 GB usable) and 16 GB of main memory
@@ -268,7 +260,6 @@ def test_too_large_text_gives_the_numbers_when_the_computers_memory_is_known() -
     )
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_too_large_text_without_a_card_talks_about_main_memory_only() -> None:
     """
     Given  a computer without a graphics card and 12 GB of main memory
@@ -284,7 +275,6 @@ def test_too_large_text_without_a_card_talks_about_main_memory_only() -> None:
 # ── suitability labels & hint lines ─────────────────────────────────────────
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 @pytest.mark.parametrize(
     ("value", "task", "label"),
     [
@@ -308,7 +298,6 @@ def test_suitability_labels(value: Suitability, task: str, label: str) -> None:
     assert wording.suitability_text(value, task) == label  # ty: ignore[invalid-argument-type]  # literals
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 @pytest.mark.parametrize(
     ("value", "task", "label"),
     [
@@ -331,7 +320,6 @@ def test_compact_suitability_labels(value: Suitability, task: str, label: str) -
     assert wording.compact_suitability_text(value, task) == label  # ty: ignore[invalid-argument-type]  # literals
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_abilities_text_describes_models_outside_the_catalog() -> None:
     """
     Given  the uses of a model that is not in the catalog
@@ -343,7 +331,7 @@ def test_abilities_text_describes_models_outside_the_catalog() -> None:
     assert wording.abilities_text(None) == "No suggestion"
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
+@pytest.mark.criterion("Model_Category_Guidance_Warns_About_An_Unsuitable_Model")
 def test_wrong_kind_hint_suggests_a_reading_model() -> None:
     """
     Given  a model that cannot read scans
@@ -364,7 +352,7 @@ def test_wrong_kind_hint_suggests_a_reading_model() -> None:
     assert not wording.is_warning(Suitability.BEST)
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
+@pytest.mark.criterion("Model_Category_Guidance_Warns_About_An_Unsuitable_Model")
 def test_reading_model_for_writing_hint_suggests_a_writing_model() -> None:
     """
     Given  a reading model chosen for proofreading or review
@@ -384,7 +372,6 @@ def test_reading_model_for_writing_hint_suggests_a_writing_model() -> None:
     assert "cannot read scans" not in hint
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_profile_texts_cover_every_setting() -> None:
     """
     Given  the four profile settings
@@ -399,7 +386,6 @@ def test_profile_texts_cover_every_setting() -> None:
 # ── memory of the computer and slow models ──────────────────────────────────
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_status_line_names_the_computers_memory_when_known() -> None:
     """
     Given  a detection with a 16 GB graphics card and 32 GB of computer memory

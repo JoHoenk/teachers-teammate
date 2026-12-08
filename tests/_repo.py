@@ -31,6 +31,14 @@ def tools_root() -> Path:
     return repo_root() / "tools"
 
 
+def requirements_files(pattern: str = "*.trlc") -> list[Path]:
+    """Return the files of ``docs/requirements`` that match *pattern*.
+
+    A test of them declares ``//docs/requirements:trlc_files`` as data.
+    """
+    return sorted((repo_root() / "docs" / "requirements").glob(pattern))
+
+
 def layer_dir(layer: str) -> Path:
     """Return the folder of one layer of the app package."""
     return package_root() / layer

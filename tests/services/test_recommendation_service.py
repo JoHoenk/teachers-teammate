@@ -90,7 +90,7 @@ def _service_over(
 # ── this computer ───────────────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Hardware_Profile_Override")
+@pytest.mark.criterion("Hardware_Profile_Override_I_Can_Change_It")
 def test_resolve_hardware_profile_manual_setting_skips_detection(monkeypatch) -> None:
     """
     Given  a concrete hardware_profile setting ("16gb")
@@ -106,7 +106,7 @@ def test_resolve_hardware_profile_manual_setting_skips_detection(monkeypatch) ->
     assert calls == []
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
+@pytest.mark.criterion("Model_Recommendation_By_Hardware_Computer_Has_A_Type")
 def test_detect_hardware_probes_this_computer_once(monkeypatch) -> None:
     """
     Given  a computer with one 8 GB card
@@ -130,7 +130,7 @@ def test_detect_hardware_probes_this_computer_once(monkeypatch) -> None:
     assert [ask for ask in probe.asked if ask == "gpus"] == ["gpus", "gpus"]
 
 
-@pytest.mark.use_case("Hardware_Profile_Override")
+@pytest.mark.criterion("Hardware_Profile_Override_Ollama_Elsewhere_Assumes_8_Gb")
 def test_detect_hardware_remote_url_skips_local_gpus(monkeypatch) -> None:
     """
     Given  an Ollama URL pointing at another computer
@@ -147,7 +147,6 @@ def test_detect_hardware_remote_url_skips_local_gpus(monkeypatch) -> None:
     assert detection.gpu_name is None
 
 
-@pytest.mark.use_case("Hardware_Profile_Override")
 def test_resolve_hardware_profile_unknown_setting_treated_as_auto(monkeypatch) -> None:
     """
     Given  an invalid hardware_profile setting value
@@ -161,7 +160,8 @@ def test_resolve_hardware_profile_unknown_setting_treated_as_auto(monkeypatch) -
     assert detection.reason is DetectionReason.GPU_DETECTED
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
+@pytest.mark.criterion("Model_Recommendation_By_Hardware_Computer_Has_A_Type")
+@pytest.mark.criterion("Model_Recommendation_By_Hardware_Marks_What_Does_Not_Fit")
 def test_detect_hardware_reports_the_computers_memory_from_the_probe(monkeypatch) -> None:
     """
     Given  a computer with a 16 GB card and 32 GB of memory
@@ -266,7 +266,6 @@ def test_hardware_detection_is_logged(monkeypatch, caplog) -> None:
     assert "Hardware profile" in text and "gpu_memory_unknown" in text
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_the_local_hardware_is_served_from_the_shared_probe(monkeypatch) -> None:
     """
     Given  hardware detection that already probed this computer
@@ -301,7 +300,6 @@ def test_the_free_memory_and_the_live_load_are_read_on_demand(monkeypatch) -> No
 # ── classification and ratings ──────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_classify_ollama_models_uses_the_catalog_and_asks_about_unknown_tags() -> None:
     """
     Given  a mix of catalogued and custom model tags
@@ -324,7 +322,6 @@ def test_classify_ollama_models_uses_the_catalog_and_asks_about_unknown_tags() -
     assert sorted(server.asked) == ["my-custom-text:latest", "my-custom-vl:latest"]
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_unreachable_server_is_asked_once_not_per_model() -> None:
     """
     Given  several custom models and a server that cannot be reached
@@ -349,7 +346,6 @@ def test_unreachable_server_is_asked_once_not_per_model() -> None:
     assert asked == ["a:latest", "a:latest"]  # nothing was cached
 
 
-@pytest.mark.use_case("Model_Category_Guidance")
 def test_cached_only_classification_never_contacts_the_server() -> None:
     """
     Given  a custom model that is not classified yet
@@ -364,7 +360,6 @@ def test_cached_only_classification_never_contacts_the_server() -> None:
     assert result == {"qwen3-vl:8b": frozenset({"ocr"}), "custom:latest": None}
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_rate_ollama_models_rates_catalog_and_custom_models() -> None:
     """
     Given  a catalogued model and a custom vision model on the server
@@ -387,7 +382,6 @@ def test_rate_ollama_models_rates_catalog_and_custom_models() -> None:
     assert custom.memory_gb is None
 
 
-@pytest.mark.use_case("Model_Recommendation_By_Hardware")
 def test_a_rating_carries_how_much_slower_this_computer_is() -> None:
     """
     Given  two services, one of them on a computer that is half as fast as the reference machine
@@ -412,8 +406,8 @@ def test_a_rating_carries_how_much_slower_this_computer_is() -> None:
 # ── first start ─────────────────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Recommended_Models_On_First_Start")
 @pytest.mark.parametrize("profile", HARDWARE_PROFILES)
+@pytest.mark.criterion("Recommended_Models_On_First_Start_Pre_Selects_And_Lists")
 def test_first_run_model_settings_return_best_models(profile: HardwareProfile) -> None:
     """
     Given  a hardware profile
@@ -427,7 +421,6 @@ def test_first_run_model_settings_return_best_models(profile: HardwareProfile) -
     assert settings["evaluate_model"] == best_model("general", profile)
 
 
-@pytest.mark.use_case("Recommended_Models_On_First_Start")
 def test_first_run_model_settings_respect_the_main_memory() -> None:
     """
     Given  a computer in the 8gb profile with 10 GB of main memory, so the tier's 9.5 GB quality
@@ -538,3 +531,25 @@ def test_an_online_service_is_listed_at_once_and_remembered() -> None:
     assert server.asked == []
     assert cached is not None and cached.models == ["gpt-a", "gpt-b"]
     assert len(online.asked) == 1
+
+
+@pytest.mark.criterion("Model_Recommendation_By_Hardware_Computer_Has_A_Type")
+@pytest.mark.parametrize(
+    ("cards", "expected"),
+    [
+        ([], "cpu"),
+        ([GpuInfo("nvidia", "RTX 4060", 8188)], "8gb"),
+        ([GpuInfo("nvidia", "RTX 4090", 24564)], "16gb"),
+    ],
+)
+def test_the_graphics_card_decides_the_type_of_the_computer(
+    cards: list[GpuInfo], expected: str
+) -> None:
+    """
+    Given  a computer without a graphics card, with a small one, and with a large one
+    When   the app looks at its hardware
+    Then   it is one of three types
+    """
+    detection = _service(hardware=FakeHardwareProbe(cards=cards)).detect_hardware(_URL)
+
+    assert detection.profile == expected

@@ -698,6 +698,7 @@ def test_a_proofreading_made_from_another_text_is_not_an_answer_of_the_model(
 # ── asking one model ───────────────────────────────────────────────────────
 
 
+@pytest.mark.criterion("Compare_Proofreading_Models_Asked_With_My_Settings")
 def test_a_model_is_asked_with_the_teachers_settings_and_its_own(tmp_path: Path) -> None:
     """
     Given  the teacher's settings on one model, and a text
@@ -777,6 +778,7 @@ def test_a_model_pulled_since_the_last_answer_is_stored_with_its_new_digest(
     assert stored.digest == "sha256:after"
 
 
+@pytest.mark.criterion("Compare_Proofreading_Models_Stop_Keeps_Nothing_Half_Done")
 def test_a_stopped_model_stores_nothing(tmp_path: Path) -> None:
     """
     Given  a teacher who pressed Stop while a model was answering
@@ -890,6 +892,7 @@ def test_a_comparison_counts_as_one_run_from_its_first_model_to_its_last(tmp_pat
     assert runs.going == 0
 
 
+@pytest.mark.criterion("Compare_Proofreading_Models_Stop_Keeps_Nothing_Half_Done")
 def test_a_stop_between_two_models_asks_no_further_one(tmp_path: Path) -> None:
     """
     Given  two models to ask, and a teacher who presses Stop once the first one answered
@@ -1207,6 +1210,7 @@ def test_a_model_is_described_by_the_data_flow_of_its_proofreading_alone(tmp_pat
     assert described.review.enabled is False
 
 
+@pytest.mark.criterion("Compare_Proofreading_Models_Stop_Keeps_Nothing_Half_Done")
 def test_a_stop_event_that_is_set_ends_the_request_of_a_local_model(tmp_path: Path) -> None:
     """
     Given  a unit built as a run builds it, with the teacher's stop event, which is set
@@ -1303,3 +1307,34 @@ def test_an_answer_made_with_other_settings_is_not_a_column(tmp_path: Path) -> N
         _key_of(config, "gemma3:12b", make_key_facts())
     ]
     assert "made-with-other-settings" in {stem for _, stem in results.saved}
+
+
+@pytest.mark.criterion("Compare_Proofreading_Models_Verdict_Counts_For_The_Wording")
+def test_a_verdict_counts_for_every_model_that_wrote_that_wording(tmp_path: Path) -> None:
+    """
+    Given  two models that wrote the same wording at one place
+    When   the teacher calls it right once, and then takes the verdict back
+    Then   both answers count it right, and afterwards neither does
+    """
+    config = _config(tmp_path)
+    results = _Results()
+    first = _result(config, "Der Hund ist leise. Er bellt die ganze Nacht.")
+    results.save(first)
+    other = _key_of(config, "qwen3:8b", make_key_facts())
+    results.save(replace(first, key=other, model="qwen3:8b"))
+    service = _service(tmp_path, unit=_UnitFor(), results=results, marks=_Marks())
+    source = service.source(config, Path("/docs/Lena.txt"))
+    assert source is not None
+    keys = _keys(config)
+
+    def right() -> list[int]:
+        return [version.marked.right for version in service.comparison(source, keys).versions]
+
+    [site] = service.comparison(source, keys).sites
+    [option] = site.options
+    service.set_mark(source, option, Verdict.RIGHT)
+    marked = right()
+    service.set_mark(source, option, None)
+
+    assert marked == [1, 1]
+    assert right() == [0, 0]

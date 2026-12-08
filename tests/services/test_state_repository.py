@@ -149,7 +149,6 @@ def test_load_or_create_creates_new_state_when_none_exists(tmp_path: Path) -> No
     assert state.reading == ""
 
 
-@pytest.mark.use_case("Config_Aware_Cache_Reuse")
 def test_load_or_create_returns_existing_state_after_save(tmp_path: Path) -> None:
     """
     Given  a state has been persisted via record_ocr_result
@@ -249,7 +248,7 @@ def test_record_ocr_result_sets_ocr_done_and_persists(tmp_path: Path) -> None:
     assert loaded.correction_done is False
 
 
-@pytest.mark.use_case("Stage_Specific_Rerun")
+@pytest.mark.criterion("Stage_Specific_Rerun_Later_Steps_Run_Again")
 def test_record_ocr_result_clears_correction_and_evaluation(tmp_path: Path) -> None:
     """
     Given  a state with correction_done=True and evaluation_done=True
@@ -319,7 +318,7 @@ def test_record_correction_result_sets_correction_done(tmp_path: Path) -> None:
 # ── invalidate_from_stage ─────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Stage_Specific_Rerun")
+@pytest.mark.criterion("Stage_Specific_Rerun_Later_Steps_Run_Again")
 def test_invalidate_from_stage_correction_clears_correction_and_eval(tmp_path: Path) -> None:
     """
     Given  a state with all three stages done
@@ -355,7 +354,7 @@ def test_invalidate_from_stage_correction_clears_correction_and_eval(tmp_path: P
     assert loaded.evaluation_text == ""
 
 
-@pytest.mark.use_case("Stage_Specific_Rerun")
+@pytest.mark.criterion("Stage_Specific_Rerun_Later_Steps_Run_Again")
 def test_invalidate_from_stage_ocr_clears_all_stages(tmp_path: Path) -> None:
     """
     Given  a fully processed state
@@ -412,7 +411,6 @@ def test_load_valid_returns_none_when_no_state_file(tmp_path: Path) -> None:
     assert repo.load_valid(source) is None
 
 
-@pytest.mark.use_case("Config_Aware_Cache_Reuse")
 def test_load_valid_returns_state_matching_current_file_hash(tmp_path: Path) -> None:
     """
     Given  a state saved with the current file hash
@@ -432,7 +430,7 @@ def test_load_valid_returns_state_matching_current_file_hash(tmp_path: Path) -> 
     assert loaded.reading == "hello"
 
 
-@pytest.mark.use_case("Config_Aware_Cache_Reuse")
+@pytest.mark.criterion("Config_Aware_Cache_Reuse_Changed_File_Is_Read_Again")
 def test_load_valid_returns_none_when_file_content_changed(tmp_path: Path) -> None:
     """
     Given  a state saved with an old file hash and the source file modified afterward
@@ -453,7 +451,7 @@ def test_load_valid_returns_none_when_file_content_changed(tmp_path: Path) -> No
 # ── reconcile ─────────────────────────────────────────────────────────────
 
 
-@pytest.mark.use_case("Config_Aware_Cache_Reuse")
+@pytest.mark.criterion("Config_Aware_Cache_Reuse_Reading_Settings_Read_Again")
 def test_reconcile_marks_stale_when_ocr_hash_changes(tmp_path: Path) -> None:
     """
     Given  a state with ocr_done=True and a stored ocr_config_hash
@@ -493,7 +491,6 @@ def test_reconcile_clears_every_stage_after_the_stale_one(tmp_path: Path) -> Non
     assert reconciled.evaluation_sent is None
 
 
-@pytest.mark.use_case("Config_Aware_Cache_Reuse")
 def test_reconcile_leaves_state_unchanged_when_hashes_match(tmp_path: Path) -> None:
     """
     Given  a state with all stages done and matching config hashes
@@ -526,7 +523,7 @@ def test_reconcile_leaves_state_unchanged_when_hashes_match(tmp_path: Path) -> N
 # ── invalidate_from_stage (evaluation) ────────────────────────────────────
 
 
-@pytest.mark.use_case("Stage_Specific_Rerun")
+@pytest.mark.criterion("Stage_Specific_Rerun_Later_Steps_Run_Again")
 def test_invalidate_from_stage_evaluation_clears_only_eval(tmp_path: Path) -> None:
     """
     Given  a fully processed state with all three stages done
@@ -578,7 +575,7 @@ def test_invalidate_from_stage_invalid_stage_raises_value_error(tmp_path: Path) 
         repo.invalidate_from_stage(source, "nonexistent")
 
 
-@pytest.mark.use_case("Manual_Evaluation_On_Demand")
+@pytest.mark.criterion("Manual_Evaluation_On_Demand_Pages_Are_Not_Read_Again")
 def test_invalidate_from_stage_evaluation_preserves_ocr_and_correction_text(tmp_path: Path) -> None:
     """
     Given  a state with reading="ocr" and answer_text="fixed" and all stages done
@@ -705,7 +702,6 @@ def test_a_state_without_a_sent_record_reports_none(tmp_path: Path) -> None:
     assert view.sent == {}
 
 
-@pytest.mark.use_case("Stage_Specific_Rerun")
 def test_record_ocr_result_clears_the_sent_records(tmp_path: Path) -> None:
     """
     Given  a fully processed state with a sent record for both text stages
@@ -739,7 +735,6 @@ def test_record_ocr_result_clears_the_sent_records(tmp_path: Path) -> None:
     assert loaded.evaluation_sent is None
 
 
-@pytest.mark.use_case("Stage_Specific_Rerun")
 def test_invalidate_from_stage_correction_clears_the_sent_records(tmp_path: Path) -> None:
     """
     Given  a fully processed state with a sent record for both text stages

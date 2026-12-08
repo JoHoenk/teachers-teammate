@@ -376,6 +376,7 @@ def test_models_whose_list_had_expired_are_listed_once_it_is_fetched(open_window
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Compare_Proofreading_Models_Nothing_Leaves_Before_Run")
 def test_a_row_says_the_catalogs_rating_and_an_online_model_says_online(open_window) -> None:
     """
     Given  a local model the catalog rates as working here, one it rates too large, and an
@@ -405,6 +406,7 @@ def test_a_row_says_the_catalogs_rating_and_an_online_model_says_online(open_win
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Compare_Proofreading_Models_Lists_Each_Wording")
 def test_two_models_fill_the_rows_and_the_columns(open_window, qtbot) -> None:
     """
     Given  a window on a document, with two models ticked and neither of them answered yet
@@ -453,6 +455,7 @@ def test_the_chosen_row_says_what_the_models_explained(open_window, qtbot) -> No
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Compare_Proofreading_Models_Verdict_Counts_For_The_Wording")
 def test_a_change_called_right_counts_for_the_model_that_made_it(open_window, qtbot) -> None:
     """
     Given  a window where the first model changed the word the other one left alone
@@ -479,6 +482,7 @@ def test_a_change_called_right_counts_for_the_model_that_made_it(open_window, qt
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Compare_Proofreading_Models_Verdict_Counts_For_The_Wording")
 def test_clicking_the_checked_verdict_again_takes_it_back(open_window, qtbot) -> None:
     """
     Given  a change the teacher has already called right
@@ -503,6 +507,7 @@ def test_clicking_the_checked_verdict_again_takes_it_back(open_window, qtbot) ->
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Compare_Proofreading_Models_Stop_Keeps_Nothing_Half_Done")
 def test_a_stopped_model_keeps_its_row_and_stores_nothing(open_window, qtbot) -> None:
     """
     Given  a window with two models ticked, the second of which the teacher stops
@@ -701,6 +706,7 @@ def _first_button(asked: _dialogs.Asked) -> Answer:
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Compare_Proofreading_Models_Nothing_Leaves_Before_Run")
 def test_the_teacher_is_asked_before_the_ticked_models_are_asked(open_window, qtbot) -> None:
     """
     Given  a window with two models ticked
@@ -717,6 +723,7 @@ def test_the_teacher_is_asked_before_the_ticked_models_are_asked(open_window, qt
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Compare_Proofreading_Models_Nothing_Leaves_Before_Run")
 def test_a_declined_question_asks_no_model(open_window) -> None:
     """
     Given  a window where the teacher declines the question about sending the text
@@ -753,6 +760,7 @@ def test_running_a_model_again_asks_the_question_too(open_window, qtbot) -> None
 
 
 @pytest.mark.gui
+@pytest.mark.criterion("Compare_Proofreading_Models_Nothing_Leaves_Before_Run")
 def test_the_main_window_asks_before_text_goes_to_an_online_model(
     main_window, tmp_path: Path
 ) -> None:
@@ -990,6 +998,7 @@ def test_a_deleted_word_is_not_a_dash(tmp_path: Path) -> None:
     assert txt.DELETED != txt.UNCHANGED
 
 
+@pytest.mark.criterion("Compare_Proofreading_Models_Lists_Each_Wording")
 def test_every_wording_one_model_wrote_at_a_place_is_in_its_cell() -> None:
     """
     Given  a model whose two runs wrote different wordings at one place
@@ -1124,3 +1133,40 @@ def test_quitting_during_a_comparison_asks_first(main_window, monkeypatch) -> No
 
     assert [item.item.title for item in asked] == ["Models are still being asked"]
     assert main_window._close_confirmed is False
+
+
+@pytest.mark.criterion("Compare_Proofreading_Models_Lists_Each_Wording")
+def test_a_row_counts_the_models_that_wrote_the_same_wording() -> None:
+    """
+    Given  three models, two of which write the same word at one place and the third another
+    When   the rows of the Changes tab are worked out
+    Then   the row holds the student's word, each model's wording and that two agree
+    """
+    from teachers_teammate.gui.compare._rows import change_rows  # noqa: PLC0415
+
+    comparison = compare(
+        "Er gehen nach Hause.",
+        [
+            Version("a", "Er geht nach Hause."),
+            Version("b", "Er geht nach Hause."),
+            Version("c", "Er ging nach Hause."),
+        ],
+    )
+
+    [row] = change_rows(comparison)
+
+    assert (row.original, row.cells, row.agreed) == ("gehen", ("geht", "geht", "ging"), 2)
+
+
+@pytest.mark.criterion("Compare_Proofreading_Models_Nothing_Leaves_Before_Run")
+@pytest.mark.gui
+def test_opening_the_window_asks_no_model_and_no_question(open_window) -> None:
+    """
+    Given  a document and two models to compare it with
+    When   the window opens on the document and the models are listed
+    Then   no model has been asked about the text and nothing was asked to be sent
+    """
+    opened = open_window()
+
+    assert opened.service.asked == []
+    assert opened.confirmed == []

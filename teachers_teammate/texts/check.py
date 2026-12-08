@@ -42,6 +42,9 @@ NAMES_SENT_AS_WRITTEN = "Names are sent as written"
 NAMES_HIDDEN_HERE_CAPTION = "Names are hidden here only: a run sends them as written"
 """The teacher hides names on this screen while the run does not: the box says so."""
 
+NAMES_SENT_HIDDEN_HERE_CAPTION = "Names are hidden here only: they were sent as written"
+"""The same for a proofreading that is already made."""
+
 NAMES_SHOWN_CAPTION = "Names are shown here: hiding is off"
 """Hiding is off, so the box holds the transcription with the names in it."""
 

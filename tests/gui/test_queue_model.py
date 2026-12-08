@@ -95,6 +95,7 @@ def test_the_checked_marks_come_from_the_rows() -> None:
     assert queue.checked_source_ids() == ["/in/a.png", "/in/c.png"]
 
 
+@pytest.mark.criterion("Batch_OCR_Processing_List_Shows_Each_Step")
 def test_a_running_stage_shows_as_running_and_a_result_as_done_or_failed() -> None:
     """
     Given  a queued file

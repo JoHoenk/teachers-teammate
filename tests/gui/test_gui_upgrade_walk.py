@@ -1,10 +1,13 @@
 """The upgrade walk on a data root written by hand: the seven steps the installer jobs run.
 
-Phase A of the installer jobs lets the newest published release leave its data — its ``ocr.toml``
-and a folder of add-ons that version's own pip filled — updates the app over it, and runs
-``walkthrough.py --after-upgrade`` on what is left (``docs/testing.md`` → "In CI").  That job
-needs the network and a download of the release; what it checks is the steps of the walk, and
-those are checked here on a settings file written by hand.
+The installer jobs let the newest published release walk its own window and fill an add-on folder
+with its own pip, update the app over that, and run ``walkthrough.py --after-upgrade`` on what is
+left (``docs/testing.md`` → "In CI").  Those jobs need the network and a download of the release;
+what they check is the steps of the walk, and those are checked here on a settings file written by
+hand.
+
+One test walks this app first and upgrades over what it left, which is how the corrections a walk
+ends with are checked before any release leaves them.
 
 The add-on folder is the one thing that cannot be written by hand: an outdated folder is what an
 app *update* over that folder makes.  So ``add-ons`` passes here as "current", and the update it
@@ -60,6 +63,11 @@ def _old_root(tmp_path: Path) -> Path:
 def _upgrade_walk(
     tmp_path: Path, root: Path, store: str = "store"
 ) -> tuple[int, dict[str, Any], str]:
+    """Walk over the data in *root* (:func:`_walk`)."""
+    return _walk(tmp_path, ["--after-upgrade", str(root)], store)
+
+
+def _walk(tmp_path: Path, args: list[str], store: str) -> tuple[int, dict[str, Any], str]:
     """Walk in a process of its own; return its exit code, what it wrote and what it printed.
 
     *store* names the folder the model store is linked into: one store per folder, since the
@@ -73,7 +81,7 @@ def _upgrade_walk(
     runner = "import sys; from tests.e2e import walkthrough; raise SystemExit(walkthrough.main(sys.argv[1:]))"
     try:
         done = subprocess.run(
-            [sys.executable, "-c", runner, str(out), "--after-upgrade", str(root)],
+            [sys.executable, "-c", runner, str(out), *args],
             env=env,
             capture_output=True,
             text=True,
@@ -81,9 +89,9 @@ def _upgrade_walk(
             check=False,
         )
     except subprocess.TimeoutExpired as exc:
-        pytest.fail(f"the upgrade walk ran past {CHILD_S:g} s: {exc.stdout!r} {exc.stderr!r}")
+        pytest.fail(f"the walk ran past {CHILD_S:g} s: {exc.stdout!r} {exc.stderr!r}")
     printed = f"{done.stdout}\n{done.stderr}"
-    assert out.is_file(), f"the upgrade walk wrote no result (exit {done.returncode}): {printed}"
+    assert out.is_file(), f"the walk wrote no result (exit {done.returncode}): {printed}"
     return done.returncode, json.loads(out.read_text(encoding="utf-8")), printed
 
 
@@ -151,6 +159,65 @@ def test_a_second_upgrade_walk_keeps_the_results_of_the_first(tmp_path: Path) ->
     )
     # The file the first walk wrote already had the update check off, so the second changed none.
     assert "update_check" not in result["readings"]
+
+
+@skip_no_reader_models
+@skip_no_page_models
+@pytest.mark.needs_reader_models
+@pytest.mark.needs_page_models
+def test_the_correction_a_walk_leaves_is_there_after_the_upgrade(tmp_path: Path) -> None:
+    """
+    Given  the folder a walk of this app left, with the correction it ends on
+    When   the upgrade walk opens it
+    Then   it finds that correction on opening and after the run
+    """
+    root = tmp_path / "old-data"
+    first_code, _first, printed = _walk(tmp_path, ["--root", str(root), "--keep"], "store-first")
+    assert first_code == 0, printed
+
+    code, result, printed = _upgrade_walk(tmp_path, root, "store-second")
+
+    assert result["failed"] == [], printed
+    assert code == 0, printed
+    assert walkthrough.PNG_NAME in result["readings"]["corrections"]
+
+
+def test_a_lost_correction_fails_the_walk(tmp_path: Path) -> None:
+    """
+    Given  a folder whose walk wrote down a correction the stored text does not hold
+    When   the upgrade walk opens it
+    Then   it fails at the documents and names the document
+    """
+    root = _old_root(tmp_path)
+    first_code, _first, printed = _upgrade_walk(tmp_path, root, "store-first")
+    assert first_code == 0, printed
+    left = {walkthrough.PNG_NAME: walkthrough.TYPED_WORD}
+    (root / walkthrough.LEFT_CORRECTIONS).write_text(json.dumps(left), encoding="utf-8")
+
+    code, result, printed = _upgrade_walk(tmp_path, root, "store-second")
+
+    assert code == 1, printed
+    assert result["failed"][0].startswith("documents: "), result["failed"]
+    assert walkthrough.PNG_NAME in result["failed"][0]
+
+
+def test_old_documents_without_a_stored_result_fail_the_walk(tmp_path: Path) -> None:
+    """
+    Given  settings that name a folder of documents, and no stored result for any of them
+    When   the upgrade walk opens the folder
+    Then   it fails at the documents, as an update that lost the results must
+    """
+    root = _old_root(tmp_path)
+    documents = root / walkthrough.INPUT_FOLDER
+    walkthrough.write_inputs(documents)
+    with (root / "ocr.toml").open("a", encoding="utf-8") as settings:
+        settings.write(f'input = "{documents.as_posix()}"\n')
+
+    code, result, printed = _upgrade_walk(tmp_path, root)
+
+    assert code == 1, printed
+    assert result["failed"][0].startswith("documents: "), result["failed"]
+    assert walkthrough.PNG_NAME in result["failed"][0]
 
 
 def test_a_value_this_version_refuses_fails_before_the_window_is_built(tmp_path: Path) -> None:

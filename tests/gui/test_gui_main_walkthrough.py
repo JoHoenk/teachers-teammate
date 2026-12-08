@@ -406,6 +406,7 @@ _OWN = [
     "stop-after-file",
     "stop-now",
     "finish",
+    "leave-correction",
     "restart",
     "other-windows",
     "shut-down",
@@ -441,10 +442,10 @@ def test_a_windows_walk_runs_its_export_steps_and_its_two_spellings() -> None:
         "long-output-path",
         *_OWN[3:6],
         "export-held-open",
-        *_OWN[6:10],
+        *_OWN[6:11],
         "restart",
         "case-spelling",
-        *_OWN[11:],
+        *_OWN[12:],
     ]
 
     assert _names(walkthrough.walk_steps(proofreading=False, platform="win32")) == expected
@@ -456,7 +457,7 @@ def test_a_macos_walk_runs_the_two_spellings_only() -> None:
     When   the step list is built for macOS
     Then   only the folder reached through two spellings is added, after the restart
     """
-    expected = [*_OWN[:11], "case-spelling", *_OWN[11:]]
+    expected = [*_OWN[:12], "case-spelling", *_OWN[12:]]
 
     assert _names(walkthrough.walk_steps(proofreading=False, platform="darwin")) == expected
 
@@ -483,6 +484,7 @@ def test_the_proofreading_steps_and_the_systems_own_both_run() -> None:
         "stop-after-file",
         "stop-now",
         "finish",
+        "leave-correction",
         "restart",
         "review-dropped",
         "case-spelling",

@@ -3286,7 +3286,7 @@ app_test(
 )
 
 # The walk over the data an earlier version left: the same window, the same reader, and a
-# settings file written by hand where a bundle walk would find the old version's.
+# settings file written by hand where an installer job has what the old version's walk left.
 app_test(
     "gui/test_gui_upgrade_walk.py",
     size = "large",

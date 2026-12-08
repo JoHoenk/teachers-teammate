@@ -99,6 +99,7 @@ from teachers_teammate.composition import AppServices, build_app_services
 from teachers_teammate.config import Config
 from teachers_teammate.domain.local_models import PRIVACY_ADDON_ID
 from teachers_teammate.domain.providers import OLLAMA_PROVIDER
+from teachers_teammate.domain.releases import version_tuple
 from teachers_teammate.infrastructure.settings_store import TomlSettingsFile
 from teachers_teammate.domain.output_files import DOCX_SUFFIX, output_path
 from teachers_teammate.domain.proofreading.option_marks import Verdict
@@ -187,6 +188,9 @@ TXT_TEXT = "Notizen für Montag"
 #: What the walk types into the transcription in the Check tab.
 TYPED = " Walkthrough"
 TYPED_WORD = TYPED.strip()
+#: The file in the walk's folder naming the corrections it ends with, ``{document: typed word}``:
+#: what ``--after-upgrade`` has to find again.
+LEFT_CORRECTIONS = "walk-corrections.json"
 #: Where the export of the Windows step writes, and the file it holds open while it does.
 LOCKED_FOLDER = "Gesperrt"
 #: A results folder as long as a long path needs: over 260 characters, where Windows needs its
@@ -219,6 +223,7 @@ STEPS: tuple[tuple[str, str], ...] = (
     ("stop-after-file", "_step_stop_after_file"),
     ("stop-now", "_step_stop_now"),
     ("finish", "_step_finish"),
+    ("leave-correction", "_step_leave_correction"),
     ("restart", "_step_restart"),
     ("other-windows", "_step_other_windows"),
     ("shut-down", "_step_shut_down"),
@@ -292,6 +297,7 @@ USE_CASES: dict[str, list[str]] = {
     "stop-after-file": ["Stop_A_Run"],
     "stop-now": ["Stop_A_Run"],
     "finish": ["Selective_Queue_Execution"],
+    "leave-correction": ["Manual_Text_Editing"],
     "restart": ["Keep_Worked_On_Corrections"],
     "proofreading-items": ["AI_Proofreading_Correction"],
     "proofreading-checked": ["Mark_Document_Checked"],
@@ -2147,6 +2153,28 @@ class Walk:
                 raise _Failed(f"{Path(source_id).name} has no text after the run")
         self._screenshot("documents")
 
+    def _step_leave_correction(self) -> None:
+        """Correct a text once more and write down which: the walk's folder keeps that work.
+
+        The runs that read everything again dropped the first correction, so an upgrade over this
+        folder would have none of the teacher's work to keep.
+        """
+        image = self._source(PNG_NAME)
+        if self._stored_transcription(image):
+            raise _Failed(f"{PNG_NAME} still holds the first correction after reading it again")
+        self._ui.open_document(image)
+        view = self._child(QTextEdit, _handles.READ_VIEW)
+        shown = self._stored(image).raw_plain.rstrip("\n")
+        self._settle(
+            lambda: view.toPlainText().rstrip("\n") == shown,
+            "the transcription in the Check tab",
+            UI_S,
+        )
+        self._step_correct()
+        (self._root / LEFT_CORRECTIONS).write_text(
+            json.dumps({PNG_NAME: TYPED_WORD}), encoding="utf-8"
+        )
+
     def _step_restart(self) -> None:
         """Close the window, open a new one on the same folder, and check what it shows."""
         self._window.close()
@@ -2180,6 +2208,8 @@ class Walk:
         for source_id in self._queue().queued_source_ids():
             if not self._queue().has_text(source_id):
                 raise _Failed(f"{Path(source_id).name} lost its text over the restart")
+        if not self._stored_transcription(self._source(PNG_NAME)):
+            raise _Failed(f"{PNG_NAME} lost its correction over the restart")
         if not self._button(_handles.EXPORT_BUTTON).isEnabled():
             raise _Failed("Export stays disabled after the restart")
         same = [
@@ -2330,8 +2360,10 @@ class Walk:
 
     def _upgrade_start(self) -> None:
         """Build the real window on the old folder: it offers the Setup Assistant once, keeps the data."""
-        # An update offers the Setup Assistant once; a second walk on the same folder is no update.
-        update = app_settings().value(APP_VERSION_KEY) != __version__
+        # An update offers the Setup Assistant once.  A second walk on the same folder is no update,
+        # and neither is a CI test build, which is older than the release whose folder it opens.
+        stored = app_settings().value(APP_VERSION_KEY)
+        update = stored is None or version_tuple(__version__) > version_tuple(str(stored))
         self._window = build_main_window(
             app_service=self._service, worker_factory=self._recorder.build
         )
@@ -2402,6 +2434,10 @@ class Walk:
             self._stored_before[source_id] = document
             if self._had_review[source_id] and document.review is None and not self._dropped(name):
                 raise _Failed(f"the stored review of {name} is gone and the app did not say so")
+        # The earlier version ran the documents it lists: none found means its results are lost.
+        if expected and not self._stored_before:
+            raise _Failed(f"no stored result for any of {self._names(queued)}")
+        self._assert_left_corrections("on opening")
         reviewed = [Path(source).name for source, had in self._had_review.items() if had]
         self._readings["stored"] = (
             f"{len(self._stored_before)} of {len(queued)} documents had a stored result, "
@@ -2432,6 +2468,7 @@ class Walk:
         if summary.skipped:
             self._readings["skipped"] = ", ".join(self._names(summary.skipped))
         self._readings["results"] = self._compare_stored(queued)
+        self._assert_left_corrections("after the run")
         self._screenshot("upgraded-results")
 
     def _compare_stored(self, queued: Sequence[str]) -> str:
@@ -2607,6 +2644,24 @@ class Walk:
                 f"the queue lists {self._names(listed)}, the folder holds {self._names(wanted)}"
             )
         self._readings["queue"] = f"{len(wanted)} documents from {folder}"
+
+    def _assert_left_corrections(self, when: str) -> None:
+        """The corrections the earlier walk wrote down are in the texts the app has.
+
+        Asked of the file and not of the store before the run: a correction this version cannot
+        read would be missing from both sides of that comparison.
+        """
+        path = self._root / LEFT_CORRECTIONS
+        if not path.is_file():
+            self._readings["corrections"] = "the earlier walk left none"
+            return
+        left: dict[str, str] = json.loads(path.read_text(encoding="utf-8"))
+        queued = {Path(source).name: source for source in self._queue().queued_source_ids()}
+        for name, word in left.items():
+            document = None if name not in queued else self._stored(queued[name])
+            if document is None or word not in f"{document.transcription}\n{document.corrected}":
+                raise _Failed(f"the correction of {name} is gone {when}")
+        self._readings["corrections"] = f"kept on {sorted(left)}"
 
     def _dropped(self, name: str) -> bool:
         """Whether the app said it dropped the stored review of *name*."""

@@ -537,6 +537,10 @@ class ResultsTable(QTableWidget):
             | QItemSelectionModel.SelectionFlag.Rows,
         )
 
+    def proofreading_item(self, row: int) -> QTableWidgetItem | None:
+        """Return the proofreading cell of *row*."""
+        return self.item(row, self._COL_CORRECTION)
+
     def source_id_for_row(self, row: int) -> str:
         item = self.item(row, self._COL_FILE)
         if item is None:

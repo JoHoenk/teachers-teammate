@@ -184,12 +184,12 @@ def test_check_page_copy_menu_offers_every_entry(qtbot) -> None:
     ]
 
     assert labels == [
-        "Copy what was read",
-        "Copy what was read, names hidden",
-        "Copy corrected text",
-        "Copy corrected text, names hidden",
-        "Save what was read as text file\u2026",
-        "Save it with names hidden\u2026",
+        check_text.COPY_RAW,
+        check_text.COPY_RAW_ANONYMIZED,
+        check_text.COPY_CORRECTED,
+        check_text.COPY_CORRECTED_ANONYMIZED,
+        check_text.SAVE_RAW,
+        check_text.SAVE_ANONYMIZED,
     ]
 
 
@@ -562,7 +562,7 @@ def test_the_next_step_button_sets_proofreading_up_when_it_cannot_run(qtbot) -> 
     page.show_document(_document("a.png", "/tmp/a.png", transcription="Hallo"), 1, 1)
 
     page.set_proofreading_ready(False)
-    assert page._next_step.button.text() == "Set up proofreading…"
+    assert page._next_step.button.text() == check_text.NEXT_STEP_SET_UP
     page._next_step.button.click()
     page.set_proofreading_ready(True)
     page._next_step.button.click()
@@ -629,5 +629,5 @@ def test_the_run_strip_counts_the_steps_of_the_document(qtbot) -> None:
 
     page.set_run(RunState("Reading the text…"))
 
-    assert page._run_strip.text == "Reading the text…"
+    assert page._run_strip.text == check_text.RUN_READING
     assert page._run_strip._bar.maximum() == 0

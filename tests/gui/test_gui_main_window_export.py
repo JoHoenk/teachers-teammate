@@ -26,7 +26,9 @@ from tests.conftest import make_config
 
 from ._gui_harness import (
     DummyWorker,
+    app_services,
     drain,
+    driver,
     fake_pull_threads,
     install_scripted_settings_window,
     main_window,
@@ -41,6 +43,7 @@ from ._gui_harness import (
     store_document,
     stored,
     wait_until,
+    workers,
 )
 
 from tests.gui._main_window_helpers import (
@@ -55,14 +58,14 @@ from tests.gui._main_window_helpers import (
 
 
 @pytest.mark.gui
-def test_file_menu_opens_documents_and_exports(main_window, monkeypatch) -> None:
+def test_file_menu_opens_documents_and_exports(main_window, driver, monkeypatch) -> None:
     """
     Given  the File menu
     When   "Open Folder…" and "Open Files…" are triggered
     Then   the panel's folder and file selection are started, and Export ▸ lists the export kinds
     """
     calls: list[str] = []
-    selection = main_window._config_panel._selection
+    selection = driver.config_panel().selection
     monkeypatch.setattr(selection, "choose_folder", lambda: calls.append("folder"))
     monkeypatch.setattr(selection, "choose_files", lambda: calls.append("files"))
     menu = _menu(main_window, "File")
@@ -74,13 +77,13 @@ def test_file_menu_opens_documents_and_exports(main_window, monkeypatch) -> None
     assert calls == ["folder", "files"]
     export = by_text["Export"].menu()
     assert [a.text() for a in export.actions()] == [
-        a.text() for a in main_window._export_btn.menu().actions()
+        a.text() for a in driver.button(_handles.EXPORT_BUTTON).menu().actions()
     ]
     assert "Quit" in by_text
 
 
 @pytest.mark.gui
-def test_file_export_entries_follow_the_export_button(main_window) -> None:
+def test_file_export_entries_follow_the_export_button(main_window, driver) -> None:
     """
     Given  a window with nothing to export
     When   a result arrives
@@ -88,25 +91,25 @@ def test_file_export_entries_follow_the_export_button(main_window) -> None:
     """
     entries = _menu(main_window, "File")
     export = next(a for a in entries.actions() if a.text() == "Export").menu()
-    assert not main_window._export_btn.isEnabled()
+    assert not driver.button(_handles.EXPORT_BUTTON).isEnabled()
     assert not any(a.isEnabled() for a in export.actions())
 
     main_window._export_controller.set_enabled(True)
 
-    assert main_window._export_btn.isEnabled()
+    assert driver.button(_handles.EXPORT_BUTTON).isEnabled()
     assert all(a.isEnabled() for a in export.actions())
 
 
 @pytest.mark.gui
-def test_export_button_offers_word_text_and_anonymized_text(main_window) -> None:
+def test_export_button_offers_word_text_and_anonymized_text(main_window, driver) -> None:
     """
     Given  the main window
     When   the Export button's menu is inspected
     Then   the button is called Export and offers Word, text and anonymized text
     """
-    menu = main_window._export_btn.menu()
+    menu = driver.button(_handles.EXPORT_BUTTON).menu()
 
-    assert main_window._export_btn.text() == "Export"
+    assert driver.button(_handles.EXPORT_BUTTON).text() == "Export"
     assert [a.text() for a in menu.actions()] == [
         "Word Document…",
         "Text File…",
@@ -161,7 +164,7 @@ def test_a_text_export_says_where_it_saved_in_the_status_bar(
 
 @pytest.mark.gui
 def test_export_to_a_folder_opens_the_picker_in_the_output_folder(
-    main_window, monkeypatch, tmp_path: Path
+    main_window, driver, monkeypatch, tmp_path: Path
 ) -> None:
     """
     Given  two rows and a results folder from the last run
@@ -169,7 +172,7 @@ def test_export_to_a_folder_opens_the_picker_in_the_output_folder(
     Then   the folder picker starts in the results folder, as the Save As dialog does
     """
     results = tmp_path / "results"
-    monkeypatch.setattr(main_window._results_table, "get_output_dir", lambda: results)
+    monkeypatch.setattr(driver.table(), "get_output_dir", lambda: results)
     ids = _queue_with_text(main_window, tmp_path / "scans", {"a.png": "alpha", "b.png": "beta"})
     prompts = []
     monkeypatch.setattr(_dialogs, "pick_folder", lambda _parent, prompt: prompts.append(prompt))
@@ -181,7 +184,7 @@ def test_export_to_a_folder_opens_the_picker_in_the_output_folder(
 
 @pytest.mark.gui
 def test_export_of_one_file_proposes_a_name_in_the_output_folder(
-    main_window, monkeypatch, tmp_path: Path
+    main_window, driver, monkeypatch, tmp_path: Path
 ) -> None:
     """
     Given  one row and a results folder from the last run
@@ -189,7 +192,7 @@ def test_export_of_one_file_proposes_a_name_in_the_output_folder(
     Then   the Save As dialog proposes <name>.txt in the results folder
     """
     results = tmp_path / "results"
-    monkeypatch.setattr(main_window._results_table, "get_output_dir", lambda: results)
+    monkeypatch.setattr(driver.table(), "get_output_dir", lambda: results)
     ids = _queue_with_text(main_window, tmp_path / "scans", {"a.png": "alpha"})
     prompts = []
     monkeypatch.setattr(_dialogs, "save_file", lambda _parent, prompt: prompts.append(prompt))
@@ -257,7 +260,7 @@ def test_export_anonymized_text_explains_a_missing_spacy_once(
 
 @pytest.mark.gui
 def test_export_text_into_the_input_folder_can_be_declined(
-    main_window, monkeypatch, tmp_path: Path
+    main_window, driver, monkeypatch, tmp_path: Path
 ) -> None:
     """
     Given  an input folder, and a text export aimed at that same folder
@@ -267,7 +270,7 @@ def test_export_text_into_the_input_folder_can_be_declined(
     scans = tmp_path / "scans"
     scans.mkdir()
     ids = _queue_with_text(main_window, scans, {"a.png": "alpha"})
-    monkeypatch.setattr(main_window._config_panel, "get_input_dir", lambda: str(scans))
+    monkeypatch.setattr(driver.config_panel(), "get_input_dir", lambda: str(scans))
     _pick_file(monkeypatch, scans / "a.txt")
     asked = _answer_questions(monkeypatch, yes=False)
 
@@ -280,7 +283,7 @@ def test_export_text_into_the_input_folder_can_be_declined(
 
 @pytest.mark.gui
 def test_export_toolbar_exports_the_selected_rows_else_all_rows(
-    main_window, monkeypatch, tmp_path: Path
+    main_window, driver, monkeypatch, tmp_path: Path
 ) -> None:
     """
     Given  two queued rows
@@ -296,7 +299,7 @@ def test_export_toolbar_exports_the_selected_rows_else_all_rows(
     )
 
     main_window._export_controller.on_toolbar_action(ExportKind.TEXT)
-    main_window._results_table.selectRow(1)
+    driver.table().selectRow(1)
     main_window._export_controller.on_toolbar_action(ExportKind.DOCX)
 
     assert calls == [(ids, ExportKind.TEXT), ([ids[1]], ExportKind.DOCX)]
@@ -304,7 +307,7 @@ def test_export_toolbar_exports_the_selected_rows_else_all_rows(
 
 @pytest.mark.gui
 def test_export_toolbar_menu_entry_starts_that_export(
-    main_window, monkeypatch, tmp_path: Path
+    main_window, driver, monkeypatch, tmp_path: Path
 ) -> None:
     """
     Given  a queued row
@@ -319,7 +322,7 @@ def test_export_toolbar_menu_entry_starts_that_export(
         lambda source_ids, kind: calls.append((source_ids, kind)),
     )
 
-    main_window._export_btn.menu().actions()[2].trigger()
+    driver.button(_handles.EXPORT_BUTTON).menu().actions()[2].trigger()
 
     assert calls == [(ids, ExportKind.TEXT_ANONYMIZED)]
 
@@ -432,7 +435,7 @@ def test_export_text_never_replaces_another_input_document(
 
 @pytest.mark.gui
 def test_export_text_into_the_input_folder_writes_after_confirming(
-    main_window, monkeypatch, tmp_path: Path
+    main_window, driver, monkeypatch, tmp_path: Path
 ) -> None:
     """
     Given  an input folder, and a text export aimed at a subfolder of it
@@ -441,7 +444,7 @@ def test_export_text_into_the_input_folder_writes_after_confirming(
     """
     scans = tmp_path / "scans"
     ids = _queue_with_text(main_window, scans, {"a.png": "alpha"})
-    monkeypatch.setattr(main_window._config_panel, "get_input_dir", lambda: str(scans))
+    monkeypatch.setattr(driver.config_panel(), "get_input_dir", lambda: str(scans))
     _pick_file(monkeypatch, scans / "sub" / "a.txt")
     asked = _answer_questions(monkeypatch, yes=True)
 
@@ -455,7 +458,7 @@ def test_export_text_into_the_input_folder_writes_after_confirming(
 @pytest.mark.gui
 @pytest.mark.parametrize("folder_mode", [False, True])
 def test_input_folder_warning_only_applies_to_folder_and_text_exports(
-    main_window, monkeypatch, tmp_path: Path, folder_mode: bool
+    main_window, driver, app_services, monkeypatch, tmp_path: Path, folder_mode: bool
 ) -> None:
     """
     Given  an export into the input folder, either as an explicit file selection or a Word export
@@ -465,12 +468,12 @@ def test_input_folder_warning_only_applies_to_folder_and_text_exports(
     scans = tmp_path / "scans"
     scans.mkdir()
     ids = _queue_with_text(main_window, scans, {"a.png": "alpha"})
-    panel = main_window._config_panel
+    panel = driver.config_panel()
     monkeypatch.setattr(panel, "get_input_dir", lambda: str(scans))
     monkeypatch.setattr(
         panel, "get_selected_files", lambda: None if folder_mode else [scans / "a.png"]
     )
-    monkeypatch.setattr(main_window._services.export, "export_docx", lambda *_a, **_k: None)
+    monkeypatch.setattr(app_services.export, "export_docx", lambda *_a, **_k: None)
     asked = _answer_questions(monkeypatch, yes=False)
     kind = ExportKind.DOCX if folder_mode else ExportKind.TEXT
     _pick_file(monkeypatch, scans / ("a" + kind.file_suffix))
@@ -515,6 +518,8 @@ def test_export_anonymized_text_with_missing_spacy_also_lists_skipped_rows(
 )
 def test_exported_docx_labels_follow_the_explanation_language(
     main_window,
+    driver,
+    app_services,
     monkeypatch,
     tmp_path: Path,
     explanation_language: str,
@@ -527,12 +532,12 @@ def test_exported_docx_labels_follow_the_explanation_language(
     Then   the headings language is the text's language respectively the explanation language
     """
     sid = _queue_with_text(main_window, tmp_path / "scans", {"a.png": "text"})[0]
-    main_window._config_panel._language.setCurrentText(text_language)
-    main_window._config_panel.update_settings({"explanation_language": explanation_language})
+    driver.language_box().setCurrentText(text_language)
+    driver.config_panel().update_settings({"explanation_language": explanation_language})
     _pick_file(monkeypatch, tmp_path / "out" / "a.docx")
     seen: list[str] = []
     monkeypatch.setattr(
-        main_window._services.export,
+        app_services.export,
         "export_docx",
         lambda _config, _source, _path, options=None, **_k: seen.append(options.labels_language),
     )
@@ -566,7 +571,7 @@ def test_a_pull_requested_while_one_runs_is_queued_not_dropped(qtbot, monkeypatc
 
 @pytest.mark.gui
 def test_main_window_probes_this_computer_in_the_background_for_the_cache_keys(
-    qtbot, main_window, monkeypatch, tmp_path: Path
+    qtbot, main_window, driver, monkeypatch, tmp_path: Path
 ) -> None:
     """
     Given  a main window whose hardware has not been probed yet
@@ -575,7 +580,7 @@ def test_main_window_probes_this_computer_in_the_background_for_the_cache_keys(
            shown again with the keys of the detected computer once it has finished
     """
     cfg = make_config(tmp_path)
-    monkeypatch.setattr(main_window._config_panel.values, "to_config", lambda: cfg)
+    monkeypatch.setattr(driver.config_panel().values, "to_config", lambda: cfg)
     service = main_window._services
     loads: list[int] = []
     monkeypatch.setattr(service.documents, "queue_entries", lambda *_a, **_k: loads.append(1) or [])
@@ -604,7 +609,7 @@ def test_main_window_probes_this_computer_in_the_background_for_the_cache_keys(
 
 @pytest.mark.gui
 def test_main_window_does_not_probe_again_and_again_when_the_probe_fails(
-    qtbot, main_window, monkeypatch, stored
+    qtbot, main_window, driver, monkeypatch, stored
 ) -> None:
     """
     Given  a computer whose probe fails every time
@@ -625,10 +630,10 @@ def test_main_window_does_not_probe_again_and_again_when_the_probe_fails(
     monkeypatch.setattr(service.ai.recommendations, "detect_hardware", failing)
 
     main_window._refresh_queue_from_inputs()
-    main_window._queue.set_queue(
+    main_window.queue.set_queue(
         [queue_entry(source_id, "page.png", ocr=StageState.DONE, has_text=True)]
     )
-    main_window._results_table.selectRow(0)
+    driver.table().selectRow(0)
     main_window._check_controller.load(source_id)
     drain(qtbot)  # the probe ran and failed
     settled = len(calls)

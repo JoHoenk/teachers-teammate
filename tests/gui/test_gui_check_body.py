@@ -27,6 +27,7 @@ from teachers_teammate.gui.check._side_panel import _SIDE_BY_SIDE_WIDTH
 from teachers_teammate.gui.check._page import CheckBody, CheckLayout, CheckPage, ViewKind
 from teachers_teammate.domain.document_view import DocumentStateView
 from teachers_teammate.messages import detail, render_all
+from tests._qt_events import deliver_queued_events
 
 RAW = "Der bunte Hund bellt. Die Katze mauzt."
 CORRECTED = "Der braune Hund bellt. Die Katze mauzt."
@@ -132,7 +133,7 @@ def _body(qtbot, doc: CheckDocument, masking: Masking | None = None) -> CheckBod
     qtbot.addWidget(body)
     body.resize(1400, 800)
     body.show()
-    qtbot.wait(20)
+    deliver_queued_events()
     body.corrected_text_edited.connect(
         lambda text: body.update_document(_retyped(doc, corrected=text))
     )
@@ -146,7 +147,7 @@ def _page(qtbot) -> CheckPage:
     qtbot.addWidget(page)
     page.resize(1400, 800)
     page.show()
-    qtbot.wait(20)
+    deliver_queued_events()
     return page
 
 
@@ -467,7 +468,7 @@ def test_toggling_privacy_leaves_the_banner_and_the_views_where_they_are(qtbot) 
     before = (body.banner.text, body.read_view.height(), body.final_view.height())
 
     body.set_masking(Masking())
-    qtbot.wait(20)
+    deliver_queued_events()
 
     assert (body.banner.text, body.read_view.height(), body.final_view.height()) == before
 
@@ -728,7 +729,7 @@ def test_a_narrow_window_folds_the_scan_and_show_scan_opens_it(qtbot) -> None:
     assert body.scan.isHidden() is False
 
     body.resize(1000, 700)
-    qtbot.wait(20)
+    deliver_queued_events()
 
     assert body.scan.isHidden() is True
     assert body._show_scan_btn.isHidden() is False
@@ -1100,7 +1101,7 @@ def test_the_panes_keep_the_widths_the_teacher_dragged_them_to(qtbot) -> None:
     body.set_view(ViewKind.MARKED)
 
     body.set_layout(CheckLayout(split=(200, 400, 800)))
-    qtbot.wait(20)
+    deliver_queued_events()
 
     assert body._splitter.sizes()[2] >= _SIDE_BY_SIDE_WIDTH
 
@@ -1177,7 +1178,7 @@ def test_each_placeholder_of_the_box_is_a_chip_with_its_name_behind_it(qtbot) ->
     )
     body = _body(qtbot, doc, _sent_masking())
     body.set_view(ViewKind.READ)
-    qtbot.wait(30)
+    deliver_queued_events()
     view = body.read_view
     plain = view.toPlainText()
     start = plain.index("<PERSON_1>")

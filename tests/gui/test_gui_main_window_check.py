@@ -23,7 +23,9 @@ from tests.conftest import make_config
 
 from ._gui_harness import (
     DummyWorker,
+    app_services,
     drain,
+    driver,
     fake_pull_threads,
     install_scripted_settings_window,
     main_window,
@@ -38,6 +40,7 @@ from ._gui_harness import (
     store_document,
     stored,
     wait_until,
+    workers,
 )
 
 from tests.e2e._drivers import MainWindowDriver
@@ -49,13 +52,13 @@ from tests.gui._main_window_helpers import (
 
 
 @pytest.mark.gui
-def test_main_window_file_done_records_txt_artifacts(main_window) -> None:
+def test_main_window_file_done_records_txt_artifacts(main_window, driver) -> None:
     """
     Given  a MainWindow receiving a file_done event for a text input
     When   _on_file_done is called with raw text output paths
     Then   the result row is recorded and selected paths expose the txt artifact
     """
-    main_window._queue.set_queue([queue_entry("/tmp/note.txt", "note.txt")])
+    main_window.queue.set_queue([queue_entry("/tmp/note.txt", "note.txt")])
 
     main_window._run_controller._on_file_done(
         FileDone(
@@ -69,21 +72,21 @@ def test_main_window_file_done_records_txt_artifacts(main_window) -> None:
         )
     )
 
-    main_window._results_table.selectRow(0)
-    assert main_window._results_table.rowCount() == 1
-    assert [path.name for path in main_window._queue.files()] == ["note.txt"]
+    driver.table().selectRow(0)
+    assert driver.table().rowCount() == 1
+    assert [path.name for path in main_window.queue.files()] == ["note.txt"]
 
 
 @pytest.mark.gui
-def test_main_window_file_done_reloads_the_open_document(main_window, monkeypatch) -> None:
+def test_main_window_file_done_reloads_the_open_document(main_window, driver, monkeypatch) -> None:
     """
     Given  the document that is open in the Check tab
     When   _on_file_done reports it
     Then   it is loaded again, so the tab shows the new result
     """
     seen: list[str] = []
-    main_window._queue.set_queue([queue_entry("/tmp/page.png", "page.png")])
-    main_window._results_table.selectRow(0)
+    main_window.queue.set_queue([queue_entry("/tmp/page.png", "page.png")])
+    driver.table().selectRow(0)
     main_window._check_controller._open = "/tmp/page.png"
 
     monkeypatch.setattr(main_window._check_controller, "load", seen.append)
@@ -105,7 +108,7 @@ def test_main_window_file_done_reloads_the_open_document(main_window, monkeypatc
 
 @pytest.mark.gui
 def test_main_window_file_done_shows_how_the_finished_results_were_sent(
-    main_window, monkeypatch, tmp_path: Path
+    main_window, driver, app_services, monkeypatch, tmp_path: Path
 ) -> None:
     """
     Given  a file whose proofreading was just started (its cell was reset) and whose finished
@@ -122,8 +125,8 @@ def test_main_window_file_done_shows_how_the_finished_results_were_sent(
     source = tmp_path / "page.png"
     source.write_bytes(b"x")
     source_id = str(source)
-    main_window._queue.set_queue([queue_entry(source_id, "page.png")])
-    main_window._queue.mark_stage_running(source_id, "correction")
+    main_window.queue.set_queue([queue_entry(source_id, "page.png")])
+    main_window.queue.mark_stage_running(source_id, "correction")
     view = DocumentStateView(
         source_id=source_id,
         name="page.png",
@@ -142,9 +145,9 @@ def test_main_window_file_done_shows_how_the_finished_results_were_sent(
         },
     )
     cfg = make_config(tmp_path)
-    monkeypatch.setattr(main_window._config_panel.values, "to_config", lambda: cfg)
+    monkeypatch.setattr(driver.config_panel().values, "to_config", lambda: cfg)
     monkeypatch.setattr(
-        main_window._services.documents,
+        app_services.documents,
         "queue_entries",
         lambda *_a, **_k: [
             queue_entry(
@@ -170,7 +173,7 @@ def test_main_window_file_done_shows_how_the_finished_results_were_sent(
         )
     )
 
-    item = main_window._results_table.item(0, main_window._results_table._COL_CORRECTION)
+    item = driver.table().proofreading_item(0)
     assert item is not None
     assert "Mistral (EU), 2 names hidden" in item.toolTip()
 
@@ -183,7 +186,7 @@ def test_main_window_file_done_leaves_another_open_document_alone(main_window, m
     Then   the open document is not reloaded and no tab is switched
     """
     seen: list[str] = []
-    main_window._queue.set_queue(
+    main_window.queue.set_queue(
         [queue_entry("/tmp/a.png", "a.png"), queue_entry("/tmp/b.png", "b.png")]
     )
     main_window._check_controller._open = "/tmp/a.png"
@@ -207,7 +210,7 @@ def test_main_window_file_done_leaves_another_open_document_alone(main_window, m
 
 @pytest.mark.gui
 def test_a_typed_edit_is_stored_before_a_stage_run_clears_the_cache(
-    main_window, monkeypatch, stored, qtbot
+    main_window, driver, app_services, monkeypatch, stored, qtbot
 ) -> None:
     """
     Given  an open document with text typed but not yet stored
@@ -215,20 +218,16 @@ def test_a_typed_edit_is_stored_before_a_stage_run_clears_the_cache(
     Then   the typed edit is stored first, then the cache is cleared, then the worker starts
     """
     [a] = stored("a.png")
-    main_window._check_controller.open_document(a)
+    driver.open_document(a)
     order: list[str] = []
-    monkeypatch.setattr(
-        main_window._check_controller.page, "flush_pending_edit", lambda: order.append("flush")
-    )
-    monkeypatch.setattr(
-        main_window._services.documents, "worked_on_documents", lambda *_a, **_k: WorkedOn()
-    )
+    monkeypatch.setattr(driver.check_page(), "flush_pending_edit", lambda: order.append("flush"))
+    monkeypatch.setattr(app_services.documents, "worked_on_documents", lambda *_a, **_k: WorkedOn())
 
     def _invalidate(*_a, **_k):
         order.append("invalidate")
         return ()
 
-    monkeypatch.setattr(main_window._services.commands, "invalidate_from_stage", _invalidate)
+    monkeypatch.setattr(app_services.commands, "invalidate_from_stage", _invalidate)
     monkeypatch.setattr(
         main_window._run_controller, "start", lambda *_a, **_k: order.append("start")
     )

@@ -21,6 +21,7 @@ from teachers_teammate.gui._addon_installer_dialog import (
     SpacyModelDownloadDialog,
 )
 from teachers_teammate.messages import detail
+from teachers_teammate.texts import addons as addons_text
 
 from ._gui_harness import real_service
 
@@ -345,7 +346,7 @@ def test_page_models_dialog_downloads_the_page_models_and_names_them(qtbot) -> N
     with qtbot.waitSignal(dlg.downloaded, timeout=5000):
         dlg._start_btn.click()
 
-    assert dlg.windowTitle() == "Download the page models"
+    assert dlg.windowTitle() == addons_text.PAGE_MODELS_DOWNLOAD_TITLE
     assert "turns sideways pages" in text
     assert "/tmp/models" in text
     assert service.page_models_calls == 1

@@ -118,6 +118,7 @@ class ResultsStep(QObject):
         trl = QHBoxLayout(text_row)
         trl.setContentsMargins(0, 0, 0, 0)
         self._text_enabled = QCheckBox(txt.RESULTS_TEXT_CHECKBOX)
+        self._text_enabled.setObjectName(_handles.TEXT_RESULTS_BOX)
         self._text_enabled.setToolTip(txt.TEXT_FILE_TOOLTIP)
         self._text_mode = QComboBox()
         self._text_mode.addItems([txt.TEXT_MODE_AS_WRITTEN, txt.TEXT_MODE_ANONYMIZED])

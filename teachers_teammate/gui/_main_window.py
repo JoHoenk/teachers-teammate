@@ -240,6 +240,7 @@ class MainWindow(QMainWindow):
     def _build_widgets(self) -> None:
         """Build what the window shows and the controllers work on."""
         self._config_panel = ConfigPanel(panel_services(self._services))
+        self._config_panel.setObjectName(_handles.CONFIG_PANEL)
         self._queue = QueueModel()
         self._results_table = ResultsTable(
             self._queue, sent_location=self._services.ai.data_flow.sent_location
@@ -376,6 +377,7 @@ class MainWindow(QMainWindow):
             hooks=self._readiness_hooks(),
         )
         self._readiness_line = self._readiness_controller.line
+        self._readiness_line.setObjectName(_handles.READINESS_LINE)
         self._run_controller = RunController(
             self,
             run=self._services.run,

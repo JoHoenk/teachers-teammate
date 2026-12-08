@@ -7,6 +7,7 @@ import threading
 from pathlib import Path
 
 import pytest
+from teachers_teammate.gui import _handles
 from teachers_teammate.application.documents import QueueEntry, StageState
 from teachers_teammate.application.anonymization import AnonymizationService
 from teachers_teammate.application.run import RunChecks
@@ -27,10 +28,16 @@ from teachers_teammate.infrastructure.state_repository import (
     compute_file_hash,
 )
 from teachers_teammate.infrastructure.storage_root import resolve_artifact_dir
+from tests.e2e._drivers import MainWindowDriver
 from tests.conftest import make_config
 
 from ..fakes.memory_settings import MemorySettings
-from ._gui_harness import install_scripted_settings_window, real_service, wait_until
+from ._gui_harness import (
+    driver,
+    install_scripted_settings_window,
+    real_service,
+    wait_until,
+)
 from teachers_teammate.texts.settings import WHERE_ADDONS
 
 RAW = "Anna Müller schreibt an Bernd."
@@ -95,7 +102,9 @@ def _open_document(
     cfg.input_dir.mkdir(parents=True, exist_ok=True)
     source = cfg.input_dir / "page.png"
     source.write_text("page", encoding="utf-8")
-    monkeypatch.setattr(main_window._config_panel.values, "to_config", lambda: cfg)
+    monkeypatch.setattr(
+        MainWindowDriver(main_window).config_panel().values, "to_config", lambda: cfg
+    )
     repo = StateRepository(resolve_artifact_dir(cfg.output_dir) / "state")
     state = repo.create(source, compute_file_hash(source))
     repo.save(
@@ -110,7 +119,7 @@ def _open_document(
             sent_text=sent_text,
         ),
     )
-    main_window._queue.set_queue(
+    main_window.queue.set_queue(
         [
             QueueEntry(
                 source_id=str(source),
@@ -151,8 +160,8 @@ def main_window(qtbot, monkeypatch, settings) -> MainWindow:
     qtbot.addWidget(win)
     # The Check tab is disabled while no document can be opened, and these tests drive the
     # preview panel that lives in it, so they open the tab themselves.
-    win._tabs.setTabEnabled(1, True)
-    win._tabs.setCurrentIndex(1)
+    MainWindowDriver(win).tabs().setTabEnabled(1, True)
+    MainWindowDriver(win).tabs().setCurrentIndex(1)
     return win
 
 
@@ -168,15 +177,15 @@ def test_the_menu_bar_has_no_view_menu(main_window) -> None:
 
 
 @pytest.mark.gui
-def test_the_eye_button_switches_the_setting(main_window, settings) -> None:
+def test_the_eye_button_switches_the_setting(main_window, driver, settings) -> None:
     """
     Given  a window whose preview panel shows an eye button, with the names hidden
     When   the button is clicked
     Then   the preview shows the names and the choice is stored
     """
-    main_window._check_controller.page._hide_names_box.click()
+    driver.button(_handles.HIDE_NAMES_BOX).click()
 
-    assert not main_window._check_controller.page._masking.enabled
+    assert not driver.check_page().masking.enabled
     assert not main_window._privacy_controller.display_anonymized
     assert settings.value(DISPLAY_ANONYMIZED_KEY) == "no"
 
@@ -199,7 +208,9 @@ def open_privacy(main_window, monkeypatch):
 
 
 @pytest.mark.gui
-def test_ok_in_privacy_settings_applies_the_checkbox(main_window, settings, open_privacy) -> None:
+def test_ok_in_privacy_settings_applies_the_checkbox(
+    main_window, driver, settings, open_privacy
+) -> None:
     """
     Given  a window whose names are hidden and whose Settings window opens with that state
     When   the window closes with OK and an unticked checkbox
@@ -212,7 +223,7 @@ def test_ok_in_privacy_settings_applies_the_checkbox(main_window, settings, open
     assert window.focus == FOCUS_DETECTION
     assert window.context.display_anonymized is True
     assert window.context.privacy_available is True
-    assert not main_window._check_controller.page._masking.enabled
+    assert not driver.check_page().masking.enabled
     assert settings.value(DISPLAY_ANONYMIZED_KEY) == "no"
 
 
@@ -235,7 +246,7 @@ def test_ok_in_privacy_settings_keeps_the_saved_choice_while_hiding_is_unavailab
 
 @pytest.mark.gui
 def test_cancel_in_privacy_settings_leaves_the_setting_alone(
-    main_window, settings, open_privacy
+    main_window, driver, settings, open_privacy
 ) -> None:
     """
     Given  a window whose names are hidden
@@ -244,7 +255,7 @@ def test_cancel_in_privacy_settings_leaves_the_setting_alone(
     """
     open_privacy(accepted=False, choice=False)
 
-    assert main_window._check_controller.page._masking.enabled
+    assert driver.check_page().masking.enabled
     assert settings.value(DISPLAY_ANONYMIZED_KEY) is None
 
 
@@ -284,13 +295,15 @@ def test_the_privacy_checkbox_reflects_a_stored_choice(qtbot, monkeypatch, setti
 
 
 @pytest.mark.gui
-def test_the_eye_button_and_the_privacy_page_stay_in_step(qtbot, main_window, monkeypatch) -> None:
+def test_the_eye_button_and_the_privacy_page_stay_in_step(
+    qtbot, main_window, driver, monkeypatch
+) -> None:
     """
     Given  a window whose names are hidden
     When   the eye button shows them
     Then   the Privacy page opened afterwards shows a cleared checkbox
     """
-    main_window._check_controller.page._hide_names_box.click()
+    driver.button(_handles.HIDE_NAMES_BOX).click()
 
     page = _privacy_page(qtbot, main_window, monkeypatch)
 
@@ -311,7 +324,7 @@ def _privacy_page(qtbot, win: MainWindow, monkeypatch: pytest.MonkeyPatch) -> Pr
 
 @pytest.mark.gui
 def test_the_eye_button_says_while_the_names_are_being_hidden(
-    main_window, monkeypatch, tmp_path: Path
+    main_window, driver, monkeypatch, tmp_path: Path
 ) -> None:
     """
     Given  a document whose placeholders are still being worked out
@@ -327,15 +340,15 @@ def test_the_eye_button_says_while_the_names_are_being_hidden(
     monkeypatch.setattr(AnonymizationService, "anonymize_text", _slow_anonymize)
     main_window.show()
     _open_document(main_window, monkeypatch, tmp_path, RAW)
-    box = main_window._check_controller.page._hide_names_box
-    banner = main_window._check_controller.page.body.banner
+    box = driver.button(_handles.HIDE_NAMES_BOX)
+    banner = driver.check_page().body.banner
 
     assert box.text() == privacy_text.HIDE_PERSONAL_INFO_BUTTON_WORKING
     assert box.toolTip() == privacy_text.HIDING_PERSONAL_INFO
     assert banner.isHidden()
 
     release.set()
-    wait_until(lambda: not main_window._check_controller.page._masking.pending)
+    wait_until(lambda: not driver.check_page().masking.pending)
 
     assert box.text() == privacy_text.HIDE_PERSONAL_INFO_BUTTON
     assert box.toolTip() == privacy_text.HIDE_PERSONAL_INFO_BUTTON_TIP
@@ -343,7 +356,7 @@ def test_the_eye_button_says_while_the_names_are_being_hidden(
 
 @pytest.mark.gui
 def test_the_eye_button_makes_the_texts_editable(
-    main_window, settings, monkeypatch, tmp_path: Path
+    main_window, driver, settings, monkeypatch, tmp_path: Path
 ) -> None:
     """
     Given  a window whose texts are locked because the names are hidden
@@ -357,14 +370,14 @@ def test_the_eye_button_makes_the_texts_editable(
     )
     main_window.show()
     _open_document(main_window, monkeypatch, tmp_path, RAW)  # names are hidden by default
-    body = main_window._check_controller.page.body
-    wait_until(lambda: not main_window._check_controller.page._masking.pending)
+    body = driver.check_page().body
+    wait_until(lambda: not driver.check_page().masking.pending)
     assert body.read_view.isReadOnly()
     assert body.read_view.toolTip() != check_text.SHOW_NAMES_TO_CHANGE
 
-    main_window._check_controller.page._hide_names_box.click()
+    driver.button(_handles.HIDE_NAMES_BOX).click()
 
-    assert not main_window._check_controller.page._masking.enabled
+    assert not driver.check_page().masking.enabled
     assert not body.read_view.isReadOnly()
     assert body.read_view.toPlainText() == RAW
     assert not main_window._privacy_controller.display_anonymized
@@ -372,7 +385,7 @@ def test_the_eye_button_makes_the_texts_editable(
 
 
 @pytest.mark.gui
-def test_personal_information_is_hidden_on_the_first_start(main_window, settings) -> None:
+def test_personal_information_is_hidden_on_the_first_start(main_window, driver, settings) -> None:
     """
     Given  a window started without any stored choice
     When   it is built
@@ -380,7 +393,7 @@ def test_personal_information_is_hidden_on_the_first_start(main_window, settings
     """
     assert settings.value(DISPLAY_ANONYMIZED_KEY) is None
     assert main_window._privacy_controller.display_anonymized
-    assert main_window._check_controller.page._masking.enabled
+    assert driver.check_page().masking.enabled
 
 
 @pytest.mark.gui
@@ -400,7 +413,7 @@ def test_a_stored_choice_to_show_the_names_is_kept(qtbot, monkeypatch, settings)
     qtbot.addWidget(win)
 
     assert not win._privacy_controller.display_anonymized
-    assert not win._check_controller.page._masking.enabled
+    assert not MainWindowDriver(win).check_page().masking.enabled
 
 
 @pytest.mark.gui
@@ -420,7 +433,7 @@ def test_the_setting_is_restored_from_the_last_session(qtbot, monkeypatch, setti
     qtbot.addWidget(win)
 
     assert win._privacy_controller.display_anonymized
-    assert win._check_controller.page._masking.enabled
+    assert MainWindowDriver(win).check_page().masking.enabled
 
 
 @pytest.mark.gui
@@ -442,17 +455,19 @@ def test_the_string_language_without_spacy_disables_the_choice(
     win = build_main_window(app_service=real_service(), worker_factory=_DummyWorker)
     qtbot.addWidget(win)
 
-    assert not win._check_controller.page._hide_names_box.isEnabled()
+    assert not MainWindowDriver(win).button(_handles.HIDE_NAMES_BOX).isEnabled()
     page = _privacy_page(qtbot, win, monkeypatch)
     checkbox = page.hide_personal_checkbox()
     assert not checkbox.isEnabled()
     assert not checkbox.isChecked()
     assert WHERE_ADDONS in checkbox.toolTip()
-    assert win._check_controller.page._masking.enabled is False
+    assert MainWindowDriver(win).check_page().masking.enabled is False
 
 
 @pytest.mark.gui
-def test_the_placeholders_arrive_from_the_service(main_window, monkeypatch, tmp_path: Path) -> None:
+def test_the_placeholders_arrive_from_the_service(
+    main_window, driver, monkeypatch, tmp_path: Path
+) -> None:
     """
     Given  a window whose Check tab shows a text that is not proofread yet
     When   the page asks for placeholders
@@ -468,14 +483,16 @@ def test_the_placeholders_arrive_from_the_service(main_window, monkeypatch, tmp_
     _open_document(main_window, monkeypatch, tmp_path, RAW)
     main_window._privacy_controller.apply_display_anonymized(True)
 
-    wait_until(lambda: not main_window._check_controller.page._masking.pending)
+    wait_until(lambda: not driver.check_page().masking.pending)
 
-    assert calls == [(RAW, main_window._config_panel.values.lookup_language())]
-    assert main_window._check_controller.page.body.read_view.toPlainText() == ANONYMIZED
+    assert calls == [(RAW, driver.config_panel().values.lookup_language())]
+    assert driver.check_page().body.read_view.toPlainText() == ANONYMIZED
 
 
 @pytest.mark.gui
-def test_changing_the_language_updates_the_privacy_availability(main_window, monkeypatch) -> None:
+def test_changing_the_language_updates_the_privacy_availability(
+    main_window, driver, monkeypatch
+) -> None:
     """
     Given  a window whose English model is installed and whose German model is not
     When   the document language is switched to German
@@ -486,24 +503,24 @@ def test_changing_the_language_updates_the_privacy_availability(main_window, mon
         "anonymizer_available",
         lambda self, language, _config=None: language == "English",
     )
-    main_window._config_panel._language.setCurrentText("English")
+    driver.language_box().setCurrentText("English")
     main_window._privacy_controller.refresh_availability()
     assert main_window._privacy_controller.privacy_available
-    assert main_window._check_controller.page._hide_names_box.isEnabled()
+    assert driver.button(_handles.HIDE_NAMES_BOX).isEnabled()
 
-    main_window._config_panel._language.setCurrentText("German")
+    driver.language_box().setCurrentText("German")
 
     assert not main_window._privacy_controller.privacy_available
-    assert not main_window._check_controller.page._hide_names_box.isEnabled()
+    assert not driver.button(_handles.HIDE_NAMES_BOX).isEnabled()
 
-    main_window._config_panel._language.setCurrentText("English")
+    driver.language_box().setCurrentText("English")
 
     assert main_window._privacy_controller.privacy_available
-    assert main_window._check_controller.page._hide_names_box.isEnabled()
+    assert driver.button(_handles.HIDE_NAMES_BOX).isEnabled()
 
 
 @pytest.mark.gui
-def test_a_finished_download_enables_the_setting(main_window, monkeypatch) -> None:
+def test_a_finished_download_enables_the_setting(main_window, driver, monkeypatch) -> None:
     """
     Given  a window whose model for the document language is not downloaded
     When   a download finishes (packages_changed) and the model is there now
@@ -516,17 +533,17 @@ def test_a_finished_download_enables_the_setting(main_window, monkeypatch) -> No
         lambda self, _l, _config=None: installed["yes"],
     )
     main_window._privacy_controller.refresh_availability()
-    assert not main_window._check_controller.page._hide_names_box.isEnabled()
+    assert not driver.button(_handles.HIDE_NAMES_BOX).isEnabled()
 
     installed["yes"] = True
     main_window._on_packages_changed()
 
-    assert main_window._check_controller.page._hide_names_box.isEnabled()
+    assert driver.button(_handles.HIDE_NAMES_BOX).isEnabled()
 
 
 @pytest.mark.gui
 def test_a_round_of_installs_that_outlives_its_window_enables_the_setting(
-    main_window, monkeypatch
+    main_window, driver, monkeypatch
 ) -> None:
     """
     Given  a window whose model for the document language is not downloaded, and a round of
@@ -543,7 +560,7 @@ def test_a_round_of_installs_that_outlives_its_window_enables_the_setting(
         lambda self, _l, _config=None: installed["yes"],
     )
     main_window._privacy_controller.refresh_availability()
-    assert not main_window._check_controller.page._hide_names_box.isEnabled()
+    assert not driver.button(_handles.HIDE_NAMES_BOX).isEnabled()
 
     service = main_window._services.pages
     round_ = InstallRound(
@@ -553,12 +570,12 @@ def test_a_round_of_installs_that_outlives_its_window_enables_the_setting(
     installed["yes"] = True
     round_.finished.emit(True)
 
-    assert main_window._check_controller.page._hide_names_box.isEnabled()
+    assert driver.button(_handles.HIDE_NAMES_BOX).isEnabled()
 
 
 @pytest.mark.gui
 def test_only_the_newest_anonymization_reaches_the_page(
-    main_window, monkeypatch, tmp_path: Path
+    main_window, driver, monkeypatch, tmp_path: Path
 ) -> None:
     """
     Given  two documents asked for placeholders one after the other, the first one slower
@@ -578,13 +595,13 @@ def test_only_the_newest_anonymization_reaches_the_page(
     main_window._privacy_controller.apply_display_anonymized(True)
     _open_document(main_window, monkeypatch, tmp_path, "Clara West ist hier.")
 
-    wait_until(lambda: not main_window._check_controller.page._masking.pending)
+    wait_until(lambda: not driver.check_page().masking.pending)
     release_first.set()
     from PySide6.QtTest import QTest  # noqa: PLC0415
 
     QTest.qWait(100)
 
-    assert main_window._check_controller.page.body.read_view.toPlainText() == "[PERSON_1] ist hier."
+    assert driver.check_page().body.read_view.toPlainText() == "[PERSON_1] ist hier."
 
 
 # ── Hide this / Don't hide this: the rule the Check tab writes ────────────
@@ -617,7 +634,7 @@ def _record_hooks(main_window) -> tuple[list[str], list[bool], list[bool]]:
 
 @pytest.mark.gui
 def test_hide_this_writes_the_rule_and_hides_the_text_again(
-    main_window, monkeypatch, tmp_path: Path
+    main_window, driver, monkeypatch, tmp_path: Path
 ) -> None:
     """
     Given  an open document whose names are hidden
@@ -628,9 +645,9 @@ def test_hide_this_writes_the_rule_and_hides_the_text_again(
     asked = _record_anonymize(monkeypatch)
     said, saved, changed = _record_hooks(main_window)
     _open_document(main_window, monkeypatch, tmp_path, RAW)
-    wait_until(lambda: not main_window._check_controller.page._masking.pending)
+    wait_until(lambda: not driver.check_page().masking.pending)
 
-    main_window._check_controller.page.hide_requested.emit("Bernd")
+    driver.check_page().hide_requested.emit("Bernd")
     wait_until(lambda: len(asked) == 2)
 
     assert asked[-1].hide == ("Bernd",)
@@ -642,7 +659,7 @@ def test_hide_this_writes_the_rule_and_hides_the_text_again(
 
 @pytest.mark.gui
 def test_dont_hide_this_keeps_the_name_in_what_is_sent(
-    main_window, monkeypatch, tmp_path: Path
+    main_window, driver, monkeypatch, tmp_path: Path
 ) -> None:
     """
     Given  an open document whose names are hidden
@@ -652,9 +669,9 @@ def test_dont_hide_this_keeps_the_name_in_what_is_sent(
     asked = _record_anonymize(monkeypatch)
     said, saved, changed = _record_hooks(main_window)
     _open_document(main_window, monkeypatch, tmp_path, RAW)
-    wait_until(lambda: not main_window._check_controller.page._masking.pending)
+    wait_until(lambda: not driver.check_page().masking.pending)
 
-    main_window._check_controller.page.keep_requested.emit("Bernd")
+    driver.check_page().keep_requested.emit("Bernd")
     wait_until(lambda: len(asked) == 2)
 
     assert asked[-1].keep == ("Bernd",)
@@ -665,7 +682,7 @@ def test_dont_hide_this_keeps_the_name_in_what_is_sent(
 
 @pytest.mark.gui
 def test_the_line_says_a_rule_applies_to_the_next_proofreading(
-    main_window, monkeypatch, tmp_path: Path
+    main_window, driver, monkeypatch, tmp_path: Path
 ) -> None:
     """
     Given  a document whose proofreading was stored with its names hidden
@@ -685,17 +702,17 @@ def test_the_line_says_a_rule_applies_to_the_next_proofreading(
         sent=sent,
         sent_text=ANONYMIZED,
     )
-    wait_until(lambda: not main_window._check_controller.page._masking.pending)
+    wait_until(lambda: not driver.check_page().masking.pending)
 
-    main_window._check_controller.page.hide_requested.emit("Bernd")
+    driver.check_page().hide_requested.emit("Bernd")
 
     assert said == [f"{check_text.hiding_from_now_on('Bernd')} {check_text.NEXT_PROOFREADING_ONLY}"]
-    assert main_window._check_controller.page.body.read_view.toPlainText() == ANONYMIZED
+    assert driver.check_page().body.read_view.toPlainText() == ANONYMIZED
 
 
 @pytest.mark.gui
 def test_a_rule_written_while_the_placeholders_are_worked_out_asks_again(
-    main_window, monkeypatch, tmp_path: Path
+    main_window, driver, monkeypatch, tmp_path: Path
 ) -> None:
     """
     Given  placeholders for the open text that are still being worked out
@@ -717,7 +734,7 @@ def test_a_rule_written_while_the_placeholders_are_worked_out_asks_again(
     _open_document(main_window, monkeypatch, tmp_path, RAW)
     wait_until(lambda: len(asked) == 1)
 
-    main_window._check_controller.page.hide_requested.emit("Bernd")
+    driver.check_page().hide_requested.emit("Bernd")
     release.set()
     wait_until(lambda: len(asked) == 2)
 
@@ -726,7 +743,7 @@ def test_a_rule_written_while_the_placeholders_are_worked_out_asks_again(
 
 
 @pytest.mark.gui
-def test_the_run_setting_reaches_the_check_tab(main_window) -> None:
+def test_the_run_setting_reaches_the_check_tab(main_window, driver) -> None:
     """
     Given  a window whose Check tab holds the run's hiding setting
     When   the setting changes and the availability is looked at again
@@ -734,12 +751,12 @@ def test_the_run_setting_reaches_the_check_tab(main_window) -> None:
            while the run sends the names as written
     """
     controller = main_window._privacy_controller
-    masking = main_window._check_controller.page._masking
+    masking = driver.check_page().masking
 
     controller.refresh_availability()
     before = masking.run_hides
-    main_window._config_panel.set_anonymization_enabled(not before)
-    after = main_window._config_panel.values.lookup_config().anonymizer.enabled
+    driver.config_panel().set_anonymization_enabled(not before)
+    after = driver.config_panel().values.lookup_config().anonymizer.enabled
     controller.refresh_availability()
 
     assert after is not before

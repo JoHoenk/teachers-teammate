@@ -42,6 +42,7 @@ from teachers_teammate.gui.check._text_views import (
 )
 from teachers_teammate.texts import review as txt
 from teachers_teammate.domain.document_view import DocumentStateView
+from tests._qt_events import deliver_queued_events
 
 RAW = "Der bunte Hund bellt laut."
 CORRECTED = "Der braune Hund bellt laut."
@@ -104,7 +105,7 @@ def _view(qtbot, view_class: type[CheckTextView], doc: CheckDocument) -> CheckTe
     qtbot.addWidget(view)
     view.resize(600, 400)
     view.show()
-    qtbot.wait(20)  # let the resize reach the viewport, as it does in the window
+    deliver_queued_events()
     if isinstance(view, MarkedView):
         view.show_document(doc, Masking())
     else:
@@ -485,7 +486,7 @@ def test_ctrl_i_changes_nothing_in_a_plain_text(qtbot) -> None:
     qtbot.addWidget(view)
     view.resize(600, 400)
     view.show()
-    qtbot.wait(20)
+    deliver_queued_events()
     view.set_text(RAW, "plain")
     _select(view, "bunte")
     view.setFocus()
@@ -506,7 +507,7 @@ def test_ctrl_i_is_stored_in_a_markdown_text(qtbot) -> None:
     qtbot.addWidget(view)
     view.resize(600, 400)
     view.show()
-    qtbot.wait(20)
+    deliver_queued_events()
     view.set_text(MARKDOWN_RAW, "markdown")
     _select(view, "bunte")
     view.setFocus()

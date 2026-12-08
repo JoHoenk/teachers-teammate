@@ -87,7 +87,6 @@ def test_ocr_worker_passes_every_event_of_the_run_on(qtbot, tmp_path: Path) -> N
     recorded = _events_of(worker)
 
     worker.run()
-    qtbot.wait(10)
 
     assert recorded.kinds() == [
         "FileStarted",
@@ -111,7 +110,6 @@ def test_ocr_worker_names_the_steps_of_a_file(qtbot, tmp_path: Path) -> None:
     recorded = _events_of(worker)
 
     worker.run()
-    qtbot.wait(10)
 
     assert [(e.step, e.file) for e in recorded.of(StepStarted)] == [
         (ProgressStage.PREPROCESSING, Path("/tmp/a.png")),
@@ -142,7 +140,6 @@ def test_ocr_worker_passes_its_files(qtbot, tmp_path: Path) -> None:
     )
 
     worker.run()
-    qtbot.wait(10)
 
     assert captured["files"] == [Path("/tmp/a.png"), Path("/tmp/b.png")]
 
@@ -169,7 +166,6 @@ def test_ocr_worker_logs_a_crashed_run_and_reports_it(
 
     with caplog.at_level(logging.ERROR, logger="teachers_teammate.gui._worker"):
         worker.run()
-        qtbot.wait(10)
 
     summaries = [event.summary for event in recorded.of(RunFinished)]
     assert [(s.status, s.error.key if s.error else None) for s in summaries] == [
@@ -196,7 +192,6 @@ def test_ocr_worker_file_done_event_carries_the_outcome(qtbot, tmp_path: Path) -
     recorded = _events_of(worker)
 
     worker.run()
-    qtbot.wait(10)
 
     assert [event.outcome.status for event in recorded.of(FileDone)] == [FileStatus.SAVED]
     assert [event.outcome.warnings for event in recorded.of(FileDone)] == [(detail("a remark"),)]
@@ -260,7 +255,6 @@ def test_ocr_worker_passes_both_stop_events_to_the_service(qtbot, tmp_path: Path
     )
 
     worker.run()
-    qtbot.wait(10)
 
     assert seen["stop_event"] is worker.stop_event
     assert seen["stop_after_file_event"] is worker.stop_after_file_event
@@ -295,7 +289,6 @@ def test_ocr_worker_file_done_event_carries_the_stopped_flag(qtbot, tmp_path: Pa
     recorded = _events_of(worker)
 
     worker.run()
-    qtbot.wait(10)
 
     assert [(e.outcome.status, e.outcome.stopped_stage) for e in recorded.of(FileDone)] == [
         (FileStatus.STOPPED, "correction")

@@ -18,6 +18,8 @@ from teachers_teammate.gui._background import (
     wait_for_background_tasks,
 )
 
+from tests._qt_events import deliver_queued_events
+
 from ._gui_harness import drain
 
 
@@ -311,7 +313,7 @@ def test_stalled_network_tasks_do_not_hold_up_the_local_ones(qtbot) -> None:
 
     run_in_background(lambda: "local", lambda r, e: delivered.append("local"))
     qtbot.waitUntil(lambda: "local" in delivered, timeout=5000)
-    qtbot.wait(50)
+    deliver_queued_events()
     assert delivered == ["local"]
 
     gate.set()

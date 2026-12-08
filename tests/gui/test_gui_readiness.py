@@ -42,6 +42,10 @@ from teachers_teammate.gui.settings._page import (
     FOCUS_SERVER,
     SettingsPage,
 )
+from teachers_teammate.texts import fixes as fixes_text
+from teachers_teammate.texts import addons as addons_text
+from teachers_teammate.texts import main_window as win_text
+from teachers_teammate.texts import issues as issues_text
 
 
 def _name(provider: str) -> str:
@@ -63,7 +67,7 @@ def test_fix_for_nothing_to_read_offers_to_turn_recognition_on() -> None:
     """
     fix = _fix("ocr", RequirementIssue(IssueKind.NOTHING_TO_READ))
 
-    assert fix.line.startswith("Nothing to read")
+    assert fix.line == win_text.NOTHING_TO_READ_LINE
     assert [(a.label, a.command, a.page) for a in fix.actions] == [
         ("Turn on", COMMAND_TURN_ON_RECOGNITION, None)
     ]
@@ -77,8 +81,8 @@ def test_fix_for_a_refused_recognition_offers_the_model_choice() -> None:
     """
     fix = _fix("ocr", RequirementIssue(IssueKind.OCR_NOT_ALLOWED))
 
-    assert fix.line == "Text recognition must run on this computer"
-    assert fix.actions == (FixAction("Choose a model…", SettingsPage.AI_MODELS, FOCUS_OCR),)
+    assert fix.line == fixes_text.OCR_NOT_ALLOWED
+    assert fix.actions == (FixAction(fixes_text.CHOOSE_MODEL, SettingsPage.AI_MODELS, FOCUS_OCR),)
 
 
 def test_fix_for_a_missing_reader_offers_the_download() -> None:
@@ -89,7 +93,7 @@ def test_fix_for_a_missing_reader_offers_the_download() -> None:
     """
     fix = _fix("ocr", RequirementIssue(IssueKind.READER_MODEL_MISSING))
 
-    assert fix.line == "The built-in reader isn't downloaded yet"
+    assert fix.line == fixes_text.READER_MISSING
     assert fix.actions == (
         FixAction("Download…", SettingsPage.ADDONS, FOCUS_READING_MODELS, preselect=(READER_ITEM,)),
     )
@@ -103,7 +107,7 @@ def test_fix_for_an_unreachable_ollama_offers_retry_and_finding_the_server() -> 
     """
     fix = _fix("", RequirementIssue(IssueKind.OLLAMA_UNREACHABLE))
 
-    assert fix.line == "Ollama isn't reachable"
+    assert fix.line == fixes_text.OLLAMA_UNREACHABLE
     assert fix.actions == (
         FixAction("Check again", command=COMMAND_RETRY),
         FixAction("Find server…", SettingsPage.AI_SETUP, FOCUS_FIND_SERVER),
@@ -119,7 +123,7 @@ def test_fix_for_a_missing_ollama_offers_the_download_page_and_a_new_check() -> 
     """
     fix = _fix("", RequirementIssue(IssueKind.OLLAMA_NOT_FOUND))
 
-    assert fix.line == "Ollama wasn't found on this computer"
+    assert fix.line == fixes_text.OLLAMA_NOT_FOUND
     assert fix.actions == (
         FixAction("Get Ollama…", command=COMMAND_GET_OLLAMA),
         FixAction("Check again", command=COMMAND_RETRY),
@@ -134,7 +138,7 @@ def test_fix_for_a_stopped_ollama_offers_to_start_it_where_the_app_can() -> None
     """
     fix = _fix("", RequirementIssue(IssueKind.OLLAMA_NOT_RUNNING, startable=True))
 
-    assert fix.line == "Ollama isn't running"
+    assert fix.line == fixes_text.OLLAMA_NOT_RUNNING
     assert fix.actions == (
         FixAction("Start Ollama", command=COMMAND_START_OLLAMA),
         FixAction("Check again", command=COMMAND_RETRY),
@@ -149,7 +153,7 @@ def test_fix_for_a_stopped_ollama_on_linux_names_the_service_command() -> None:
     """
     fix = _fix("", RequirementIssue(IssueKind.OLLAMA_NOT_RUNNING))
 
-    assert fix.line == "Ollama isn't running"
+    assert fix.line == fixes_text.OLLAMA_NOT_RUNNING
     assert [a.label for a in fix.actions] == ["Check again"]
     assert fix.actions[0].command == COMMAND_RETRY
     assert "systemctl start ollama" in fix.actions[0].tooltip
@@ -181,9 +185,9 @@ def test_fix_for_missing_models_says_how_many_and_preselects_them() -> None:
     one = _fix("", RequirementIssue(IssueKind.MODEL_MISSING, models=("qwen3:8b",)))
     two = _fix("", RequirementIssue(IssueKind.MODEL_MISSING, models=("a:1", "b:2")))
 
-    assert none.line == "No AI model is downloaded in Ollama yet"
-    assert one.line == "qwen3:8b isn't downloaded yet"
-    assert two.line == "2 AI models aren't downloaded yet"
+    assert none.line == fixes_text.NO_OLLAMA_MODEL
+    assert one.line == fixes_text.models_missing(("qwen3:8b",))
+    assert two.line == fixes_text.models_missing(("a", "b"))
     assert two.actions == (
         FixAction(
             "Download…",
@@ -206,7 +210,7 @@ def test_fix_for_a_missing_package_ticks_the_provider_in_add_ons() -> None:
     """
     fix = _fix("correction", RequirementIssue(IssueKind.PACKAGE_MISSING, provider="mistral"))
 
-    assert fix.line == "Mistral support isn't installed"
+    assert fix.line == fixes_text.package_missing("Mistral")
     assert fix.actions == (
         FixAction(
             "Install…",
@@ -229,7 +233,7 @@ def test_fix_for_a_missing_key_picks_the_key_row_of_the_step(stage: str, focus: 
     """
     fix = _fix(stage, RequirementIssue(IssueKind.KEY_MISSING, provider="mistral_eu"))
 
-    assert fix.line == "No API key for Mistral (EU) yet"
+    assert fix.line == fixes_text.key_missing("Mistral (EU)")
     assert fix.actions == (FixAction("Enter key…", SettingsPage.AI_MODELS, focus),)
 
 
@@ -241,7 +245,7 @@ def test_fix_for_outdated_add_ons_opens_the_update_line_of_add_ons() -> None:
     """
     fix = _fix("correction", RequirementIssue(IssueKind.ADDONS_OUTDATED))
 
-    assert fix.line == "Add-ons need an update after the app update"
+    assert fix.line == addons_text.ADDONS_OUTDATED_LINE
     (action,) = fix.actions
     assert (action.label, action.page, action.focus) == (
         "Update add-ons…",
@@ -261,7 +265,7 @@ def test_fix_for_a_package_that_waits_for_a_restart_offers_no_button() -> None:
 
     fix = _fix("anonymizer", issue)
 
-    assert fix.line == "Restart the app to finish installing name detection."
+    assert fix.line == issues_text.ADDON_RESTART_NEEDED.format(name="name detection")
     assert fix.actions == ()
 
 
@@ -275,7 +279,7 @@ def test_fix_for_missing_name_detection_ticks_the_spacy_model() -> None:
 
     fix = _fix("anonymizer", issue, language="german")
 
-    assert fix.line == "The German name detection model isn't downloaded"
+    assert fix.line == fixes_text.name_model_missing("german")
     assert fix.actions == (
         FixAction(
             "Download…",
@@ -284,7 +288,7 @@ def test_fix_for_missing_name_detection_ticks_the_spacy_model() -> None:
             (InstallItem(InstallKind.SPACY, "de_core_news_sm"),),
         ),
     )
-    assert _fix("anonymizer", issue).line == "The model isn't downloaded"
+    assert _fix("anonymizer", issue).line == fixes_text.name_model_missing("")
 
 
 def test_fix_for_a_missing_spacy_installs_it_with_the_model() -> None:
@@ -297,7 +301,7 @@ def test_fix_for_a_missing_spacy_installs_it_with_the_model() -> None:
 
     fix = _fix("anonymizer", issue, language="german")
 
-    assert fix.line == "Name detection isn't installed yet (spaCy and the German model)"
+    assert fix.line == fixes_text.name_detection_missing("german")
     assert fix.actions == (
         FixAction(
             "Install…",
@@ -317,8 +321,8 @@ def test_results_fix_offers_to_choose_a_folder() -> None:
     missing = results_fix(RESULTS_NO_FOLDER)
     inside = results_fix(RESULTS_TEXT_IN_INPUT)
 
-    assert missing.line == "Choose where to save the results"
-    assert inside.line == "Choose a results folder outside the documents folder"
+    assert missing.line == fixes_text.RESULTS_NO_FOLDER
+    assert inside.line == fixes_text.RESULTS_INSIDE_DOCUMENTS
     assert (
         missing.actions == inside.actions == (FixAction("Choose…", command=COMMAND_CHOOSE_FOLDER),)
     )
@@ -358,7 +362,7 @@ def test_readiness_puts_a_blocker_before_everything_else() -> None:
     """
     state = _state(blocker=_FIX, results=_RESULTS, inputs_chosen=False, files=0, selected=0)
 
-    assert state.text == "⚠ Ollama isn't reachable"
+    assert state.text == f"⚠ {fixes_text.OLLAMA_UNREACHABLE}"
     assert state.tone is Tone.WARNING
     assert state.actions == _FIX.actions
 
@@ -371,7 +375,7 @@ def test_readiness_names_a_results_problem_before_the_documents() -> None:
     """
     state = _state(results=_RESULTS, inputs_chosen=False, files=0, selected=0)
 
-    assert state.text == "⚠ Choose where to save the results"
+    assert state.text == f"⚠ {fixes_text.RESULTS_NO_FOLDER}"
     assert state.actions == _RESULTS.actions
 
 
@@ -403,7 +407,7 @@ def test_readiness_counts_the_documents_when_ready() -> None:
     """
     assert _state().text == "✓ Ready · 12 documents"
     assert _state(files=1, selected=1).text == "✓ Ready · 1 document"
-    assert _state(selected=3).text == "✓ Ready · 3 of 12 documents"
+    assert _state(selected=3).text == win_text.readiness_ready(3, 12)
     assert _state().tone is Tone.READY
 
 
@@ -455,7 +459,7 @@ def test_a_download_takes_the_line_over_and_hands_it_back(qtbot) -> None:
     assert not line._download_bar.isHidden()
     assert line._download_bar.value() == 40
     line.end_download()
-    assert line.label.text() == "✓ Ready · 3 of 12 documents"
+    assert line.label.text() == win_text.readiness_ready(3, 12)
     assert line._download_bar.isHidden()
 
 

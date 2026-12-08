@@ -19,7 +19,9 @@ from teachers_teammate.texts import dialogs as dlg
 
 from ._gui_harness import (
     DummyWorker,
+    app_services,
     drain,
+    driver,
     fake_pull_threads,
     install_scripted_settings_window,
     main_window,
@@ -34,6 +36,7 @@ from ._gui_harness import (
     store_document,
     stored,
     wait_until,
+    workers,
 )
 
 from tests.gui._main_window_helpers import (
@@ -43,7 +46,7 @@ from tests.gui._main_window_helpers import (
 
 
 @pytest.mark.gui
-def test_main_window_stop_is_a_two_step_button(main_window) -> None:
+def test_main_window_stop_is_a_two_step_button(main_window, driver) -> None:
     """
     Given  a MainWindow with a running worker
     When   Stop is clicked once and then again
@@ -54,24 +57,24 @@ def test_main_window_stop_is_a_two_step_button(main_window) -> None:
     worker.start()
     main_window._run_controller._worker = worker
     main_window._run_controller.set_stop_stage(run_session_module.StopStage.RUNNING)
-    assert main_window._stop_btn.text() == "Stop"
+    assert driver.button(_handles.STOP_BUTTON).text() == "Stop"
 
     main_window._run_controller.on_stop_clicked()
 
     assert worker.stop_after_file_event.is_set() is True
     assert worker.stop_event.is_set() is False
-    assert main_window._stop_btn.text() == "Stop now"
-    assert main_window._stop_btn.isEnabled() is True
+    assert driver.button(_handles.STOP_BUTTON).text() == "Stop now"
+    assert driver.button(_handles.STOP_BUTTON).isEnabled() is True
 
     main_window._run_controller.on_stop_clicked()
 
     assert worker.stop_event.is_set() is True
-    assert main_window._stop_btn.isEnabled() is False
-    assert "Stopping" in main_window._progress.format()
+    assert driver.button(_handles.STOP_BUTTON).isEnabled() is False
+    assert "Stopping" in driver.progress().format()
 
 
 @pytest.mark.gui
-def test_main_window_progress_says_it_stops_after_this_document(main_window) -> None:
+def test_main_window_progress_says_it_stops_after_this_document(main_window, driver) -> None:
     """
     Given  a run whose Stop was clicked once
     When   the progress text changes with the next phase
@@ -85,12 +88,12 @@ def test_main_window_progress_says_it_stops_after_this_document(main_window) -> 
 
     main_window._run_controller._on_stage_started("/tmp/a.png", "a.png", "ocr", 1, 3)
 
-    assert main_window._progress.format() == "[1/3] a.png — OCR… — stopping after this document"
+    assert driver.progress().format() == "[1/3] a.png — OCR… — stopping after this document"
 
 
 @pytest.mark.gui
 def test_a_stopped_file_opens_no_error_dialog_and_shows_where_it_stopped(
-    main_window, monkeypatch
+    main_window, driver, app_services, monkeypatch
 ) -> None:
     """
     Given  a queued scan whose recognition is running when the run is stopped
@@ -99,10 +102,10 @@ def test_a_stopped_file_opens_no_error_dialog_and_shows_where_it_stopped(
            row is neither green nor red
     """
     shown = record_notices(monkeypatch)
-    monkeypatch.setattr(main_window._services.documents, "load_view", lambda *_a, **_k: None)
+    monkeypatch.setattr(app_services.documents, "load_view", lambda *_a, **_k: None)
     source = "/tmp/scan.png"
-    main_window._queue.set_queue([queue_entry(source, "scan.png")])
-    main_window._queue.mark_processing(source)
+    main_window.queue.set_queue([queue_entry(source, "scan.png")])
+    main_window.queue.mark_processing(source)
 
     main_window._run_controller._on_file_done(
         FileDone(
@@ -117,13 +120,15 @@ def test_a_stopped_file_opens_no_error_dialog_and_shows_where_it_stopped(
     )
 
     assert shown == []
-    assert main_window._results_table.item(0, 1).text() == "stopped"
-    assert "Stopped before the text was read." in main_window._results_table.item(0, 1).toolTip()
-    assert main_window._results_table.item(0, 0).background().color().name() == _theme.ROW_NEUTRAL
+    assert driver.table().item(0, 1).text() == "stopped"
+    assert "Stopped before the text was read." in driver.table().item(0, 1).toolTip()
+    assert driver.table().item(0, 0).background().color().name() == _theme.ROW_NEUTRAL
 
 
 @pytest.mark.gui
-def test_a_stopped_file_keeps_the_tick_of_the_step_that_finished(main_window, monkeypatch) -> None:
+def test_a_stopped_file_keeps_the_tick_of_the_step_that_finished(
+    main_window, driver, app_services, monkeypatch
+) -> None:
     """
     Given  a file whose text was read, then proofreading was cut short by "Stop now"
     When   _on_file_done reports it as stopped, carrying the stored text
@@ -132,13 +137,13 @@ def test_a_stopped_file_keeps_the_tick_of_the_step_that_finished(main_window, mo
     """
     source = "/tmp/essay.png"
     monkeypatch.setattr(
-        main_window._services.documents,
+        app_services.documents,
         "queue_entries",
         lambda *_a, **_k: [queue_entry(source, "essay.png", ocr=StageState.DONE)],
     )
-    main_window._queue.set_queue([queue_entry(source, "essay.png")])
-    main_window._queue.mark_processing(source)
-    main_window._queue.mark_stage_running(source, "correction")
+    main_window.queue.set_queue([queue_entry(source, "essay.png")])
+    main_window.queue.mark_processing(source)
+    main_window.queue.mark_stage_running(source, "correction")
 
     main_window._run_controller._on_file_done(
         FileDone(
@@ -152,13 +157,13 @@ def test_a_stopped_file_keeps_the_tick_of_the_step_that_finished(main_window, mo
         )
     )
 
-    table = main_window._results_table
+    table = driver.table()
     assert [table.item(0, col).text() for col in (1, 2, 3)] == ["✓", "stopped", "-"]
 
 
 @pytest.mark.gui
 def test_main_window_a_stopped_run_is_announced_as_stopped_not_as_an_error(
-    main_window, monkeypatch
+    main_window, driver, monkeypatch
 ) -> None:
     """
     Given  a run that was stopped after one of four documents
@@ -167,8 +172,8 @@ def test_main_window_a_stopped_run_is_announced_as_stopped_not_as_an_error(
            filled, and nothing says "error"
     """
     main_window._run_session.names = ["a.png", "b.png"]
-    main_window._progress.setRange(0, 8)
-    main_window._progress.setValue(3)
+    driver.progress().setRange(0, 8)
+    driver.progress().setValue(3)
     messages: list[str] = []
     monkeypatch.setattr(
         main_window._tray, "showMessage", lambda _title, text, *_a: messages.append(text)
@@ -179,11 +184,11 @@ def test_main_window_a_stopped_run_is_announced_as_stopped_not_as_an_error(
     )
 
     expected = "Stopped — 1 of 4 done, 1 unfinished, 2 not started"
-    assert main_window._progress.format() == expected
+    assert driver.progress().format() == expected
     assert messages == [expected]
-    assert main_window._progress.value() == 3
-    assert "error" not in main_window._progress.format().lower()
-    assert main_window._run_btn.isEnabled() is True
+    assert driver.progress().value() == 3
+    assert "error" not in driver.progress().format().lower()
+    assert driver.button(_handles.RUN_BUTTON).isEnabled() is True
 
 
 @pytest.mark.gui

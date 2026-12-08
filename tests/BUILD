@@ -465,10 +465,21 @@ py_library(
     srcs = ["tools/_request_goldens.py"],
 )
 
+# How a test and the walkthrough reach the main window.
+py_library(
+    name = "gui_drivers",
+    srcs = [
+        "e2e/__init__.py",
+        "e2e/_drivers.py",
+    ],
+    deps = _GUI_DEPS + ["//teachers_teammate:gui_layer_lib"],
+)
+
 py_library(
     name = "gui_harness",
     srcs = ["gui/_gui_harness.py"],
     deps = _RUN_LIB + _COMPOSITION_LIB + _GUI_DEPS + [
+        ":gui_drivers",
         "//teachers_teammate:gui_layer_lib",
         "@ocr_test_dependencies//pytest:pkg",
     ] + _AI_RESOURCES_LIB,
@@ -2685,6 +2696,8 @@ py_library(
     srcs = ["gui/_main_window_helpers.py"],
     deps = _RUN_LIB + _COMPOSITION_LIB + _GUI_DEPS + _PIPELINE_DEPS + [
         ":fake_settings_store",
+        ":gui_drivers",
+        ":gui_harness",
         "//teachers_teammate:gui_layer_lib",
         "@ocr_test_dependencies//pytest:pkg",
     ] + _AI_RESOURCES_LIB,
@@ -2713,20 +2726,12 @@ app_test(
 app_test(
     "gui/test_gui_main_window_check.py",
     size = "medium",
-    extra_srcs = [
-        "e2e/__init__.py",
-        "e2e/_drivers.py",
-    ],
     deps = _MAIN_WINDOW_DEPS + _AI_RESOURCES_LIB,
 )
 
 app_test(
     "gui/test_gui_main_window_settings.py",
     size = "medium",
-    extra_srcs = [
-        "e2e/__init__.py",
-        "e2e/_drivers.py",
-    ],
     deps = _RUN_LIB + _COMPOSITION_LIB + _MAIN_WINDOW_DEPS + _AI_RESOURCES_LIB,
 )
 

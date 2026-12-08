@@ -35,6 +35,9 @@ from teachers_teammate.gui.settings._page import (
     FOCUS_SENDING,
 )
 from teachers_teammate.texts._types import Answer, Choice, Notice, Question
+from teachers_teammate.texts.settings import ADDONS_CANCEL_NOTE
+from teachers_teammate.texts.dialogs import INSTALLATION_RUNNING
+from teachers_teammate.texts import dialogs as dlg
 
 from ..fakes.fake_keyring import FakeKeyring
 from ..fakes.fake_sending_answers import FakeSendingAnswers
@@ -919,9 +922,8 @@ def test_restore_on_add_ons_does_not_promise_a_change_on_ok(qtbot, scripted_box)
     window._restore_btn.click()
 
     addons_question, scan_question = scripted_box.questions
-    assert "saved when you press OK" not in addons_question.informative
-    assert "not undone" in addons_question.informative
-    assert "saved when you press OK" in scan_question.informative
+    assert addons_question.informative == dlg.restore_settings(applies_immediately=True).informative
+    assert scan_question.informative == dlg.restore_settings(applies_immediately=False).informative
 
 
 @pytest.mark.gui
@@ -1017,7 +1019,7 @@ def test_the_add_ons_note_shows_only_on_add_ons(qtbot) -> None:
 
     window.show_page(SettingsPage.ADDONS)
     assert window._addons_note.isVisible()
-    assert "not undone by Cancel" in window._addons_note.text()
+    assert ADDONS_CANCEL_NOTE in window._addons_note.text()
 
     window.show_page(SettingsPage.PRIVACY)
     assert not window._addons_note.isVisible()
@@ -1194,7 +1196,7 @@ def test_closing_waits_while_an_install_runs(qtbot, scripted_box) -> None:
         assert window.result() == 0
         assert window.values().restore_all is False
         assert len(scripted_box.notices) == 3
-        assert "installation is still running" in scripted_box.notices[0].body
+        assert INSTALLATION_RUNNING in scripted_box.notices[0].body
         assert shut_down == []
     finally:
         busy.release.set()

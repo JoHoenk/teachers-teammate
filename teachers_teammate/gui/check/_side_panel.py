@@ -72,7 +72,7 @@ from ...domain.proofreading.review import CHANGE_CATEGORIES
 from ...texts import check as check_txt
 from ...texts import review as txt
 from .. import _html, _theme
-from .._handles import ITEM_LIST
+from .._handles import CHECK_COUNTS, ITEM_LIST
 from . import _style
 from ._flow import FlowLayout
 from ._masking import Masking
@@ -796,6 +796,7 @@ class SidePanel(QWidget):
 
         # Above the card, whose height only the teacher changes: Next stays where the pointer is.
         self._counts = QLabel()
+        self._counts.setObjectName(CHECK_COUNTS)
         self._counts.setWordWrap(True)
         _theme.set_role(self._counts, _theme.Role.LINE)
         self._next_button = QPushButton(check_txt.ALL_LOOKED_AT)

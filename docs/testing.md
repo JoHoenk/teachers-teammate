@@ -139,8 +139,8 @@ job's summary and uploads the report. Nothing in it gates a merge.
 - **Doubles and waits:** `tests/architecture/test_double_budgets.py` counts the `Mock()`s without a spec and
   the fixed waits, and lists the files that call `services_of`. Two of its lists are empty and stay
   empty: no test patches `OllamaClient` (a test's server is `FakeOllama`) or `gpu_detector`
-  (`HardwareProbe` is the port). The numbers only go down: give a double its `spec`, wait with
-  `qtbot.waitUntil` on a state.
+  (`HardwareProbe` is the port). The numbers only go down: give a double its `spec`, wait for a
+  state (`qtbot.waitUntil`) or for what is queued (`deliver_queued_events`, `drain`).
 - **Network:** the autouse guard in `tests/conftest.py` refuses every connection that is not
   loopback, naming the host, so a forgotten double fails here instead of depending on the runner.
   The one server a test may reach is its own `FakeOllama`.
@@ -151,8 +151,11 @@ job's summary and uploads the report. Nothing in it gates a merge.
   `tests/gui/_gui_harness.py:drain` waits for the late answers of the pool, not for timers.
   The window is driven through `tests/e2e/_drivers.py:MainWindowDriver`, which looks a widget up
   by the name `gui/_handles.py` gives it; the walkthrough uses it, so a test and the bundle walk
-  click the same thing. `tests/architecture/test_gui_reach.py` counts the private reads of the
-  window and the sentences a GUI test writes itself, and both numbers only go down.
+  click the same thing. The harness's `main_window` comes with `driver`, `app_services` (what the
+  window is built over) and `workers` (what its runs started).
+  `tests/architecture/test_gui_reach.py` counts the private reads of the window, also through the driver, and the sentences a
+  GUI test writes itself; both numbers only go down. No GUI test asserts on a hex colour,
+  written in the assert or under a module name.
 
 ## Test dependencies and Bazel's cache
 

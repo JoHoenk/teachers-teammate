@@ -24,7 +24,13 @@ from teachers_teammate.texts.issues import issue_text
 from tests.conftest import make_config
 from tests.fakes.fake_ollama import FakeOllama
 
-from ._gui_harness import main_window, queue_entry
+from ._gui_harness import (
+    app_services,
+    driver,
+    main_window,
+    queue_entry,
+    workers,
+)
 from ._service_stubs import services_of
 
 
@@ -63,7 +69,7 @@ class _BlockedRun:
 
 @pytest.mark.gui
 def test_the_window_states_the_blocker_in_the_words_of_texts(
-    qtbot, main_window, monkeypatch, tmp_path: Path
+    qtbot, main_window, driver, workers, monkeypatch, tmp_path: Path
 ) -> None:
     """
     Given  a run preflight blocked by a proofreading provider without an API key
@@ -72,26 +78,24 @@ def test_the_window_states_the_blocker_in_the_words_of_texts(
     """
     issue = _missing_key()
     blocked = RunPreflight(stage=Stage.CORRECTION, stage_issues=(issue,))
-    monkeypatch.setattr(
-        main_window._config_panel.values, "to_config", lambda: make_config(tmp_path)
-    )
+    monkeypatch.setattr(driver.config_panel().values, "to_config", lambda: make_config(tmp_path))
     monkeypatch.setattr(RunChecks, "check_run_preflight", lambda self, config, **_kw: blocked)
     shown: list[DependencyGuardDialog] = []
     monkeypatch.setattr(DependencyGuardDialog, "exec", lambda self: shown.append(self))
-    main_window._queue.set_queue([queue_entry(str(tmp_path / "a.png"), "a.png")])
-    main_window._results_table.selectRow(0)
+    main_window.queue.set_queue([queue_entry(str(tmp_path / "a.png"), "a.png")])
+    driver.table().selectRow(0)
 
-    main_window._run_start.start()
+    driver.click_run()
     qtbot.waitUntil(lambda: bool(shown), timeout=3000)
 
     labels = [label.text() for label in shown[0].findChildren(QLabel)]
     assert any(issue_text(issue) in text for text in labels)
-    assert main_window._run_controller._worker is None
+    assert not workers
 
 
 @pytest.mark.gui
 def test_the_run_button_asks_the_server_again_which_models_it_has(
-    qtbot, main_window, monkeypatch, tmp_path: Path
+    qtbot, main_window, driver, app_services, monkeypatch, tmp_path: Path
 ) -> None:
     """
     Given  a server that answered a moment ago, and a run that proofreads on Ollama
@@ -107,14 +111,14 @@ def test_the_run_button_asks_the_server_again_which_models_it_has(
             correction_provider="ollama",
             correction_model="qwen3:8b",
         )
-        monkeypatch.setattr(main_window._config_panel.values, "to_config", lambda: config)
+        monkeypatch.setattr(driver.config_panel().values, "to_config", lambda: config)
         monkeypatch.setattr(DependencyGuardDialog, "exec", lambda self: 0)
         # What the app holds from a moment ago: a model pulled since would be in neither.
-        main_window._services.pages.ollama.snapshot(fake.url)
-        main_window._queue.set_queue([queue_entry(str(tmp_path / "a.png"), "a.png")])
-        main_window._results_table.selectRow(0)
+        app_services.ollama.snapshot(fake.url)
+        main_window.queue.set_queue([queue_entry(str(tmp_path / "a.png"), "a.png")])
+        driver.table().selectRow(0)
 
-        main_window._run_start.start()
+        driver.click_run()
 
         qtbot.waitUntil(lambda: fake.paths().count("/api/tags") == 2, timeout=5000)
 

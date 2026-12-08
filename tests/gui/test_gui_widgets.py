@@ -9,6 +9,8 @@ from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QLabel
 
 from teachers_teammate.domain.system_facts import SystemUsage
+from teachers_teammate.texts import privacy as privacy_text
+from teachers_teammate.domain.data_location import PrivacyLevel
 
 from ._gui_harness import drain
 
@@ -857,7 +859,7 @@ def test_data_flow_summary_reassures_when_everything_is_local(qtbot) -> None:
         )
     )
 
-    assert "Everything stays on this computer." in box._body.text()
+    assert privacy_text.level_text(PrivacyLevel.LOCAL) in box._body.text()
     assert "leaves this computer" not in box._body.text()
     assert "Text recognition" not in box._body.text()
     assert not hasattr(box, "row_texts")
@@ -884,8 +886,8 @@ def test_data_flow_summary_warns_and_advises_for_online_steps(qtbot) -> None:
         )
     )
 
-    assert "Text with names is sent to a service outside the EU." in box._body.text()
-    assert "Remove personal info" in box._body.text()
+    assert privacy_text.level_text(PrivacyLevel.NAMES_NON_EU) in box._body.text()
+    assert privacy_text.REMOVE_PERSONAL_INFO in box._body.text()
     assert "Step" not in box._body.text()
 
 
@@ -917,7 +919,7 @@ def test_data_flow_summary_shows_an_anonymized_eu_service_in_yellow(qtbot) -> No
         )
     )
 
-    assert "Anonymized text is sent to a service in the EU." in box._body.text()
+    assert privacy_text.level_text(PrivacyLevel.ANON_EU) in box._body.text()
 
 
 @pytest.mark.gui

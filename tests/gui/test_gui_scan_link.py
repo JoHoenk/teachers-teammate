@@ -13,6 +13,7 @@ from teachers_teammate.domain.proofreading.edits import edits
 from teachers_teammate.domain.proofreading.review import CorrectionReview, edit_note
 from teachers_teammate.gui.check._masking import Masking
 from teachers_teammate.gui.check._page import CheckBody, ViewKind
+from tests._qt_events import deliver_queued_events
 
 RAW = "Der bunte Hund bellt. Die Katze mauzt."
 """The transcription as the recognition read it, in two sentences."""
@@ -98,7 +99,7 @@ def _body(qtbot, doc: CheckDocument) -> CheckBody:
     qtbot.addWidget(body)
     body.resize(1400, 800)
     body.show()
-    qtbot.wait(20)
+    deliver_queued_events()
     body.show_document(doc, Masking())
     return body
 

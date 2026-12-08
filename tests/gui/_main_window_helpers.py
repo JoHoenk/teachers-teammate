@@ -33,12 +33,14 @@ from teachers_teammate.gui._readiness_controller import ReadinessController
 from teachers_teammate.gui._settings_file import SettingsFile
 from teachers_teammate.gui.composition import build_main_window
 from teachers_teammate.texts._types import Answer, Notice, Question, StandardButton
+from tests.e2e._drivers import MainWindowDriver
 from tests.conftest import make_config
 
 from tests.fakes.memory_settings import MemorySettings, SharedMemorySettings
 
 from ._gui_harness import (
     DummyWorker,
+    app_services,
     drain,
     fake_pull_threads,
     install_scripted_settings_window,
@@ -54,6 +56,7 @@ from ._gui_harness import (
     store_document,
     stored,
     wait_until,
+    workers,
 )
 
 #: How long a background thread and the notice it queues may take: a loaded runner is slow.
@@ -134,14 +137,16 @@ def _make_first_start_window(qtbot, monkeypatch, tmp_path: Path, detection) -> M
 
 def _queue_a(main_window) -> None:
     """Queue /tmp/a.png without a scan of the folder."""
-    main_window._queue.set_queue([queue_entry("/tmp/a.png")])
-    main_window._results_table.selectRow(0)
+    main_window.queue.set_queue([queue_entry("/tmp/a.png")])
+    MainWindowDriver(main_window).table().selectRow(0)
 
 
 def _capture_stage_run(main_window, monkeypatch, cfg, stage: str):
     """Trigger a right-click stage run and return the config the worker would get."""
     _queue_a(main_window)
-    monkeypatch.setattr(main_window._config_panel.values, "to_config", lambda: cfg)
+    monkeypatch.setattr(
+        MainWindowDriver(main_window).config_panel().values, "to_config", lambda: cfg
+    )
     monkeypatch.setattr(
         main_window._services.commands,
         "invalidate_from_stage",
@@ -204,7 +209,7 @@ def _queue_with_text(window: MainWindow, folder: Path, texts: dict[str, str]) ->
     """
     folder.mkdir(parents=True, exist_ok=True)
     cfg = make_config(folder.parent)
-    window._config_panel.values.to_config = lambda: cfg  # ty: ignore[invalid-assignment]
+    MainWindowDriver(window).config_panel().values.to_config = lambda: cfg  # ty: ignore[invalid-assignment]
     ids = [str(folder / name) for name in texts]
     rows: list[QueueEntry] = []
     for source_id, name, text in zip(ids, texts, texts.values(), strict=True):
@@ -222,7 +227,7 @@ def _queue_with_text(window: MainWindow, folder: Path, texts: dict[str, str]) ->
                 has_text=bool(text),
             )
         )
-    window._queue.set_queue(rows)
+    window.queue.set_queue(rows)
     return ids
 
 
@@ -277,11 +282,11 @@ _MISSING_KEY = RunPreflight(
 
 
 def _line(window: MainWindow) -> str:
-    return window._readiness_line.label.text()
+    return MainWindowDriver(window).readiness_line().label.text()
 
 
 def _buttons(window: MainWindow) -> list[str]:
-    return [b.text() for b in window._readiness_line._buttons if not b.isHidden()]
+    return [b.text() for b in MainWindowDriver(window).readiness_buttons() if not b.isHidden()]
 
 
 def _settle(qtbot, controller: ReadinessController) -> None:

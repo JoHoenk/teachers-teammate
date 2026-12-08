@@ -16,6 +16,7 @@ from teachers_teammate.domain.model_catalog import DEFAULT_OCR_MODEL
 from teachers_teammate.gui import _theme
 from teachers_teammate.gui._model_item_delegate import ITEM_LABEL_ROLE
 from teachers_teammate.gui._ocr_config_selector import OcrConfigSelector
+from teachers_teammate.texts import addons as addons_text
 
 from ._gui_harness import drain
 from ._service_stubs import RecommendationServiceStub, ocr_services_of
@@ -575,7 +576,7 @@ def test_the_download_button_shows_only_while_the_reader_is_missing(qtbot) -> No
 
     widget._picker.set_engine("ppocr")
     assert widget._picker._extra_warn.isVisible()
-    assert widget._picker._extra_warn.text() == "Not downloaded yet."
+    assert widget._picker._extra_warn.text() == addons_text.READER_NOT_DOWNLOADED
     assert widget._picker._install_btn.isVisible()
     assert widget._picker._install_btn.text() == "Download built-in reader (31 MB)"
 

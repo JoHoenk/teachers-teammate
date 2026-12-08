@@ -19,6 +19,7 @@ from teachers_teammate.gui import composition as gui_composition
 from teachers_teammate.gui._app_bootstrap import create_app, finish_process
 from teachers_teammate.gui._app_bootstrap import main_gui
 from teachers_teammate.gui.composition import build_main_window
+from tests._qt_events import deliver_queued_events
 
 from ._gui_harness import assert_no_running_threads, neutralize_gui_threads
 
@@ -125,9 +126,9 @@ def test_main_window_close_saves_settings_and_stops_threads(qtbot, monkeypatch) 
     saved: list[bool] = []
     monkeypatch.setattr(win, "_save_settings", lambda **_kw: saved.append(True))
     win.show()
-    qtbot.wait(20)
+    deliver_queued_events()
     win.close()
-    qtbot.wait(20)
+    deliver_queued_events()
     assert saved == [True]
     assert_no_running_threads(win)
 

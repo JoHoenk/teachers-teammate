@@ -11,6 +11,8 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QGraphicsTextItem
 
 from teachers_teammate.gui.check._scan_view import ScanPane, ScanView
+from teachers_teammate.texts import check as check_text
+from tests._qt_events import deliver_queued_events
 
 from ._gui_harness import drain
 
@@ -59,7 +61,7 @@ def _view(qtbot) -> ScanView:
     qtbot.addWidget(view)
     view.resize(400, 300)
     view.show()
-    qtbot.wait(20)  # let the resize reach the viewport, as it does in the window
+    deliver_queued_events()
     return view
 
 
@@ -295,7 +297,7 @@ def _pane(qtbot) -> ScanPane:
     qtbot.addWidget(pane)
     pane.resize(400, 400)
     pane.show()
-    qtbot.wait(20)
+    deliver_queued_events()
     return pane
 
 
@@ -333,7 +335,7 @@ def test_scan_pane_original_toggle_swaps_the_pages_and_the_caption(
     pane._original_btn.setChecked(True)
 
     assert pane.showing_originals
-    assert pane._caption.text() == "Showing the original pages"
+    assert pane._caption.text() == check_text.SCAN_SHOWING_ORIGINAL
 
     pane._prepared_btn.setChecked(True)
 
@@ -439,7 +441,7 @@ def test_scan_view_settles_in_every_pane_size(
     view.resize(*size)
     view.show()
     view.set_pages([_page(tmp_path / "page.png", *page, "#ffffff")])
-    qtbot.wait(50)
+    deliver_queued_events()
     settled = count
 
     drain(qtbot)  # nothing is queued any more, so the layout cannot start again

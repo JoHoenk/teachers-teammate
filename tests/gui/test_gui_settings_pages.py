@@ -62,6 +62,10 @@ from teachers_teammate.gui.settings._privacy_page import PrivacyPage
 from teachers_teammate.gui.settings._scan_quality_page import ScanQualityPage
 from teachers_teammate.gui.settings._ai_setup_page import AiSetupPage
 from teachers_teammate.gui.settings._online_services_page import OnlineServicesPage
+from teachers_teammate.texts import models as models_text
+from teachers_teammate.texts import settings as settings_text
+from teachers_teammate.texts import issues as issues_text
+from teachers_teammate.texts import credentials as creds
 
 from ..fakes.fake_keyring import FakeKeyring
 from ._gui_harness import drain, settings_context
@@ -397,7 +401,7 @@ def test_a_missing_package_sends_the_install_to_add_ons(qtbot, monkeypatch) -> N
     page.load({"correction_provider": "mistral"})
     page.show()
     hint = page._shared._package_hint
-    assert "Mistral support is not installed yet." in hint.message()
+    assert issues_text.PACKAGE_MISSING.format(name="Mistral") in hint.message()
     requests: list[tuple] = []
     page.navigate_requested.connect(lambda *args: requests.append(args))
 
@@ -808,7 +812,6 @@ def test_this_computer_shows_the_computer_first_then_the_server(computer_page) -
     Then   its groups read top to bottom: the power and the speed of this computer in one box,
            then the local AI server -- and no API keys, those are on Online services
     """
-    from teachers_teammate.texts import models as mdl  # noqa: PLC0415
     from teachers_teammate.texts import servers as srv  # noqa: PLC0415
 
     layout = computer_page.layout()
@@ -816,7 +819,7 @@ def test_this_computer_shows_the_computer_first_then_the_server(computer_page) -
     groups = [widget.title() for widget in items if isinstance(widget, QGroupBox)]
 
     assert groups == [
-        mdl.PERFORMANCE_GROUP,
+        models_text.PERFORMANCE_GROUP,
         srv.SERVER_GROUP,
     ]
     assert not hasattr(computer_page, "_credentials")
@@ -926,8 +929,9 @@ def test_the_box_says_what_the_suggestions_are_for(qtbot) -> None:
     page = _models_page(qtbot)
     _wait_for_detection(qtbot, page)
 
-    assert page._computer_box.profile_line.selector._status_lbl.text() == (
-        "Models are suggested for: Graphics card with about 8 GB memory"
+    assert (
+        page._computer_box.profile_line.selector._status_lbl.text()
+        == models_text.read_only_profile_text(HardwareProfile.CARD_8GB)
     )
 
 
@@ -996,9 +1000,7 @@ def test_the_automatic_context_says_what_the_review_gets(qtbot) -> None:
 
     index = page._context_combo.findData("auto")
     qtbot.waitUntil(lambda: not page._context_row.isHidden(), timeout=5000)
-    assert page._context_combo.itemText(index) == (
-        "Automatic (now: 32,768 tokens for the content review)"
-    )
+    assert page._context_combo.itemText(index) == settings_text.context_auto_review(32_768)
 
 
 @pytest.mark.gui
@@ -1074,9 +1076,7 @@ def test_a_failed_check_of_this_computer_does_not_leave_the_context_row_waiting(
 
     qtbot.waitUntil(lambda: not page._context_row.isHidden(), timeout=5000)
     index = page._context_combo.findData("auto")
-    assert page._context_combo.itemText(index) == (
-        "Automatic (now: 8,192 tokens for the content review)"
-    )
+    assert page._context_combo.itemText(index) == settings_text.context_auto_review(8_192)
 
 
 @pytest.mark.gui
@@ -1132,9 +1132,7 @@ def test_the_context_row_follows_the_detected_card(qtbot, monkeypatch) -> None:
     _wait_for_detection(qtbot, page)
     qtbot.waitUntil(lambda: not page._context_row.isHidden(), timeout=5000)
     index = page._context_combo.findData("auto")
-    assert page._context_combo.itemText(index) == (
-        "Automatic (now: 8,192 tokens for the content review)"
-    )
+    assert page._context_combo.itemText(index) == settings_text.context_auto_review(8_192)
 
     service.detection = HardwareDetection(
         profile=HardwareProfile.CARD_16GB,
@@ -1516,7 +1514,7 @@ def test_adding_a_key_row_gives_a_field_wide_enough_to_paste_into(qtbot, monkeyp
 
     row = group._rows[0]
     assert row.field.width() >= 200
-    assert row.field.placeholderText() == "Paste your API key here"
+    assert row.field.placeholderText() == creds.KEY_PLACEHOLDER
     labels = " ".join(label.text() for label in row.findChildren(QLabel))
     assert "Mistral · Mistral (EU)" in labels
     remove = next(b for b in row.findChildren(QPushButton) if b.text() == "Remove")
@@ -1860,9 +1858,8 @@ def test_a_failed_listing_without_any_models_still_says_why(qtbot, monkeypatch) 
     _wait_for_fetch(qtbot, section, svc, calls=1)
 
     status = section._status_lbl.text()
-    assert "no models to show" in status
-    assert "the model list could not be read" in status
-    assert "Try again" in status
+    assert models_text.listing_failed(0, model_list_unreadable()) in status
+    assert models_text.STATUS_RETRY in status
 
 
 @pytest.mark.gui
@@ -1943,7 +1940,7 @@ def test_a_failed_listing_is_shown_as_the_built_in_list_with_the_reason(qtbot, m
 
     status = section._status_lbl.text()
     assert "built-in list of 2 models" in status
-    assert "Mistral did not accept the key" in status
+    assert models_text.model_list_key_refused("Mistral") in status
     assert "Try again" in status
     assert _theme.SUCCESS not in status
 
@@ -1998,14 +1995,14 @@ def test_switching_provider_shows_a_busy_bar_and_names_the_service(qtbot, monkey
     select_provider(section, "mistral")
 
     assert section._busy.isHidden() is False
-    assert "Asking Mistral which models are installed…" in section._status_lbl.text()
+    assert models_text.asking_for_models_text("Mistral") in section._status_lbl.text()
     assert section._guidance.isHidden() is True
     assert _items(section) == ["mistral-small-latest"]
 
     svc.release.set()
     qtbot.waitUntil(lambda: section._busy.isHidden(), timeout=5000)
 
-    assert "✓ 2 models from Mistral" in section._status_lbl.text()
+    assert models_text.models_from_text(2, "Mistral") in section._status_lbl.text()
 
 
 @pytest.mark.gui
@@ -2024,7 +2021,7 @@ def test_a_saved_model_the_service_no_longer_offers_is_called_out(qtbot, monkeyp
 
     assert section._model.currentText() == "mistral-old-model"
     status = section._status_lbl.text()
-    assert "Your saved model mistral-old-model is not offered by Mistral." in status
+    assert models_text.saved_model_not_offered_text("mistral-old-model", "Mistral") in status
     assert _theme.WARNING in status  # called out as a warning, not as a plain green count
 
 
@@ -2104,7 +2101,7 @@ def test_a_curated_list_shows_labels_groups_and_raw_ids(qtbot, monkeypatch) -> N
         ("ft:mistral-small-latest:5f1c", "your model"),
     ]
     assert combo.itemData(0, Qt.ItemDataRole.ToolTipRole) == "Small and fast."
-    assert "✓ 4 models from Mistral" in section._status_lbl.text()
+    assert models_text.models_from_text(4, "Mistral") in section._status_lbl.text()
 
 
 @pytest.mark.gui
@@ -2297,7 +2294,7 @@ def test_a_missing_provider_package_offers_the_install_in_add_ons(qtbot, monkeyp
     )
     section.show()
     hint = section._package_hint
-    assert "Mistral support is not installed yet." in hint.message()
+    assert issues_text.PACKAGE_MISSING.format(name="Mistral") in hint.message()
     assert "full-featured release" not in hint.message()
 
     hint._button.click()
@@ -2591,7 +2588,7 @@ def test_download_best_choice_asks_for_add_ons_and_hints_follow_the_profile(qtbo
         open_downloads=open_downloads,
     )
     qtbot.waitUntil(lambda: section._guidance._models == ["ollama-model"], timeout=5000)
-    assert section._guidance._best_btn.text() == "Download best choice…"
+    assert section._guidance._best_btn.text() == models_text.DOWNLOAD_BEST_CHOICE
 
     section._guidance._best_btn.click()
 
@@ -2626,7 +2623,7 @@ def test_a_new_server_address_asks_the_new_server_for_models(qtbot) -> None:
     qtbot.waitUntil(lambda: len(asked) == 1, timeout=5000)
 
     section.set_ollama_url(DEFAULTS["ollama_url"])
-    qtbot.wait(50)
+    drain(qtbot)
     assert len(asked) == 1
 
     section.set_ollama_url("http://192.168.1.50:11434")
@@ -3036,7 +3033,7 @@ def test_the_key_row_is_shown_for_an_online_service_only(qtbot, no_keys) -> None
 
     assert not section.key_row().isHidden()
     assert section.key_row().env_key == "MISTRAL_API_KEY"
-    assert "key not set" in section._status_lbl.text()
+    assert models_text.STATUS_KEY_MISSING in section._status_lbl.text()
     assert "mistral-small-latest" in _items(section)
 
     select_provider(section, "ollama")
@@ -3097,7 +3094,7 @@ def test_a_key_the_service_refuses_says_why_and_offers_a_retry(qtbot, no_keys) -
     commit_key(section.key_row(), "k-wrong")
 
     _wait_for_fetch(qtbot, section, svc, 1)
-    assert "did not accept the key" in section._status_lbl.text()
+    assert models_text.model_list_key_refused("Mistral") in section._status_lbl.text()
     assert "Try again" in section._status_lbl.text()
 
 
@@ -3118,7 +3115,6 @@ def test_the_key_row_says_where_the_key_is_kept(qtbot, monkeypatch, no_keys) -> 
            the vendor's page only when the provider declares one
     """
     from teachers_teammate.infrastructure import credential_store  # noqa: PLC0415
-    from teachers_teammate.texts import credentials as creds  # noqa: PLC0415
 
     plain = _proofreading(qtbot, _KeyUrlService(), {"correction_provider": "mistral_eu"})
     text = plain.key_row().line.text()
@@ -3397,7 +3393,7 @@ def test_choosing_an_online_service_plans_to_turn_removal_on(qtbot, monkeypatch)
     assert page._privacy_state is PrivacyLineState.WILL_TURN_ON
     assert page.turn_on_anonymization()
     assert "will be turned on" in page._privacy_label.text()
-    assert page._privacy_button.text() == "Keep it off"
+    assert page._privacy_button.text() == models_text.BUTTON_KEEP_OFF
 
 
 @pytest.mark.gui
@@ -3913,7 +3909,7 @@ def test_a_card_in_the_search_dialog_has_the_height_its_text_needs(qtbot) -> Non
     qtbot.addWidget(dialog)
     dialog.show()
     qtbot.waitUntil(lambda: dialog.list.count() == 1 and not dialog.searching, timeout=3000)
-    qtbot.wait(50)
+    drain(qtbot)
 
     card = dialog.cards()[0]
     layout = card.layout()

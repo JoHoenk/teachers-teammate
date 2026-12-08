@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..texts import main_window as txt
-from . import _theme
+from . import _handles, _theme
 from ._fix_targets import Fix, FixAction
 
 
@@ -116,6 +116,7 @@ class ReadinessLine(QWidget):
         self._buttons: list[QPushButton] = []
         for _ in range(2):
             button = QPushButton()
+            button.setObjectName(_handles.READINESS_BUTTON)
             button.setVisible(False)
             button.clicked.connect(lambda _checked=False, b=button: self._on_clicked(b))
             row.addWidget(button)

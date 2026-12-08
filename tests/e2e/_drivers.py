@@ -23,17 +23,25 @@ from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QAbstractButton,
     QApplication,
+    QCheckBox,
+    QComboBox,
+    QLabel,
     QLineEdit,
     QListWidget,
+    QProgressBar,
+    QPushButton,
     QTabWidget,
     QWidget,
 )
 
 from teachers_teammate.domain.data_location import DataFlow
 from teachers_teammate.gui import _handles
+from teachers_teammate.gui._config_panel import ConfigPanel
 from teachers_teammate.gui._main_window import MainWindow
 from teachers_teammate.gui._queue_model import QueueModel
+from teachers_teammate.gui._readiness_line import ReadinessLine
 from teachers_teammate.gui._results_table import ResultsTable
+from teachers_teammate.gui.check import CheckPage, RunStrip
 
 #: A step that opens a window or waits for a redraw.
 UI_S = 10.0
@@ -147,6 +155,42 @@ class MainWindowDriver:
     def table(self) -> ResultsTable:
         """Return the queue's table."""
         return self.child(ResultsTable, _handles.RESULTS_TABLE)
+
+    def config_panel(self) -> ConfigPanel:
+        """Return the settings a run starts from, left of the queue."""
+        return self.child(ConfigPanel, _handles.CONFIG_PANEL)
+
+    def readiness_line(self) -> ReadinessLine:
+        """Return the line above Run that says whether a run can start."""
+        return self.child(ReadinessLine, _handles.READINESS_LINE)
+
+    def readiness_buttons(self) -> list[QPushButton]:
+        """Return the fix buttons of the readiness line, the hidden ones included."""
+        return self.readiness_line().findChildren(QPushButton, _handles.READINESS_BUTTON)
+
+    def checkbox(self, name: str) -> QCheckBox:
+        """Return the box named *name*."""
+        return self.child(QCheckBox, name)
+
+    def language_box(self) -> QComboBox:
+        """Return the box that picks the documents' language."""
+        return self.child(QComboBox, _handles.LANGUAGE_BOX)
+
+    def progress(self) -> QProgressBar:
+        """Return the run's progress bar."""
+        return self.child(QProgressBar, _handles.PROGRESS_BAR)
+
+    def check_page(self) -> CheckPage:
+        """Return the page of the Check tab."""
+        return self.child(CheckPage, _handles.CHECK_PAGE)
+
+    def run_strip(self) -> RunStrip:
+        """Return the Check tab's line about the run in progress."""
+        return self.child(RunStrip, _handles.CHECK_RUN_STRIP)
+
+    def label(self, name: str) -> QLabel:
+        """Return the label named *name*."""
+        return self.child(QLabel, name)
 
     def queue(self) -> QueueModel:
         """Return the queue the table shows."""

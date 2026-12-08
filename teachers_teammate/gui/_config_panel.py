@@ -52,7 +52,7 @@ from ..texts import privacy as privacy_text
 from ..texts import prompts as prompt_text
 from ..texts import run as run_text
 from ..texts.privacy import uses_tooltip
-from . import _theme
+from . import _handles, _theme
 from ._busy import set_combo
 from ._data_flow_summary import (
     DataFlowSummary,
@@ -389,6 +389,7 @@ class ConfigPanel(QScrollArea):
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(6)
         self._language = QComboBox()
+        self._language.setObjectName(_handles.LANGUAGE_BOX)
         self._language.addItems(LANGUAGES)
         self._language.setEditable(True)
         self._language.setCurrentText("English")
@@ -425,17 +426,21 @@ class ConfigPanel(QScrollArea):
         )
 
         self._anonymization_enabled = QCheckBox(privacy_text.REMOVE_PERSONAL_INFO)
+        self._anonymization_enabled.setObjectName(_handles.ANONYMIZE_BOX)
         self._anonymization_enabled.setChecked(False)
         self._anonymization_enabled.toggled.connect(self._on_anonymization_changed)
         self._anon_configure_btn = QPushButton(win.RULES_BUTTON)
+        self._anon_configure_btn.setObjectName(_handles.PRIVACY_RULES_BUTTON)
         self._anon_configure_btn.setToolTip(win.RULES_TOOLTIP)
         self._anon_configure_btn.clicked.connect(self._on_configure_anonymizer)
         v.addLayout(self._checkbox_row(self._anonymization_enabled, self._anon_configure_btn))
         # Personal-info removal has no place to change here: its button is "Rules…".
         self._anonymization_uses = UsesLine(with_link=False)
+        self._anonymization_uses.setObjectName(_handles.ANONYMIZATION_USES)
         v.addWidget(self._anonymization_uses)
 
         self._correction_enabled = QCheckBox(win.PROOFREAD)
+        self._correction_enabled.setObjectName(_handles.PROOFREAD_BOX)
         self._correction_enabled.setChecked(True)
         self._correction_enabled.setToolTip(win.PROOFREAD_TOOLTIP)
         self._correction_enabled.toggled.connect(self._update_correction_visibility)
@@ -506,6 +511,16 @@ class ConfigPanel(QScrollArea):
             )
         )
         self._layout.addWidget(self.results.root)
+
+    @property
+    def loading(self) -> bool:
+        """Whether saved state is being applied, so no stage guard runs."""
+        return self._loading
+
+    @property
+    def selection(self) -> InputSelection:
+        """The documents to process, as step ① picks them."""
+        return self._selection
 
     # ── results step ──────────────────────────────────────────────────────────────
 

@@ -1,11 +1,13 @@
-"""How far the GUI tests reach inside the window, and how many sentences they write themselves.
+"""How far the GUI tests reach inside the window, and what they copy from the app.
 
 A test that reads ``main_window._worker`` knows something a teacher cannot see, and a rename inside
 the window breaks it for no reason: ``gui/_handles.py`` and ``tests/e2e/_drivers.py`` are how a test
-reaches the window.  A test that asserts on a sentence of its own holds a copy of a text the app
-renders from ``texts/``, which drifts the moment the wording changes.
+reaches the window, and a private read of what the driver hands back counts the same.  A test that asserts on a sentence of its own holds a copy of a text the app
+renders from ``texts/``, which drifts the moment the wording changes.  An asserted hex colour is the
+same copy of a role of ``gui/_theme.py``.
 
-Both numbers below are what ``tests/gui/`` holds today, and both may only go down.  Lowering one is
+Both numbers below are what ``tests/gui/`` holds today, and both may only go down; there is no
+number for colours, because there is no such assert.  Lowering one is
 the edit a removal makes; raising one is a change to argue for in review, and the message names the
 new number so it is never edited by accident.
 """
@@ -14,20 +16,28 @@ from __future__ import annotations
 
 import ast
 from collections.abc import Iterator
+import re
+
+import pytest
 
 from tests._repo import repo_root
 
 #: The names a test holds the main window under.
 WINDOW_NAMES = frozenset({"main_window", "window", "win", "app_window"})
 
-WINDOW_READS = 1101
-"""How often a GUI test reads a private attribute of the window: ``main_window._worker``."""
+#: What a driver's results start from.
+DRIVER_ROOTS = frozenset({"driver", "MainWindowDriver"})
 
-SENTENCE_LITERALS = 352
+WINDOW_READS = 539
+"""How often a GUI test reads a private attribute of the window or of what its driver returns."""
+
+SENTENCE_LITERALS = 199
 """How often a GUI test asserts on a sentence it writes itself: three words or more."""
 
 #: Three words are what makes a string a sentence rather than a name, a key or a path.
 _SENTENCE_WORDS = 3
+
+_HEX_COLOUR = re.compile(r"#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})\b")
 
 
 def _modules() -> Iterator[tuple[str, ast.Module]]:
@@ -37,19 +47,40 @@ def _modules() -> Iterator[tuple[str, ast.Module]]:
         yield path.relative_to(root).as_posix(), ast.parse(path.read_text(encoding="utf-8"))
 
 
-def _root_name(node: ast.expr) -> str:
-    """Return the name *node* starts from: ``main_window`` for ``main_window._worker.isRunning``."""
-    while isinstance(node, ast.Attribute):
-        node = node.value
-    return node.id if isinstance(node, ast.Name) else ""
-
-
 def _private(node: ast.AST) -> bool:
     """Return whether *node* reads a private attribute: ``window._worker`` but not ``__class__``."""
     return (
         isinstance(node, ast.Attribute)
         and node.attr.startswith("_")
         and not node.attr.startswith("__")
+    )
+
+
+def _root_name(node: ast.expr) -> str:
+    """Return the name *node* starts from: ``driver`` for ``driver.config_panel()._loading``."""
+    while isinstance(node, (ast.Attribute, ast.Call, ast.Subscript)):
+        node = node.func if isinstance(node, ast.Call) else node.value
+    return node.id if isinstance(node, ast.Name) else ""
+
+
+def _driven_names(scope: ast.AST) -> set[str]:
+    """Return the names *scope* binds to what a driver returned."""
+    driven: set[str] = set()
+    for node in ast.walk(scope):
+        if isinstance(node, ast.Assign) and _root_name(node.value) in DRIVER_ROOTS | driven:
+            driven.update(t.id for t in node.targets if isinstance(t, ast.Name))
+    return driven
+
+
+def _window_reads(tree: ast.Module) -> int:
+    """Return how many private reads of *tree* reach into the window."""
+    functions = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef))]
+    driven = {id(n): _driven_names(f) for f in functions for n in ast.walk(f)}
+    return sum(
+        1
+        for node in ast.walk(tree)
+        if _private(node)
+        and _root_name(node.value) in WINDOW_NAMES | DRIVER_ROOTS | driven.get(id(node), set())
     )
 
 
@@ -78,12 +109,7 @@ def test_gui_tests_read_the_window_only_through_its_handles() -> None:
     When   the reads of a private attribute of the window are counted
     Then   the count equals the budget, so reaching further in means editing the number
     """
-    counted = [
-        path
-        for path, tree in _modules()
-        for node in ast.walk(tree)
-        if _private(node) and _root_name(node.value) in WINDOW_NAMES
-    ]
+    counted = [path for path, tree in _modules() for _ in range(_window_reads(tree))]
     total = len(counted)
     assert total == WINDOW_READS, (
         f"tests/gui/ reads the window's private attributes {total} times, WINDOW_READS is "
@@ -110,3 +136,79 @@ def test_gui_tests_assert_on_the_apps_own_sentences() -> None:
         f"{SENTENCE_LITERALS}.\nRender the line from texts/ and compare with it, or set the new "
         f"number.\n{_breakdown(counted)}"
     )
+
+
+def _holds_colour(node: ast.AST, names: set[str]) -> bool:
+    """Return whether *node* holds a hex colour, written out or under one of *names*."""
+    return any(
+        (
+            isinstance(part, ast.Constant)
+            and isinstance(part.value, str)
+            and _HEX_COLOUR.search(part.value) is not None
+        )
+        or (isinstance(part, ast.Name) and part.id in names)
+        for part in ast.walk(node)
+    )
+
+
+def _colour_asserts(tree: ast.Module) -> list[int]:
+    """Return the lines of *tree* that assert on a hex colour."""
+    names = {
+        target.id
+        for node in tree.body
+        if isinstance(node, ast.Assign) and _holds_colour(node.value, set())
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    }
+    return [
+        node.lineno
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Assert) and _holds_colour(node.test, names)
+    ]
+
+
+def test_gui_tests_assert_on_colours_by_their_role() -> None:
+    """
+    Given  every module of the GUI tests
+    When   the asserts that compare against a hex colour are collected
+    Then   there is none: a test names the role of ``gui/_theme.py``
+    """
+    found = [f"  {path}:{line}" for path, tree in _modules() for line in _colour_asserts(tree)]
+
+    assert not found, "Name the colour's role in gui/_theme.py:\n" + "\n".join(found)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "main_window._worker",
+        "driver.config_panel()._loading",
+        "MainWindowDriver(win).check_page()._masking",
+        "def f():\n    panel = driver.config_panel()\n    panel._loading",
+    ],
+)
+def test_a_private_read_is_counted_however_the_window_is_reached(source: str) -> None:
+    """
+    Given  a private read of the window, direct, through the driver or through a local name
+    When   the reads are counted
+    Then   it is one
+    """
+    assert _window_reads(ast.parse(source)) == 1
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'assert c == "#336699"',
+        'assert c == "#ff336699"',
+        'assert c == "#abcd"',
+        'EXPECTED = "#336699"\nassert c == EXPECTED',
+    ],
+)
+def test_a_hex_colour_is_found_in_every_notation(source: str) -> None:
+    """
+    Given  an assert on a hex colour, written out or under a module name
+    When   the colour asserts are collected
+    Then   it is found
+    """
+    assert len(_colour_asserts(ast.parse(source))) == 1

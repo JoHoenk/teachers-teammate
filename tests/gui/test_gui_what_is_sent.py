@@ -36,10 +36,14 @@ from teachers_teammate.gui import _html, _theme
 from teachers_teammate.gui._queue_model import QueueModel
 from teachers_teammate.gui._results_table import ResultsTable
 from teachers_teammate.gui._what_is_sent_dialog import WhatIsSentDialog, highlighted_html
+from teachers_teammate.texts import main_window as win_text
 
 from ._service_stubs import stored_location
 
 _EU = StageLocation(DataLocation.ONLINE, "Mistral (EU)", region=DataRegion.EU)
+
+#: A stage line a test hands the table; the table words none of its own.
+_STAGE_LINE = "Sent to Mistral (EU), names hidden"
 
 
 def _marked(text: str) -> str:
@@ -161,7 +165,7 @@ def test_dialog_shows_hidden_names_and_the_prompt_on_request(qtbot) -> None:
     qtbot.addWidget(dialog)
 
     assert dialog.shown_texts() == ["[PERSON_1] wrote this."]
-    assert "Names are hidden before the text is sent." in dialog.section_texts()
+    assert privacy.NAMES_HIDDEN_NOTE in dialog.section_texts()
 
     section = dialog.section_widgets()[0]
     prompt_view = section.prompt_view()
@@ -233,7 +237,7 @@ def test_dialog_headline_states_the_privacy_level(qtbot) -> None:
     dialog = WhatIsSentDialog(report, sent_location=stored_location)
     qtbot.addWidget(dialog)
 
-    assert dialog.headline() == "Text with names is sent to a service outside the EU."
+    assert dialog.headline() == level_text(PrivacyLevel.NAMES_NON_EU)
 
 
 @pytest.mark.gui
@@ -250,9 +254,7 @@ def test_section_details_name_the_destination(qtbot) -> None:
 
     assert privacy.stage_badge(own.stage) == "On another computer (192.168.1.9) · names as written"
     assert own.names_hidden is False
-    assert privacy.names_in_text_note(online.names_hidden) == (
-        "Names are hidden before the text is sent."
-    )
+    assert privacy.names_in_text_note(online.names_hidden) == (privacy.NAMES_HIDDEN_NOTE)
 
 
 # ── Stage tooltips in the results table ─────────────────────────────────────
@@ -312,14 +314,12 @@ def test_results_table_puts_the_stage_tooltip_on_the_stage_cells(qtbot) -> None:
     qtbot.addWidget(table)
     queue.set_queue([_row()])
 
-    table.set_stage_tooltips(
-        {"correction": "Sent to Mistral (EU), names hidden", "evaluation": "Stays here"}
-    )
+    table.set_stage_tooltips({"correction": _STAGE_LINE, "evaluation": "Stays here"})
 
     correction = table.item(0, ResultsTable._COL_CORRECTION)
     evaluation = table.item(0, ResultsTable._COL_EVALUATION)
     assert correction is not None and evaluation is not None
-    assert correction.toolTip() == "Sent to Mistral (EU), names hidden"
+    assert correction.toolTip() == _STAGE_LINE
     assert evaluation.toolTip() == "Stays here"
 
 
@@ -342,12 +342,12 @@ def test_results_table_keeps_its_own_message_below_the_stage_line(qtbot) -> None
         ]
     )
 
-    table.set_stage_tooltips({"correction": "Sent to Mistral (EU), names hidden"})
+    table.set_stage_tooltips({"correction": _STAGE_LINE})
 
     correction = table.item(0, ResultsTable._COL_CORRECTION)
     assert correction is not None
     tooltip = correction.toolTip()
-    assert tooltip.startswith("Sent to Mistral (EU), names hidden")
+    assert tooltip.startswith(_STAGE_LINE)
     assert "unclear" in tooltip.lower()
 
 
@@ -364,6 +364,11 @@ def _sent_status(
     )
 
 
+def _sent_tooltip(status: SentStatus) -> str:
+    """Return the lines a proofreading cell shows for *status*."""
+    return "\n".join(privacy.sent_lines(status, Stage.CORRECTION, stored_location(status.record)))
+
+
 @pytest.mark.gui
 def test_the_tooltip_says_how_the_stored_result_was_sent(qtbot) -> None:
     """
@@ -376,14 +381,11 @@ def test_the_tooltip_says_how_the_stored_result_was_sent(qtbot) -> None:
     table = ResultsTable(queue, sent_location=stored_location)
     qtbot.addWidget(table)
     queue.set_queue([_row(sent={Stage.CORRECTION: _sent_status(other=True)})])
-    table.set_stage_tooltips({"correction": "Sent to Mistral (EU), names hidden"})
+    table.set_stage_tooltips({"correction": _STAGE_LINE})
 
     correction = table.item(0, ResultsTable._COL_CORRECTION)
     assert correction is not None
-    assert correction.toolTip() == (
-        "Mistral (EU), 2 names hidden\n"
-        "made with other privacy settings — proofread again to send with the current ones"
-    )
+    assert correction.toolTip() == _sent_tooltip(_sent_status(other=True))
 
 
 @pytest.mark.gui
@@ -414,13 +416,13 @@ def test_a_stage_without_a_record_loses_its_sent_line(qtbot) -> None:
     table = ResultsTable(queue, sent_location=stored_location)
     qtbot.addWidget(table)
     queue.set_queue([_row(sent={Stage.CORRECTION: _sent_status()})])
-    table.set_stage_tooltips({"correction": "Sent to Mistral (EU), names hidden"})
+    table.set_stage_tooltips({"correction": _STAGE_LINE})
 
     queue.update_row(_row())
 
     correction = table.item(0, ResultsTable._COL_CORRECTION)
     assert correction is not None
-    assert correction.toolTip() == "Sent to Mistral (EU), names hidden"
+    assert correction.toolTip() == _STAGE_LINE
 
 
 @pytest.mark.gui
@@ -445,8 +447,10 @@ def test_the_tooltip_tells_hiding_that_found_nothing_from_hiding_that_was_off(qt
     second = table.item(1, ResultsTable._COL_CORRECTION)
     assert first is not None
     assert second is not None
-    assert first.toolTip() == "Mistral (EU), no names found to hide"
-    assert second.toolTip() == "Mistral (EU), names as written"
+    assert first.toolTip() == _sent_tooltip(searched)
+    assert privacy.NO_NAMES_FOUND in first.toolTip()
+    assert second.toolTip() == _sent_tooltip(_sent_status(names_hidden=0))
+    assert privacy.NAMES_AS_WRITTEN in second.toolTip()
 
 
 @pytest.mark.use_case("Show_What_Is_Sent")
@@ -469,8 +473,11 @@ def test_the_dialog_lists_how_each_stored_result_was_sent(qtbot) -> None:
     qtbot.addWidget(dialog)
 
     assert dialog.stored_lines() == [
-        "The stored proofreading was sent to Mistral (EU) with 2 names hidden.",
-        "The stored content review was sent to Mistral (EU) with names as written.",
+        privacy.stored_result_line(stage, status, stored_location(status.record))
+        for stage, status in (
+            (Stage.CORRECTION, _sent_status()),
+            (Stage.EVALUATION, _sent_status(names_hidden=0)),
+        )
     ]
     block = dialog.findChild(QLabel, "stored_results")
     assert block is not None
@@ -536,7 +543,7 @@ def test_the_context_menu_asks_what_is_sent(qtbot, monkeypatch) -> None:
     assert first is not None
     table._on_context_menu_requested(table.visualItemRect(first).center())
 
-    assert "What is sent for this file…" in entries
+    assert win_text.MENU_WHAT_IS_SENT in entries
     assert not any("Personal Information Preview" in entry for entry in entries)
 
 

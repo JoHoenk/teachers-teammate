@@ -245,9 +245,9 @@ def test_privacy_page_combines_sending_and_personal_info(qtbot, acks) -> None:
     titles = [tabs.tabText(i) for i in range(tabs.count())]
     assert page.title == "Privacy"
     assert titles == [
-        "Sending data away",
-        "Personal info: detection",
-        "Personal info: patterns",
+        privacy_text.PAGE_TAB_SENDING,
+        privacy_text.PAGE_TAB_DETECTION,
+        privacy_text.PAGE_TAB_PATTERNS,
     ]
 
 

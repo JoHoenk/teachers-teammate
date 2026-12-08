@@ -68,6 +68,7 @@ from teachers_teammate.infrastructure.storage_root import resolve_artifact_dir
 from teachers_teammate.texts._types import Notice
 from tests._qt_events import deliver_queued_events
 from tests.conftest import make_config
+from tests.e2e._drivers import MainWindowDriver
 from tests.fakes.fake_sending_answers import FakeSendingAnswers
 from tests.fakes.memory_settings import SharedMemorySettings
 
@@ -401,10 +402,10 @@ def exercise_lifecycle(qtbot: Any, widget: QWidget) -> None:
     """Construct → show → close *widget* and assert it leaves nothing running."""
     qtbot.addWidget(widget)
     widget.show()
-    qtbot.wait(20)  # let show/showEvent run; avoids waitExposed's fragile nested loop offscreen
+    deliver_queued_events()
     assert widget.isVisible()
     widget.close()
-    qtbot.wait(20)
+    deliver_queued_events()
     assert_no_running_threads(widget)
 
 
@@ -636,14 +637,37 @@ def record_update_checks(monkeypatch) -> list[object]:
 
 
 @pytest.fixture
-def main_window(qtbot, monkeypatch) -> MainWindow:
+def app_services() -> AppServices:
+    """The services the ``main_window`` fixture's window is built over."""
+    return real_service()
+
+
+@pytest.fixture
+def workers() -> list[DummyWorker]:
+    """The workers the ``main_window`` fixture's runs started, newest last."""
+    return []
+
+
+@pytest.fixture
+def main_window(qtbot, monkeypatch, app_services, workers) -> MainWindow:
     """Create a MainWindow with startup side effects disabled."""
     monkeypatch.setattr(MainWindow, "_load_toml_if_present", lambda self: None)
     monkeypatch.setattr(ReadinessController, "start_check", lambda self, **_kw: None)
     no_update_check(monkeypatch)
-    win = build_main_window(app_service=real_service(), worker_factory=DummyWorker)
+
+    def _worker(config, files=None, run_service=None) -> DummyWorker:
+        workers.append(DummyWorker(config, files, run_service))
+        return workers[-1]
+
+    win = build_main_window(app_service=app_services, worker_factory=_worker)
     qtbot.addWidget(win)
     return win
+
+
+@pytest.fixture
+def driver(main_window) -> MainWindowDriver:
+    """The ``main_window`` fixture's window, as a teacher reaches it."""
+    return MainWindowDriver(main_window)
 
 
 def store_document(
@@ -688,7 +712,9 @@ def stored(main_window, monkeypatch, tmp_path: Path):
     ) -> list[str]:
         cfg = make_config(tmp_path)
         cfg.input_dir.mkdir(parents=True, exist_ok=True)
-        monkeypatch.setattr(main_window._config_panel.values, "to_config", lambda: cfg)
+        monkeypatch.setattr(
+            MainWindowDriver(main_window).config_panel().values, "to_config", lambda: cfg
+        )
         source_ids: list[str] = []
         for name in names:
             source = cfg.input_dir / name
@@ -704,7 +730,7 @@ def stored(main_window, monkeypatch, tmp_path: Path):
                 text_format=text_format,
             )
             source_ids.append(str(source))
-        main_window._queue.set_queue(
+        main_window.queue.set_queue(
             [
                 queue_entry(
                     source_id,

@@ -51,10 +51,16 @@ from teachers_teammate.gui.settings._page import (
 )
 from teachers_teammate.exceptions import AddonInstallError, AddonUpdateError
 from teachers_teammate.texts._types import Question
+from teachers_teammate.texts import models as models_text
+from teachers_teammate.texts.dialogs import INSTALLATION_RUNNING
 
 from ..fakes.fake_ollama import FakeOllama
 from ._gui_harness import FakeJobThread, drain, settings_context
-from ._service_stubs import FinishedThreadStub, RecommendationServiceStub
+from ._service_stubs import (
+    ADDON_UPDATE_PROGRESS,
+    FinishedThreadStub,
+    RecommendationServiceStub,
+)
 
 #: The items these tests hand to the page, and the German name-detection model.
 MISTRAL = InstallItem(InstallKind.PROVIDER, "mistral")
@@ -174,6 +180,11 @@ def _group_tags(dlg: AddonsPage, key: str) -> list[str]:
 
 
 # ── grouping ────────────────────────────────────────────────────────────────
+
+
+def _installing(item: str, number: int, total: int) -> str:
+    """Return the status line of an install step that is running."""
+    return txt.addons_status_step(txt.ADDONS_VERB_INSTALL, item, number, total)
 
 
 @pytest.mark.use_case("Model_Category_Guidance")
@@ -322,9 +333,7 @@ def test_select_best_reports_when_already_downloaded(qtbot) -> None:
     dlg = _make_dialog(qtbot)
     dlg._on_detection_done(_detection_results(dlg, {DEFAULT_OCR_MODEL, _BEST_WRITING_8GB}))
     dlg.ollama_models._on_select_best_models()
-    assert dlg.ollama_models._ollama_hint_lbl.text() == (
-        "The best models for your computer are already downloaded."
-    )
+    assert dlg.ollama_models._ollama_hint_lbl.text() == (models_text.BEST_ALREADY_DOWNLOADED)
 
 
 @pytest.mark.use_case("Recommended_Models_On_First_Start")
@@ -1031,7 +1040,7 @@ def test_a_new_server_address_starts_a_new_detection(qtbot) -> None:
     calls = service.status_calls
 
     dlg.set_ollama_url("http://127.0.0.1:11434")
-    qtbot.wait(50)
+    drain(qtbot)
     assert service.status_calls == calls
 
     dlg.set_ollama_url("http://192.168.1.50:11434")
@@ -1171,7 +1180,7 @@ def test_the_page_applies_immediately_and_blocks_closing_only_while_installing(
     busy = dlg._round._thread
     assert isinstance(busy, _Busy)
     try:
-        assert "installation is still running" in dlg.close_blocker()
+        assert INSTALLATION_RUNNING in dlg.close_blocker()
     finally:
         busy.release.set()
         busy.wait(5000)
@@ -1573,8 +1582,8 @@ def test_tab_constants_point_at_the_matching_tabs(qtbot) -> None:
     dlg = _make_dialog(qtbot)
     tabs = dlg.findChild(QTabWidget)
     assert tabs is not None
-    assert tabs.tabText(AddonsPage.TAB_LOCAL_MODELS) == "AI models for this computer"
-    assert tabs.tabText(AddonsPage.TAB_ONLINE_SERVICES) == "Online AI services"
+    assert tabs.tabText(AddonsPage.TAB_LOCAL_MODELS) == txt.TAB_LOCAL_MODELS
+    assert tabs.tabText(AddonsPage.TAB_ONLINE_SERVICES) == txt.TAB_ONLINE_SERVICES
     assert tabs.tabText(AddonsPage.TAB_NAME_DETECTION) == "Name detection"
     assert tabs.tabText(AddonsPage.TAB_READING_MODELS) == "Reading models"
 
@@ -1621,7 +1630,7 @@ def test_adding_a_listed_model_selects_it_and_says_so(qtbot) -> None:
 
     assert len(dlg.ollama_models._model_items) == before
     assert dlg.ollama_models._model_items[tag].checkState(0) is Qt.CheckState.Checked
-    assert dlg.ollama_models._ollama_hint_lbl.text() == "That model is already in the list."
+    assert dlg.ollama_models._ollama_hint_lbl.text() == models_text.MODEL_ALREADY_LISTED
     assert dlg.ollama_models._ollama_custom_input.text() == ""
 
 
@@ -1711,7 +1720,7 @@ def test_update_add_ons_installs_only_after_the_click_and_then_hides_the_banner(
     assert service.addon_updates == 1
     assert page.update_banner.isHidden()
     assert page.update_banner.button.isEnabled()
-    assert "installing the add-ons again" in page.status._dl_log.toPlainText()
+    assert ADDON_UPDATE_PROGRESS in page.status._dl_log.toPlainText()
 
 
 # ── The status line, the bar and the details ─────────────────────────────────
@@ -1735,11 +1744,11 @@ def test_the_status_line_counts_the_steps_of_a_round(qtbot) -> None:
 
     dlg._round._phase = InstallKind.PACKAGE
     dlg._round.item_started.emit(SPACY_ITEM)
-    assert dlg.status._status.text() == "Installing spaCy (step 1 of 2)…"
+    assert dlg.status._status.text() == _installing("spaCy", 1, 2)
 
     dlg._round._phase = InstallKind.SPACY
     dlg._round.item_started.emit(GERMAN_NAMES)
-    assert dlg.status._status.text() == "Installing the German model (step 2 of 2)…"
+    assert dlg.status._status.text() == _installing("the German model", 2, 2)
 
 
 def test_the_running_time_stays_on_the_line_when_it_is_written_again(qtbot) -> None:
@@ -1757,10 +1766,10 @@ def test_the_running_time_stays_on_the_line_when_it_is_written_again(qtbot) -> N
     dlg.status._status_started -= 5
 
     dlg.status._tick_elapsed()
-    assert dlg.status._status.text() == "Installing spaCy (step 1 of 1)… 0:05"
+    assert dlg.status._status.text() == txt.addons_status_elapsed(_installing("spaCy", 1, 1), 5)
     dlg.status.refresh()
 
-    assert dlg.status._status.text() == "Installing spaCy (step 1 of 1)… 0:05"
+    assert dlg.status._status.text() == txt.addons_status_elapsed(_installing("spaCy", 1, 1), 5)
 
 
 def test_the_steps_of_a_round_count_pip_once_however_many_packages_it_installs(qtbot) -> None:
@@ -1774,13 +1783,13 @@ def test_the_steps_of_a_round_count_pip_once_however_many_packages_it_installs(q
 
     dlg._round._phase = InstallKind.PACKAGE
     dlg._round.item_started.emit(SPACY_ITEM)
-    assert dlg.status._status.text() == "Installing spaCy (step 1 of 2)…"
+    assert dlg.status._status.text() == _installing("spaCy", 1, 2)
     dlg._round.item_started.emit(OPENAI_PACKAGE)  # the same pip command
-    assert dlg.status._status.text() == "Installing spaCy (step 1 of 2)…"
+    assert dlg.status._status.text() == _installing("spaCy", 1, 2)
 
     dlg._round._phase = InstallKind.SPACY
     dlg._round.item_started.emit(GERMAN_NAMES)
-    assert dlg.status._status.text() == "Installing the German model (step 2 of 2)…"
+    assert dlg.status._status.text() == _installing("the German model", 2, 2)
 
 
 @pytest.mark.parametrize(
@@ -1819,7 +1828,7 @@ def test_a_failed_install_is_told_in_the_words_of_its_reason() -> None:
     offline = AddonInstallError(addon_offline())
     no_version = AddonInstallError(addon_no_version())
 
-    assert txt.addon_error_text(offline) == "There is no internet connection."
+    assert txt.addon_error_text(offline) == txt.ADDONS_OFFLINE
     assert "no internet" not in txt.addon_error_text(no_version)
 
     failures = (
@@ -1856,12 +1865,12 @@ def test_a_pip_step_shows_an_indeterminate_bar_and_the_elapsed_time(qtbot) -> No
     dlg._round.item_started.emit(SPACY_ITEM)
 
     assert (dlg.status._dl_progress.minimum(), dlg.status._dl_progress.maximum()) == (0, 0)
-    assert dlg.status._status.text() == "Installing spaCy (step 1 of 1)…"
+    assert dlg.status._status.text() == _installing("spaCy", 1, 1)
 
     dlg.status._status_started -= 102  # the step has been running for 1:42
     dlg.status._tick_elapsed()
 
-    assert dlg.status._status.text() == "Installing spaCy (step 1 of 1)… 1:42"
+    assert dlg.status._status.text() == txt.addons_status_elapsed(_installing("spaCy", 1, 1), 102)
 
 
 def test_a_model_pull_shows_its_percentage(qtbot) -> None:
@@ -1914,7 +1923,9 @@ def test_a_failed_step_says_what_failed_and_opens_the_details(qtbot) -> None:
 
     dlg._round.failed.emit(GERMAN_NAMES, "No space left on the disk.")
 
-    assert dlg.status._status.text() == "✗ the German model failed: No space left on the disk."
+    assert dlg.status._status.text() == txt.addons_failed(
+        "the German model", "No space left on the disk."
+    )
     assert not dlg.status._dl_log.isHidden()
     assert dlg.status._details_btn.text() == txt.ADDONS_HIDE_DETAILS
 

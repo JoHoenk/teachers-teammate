@@ -5,6 +5,6 @@ moves between documents, and the preview panel it holds.
 """
 
 from ._page import CheckLayout, CheckPage, CopyKind, CopyState
-from ._run_strip import RunState
+from ._run_strip import RunState, RunStrip
 
-__all__ = ["CheckLayout", "CheckPage", "CopyKind", "CopyState", "RunState"]
+__all__ = ["CheckLayout", "CheckPage", "CopyKind", "CopyState", "RunState", "RunStrip"]

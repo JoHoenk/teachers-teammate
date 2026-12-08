@@ -42,9 +42,19 @@ from teachers_teammate.messages import detail, model_not_compared
 from teachers_teammate.texts import compare as txt
 from teachers_teammate.texts.models import compact_suitability_text
 from teachers_teammate.texts._types import Answer, Question
+from tests.e2e._drivers import MainWindowDriver
 from tests.conftest import make_config
 
-from ._gui_harness import drain, main_window, no_network_in_gui_tests, real_service, stored
+from ._gui_harness import (
+    app_services,
+    drain,
+    driver,
+    main_window,
+    no_network_in_gui_tests,
+    real_service,
+    stored,
+    workers,
+)
 
 #: What the student wrote, and what the two models make of one word each.
 SOURCE_TEXT = "das ist ein hund .\nDer hund ist klein ."
@@ -632,26 +642,26 @@ def test_the_documents_of_the_header_change_the_text_compared(open_window) -> No
 
 
 @pytest.mark.gui
-def test_the_tools_entry_opens_the_window(main_window) -> None:
+def test_the_tools_entry_opens_the_window(main_window, driver) -> None:
     """
     Given  a main window
     When   the teacher picks Tools → *Compare proofreading models…*
     Then   the compare window is shown
     """
-    main_window._menu_bar.compare_action.trigger()
+    driver.action(_handles.COMPARE_MODELS).trigger()
 
     assert main_window._compare.window.isVisible()
 
 
 @pytest.mark.gui
-def test_the_check_tab_opens_the_window_on_its_document(main_window, stored) -> None:
+def test_the_check_tab_opens_the_window_on_its_document(main_window, driver, stored) -> None:
     """
     Given  a proofread document open in the Check tab
     When   the teacher presses *Compare models…* in its header
     Then   the compare window is shown on that document
     """
     source_ids = stored("a.txt", raw="was gelesen wurde", corrected="Was gelesen wurde")
-    main_window._check_controller.open_document(source_ids[0])
+    driver.open_document(source_ids[0])
     button = main_window.findChild(QAbstractButton, _handles.CHECK_COMPARE_BUTTON)
     assert button is not None
     assert not button.isHidden()
@@ -664,7 +674,7 @@ def test_the_check_tab_opens_the_window_on_its_document(main_window, stored) -> 
 
 
 @pytest.mark.gui
-def test_keeping_a_model_writes_it_into_the_settings(main_window, monkeypatch) -> None:
+def test_keeping_a_model_writes_it_into_the_settings(main_window, driver, monkeypatch) -> None:
     """
     Given  a main window that proofreads with its own provider and model
     When   the compare window keeps a model for proofreading
@@ -675,7 +685,7 @@ def test_keeping_a_model_writes_it_into_the_settings(main_window, monkeypatch) -
 
     main_window._compare.use_model("ollama", "gemma3:12b")
 
-    settings = dict(main_window._config_panel.values)
+    settings = dict(driver.config_panel().values)
     assert settings["correction_provider"] == "ollama"
     assert settings["correction_model"] == "gemma3:12b"
     assert saved == [True]
@@ -804,14 +814,16 @@ def test_the_main_window_does_not_ask_for_a_model_on_this_computer(
 
 
 @pytest.mark.gui
-def test_no_run_starts_while_a_comparison_asks_models(main_window, monkeypatch) -> None:
+def test_no_run_starts_while_a_comparison_asks_models(
+    main_window, driver, app_services, monkeypatch
+) -> None:
     """
     Given  a main window whose compare window is asking a model, which counts as a run
     When   the teacher presses Run
     Then   the window says it is busy, and the run's own work is not entered
     """
     monkeypatch.setattr(main_window._compare, "running", lambda: True)
-    monkeypatch.setattr(main_window._services.run, "busy", lambda: True)
+    monkeypatch.setattr(app_services.run, "busy", lambda: True)
     notices: list[str] = []
     monkeypatch.setattr(main_window._run_controller, "warn_busy", lambda: notices.append("busy"))
     called: list[str] = []
@@ -819,7 +831,7 @@ def test_no_run_starts_while_a_comparison_asks_models(main_window, monkeypatch) 
         main_window._run_start, "_check_requirements_then", lambda *a, **k: called.append("x")
     )
 
-    main_window._run_start.start()
+    driver.click_run()
 
     assert notices == ["busy"]
     assert called == []

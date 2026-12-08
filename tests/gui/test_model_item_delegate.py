@@ -17,6 +17,7 @@ from teachers_teammate.gui._model_item_delegate import (
     install,
     widen,
 )
+from tests._qt_events import deliver_queued_events
 
 _RED = QColor(_theme.ERROR)
 
@@ -271,7 +272,7 @@ def test_the_opened_popup_renders_its_labelled_rows(qtbot) -> None:
     combo.resize(320, 30)
     combo.show()
     combo.showPopup()
-    qtbot.wait(50)
+    deliver_queued_events()
     try:
         view = combo.view()
         image = view.grab().toImage()

@@ -84,6 +84,10 @@ if TYPE_CHECKING:
     from teachers_teammate.gui.setup._context import SetupContext
 
 
+#: What the stubbed add-on update reports while it runs.
+ADDON_UPDATE_PROGRESS = "installing the add-ons again"
+
+
 class _CheckedCall:
     """A stub's answer, called through the real method's signature and forwarding the rest."""
 
@@ -634,7 +638,7 @@ class RecommendationServiceStub(LocalDataFlowStub):
 
     def update_addons(self, progress_cb) -> None:
         self.addon_updates += 1
-        progress_cb("installing the add-ons again")
+        progress_cb(ADDON_UPDATE_PROGRESS)
         self.outdated_addons = False
 
     # hardware ───────────────────────────────────────────────────────────────

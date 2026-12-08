@@ -13,6 +13,9 @@ from teachers_teammate.domain.hardware_profile import (
 )
 from teachers_teammate.gui._hardware_profile_selector import HardwareProfileSelector
 from teachers_teammate.texts.models import detection_status_text
+from teachers_teammate.texts import models as models_text
+from teachers_teammate.gui._background import wait_for_background_tasks
+from tests._qt_events import deliver_queued_events
 from ._service_stubs import services_of
 
 
@@ -299,8 +302,6 @@ def test_closing_while_detection_runs_is_harmless(qtbot) -> None:
     """
     import threading  # noqa: PLC0415
 
-    from teachers_teammate.gui._background import wait_for_background_tasks  # noqa: PLC0415
-
     gate = threading.Event()
     resolved: list[object] = []
 
@@ -314,11 +315,11 @@ def test_closing_while_detection_runs_is_harmless(qtbot) -> None:
     )
     widget.resolved_changed.connect(resolved.append)
     widget.deleteLater()
-    qtbot.wait(50)  # processes the deferred delete
+    deliver_queued_events()
 
     gate.set()
     assert wait_for_background_tasks(5000)
-    qtbot.wait(50)
+    deliver_queued_events()
     assert resolved == []
 
 
@@ -335,7 +336,8 @@ def test_same_url_does_not_trigger_a_new_resolution(qtbot, stub_service) -> None
         pass
     calls = len(stub_service.detect_calls)
     widget.set_ollama_url("http://127.0.0.1:11434")
-    qtbot.wait(50)
+    assert wait_for_background_tasks(5000)
+    deliver_queued_events()
     assert len(stub_service.detect_calls) == calls
 
 
@@ -354,7 +356,8 @@ def test_manual_choice_ignores_url_changes(qtbot, stub_service) -> None:
     with qtbot.waitSignal(widget.resolved_changed, timeout=5000):
         pass
     widget.set_ollama_url("http://192.168.1.50:11434")
-    qtbot.wait(50)
+    assert wait_for_background_tasks(5000)
+    deliver_queued_events()
     assert stub_service.detect_calls == []
 
 
@@ -410,7 +413,7 @@ def test_a_failed_check_is_said_and_logged_not_shown_as_no_suggestion(
     assert blocker.args[0] is None
     status = widget._status_lbl.text()
     assert "could not be checked" in status and "8 GB" in status
-    assert status != "No suggestion available for this computer."
+    assert status != models_text.NO_SUGGESTION_FOR_COMPUTER
     record = next(r for r in caplog.records if "background task" in r.message)
     assert record.levelno == logging.ERROR
     assert "RuntimeError" in record.getMessage()

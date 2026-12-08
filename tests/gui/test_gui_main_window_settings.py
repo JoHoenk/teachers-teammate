@@ -38,6 +38,7 @@ from teachers_teammate.gui import _dialogs, _handles, _theme
 from teachers_teammate.gui import _main_window as main_window_module
 from teachers_teammate.gui import _menu_bar as menu_bar_module
 from teachers_teammate.gui import _preprocess_preview as preprocess_module
+from teachers_teammate.gui._data_flow_summary import UsesLine
 from teachers_teammate.gui._background import pending_background_tasks, wait_for_background_tasks
 from teachers_teammate.gui._main_window import MainWindow
 from teachers_teammate.gui._readiness_controller import ReadinessController
@@ -57,6 +58,8 @@ from teachers_teammate.domain.run_summary import (
     KeepAwakeState,
     RunSummary,
 )
+from teachers_teammate.texts import menus as menus_text
+from teachers_teammate.texts import privacy as privacy_text
 from tests.conftest import make_config
 from tests.e2e._drivers import MainWindowDriver
 
@@ -65,7 +68,9 @@ from tests.fakes.memory_settings import MemorySettings, SharedMemorySettings
 
 from ._gui_harness import (
     DummyWorker,
+    app_services,
     drain,
+    driver,
     fake_pull_threads,
     install_scripted_settings_window,
     main_window,
@@ -80,6 +85,7 @@ from ._gui_harness import (
     store_document,
     stored,
     wait_until,
+    workers,
 )
 
 from tests.gui._main_window_helpers import (
@@ -90,6 +96,7 @@ from tests.gui._main_window_helpers import (
     _menu,
     _settings_file_window,
 )
+from tests._qt_events import deliver_queued_events
 
 
 def _saved_setup() -> FakeSettingsStore:
@@ -131,7 +138,7 @@ def test_main_window_save_settings_shows_warning_on_error(main_window, monkeypat
 
 
 @pytest.mark.gui
-def test_ok_in_settings_applies_saves_and_rechecks(main_window, monkeypatch) -> None:
+def test_ok_in_settings_applies_saves_and_rechecks(main_window, driver, monkeypatch) -> None:
     """
     Given  the Settings window closes with OK and new values from the pages it showed
     When   open_settings() returns
@@ -151,7 +158,7 @@ def test_ok_in_settings_applies_saves_and_rechecks(main_window, monkeypatch) -> 
 
     main_window.open_settings(SettingsPage.AI_MODELS)
 
-    settings = dict(main_window._config_panel.values)
+    settings = dict(driver.config_panel().values)
     assert settings["ocr_model"] == "my-reader:1b"
     assert settings["hardware_profile"] == "16gb"
     assert calls == ["save", "check", "queue"]
@@ -185,7 +192,9 @@ def test_the_preview_asked_for_in_settings_opens_over_the_settings_window(
 
 
 @pytest.mark.gui
-def test_ok_in_settings_can_turn_on_removal_of_personal_info(main_window, monkeypatch) -> None:
+def test_ok_in_settings_can_turn_on_removal_of_personal_info(
+    main_window, driver, monkeypatch
+) -> None:
     """
     Given  the Settings window closes with OK and asks to turn "Remove personal info" on
     When   open_settings() returns
@@ -195,7 +204,7 @@ def test_ok_in_settings_can_turn_on_removal_of_personal_info(main_window, monkey
     install_scripted_settings_window(
         monkeypatch, result=SettingsResult(settings={}, turn_on_anonymization=True)
     )
-    panel = main_window._config_panel
+    panel = driver.config_panel()
     guarded: list[str] = []
     monkeypatch.setattr(panel, "_guard_stage", lambda stage: guarded.append(stage))
     saved: list[bool] = []
@@ -208,13 +217,13 @@ def test_ok_in_settings_can_turn_on_removal_of_personal_info(main_window, monkey
 
     main_window.open_settings(SettingsPage.AI_MODELS)
 
-    assert panel._anonymization_enabled.isChecked()
+    assert driver.checkbox(_handles.ANONYMIZE_BOX).isChecked()
     assert guarded == ["anonymizer"]
     assert saved == [True]
 
 
 @pytest.mark.gui
-def test_cancel_in_settings_changes_nothing(main_window, monkeypatch) -> None:
+def test_cancel_in_settings_changes_nothing(main_window, driver, monkeypatch) -> None:
     """
     Given  the Settings window closes with Cancel although its pages hold other values
     When   open_settings() returns
@@ -223,7 +232,7 @@ def test_cancel_in_settings_changes_nothing(main_window, monkeypatch) -> None:
     install_scripted_settings_window(
         monkeypatch, accepted=False, result=SettingsResult(settings={"ocr_model": "other"})
     )
-    before = dict(main_window._config_panel.values)
+    before = dict(driver.config_panel().values)
     calls: list[str] = []
     monkeypatch.setattr(
         main_window._readiness_controller, "start_check", lambda **_kw: calls.append("check")
@@ -232,13 +241,13 @@ def test_cancel_in_settings_changes_nothing(main_window, monkeypatch) -> None:
 
     main_window.open_settings(SettingsPage.AI_MODELS)
 
-    assert dict(main_window._config_panel.values) == before
+    assert dict(driver.config_panel().values) == before
     assert calls == []
 
 
 @pytest.mark.gui
 def test_ok_in_settings_persists_a_profile_change_to_ocr_toml(
-    main_window, monkeypatch, tmp_path: Path
+    main_window, driver, monkeypatch, tmp_path: Path
 ) -> None:
     """
     Given  the Settings window closes with OK after "This computer" was set to 16 GB
@@ -256,18 +265,18 @@ def test_ok_in_settings_persists_a_profile_change_to_ocr_toml(
 
     main_window.open_settings(SettingsPage.AI_SETUP)
 
-    assert main_window._config_panel.values["hardware_profile"] == "16gb"
+    assert driver.config_panel().values["hardware_profile"] == "16gb"
     assert 'hardware_profile = "16gb"' in (tmp_path / "ocr.toml").read_text(encoding="utf-8")
 
 
 @pytest.mark.gui
-def test_restore_all_resets_the_panel_and_saves(main_window, monkeypatch) -> None:
+def test_restore_all_resets_the_panel_and_saves(main_window, driver, monkeypatch) -> None:
     """
     Given  a changed panel and a Settings window that closed with "Restore defaults → All"
     When   open_settings() returns
     Then   every setting is back to its default, saved, with no further question
     """
-    main_window._config_panel.update_settings(
+    driver.config_panel().update_settings(
         {
             "ocr_model": "my-reader:1b",
             "docx_enabled": not DEFAULTS["docx_enabled"],
@@ -284,7 +293,7 @@ def test_restore_all_resets_the_panel_and_saves(main_window, monkeypatch) -> Non
 
     main_window.open_settings(SettingsPage.PRIVACY)
 
-    settings = dict(main_window._config_panel.values)
+    settings = dict(driver.config_panel().values)
     assert settings["ocr_model"] == DEFAULTS["ocr_model"]
     assert settings["docx_enabled"] is DEFAULTS["docx_enabled"]
     assert saved == [True]
@@ -319,7 +328,9 @@ def test_restore_all_also_forgets_the_remembered_answers_and_the_hide_choice(
 
 
 @pytest.mark.gui
-def test_confirming_instructions_saves_the_settings_at_once(main_window, monkeypatch) -> None:
+def test_confirming_instructions_saves_the_settings_at_once(
+    main_window, driver, monkeypatch
+) -> None:
     """
     Given  the main window
     When   an Instructions dialog of the workflow panel is confirmed
@@ -329,7 +340,7 @@ def test_confirming_instructions_saves_the_settings_at_once(main_window, monkeyp
     saved: list[bool] = []
     monkeypatch.setattr(main_window, "_save_settings", lambda **_kw: saved.append(True))
 
-    main_window._config_panel.instructions_changed.emit()
+    driver.config_panel().instructions_changed.emit()
 
     assert saved == [True]
 
@@ -429,7 +440,7 @@ def test_opening_settings_while_it_is_open_only_switches_the_page(main_window, m
 
 
 @pytest.mark.gui
-def test_the_settings_window_gets_the_current_state(main_window, monkeypatch) -> None:
+def test_the_settings_window_gets_the_current_state(main_window, driver, monkeypatch) -> None:
     """
     Given  a main window with its own pull manager and a changed output folder
     When   Settings is opened
@@ -437,7 +448,7 @@ def test_the_settings_window_gets_the_current_state(main_window, monkeypatch) ->
            rules, the acknowledgements and the window's pull manager
     """
     scripted = install_scripted_settings_window(monkeypatch, accepted=False)
-    main_window._config_panel.update_settings({"output": "/tmp/out"})
+    driver.config_panel().update_settings({"output": "/tmp/out"})
 
     main_window.open_settings(SettingsPage.PRIVACY)
 
@@ -445,12 +456,12 @@ def test_the_settings_window_gets_the_current_state(main_window, monkeypatch) ->
     window = scripted.instances[0]
     context = window.context
     assert context.settings["output"] == "/tmp/out"
-    assert context.language == main_window._config_panel.values.lookup_language()
+    assert context.language == driver.config_panel().values.lookup_language()
     assert context.pull_manager is main_window._pull_manager
     services = main_window._services.pages
     assert context.ollama is services.ollama
     assert context.addons is services.addons
-    assert context.anonymizer_config == main_window._config_panel.values.build_anonymizer_config()
+    assert context.anonymizer_config == driver.config_panel().values.build_anonymizer_config()
 
 
 @pytest.mark.gui
@@ -466,7 +477,9 @@ def test_menu_bar_has_file_settings_tools_and_help(main_window) -> None:
 
 
 @pytest.mark.gui
-def test_help_opens_the_folder_the_log_is_written_to(main_window, monkeypatch, tmp_path) -> None:
+def test_help_opens_the_folder_the_log_is_written_to(
+    main_window, driver, monkeypatch, tmp_path
+) -> None:
     """
     Given  the main window and the folder this process logs into
     When   Help → Open Log Folder is triggered
@@ -482,7 +495,7 @@ def test_help_opens_the_folder_the_log_is_written_to(main_window, monkeypatch, t
         _errors.QDesktopServices, "openUrl", lambda url: opened.append(url.toLocalFile())
     )
 
-    main_window._menu_bar.log_folder_action.trigger()
+    driver.action(_handles.OPEN_LOG_FOLDER).trigger()
 
     assert opened == [str(folder)]
     assert folder.is_dir()
@@ -499,7 +512,7 @@ def test_tools_menu_lists_the_system_monitor(main_window) -> None:
 
     assert labels == [
         "System Monitor",
-        "Compare proofreading models\u2026",
+        menus_text.COMPARE_MODELS,
         "",
         "Setup Assistant\u2026",
     ]
@@ -550,7 +563,7 @@ def test_the_first_start_opens_maximized_and_a_saved_geometry_wins(
 
 @pytest.mark.gui
 def test_the_redone_document_is_shown_again_when_its_result_arrives(
-    main_window, monkeypatch, stored
+    main_window, driver, monkeypatch, stored
 ) -> None:
     """
     Given  an open document that a run has emptied
@@ -558,7 +571,7 @@ def test_the_redone_document_is_shown_again_when_its_result_arrives(
     Then   it is loaded again, on the tab the teacher is on
     """
     [a] = stored("a.png")
-    main_window._check_controller.open_document(a)
+    driver.open_document(a)
     monkeypatch.setattr(main_window._run_controller, "_start_pace", lambda *_a, **_kw: None)
     monkeypatch.setattr(main_window, "_save_settings", lambda **_kw: None)
     main_window._run_controller.start(make_config(Path("/tmp")), [a])
@@ -576,12 +589,12 @@ def test_the_redone_document_is_shown_again_when_its_result_arrives(
     )
 
     assert main_window._run_session.pending == set()
-    assert main_window._tabs.currentIndex() == 0
+    assert driver.tabs().currentIndex() == 0
 
 
 @pytest.mark.gui
 def test_a_run_that_ends_before_the_open_document_shows_it_again(
-    main_window, monkeypatch, stored
+    main_window, driver, monkeypatch, stored
 ) -> None:
     """
     Given  an open document that a run emptied and never reached
@@ -589,7 +602,7 @@ def test_a_run_that_ends_before_the_open_document_shows_it_again(
     Then   the document is loaded again from what it has, so Check is not left empty
     """
     [a] = stored("a.png")
-    main_window._check_controller.open_document(a)
+    driver.open_document(a)
     monkeypatch.setattr(main_window._run_controller, "_start_pace", lambda *_a, **_kw: None)
     monkeypatch.setattr(main_window, "_save_settings", lambda **_kw: None)
     main_window._run_controller.start(make_config(Path("/tmp")), [a])
@@ -602,7 +615,9 @@ def test_a_run_that_ends_before_the_open_document_shows_it_again(
 
 
 @pytest.mark.gui
-def test_the_system_monitor_is_hidden_until_the_menu_entry_shows_it(qtbot, main_window) -> None:
+def test_the_system_monitor_is_hidden_until_the_menu_entry_shows_it(
+    qtbot, main_window, driver
+) -> None:
     """
     Given  the main window, whose monitor is built at start-up
     When   Tools > System Monitor is chosen
@@ -612,7 +627,7 @@ def test_the_system_monitor_is_hidden_until_the_menu_entry_shows_it(qtbot, main_
     monitor = main_window._monitor
     assert not monitor.isVisible()
 
-    main_window._menu_bar.monitor_action.trigger()
+    driver.action(_handles.SYSTEM_MONITOR).trigger()
 
     assert monitor.isVisible()
     assert monitor.isWindow()
@@ -620,13 +635,13 @@ def test_the_system_monitor_is_hidden_until_the_menu_entry_shows_it(qtbot, main_
 
 
 @pytest.mark.gui
-def test_closing_the_main_window_closes_an_open_system_monitor(qtbot, main_window) -> None:
+def test_closing_the_main_window_closes_an_open_system_monitor(qtbot, main_window, driver) -> None:
     """
     Given  an open System Monitor next to the main window
     When   the main window is closed
     Then   the monitor is closed with it, so no window keeps the app alive
     """
-    main_window._menu_bar.monitor_action.trigger()
+    driver.action(_handles.SYSTEM_MONITOR).trigger()
     assert main_window._monitor.isVisible()
 
     main_window.close()
@@ -635,15 +650,17 @@ def test_closing_the_main_window_closes_an_open_system_monitor(qtbot, main_windo
 
 
 @pytest.mark.gui
-def test_the_system_monitor_stays_open_while_the_main_window_is_used(qtbot, main_window) -> None:
+def test_the_system_monitor_stays_open_while_the_main_window_is_used(
+    qtbot, main_window, driver
+) -> None:
     """
     Given  an open System Monitor
     When   the main window is activated and the menu entry is chosen a second time
     Then   the monitor stays open (it can run in parallel) and is raised, not duplicated
     """
-    main_window._menu_bar.monitor_action.trigger()
+    driver.action(_handles.SYSTEM_MONITOR).trigger()
     main_window.activateWindow()
-    main_window._menu_bar.monitor_action.trigger()
+    driver.action(_handles.SYSTEM_MONITOR).trigger()
 
     assert main_window._monitor.isVisible()
 
@@ -749,7 +766,7 @@ def test_each_settings_menu_entry_opens_its_page(main_window, monkeypatch, page)
 
 
 @pytest.mark.gui
-def test_all_settings_opens_the_page_used_last(main_window, monkeypatch) -> None:
+def test_all_settings_opens_the_page_used_last(main_window, driver, monkeypatch) -> None:
     """
     Given  the page used last was Privacy
     When   "All settings…" is triggered
@@ -758,7 +775,7 @@ def test_all_settings_opens_the_page_used_last(main_window, monkeypatch) -> None
     scripted = install_scripted_settings_window(monkeypatch, accepted=False)
     monkeypatch.setattr(menu_bar_module, "last_page", lambda: SettingsPage.PRIVACY)
 
-    main_window._menu_bar.all_settings_action.trigger()
+    driver.action(_handles.ALL_SETTINGS).trigger()
 
     assert [w.page for w in scripted.instances] == [SettingsPage.PRIVACY]
 
@@ -778,7 +795,9 @@ def test_the_main_panel_has_no_restore_defaults_button(main_window) -> None:
 
 
 @pytest.mark.gui
-def test_results_step_change_saves_and_refreshes_the_queue(main_window, monkeypatch) -> None:
+def test_results_step_change_saves_and_refreshes_the_queue(
+    main_window, driver, monkeypatch
+) -> None:
     """
     Given  the Results step in the main panel
     When   the user ticks text files
@@ -788,7 +807,7 @@ def test_results_step_change_saves_and_refreshes_the_queue(main_window, monkeypa
     monkeypatch.setattr(main_window, "_save_settings", lambda **_kw: calls.append("save"))
     monkeypatch.setattr(main_window, "_refresh_queue_from_inputs", lambda: calls.append("queue"))
 
-    main_window._config_panel.results._text_enabled.setChecked(True)
+    driver.checkbox(_handles.TEXT_RESULTS_BOX).setChecked(True)
 
     assert calls == ["save", "queue"]
 
@@ -890,7 +909,7 @@ def test_the_setup_assistant_is_offered_once_after_an_update(qtbot, monkeypatch,
     qtbot.waitUntil(lambda: len(opened) == 1)
     second = build_main_window(app_service=build_app_services(files=FileParts(settings=saved)))
     qtbot.addWidget(second)
-    qtbot.wait(50)
+    deliver_queued_events()
     assert len(opened) == 1
 
     monkeypatch.setattr("teachers_teammate.gui._settings_file.__version__", "999.0")
@@ -901,7 +920,7 @@ def test_the_setup_assistant_is_offered_once_after_an_update(qtbot, monkeypatch,
     monkeypatch.setattr("teachers_teammate.gui._settings_file.__version__", "1.0")
     fourth = build_main_window(app_service=build_app_services(files=FileParts(settings=saved)))
     qtbot.addWidget(fourth)
-    qtbot.wait(50)
+    deliver_queued_events()
     assert len(opened) == 2
 
 
@@ -967,7 +986,7 @@ def test_main_window_drag_enter_event_accepts_urls(main_window) -> None:
 
 
 @pytest.mark.gui
-def test_main_window_drop_event_sets_input_dir(main_window, monkeypatch, tmp_path) -> None:
+def test_main_window_drop_event_sets_input_dir(main_window, driver, monkeypatch, tmp_path) -> None:
     """
     Given  a drop event with a directory path URL
     When   dropEvent is called
@@ -977,7 +996,7 @@ def test_main_window_drop_event_sets_input_dir(main_window, monkeypatch, tmp_pat
     from PySide6.QtCore import QUrl  # noqa: PLC0415
 
     spy = MagicMock()
-    monkeypatch.setattr(main_window._config_panel, "set_input_dir", spy)
+    monkeypatch.setattr(driver.config_panel(), "set_input_dir", spy)
 
     event = MagicMock()
     mime = MagicMock()
@@ -990,7 +1009,7 @@ def test_main_window_drop_event_sets_input_dir(main_window, monkeypatch, tmp_pat
 
 @pytest.mark.gui
 def test_main_window_on_preprocess_preview_no_source_user_cancels(
-    main_window, monkeypatch, tmp_path
+    main_window, driver, monkeypatch, tmp_path
 ) -> None:
     """
     Given  input dir has no images and user cancels the file dialog
@@ -999,7 +1018,7 @@ def test_main_window_on_preprocess_preview_no_source_user_cancels(
     """
     from teachers_teammate.config import OcrConfig  # noqa: PLC0415
 
-    monkeypatch.setattr(main_window._config_panel, "get_input_dir", lambda: str(tmp_path))
+    monkeypatch.setattr(driver.config_panel(), "get_input_dir", lambda: str(tmp_path))
     monkeypatch.setattr(_dialogs, "pick_file", lambda *_a, **_k: None)
     main_window._preprocess_preview.request(
         OcrConfig(preprocess_method=PreprocessMethod.NONE)
@@ -1009,7 +1028,7 @@ def test_main_window_on_preprocess_preview_no_source_user_cancels(
 
 @pytest.mark.gui
 def test_main_window_on_preprocess_preview_preprocess_error(
-    main_window, monkeypatch, tmp_path, qtbot
+    main_window, driver, app_services, monkeypatch, tmp_path, qtbot
 ) -> None:
     """
     Given  the preview raises an exception
@@ -1023,9 +1042,9 @@ def test_main_window_on_preprocess_preview_preprocess_error(
 
     img_file = tmp_path / "test.png"
     img_file.write_bytes(b"fake")
-    monkeypatch.setattr(main_window._config_panel, "get_input_dir", lambda: str(tmp_path))
+    monkeypatch.setattr(driver.config_panel(), "get_input_dir", lambda: str(tmp_path))
     monkeypatch.setattr(
-        main_window._services.page_preview,
+        app_services.page_preview,
         "prepare",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(ValueError("bad file")),
     )
@@ -1040,7 +1059,7 @@ def test_main_window_on_preprocess_preview_preprocess_error(
 
 @pytest.mark.gui
 def test_main_window_on_preprocess_preview_ignores_concurrent_click(
-    main_window, monkeypatch, tmp_path, qtbot
+    main_window, driver, app_services, monkeypatch, tmp_path, qtbot
 ) -> None:
     """
     Given  a preprocessing preview already running in the background
@@ -1048,22 +1067,19 @@ def test_main_window_on_preprocess_preview_ignores_concurrent_click(
     Then   the second call is ignored: the preparation runs once, and the error dialog
            for it appears exactly once
     """
-    import time  # noqa: PLC0415
-
     from teachers_teammate.config import OcrConfig  # noqa: PLC0415
 
     img_file = tmp_path / "test.png"
     img_file.write_bytes(b"fake")
-    monkeypatch.setattr(main_window._config_panel, "get_input_dir", lambda: str(tmp_path))
+    monkeypatch.setattr(driver.config_panel(), "get_input_dir", lambda: str(tmp_path))
 
     call_count = {"n": 0}
 
-    def _slow_failing_preview(*_args, **_kwargs):
+    def _failing_preview(*_args, **_kwargs):
         call_count["n"] += 1
-        time.sleep(0.3)
         raise ValueError("bad file")
 
-    monkeypatch.setattr(main_window._services.page_preview, "prepare", _slow_failing_preview)
+    monkeypatch.setattr(app_services.page_preview, "prepare", _failing_preview)
 
     shown = record_notices(monkeypatch)
     main_window._preprocess_preview.request(OcrConfig(preprocess_method=PreprocessMethod.NONE))
@@ -1225,7 +1241,7 @@ def test_a_settings_file_from_the_installer_is_still_a_first_start(
     qtbot.waitUntil(lambda: bool(opened), timeout=5000)
     qtbot.waitUntil(lambda: "check_for_updates = false" in settings.read_text("utf-8"))
 
-    assert win._config_panel.values["check_for_updates"] is False
+    assert MainWindowDriver(win).config_panel().values["check_for_updates"] is False
 
 
 @pytest.mark.use_case("Recommended_Models_On_First_Start")
@@ -1246,7 +1262,7 @@ def test_first_start_selects_best_models_for_profile(qtbot, monkeypatch, tmp_pat
     win = _make_first_start_window(qtbot, monkeypatch, tmp_path, detection)
     qtbot.waitUntil(lambda: bool(shown), timeout=5000)
 
-    settings = dict(win._config_panel.values)
+    settings = dict(MainWindowDriver(win).config_panel().values)
     best_16gb = RECOMMENDED["general"][HardwareProfile.CARD_16GB][0]  # not the default: 8 GB
     assert settings["ocr_model"] == DEFAULT_OCR_MODEL
     assert settings["correction_model"] == best_16gb
@@ -1295,7 +1311,7 @@ def test_existing_config_models_untouched(qtbot, monkeypatch, tmp_path: Path) ->
     win = build_main_window(app_service=real_service(), worker_factory=DummyWorker)
     qtbot.addWidget(win)
 
-    settings = dict(win._config_panel.values)
+    settings = dict(MainWindowDriver(win).config_panel().values)
     assert settings["ocr_model"] == "my-model:latest"
     assert settings["correction_model"] == "my-writer:latest"
     assert detect_calls == []
@@ -1323,7 +1339,7 @@ def test_first_start_non_ollama_correction_provider_untouched(
     shown = record_notices(monkeypatch)
     win = _make_first_start_window(qtbot, monkeypatch, tmp_path, detection)
     qtbot.waitUntil(lambda: bool(shown), timeout=5000)
-    settings = dict(win._config_panel.values)
+    settings = dict(MainWindowDriver(win).config_panel().values)
     assert settings["correction_model"] == DEFAULTS["correction_model"]
     assert settings["ocr_model"] == DEFAULT_OCR_MODEL  # ocr provider still updated
 
@@ -1430,7 +1446,7 @@ def test_closing_the_assistant_after_set_up_keeps_the_setup_on_a_first_start(
 
 @pytest.mark.gui
 def test_the_tools_menu_opens_the_assistant_on_the_current_settings(
-    main_window, monkeypatch
+    main_window, driver, monkeypatch
 ) -> None:
     """
     Given  a window whose settings name a writing model of the teacher's own
@@ -1447,9 +1463,9 @@ def test_the_tools_menu_opens_the_assistant_on_the_current_settings(
         return QDialog.DialogCode.Rejected
 
     monkeypatch.setattr(SetupAssistant, "exec", _record)
-    main_window._config_panel.update_settings({"correction_model": "my-writer:latest"})
+    driver.config_panel().update_settings({"correction_model": "my-writer:latest"})
 
-    main_window._menu_bar.setup_action.trigger()
+    driver.action(_handles.SETUP_ASSISTANT).trigger()
 
     assert len(opened) == 1
     context = opened[0]._context
@@ -1459,7 +1475,7 @@ def test_the_tools_menu_opens_the_assistant_on_the_current_settings(
 
 @pytest.mark.gui
 def test_the_setup_result_is_applied_without_a_guard_dialog(
-    main_window, monkeypatch, tmp_path: Path
+    main_window, driver, monkeypatch, tmp_path: Path
 ) -> None:
     """
     Given  a setup plan the teacher agreed to, with a new language and a new writing model
@@ -1476,10 +1492,10 @@ def test_the_setup_result_is_applied_without_a_guard_dialog(
     def _record_guard(stage: str) -> None:
         # The real guard does nothing while saved settings are being loaded; record only the
         # calls that would have checked a requirement and possibly opened a dialog.
-        if not main_window._config_panel._loading:
+        if not driver.config_panel().loading:
             guarded.append(stage)
 
-    monkeypatch.setattr(main_window._config_panel, "_guard_stage", _record_guard)
+    monkeypatch.setattr(driver.config_panel(), "_guard_stage", _record_guard)
     monkeypatch.setattr(MainWindow, "_save_settings", lambda self, **kw: saved.append(kw))
     monkeypatch.setattr(
         ReadinessController, "start_check", lambda self, **_kw: checked.append("check")
@@ -1493,18 +1509,21 @@ def test_the_setup_result_is_applied_without_a_guard_dialog(
         )
     )
 
-    settings = dict(main_window._config_panel.values)
+    settings = dict(driver.config_panel().values)
     assert settings["correction_model"] == "qwen3:8b"
-    assert main_window._config_panel.values.lookup_language() == "German"
+    assert driver.config_panel().values.lookup_language() == "German"
     assert guarded == []
     assert saved == [{"notify": False}]
     assert checked == ["check"]
-    assert "Names in German" in main_window._config_panel._anonymization_uses.text()
+    assert (
+        privacy_text.NAMES_IN_LANGUAGES.format(languages="German")
+        in driver.child(UsesLine, _handles.ANONYMIZATION_USES).text()
+    )
 
 
 @pytest.mark.use_case("Recommended_Models_On_First_Start")
 def test_missing_model_dialog_opens_addons_with_models_preselected(
-    qtbot, main_window, monkeypatch
+    qtbot, main_window, driver, monkeypatch
 ) -> None:
     """
     Given  a run whose configured models are not installed
@@ -1521,7 +1540,7 @@ def test_missing_model_dialog_opens_addons_with_models_preselected(
     monkeypatch.setattr(
         DependencyGuardDialog, "exec", lambda self: self.action_chosen.emit(self.fix_actions[0])
     )
-    monkeypatch.setattr(main_window._config_panel.values, "to_config", lambda: MagicMock())
+    monkeypatch.setattr(driver.config_panel().values, "to_config", lambda: MagicMock())
     monkeypatch.setattr(
         RunChecks,
         "check_run_preflight",
@@ -1529,7 +1548,7 @@ def test_missing_model_dialog_opens_addons_with_models_preselected(
     )
     scripted = install_scripted_settings_window(monkeypatch, accepted=False)
 
-    main_window._run_start.start()
+    driver.click_run()
     qtbot.waitUntil(lambda: bool(scripted.instances), timeout=3000)
 
     assert len(scripted.instances) == 1
@@ -1543,7 +1562,9 @@ def test_missing_model_dialog_opens_addons_with_models_preselected(
 
 
 @pytest.mark.gui
-def test_the_panels_dependency_guard_opens_addons_with_its_focus(main_window, monkeypatch) -> None:
+def test_the_panels_dependency_guard_opens_addons_with_its_focus(
+    main_window, driver, monkeypatch
+) -> None:
     """
     Given  the config panel's dependency guard asking for the name-detection add-on
     When   the panel emits open_settings_requested for Add-ons
@@ -1551,7 +1572,7 @@ def test_the_panels_dependency_guard_opens_addons_with_its_focus(main_window, mo
     """
     scripted = install_scripted_settings_window(monkeypatch, accepted=False)
 
-    main_window._config_panel.open_settings_requested.emit(
+    driver.config_panel().open_settings_requested.emit(
         SettingsPage.ADDONS,
         FOCUS_ONLINE_SERVICES,
         [InstallItem(InstallKind.PROVIDER, "mistral")],
@@ -1566,7 +1587,7 @@ def test_the_panels_dependency_guard_opens_addons_with_its_focus(main_window, mo
 
 @pytest.mark.gui
 def test_the_privacy_rules_button_opens_settings_on_the_detection_tab(
-    main_window, monkeypatch
+    main_window, driver, monkeypatch
 ) -> None:
     """
     Given  anonymization switched on in the main panel
@@ -1577,7 +1598,7 @@ def test_the_privacy_rules_button_opens_settings_on_the_detection_tab(
 
     scripted = install_scripted_settings_window(monkeypatch, accepted=False)
 
-    main_window._config_panel._anon_configure_btn.click()
+    driver.button(_handles.PRIVACY_RULES_BUTTON).click()
 
     assert len(scripted.instances) == 1
     window = scripted.instances[0]
@@ -1601,7 +1622,7 @@ def test_close_waits_for_background_tasks(main_window, monkeypatch, tmp_path: Pa
 
 @pytest.mark.gui
 def test_main_window_file_done_keeps_the_row_when_the_store_cannot_be_read(
-    main_window, monkeypatch
+    main_window, app_services, monkeypatch
 ) -> None:
     """
     Given  a row that shows Markdown texts
@@ -1609,7 +1630,7 @@ def test_main_window_file_done_keeps_the_row_when_the_store_cannot_be_read(
     Then   the row keeps the Markdown format instead of falling back to plain
     """
     source = "/tmp/page.png"
-    main_window._queue.set_queue(
+    main_window.queue.set_queue(
         [
             queue_entry(
                 source, "page.png", ocr=StageState.DONE, has_text=True, text_format="markdown"
@@ -1620,7 +1641,7 @@ def test_main_window_file_done_keeps_the_row_when_the_store_cannot_be_read(
     def _unreadable(*_args: object, **_kwargs: object) -> list[QueueEntry]:
         raise OSError("the state folder is gone")
 
-    monkeypatch.setattr(main_window._services.documents, "queue_entries", _unreadable)
+    monkeypatch.setattr(app_services.documents, "queue_entries", _unreadable)
 
     main_window._run_controller._on_file_done(
         FileDone(
@@ -1633,7 +1654,7 @@ def test_main_window_file_done_keeps_the_row_when_the_store_cannot_be_read(
         )
     )
 
-    assert main_window._queue.row_for(source).text_format == "markdown"
+    assert main_window.queue.row_for(source).text_format == "markdown"
 
 
 @pytest.mark.gui
@@ -1645,7 +1666,7 @@ def test_main_window_file_started_keeps_the_text_format_of_the_shown_texts(main_
            holds the old Markdown text until the new result replaces it
     """
     source = "/tmp/rerun.png"
-    main_window._queue.set_queue(
+    main_window.queue.set_queue(
         [
             queue_entry(
                 source, "rerun.png", ocr=StageState.DONE, has_text=True, text_format="markdown"
@@ -1655,7 +1676,7 @@ def test_main_window_file_started_keeps_the_text_format_of_the_shown_texts(main_
 
     main_window._run_controller._on_file_started(source, "rerun.png", 1, 1)
 
-    assert main_window._queue.row_for(source).text_format == "markdown"
+    assert main_window.queue.row_for(source).text_format == "markdown"
 
 
 @pytest.mark.gui

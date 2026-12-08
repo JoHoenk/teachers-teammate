@@ -78,8 +78,10 @@ from teachers_teammate.texts.setup import (
     TYPED,
 )
 from teachers_teammate.gui.setup._summary import SummaryRow, SummaryRows, summary_rows
+from teachers_teammate.texts import setup as setup_text
 
 from tests._places import locate
+from tests._qt_events import deliver_queued_events
 
 from ._service_stubs import services_of, setup_context
 from ._settings_stubs import SetupAppService
@@ -1533,7 +1535,7 @@ def _shown(qtbot, assistant: SetupAssistant, page_id: SetupPageId):
     """Show the assistant on *page_id*, laid out, and return that page."""
     assistant.show()
     assistant.setCurrentId(ORDER.index(page_id))
-    qtbot.wait(30)
+    deliver_queued_events()
     return _page(assistant, page_id)
 
 
@@ -1554,8 +1556,8 @@ def test_the_local_ai_page_lists_what_was_found_first_and_the_address_below_the_
     assistant = _assistant(qtbot, _context(SetupAppService(), ollama_url="http://gpu-box:11434"))
     page = _shown(qtbot, assistant, SetupPageId.LOCAL_AI)
 
-    assert page._here.text() == "On this computer"
-    assert page._server.text() == "On another PC in my network"
+    assert page._here.text() == setup_text.LOCAL_AI_HERE
+    assert page._server.text() == setup_text.LOCAL_AI_SERVER
     assert (
         _y(page._status_holder, page)
         <= _y(page._here, page)
@@ -1581,7 +1583,7 @@ def test_the_computer_heading_speaks_of_the_pc_ollama_runs_on(qtbot) -> None:
     page._url.setText("http://192.168.1.20:11434")
     page._url.editingFinished.emit()
 
-    assert page._computer_heading.text() == "The other PC"
+    assert page._computer_heading.text() == setup_text.LOCAL_AI_OTHER_PC_HEADING
     assert "that PC" in page._computer_text.text()
 
     page._here.setChecked(True)
@@ -1728,7 +1730,7 @@ def test_the_online_drop_downs_keep_their_height_on_a_small_window(qtbot) -> Non
     page = _shown(qtbot, assistant, SetupPageId.PROOFREADING)
     page._online.setChecked(True)
     page._scroll.setFixedHeight(180)  # what a short window leaves the page
-    qtbot.wait(20)
+    deliver_queued_events()
 
     section = page._section
     assert section is not None
@@ -1911,7 +1913,7 @@ def test_the_done_page_rows_say_what_each_download_is_for(qtbot, monkeypatch) ->
     assert "Reading handwriting" in texts
     assert "Page models" in texts
     assert "Proofreading" in texts
-    assert "turn and flatten pages" in texts
+    assert setup_text.DONE_NAME_PAGE_MODELS in texts
 
 
 def test_the_done_page_has_one_bar_for_all_downloads(qtbot, monkeypatch) -> None:
@@ -1948,9 +1950,7 @@ def test_the_done_page_says_when_there_is_nothing_to_download(qtbot, monkeypatch
 
     done._refresh()
 
-    assert [label.text() for label in done._rows.findChildren(QLabel)] == [
-        "Nothing to download — everything is in place."
-    ]
+    assert [label.text() for label in done._rows.findChildren(QLabel)] == [setup_text.DONE_NOTHING]
     assert not done._overall.isVisibleTo(done)
     assert done.title() == "All set"
 
@@ -1989,6 +1989,6 @@ def test_no_widget_of_the_other_pages_floats_outside_its_layout(qtbot, page_id) 
     assistant = _assistant(qtbot, _context(SetupAppService()))
     assistant.show()
     assistant.setCurrentId(ORDER.index(page_id))
-    qtbot.wait(30)
+    deliver_queued_events()
 
     assert _floating(_page(assistant, page_id)) == []

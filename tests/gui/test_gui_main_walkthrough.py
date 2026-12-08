@@ -30,13 +30,11 @@ a stored review, so the app has to drop it.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
-import time
 from typing import Any
 
 from PySide6.QtWidgets import QAbstractButton, QApplication, QDialog, QLabel, QVBoxLayout
@@ -47,9 +45,10 @@ from teachers_teammate.gui import _dialogs, _handles
 from teachers_teammate.gui._app_bootstrap import create_app
 from teachers_teammate.gui.composition import build_main_window
 from teachers_teammate.infrastructure.onnx.store import MODELS_DIR_ENV
+from teachers_teammate.texts import issues as issues_text
 from tests.conftest import models_store, skip_no_page_models, skip_no_reader_models
 from tests.e2e import walkthrough
-from tests.e2e._drivers import DriverError
+from tests.e2e._drivers import DriverError, wait_for
 
 pytestmark = [pytest.mark.gui]
 
@@ -78,15 +77,6 @@ def _walk(tmp_path: Path, fault: str = "plain") -> tuple[int, dict[str, Any], st
     printed = f"{done.stdout}\n{done.stderr}"
     assert out.is_file(), f"the walk ({fault}) wrote no result (exit {done.returncode}): {printed}"
     return done.returncode, json.loads(out.read_text(encoding="utf-8")), printed
-
-
-def _pump(condition: Callable[[], bool], *, what: str, seconds: float = 20.0) -> None:
-    """Process events until *condition* holds, or fail the test naming *what*."""
-    deadline = time.monotonic() + seconds
-    while not condition():
-        QApplication.processEvents()
-        assert time.monotonic() < deadline, f"{what} did not happen"
-        time.sleep(0.01)
 
 
 @skip_no_reader_models
@@ -208,7 +198,7 @@ def test_an_unexpected_window_is_closed_and_fails_its_step(tmp_path: Path) -> No
         "QDialog: The run can't start / The built-in reader is not downloaded yet."
     ], result
     assert result["failed"][0].startswith("run: "), result["failed"]
-    assert "The built-in reader is not downloaded yet." in result["failed"][0]
+    assert issues_text.READER_MODEL_MISSING in result["failed"][0]
     # The window was closed rather than answered badly, so the run itself went through.
     assert result["steps"][-1]["name"] == "run"
 
@@ -376,7 +366,7 @@ def test_saved_config_names_the_same_documents_as_the_window(
         assert button is not None
         with _dialogs.answering(lambda asked: inputs if asked.call == "pick_folder" else None):
             button.click()
-            _pump(lambda: len(queue.queued_source_ids()) == 3, what="the three rows")
+            wait_for(lambda: len(queue.queued_source_ids()) == 3, "the three rows", 20.0)
         shown = [
             (source, queue.row_for(source).ocr, queue.has_text(source))
             for source in queue.queued_source_ids()

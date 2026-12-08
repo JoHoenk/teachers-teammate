@@ -71,9 +71,15 @@ from .. import _theme
 from .._export_menu import ExportKind
 from .._handles import (
     CHECK_COMPARE_BUTTON,
+    CHECK_NAME,
+    CHECK_POSITION,
+    CHECK_RUN_STRIP,
     CHECKED_BUTTON,
+    COPIED_NOTE,
+    COPY_ENTRY_PREFIX,
     FINAL_VIEW,
     FINAL_VIEW_BUTTON,
+    HIDE_NAMES_BOX,
     READ_VIEW,
 )
 from .._qt import present
@@ -1035,7 +1041,7 @@ class CheckPage(QWidget):
         self._save_actions: dict[ExportKind, QAction] = {}
         self._doc: CheckDocument | None = None
         self._choice: ViewKind | None = None
-        self._masking = Masking()
+        self.masking = Masking()
         self._lock = ""
         self._display_anonymized = True
         self._anonymized_available = False
@@ -1056,6 +1062,7 @@ class CheckPage(QWidget):
         layout.setSpacing(2)
         layout.addWidget(self._build_header())
         self._run_strip = RunStrip()
+        self._run_strip.setObjectName(CHECK_RUN_STRIP)
         self._run_strip.stop_requested.connect(self.stop_requested)
         layout.addWidget(self._run_strip)
         self._next_step = NextStepStrip()
@@ -1088,11 +1095,13 @@ class CheckPage(QWidget):
         layout.setSpacing(8)
 
         self._name_label = QLabel()
+        self._name_label.setObjectName(CHECK_NAME)
         _theme.set_bold(self._name_label)
         self._name_label.setMaximumWidth(_NAME_WIDTH)
         layout.addWidget(self._name_label)
 
         self._position_label = QLabel()
+        self._position_label.setObjectName(CHECK_POSITION)
         _theme.set_role(self._position_label, _theme.Role.LINE)
         self._position_label.setVisible(False)
         layout.addWidget(self._position_label)
@@ -1141,6 +1150,7 @@ class CheckPage(QWidget):
         layout.addWidget(self._compare_btn)
 
         self._hide_names_box = QCheckBox(privacy_text.HIDE_PERSONAL_INFO_BUTTON)
+        self._hide_names_box.setObjectName(HIDE_NAMES_BOX)
         self._hide_names_box.setToolTip(privacy_text.HIDE_PERSONAL_INFO_BUTTON_TIP)
         self._hide_names_box.setChecked(True)
         self._hide_names_box.toggled.connect(self._on_hide_names_toggled)
@@ -1171,6 +1181,7 @@ class CheckPage(QWidget):
         layout.addWidget(self._copy_btn)
 
         self._copied_label = QLabel()
+        self._copied_label.setObjectName(COPIED_NOTE)
         _theme.set_role(self._copied_label, _theme.Role.LINE)
         self._copied_label.setVisible(False)
         layout.addWidget(self._copied_label)
@@ -1218,6 +1229,7 @@ class CheckPage(QWidget):
         for kind in CopyKind:
             action = present(menu.addAction(kind.label), "copy entry")
             action.triggered.connect(lambda _checked=False, k=kind: self.copy_requested.emit(k))
+            action.setObjectName(f"{COPY_ENTRY_PREFIX}{kind.name}")
             self._copy_actions[kind] = action
         menu.addSeparator()
         for kind in _SAVE_KINDS:
@@ -1256,7 +1268,7 @@ class CheckPage(QWidget):
         """
         if self._doc is None or self._doc.source_id != doc.source_id:
             # The placeholders belong to the text of the document that was open.
-            self._masking.forget()
+            self.masking.forget()
         self._doc = doc
         self._show_header(doc.name, doc.source_id, position, total)
         self._switch.setVisible(doc.has_proofreading)
@@ -1264,7 +1276,7 @@ class CheckPage(QWidget):
         self._show_again(doc)
         self._source_action.setEnabled(bool(doc.transcription.strip()))
         self._refresh_checked()
-        self.body.show_document(doc, self._masking, typed=typed, fix=fix)
+        self.body.show_document(doc, self.masking, typed=typed, fix=fix)
         self._put_in_front(self._view_for(doc))
 
     def update_document(self, doc: CheckDocument) -> None:
@@ -1345,14 +1357,14 @@ class CheckPage(QWidget):
 
     def set_anonymization(self, mapping, *, text: str = "", error: str = "") -> None:
         """Hand over the placeholders of the open document and the text they are in, or why not."""
-        self._masking.set_result(mapping, text=text, error=error)
-        self.body.set_masking(self._masking)
+        self.masking.set_result(mapping, text=text, error=error)
+        self.body.set_masking(self.masking)
         self._refresh_hide_names_box()
 
     def forget_anonymization(self) -> None:
         """Drop the placeholders: they belong to a text that is no longer shown."""
-        self._masking.forget()
-        self.body.set_masking(self._masking)
+        self.masking.forget()
+        self.body.set_masking(self.masking)
         self._refresh_hide_names_box()
 
     @property
@@ -1364,8 +1376,8 @@ class CheckPage(QWidget):
         """Show the texts with placeholders, or with the names again."""
         self._display_anonymized = bool(enabled)
         self._sync_hide_names_box()
-        self._masking.set_enabled(self._display_anonymized)
-        self.body.set_masking(self._masking)
+        self.masking.set_enabled(self._display_anonymized)
+        self.body.set_masking(self.masking)
         self._refresh_hide_names_box()
 
     def _sync_hide_names_box(self) -> None:
@@ -1384,14 +1396,14 @@ class CheckPage(QWidget):
         Without the add-on the names are shown.  *run_hides* is the run's own setting, which
         the box of *What was read* needs to say what will be sent.
         """
-        self._masking.set_run_hides(run_hides)
+        self.masking.set_run_hides(run_hides)
         self._anonymized_available = bool(available)
         self._hide_names_box.setEnabled(self._anonymized_available)
         self._sync_hide_names_box()
-        self._masking.set_available(self._anonymized_available)
+        self.masking.set_available(self._anonymized_available)
         if not self._anonymized_available:
-            self._masking.set_enabled(False)
-            self.body.set_masking(self._masking)
+            self.masking.set_enabled(False)
+            self.body.set_masking(self.masking)
         self._refresh_hide_names_box()
 
     def _refresh_hide_names_box(self) -> None:
@@ -1404,7 +1416,7 @@ class CheckPage(QWidget):
                 privacy_text.HIDE_PERSONAL_INFO_UNAVAILABLE_TIP,
                 privacy_text.HIDE_PERSONAL_INFO_BUTTON,
             )
-        elif self._masking.working:
+        elif self.masking.working:
             tip, label = (
                 privacy_text.HIDING_PERSONAL_INFO,
                 privacy_text.HIDE_PERSONAL_INFO_BUTTON_WORKING,

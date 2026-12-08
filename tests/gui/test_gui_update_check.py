@@ -8,6 +8,7 @@ from teachers_teammate.domain.releases import ReleaseOffer
 from teachers_teammate.gui._background import wait_for_background_tasks
 from teachers_teammate.gui._update_check import check_for_update
 from teachers_teammate.texts.app import update_available
+from tests._qt_events import deliver_queued_events
 
 _RELEASE_PAGE = "https://github.com/JoHoenk/teachers-teammate/releases/tag/v1.0.0"
 _OFFER = ReleaseOffer(version="1.0.0", url=_RELEASE_PAGE)
@@ -61,7 +62,7 @@ def test_nothing_is_reported_when_there_is_no_newer_release(qtbot) -> None:
 
     check_for_update(lambda: None, lambda version, url: offered.append((version, url)))
     assert wait_for_background_tasks(5000)
-    qtbot.wait(50)
+    deliver_queued_events()
 
     assert offered == []
 
@@ -81,6 +82,6 @@ def test_a_failing_ask_reports_nothing(qtbot) -> None:
 
     check_for_update(boom, lambda version, url: offered.append((version, url)))
     assert wait_for_background_tasks(5000)
-    qtbot.wait(50)
+    deliver_queued_events()
 
     assert offered == []

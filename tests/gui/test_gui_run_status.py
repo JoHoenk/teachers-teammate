@@ -14,6 +14,7 @@ from teachers_teammate.gui._run_status import (
     time_left_note,
     time_left_tooltip,
 )
+from teachers_teammate.texts import run as run_text
 
 
 def test_done_fills_the_bar_and_counts_the_processed_files() -> None:
@@ -25,7 +26,7 @@ def test_done_fills_the_bar_and_counts_the_processed_files() -> None:
     text = describe_run(RunSummary(succeeded=("a", "b"), skipped=("c",)))
 
     assert text.progress == "Done ✓"
-    assert text.tray == "Done — 2 file(s) processed, 1 skipped"
+    assert text.tray == run_text.run_done_tray(2, 1)
     assert text.complete is True
     assert text.tone is RunTone.INFO
 
@@ -40,7 +41,7 @@ def test_stopped_names_what_is_done_unfinished_and_not_started() -> None:
 
     text = describe_run(summary)
 
-    assert text.progress == "Stopped — 3 of 10 done, 1 unfinished, 6 not started"
+    assert text.progress == run_text.run_stopped(3, 10, unfinished=1, not_started=6)
     assert text.tray == text.progress
     assert text.complete is False
     assert text.tone is RunTone.INFO
@@ -56,7 +57,7 @@ def test_stopped_counts_skipped_documents_in_the_total() -> None:
 
     text = describe_run(summary)
 
-    assert text.progress == "Stopped — 2 of 5 done, 1 skipped, 2 not started"
+    assert text.progress == run_text.run_stopped(2, 5, skipped=1, not_started=2)
 
 
 def test_a_failure_beats_a_stop() -> None:
@@ -67,7 +68,7 @@ def test_a_failure_beats_a_stop() -> None:
     """
     text = describe_run(RunSummary(failed=("a",), not_started=("b",)))
 
-    assert text.progress == "Finished with errors — 1 failed"
+    assert text.progress == run_text.run_failed_count(1)
     assert text.tone is RunTone.WARNING
     assert text.complete is False
 
@@ -78,7 +79,7 @@ def test_a_run_that_could_not_start_finished_with_errors() -> None:
     When   it is described
     Then   it says it finished with errors
     """
-    assert describe_run(RunSummary(error=detail("no server"))).progress == "Finished with errors"
+    assert describe_run(RunSummary(error=detail("no server"))).progress == run_text.RUN_FAILED
 
 
 # ── the time left while a run is going ─────────────────────────────────────
@@ -327,8 +328,8 @@ def test_one_snapshot_holds_the_bar_and_the_time_left() -> None:
     snapshot = pace.snapshot(40.0)
 
     assert snapshot.fraction == pytest.approx(0.4)
-    assert snapshot.note == "about 1 min left"
-    assert snapshot.tooltip == "Between 1 min and 1 min left, at the pace of this run."
+    assert snapshot.note == run_text.time_left("1 min")
+    assert snapshot.tooltip == run_text.time_left_range("1 min", "1 min")
 
 
 def test_a_snapshot_without_an_estimate_says_nothing() -> None:
@@ -350,7 +351,7 @@ def test_the_note_says_how_long_is_left() -> None:
     When   the note is written
     Then   it reads as minutes, because a teacher plans in minutes
     """
-    assert time_left_note(420.0) == "about 7 min left"
+    assert time_left_note(420.0) == run_text.time_left("7 min")
 
 
 def test_the_tooltip_gives_the_range_behind_the_note() -> None:
@@ -359,6 +360,4 @@ def test_the_tooltip_gives_the_range_behind_the_note() -> None:
     When   the tooltip is written
     Then   it names both ends, so the figure can be judged
     """
-    assert time_left_tooltip(420.0, 720.0) == (
-        "Between 7 min and 12 min left, at the pace of this run."
-    )
+    assert time_left_tooltip(420.0, 720.0) == run_text.time_left_range("7 min", "12 min")

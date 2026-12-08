@@ -36,6 +36,7 @@ from teachers_teammate.gui.check._side_panel import (
 )
 from teachers_teammate.domain.document_view import DocumentStateView
 from teachers_teammate.messages import detail
+from tests._qt_events import deliver_queued_events
 
 from ._wcag import contrast
 
@@ -93,7 +94,7 @@ def _panel(qtbot, doc: CheckDocument, masking: Masking | None = None) -> SidePan
     qtbot.addWidget(panel)
     panel.resize(320, 600)
     panel.show()
-    qtbot.wait(20)
+    deliver_queued_events()
     panel.set_document(doc, masking or Masking())
     return panel
 
@@ -117,6 +118,14 @@ def _card_text(panel: SidePanel) -> str:
 # ── The list ──────────────────────────────────────────────────────────────
 
 
+def _counts_line(
+    looked_at: int, countable: int, *, corrections: int = 0, unclear: int = 0, left_out: int = 0
+) -> str:
+    """Return the line over the list: what it holds, and how much of it was looked at."""
+    counts = check_text.item_counts(corrections, unclear, left_out)
+    return f"{counts} · {check_text.looked_at_progress_text(looked_at, countable)}"
+
+
 @pytest.mark.gui
 def test_the_list_has_one_row_per_item(qtbot) -> None:
     """
@@ -129,7 +138,7 @@ def test_the_list_has_one_row_per_item(qtbot) -> None:
     panel = _panel(qtbot, doc)
 
     assert panel.row_count == len(doc.items) == 1
-    assert panel._counts.text() == "1 correction \u00b7 0 of 1 looked at"
+    assert panel._counts.text() == _counts_line(0, 1, corrections=1)
 
 
 @pytest.mark.gui
@@ -146,7 +155,7 @@ def test_the_footer_counts_corrections_and_unclear_passages(qtbot) -> None:
 
     panel = _panel(qtbot, _document(review=review))
 
-    assert panel._counts.text() == "1 correction · 1 unclear · 0 of 2 looked at"
+    assert panel._counts.text() == _counts_line(0, 2, corrections=1, unclear=1)
 
 
 @pytest.mark.gui
@@ -196,7 +205,7 @@ def test_a_looked_at_item_has_neither_the_bullet_nor_the_bold(qtbot) -> None:
     assert panel._delegate.looked_at == frozenset({"edit:1"})
     assert _bullet_of(panel._rows[0], looked_at=panel._delegate.looked_at) == ""
     assert _row_font(panel._list.font(), panel._rows[0], looked_at=True).bold() is False
-    assert panel._counts.text() == "1 correction \u00b7 1 of 1 looked at"
+    assert panel._counts.text() == _counts_line(1, 1, corrections=1)
 
 
 @pytest.mark.gui
@@ -237,11 +246,11 @@ def test_every_minor_change_counts_on_its_own(qtbot) -> None:
     """
     panel = _panel(qtbot, _minor_document())
 
-    assert panel._counts.text() == "2 corrections \u00b7 0 of 2 looked at"
+    assert panel._counts.text() == _counts_line(0, 2, corrections=2)
 
     panel.set_looked_at(frozenset({"edit:1"}), (1, 2))
 
-    assert panel._counts.text() == "2 corrections \u00b7 1 of 2 looked at"
+    assert panel._counts.text() == _counts_line(1, 2, corrections=2)
 
 
 @pytest.mark.gui
@@ -273,7 +282,7 @@ def test_a_reload_keeps_what_was_looked_at(qtbot) -> None:
     )
 
     assert panel._delegate.looked_at == frozenset({"edit:1"})
-    assert panel._counts.text() == "1 correction \u00b7 1 of 1 looked at"
+    assert panel._counts.text() == _counts_line(1, 1, corrections=1)
 
 
 @pytest.mark.gui
@@ -840,7 +849,7 @@ def _walking_panel(qtbot, doc: CheckDocument) -> SidePanel:
     qtbot.addWidget(panel)
     panel.resize(320, 600)
     panel.show()
-    qtbot.wait(20)
+    deliver_queued_events()
     looked_at = set(doc.work.looked_at)
 
     def _mark(key: str) -> None:
@@ -877,7 +886,7 @@ def test_next_walks_every_row_that_counts_once_and_then_says_all_looked_at(qtbot
     assert walked == ["edit:1", "edit:2", "edit:3", "edit:4"]
     assert panel._next_button.text() == check_text.ALL_LOOKED_AT
     assert panel._next_button.isEnabled() is False
-    assert panel._counts.text().endswith("4 of 4 looked at")
+    assert panel._counts.text().endswith(check_text.looked_at_progress_text(4, 4))
 
 
 @pytest.mark.gui
@@ -891,7 +900,7 @@ def test_next_stays_in_place_whatever_the_card_says(qtbot) -> None:
     places = set()
 
     for _ in range(4):
-        qtbot.wait(10)
+        deliver_queued_events()
         geometry = panel._next_button.geometry()
         places.add((geometry.right(), geometry.top()))
         panel._next_button.click()
@@ -975,7 +984,7 @@ def test_the_card_of_a_stretch_that_was_not_proofread_says_so_and_offers_no_word
     assert "Die KI hat diese Stelle ausgelassen." not in _card_text(panel)
     assert _buttons(panel) == []
     assert _replace_field(panel) == ""
-    assert panel._counts.text() == "1 unclear · 1 not proofread · 0 of 2 looked at"
+    assert panel._counts.text() == _counts_line(0, 2, unclear=1, left_out=1)
 
 
 # ── The card keeps its place ──────────────────────────────────────────────
@@ -992,7 +1001,7 @@ def test_the_card_keeps_its_height_whatever_it_says(qtbot) -> None:
     places = set()
 
     for _ in range(4):
-        qtbot.wait(10)
+        deliver_queued_events()
         places.add((panel._card.height(), panel._card._button_row.geometry().top()))
         panel._next_button.click()
 
@@ -1017,7 +1026,7 @@ def test_a_long_explanation_scrolls_inside_the_card(qtbot) -> None:
     )
 
     panel = _panel(qtbot, _document(review=review))
-    qtbot.wait(20)
+    deliver_queued_events()
 
     assert panel._card._scroll.widget().height() > panel._card._scroll.height()
     assert panel._card._scroll.verticalScrollBar().maximum() > 0
@@ -1360,7 +1369,7 @@ def test_the_filter_boxes_wrap_when_the_panel_is_narrow(qtbot) -> None:
     )
 
     panel.resize(150, 600)
-    qtbot.wait(20)
+    deliver_queued_events()
 
     tops = {box.geometry().top() for box in panel._filter_boxes.values() if not box.isHidden()}
 
@@ -1430,7 +1439,7 @@ def test_the_chosen_row_is_drawn_in_the_selection_colours(qtbot, dark_theme) -> 
     palette = panel._list.palette()
     colour = _style.row_text(palette, looked_at=True, selected=True)
     panel._list.setCurrentRow(0)
-    qtbot.wait(10)
+    deliver_queued_events()
 
     assert _has_colour_like(_row_image(panel, 0), colour)
     assert contrast(colour, palette.color(QPalette.ColorRole.Highlight)) >= 4.5
@@ -1535,7 +1544,7 @@ def test_the_words_of_every_row_start_at_the_same_x(qtbot, dark_theme) -> None:
     """
     panel = _panel(qtbot, _one_row_with_a_bullet_and_one_without())
     panel._list.setCurrentRow(-1)
-    qtbot.wait(10)
+    deliver_queued_events()
     bullet, own = _row_image(panel, 0), _row_image(panel, 1)
     assert [row.kind for row in panel._rows] == [ItemKind.CORRECTION, ItemKind.OWN]
 
@@ -1569,7 +1578,7 @@ def test_looking_at_a_row_does_not_move_its_words_or_its_badge(qtbot, dark_theme
     """
     panel = _panel(qtbot, _walk_document())
     panel._list.setCurrentRow(-1)
-    qtbot.wait(10)
+    deliver_queued_events()
     chip = QColor(_theme.CHIP_BACKGROUND)
 
     def drawn() -> tuple[list[tuple[int, int]], int]:
@@ -1580,7 +1589,7 @@ def test_looking_at_a_row_does_not_move_its_words_or_its_badge(qtbot, dark_theme
 
     (bullet, words), badge_before = drawn()[0][:2], drawn()[1]
     panel.set_looked_at(frozenset({"edit:1"}), (1, 4))
-    qtbot.wait(10)
+    deliver_queued_events()
     runs_after, badge_after = drawn()
 
     assert bullet[1] < words[0]
@@ -1616,7 +1625,7 @@ def test_the_badge_keeps_its_colour_on_a_looked_at_row(qtbot, dark_theme) -> Non
     assert _has_colour(_row_image(panel, 0), badge)
 
     panel.set_looked_at(frozenset({"edit:1"}), (1, 3))
-    qtbot.wait(10)
+    deliver_queued_events()
 
     assert _has_colour(_row_image(panel, 0), badge)
 
@@ -1779,12 +1788,12 @@ def test_the_buttons_stay_where_they_are_while_stepping_through_items(qtbot) -> 
     Then   the card's buttons and *Next* are where they were
     """
     panel = _panel(qtbot, _two_items_of_different_length())
-    qtbot.wait(20)
+    deliver_queued_events()
     buttons = panel._card._button_row.mapTo(panel, QPoint(0, 0)).y()
     next_button = panel._next_button.mapTo(panel, QPoint(0, 0)).y()
 
     panel.set_chosen("edit:2")
-    qtbot.wait(20)
+    deliver_queued_events()
 
     assert panel.chosen == "edit:2"
     assert panel._card._button_row.mapTo(panel, QPoint(0, 0)).y() == buttons
@@ -1799,7 +1808,7 @@ def test_the_card_opens_with_room_for_five_lines(qtbot) -> None:
     Then   the card is tall enough for five lines of text, not only for its buttons
     """
     panel = _panel(qtbot, _document(review=_note(RAW, CORRECTED)))
-    qtbot.wait(20)
+    deliver_queued_events()
 
     assert panel._card.height() >= panel._card._default_height()
 
@@ -1815,7 +1824,7 @@ def test_the_card_puts_change_and_why_side_by_side_when_it_is_wide(qtbot) -> Non
     assert panel._card._columns.direction() == QBoxLayout.Direction.TopToBottom
 
     panel.resize(700, 600)
-    qtbot.wait(20)
+    deliver_queued_events()
 
     assert panel._card._columns.direction() == QBoxLayout.Direction.LeftToRight
 
@@ -1828,15 +1837,15 @@ def test_the_card_keeps_the_height_the_teacher_dragged_it_to(qtbot) -> None:
     Then   the card is still that tall
     """
     panel = _panel(qtbot, _document(review=_note(RAW, CORRECTED)))
-    qtbot.wait(20)
+    deliver_queued_events()
     before = panel._card.height()
     panel.set_card_split((before + 100, max(panel._split.height() - before - 100, 1)))
-    qtbot.wait(20)
+    deliver_queued_events()
     taller = panel._card.height()
     assert taller > before
 
     panel.set_document(_document(review=_note(RAW, CORRECTED), source_id="/tmp/Ben.png"), Masking())
-    qtbot.wait(20)
+    deliver_queued_events()
 
     assert panel._card.height() == taller
 
@@ -1849,7 +1858,7 @@ def test_dragging_the_card_tells_the_window_its_height(qtbot) -> None:
     Then   the panel says how tall the card and the list are now
     """
     panel = _panel(qtbot, _document(review=_note(RAW, CORRECTED)))
-    qtbot.wait(20)  # the card has no height before the document is laid out
+    deliver_queued_events()
     told: list[tuple[int, ...]] = []
     panel.card_split_changed.connect(told.append)
 

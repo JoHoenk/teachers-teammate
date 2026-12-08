@@ -10,6 +10,11 @@ from teachers_teammate.domain.install_item import InstallItem, InstallKind
 from teachers_teammate.domain.stages import Stage
 from teachers_teammate.gui import _theme
 from teachers_teammate.gui.settings import SettingsPage
+from teachers_teammate.texts import prompts as prompts_text
+from teachers_teammate.texts import privacy as privacy_text
+from teachers_teammate.texts import run as run_text
+from teachers_teammate.domain.data_location import PrivacyLevel
+from teachers_teammate.texts import main_window as win_text
 
 from ._gui_harness import drain
 from ._service_stubs import LocalDataFlowStub, make_config_panel
@@ -126,7 +131,7 @@ def test_content_review_is_disabled_while_proofreading_is_off(qtbot) -> None:
 
     assert panel._evaluation_enabled.isEnabled() is False
     assert panel._evaluation_enabled.isChecked() is True
-    assert "only together with proofreading" in panel._evaluation_enabled.toolTip()
+    assert panel._evaluation_enabled.toolTip() == win_text.REVIEW_NEEDS_PROOFREADING
     assert panel.values.to_dict()["evaluation_enabled"] is True
     panel._correction_enabled.setChecked(True)
     assert panel._evaluation_enabled.isEnabled() is True
@@ -451,7 +456,7 @@ def test_the_options_buttons_open_dialogs_with_the_new_titles(qtbot, monkeypatch
     panel._correction_prompt_btn.click()
     panel._evaluation_prompt_btn.click()
 
-    assert titles == ["Proofreading options", "Content review options"]
+    assert titles == ["Proofreading options", prompts_text.EVALUATION_PROMPT_DIALOG_TITLE]
     assert panel._correction_prompt_btn.text() == "Options…"
     assert panel._anon_configure_btn.text() == "Rules…"
 
@@ -824,15 +829,14 @@ def test_summary_follows_the_step_3_checkbox(qtbot) -> None:
     panel = make_config_panel(_FlowService())
     qtbot.addWidget(panel)
     panel._correction_enabled.setChecked(True)
-    assert "Remove personal info" in panel._data_flow_summary._body.text()
+    assert privacy_text.REMOVE_PERSONAL_INFO in panel._data_flow_summary._body.text()
 
     panel._anonymization_enabled.setChecked(True)
     drain(qtbot)  # the step check it started has ended
 
-    assert "Remove personal info" not in panel._data_flow_summary._body.text()
+    assert privacy_text.REMOVE_PERSONAL_INFO not in panel._data_flow_summary._body.text()
     assert (
-        "Anonymized text is sent to a service outside the EU."
-        in panel._data_flow_summary._body.text()
+        privacy_text.level_text(PrivacyLevel.ANON_NON_EU) in panel._data_flow_summary._body.text()
     )
 
 
@@ -911,9 +915,12 @@ def test_every_step_shows_what_it_uses(qtbot) -> None:
 
     assert "qwen2.5vl:7b" in panel._ocr_uses.text()
     assert "this computer" not in panel._ocr_uses.text()  # the place is not repeated
-    assert "Names in German" in panel._anonymization_uses.text()
+    assert (
+        privacy_text.NAMES_IN_LANGUAGES.format(languages="German")
+        in panel._anonymization_uses.text()
+    )
     assert "mistral-small-latest · Mistral (EU) · EU" in panel._correction_uses.text()
-    assert "Same model as proofreading" in panel._evaluation_uses.text()
+    assert privacy_text.SAME_MODEL_AS_PROOFREADING in panel._evaluation_uses.text()
 
 
 @pytest.mark.gui
@@ -947,7 +954,7 @@ def test_the_name_removal_line_names_the_languages(qtbot) -> None:
     drain(qtbot)  # the step check it started has ended
 
     line = panel._anonymization_uses.text()
-    assert "Names in German and English" in line
+    assert privacy_text.NAMES_IN_LANGUAGES.format(languages="German and English") in line
     assert "spaCy" not in line
     assert "On (" not in line
 
@@ -1117,7 +1124,7 @@ def test_summary_follows_a_stage_the_guard_unticked(qtbot, monkeypatch) -> None:
     panel._anonymization_enabled.setChecked(True)
     qtbot.waitUntil(lambda: not panel._anonymization_enabled.isChecked(), timeout=3000)
 
-    assert "Remove personal info" in panel._data_flow_summary._body.text()
+    assert privacy_text.REMOVE_PERSONAL_INFO in panel._data_flow_summary._body.text()
 
 
 @pytest.mark.gui
@@ -1517,7 +1524,6 @@ def test_proofreading_dialog_returns_the_explanation_options(qtbot) -> None:
     When   the user picks "Same as the text" and ticks "Corrections only"
     Then   option_values() returns explanation_language "" and correction_output "text"
     """
-    from teachers_teammate.texts import main_window as win_text  # noqa: PLC0415
     from teachers_teammate.gui._config_panel import _ProofreadingDialog  # noqa: PLC0415
 
     dlg = _ProofreadingDialog(
@@ -1738,7 +1744,7 @@ def test_the_output_folder_field_does_not_promise_a_blank_folder_works(qtbot) ->
     panel = make_config_panel()
     qtbot.addWidget(panel)
 
-    assert panel.results._output_dir.placeholderText() == "Choose a folder for the results"
+    assert panel.results._output_dir.placeholderText() == win_text.RESULTS_PLACEHOLDER
     assert "next to your documents" not in panel.results._output_dir.placeholderText()
 
 
@@ -1857,7 +1863,7 @@ def test_the_recognition_note_counts_skipped_scans_or_says_nothing_is_needed(qtb
     panel._recognition_enabled.setChecked(False)
     panel.show_recognition_note(skipped=3)
     assert panel._recognition_note.isVisible()
-    assert "3 scans will be skipped" in panel._recognition_note.text()
+    assert run_text.scans_skipped_note(3) in panel._recognition_note.text()
 
     panel._recognition_enabled.setChecked(True)
     panel.show_recognition_note(not_needed=True)

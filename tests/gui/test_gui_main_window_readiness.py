@@ -41,11 +41,16 @@ from teachers_teammate.domain.run_summary import (
     KeepAwakeState,
     RunSummary,
 )
+from teachers_teammate.texts import fixes as fixes_text
+from teachers_teammate.texts import main_window as win_text
+from teachers_teammate.texts import run as run_text
 from tests.conftest import make_config
 
 from ._gui_harness import (
     DummyWorker,
+    app_services,
     drain,
+    driver,
     fake_pull_threads,
     install_scripted_settings_window,
     main_window,
@@ -60,6 +65,7 @@ from ._gui_harness import (
     store_document,
     stored,
     wait_until,
+    workers,
 )
 
 from tests.gui._main_window_helpers import (
@@ -123,7 +129,7 @@ def test_the_readiness_check_reads_the_queue_on_the_gui_thread(
 
     ready_window._readiness_controller.start_check()
     qtbot.waitUntil(lambda: bool(calls), timeout=3000)
-    qtbot.wait(50)
+    drain(qtbot)
 
     assert readers == {gui_thread}
     assert calls[-1]["recognition"] is True
@@ -167,14 +173,14 @@ def test_the_line_asks_for_a_results_folder_and_choose_opens_the_dialog(
     panel = ready_window._config_panel
     panel.results._docx_enabled.setChecked(True)
     ready_window._readiness_controller.update()
-    assert "Choose where to save the results" in _line(ready_window)
+    assert fixes_text.RESULTS_NO_FOLDER in _line(ready_window)
     assert _buttons(ready_window) == ["Choose…"]
     monkeypatch.setattr(_dialogs, "pick_folder", lambda *_a, **_k: tmp_path)
 
     ready_window._readiness_line._buttons[0].click()
 
     assert panel.values.get_output_dir() == str(tmp_path)
-    assert "Choose where to save the results" not in _line(ready_window)
+    assert fixes_text.RESULTS_NO_FOLDER not in _line(ready_window)
 
 
 @pytest.mark.gui
@@ -195,9 +201,9 @@ def test_selecting_rows_updates_the_count_without_a_new_check(
     ready_window._readiness_controller._first_check_answered = True
 
     ready_window._config_panel.set_input_dir(str(tmp_path))
-    assert _line(ready_window) == "Select the documents to run in the queue"
+    assert _line(ready_window) == win_text.READINESS_SELECT_ROWS
     ready_window._results_table.selectRow(0)
-    assert _line(ready_window) == "✓ Ready · 1 of 3 documents"
+    assert _line(ready_window) == win_text.readiness_ready(1, 3)
     ready_window._results_table.selectAll()
 
     assert _line(ready_window) == "✓ Ready · 3 documents"
@@ -597,7 +603,7 @@ def test_closing_the_window_stops_the_retries_and_pending_checks(ready_window) -
 
 @pytest.mark.gui
 def test_a_skipped_file_opens_no_error_dialog_and_is_counted_apart(
-    main_window, monkeypatch
+    main_window, driver, app_services, monkeypatch
 ) -> None:
     """
     Given  a queued scan and a run that leaves it out because text recognition is off
@@ -608,11 +614,11 @@ def test_a_skipped_file_opens_no_error_dialog_and_is_counted_apart(
     shown = record_notices(monkeypatch)
     source = "/tmp/scan.png"
     monkeypatch.setattr(
-        main_window._services.documents,
+        app_services.documents,
         "queue_entries",
         lambda *_a, **_k: [queue_entry(source, "scan.png")],
     )
-    main_window._queue.set_queue([queue_entry(source, "scan.png")])
+    main_window.queue.set_queue([queue_entry(source, "scan.png")])
 
     main_window._run_controller._on_file_done(
         FileDone(
@@ -627,7 +633,7 @@ def test_a_skipped_file_opens_no_error_dialog_and_is_counted_apart(
     )
 
     assert shown == []
-    assert main_window._results_table.item(0, 1).text() == "skipped"
+    assert driver.table().item(0, 1).text() == "skipped"
 
 
 @pytest.mark.gui
@@ -675,7 +681,7 @@ def test_the_note_counts_the_scans_the_check_found_and_marks_their_rows(
         lambda: ready_window._results_table.item(0, 1).text() == "skipped", timeout=3000
     )
 
-    assert "1 scan will be skipped" in ready_window._config_panel._recognition_note.text()
+    assert run_text.scans_skipped_note(1) in ready_window._config_panel._recognition_note.text()
     assert ready_window._results_table.item(1, 1).text() == "-"
 
 
@@ -715,7 +721,7 @@ def test_an_unreachable_server_triggers_one_silent_search_and_offers_the_hit(
 
 @pytest.mark.gui
 def test_the_time_left_is_estimated_for_the_steps_the_run_really_runs(
-    main_window, monkeypatch, tmp_path: Path
+    main_window, app_services, monkeypatch, tmp_path: Path
 ) -> None:
     """
     Given  a run that only recognises text (a right-click on "Re-run text recognition":
@@ -735,7 +741,7 @@ def test_the_time_left_is_estimated_for_the_steps_the_run_really_runs(
     )
     asked: list[object] = []
     monkeypatch.setattr(
-        main_window._services.ai.speeds,
+        app_services.speeds,
         "speed_summary",
         lambda choices, **_kw: asked.append(choices) or SpeedSummary(),
     )

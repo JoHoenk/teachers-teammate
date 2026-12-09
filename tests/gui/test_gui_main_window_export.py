@@ -26,7 +26,6 @@ from teachers_teammate.gui._export_menu import ExportKind
 from tests.conftest import make_config
 
 from ._gui_harness import (
-    DummyWorker,
     app_services,
     drain,
     driver,

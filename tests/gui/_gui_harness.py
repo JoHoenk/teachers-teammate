@@ -22,7 +22,6 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 import dataclasses
 import sys
-import threading
 from pathlib import Path
 import tempfile
 from typing import Any, ClassVar
@@ -71,6 +70,7 @@ from tests.conftest import make_config
 from tests.e2e._drivers import MainWindowDriver
 from tests.fakes.fake_sending_answers import FakeSendingAnswers
 from tests.fakes.memory_settings import SharedMemorySettings
+from tests.fakes.scripted_worker import ScriptedWorker
 
 from ._service_stubs import (
     FinishedThreadStub,
@@ -528,62 +528,17 @@ def queue_entry(
     )
 
 
-class DummySignal:
-    def __init__(self) -> None:
-        self._subs: list = []
+def pretend_a_run_is_going(main_window, monkeypatch) -> ScriptedWorker:
+    """Start a run over no file, without estimating or saving anything; return its worker.
 
-    def connect(self, fn):
-        self._subs.append(fn)
-
-    def disconnect(self) -> None:
-        self._subs.clear()
-
-    def emit(self, *args):
-        for fn in self._subs:
-            fn(*args)
-
-
-class DummyWorker:
-    def __init__(self, _config, files=None, run_service=None) -> None:
-        self.progress = DummySignal()
-        self.files = list(files or [])
-        self.run_service = run_service
-        self.stop_event = threading.Event()
-        self.stop_after_file_event = threading.Event()
-        self._running = False
-
-    def start(self) -> None:
-        self._running = True
-
-    def isRunning(self) -> bool:
-        return self._running
-
-    def request_stop(self, *, now: bool) -> None:
-        self.stop_after_file_event.set()
-        if now:
-            self.stop_event.set()
-
-    def wait(self, _msecs: int) -> bool:
-        self._running = False
-        return True
-
-
-class AlwaysRunning:
-    """A worker that reports it is running, for the figures a run shows meanwhile."""
-
-    def isRunning(self) -> bool:
-        return True
-
-    def request_stop(self, *, now: bool) -> None:
-        pass
-
-    def wait(self, _msecs: int) -> bool:
-        return True
-
-
-def pretend_a_run_is_going(main_window, monkeypatch) -> None:
-    """Give the run controller a running worker without starting one."""
-    monkeypatch.setattr(main_window._run_controller, "_worker", AlwaysRunning())
+    The window wires it as any run; its events are the test's to say.
+    """
+    controller = main_window._run_controller
+    with monkeypatch.context() as patched:
+        patched.setattr(controller, "_start_pace", lambda *_a: None)
+        patched.setattr(main_window, "_save_settings", lambda **_kw: None)
+        controller.start(make_config(Path(tempfile.gettempdir())), [])
+    return controller._worker
 
 
 def record_notices(monkeypatch) -> list[Notice]:
@@ -643,7 +598,7 @@ def app_services() -> AppServices:
 
 
 @pytest.fixture
-def workers() -> list[DummyWorker]:
+def workers() -> list[ScriptedWorker]:
     """The workers the ``main_window`` fixture's runs started, newest last."""
     return []
 
@@ -655,8 +610,8 @@ def main_window(qtbot, monkeypatch, app_services, workers) -> MainWindow:
     monkeypatch.setattr(ReadinessController, "start_check", lambda self, **_kw: None)
     no_update_check(monkeypatch)
 
-    def _worker(config, files=None, run_service=None) -> DummyWorker:
-        workers.append(DummyWorker(config, files, run_service))
+    def _worker(config, files=None, run_service=None) -> ScriptedWorker:
+        workers.append(ScriptedWorker(config, files, run_service))
         return workers[-1]
 
     win = build_main_window(app_service=app_services, worker_factory=_worker)

@@ -15,6 +15,7 @@ py_library(
         "check_lint_coverage.py",
         "check_setuptools_wheel.py",
         "coverage_summary.py",
+        "mutation_summary.py",
         "target_groups.py",
     ],
     visibility = ["//visibility:public"],

@@ -22,7 +22,6 @@ from teachers_teammate.domain.run_summary import (
 from tests.conftest import make_config
 
 from ._gui_harness import (
-    DummyWorker,
     app_services,
     drain,
     driver,
@@ -52,15 +51,16 @@ from tests.gui._main_window_helpers import (
 
 
 @pytest.mark.gui
-def test_main_window_file_done_records_txt_artifacts(main_window, driver) -> None:
+def test_main_window_file_done_records_txt_artifacts(main_window, driver, monkeypatch) -> None:
     """
     Given  a MainWindow receiving a file_done event for a text input
-    When   _on_file_done is called with raw text output paths
+    When   the run says that file is done
     Then   the result row is recorded and selected paths expose the txt artifact
     """
     main_window.queue.set_queue([queue_entry("/tmp/note.txt", "note.txt")])
+    worker = pretend_a_run_is_going(main_window, monkeypatch)
 
-    main_window._run_controller._on_file_done(
+    worker.say(
         FileDone(
             FileOutcome(
                 source_id="/tmp/note.txt",
@@ -81,7 +81,7 @@ def test_main_window_file_done_records_txt_artifacts(main_window, driver) -> Non
 def test_main_window_file_done_reloads_the_open_document(main_window, driver, monkeypatch) -> None:
     """
     Given  the document that is open in the Check tab
-    When   _on_file_done reports it
+    When   the run says it is done
     Then   it is loaded again, so the tab shows the new result
     """
     seen: list[str] = []
@@ -90,8 +90,9 @@ def test_main_window_file_done_reloads_the_open_document(main_window, driver, mo
     main_window._check_controller._open = "/tmp/page.png"
 
     monkeypatch.setattr(main_window._check_controller, "load", seen.append)
+    worker = pretend_a_run_is_going(main_window, monkeypatch)
 
-    main_window._run_controller._on_file_done(
+    worker.say(
         FileDone(
             FileOutcome(
                 source_id="/tmp/page.png",
@@ -113,7 +114,7 @@ def test_main_window_file_done_shows_how_the_finished_results_were_sent(
     """
     Given  a file whose proofreading was just started (its cell was reset) and whose finished
            state records that it went to an online service with two names hidden
-    When   _on_file_done reports it
+    When   the run says it is done
     Then   the proofreading cell says how the result was sent, not only after a reload
     """
     from teachers_teammate.domain.data_location import (  # noqa: PLC0415
@@ -161,7 +162,8 @@ def test_main_window_file_done_shows_how_the_finished_results_were_sent(
         ],
     )
 
-    main_window._run_controller._on_file_done(
+    worker = pretend_a_run_is_going(main_window, monkeypatch)
+    worker.say(
         FileDone(
             FileOutcome(
                 source_id=source_id,
@@ -182,7 +184,7 @@ def test_main_window_file_done_shows_how_the_finished_results_were_sent(
 def test_main_window_file_done_leaves_another_open_document_alone(main_window, monkeypatch) -> None:
     """
     Given  a document open in the Check tab and a run that finishes a different file
-    When   _on_file_done reports that file
+    When   the run says that file is done
     Then   the open document is not reloaded and no tab is switched
     """
     seen: list[str] = []
@@ -191,8 +193,9 @@ def test_main_window_file_done_leaves_another_open_document_alone(main_window, m
     )
     main_window._check_controller._open = "/tmp/a.png"
     monkeypatch.setattr(main_window._check_controller, "load", seen.append)
+    worker = pretend_a_run_is_going(main_window, monkeypatch)
 
-    main_window._run_controller._on_file_done(
+    worker.say(
         FileDone(
             FileOutcome(
                 source_id="/tmp/b.png",

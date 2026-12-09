@@ -52,6 +52,22 @@ jobs:
           python tools/build/fetch_models.py "${RUNNER_TEMP}/models"
           echo "TEACHERS_TEAMMATE_TEST_MODELS=${RUNNER_TEMP}/models" >> "${GITHUB_ENV}"
 
+      # The names walk needs spaCy, which the `dev` venv leaves out.
+      - name: Install the privacy extra
+        run: python -m pip install --quiet -c pyinstaller-work/constraints.txt -e ".[privacy]"
+
+      # And the name model's wheel `MODULE.bazel` pins; the walk checks its digest and unpacks it.
+      - name: Fetch the name model
+        run: |
+          set -euo pipefail
+          url="$(grep -o 'https://[^"]*/xx_ent_wiki_sm-[^"]*\.whl' MODULE.bazel)"
+          if [ "$(wc -l <<< "${url}")" -ne 1 ]; then
+            echo "::error::MODULE.bazel names more than one name model wheel"
+            exit 1
+          fi
+          curl -fsSL --retry 3 -o "${RUNNER_TEMP}/xx_ent_wiki_sm.whl" "${url}"
+          echo "SPACY_XX_ENT_WIKI_SM=${RUNNER_TEMP}/xx_ent_wiki_sm.whl" >> "${GITHUB_ENV}"
+
       # A red test is the `Tests` workflow's business; here only a missing report fails the job,
       # so a week with a broken test still shows the trend.  `[tool.coverage.run]` in
       # pyproject.toml names the package and the relative paths, and counts the walks, which the
@@ -71,7 +87,8 @@ jobs:
             tests/integration \
             tests/gui/test_gui_main_walkthrough.py \
             tests/gui/test_gui_setup_walkthrough.py \
-            tests/gui/test_gui_upgrade_walk.py
+            tests/gui/test_gui_upgrade_walk.py \
+            tests/gui/test_gui_walk_*.py
 
       - name: Write the tables into the job summary
         # No `|| true`: a report with no line reached fails the job instead of reporting zero.

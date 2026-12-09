@@ -26,6 +26,13 @@ from teachers_teammate.gui._queue_model import QueueModel
 from teachers_teammate.gui._results_table import QueueView, ResultsTable
 from teachers_teammate.gui._run_session import RunSession
 from teachers_teammate.gui.check import CheckLayout, CopyKind
+from teachers_teammate.domain.run_events import (
+    FileStarted,
+    ReadingDone,
+    RunFinished,
+    StepSource,
+    StepStarted,
+)
 from teachers_teammate.domain.run_summary import RunSummary
 from teachers_teammate.gui._window_services import panel_services
 from teachers_teammate.gui.composition import build_main_window, window_services
@@ -42,10 +49,10 @@ from teachers_teammate.texts import run as run_text
 from tests.conftest import make_config, teacher_work_store, with_settings
 
 from tests.fakes.memory_settings import MemorySettings, SharedMemorySettings
+from tests.fakes.scripted_worker import ScriptedWorker
 
 from ._service_stubs import stored_location
 from ._gui_harness import (
-    DummyWorker,
     app_services,
     driver,
     main_window,
@@ -380,7 +387,9 @@ def test_check_controller_load_hands_the_page_the_stored_review(
 
 
 @pytest.mark.gui
-def test_the_check_strip_counts_down_with_the_bar(main_window, driver, monkeypatch, stored) -> None:
+def test_the_check_strip_counts_down_with_the_bar(
+    main_window, driver, monkeypatch, stored, workers
+) -> None:
     """
     Given  a document open in the Check tab, a run over it estimated at 100 seconds, and the
            proofreading started at second 1000
@@ -396,23 +405,23 @@ def test_the_check_strip_counts_down_with_the_bar(main_window, driver, monkeypat
     monkeypatch.setattr(main_window, "_save_settings", lambda **_kw: None)
     clock = {"now": 1000.0}
     monkeypatch.setattr(run_controller_module.time, "monotonic", lambda: clock["now"])
-    pretend_a_run_is_going(main_window, monkeypatch)
     main_window._run_controller.start(make_config(Path("/tmp")), [a])
+    worker = workers[-1]
     main_window._run_session.pace = RunPace(TimeRange(100.0, 100.0))
     main_window._run_session.pace.set_files(1)
     main_window._run_session.pace.set_pages(1)
-    main_window._run_controller._on_file_started(a, "a.png", 1, 1)
-    main_window._run_controller._on_stage_started(a, "a.png", "correction", 1, 1)
+    worker.say(FileStarted(Path(a), 1, 1, source_id=a))
+    worker.say(StepStarted(Stage.CORRECTION, StepSource.RUN, Path(a), source_id=a))
     strip = driver.run_strip()
 
     clock["now"] = 1050.0
-    main_window._run_controller._refresh_progress()
+    driver.tick()
 
     assert run_text.time_left("50 s") in strip.text
     assert run_text.time_left("50 s") in driver.progress().format()
 
     clock["now"] = 1070.0
-    main_window._run_controller._refresh_progress()
+    driver.tick()
 
     assert run_text.time_left("30 s") in strip.text
     assert run_text.time_left("30 s") in driver.progress().format()
@@ -689,7 +698,7 @@ def test_a_proofread_request_from_check_during_a_run_is_refused_and_not_remember
 
 @pytest.mark.gui
 def test_the_check_tab_shows_the_run_while_the_open_document_is_in_it(
-    main_window, driver, monkeypatch, stored
+    main_window, driver, monkeypatch, stored, workers
 ) -> None:
     """
     Given  a document open in the Check tab, and a run over two documents that includes it
@@ -707,16 +716,17 @@ def test_the_check_tab_shows_the_run_while_the_open_document_is_in_it(
     assert not strip.isHidden()
     assert strip.text == check_text.RUN_WAITING
 
-    main_window._run_controller._on_file_started(a, "a.png", 2, 2)
+    worker = workers[-1]
+    worker.say(FileStarted(Path(a), 2, 2, source_id=a))
     assert strip.text == check_text.run_step(1, 2, check_text.RUN_READING)
 
-    main_window._run_controller._on_stage_started(a, "a.png", "ocr", 2, 2)
+    worker.say(StepStarted(Stage.OCR, StepSource.RUN, Path(a), source_id=a))
     assert strip.text == check_text.run_step(1, 2, check_text.RUN_READING)
 
-    main_window._run_controller._on_ocr_done(a, "a.png", 2, 2)
+    worker.say(ReadingDone(1, Path(a), source_id=a))
     assert strip.text.startswith(check_text.run_step(2, 2, "Proofreading with "))
 
-    main_window._run_controller._on_run_finished(RunSummary(succeeded=("a.png", "b.png")))
+    worker.say(RunFinished(RunSummary(succeeded=("a.png", "b.png"))))
     assert strip.isHidden()
 
 
@@ -754,7 +764,7 @@ def test_the_check_stop_button_stops_the_run_like_the_documents_tab(
     monkeypatch.setattr(main_window._run_controller, "_start_pace", lambda *_a, **_kw: None)
     monkeypatch.setattr(main_window, "_save_settings", lambda **_kw: None)
     main_window._run_controller.start(make_config(Path("/tmp")), [a])
-    main_window._run_controller._on_file_started(a, "a.png", 1, 1)
+    workers[-1].say(FileStarted(Path(a), 1, 1, source_id=a))
 
     driver.run_strip().stop_button.click()
 
@@ -1240,7 +1250,7 @@ def test_the_check_layout_survives_a_restart(qtbot, monkeypatch) -> None:
     monkeypatch.setattr(main_window_module, "app_settings", SharedMemorySettings)
     monkeypatch.setattr(MainWindow, "_load_toml_if_present", lambda self: None)
     monkeypatch.setattr(ReadinessController, "start_check", lambda self, **_kw: None)
-    first = build_main_window(app_service=real_service(), worker_factory=DummyWorker)
+    first = build_main_window(app_service=real_service(), worker_factory=ScriptedWorker)
     qtbot.addWidget(first)
 
     first._check_controller.page.layout_changed.emit(
@@ -1257,7 +1267,7 @@ def test_the_check_layout_survives_a_restart(qtbot, monkeypatch) -> None:
     assert SharedMemorySettings.shared["view/check_split"] == "300,500,400"
     assert SharedMemorySettings.shared["view/check_card_split"] == "200,300"
 
-    second = build_main_window(app_service=real_service(), worker_factory=DummyWorker)
+    second = build_main_window(app_service=real_service(), worker_factory=ScriptedWorker)
     qtbot.addWidget(second)
 
     assert second._check_controller.page.body._stored_split == (300, 500, 400)

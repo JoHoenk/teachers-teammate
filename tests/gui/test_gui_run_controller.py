@@ -25,7 +25,9 @@ from teachers_teammate.gui._run_controller import RunController, RunHooks
 from teachers_teammate.gui._run_session import RunSession
 from tests.conftest import make_config
 
-from ._gui_harness import DummyWorker, queue_entry, real_service
+from tests.fakes.scripted_worker import ScriptedWorker
+
+from ._gui_harness import queue_entry, real_service
 
 
 def _nothing(*_args: Any, **_kwargs: Any) -> None:
@@ -39,12 +41,12 @@ def _never_asked(_sent: SentRecord) -> StageLocation:
 
 def _started(
     qtbot, tmp_path: Path, files: list[Path], session: RunSession | None = None
-) -> tuple[RunController, RunSession, DummyWorker]:
+) -> tuple[RunController, RunSession, ScriptedWorker]:
     """Return a controller over *files*, its run's session, and the worker it started."""
-    workers: list[DummyWorker] = []
+    workers: list[ScriptedWorker] = []
 
-    def build(*args: Any, **kwargs: Any) -> DummyWorker:
-        workers.append(DummyWorker(*args, **kwargs))
+    def build(*args: Any, **kwargs: Any) -> ScriptedWorker:
+        workers.append(ScriptedWorker(*args, **kwargs))
         return workers[0]
 
     ids = [source_id_of(file) for file in files]

@@ -604,12 +604,21 @@ def test_a_text_pair_is_diffed_once_for_every_reader() -> None:
     When   the hunks of the same pair are asked for as well, and the edits again
     Then   the word diff was made once: the other readers took it from the cache
     """
-    from teachers_teammate.domain.proofreading.edit_agreement import ordered_edits  # noqa: PLC0415
-    from teachers_teammate.domain.proofreading.word_diff import text_opcodes  # noqa: PLC0415
+    from teachers_teammate.domain.proofreading.edit_agreement import (  # noqa: PLC0415
+        forget_texts,
+        ordered_edits,
+    )
+    from teachers_teammate.domain.proofreading.word_diff import (  # noqa: PLC0415
+        forget_texts as forget_diffs,
+        text_opcodes,
+    )
 
     source = "Er gehen nach hause und isst Brot."
     answer = "Er geht nach Hause und isst Brot."
-    text_opcodes.cache_clear()
+    # Every cache that holds this pair goes, not just the one the count is read from: nothing
+    # about this test may depend on what an earlier test in this process already diffed.
+    forget_texts()
+    forget_diffs()
 
     ordered_edits(source, answer)
     word_diff(source, answer)

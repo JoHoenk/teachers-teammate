@@ -48,7 +48,7 @@ from teachers_teammate.gui._main_window import MainWindow
 from teachers_teammate.gui._readiness_controller import ReadinessController
 from teachers_teammate.gui._settings_file import SettingsFile
 from teachers_teammate.gui._setup_launcher import SetupLauncher
-from teachers_teammate.domain.run_events import FileSeconds, FileDone
+from teachers_teammate.domain.run_events import FileDone, FileSeconds, FileStarted, RunFinished
 from teachers_teammate.gui.settings import SettingsPage, SettingsResult
 from teachers_teammate.gui.settings._page import (
     FOCUS_LOCAL_MODELS,
@@ -69,9 +69,9 @@ from tests.e2e._drivers import MainWindowDriver
 
 from tests.fakes.fake_settings_store import FakeSettingsStore
 from tests.fakes.memory_settings import MemorySettings, SharedMemorySettings
+from tests.fakes.scripted_worker import ScriptedWorker
 
 from ._gui_harness import (
-    DummyWorker,
     app_services,
     drain,
     driver,
@@ -568,7 +568,7 @@ def test_the_first_start_opens_maximized_and_a_saved_geometry_wins(
 
 @pytest.mark.gui
 def test_the_redone_document_is_shown_again_when_its_result_arrives(
-    main_window, driver, monkeypatch, stored
+    main_window, driver, monkeypatch, stored, workers
 ) -> None:
     """
     Given  an open document that a run has emptied
@@ -581,7 +581,7 @@ def test_the_redone_document_is_shown_again_when_its_result_arrives(
     monkeypatch.setattr(main_window, "_save_settings", lambda **_kw: None)
     main_window._run_controller.start(make_config(Path("/tmp")), [a])
 
-    main_window._run_controller._on_file_done(
+    workers[-1].say(
         FileDone(
             FileOutcome(
                 source_id=a,
@@ -599,7 +599,7 @@ def test_the_redone_document_is_shown_again_when_its_result_arrives(
 
 @pytest.mark.gui
 def test_a_run_that_ends_before_the_open_document_shows_it_again(
-    main_window, driver, monkeypatch, stored
+    main_window, driver, monkeypatch, stored, workers
 ) -> None:
     """
     Given  an open document that a run emptied and never reached
@@ -614,7 +614,7 @@ def test_a_run_that_ends_before_the_open_document_shows_it_again(
     seen: list[str] = []
     monkeypatch.setattr(main_window._check_controller, "load", seen.append)
 
-    main_window._run_controller._on_run_finished(RunSummary())
+    workers[-1].say(RunFinished(RunSummary()))
 
     assert seen == [a]
 
@@ -1118,7 +1118,7 @@ def test_main_window_loads_credentials_on_startup(qtbot, monkeypatch, credential
     monkeypatch.setattr(ReadinessController, "start_check", lambda self, **_kw: None)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
 
-    win = build_main_window(app_service=real_service(), worker_factory=DummyWorker)
+    win = build_main_window(app_service=real_service(), worker_factory=ScriptedWorker)
     qtbot.addWidget(win)
 
     assert win._services.ai.keys.held("OPENAI_API_KEY") == "test-value-from-settings"
@@ -1139,7 +1139,7 @@ def test_main_window_env_var_takes_priority_over_stored_credential(
     monkeypatch.setattr(ReadinessController, "start_check", lambda self, **_kw: None)
     monkeypatch.setenv("OPENAI_API_KEY", "env-value")
 
-    win = build_main_window(app_service=real_service(), worker_factory=DummyWorker)
+    win = build_main_window(app_service=real_service(), worker_factory=ScriptedWorker)
     qtbot.addWidget(win)
 
     assert win._services.ai.keys.key("OPENAI_API_KEY") == "env-value"
@@ -1165,7 +1165,7 @@ def _window_reading_config(qtbot, monkeypatch, config_path: Path) -> MainWindow:
     monkeypatch.setattr(ReadinessController, "start_check", lambda self, **_kw: None)
     monkeypatch.setattr(SettingsService, "resolve_config_path", lambda self, explicit: config_path)
 
-    win = build_main_window(app_service=real_service(), worker_factory=DummyWorker)
+    win = build_main_window(app_service=real_service(), worker_factory=ScriptedWorker)
     qtbot.addWidget(win)
     return win
 
@@ -1249,7 +1249,7 @@ def test_a_settings_file_from_the_installer_is_still_a_first_start(
     )
     monkeypatch.setattr(SettingsService, "resolve_config_path", lambda self, explicit: settings)
 
-    win = build_main_window(app_service=real_service(), worker_factory=DummyWorker)
+    win = build_main_window(app_service=real_service(), worker_factory=ScriptedWorker)
     qtbot.addWidget(win)
     qtbot.waitUntil(lambda: bool(opened), timeout=5000)
     qtbot.waitUntil(lambda: "check_for_updates = false" in settings.read_text("utf-8"))
@@ -1321,7 +1321,7 @@ def test_existing_config_models_untouched(qtbot, monkeypatch, tmp_path: Path) ->
         return detection
 
     monkeypatch.setattr(ModelRecommendationService, "detect_hardware", _spy_detect)
-    win = build_main_window(app_service=real_service(), worker_factory=DummyWorker)
+    win = build_main_window(app_service=real_service(), worker_factory=ScriptedWorker)
     qtbot.addWidget(win)
 
     settings = dict(MainWindowDriver(win).config_panel().values)
@@ -1638,9 +1638,10 @@ def test_main_window_file_done_keeps_the_row_when_the_store_cannot_be_read(
 ) -> None:
     """
     Given  a row that shows Markdown texts
-    When   _on_file_done runs and the store cannot be read back
+    When   the run reports the file done and the store cannot be read back
     Then   the row keeps the Markdown format instead of falling back to plain
     """
+    worker = pretend_a_run_is_going(main_window, monkeypatch)
     source = "/tmp/page.png"
     main_window.queue.set_queue(
         [
@@ -1655,7 +1656,7 @@ def test_main_window_file_done_keeps_the_row_when_the_store_cannot_be_read(
 
     monkeypatch.setattr(app_services.documents, "queue_entries", _unreadable)
 
-    main_window._run_controller._on_file_done(
+    worker.say(
         FileDone(
             FileOutcome(
                 source_id=source,
@@ -1670,13 +1671,16 @@ def test_main_window_file_done_keeps_the_row_when_the_store_cannot_be_read(
 
 
 @pytest.mark.gui
-def test_main_window_file_started_keeps_the_text_format_of_the_shown_texts(main_window) -> None:
+def test_main_window_file_started_keeps_the_text_format_of_the_shown_texts(
+    main_window, monkeypatch
+) -> None:
     """
     Given  a row that shows Markdown OCR text from the previous run
     When   the file is started again (re-run) and the user then edits its OCR text
     Then   the edit is stored with the "markdown" format, not reset to plain: the row still
            holds the old Markdown text until the new result replaces it
     """
+    worker = pretend_a_run_is_going(main_window, monkeypatch)
     source = "/tmp/rerun.png"
     main_window.queue.set_queue(
         [
@@ -1686,7 +1690,7 @@ def test_main_window_file_started_keeps_the_text_format_of_the_shown_texts(main_
         ]
     )
 
-    main_window._run_controller._on_file_started(source, "rerun.png", 1, 1)
+    worker.say(FileStarted(Path(source), 1, 1, source_id=source))
 
     assert main_window.queue.row_for(source).text_format == "markdown"
 

@@ -1,0 +1,106 @@
+name: Mutation
+
+# What the tests would not notice, weekly and on request: `mutmut` changes one line at a time in
+# the places where a behaviour can change with the suite green — `domain/proofreading/`,
+# `domain/text.py`, `application/run/` and `application/anonymization.py` — and runs the test
+# folders each target below names.
+# A mutant that survives is a line none of those tests holds.
+# It blocks nothing: no threshold gates a merge, and a surviving mutant is a question, not a bug.
+# `docs/testing.md` → "Mutation testing" has the same run for a laptop, and why Bazel stays out.
+#
+# The scopes are mutated one after another, each into its own cache, so a scope whose clean run
+# fails costs the others nothing.  `tools/ci/mutation_summary.py` reads the caches into the job's
+# summary, and fails the job when a scope has no checked mutant.
+
+on:
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mutation:
+    name: Mutation testing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 200
+    env:
+      # One scope per line: its name, what is mutated, the test folders that run against it.
+      MUTMUT_TARGETS: |
+        text teachers_teammate/domain/text.py tests/domain
+        proofreading teachers_teammate/domain/proofreading tests/domain tests/services
+        run teachers_teammate/application/run tests/domain tests/services tests/integration
+        anonymization teachers_teammate/application/anonymization.py tests/domain tests/services
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version-file: .python-version
+
+      # The app's own environment: mutmut runs the suite, so the tests need what the app needs.
+      - name: Create the build environment
+        uses: ./.github/actions/build-venv
+        with:
+          for: dev
+
+      - name: Install mutmut
+        run: >-
+          python -m pip install --quiet -c pyinstaller-work/constraints.txt
+          -r tools/ci/mutation_requirements.txt
+
+      - name: Install the Qt system library
+        # `tests/conftest.py` imports PySide6 when it can, and some service tests build a widget.
+        run: |
+          echo 'Acquire::Retries "3"; Acquire::http::Timeout "20";' |
+            sudo tee /etc/apt/apt.conf.d/99ci-timeouts > /dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libegl1
+
+      # mutmut mutates a copy of what `source_paths` names and reads its settings from `setup.cfg`
+      # in the folder it runs in.  The copy keeps that file and the caches out of the checkout.
+      - name: Copy the project
+        run: |
+          rsync -a --exclude .git --exclude 'bazel-*' ./ "${RUNNER_TEMP}/mutation/"
+
+      - name: Mutate
+        # On the step, not only the job: a job that times out writes no summary.
+        timeout-minutes: 170
+        working-directory: ${{ runner.temp }}/mutation
+        run: |
+          set -uo pipefail
+          # As `tests/run_test.py` does under Bazel: one folder for everything the app writes.
+          export TEACHERS_TEAMMATE_TMPDIR="${PWD}/store"
+          while read -r name source tests; do
+            [ -n "${name}" ] || continue
+            {
+              echo "[mutmut]"
+              echo "source_paths=${source}"
+              echo "also_copy=teachers_teammate"
+              echo "    tools"
+              echo "mutants_dir=mutants/${name}"
+              echo "pytest_add_cli_args_test_selection=-q"
+              echo "    -p"
+              echo "    no:cacheprovider"
+              for path in ${tests}; do echo "    ${path}"; done
+            } > setup.cfg
+            echo "::group::${name}"
+            # No stdin: it would read the targets left for this loop.
+            python -m mutmut run < /dev/null ||
+              echo "::warning::${name} did not finish: see the log above"
+            echo "::endgroup::"
+          done <<< "${MUTMUT_TARGETS}"
+
+      - name: Write the tables into the job summary
+        if: ${{ !cancelled() }}
+        run: |
+          folders=()
+          while read -r name _; do
+            [ -n "${name}" ] || continue
+            folders+=("${RUNNER_TEMP}/mutation/mutants/${name}")
+          done <<< "${MUTMUT_TARGETS}"
+          python tools/ci/mutation_summary.py "${folders[@]}" >> "${GITHUB_STEP_SUMMARY}"

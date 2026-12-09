@@ -46,7 +46,9 @@ filegroup(
 # specifications: no journey is a test file, so no target runs one as a test.
 exports_files(
     [
+        "e2e/_journey_keys.py",
         "e2e/_journey_maintenance.py",
+        "e2e/_journey_names.py",
         "e2e/_journey_privacy.py",
         "e2e/_journey_teacher.py",
         "e2e/_journey_upgrade.py",
@@ -477,18 +479,23 @@ py_library(
 _WALK_SRCS = [
     "e2e/__init__.py",
     "e2e/_drivers.py",
+    "e2e/_journey_keys.py",
     "e2e/_journey_maintenance.py",
+    "e2e/_journey_names.py",
     "e2e/_journey_privacy.py",
     "e2e/_journey_teacher.py",
     "e2e/_journey_upgrade.py",
     "e2e/_journey_worksheets.py",
+    "e2e/_stand_in.py",
     "e2e/_walk.py",
     "e2e/walkthrough.py",
 ]
 
-# What a test of one journey shares: the child process that walks it and the entry it is run by.
+# What a test of one journey shares: the child process that walks it, the entry it is run by, and
+# the proofreading stand-in that process answers with (`serve_stand_in.answers_for`).
 _WALK_RUNNER_SRCS = [
     "e2e/walk_checked.py",
+    "fakes/serve_stand_in.py",
     "gui/_walk_runner.py",
 ]
 
@@ -1176,6 +1183,17 @@ app_test(
     deps = ["//tools/ci:ci_tools_lib"],
 )
 
+# The paths whose change makes a pull request build the bundles (tools/ci/changed_paths.py), and
+# the two places that name them.
+app_test(
+    "release/test_changed_paths.py",
+    data = [
+        "//:repo_config",
+        "//docs:markdown",
+    ],
+    deps = ["//tools/ci:ci_tools_lib"],
+)
+
 # The table the weekly coverage job writes into its summary.
 app_test(
     "release/test_coverage_summary.py",
@@ -1257,6 +1275,37 @@ app_test(
     deps = _COMPOSITION_LIB + _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
 )
 
+# The walk of the installed wheel's command line, against this checkout's.
+app_test(
+    "harness/test_cli_walk.py",
+    extra_srcs = [
+        "e2e/cli_walk.py",
+        "fakes/serve_stand_in.py",
+        "e2e/_stand_in.py",
+    ],
+    deps = _CLI_LIB + _PIPELINE_DEPS + [
+        ":fake_ollama",
+        "@ocr_test_dependencies//ollama:pkg",
+    ],
+)
+
+# The stand-in a bundle walk proofreads against, and the walk's read of the file it writes.
+app_test(
+    "harness/test_stand_in.py",
+    extra_srcs = _WALK_SRCS + ["fakes/serve_stand_in.py"],
+    deps = _COMPOSITION_LIB + _GUI_DEPS + _PIPELINE_DEPS + [
+        ":fake_ollama",
+        "//teachers_teammate:gui_layer_lib",
+        "@ocr_test_dependencies//ollama:pkg",
+    ],
+)
+
+app_test(
+    "harness/test_walkthrough_platform.py",
+    extra_srcs = _WALK_SRCS,
+    deps = _COMPOSITION_LIB + _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+)
+
 app_test(
     "harness/test_walkthrough_upgrade.py",
     extra_srcs = _WALK_SRCS,
@@ -1331,6 +1380,7 @@ app_test(
 # that the package does not name, apart from the tests listed in the test, which test its parts.
 app_test(
     "architecture/test_component_apis.py",
+    size = "medium",
     data = [
         ":all_sources",
         "//teachers_teammate:all_sources",
@@ -3320,7 +3370,10 @@ app_test(
     size = "large",
     data = _READER_MODEL_DATA + _PAGE_MODEL_DATA,
     env = _MODEL_ENV,
-    extra_srcs = _WALK_SRCS + ["e2e/walk_checked.py"],
+    extra_srcs = _WALK_SRCS + [
+        "e2e/walk_checked.py",
+        "fakes/serve_stand_in.py",
+    ],
     tags = ["walkthrough"],
     deps = _COMPOSITION_LIB + _GUI_DEPS + _PIPELINE_DEPS + [
         ":fake_ollama",
@@ -3345,11 +3398,39 @@ app_test(
     ],
 )
 
-# A journey of its own: a teacher whose text leaves the computer, the questions the run asks, what
-# it sent and what it sent in place of the names and the address.  Its documents are text files, so
-# no reader model is needed; the name model it hides them with is a wheel it unpacks itself.
+# A journey of its own: a teacher whose text leaves the computer, the questions the run asks, and
+# what it sent.  Its documents are text files, so no reader model is needed, and no name model is
+# installed: this is the walk a bundle runs, which has no add-on until one is installed.
 app_test(
     "gui/test_gui_walk_privacy.py",
+    size = "large",
+    extra_srcs = _WALK_SRCS + _WALK_RUNNER_SRCS,
+    tags = ["walkthrough"],
+    deps = _COMPOSITION_LIB + _GUI_DEPS + _PIPELINE_DEPS + [
+        ":fake_ollama",
+        "//teachers_teammate:gui_layer_lib",
+        "@ocr_test_dependencies//ollama:pkg",
+    ],
+)
+
+# The key of an online service, saved in Settings, found after a start and removed.  The child runs
+# with a home folder of its own, so the machine's secret store is never asked.
+app_test(
+    "gui/test_gui_walk_keys.py",
+    size = "large",
+    extra_srcs = _WALK_SRCS + _WALK_RUNNER_SRCS,
+    tags = ["walkthrough"],
+    deps = _COMPOSITION_LIB + _GUI_DEPS + _PIPELINE_DEPS + [
+        ":fake_ollama",
+        "//teachers_teammate:gui_layer_lib",
+        "@ocr_test_dependencies//ollama:pkg",
+    ],
+)
+
+# The same walk where the name model is installed: what it sent in place of the names, the address
+# and the number, and the names hidden on the screen.  The model is a wheel the walk unpacks itself.
+app_test(
+    "gui/test_gui_walk_names.py",
     size = "large",
     data = ["@spacy_xx_ent_wiki_sm//file"],
     env = {"SPACY_XX_ENT_WIKI_SM": "$(rlocationpath @spacy_xx_ent_wiki_sm//file)"},

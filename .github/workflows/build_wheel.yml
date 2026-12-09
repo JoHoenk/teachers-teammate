@@ -90,6 +90,21 @@ jobs:
           wheel-venv/bin/python -m pip install --quiet --dry-run --only-binary :all: \
             -c "$constraints" "${wheel}[llm,privacy]"
 
+      # The command line the wheel installs, on two text files: proofread against the stand-in the
+      # bundle walks use, into Word files; the command line's model against the settings file's;
+      # and an address nobody answers. Its own step, because it starts the stand-in in a process
+      # of its own (tests/e2e/cli_walk.py) and needs nothing of Bazel. It imports what the wheel's
+      # machine has — the standard library and python-docx — so nothing of the repository can
+      # stand in for the installed package.
+      - name: Run the command line on the installed wheel
+        timeout-minutes: 15
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          "$RUNNER_TEMP/wheel-venv/bin/python" "$PWD/tests/e2e/cli_walk.py" \
+            --exe "$RUNNER_TEMP/wheel-venv/bin/teachers-teammate" \
+            --work "$RUNNER_TEMP/cli-walk"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ${{ inputs.artifact_name }}

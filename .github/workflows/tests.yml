@@ -60,3 +60,54 @@ jobs:
           bazel test --config=ci --target_pattern_file="${RUNNER_TEMP}/targets.txt" --test_output=errors
         env:
           GROUP: ${{ matrix.group }}
+
+  # The tests marked `platform` (`PLATFORM_TEST_FILES` in `tests/conftest.py`) on the systems
+  # teachers use, in a plain venv against the versions the bundle ships there. Not under Bazel:
+  # the lock is resolved on Linux and has no `pywin32-ctypes`, `run_test.py` is Linux-only, and
+  # Bazel on Windows needs runfiles flags, a short output root and MSYS2. Part of this workflow,
+  # so a platform the app no longer starts on blocks a merge. On a pull request the macOS leg
+  # reports without blocking: the runner pool loses macOS runs to "not acquired", which says
+  # nothing about the change. A release blocks on it.
+  platform:
+    name: Platform tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    continue-on-error: ${{ github.event_name == 'pull_request' && matrix.os == 'macos-26' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-26]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version-file: .python-version
+
+      # The build's own recipe, with the test extra: same constraints, so this system's
+      # platform-only packages (`pywin32-ctypes`) are what the tests see here.
+      - name: Create the build environment
+        uses: ./.github/actions/build-venv
+        with:
+          for: test
+
+      - name: Run the platform tests
+        run: >-
+          python -m pytest tests/domain tests/adapters tests/services tests/architecture
+          tests/release tests/harness tests/gui -p no:cacheprovider
+          -m "platform and not needs_reader_models and not needs_ollama and not needs_bazel"
+
+      # A native crash ends pytest without a word: its stack is only in the app's crash.log.
+      - name: Show the app's logs after a failure
+        if: failure()
+        shell: pwsh
+        run: |
+          $roots = @(
+            "$env:LOCALAPPDATA/teachers_teammate",
+            "$HOME/Library/Application Support/teachers_teammate",
+            [IO.Path]::GetTempPath()
+          ) | Where-Object { $_ -and (Test-Path $_) }
+          Get-ChildItem $roots -Recurse -File -Include crash.log, teachers-teammate.log -ErrorAction SilentlyContinue |
+            ForEach-Object { "== $($_.FullName)"; Get-Content $_.FullName -Tail 150 }

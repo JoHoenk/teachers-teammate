@@ -14,22 +14,22 @@ files.
 from __future__ import annotations
 
 try:  # Bazel and a checkout hold the walk's guards as a module of this package
+    from tests.e2e._stand_in import ProofreadingSetup
     from tests.e2e._walk import (
         RUN_S,
         UI_S,
         Journey,
-        ProofreadingSetup,
         Walk,
         _Failed,
         plain_words,
         write_text_settings,
     )
 except ModuleNotFoundError:  # a bundle mounts them beside the script, and no folder joins sys.path
+    from _stand_in import ProofreadingSetup  # ty: ignore[unresolved-import]
     from _walk import (  # ty: ignore[unresolved-import]
         RUN_S,
         UI_S,
         Journey,
-        ProofreadingSetup,
         Walk,
         _Failed,
         plain_words,

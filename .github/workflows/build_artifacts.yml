@@ -8,6 +8,11 @@ on:
         required: false
         type: string
         default: "teachers-teammate"
+      macos_advisory:
+        description: "Report the macOS build and install without blocking (for pull requests: the runner pool loses macOS runs)"
+        required: false
+        type: boolean
+        default: false
       retention_days:
         description: "Retention days for uploaded artifacts"
         required: false
@@ -62,6 +67,9 @@ jobs:
       artifact_prefix: ${{ inputs.artifact_prefix }}
       retention_days: ${{ inputs.retention_days }}
       version: ${{ inputs.version }}
+      # A reviewer's pull request does not fail on the macOS runners: two of four recent bundle
+      # runs lost theirs to "not acquired", which says nothing about the change.
+      advisory: ${{ inputs.macos_advisory }}
 
   # ── Install the built packages on the systems we support ──────────────────
   # Build once, install in a matrix: the build job makes the file, these jobs prove it
@@ -117,10 +125,10 @@ jobs:
         run: python3 tools/packaging/latest_release.py download --pattern '*_amd64.deb' --dir old
 
       # The limits below cover everything the step does, the walks included (the old version's, the
-      # upgrade walk, xcb, and Wayland when the bundle carries that plugin): a walk that hangs is
-      # ended by the script's own watchdog, after 900 s for the upgrade walk and 600 s for the
-      # others, so four walks, two add-on installs and the installs around them fit, and none can
-      # run into the job's six hours.
+      # upgrade walk, the teacher's on xcb and on Wayland when the bundle carries that plugin, and
+      # the keys walk): a walk that hangs is ended by the script's own watchdog, after 900 s for the
+      # upgrade walk and 600 s for the others, so five walks, two add-on installs and the installs
+      # around them fit, and none can run into the job's six hours.
       - name: Install, upgrade, remove and purge the .deb in a clean container
         timeout-minutes: 55
         shell: bash
@@ -143,20 +151,17 @@ jobs:
           name: ${{ inputs.artifact_prefix }}-linux-installed-e2e-${{ matrix.slug }}
           retention-days: ${{ inputs.retention_days }}
           path: |
-            smoke/e2e.json
-            smoke/e2e-shots/
-            smoke/e2e-old.json
-            smoke/e2e-old-shots/
-            smoke/e2e-upgrade.json
-            smoke/e2e-upgrade-shots/
-            smoke/e2e-wayland.json
-            smoke/e2e-wayland-shots/
+            smoke/e2e-*.json
+            smoke/e2e-*-shots/
             smoke/weston.log
           if-no-files-found: warn
 
   install-macos:
     name: Install the dmg (${{ matrix.os }})
     needs: [build-macos]
+    # Advisory for the same reason as the macOS build above; the build's own copy of this flag
+    # travels inside build_package.yml, which the caller cannot set it on.
+    continue-on-error: ${{ inputs.macos_advisory }}
     # Waits for its own platform's build only. Runs when that build is red after the upload
     # (the walk comes later); skipped when there is no package to install.
     if: ${{ !cancelled() && needs.build-macos.outputs.packaged == 'true' }}
@@ -212,12 +217,8 @@ jobs:
           name: ${{ inputs.artifact_prefix }}-macos-installed-e2e-${{ matrix.os }}
           retention-days: ${{ inputs.retention_days }}
           path: |
-            e2e.json
-            e2e-shots/
-            e2e-old.json
-            e2e-old-shots/
-            e2e-upgrade.json
-            e2e-upgrade-shots/
+            e2e-*.json
+            e2e-*-shots/
           if-no-files-found: warn
 
   install-windows:
@@ -285,10 +286,6 @@ jobs:
           name: ${{ inputs.artifact_prefix }}-windows-installed-e2e-${{ matrix.os }}
           retention-days: ${{ inputs.retention_days }}
           path: |
-            e2e.json
-            e2e-shots/
-            e2e-old.json
-            e2e-old-shots/
-            e2e-upgrade.json
-            e2e-upgrade-shots/
+            e2e-*.json
+            e2e-*-shots/
           if-no-files-found: warn

@@ -41,11 +41,14 @@ SCRIPTS: tuple[Path, ...] = (
 #: script, so its digest belongs in the list: a planted module of the same name runs no code.
 MODULES: tuple[Path, ...] = (
     ROOT / "tests" / "e2e" / "_drivers.py",
+    ROOT / "tests" / "e2e" / "_journey_keys.py",
     ROOT / "tests" / "e2e" / "_journey_maintenance.py",
+    ROOT / "tests" / "e2e" / "_journey_names.py",
     ROOT / "tests" / "e2e" / "_journey_privacy.py",
     ROOT / "tests" / "e2e" / "_journey_teacher.py",
     ROOT / "tests" / "e2e" / "_journey_upgrade.py",
     ROOT / "tests" / "e2e" / "_journey_worksheets.py",
+    ROOT / "tests" / "e2e" / "_stand_in.py",
     ROOT / "tests" / "e2e" / "_walk.py",
 )
 

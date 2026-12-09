@@ -8,14 +8,12 @@ documents are text files, so the run reads no page and needs no reader model.
 The steps are a teacher's: they read where the proofreading runs, answer the question the first
 time with *No* and the second time with *Don't ask again*, run again without being asked, open
 what is sent for one file and hold it to the requests the stand-in received, take the answer back
-in Settings, answer again and let *Restore defaults* forget it, hide the names, and read the log at
-the end, after every step that touched a name.
+in Settings, answer again, let *Restore defaults* forget it, and read the log at the end.
 
-The four steps after *Restore defaults* turn *Remove personal info* on.  The name model they need is the multilingual
-one the gate hands in as a wheel (:data:`MODEL_VARIABLE`): it is unpacked into the walk's own
-folder and put on the path, so the import system finds it the way it finds a model the Add-ons
-page installed.  With it the run sends ``[PERSON_1]`` and ``[EMAIL_1]`` where the names, the
-address and the number stand, and the stored text and the Word file hold them again.
+The same walk with *Remove personal info* on is the names journey (``_journey_names.py``): the
+multilingual model it needs is the wheel the gate hands in as :data:`MODEL_VARIABLE`, which the walk
+unpacks into its own folder and puts on the path, so the import system finds it the way it finds a
+model the Add-ons page installed.
 
 The window is built here, not by the app's own entry, so the journey starts the app's log itself —
 :func:`~teachers_teammate.infrastructure.logging_setup.start_logging` in the folder the walk runs
@@ -25,22 +23,22 @@ in — which is what makes the last step able to read it.
 from __future__ import annotations
 
 try:  # Bazel and a checkout hold the walk's guards as a module of this package
+    from tests.e2e._stand_in import ProofreadingSetup
     from tests.e2e._walk import (
         RUN_S,
         UI_S,
         Journey,
-        ProofreadingSetup,
         Walk,
         _Failed,
         plain_words,
         write_text_settings,
     )
 except ModuleNotFoundError:  # a bundle mounts them beside the script, and no folder joins sys.path
+    from _stand_in import ProofreadingSetup  # ty: ignore[unresolved-import]
     from _walk import (  # ty: ignore[unresolved-import]
         RUN_S,
         UI_S,
         Journey,
-        ProofreadingSetup,
         Walk,
         _Failed,
         plain_words,
@@ -172,20 +170,14 @@ def write_inputs(folder: Path) -> None:
 def _settings(root: Path, server: ProofreadingSetup | None) -> None:
     """Write the settings the privacy journey runs with.
 
-    Nothing here hides a name or a number yet; the name models are named, so the run loads the
-    one the walk installed and no second pass.
+    Nothing here hides a name or a number yet, and no name model is named: the journey checks the
+    questions a text leaving the computer raises, and it runs where no name model is installed.
     """
-    write_text_settings(
-        root,
-        server,
-        language="English",
-        extra=(
-            f'anonymizer_primary_model = "{MODEL_NAME}"',
-            'anonymizer_secondary_model = "none"',
-        ),
-    )
+    write_text_settings(root, server, language="English")
 
 
+#: The steps of the walk of a text that leaves the computer: where it runs, the questions, what is
+#: sent, and the log at the end, after every step that touched a name.
 STEPS: tuple[tuple[str, str], ...] = (
     ("start", "_step_start"),
     ("choose-folder", "_step_choose_folder"),
@@ -196,10 +188,6 @@ STEPS: tuple[tuple[str, str], ...] = (
     ("what-is-sent", "_step_what_is_sent"),
     ("ask-again", "_step_ask_again"),
     ("restore-forgets", "_step_restore_forgets"),
-    ("stand-ins", "_step_stand_ins"),
-    ("what-is-sent-stand-ins", "_step_what_is_sent_stand_ins"),
-    ("hide-this", "_step_hide_this"),
-    ("names-on-screen", "_step_names_on_screen"),
     ("log", "_step_log"),
 )
 
@@ -220,29 +208,19 @@ CRITERIA: dict[str, list[str]] = {
     "ask-again": ["Remember_Sending_Answers_Listed_And_Asked_Again"],
     "restore-forgets": ["Remember_Sending_Answers_Restore_Defaults_Forgets"],
     "log": [],
-    "stand-ins": ["PII_Anonymization_Before_Correction_Real_Values_Come_Back"],
-    "what-is-sent-stand-ins": [
-        "Show_What_Is_Sent_Personal_Information_Tab",
-        "Privacy_Preview_Diff_Compares_With_Marks",
-        "Privacy_Preview_Diff_Asks_No_Service",
-    ],
-    "hide-this": ["PII_Anonymization_Before_Correction_Hide_This_Applies_Next_Time"],
-    "names-on-screen": [
-        "Hide_Names_On_Screen_Texts_Show_Stand_Ins",
-        "Hide_Names_On_Screen_Exports_Keep_The_Names",
-    ],
 }
 
 
-#: The privacy journey: text files, a stand-in on a cloud tag, the questions it asks, and the
-#: multilingual name model the stand-ins come from.
+#: The privacy journey: text files, a stand-in on a cloud tag, and the questions a text that leaves
+#: the computer raises.  It runs where no name model is installed, which is what a bundle is until
+#: the add-on is installed there.
 PRIVACY = Journey(
     name="privacy",
     settings=_settings,
     inputs=write_inputs,
     steps=STEPS,
     criteria=CRITERIA,
-    needs=frozenset({"proofreading", "name_model"}),
+    needs=frozenset({"proofreading"}),
 )
 
 
@@ -254,8 +232,9 @@ class PrivacyWalk(Walk):
     # ── the steps ─────────────────────────────────────────────────────────
 
     def _step_start(self) -> None:
-        """Install the name model, start the app's log, build the real window and show it."""
-        self._install_name_model()
+        """Install the name model where the journey needs it, start the log, build the window."""
+        if "name_model" in self.JOURNEY.needs:
+            self._install_name_model()
         # No console: the log file is what a teacher has, and this process talks to no one.
         if start_logging(self._root, console=False) is None:
             raise _Failed(f"the app could not write its log under {self._root}")

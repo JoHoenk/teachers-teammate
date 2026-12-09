@@ -62,7 +62,9 @@ genrule(
     name = "test_specs_rst",
     srcs = [
         "//tests:test_sources",
+        "//tests:e2e/_journey_keys.py",
         "//tests:e2e/_journey_maintenance.py",
+        "//tests:e2e/_journey_names.py",
         "//tests:e2e/_journey_privacy.py",
         "//tests:e2e/_journey_teacher.py",
         "//tests:e2e/_journey_upgrade.py",
@@ -72,7 +74,7 @@ genrule(
         "//docs/requirements:use_cases.trlc",
     ],
     outs = ["test_specs.rst"],
-    cmd = "$(location //tools:extract_test_specs) $(locations //tests:test_sources) --output $@ --use-cases $(location //docs/requirements:use_cases.trlc) --use-cases $(location //docs/requirements:evaluation_tools.trlc) --rules $(location //docs/requirements:rules.trlc) --walkthrough $(location //tests:e2e/_journey_maintenance.py) --walkthrough $(location //tests:e2e/_journey_privacy.py) --walkthrough $(location //tests:e2e/_journey_teacher.py) --walkthrough $(location //tests:e2e/_journey_upgrade.py) --walkthrough $(location //tests:e2e/_journey_worksheets.py)",
+    cmd = "$(location //tools:extract_test_specs) $(locations //tests:test_sources) --output $@ --use-cases $(location //docs/requirements:use_cases.trlc) --use-cases $(location //docs/requirements:evaluation_tools.trlc) --rules $(location //docs/requirements:rules.trlc) --walkthrough $(location //tests:e2e/_journey_keys.py) --walkthrough $(location //tests:e2e/_journey_maintenance.py) --walkthrough $(location //tests:e2e/_journey_names.py) --walkthrough $(location //tests:e2e/_journey_privacy.py) --walkthrough $(location //tests:e2e/_journey_teacher.py) --walkthrough $(location //tests:e2e/_journey_upgrade.py) --walkthrough $(location //tests:e2e/_journey_worksheets.py)",
     tags = ["manual"],
     tools = ["//tools:extract_test_specs"],
 )

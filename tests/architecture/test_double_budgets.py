@@ -19,7 +19,7 @@ from tests._repo import repo_root
 SPEC_LESS_DOUBLES = 400
 """How many ``Mock()`` and ``MagicMock()`` calls build a double without ``spec`` or ``autospec``."""
 
-FIXED_WAITS = 26
+FIXED_WAITS = 27
 """How often the suite waits a fixed time: ``qtbot.wait(<number>)`` and ``time.sleep(``.
 
 What is left is the tick of a polling loop or a slowness a fake acts out."""

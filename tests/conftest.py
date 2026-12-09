@@ -1044,7 +1044,7 @@ PLATFORM_TEST_FILES = frozenset(
     }
 )
 """The test files of the code that differs per operating system (paths, processes, Ollama, locale).
-`platform_tests.yml` runs these on Windows and macOS, so they stay portable."""
+`tests.yml` runs these on Windows and macOS, so they stay portable."""
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:

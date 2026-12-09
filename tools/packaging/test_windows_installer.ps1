@@ -32,10 +32,10 @@
     current folder). The file is kept, so a CI job can upload it.
 
 .PARAMETER WalkthroughResult
-    Where the app walkthrough writes its JSON result (default: e2e.json in the current folder),
-    and its pictures in an e2e-shots folder beside it. The old version's walk writes
-    e2e-old.json and the upgrade walk e2e-upgrade.json, each with its -shots folder next to
-    them. All are kept for a CI upload.
+    Where the teacher's walk writes its JSON result (default: e2e-teacher.json in the current
+    folder), and its pictures in an e2e-teacher-shots folder beside it. One result per journey
+    lies beside it: e2e-keys.json and e2e-upgrade.json, each with its -shots folder, and the old
+    version's own walk as e2e-old.json. All are kept for a CI upload.
 
 .PARAMETER SkipOldVersion
     Skip the update-from-v0.5.6 step (it downloads v0.5.6 from GitHub).
@@ -50,7 +50,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Setup,
     [Parameter(Mandatory = $true)][string]$Version,
     [string]$SmokeResult = 'smoke.json',
-    [string]$WalkthroughResult = 'e2e.json',
+    [string]$WalkthroughResult = 'e2e-teacher.json',
     [switch]$SkipOldVersion
 )
 
@@ -63,12 +63,16 @@ $WalkthroughResult = [System.IO.Path]::GetFullPath($WalkthroughResult, (Get-Loca
 # The walkthrough itself lives in the repository, outside the installed copy: the installed
 # bundle runs it with its own runner, so nothing of the test lives in what a teacher gets.
 $WalkthroughScript = Join-Path $PSScriptRoot '..\..\tests\e2e\walkthrough.py'
-$WalkthroughShots = Join-Path (Split-Path -Parent $WalkthroughResult) 'e2e-shots'
+# One result file per journey, and the pictures of the walk beside it.
+$Results = Split-Path -Parent $WalkthroughResult
+$WalkthroughShots = Join-Path $Results 'e2e-teacher-shots'
+$KeysResult = Join-Path $Results 'e2e-keys.json'
+$KeysShots = Join-Path $Results 'e2e-keys-shots'
 # In step 10, the older version's walk and the walk over the data it left.
-$OldResult = Join-Path (Split-Path -Parent $WalkthroughResult) 'e2e-old.json'
-$OldShots = Join-Path (Split-Path -Parent $WalkthroughResult) 'e2e-old-shots'
-$UpgradeResult = Join-Path (Split-Path -Parent $WalkthroughResult) 'e2e-upgrade.json'
-$UpgradeShots = Join-Path (Split-Path -Parent $WalkthroughResult) 'e2e-upgrade-shots'
+$OldResult = Join-Path $Results 'e2e-old.json'
+$OldShots = Join-Path $Results 'e2e-old-shots'
+$UpgradeResult = Join-Path $Results 'e2e-upgrade.json'
+$UpgradeShots = Join-Path $Results 'e2e-upgrade-shots'
 # What the older version leaves; removed once the step is done.
 $OldData = Join-Path $env:TEMP 'tt-old-data'
 $LatestRelease = Join-Path $PSScriptRoot 'latest_release.py'
@@ -296,8 +300,17 @@ function Assert-Walk {
 function Assert-WalkthroughPasses([string]$Directory) {
     <# The installed copy must work like an opened app: walk through it and keep the result. #>
     Assert-Walk -Directory $Directory -Script (Resolve-Path $WalkthroughScript).Path `
-        -Result $WalkthroughResult -Arguments @('--screenshots', "`"$WalkthroughShots`"") `
+        -Result $WalkthroughResult -Arguments @('--journey', 'teacher',
+            '--screenshots', "`"$WalkthroughShots`"") `
         -Message 'the installed copy walks through the app'
+}
+
+function Assert-KeysWalkPasses([string]$Directory) {
+    <# A key saved in Settings, found again after a start, and removed. #>
+    Assert-Walk -Directory $Directory -Script (Resolve-Path $WalkthroughScript).Path `
+        -Result $KeysResult -Arguments @('--journey', 'keys',
+            '--screenshots', "`"$KeysShots`"") `
+        -Message 'the installed copy saves, finds and removes a key'
 }
 
 function Assert-OldVersionWalkPasses([string]$Directory, [string]$OldVersion, [string]$OldRoot) {
@@ -382,6 +395,7 @@ Assert-Equal $UserDir (Get-UninstallValue "HKCU:\$RegKey" 'InstallDir') 'the ins
 Assert-Equal 'user' (Get-UninstallValue "HKCU:\$RegKey" 'Scope') 'the scope is recorded'
 Assert-SmokeTestPasses $UserDir
 Assert-WalkthroughPasses $UserDir
+Assert-KeysWalkPasses $UserDir
 
 # The shortcuts: a per-user install writes into the user's Start menu and desktop, and both
 # point at the installed copy, not at the setup.

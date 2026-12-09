@@ -121,9 +121,10 @@ def test_the_walk_passes_on_the_real_models(tmp_path: Path) -> None:
     assert result["versions"]["app"] and result["versions"]["qt"]
     assert result["hang"] == {}
     # What the reader made of the pages is in the result, so a slack that hides a misreading shows.
+    # The system's own step records what it read there under its own name.
     assert set(result["readings"]) == {
         Path(name).stem + DOCX_SUFFIX for name in (PNG_NAME, PDF_NAME)
-    }
+    } | {"keep-awake"}
 
 
 @skip_no_reader_models
@@ -424,10 +425,11 @@ def test_a_linux_walk_runs_the_results_folder_past_the_limit_only() -> None:
     """
     Given  the steps of the walk
     When   the step list is built for a Linux machine
-    Then   the long results folder follows the first run — the run into it is the same work there
-           — and the system's other two steps, which need Windows or macOS, do not run
+    Then   the system is asked what keeps it awake and the long results folder follows the first
+           run — the run into it is the same work there — and the system's other two steps, which
+           need Windows or macOS, do not run
     """
-    expected = [*_OWN[:3], "long-output-path", *_OWN[3:]]
+    expected = [*_OWN[:3], "keep-awake", "long-output-path", *_OWN[3:]]
 
     assert _names(walk_steps(proofreading=False, platform="linux")) == expected
 
@@ -436,11 +438,13 @@ def test_a_windows_walk_runs_its_export_steps_and_its_two_spellings() -> None:
     """
     Given  the steps of the walk
     When   the step list is built for Windows
-    Then   the long output path follows the first run, the held-open export follows the export,
-           and the folder reached through two spellings follows the restart
+    Then   the system is asked what keeps it awake and the long output path follows the first run,
+           the held-open export follows the export, and the folder reached through two spellings
+           follows the restart
     """
     expected = [
         *_OWN[:3],
+        "keep-awake",
         "long-output-path",
         *_OWN[3:6],
         "export-held-open",
@@ -457,9 +461,10 @@ def test_a_macos_walk_runs_the_two_spellings_only() -> None:
     """
     Given  the steps of the walk
     When   the step list is built for macOS
-    Then   only the folder reached through two spellings is added, after the restart
+    Then   the system is asked what keeps it awake after the first run, and only the folder
+           reached through two spellings is added, after the restart
     """
-    expected = [*_OWN[:13], "case-spelling", *_OWN[13:]]
+    expected = [*_OWN[:3], "keep-awake", *_OWN[3:13], "case-spelling", *_OWN[13:]]
 
     assert _names(walk_steps(proofreading=False, platform="darwin")) == expected
 
@@ -474,6 +479,7 @@ def test_the_proofreading_steps_and_the_systems_own_both_run() -> None:
         "start",
         "choose-folder",
         "run",
+        "keep-awake",
         "long-output-path",
         "open",
         "proofreading-items",

@@ -6,9 +6,17 @@
 #
 # Not on tags: release.yml runs lint and tests itself, and a second run per tag only repeats it.
 #
-# The bundle build (build_bundles.yml) is not part of the gate on purpose: it runs only for the
-# paths that can break it, and a required check that a path filter skips stays "pending" forever.
-# Making it blocking would mean running three platform builds on every pull request.
+# The bundle build and the wheel build are part of the gate, for the paths
+# `tools/ci/changed_paths.py` names: the `changes` job reads the diff and the `bundles` and `wheel`
+# jobs run only when it holds one of them. Their paths are a condition of a job in this workflow
+# rather than a `paths:` filter on the workflow itself, because a required check that its filter
+# skips would stay "pending" on every docs-only PR. The gate accepts `skipped` for them in exactly
+# that case.
+#
+# A PR that touches the app waits for the three builds and their installs, about 20 minutes; a
+# docs-only PR skips them. The macOS legs are advisory on a PR (`macos_advisory`, and the macOS
+# platform tests of `tests.yml`): the runner pool loses macOS runs to "not acquired", which says
+# nothing about the change.
 
 name: Pull Request Checks
 
@@ -43,26 +51,89 @@ jobs:
       security-events: write
       contents: read
 
+  # Whether this diff has to see the bundles at all. `tools/ci/changed_paths.py` holds the paths;
+  # the whole history is checked out, because the answer is a diff against the base branch.
+  changes:
+    name: Which paths changed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      bundles: ${{ steps.paths.outputs.bundles }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - id: paths
+        name: Ask the path list
+        run: echo "bundles=$(python3 tools/ci/changed_paths.py --bundles)" >> "${GITHUB_OUTPUT}"
+
+  bundles:
+    name: Build the bundles
+    needs: [changes]
+    if: needs.changes.outputs.bundles == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build_artifacts.yml
+    with:
+      # Older than anything published, which the install tests rely on (they allow the downgrade).
+      version: v0.0.0-rc.1
+      retention_days: 2
+      # Named apart, so the prune step of a manual `build_bundles.yml` run never deletes them.
+      artifact_prefix: teachers-teammate-pr
+      macos_advisory: true
+
+  # The wheel installed into a clean environment, and the command line it installs run on two
+  # texts (tests/e2e/cli_walk.py).
+  wheel:
+    name: Build the wheel
+    needs: [changes]
+    if: needs.changes.outputs.bundles == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build_wheel.yml
+    with:
+      version: v0.0.0-rc.1
+      artifact_name: teachers-teammate-pr-wheel
+      retention_days: 2
+
   # Single required status check for branch protection on `main`. It stays green
   # only if every upstream job succeeds, so the protection rule never needs
   # updating when jobs are added or renamed.
   check:
     name: PR merge gate
     if: always()
-    needs: [lint, test, docs, codeql]
+    needs: [lint, test, docs, codeql, changes, bundles, wheel]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Verify all required jobs passed
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          LINT: ${{ needs.lint.result }}
+          TEST: ${{ needs.test.result }}
+          DOCS: ${{ needs.docs.result }}
+          CODEQL: ${{ needs.codeql.result }}
+          CHANGES: ${{ needs.changes.result }}
+          BUNDLES: ${{ needs.bundles.result }}
+          WHEEL: ${{ needs.wheel.result }}
+          BUILDS_WANTED: ${{ needs.changes.outputs.bundles }}
         run: |
-          results="${RESULTS}"
-          echo "Upstream job results: ${results}"
-          for result in ${results}; do
-            if [[ "${result}" != "success" ]]; then
-              echo "::error::A required job did not succeed (got '${result}')."
-              exit 1
+          status=0
+          echo "Upstream job results: lint=${LINT} test=${TEST} docs=${DOCS} codeql=${CODEQL} changes=${CHANGES} bundles=${BUNDLES} wheel=${WHEEL}"
+          for pair in "lint:${LINT}" "test:${TEST}" "docs:${DOCS}" "codeql:${CODEQL}" "changes:${CHANGES}"; do
+            if [[ "${pair#*:}" != "success" ]]; then
+              echo "::error::A required job did not succeed: ${pair%%:*} (got '${pair#*:}')."
+              status=1
             fi
           done
-          echo "All required jobs passed."
+          # Skipped is right only where `changes` said the diff holds none of the builds' paths.
+          for pair in "bundles:${BUNDLES}" "wheel:${WHEEL}"; do
+            if [[ "${pair#*:}" == "skipped" && "${BUILDS_WANTED}" == "false" ]]; then
+              echo "${pair%%:*} is skipped: this diff changes none of the paths it is built for."
+            elif [[ "${pair#*:}" != "success" ]]; then
+              echo "::error::${pair%%:*} did not succeed (got '${pair#*:}', and the diff asked for '${BUILDS_WANTED}')."
+              status=1
+            fi
+          done
+          exit "${status}"

@@ -237,8 +237,6 @@ hiddenimports = [
     # OpenCV's own, and nothing else in the app imports this module.
     "cv2.version",
     "pypdfium2",
-    "teachers_teammate.infrastructure.proofreading.chunking",
-    "teachers_teammate.infrastructure.proofreading.corrector",
     "teachers_teammate.infrastructure.docx_builder",
     "teachers_teammate.infrastructure.preprocessing.recipes",
     # qdarkstyle imports qtpy when the stylesheet is loaded, and qtpy imports packaging at once.

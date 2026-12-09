@@ -12,7 +12,9 @@ Every further argument goes to the walk itself, so ``--journey`` and its like re
 ``plain`` breaks nothing and then checks that no thread of Python's is left running; exit code 3
 says one is.  ``proofreading`` breaks nothing either and lets the run proofread against
 :class:`~tests.fakes.fake_ollama.FakeOllama`, which stays open for the whole walk; the models it
-serves are the journey's (:data:`MODELS`), so a journey about sending text away gets a cloud tag.
+serves are the journey's (:data:`~tests.e2e._stand_in.STAND_IN_MODELS`), and
+:func:`~tests.fakes.serve_stand_in.answers_for` is what it answers, so a journey about sending text
+away gets a cloud tag.
 """
 
 from __future__ import annotations
@@ -29,31 +31,15 @@ from teachers_teammate.gui._run_start import RunStartController
 from teachers_teammate import composition
 from teachers_teammate.texts import dialogs as dlg
 from tests.e2e import walkthrough
-from tests.e2e._walk import ProofreadingSetup, Walk
-from tests.fakes.fake_ollama import FakeOllama, ProofreadingAnswers
+from tests.e2e._stand_in import STAND_IN_MODELS, ProofreadingSetup
+from tests.e2e._walk import Walk
+from tests.fakes.fake_ollama import FakeOllama
+from tests.fakes.serve_stand_in import answers_for
 
 LEFT_RUNNING = 3
 
 #: The watchdog of the walk that hangs: long enough for a slow machine to reach the run step.
 HANG_WALK_S = 60.0
-
-#: The model tag the proofreading stand-in serves.  Not in the catalog, so no run warns about the
-#: memory it would need and nothing is downloaded.
-PROOFREADING_MODEL = "walkthrough-proofreader:1b"
-#: The second model the compare window asks beside it; it writes another word in the same place.
-COMPARE_MODEL = "walkthrough-second:1b"
-
-#: The privacy journey's model: a cloud tag makes the proofreading step *online*
-#: (``domain/data_location.classify_ollama``) while the stand-in itself stays on this computer,
-#: which is the question that journey walks.
-PRIVACY_MODEL = "walkthrough-proofreader:cloud"
-PRIVACY_COMPARE_MODEL = "walkthrough-second:cloud"
-
-#: The models the stand-in serves for each journey, by the name ``--journey`` takes; a journey
-#: that names none gets :data:`PROOFREADING_MODEL` and :data:`COMPARE_MODEL`.
-MODELS: dict[str, tuple[str, str]] = {
-    "privacy": (PRIVACY_MODEL, PRIVACY_COMPARE_MODEL),
-}
 
 #: The servers a walk talks to, kept open for as long as the walk runs.
 _SERVERS: list[FakeOllama] = []
@@ -116,21 +102,13 @@ def _journey_of(walked: Sequence[str]) -> str:
 
 def _proofreading(journey: str) -> ProofreadingSetup:
     """Answer the proofreading like a model would, and let the walk work with the changed text."""
-    model, compare = MODELS.get(journey, (PROOFREADING_MODEL, COMPARE_MODEL))
+    model, compare = STAND_IN_MODELS.get(journey, STAND_IN_MODELS["teacher"])
     server = FakeOllama()
     _SERVERS.append(server)
     server.install(model)
     server.install(compare)
     setup = ProofreadingSetup(url=server.url, model=model, compare_model=compare)
-    server.answer_chats(
-        ProofreadingAnswers(
-            last_word=setup.word,
-            last_words=((setup.compare_model, setup.compare_word),),
-            explanation=setup.explanation,
-            category=setup.category,
-            report=setup.report,
-        )
-    )
+    server.answer_chats(answers_for(setup))
     return setup
 
 

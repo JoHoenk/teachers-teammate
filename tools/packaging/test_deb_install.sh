@@ -16,7 +16,8 @@
 # user's machine. The upgrade from the newest release comes first, because it is the one path a
 # fresh install never takes: the old version walks its own window and installs an add-on, and
 # the new one opens what that left (--after-upgrade). Then the xcb plugin, the launcher, the
-# smoke test, the app walkthrough and the remove/purge pair. Not a real desktop (no window manager): that stays on
+# smoke test, the teacher's walk, the keys walk, the same walk on Wayland, and the
+# remove/purge pair. Not a real desktop (no window manager): that stays on
 # the VM list, and the walkthrough brings the one font its window needs.
 #
 # CI runs this script (build_artifacts.yml, job install-linux); nothing else is in the workflow.
@@ -87,6 +88,7 @@ docker run --rm \
 
     # A test build is older than anything published: apt has to be told, as the Windows
     # installer needs /ALLOWDOWNGRADE.
+    apt-get update -qq
     apt-get install -y -qq --no-install-recommends --allow-downgrades \
         /dist/teachers-teammate_*_amd64.deb
     # The shell remembers where it found the command before the upgrade; the old package put it
@@ -140,12 +142,24 @@ docker run --rm \
     # The installed app does what a teacher does, in its own window on the xcb plugin and with
     # the models the .deb carries. The container runs as root: the walk isolates itself into a
     # temporary folder under /tmp and touches nothing else here.
-    if ! xvfb-run -a teachers-teammate --_run_script /walk/walkthrough.py /smoke/e2e.json \
-        --screenshots /smoke/e2e-shots; then
-        cat /smoke/e2e.json || true
+    if ! xvfb-run -a teachers-teammate --_run_script /walk/walkthrough.py \
+        /smoke/e2e-teacher.json --journey teacher \
+        --screenshots /smoke/e2e-teacher-shots; then
+        cat /smoke/e2e-teacher.json || true
         exit 1
     fi
-    cat /smoke/e2e.json
+    cat /smoke/e2e-teacher.json
+
+    # ── L1b: the key of an online service ──
+    # No Secret Service in the container, so the app keeps the key in a file of its own. This is
+    # the one walk that writes outside its temporary folder: it asks the store of the machine
+    # itself for the answer, and it writes a key of its own there (mode 0600, then removed).
+    if ! xvfb-run -a teachers-teammate --_run_script /walk/walkthrough.py \
+        /smoke/e2e-keys.json --journey keys --screenshots /smoke/e2e-keys-shots; then
+        cat /smoke/e2e-keys.json || true
+        exit 1
+    fi
+    cat /smoke/e2e-keys.json
 
     # ── Wayland: the same walk on the platform a modern desktop runs ──
     # Qt picks its platform plugin from QT_QPA_PLATFORM, and the bundle claims Wayland when it
@@ -163,6 +177,7 @@ docker run --rm \
             echo "the Wayland platform plugin is missing libraries" >&2
             exit 1
         fi
+        apt-get update -qq
         apt-get install -y -qq --no-install-recommends weston
         export XDG_RUNTIME_DIR=/tmp/xdg-wayland
         mkdir -p "${XDG_RUNTIME_DIR}"
@@ -184,19 +199,20 @@ docker run --rm \
             exit 1
         fi
         if ! WAYLAND_DISPLAY=wayland-teachers QT_QPA_PLATFORM=wayland \
-            teachers-teammate --_run_script /walk/walkthrough.py /smoke/e2e-wayland.json \
-            --screenshots /smoke/e2e-wayland-shots; then
-            cat /smoke/e2e-wayland.json || true
+            teachers-teammate --_run_script /walk/walkthrough.py \
+            /smoke/e2e-teacher-wayland.json --journey teacher \
+            --screenshots /smoke/e2e-teacher-wayland-shots; then
+            cat /smoke/e2e-teacher-wayland.json || true
             # The log of the compositor says what the window of the app met there. It is
             # uploaded anyway; printing it puts it beside the failure in the job.
             cat /smoke/weston.log || true
             exit 1
         fi
-        cat /smoke/e2e-wayland.json
+        cat /smoke/e2e-teacher-wayland.json
         # The window must have been on Wayland, and not fallen back to another plugin.
         python3 -c "
 import json, sys
-result = json.load(open(\"/smoke/e2e-wayland.json\"))
+result = json.load(open(\"/smoke/e2e-teacher-wayland.json\"))
 sys.exit(0 if result[\"platform\"] == \"wayland\" else \"ran on \" + result[\"platform\"])
 "
         kill "${weston_pid}" || true
@@ -208,6 +224,7 @@ sys.exit(0 if result[\"platform\"] == \"wayland\" else \"ran on \" + result[\"pl
     test ! -e /usr/share/applications/teachers-teammate.desktop
     test ! -e /usr/bin/teachers-teammate
     test -z "$(find /usr/share/icons/hicolor -name "teachers-teammate.*")"
+    apt-get update -qq
     apt-get install -y -qq --no-install-recommends /dist/teachers-teammate_*_amd64.deb
     apt-get purge -y -qq teachers-teammate
     test ! -e /opt/teachers-teammate

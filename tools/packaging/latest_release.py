@@ -27,8 +27,9 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-#: The walkthrough and the driver it imports from beside it; a tag may hold no driver.
-WALKTHROUGH_FILES = ("walkthrough.py", "_drivers.py")
+#: The walkthrough; a tag also carries the modules it imports from beside itself (``_*.py``),
+#: and a bundle runs only the ones its own build recorded a digest for.
+WALKTHROUGH = "walkthrough.py"
 
 
 def _git(*arguments: str) -> bytes:
@@ -105,14 +106,15 @@ def walkthrough(tag: str, directory: Path) -> Path:
         depth = ["--depth=1"] if shallow else []
         _git("fetch", "--no-tags", *depth, "origin", f"refs/tags/{tag}:refs/tags/{tag}")
     listed = _git("ls-tree", "--name-only", f"refs/tags/{tag}", "tests/e2e/").decode().split()
-    if f"tests/e2e/{WALKTHROUGH_FILES[0]}" not in listed:
+    script = f"tests/e2e/{WALKTHROUGH}"
+    if script not in listed:
         raise SystemExit(f"{tag} holds no walkthrough")
     directory.mkdir(parents=True, exist_ok=True)
-    for name in WALKTHROUGH_FILES:
-        if f"tests/e2e/{name}" in listed:
-            content = _git("cat-file", "--filters", f"refs/tags/{tag}:tests/e2e/{name}")
-            (directory / name).write_bytes(content)
-    return directory / WALKTHROUGH_FILES[0]
+    beside = [path for path in listed if path.startswith("tests/e2e/_") and path.endswith(".py")]
+    for path in (script, *beside):
+        content = _git("cat-file", "--filters", f"refs/tags/{tag}:{path}")
+        (directory / path.rsplit("/", maxsplit=1)[-1]).write_bytes(content)
+    return directory / WALKTHROUGH
 
 
 def main(argv: list[str] | None = None) -> int:

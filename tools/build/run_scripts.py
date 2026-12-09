@@ -7,8 +7,11 @@ bundle instead of a test build: ``.github/workflows/build_package.yml`` and the 
 that ran any file handed to it would be a way to run code with the app's privileges, so the build
 records the digests of those two scripts and the app runs nothing else.
 
-The digests cover everything the scripts bring: the app runs the very bytes it checked and adds
-no folder to ``sys.path``, and the scripts import only installed packages and the app itself.
+A script is not alone in its folder: the walkthrough imports the driver mounted beside it, so the
+driver's digest is recorded too.  The app makes the script's folder importable for exactly the
+recorded digests, from the bytes it checked (``frozen_modes.run_script``), and adds no folder to
+``sys.path``; anything else beside a script is not importable.  The scripts themselves import
+only installed packages and the app.
 
 Usage (from the repo root, before PyInstaller runs):
 
@@ -34,26 +37,41 @@ SCRIPTS: tuple[Path, ...] = (
     ROOT / "tests" / "e2e" / "update_banner.py",
 )
 
+#: The modules those scripts import from beside themselves.  A container mounts each beside its
+#: script, so its digest belongs in the list: a planted module of the same name runs no code.
+MODULES: tuple[Path, ...] = (
+    ROOT / "tests" / "e2e" / "_drivers.py",
+    ROOT / "tests" / "e2e" / "_journey_maintenance.py",
+    ROOT / "tests" / "e2e" / "_journey_privacy.py",
+    ROOT / "tests" / "e2e" / "_journey_teacher.py",
+    ROOT / "tests" / "e2e" / "_journey_upgrade.py",
+    ROOT / "tests" / "e2e" / "_journey_worksheets.py",
+    ROOT / "tests" / "e2e" / "_walk.py",
+)
+
+#: Every file the digest list names: the scripts and the modules beside them.
+RUNNABLE: tuple[Path, ...] = (*SCRIPTS, *MODULES)
+
 
 def digest(path: Path) -> str:
     """Return the SHA-256 of *path*, in the hex form the app compares."""
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def digest_list(scripts: Iterable[Path] = SCRIPTS) -> str:
-    """Return the digest file's text: one ``<sha256>  <name>`` line per script."""
-    return "".join(f"{digest(script)}  {script.name}\n" for script in scripts)
+def digest_list(files: Iterable[Path] = RUNNABLE) -> str:
+    """Return the digest file's text: one ``<sha256>  <name>`` line per file."""
+    return "".join(f"{digest(file)}  {file.name}\n" for file in files)
 
 
-def write_digests(scripts: Iterable[Path] = SCRIPTS) -> int:
-    """Write the digest list and return how many scripts it names."""
-    scripts = tuple(scripts)
-    missing = [script for script in scripts if not script.is_file()]
+def write_digests(files: Iterable[Path] = RUNNABLE) -> int:
+    """Write the digest list and return how many files it names."""
+    files = tuple(files)
+    missing = [file for file in files if not file.is_file()]
     if missing:
-        raise SystemExit(f"no script at {', '.join(str(script) for script in missing)}")
+        raise SystemExit(f"no script at {', '.join(str(file) for file in missing)}")
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    OUTPUT.write_text(digest_list(scripts), encoding="utf-8")
-    return len(scripts)
+    OUTPUT.write_text(digest_list(files), encoding="utf-8")
+    return len(files)
 
 
 if __name__ == "__main__":

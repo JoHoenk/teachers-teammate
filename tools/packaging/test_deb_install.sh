@@ -47,8 +47,7 @@ docker run --rm \
     -v "${SMOKE}:/smoke" \
     -v "${ROOT}/LICENSE:/LICENSE:ro" \
     -v "${ROOT}/tools/packaging/check_desktop_entry.py:/check_desktop_entry.py:ro" \
-    -v "${ROOT}/tests/e2e/walkthrough.py:/walkthrough.py:ro" \
-    -v "${ROOT}/tests/e2e/_drivers.py:/_drivers.py:ro" \
+    -v "${ROOT}/tests/e2e:/walk:ro" \
     "${IMAGE}" bash -c '
     set -euo pipefail
     # The Ubuntu images drop /usr/share/doc (all but copyright) at install time, which would
@@ -105,7 +104,7 @@ docker run --rm \
     [ "$left" -eq 0 ]
 
     # ── L3b: the new app opens what the old version left ──
-    if ! xvfb-run -a teachers-teammate --_run_script /walkthrough.py /smoke/e2e-upgrade.json \
+    if ! xvfb-run -a teachers-teammate --_run_script /walk/walkthrough.py /smoke/e2e-upgrade.json \
         --after-upgrade /tmp/old-data --screenshots /smoke/e2e-upgrade-shots; then
         cat /smoke/e2e-upgrade.json || true
         exit 1
@@ -141,7 +140,7 @@ docker run --rm \
     # The installed app does what a teacher does, in its own window on the xcb plugin and with
     # the models the .deb carries. The container runs as root: the walk isolates itself into a
     # temporary folder under /tmp and touches nothing else here.
-    if ! xvfb-run -a teachers-teammate --_run_script /walkthrough.py /smoke/e2e.json \
+    if ! xvfb-run -a teachers-teammate --_run_script /walk/walkthrough.py /smoke/e2e.json \
         --screenshots /smoke/e2e-shots; then
         cat /smoke/e2e.json || true
         exit 1
@@ -185,7 +184,7 @@ docker run --rm \
             exit 1
         fi
         if ! WAYLAND_DISPLAY=wayland-teachers QT_QPA_PLATFORM=wayland \
-            teachers-teammate --_run_script /walkthrough.py /smoke/e2e-wayland.json \
+            teachers-teammate --_run_script /walk/walkthrough.py /smoke/e2e-wayland.json \
             --screenshots /smoke/e2e-wayland-shots; then
             cat /smoke/e2e-wayland.json || true
             # The log of the compositor says what the window of the app met there. It is

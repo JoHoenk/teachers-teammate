@@ -45,7 +45,7 @@ from ...domain.hardware_profile import profile_setting
 from ...domain.install_item import InstallItem
 from ...texts import dialogs as dlg
 from ...texts import settings as st
-from .. import _dialogs, _theme
+from .. import _dialogs, _handles, _theme
 from .._errors import show_notice
 from .._qsettings import app_settings
 from .._window_geometry import fit_to_screen, restore_geometry
@@ -188,6 +188,7 @@ class SettingsWindow(QDialog):
 
         footer = QHBoxLayout()
         self._restore_btn = QPushButton(st.RESTORE_DEFAULTS)
+        self._restore_btn.setObjectName(_handles.RESTORE_DEFAULTS_BUTTON)
         self._restore_btn.setAutoDefault(False)
         self._restore_btn.clicked.connect(self._on_restore_defaults)
         footer.addWidget(self._restore_btn)

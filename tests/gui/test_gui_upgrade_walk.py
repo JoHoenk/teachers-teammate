@@ -28,11 +28,21 @@ import pytest
 from teachers_teammate.infrastructure.onnx.store import MODELS_DIR_ENV
 from tests.conftest import models_store, skip_no_page_models, skip_no_reader_models
 from tests.e2e import walkthrough
+from tests.e2e._journey_teacher import (
+    INPUT_FOLDER,
+    LEFT_CORRECTIONS,
+    OUTPUT_FOLDER,
+    PNG_NAME,
+    TYPED_WORD,
+    write_inputs,
+)
+from tests.e2e._journey_upgrade import UPGRADE_STEPS
+from tests.e2e._walk import UPGRADE_WALK_S
 
 pytestmark = [pytest.mark.gui]
 
 #: Longer than the child's own watchdog, so the child writes its result before this gives up.
-CHILD_S = walkthrough.UPGRADE_WALK_S + 120.0
+CHILD_S = UPGRADE_WALK_S + 120.0
 
 #: The settings an earlier version writes: the keys this one knows too, one it has dropped
 #: (``correction_prompt``), and no ``check_for_updates``, which that version did not have.
@@ -54,7 +64,7 @@ output = "{output}"
 def _old_root(tmp_path: Path) -> Path:
     """Write what an earlier version leaves: its settings file and its output folder."""
     root = tmp_path / "old-data"
-    output = root / walkthrough.OUTPUT_FOLDER
+    output = root / OUTPUT_FOLDER
     output.mkdir(parents=True)
     (root / "ocr.toml").write_text(OLD_SETTINGS.format(output=output.as_posix()), encoding="utf-8")
     return root
@@ -111,9 +121,7 @@ def test_the_upgrade_walk_passes_on_the_data_of_an_earlier_version(tmp_path: Pat
     code, result, printed = _upgrade_walk(tmp_path, root)
 
     assert result["failed"] == [], printed
-    assert [step["name"] for step in result["steps"]] == [
-        name for name, _method in walkthrough.UPGRADE_STEPS
-    ]
+    assert [step["name"] for step in result["steps"]] == [name for name, _method in UPGRADE_STEPS]
     assert all(step["ok"] for step in result["steps"]), [
         step for step in result["steps"] if not step["ok"]
     ]
@@ -179,7 +187,7 @@ def test_the_correction_a_walk_leaves_is_there_after_the_upgrade(tmp_path: Path)
 
     assert result["failed"] == [], printed
     assert code == 0, printed
-    assert walkthrough.PNG_NAME in result["readings"]["corrections"]
+    assert PNG_NAME in result["readings"]["corrections"]
 
 
 def test_a_lost_correction_fails_the_walk(tmp_path: Path) -> None:
@@ -191,14 +199,14 @@ def test_a_lost_correction_fails_the_walk(tmp_path: Path) -> None:
     root = _old_root(tmp_path)
     first_code, _first, printed = _upgrade_walk(tmp_path, root, "store-first")
     assert first_code == 0, printed
-    left = {walkthrough.PNG_NAME: walkthrough.TYPED_WORD}
-    (root / walkthrough.LEFT_CORRECTIONS).write_text(json.dumps(left), encoding="utf-8")
+    left = {PNG_NAME: TYPED_WORD}
+    (root / LEFT_CORRECTIONS).write_text(json.dumps(left), encoding="utf-8")
 
     code, result, printed = _upgrade_walk(tmp_path, root, "store-second")
 
     assert code == 1, printed
     assert result["failed"][0].startswith("documents: "), result["failed"]
-    assert walkthrough.PNG_NAME in result["failed"][0]
+    assert PNG_NAME in result["failed"][0]
 
 
 def test_old_documents_without_a_stored_result_fail_the_walk(tmp_path: Path) -> None:
@@ -208,8 +216,8 @@ def test_old_documents_without_a_stored_result_fail_the_walk(tmp_path: Path) -> 
     Then   it fails at the documents, as an update that lost the results must
     """
     root = _old_root(tmp_path)
-    documents = root / walkthrough.INPUT_FOLDER
-    walkthrough.write_inputs(documents)
+    documents = root / INPUT_FOLDER
+    write_inputs(documents)
     with (root / "ocr.toml").open("a", encoding="utf-8") as settings:
         settings.write(f'input = "{documents.as_posix()}"\n')
 
@@ -217,7 +225,7 @@ def test_old_documents_without_a_stored_result_fail_the_walk(tmp_path: Path) -> 
 
     assert code == 1, printed
     assert result["failed"][0].startswith("documents: "), result["failed"]
-    assert walkthrough.PNG_NAME in result["failed"][0]
+    assert PNG_NAME in result["failed"][0]
 
 
 def test_a_value_this_version_refuses_fails_before_the_window_is_built(tmp_path: Path) -> None:

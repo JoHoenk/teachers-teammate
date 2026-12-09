@@ -10,6 +10,7 @@ from PySide6.QtGui import QColor, QPixmap, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QGraphicsTextItem
 
+from teachers_teammate.domain.page_layout import Box, Mark
 from teachers_teammate.gui.check._scan_view import ScanPane, ScanView
 from teachers_teammate.texts import check as check_text
 from tests._qt_events import deliver_queued_events
@@ -592,3 +593,33 @@ def test_the_zoom_buttons_zoom_and_show_the_fit_that_is_on(qtbot, page_files: li
 
     pane._fit_page_btn.click()  # a second press keeps the mode instead of unpressing it
     assert pane._fit_page_btn.isChecked()
+
+
+# ── The mark of the sentence under the cursor ─────────────────────────────
+
+
+def _box() -> Box:
+    """The four corners of one line's box, near the top left of a page."""
+    return ((0.1, 0.1), (0.6, 0.1), (0.6, 0.15), (0.1, 0.15))
+
+
+@pytest.mark.gui
+@pytest.mark.criterion("Show_Where_A_Sentence_Was_Read_Follows_The_Cursor")
+def test_the_mark_says_which_page_the_sentence_stands_on(qtbot, page_files: list[Path]) -> None:
+    """
+    Given  a scan of three pages
+    When   the mark of a sentence on the second page is drawn, then one on the third, then none
+    Then   the mark names the page it was drawn on, and nothing is marked once it is taken away
+    """
+    view = _view(qtbot)
+    view.set_pages(page_files)
+    assert view.marked_pages == ()
+
+    view.mark(Mark(polygons=((1, _box()),), confidence=0.9))
+    assert view.marked_pages == (1,)
+
+    view.mark(Mark(polygons=((2, _box()),), confidence=0.9))
+    assert view.marked_pages == (2,)
+
+    view.mark(None)
+    assert view.marked_pages == ()

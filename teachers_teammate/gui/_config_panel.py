@@ -212,6 +212,7 @@ class _ProofreadingDialog(QDialog):
         group = QGroupBox(prompt_text.TASK_TEXT_HEADING)
         vbox = QVBoxLayout(group)
         self._skip_task_text = QCheckBox(prompt_text.SKIP_TASK_TEXT)
+        self._skip_task_text.setObjectName(_handles.SKIP_TASK_TEXT_BOX)
         self._skip_task_text.setToolTip(prompt_text.SKIP_TASK_TEXT_TOOLTIP)
         self._skip_task_text.setChecked(skip_task_text)
         vbox.addWidget(self._skip_task_text)
@@ -400,6 +401,7 @@ class ConfigPanel(QScrollArea):
         level_label = QLabel(win.LEVEL_LABEL)
         level_label.setToolTip(win.LEVEL_TOOLTIP)
         self._correction_level = QComboBox()
+        self._correction_level.setObjectName(_handles.PROOFREADING_LEVEL)
         self._correction_level.addItems(list(LEVELS))
         self._correction_level.setCurrentText(DEFAULTS["correction_level"])
         self._correction_level.setToolTip(win.LEVEL_TOOLTIP)
@@ -445,10 +447,12 @@ class ConfigPanel(QScrollArea):
         self._correction_enabled.setToolTip(win.PROOFREAD_TOOLTIP)
         self._correction_enabled.toggled.connect(self._update_correction_visibility)
         self._correction_prompt_btn = QPushButton(win.OPTIONS_BUTTON)
+        self._correction_prompt_btn.setObjectName(_handles.PROOFREAD_OPTIONS_BUTTON)
         self._correction_prompt_btn.setToolTip(win.PROOFREAD_OPTIONS_TOOLTIP)
         self._correction_prompt_btn.clicked.connect(self._on_configure_correction_prompt)
         v.addLayout(self._checkbox_row(self._correction_enabled, self._correction_prompt_btn))
         self._correction_uses = self._uses_line(SettingsPage.AI_MODELS, FOCUS_PROOFREADING)
+        self._correction_uses.setObjectName(_handles.PROOFREADING_USES)
         v.addWidget(self._correction_uses)
 
         # Content review reads the proofread text, so its rows sit under Proofread.

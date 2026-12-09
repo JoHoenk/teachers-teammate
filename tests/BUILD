@@ -42,10 +42,17 @@ filegroup(
     visibility = ["//docs:__pkg__"],
 )
 
-# The walkthrough, whose USE_CASES mapping names the steps that cover a use case, for the page of
-# test specifications: it is no test file, so no target runs it as one.
+# The journeys, whose CRITERIA mapping names the criteria a step verifies, for the page of test
+# specifications: no journey is a test file, so no target runs one as a test.
 exports_files(
-    ["e2e/walkthrough.py"],
+    [
+        "e2e/_journey_maintenance.py",
+        "e2e/_journey_privacy.py",
+        "e2e/_journey_teacher.py",
+        "e2e/_journey_upgrade.py",
+        "e2e/_journey_worksheets.py",
+        "e2e/walkthrough.py",
+    ],
     visibility = ["//docs:__pkg__"],
 )
 
@@ -464,6 +471,26 @@ py_library(
     name = "request_goldens",
     srcs = ["tools/_request_goldens.py"],
 )
+
+# The walk's files: the entry, the driver that drives the window, and the guards and journeys the
+# entry imports beside itself.  A test that runs a walk mounts all of them.
+_WALK_SRCS = [
+    "e2e/__init__.py",
+    "e2e/_drivers.py",
+    "e2e/_journey_maintenance.py",
+    "e2e/_journey_privacy.py",
+    "e2e/_journey_teacher.py",
+    "e2e/_journey_upgrade.py",
+    "e2e/_journey_worksheets.py",
+    "e2e/_walk.py",
+    "e2e/walkthrough.py",
+]
+
+# What a test of one journey shares: the child process that walks it and the entry it is run by.
+_WALK_RUNNER_SRCS = [
+    "e2e/walk_checked.py",
+    "gui/_walk_runner.py",
+]
 
 # How a test and the walkthrough reach the main window.
 py_library(
@@ -1219,21 +1246,20 @@ app_test(
 
 app_test(
     "harness/test_walkthrough_folder.py",
-    extra_srcs = [
-        "e2e/__init__.py",
-        "e2e/_drivers.py",
-        "e2e/walkthrough.py",
-    ],
+    extra_srcs = _WALK_SRCS,
+    deps = _COMPOSITION_LIB + _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+)
+
+app_test(
+    "harness/test_walkthrough_journeys.py",
+    data = ["//:repo_config"],
+    extra_srcs = _WALK_SRCS,
     deps = _COMPOSITION_LIB + _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
 )
 
 app_test(
     "harness/test_walkthrough_upgrade.py",
-    extra_srcs = [
-        "e2e/__init__.py",
-        "e2e/_drivers.py",
-        "e2e/walkthrough.py",
-    ],
+    extra_srcs = _WALK_SRCS,
     deps = _COMPOSITION_LIB + _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
 )
 
@@ -3294,12 +3320,7 @@ app_test(
     size = "large",
     data = _READER_MODEL_DATA + _PAGE_MODEL_DATA,
     env = _MODEL_ENV,
-    extra_srcs = [
-        "e2e/__init__.py",
-        "e2e/_drivers.py",
-        "e2e/walk_checked.py",
-        "e2e/walkthrough.py",
-    ],
+    extra_srcs = _WALK_SRCS + ["e2e/walk_checked.py"],
     tags = ["walkthrough"],
     deps = _COMPOSITION_LIB + _GUI_DEPS + _PIPELINE_DEPS + [
         ":fake_ollama",
@@ -3316,11 +3337,7 @@ app_test(
     size = "large",
     data = _READER_MODEL_DATA + _PAGE_MODEL_DATA,
     env = _MODEL_ENV,
-    extra_srcs = [
-        "e2e/__init__.py",
-        "e2e/_drivers.py",
-        "e2e/walkthrough.py",
-    ],
+    extra_srcs = _WALK_SRCS,
     tags = ["walkthrough"],
     deps = _COMPOSITION_LIB + _GUI_DEPS + _PIPELINE_DEPS + [
         "//teachers_teammate:gui_layer_lib",
@@ -3328,15 +3345,57 @@ app_test(
     ],
 )
 
+# A journey of its own: a teacher whose text leaves the computer, the questions the run asks, what
+# it sent and what it sent in place of the names and the address.  Its documents are text files, so
+# no reader model is needed; the name model it hides them with is a wheel it unpacks itself.
+app_test(
+    "gui/test_gui_walk_privacy.py",
+    size = "large",
+    data = ["@spacy_xx_ent_wiki_sm//file"],
+    env = {"SPACY_XX_ENT_WIKI_SM": "$(rlocationpath @spacy_xx_ent_wiki_sm//file)"},
+    extra_srcs = _WALK_SRCS + _WALK_RUNNER_SRCS,
+    tags = ["walkthrough"],
+    deps = _COMPOSITION_LIB + _GUI_DEPS + _PIPELINE_DEPS + [
+        ":fake_ollama",
+        "//teachers_teammate:gui_layer_lib",
+        "@ocr_test_dependencies//ollama:pkg",
+        "@ocr_test_dependencies//spacy:pkg",
+    ],
+)
+
+# A journey of its own: the work a teacher does on a correction, the run by hand that replaces a
+# stage, and what the stored results keep and drop.  Its documents are text files, so no reader
+# model is needed.
+app_test(
+    "gui/test_gui_walk_maintenance.py",
+    size = "large",
+    extra_srcs = _WALK_SRCS + _WALK_RUNNER_SRCS,
+    tags = ["walkthrough"],
+    deps = _COMPOSITION_LIB + _GUI_DEPS + _PIPELINE_DEPS + [
+        ":fake_ollama",
+        "//teachers_teammate:gui_layer_lib",
+        "@ocr_test_dependencies//ollama:pkg",
+    ],
+)
+
+# A journey of its own: a worksheet's header, its tasks and its form labels are the same in every
+# document, so a run leaves them alone.  Its documents are text files, so no reader model is needed.
+app_test(
+    "gui/test_gui_walk_worksheets.py",
+    size = "large",
+    extra_srcs = _WALK_SRCS + _WALK_RUNNER_SRCS,
+    tags = ["walkthrough"],
+    deps = _COMPOSITION_LIB + _GUI_DEPS + _PIPELINE_DEPS + [
+        ":fake_ollama",
+        "//teachers_teammate:gui_layer_lib",
+        "@ocr_test_dependencies//ollama:pkg",
+    ],
+)
+
 # What those scripts may import: they also run inside the shipped bundle, which carries no tests.
 app_test(
     "harness/test_walkthrough_imports.py",
-    extra_srcs = [
-        "e2e/__init__.py",
-        "e2e/_drivers.py",
-        "e2e/update_banner.py",
-        "e2e/walkthrough.py",
-    ],
+    extra_srcs = _WALK_SRCS + ["e2e/update_banner.py"],
     deps = _COMPOSITION_LIB,
 )
 

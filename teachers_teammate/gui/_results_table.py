@@ -7,7 +7,7 @@ one reads the document through the service.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, ClassVar
@@ -513,15 +513,19 @@ class ResultsTable(QTableWidget):
         if row is not None:
             self.selectRow(row)
 
-    def select_checked(self) -> None:
-        """Select every row marked as checked, so Export writes just those."""
+    def select_sources(self, source_ids: Sequence[str]) -> None:
+        """Select exactly the rows of *source_ids*, so an action works on those documents."""
         self._select_rows(
             [
                 self._row_by_source[source_id]
-                for source_id in self._queue.checked_source_ids()
+                for source_id in source_ids
                 if source_id in self._row_by_source
             ]
         )
+
+    def select_checked(self) -> None:
+        """Select every row marked as checked, so Export writes just those."""
+        self.select_sources(self._queue.checked_source_ids())
 
     def _select_rows(self, rows: list[int]) -> None:
         """Select exactly *rows*; nothing happens for an empty list."""

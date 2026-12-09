@@ -23,6 +23,9 @@ keys sit in the system keychain, which no uninstaller can enumerate.
 window and plays a teacher, so no test-only code ships in the bundle.  A bundle runs only the
 scripts its build recorded digests for (``teachers_teammate/_build/run_scripts.txt``,
 ``tools/build/run_scripts.py``), so a changed script needs a new build; a source run takes any.
+The script's own folder is importable for the run, for the modules whose digests the same list
+names and no others: the walkthrough imports the driver mounted beside it, and a planted module
+of that name runs no code.
 """
 
 from __future__ import annotations
@@ -30,7 +33,10 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 import hashlib
 import importlib
+import importlib.abc
+import importlib.machinery
 import importlib.metadata
+import importlib.util
 from io import BytesIO
 import json
 import os
@@ -138,22 +144,27 @@ def _root() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
-def _runnable_digests() -> set[str] | None:
-    """Return the digests of the scripts this bundle may run, or ``None`` in a source run.
+def _run_scripts_list() -> list[tuple[str, str]] | None:
+    """Return the ``(digest, name)`` lines of the list of files this bundle may run.
 
-    A frozen bundle without the list returns an empty set: it then runs no script at all.
+    ``None`` in a source run, which runs any script; a frozen bundle without the list returns
+    an empty list, and then runs no script at all.
     """
     if not getattr(sys, "frozen", False):
         return None
     meipass = getattr(sys, "_MEIPASS", None)
     if meipass is None:
-        return set()
+        return []
     try:
         text = (Path(meipass) / RUN_SCRIPTS_RELATIVE).read_text(encoding="utf-8")
     except OSError:
         # No list in the bundle: the build that wrote it is broken, and no script may run.
-        return set()
-    return {fields[0].lower() for line in text.splitlines() if (fields := line.split())}
+        return []
+    return [
+        (fields[0].lower(), fields[1] if len(fields) > 1 else "")
+        for line in text.splitlines()
+        if (fields := line.split())
+    ]
 
 
 def _check_imports() -> str | None:
@@ -843,6 +854,82 @@ def _run_as_main(source: bytes, script: Path) -> None:
             sys.modules["__main__"] = previous
 
 
+class RefusedModule(ImportError):
+    """A module beside a script whose bytes the build's digest list does not name.
+
+    An ``ImportError``, because that is what an import of it is; not a ``ModuleNotFoundError``,
+    so a script's own fallback for a module it cannot find does not swallow the refusal.  The
+    message is the line the result carries.
+    """
+
+    def __init__(self, module: str) -> None:
+        super().__init__(
+            f"this bundle does not run {module}.py: its digest is not listed", name=module
+        )
+
+
+class BesideScriptFinder(importlib.abc.MetaPathFinder, importlib.abc.Loader):
+    """Import a module from a script's own folder, from the bytes the build's list names.
+
+    ``run_script`` puts one of these in front of ``sys.meta_path`` for the run.  A script that
+    lives alone in a folder beside the modules it imports — the walkthrough and its driver in a
+    bundle — reaches them through this, and not by adding the folder to ``sys.path``, which is
+    how a planted module of the driver's name would run code in the signed process.  Only the
+    top-level modules are reached: a submodule would be a file the digest list did not name.
+    """
+
+    def __init__(self, folder: Path, listed: set[tuple[str, str]]) -> None:
+        self._folder = folder
+        self._listed = listed
+        self._sources: dict[str, bytes] = {}
+        self._loaded: set[str] = set()
+
+    def find_spec(
+        self,
+        fullname: str,
+        _path: Iterable[str] | None = None,
+        _target: types.ModuleType | None = None,
+    ) -> importlib.machinery.ModuleSpec | None:
+        """Return the spec of *fullname* when the list holds its digest; refuse it otherwise.
+
+        The folder is the one the script sits in, so the import machinery's own search paths,
+        which the arguments carry, are of no use here.
+        """
+        if "." in fullname:
+            return None
+        try:
+            # Read once: the bytes checked are the bytes that run, as for the script itself.
+            source = (self._folder / f"{fullname}.py").read_bytes()
+        except OSError:
+            # No file of that name beside the script: it is not this folder's to import, and
+            # the finders behind this one answer for it.
+            return None
+        # The name goes with the digest: a listed file under another name would stand in for a
+        # module of that name, a standard one included.
+        if (hashlib.sha256(source).hexdigest(), f"{fullname}.py") not in self._listed:
+            raise RefusedModule(fullname)
+        self._sources[fullname] = source
+        return importlib.util.spec_from_loader(fullname, self)
+
+    def create_module(self, _spec: importlib.machinery.ModuleSpec) -> types.ModuleType | None:
+        """Return ``None``: the import machinery makes the module from the spec."""
+        return None
+
+    def exec_module(self, module: types.ModuleType) -> None:
+        """Run the bytes checked in :meth:`find_spec` as *module*."""
+        source = self._sources.pop(module.__name__)
+        script = self._folder / f"{module.__name__}.py"
+        module.__file__ = str(script)
+        self._loaded.add(module.__name__)
+        exec(compile(source, str(script), "exec"), module.__dict__)
+
+    def forget(self) -> None:
+        """Drop the modules this finder loaded: they belong to the run that is over."""
+        for name in self._loaded:
+            sys.modules.pop(name, None)
+        self._loaded.clear()
+
+
 def run_script(script: Path, out_path: Path, args: list[str]) -> int:
     """Run *script* in this process as ``__main__``; 0 when what it checked passed.
 
@@ -850,6 +937,11 @@ def run_script(script: Path, out_path: Path, args: list[str]) -> int:
     update banner CI walks the installed app with.  Any other file would be arbitrary code with
     the app's privileges, so it is refused with exit 2 and the result says why.  A source run
     takes any script.
+
+    The script's own folder is importable for the run for the modules the same list names, and
+    from the bytes that were checked; a module beside the script whose digest is not listed is
+    refused the same way.  A folder on ``sys.path`` would make every file in it importable, so
+    neither a bundle nor a source run has it there.
 
     The script writes the result file itself.  This runner adds to it when the script failed
     without saying so (an exception that got away, an exit with a message) and writes it when
@@ -873,10 +965,10 @@ def run_script(script: Path, out_path: Path, args: list[str]) -> int:
     # Read once: the bytes that were checked are the bytes that run, so the file cannot be
     # swapped between the check and the run.
     source = script.read_bytes()
-    runnable = _runnable_digests()
-    if runnable is not None:
+    listed = _run_scripts_list()
+    if listed is not None:
         digest = hashlib.sha256(source).hexdigest()
-        if digest not in runnable:
+        if digest not in {one for one, _name in listed}:
             _write_result(
                 out_path,
                 {
@@ -885,6 +977,9 @@ def run_script(script: Path, out_path: Path, args: list[str]) -> int:
                 },
             )
             return 2
+    finder = None if listed is None else BesideScriptFinder(script.resolve().parent, set(listed))
+    if finder is not None:
+        sys.meta_path.insert(0, finder)
     previous = sys.argv
     sys.argv = [str(script), str(out_path), *args]
     code = 0
@@ -893,6 +988,9 @@ def run_script(script: Path, out_path: Path, args: list[str]) -> int:
         _run_as_main(source, script)
     except SystemExit as exc:
         code, message = _script_exit(exc)
+    except RefusedModule as exc:
+        _write_result(out_path, {"ok": False, "failed": [str(exc)]})
+        return 2
     except BaseException as exc:  # noqa: BLE001 — anything the script raises is its failure
         _add_failure(
             out_path,
@@ -902,6 +1000,9 @@ def run_script(script: Path, out_path: Path, args: list[str]) -> int:
         return 1
     finally:
         sys.argv = previous
+        if finder is not None:
+            sys.meta_path.remove(finder)
+            finder.forget()
     if message:
         _add_failure(out_path, f"exit: {message}", {})
     elif not out_path.is_file():

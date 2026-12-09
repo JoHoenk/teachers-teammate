@@ -38,7 +38,8 @@ PRIVATE_USERS = frozenset(
     {
         "tests/services/test_freshness.py",
         "tests/services/test_exchange_schemas.py",
-        "tests/e2e/walkthrough.py",
+        "tests/e2e/_journey_teacher.py",
+        "tests/e2e/_walk.py",
         "tests/fakes/fake_ollama.py",
         "tests/harness/test_fake_ollama.py",
         "tests/services/test_exchange_corrector.py",

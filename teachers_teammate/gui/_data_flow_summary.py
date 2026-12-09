@@ -22,7 +22,7 @@ from ..domain.data_location import (
 )
 from ..texts import main_window as win
 from ..texts import privacy
-from . import _html, _theme
+from . import _handles, _html, _theme
 
 #: The tone of each level: green keeps everything on this machine, red sends names.
 _LEVEL_TONES = {
@@ -146,6 +146,7 @@ class DataFlowSummary(QFrame):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.setObjectName(_handles.DATA_FLOW_SUMMARY)
         self.setFrameShape(QFrame.Shape.StyledPanel)
         self.setToolTip(privacy.DATA_FLOW_TOOLTIP)
         layout = QVBoxLayout(self)
@@ -158,6 +159,10 @@ class DataFlowSummary(QFrame):
         self._body.setWordWrap(True)
         layout.addWidget(self._title)
         layout.addWidget(self._body)
+
+    def body(self) -> str:
+        """Return the verdict and the advice as rich text, as the box shows them."""
+        return self._body.text()
 
     def set_flow(self, flow: DataFlow) -> None:
         """Re-render for *flow*."""

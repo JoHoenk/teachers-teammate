@@ -947,6 +947,108 @@ def test_run_script_runs_the_bytes_it_checked(tmp_path: Path, monkeypatch) -> No
     assert out.read_text(encoding="utf-8") == '{"ok": true}'
 
 
+def test_run_script_imports_a_module_beside_the_script_the_bundle_lists(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """
+    Given  a frozen bundle that lists a script and the module beside it
+    When   the script imports that module
+    Then   the run passes, and it was the file beside the script that ran
+    """
+    import hashlib  # noqa: PLC0415
+    import sys  # noqa: PLC0415
+
+    module = tmp_path / "_drivers.py"
+    module.write_text("VALUE = 'the module beside the script'\n", encoding="utf-8")
+    script = _script(
+        tmp_path,
+        "import pathlib, sys, _drivers\n"
+        "pathlib.Path(sys.argv[1]).write_text(_drivers.VALUE, encoding='utf-8')\n",
+    )
+    out = tmp_path / "e2e.json"
+    _frozen_bundle(
+        monkeypatch,
+        tmp_path / "bundle",
+        "".join(
+            f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n"
+            for path in (script, module)
+        ),
+    )
+    meta_path = list(sys.meta_path)
+
+    assert frozen_modes.run_script(script, out, []) == 0
+
+    assert out.read_text(encoding="utf-8") == "the module beside the script"
+    assert sys.meta_path == meta_path
+    # The module belonged to the run: a later run of another script imports it again.
+    assert "_drivers" not in sys.modules
+
+
+def test_run_script_refuses_a_module_beside_the_script_the_bundle_does_not_list(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """
+    Given  a frozen bundle that lists the walkthrough, and another ``_drivers.py`` beside it
+    When   the walkthrough imports the driver
+    Then   the run stops with 2, the result names the module, and the planted one never ran
+    """
+    import hashlib  # noqa: PLC0415
+    import sys  # noqa: PLC0415
+
+    marker = tmp_path / "planted-ran.txt"
+    planted = tmp_path / "_drivers.py"
+    planted.write_text(
+        f"import pathlib\npathlib.Path({str(marker)!r}).write_text('ran', encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+    script = _script(tmp_path, "import _drivers\n" + _writes_the_result('{"ok": true}'))
+    out = tmp_path / "e2e.json"
+    _frozen_bundle(
+        monkeypatch,
+        tmp_path / "bundle",
+        f"{hashlib.sha256(script.read_bytes()).hexdigest()}  walk.py\n",
+    )
+    meta_path = list(sys.meta_path)
+
+    assert frozen_modes.run_script(script, out, []) == 2
+
+    result = json.loads(out.read_text(encoding="utf-8"))
+    assert result["ok"] is False
+    assert result["failed"] == ["this bundle does not run _drivers.py: its digest is not listed"]
+    assert not marker.exists()
+    assert sys.meta_path == meta_path
+
+
+def test_run_script_refuses_a_listed_file_under_another_name(tmp_path: Path, monkeypatch) -> None:
+    """
+    Given  a frozen bundle that lists a script and ``_drivers.py``, and a copy of the driver beside
+           the script under the name of another module
+    When   the script imports that other name
+    Then   the run stops with 2, since the digest is listed for another name
+    """
+    import hashlib  # noqa: PLC0415
+
+    module = tmp_path / "_drivers.py"
+    module.write_text("VALUE = 'listed'\n", encoding="utf-8")
+    (tmp_path / "_other.py").write_bytes(module.read_bytes())
+    script = _script(tmp_path, "import _other\n" + _writes_the_result('{"ok": true}'))
+    out = tmp_path / "e2e.json"
+    _frozen_bundle(
+        monkeypatch,
+        tmp_path / "bundle",
+        "".join(
+            f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n"
+            for path in (script, module)
+        ),
+    )
+
+    assert frozen_modes.run_script(script, out, []) == 2
+
+    assert json.loads(out.read_text(encoding="utf-8"))["failed"] == [
+        "this bundle does not run _other.py: its digest is not listed"
+    ]
+
+
 def test_run_script_runs_the_script_as_main(tmp_path: Path) -> None:
     """
     Given  a script that defines a dataclass and checks its own name

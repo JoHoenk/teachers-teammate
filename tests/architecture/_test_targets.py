@@ -70,18 +70,23 @@ def _values(tree: ast.Module) -> dict[str, ast.expr]:
     return found
 
 
-def _labels(node: ast.expr, values: dict[str, ast.expr]) -> frozenset[str]:
-    """Return every string a dep expression of *node* holds, following module-level names."""
+def _strings(node: ast.expr, values: dict[str, ast.expr]) -> tuple[str, ...]:
+    """Return the strings an expression of *node* holds, in order, following module-level names."""
     if isinstance(node, ast.Constant):
-        return frozenset({str(node.value)})
+        return (str(node.value),)
     if isinstance(node, ast.Name):
         assigned = values.get(node.id)
-        return frozenset() if assigned is None else _labels(assigned, values)
+        return () if assigned is None else _strings(assigned, values)
     if isinstance(node, ast.List | ast.Tuple):
-        return frozenset().union(*(_labels(item, values) for item in node.elts))
+        return tuple(one for item in node.elts for one in _strings(item, values))
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
-        return _labels(node.left, values) | _labels(node.right, values)
-    return frozenset()
+        return _strings(node.left, values) + _strings(node.right, values)
+    return ()
+
+
+def _labels(node: ast.expr, values: dict[str, ast.expr]) -> frozenset[str]:
+    """Return every string a dep expression of *node* holds, following module-level names."""
+    return frozenset(_strings(node, values))
 
 
 def calls() -> dict[str, Target]:
@@ -101,7 +106,7 @@ def calls() -> dict[str, Target]:
         found[name_of(src)] = Target(
             src=src,
             labels=frozenset() if deps is None else _labels(deps, values),
-            extra_srcs=tuple(ast.literal_eval(extra)) if extra else (),
+            extra_srcs=_strings(extra, values) if extra else (),
             tags=tuple(ast.literal_eval(tags)) if tags else (),
         )
     return found

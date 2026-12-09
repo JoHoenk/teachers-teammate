@@ -141,9 +141,13 @@ def test_walkthrough_fetches_a_missing_tag(
     Given  a shallow or a full checkout without the tag
     When   the tag's walkthrough is written
     Then   the tag is fetched, with a depth only where the checkout is shallow already, and the
-           script and its driver are written through the checkout's filters
+           script and the modules it imports from beside itself are written through the
+           checkout's filters
     """
-    git = _Git({"walkthrough.py": b"walk\r\n", "_drivers.py": b"drive\r\n"}, shallow=shallow)
+    git = _Git(
+        {"walkthrough.py": b"walk\r\n", "_drivers.py": b"drive\r\n", "_walk.py": b"steps\r\n"},
+        shallow=shallow,
+    )
     monkeypatch.setattr(latest_release.subprocess, "run", git)
 
     script = latest_release.walkthrough("v0.6.0", tmp_path / "old")
@@ -151,6 +155,7 @@ def test_walkthrough_fetches_a_missing_tag(
     assert script == tmp_path / "old" / "walkthrough.py"
     assert script.read_bytes() == b"walk\r\n"
     assert (tmp_path / "old" / "_drivers.py").read_bytes() == b"drive\r\n"
+    assert (tmp_path / "old" / "_walk.py").read_bytes() == b"steps\r\n"
     fetch = ["fetch", "--no-tags", *depth, "origin", "refs/tags/v0.6.0:refs/tags/v0.6.0"]
     assert fetch in git.calls
     assert ["cat-file", "--filters", "refs/tags/v0.6.0:tests/e2e/walkthrough.py"] in git.calls

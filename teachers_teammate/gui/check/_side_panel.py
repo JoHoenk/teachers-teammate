@@ -72,7 +72,14 @@ from ...domain.proofreading.review import CHANGE_CATEGORIES
 from ...texts import check as check_txt
 from ...texts import review as txt
 from .. import _html, _theme
-from .._handles import CHECK_COUNTS, ITEM_LIST
+from .._handles import (
+    CARD_PUT_BACK,
+    CARD_TAKE_OUT,
+    CARD_WORDS,
+    CHECK_COUNTS,
+    CONTENT_REPORT,
+    ITEM_LIST,
+)
 from . import _style
 from ._flow import FlowLayout
 from ._masking import Masking
@@ -543,6 +550,7 @@ class _Card(QFrame):
     def _build_text(self, layout: QVBoxLayout) -> None:
         """Add the scrolling text of the card: what changed, and why."""
         self._title = _wrapped_label()
+        self._title.setObjectName(CARD_WORDS)
         title_font = self._title.font()
         title_font.setBold(True)
         self._title.setFont(title_font)
@@ -573,7 +581,9 @@ class _Card(QFrame):
     def _build_buttons(self, layout: QVBoxLayout) -> None:
         """Add the row of buttons and the field for the words to write instead."""
         self.take_out = QPushButton(check_txt.TAKE_OUT)
+        self.take_out.setObjectName(CARD_TAKE_OUT)
         self.put_back = QPushButton(check_txt.PUT_BACK)
+        self.put_back.setObjectName(CARD_PUT_BACK)
         self.use_suggestion = QPushButton(check_txt.USE_SUGGESTION)
         self.take_out_all = QPushButton(check_txt.TAKE_OUT_ALL)
         # The row keeps the width of *Take out all* while it is not shown, so the card is as wide
@@ -876,6 +886,7 @@ class SidePanel(QWidget):
     def _build_content_page(self) -> QWidget:
         """Return the tab that shows the content review, read-only."""
         self._content_view = QTextBrowser()
+        self._content_view.setObjectName(CONTENT_REPORT)
         self._content_view.setOpenExternalLinks(False)
         return self._content_view
 

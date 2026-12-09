@@ -1,14 +1,15 @@
-"""What the scripts CI injects into a bundle may import: only what the bundle carries.
+"""What the files CI injects into a bundle may import: only what the bundle carries.
 
 ``tests/e2e/walkthrough.py`` and ``tests/e2e/update_banner.py`` run inside the app's own process,
 and in the bundle that process holds the app's modules, Qt, Pillow and python-docx — no test
-framework, no ``QtTest``, nothing of ``tests``.  So the imports of each script are a closed list,
+framework, no ``QtTest``, nothing of ``tests``.  So the imports of each file are a closed list,
 and a new one is a conscious edit of this file: the first bundle run proves it is there.
 
-The one exception is the module beside the walkthrough: ``tests/e2e/_drivers.py`` drives the main
-window, the walkthrough imports it as a module of its package in a checkout and as a file beside
-itself in a bundle, and the container mount carries it (``tools/packaging/test_deb_install.sh``).
-It is held to the same list as the scripts, so it can be no nest of test code either.
+The exception is the folder's own modules: the driver that drives the main window and the walk's
+guards and journeys.  A script imports them as modules of its package in a checkout and by their
+plain names in a bundle, where the container mount carries them
+(``tools/packaging/test_deb_install.sh``).  They are held to the same list as the scripts, so
+none of them can be a nest of test code either.
 """
 
 from __future__ import annotations
@@ -24,12 +25,22 @@ SCRIPTS = [
     _E2E / "update_banner.py",
 ]
 
-#: The module a bundle mounts beside the walkthrough, which imports it.
-DRIVER = _E2E / "_drivers.py"
+#: The modules a bundle mounts beside the scripts, which the scripts import.
+MODULES = [
+    _E2E / "_drivers.py",
+    _E2E / "_journey_maintenance.py",
+    _E2E / "_journey_privacy.py",
+    _E2E / "_journey_teacher.py",
+    _E2E / "_journey_upgrade.py",
+    _E2E / "_journey_worksheets.py",
+    _E2E / "_walk.py",
+]
 
-#: What a script may import from ``tests``: the driver, by the two names it goes under — its
-#: package path in a checkout and Bazel, its plain name beside the script in a bundle.
-SIBLINGS = frozenset({"tests.e2e._drivers", "_drivers"})
+#: What a script may import from ``tests``: those modules, each by the two names it goes under —
+#: its package path in a checkout and Bazel, its plain name beside the script in a bundle.
+SIBLINGS = frozenset(
+    name for module in MODULES for name in (f"tests.e2e.{module.stem}", module.stem)
+)
 
 #: The standard library the bundle carries.  ``collections.abc`` and
 #: ``typing`` are here for the type annotations every module of the app uses.
@@ -42,6 +53,10 @@ STDLIB = frozenset(
         "ctypes",
         "dataclasses",
         "faulthandler",
+        "hashlib",
+        "importlib",
+        "importlib.util",
+        "io",
         "json",
         "logging",
         "os",
@@ -54,7 +69,10 @@ STDLIB = frozenset(
         "tomllib",
         "traceback",
         "typing",
+        "urllib",
+        "urllib.request",
         "winreg",
+        "zipfile",
     }
 )
 
@@ -93,7 +111,7 @@ def test_the_scripts_import_only_what_the_bundle_carries() -> None:
     When   the imports of each are read
     Then   every one of them is a module the shipped bundle holds
     """
-    for script in [*SCRIPTS, DRIVER]:
+    for script in [*SCRIPTS, *MODULES]:
         tree = ast.parse(script.read_text(encoding="utf-8"), filename=str(script))
 
         assert _imported(tree), f"{script.name} imports nothing?"

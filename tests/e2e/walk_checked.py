@@ -5,16 +5,19 @@ walk that hangs or aborts ends its own process and leaves a result for the test 
 same walk in the test's process would end the whole test run.  Not part of the bundle: the bundle
 runs ``walkthrough.py`` alone.
 
-    python -m tests.e2e.walk_checked <fault> <result.json>
+    python -m tests.e2e.walk_checked <fault> <result.json> [--journey <name>]
+
+Every further argument goes to the walk itself, so ``--journey`` and its like reach it here too.
 
 ``plain`` breaks nothing and then checks that no thread of Python's is left running; exit code 3
 says one is.  ``proofreading`` breaks nothing either and lets the run proofread against
-:class:`~tests.fakes.fake_ollama.FakeOllama`, which stays open for the whole walk.
+:class:`~tests.fakes.fake_ollama.FakeOllama`, which stays open for the whole walk; the models it
+serves are the journey's (:data:`MODELS`), so a journey about sending text away gets a cloud tag.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 import sys
 import threading
 
@@ -26,6 +29,7 @@ from teachers_teammate.gui._run_start import RunStartController
 from teachers_teammate import composition
 from teachers_teammate.texts import dialogs as dlg
 from tests.e2e import walkthrough
+from tests.e2e._walk import ProofreadingSetup, Walk
 from tests.fakes.fake_ollama import FakeOllama, ProofreadingAnswers
 
 LEFT_RUNNING = 3
@@ -38,6 +42,18 @@ HANG_WALK_S = 60.0
 PROOFREADING_MODEL = "walkthrough-proofreader:1b"
 #: The second model the compare window asks beside it; it writes another word in the same place.
 COMPARE_MODEL = "walkthrough-second:1b"
+
+#: The privacy journey's model: a cloud tag makes the proofreading step *online*
+#: (``domain/data_location.classify_ollama``) while the stand-in itself stays on this computer,
+#: which is the question that journey walks.
+PRIVACY_MODEL = "walkthrough-proofreader:cloud"
+PRIVACY_COMPARE_MODEL = "walkthrough-second:cloud"
+
+#: The models the stand-in serves for each journey, by the name ``--journey`` takes; a journey
+#: that names none gets :data:`PROOFREADING_MODEL` and :data:`COMPARE_MODEL`.
+MODELS: dict[str, tuple[str, str]] = {
+    "privacy": (PRIVACY_MODEL, PRIVACY_COMPARE_MODEL),
+}
 
 #: The servers a walk talks to, kept open for as long as the walk runs.
 _SERVERS: list[FakeOllama] = []
@@ -88,21 +104,31 @@ def _slot_raises() -> None:
     RunController._set_steps_done = broken  # ty: ignore[invalid-assignment]
 
 
-def _proofreading() -> walkthrough.ProofreadingSetup:
+def _journey_of(walked: Sequence[str]) -> str:
+    """Return the journey *walked* names; without ``--journey`` the walk runs the teacher's."""
+    for index, argument in enumerate(walked):
+        if argument == "--journey" and index + 1 < len(walked):
+            return walked[index + 1]
+        if argument.startswith("--journey="):
+            return argument.split("=", 1)[1]
+    return walkthrough.TEACHER_NAME
+
+
+def _proofreading(journey: str) -> ProofreadingSetup:
     """Answer the proofreading like a model would, and let the walk work with the changed text."""
+    model, compare = MODELS.get(journey, (PROOFREADING_MODEL, COMPARE_MODEL))
     server = FakeOllama()
     _SERVERS.append(server)
-    server.install(PROOFREADING_MODEL)
-    server.install(COMPARE_MODEL)
-    setup = walkthrough.ProofreadingSetup(
-        url=server.url, model=PROOFREADING_MODEL, compare_model=COMPARE_MODEL
-    )
+    server.install(model)
+    server.install(compare)
+    setup = ProofreadingSetup(url=server.url, model=model, compare_model=compare)
     server.answer_chats(
         ProofreadingAnswers(
             last_word=setup.word,
             last_words=((setup.compare_model, setup.compare_word),),
             explanation=setup.explanation,
             category=setup.category,
+            report=setup.report,
         )
     )
     return setup
@@ -116,7 +142,7 @@ def _hangs() -> None:
         time.sleep(3600)
 
     composition.PpOcrProcessor = stuck  # ty: ignore[invalid-assignment]
-    walkthrough.WALK_S = HANG_WALK_S
+    Walk.TIMEOUT_S = HANG_WALK_S
 
 
 FAULTS: dict[str, Callable[[], None]] = {
@@ -133,13 +159,13 @@ PROOFREADING = "proofreading"
 
 
 def main(argv: list[str]) -> int:
-    """Break what *argv* names, walk, and return the walk's exit code."""
-    fault, out = argv
-    proofreading = _proofreading() if fault == PROOFREADING else None
+    """Break what *argv* names, walk it as the rest of *argv* asks, and return the walk's exit code."""
+    fault, out, *walked = argv
+    proofreading = _proofreading(_journey_of(walked)) if fault == PROOFREADING else None
     if fault != PROOFREADING:
         FAULTS[fault]()
     before = set(threading.enumerate())
-    code = walkthrough.main([out], proofreading=proofreading)
+    code = walkthrough.main([out, *walked], proofreading=proofreading)
     if fault == "plain" and code == 0 and set(threading.enumerate()) - before:
         return LEFT_RUNNING
     return code

@@ -41,7 +41,7 @@ folder; each folder has one `test_suite` on that tag, and `fast_tests` is `domai
 | `services/` | `application` and the CLI |
 | `architecture/` | the scanners and ratchets over the tree and the suite |
 | `release/` | build, packaging, licences, locks |
-| `harness/` | the walkthrough scripts and the suite's own doubles |
+| `harness/` | what the walk's scripts may import, and the suite's own doubles |
 | `gui/`, `integration/`, `tools/` | the same as before |
 
 `test_a_layer_folder_holds_no_test_of_a_layer_above_it` fails when a test sits in a folder below
@@ -209,54 +209,86 @@ bazel test //tests:test_evaluation_machines //tests:test_evaluation_convert_v1 -
 
 ---
 
-## The app walkthrough
+## The journeys
 
-`tests/e2e/walkthrough.py` plays a teacher in the real main window. It writes an `ocr.toml` and
-three input files (PNG, scanned PDF, TXT), builds the window the app builds, and clicks through:
-choosing the folder, a run, the Check tab, a correction, a DOCX export, a cached second run, both
-Stop clicks, closing and reopening, every settings window, and shutdown. Each step checks what a
-teacher would see (queue rows, stored texts, Word files, run summaries); the first failure ends the
-walk, naming the step and what it waited for.
+`tests/e2e/walkthrough.py` plays a teacher in the real main window, one journey at a time. It writes
+that journey's settings and input files, builds the window the app builds, and clicks through what
+the journey is about. Each step checks what a teacher would see: the rows of the queue, the Check
+tab, the stored texts, the Word files on disk, the summary of a run. The first failure ends that
+journey's walk, naming the step and what it waited for; every other journey is a walk of its own and
+fails on its own.
+
+What the journeys share is `tests/e2e/_walk.py`: the guards, the waiting and the `Walk` base class. A
+journey is a `Journey` — name, settings, inputs, steps, criteria, needs — in a module of its own.
+`--journey` chooses it and names `teacher` when it names none, so the call CI makes is the one it
+always made; the result says which journey was walked.
+
+| Journey | Needs | Where it runs |
+| --- | --- | --- |
+| `teacher` | `reader_models`, `proofreading` | the gate, every bundle build, every install job |
+| `upgrade` | `reader_models`, `network` | the gate, every install job after the update |
+| `privacy` | `proofreading`, `name_model` | the gate |
+| `maintenance` | `proofreading` | the gate |
+| `worksheets` | `proofreading` | the gate |
+
+A *need* is what the machine has to have: the reader models of `tests/conftest.py`, a server that
+proofreads, the name model `xx_ent_wiki_sm`, or the network an add-on install reads. Which criterion
+sits on which step is a journey's `CRITERIA`; {doc}`Test Specifications by Use Case <test_specs>`
+lists the steps (`<journey>/<step>`) by requirement. The name model's wheel goes onto the path of the
+walk, so the `privacy` journey checks it against the digest `MODULE.bazel` pins before it unpacks it.
 
 **Guards.** An unexpected dialog is declined and recorded; an unexpected window is closed and
 recorded with its title and text; an exception in a slot fails its step; warnings and Qt messages
 are collected. A watchdog ends a hung walk with a result holding every thread's stack (`hang`)
-before the CI job's limit. All guards live in the script, so a bundle reports like a test run.
+before the CI job's limit. All guards live in `_walk.py`, so a bundle reports like a test run.
 
 **Waiting.** A run is over when the summary has arrived and the window has taken it in; Stop is
 clicked at a fixed point of the worker, not on a timer. Text read from the drawn pages is compared
 with a slack of one character in eight (the reader picks CPU kernels per machine); typed text and
 the text file are compared exactly.
 
-**Result.** One JSON file (steps, dialogs, exceptions, warnings, Qt messages, readings, screenshots,
-platform, versions), written on failure too. Exit 0 only when every step passed.
+**Result.** One JSON file (journey, steps, dialogs, exceptions, warnings, Qt messages, readings,
+screenshots, platform, versions), written on failure too. Exit 0 only when every step passed.
 
 ### From source
 
 ```bash
-bazel test //tests:test_gui_main_walkthrough --test_output=errors
+bazel test //tests:test_gui_main_walkthrough --test_output=errors   # the teacher's journey
+bazel test //tests:test_gui_walk_privacy --test_output=errors       # one journey
+bazel test //tests:walkthrough_tests --test_output=errors           # all of them
 ```
 
-Links the real models via `models_store(tmp_path)` and calls `walkthrough.main`, the bundle
-runner's entry point. Each walk runs in its own process (`tests/e2e/walk_checked.py`). Further
-tests break one thing each and check the report: a raising reader, an unexpected dialog or window,
-a raising slot, a reader that never returns, a saved config; the plain walk also checks that no
-thread is left running. The target is `large`.
+A test names its journey with `--journey` (the teacher's when it names none), links the models that
+journey needs via `models_store(tmp_path)`, and calls `walkthrough.main`, the bundle runner's entry
+point. Each walk runs in its own process (`tests/e2e/walk_checked.py`); the targets are `large`. A
+journey whose needs name `proofreading` gets `FakeOllama` behind `ProofreadingAnswers` — the privacy
+journey's model carries a cloud tag, so the app takes the step for an online service and asks before
+the run, while nothing leaves the machine.
 
-One walk runs with proofreading on: the settings name a model on `127.0.0.1` and `FakeOllama`
+The teacher's walk is the work of the whole app on three documents (PNG, scanned PDF, TXT): choosing
+the folder, a run, the Check tab, the sentence under the cursor, a correction and its card, the
+checked mark and its export, a DOCX export, a cached second run, both Stop clicks, closing during a
+run, closing and reopening, every settings window, and shutdown. Further tests break one thing each
+and check the report: a raising reader, an unexpected dialog or window, a raising slot, a reader that
+never returns, a saved config; the plain walk also checks that no thread is left running.
+
+One of its walks runs with proofreading on: the settings name a model on `127.0.0.1` and `FakeOllama`
 answers the exchange (`ProofreadingAnswers`). The walk reads and ticks the items in the Check tab,
 finds the model's word in the Word file, and spoils a stored review, which the app must drop with a
 logged warning (`application/documents/_merged.py`). It also compares that model with a second one
 that writes another word in the same place: one disagreement in *Changes*, the answer under
 `compare/`, a verdict under `compare_marks/`, and *Use for proofreading* in the settings file and
-back. The
-bundle walk never has proofreading on.
+back. The bundle walk never has proofreading on.
 
 ### Against a bundle
 
 `--_run_script` runs the script inside the app, so a bundle runs the script from its own commit.
-A bundle runs only the scripts its build recorded digests for (`tools/build/run_scripts.py`): the
-walkthrough and the update banner. Any other file is refused with exit 2 and the result says why.
+A bundle runs only the files its build recorded digests for (`tools/build/run_scripts.py`): the
+walkthrough, the update banner, and the modules they import from beside themselves, such as
+`tests/e2e/_drivers.py`. Any other file is refused with exit 2 and the result says why. The
+script's folder is importable for the run for those digests and no others, from the bytes the
+build checked, so a planted module of a driver's name runs no code — which is why no script adds
+its folder to `sys.path`.
 
 ```bash
 gh run download <run-id> -n teachers-teammate-linux    # then unpack
@@ -276,13 +308,14 @@ such as the data root an earlier version left, is never removed.
 
 ### Over the data an earlier version left
 
-`--after-upgrade <root>` checks the folder an earlier version left instead of playing teacher: it
-reads the settings file that version wrote and fails on a notice this version gives about it,
-builds the real window on the folder and fails if the app copies the file aside as broken, queues
-the documents the old run listed, and runs them. It fails when none of those documents has a stored
-result, when a stored text or a teacher's correction is gone, when the log holds an `ERROR` line or
-a traceback, or when the settings file lost a value it held. A stored result comes back unless `READER_VERSION` or `AUTO_VERSION` asks for
-a new reading; a review that no longer fits is dropped with a warning, as everywhere else.
+`--after-upgrade <root>` walks the `upgrade` journey, which checks the folder an earlier version
+left instead of playing teacher: it reads the settings file that version wrote and fails on a notice
+this version gives about it, builds the real window on the folder and fails if the app copies the
+file aside as broken, queues the documents the old run listed, and runs them. It fails when none of
+those documents has a stored result, when a stored text or a teacher's correction is gone, when the
+log holds an `ERROR` line or a traceback, or when the settings file lost a value it held. A stored
+result comes back unless `READER_VERSION` or `AUTO_VERSION` asks for a new reading; a review that no
+longer fits is dropped with a warning, as everywhere else.
 
 The add-on folder is the one the old version filled: a folder the update made outdated shows
 `ADDONS_OUTDATED` in readiness, and the walk clicks *Update add-ons* on the Settings window's
@@ -292,7 +325,8 @@ never removes one that was there before.
 
 ### Platform steps
 
-`PLATFORM_STEPS` adds steps for one system's behaviour, each after a given step:
+`PLATFORM_STEPS` (`tests/e2e/_journey_teacher.py`) adds steps to the teacher's journey for one
+system's behaviour, each after a given step:
 
 - `export-held-open` (Windows): a Word file held open without sharing while the queue is exported
   over it — one notice, the other files written, the held file untouched.
@@ -304,10 +338,11 @@ never removes one that was there before.
 
 ### In CI
 
-Every bundle build runs the walk on the build machine (`xvfb-run` on Linux), and every install job
-on the installed copy: the `.deb` in ubuntu:24.04, ubuntu:26.04 and debian:13, the `.app` on macOS
-15 and 26, the setup on Windows Server 2022 and 2025. Containers walk a second time under
-`weston --backend=headless` and require `platform: wayland` in the result.
+Every journey runs from source in the `walkthrough` group of the gate. A bundle runs the `teacher`
+journey: on the build machine (`xvfb-run` on Linux), and every install job on the installed copy —
+the `.deb` in ubuntu:24.04, ubuntu:26.04 and debian:13, the `.app` on macOS 15 and 26, the setup on
+Windows Server 2022 and 2025. Containers walk a second time under `weston --backend=headless` and
+require `platform: wayland` in the result.
 
 Each of the three install jobs also upgrades from the newest published release. Before the update,
 that release walks its own window with the walkthrough of its tag
@@ -324,11 +359,21 @@ an install job `e2e-old.json` and `e2e-upgrade.json`, each with its `-shots/`, f
 version's walk and the one over its data). The build job walks after uploading the packages, so a
 failed walk never costs a platform its installers.
 
-### Adding a step
+### Adding a journey or a step
 
-One method on `Walk` and one row in `STEPS` (`tests/e2e/walkthrough.py`), or in `PROOFREADING_STEPS`
-(needs a model behind it) or `PLATFORM_STEPS`, each with the step it follows; the steps of the walk
-over an earlier version's data are `UPGRADE_STEPS`.
+A journey is a module `tests/e2e/_journey_<name>.py` holding a `Walk` subclass whose `JOURNEY` says
+what it is: its `name`, the `settings` and `inputs` it hands its folder, its `steps`, the `CRITERIA`
+it verifies, and its `needs`. Copy the nearest one, register it in `walkthrough.py:JOURNEYS`, and
+give it a target `tests/gui/test_gui_walk_<name>.py` (`large`, tag `walkthrough`, one call of
+`tests/gui/_walk_runner.py:assert_journey_passes`) — one target per
+journey, so a failing journey costs the others nothing. A module of the folder joins three lists:
+`tools/build/run_scripts.py:MODULES` (a bundle runs only the files its build recorded digests for),
+`tests/harness/test_walkthrough_imports.py` (what a bundle may import) and `tests:BUILD`'s
+`_WALK_SRCS`; `//docs:test_specs_rst` reads the journey's module for its `--walkthrough`.
+
+A step is one method on the journey's walk and one row in its `STEPS` (or in `PROOFREADING_STEPS`,
+which needs a model behind it, or in `PLATFORM_STEPS`), each with the step it follows; the steps of
+the walk over an earlier version's data are `UPGRADE_STEPS`.
 
 - Click through `_handles` (the window's own reads go through
   `tests/e2e/_drivers.py:MainWindowDriver`); declare expected dialogs with `self._answers.expect`
@@ -337,10 +382,10 @@ over an earlier version's data are `UPGRADE_STEPS`.
 - Wait with `_settle` (a condition with a deadline) or `_wait_run`, never sleep.
 - New settings go into `write_settings`, new input files into `write_inputs`.
 
-**Imports.** The bundle has no test framework: the walkthrough, its driver beside it and the update
-banner's script may import only the standard library, Qt, Pillow, python-docx and
-`teachers_teammate` (`tests/harness/test_walkthrough_imports.py`). A container mounts the
-walkthrough and `_drivers.py` beside it, so the mount list grows with a new module of its own.
+**Imports.** The bundle has no test framework: the walkthrough, the journey and driver modules
+beside it and the update banner's script may import only the standard library, Qt, Pillow,
+python-docx and `teachers_teammate` (`tests/harness/test_walkthrough_imports.py`). A container mounts
+`tests/e2e/` whole, so a new module of the folder is there without a mount list.
 
 ---
 
@@ -386,12 +431,12 @@ Then   <the expected outcome>
 
 A `Criterion` is one thing a `UseCase` promises the teacher, named
 `<UseCase>_<What_It_Promises>`. A test that verifies one is tagged
-`@pytest.mark.criterion("NAME")`, a step of the walkthrough names it in `CRITERIA`; the catalogue
-is {doc}`Test Specifications by Use Case <test_specs>`. A test of a product rule is tagged
+`@pytest.mark.criterion("NAME")`, a step of a journey names it in that journey's `CRITERIA`; the
+catalogue is {doc}`Test Specifications by Use Case <test_specs>`. A test of a product rule is tagged
 `@pytest.mark.rule("RULE_NAME")`, a test of the evaluation tools
 `@pytest.mark.use_case("UC_NAME")`.
 
 Under `tests/architecture/`, `test_test_docstrings.py` holds every test to the three lines,
 `test_use_case_names.py` every tag to a name of `docs/requirements/`, and
 `test_requirement_levels.py` every criterion, rule and evaluation use case to a test above the
-adapter layer or to a step of the walkthrough, and every use case of the app to a criterion.
+adapter layer or to a step of a journey, and every use case of the app to a criterion.

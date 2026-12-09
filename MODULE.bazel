@@ -209,3 +209,12 @@ http_file(
     sha256 = "ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1",
     urls = ["https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/b8f84f0b80c529de40b4fbb3544b84fa7233a513/inference.yml"],
 )
+
+# The multilingual spaCy model the privacy walk hides names with, at the version
+# ``domain/name_models.py`` pins: a wheel, unpacked into a folder on the path, where the import
+# system finds it as it finds a model the Add-ons page installed.
+http_file(
+    name = "spacy_xx_ent_wiki_sm",
+    sha256 = "6f3c4b853852ea9e9d2dc76cc950dddb10a7e4c42d813308caefe6c5e8be2f0a",
+    urls = ["https://github.com/explosion/spacy-models/releases/download/xx_ent_wiki_sm-3.8.0/xx_ent_wiki_sm-3.8.0-py3-none-any.whl"],
+)

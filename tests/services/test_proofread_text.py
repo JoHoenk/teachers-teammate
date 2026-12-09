@@ -26,6 +26,7 @@ from teachers_teammate.application.engines import (
 from teachers_teammate.application.engines._proofread_text import restore_review
 from teachers_teammate.application.ports import Corrector, NameHider
 from teachers_teammate.domain.anonymization import AnonymizationMap
+from teachers_teammate.domain.task_text import locate
 
 TASK = "Aufgabe 1 Lies den Text!"
 STUDENT = "Lena geht heim."
@@ -98,6 +99,32 @@ class _Echo(Corrector):
         text_format: TextFormat = "plain",
     ) -> int | None:
         return self._pieces
+
+
+class _Stripped(Corrector):
+    """Answers with the text it was sent, without the whitespace at its ends.
+
+    What the step answering the model does before an answer is stored
+    (:func:`~teachers_teammate.domain.ocr_text.clean_llm_answer`).
+    """
+
+    def __init__(self) -> None:
+        self.sent: list[str] = []
+
+    def correct(
+        self, reading: str, language: str, *, text_format: TextFormat = "plain"
+    ) -> CorrectionOutcome:
+        self.sent.append(reading)
+        return CorrectionOutcome(reading.strip())
+
+    def pieces(
+        self,
+        text: str,  # a stretch of this test's text takes one request
+        language: str,
+        *,
+        text_format: TextFormat = "plain",
+    ) -> int | None:
+        return 1
 
 
 class _NamingAnonymizer(NameHider):
@@ -428,6 +455,28 @@ def test_the_printed_text_never_reaches_the_model() -> None:
     assert corrector.sent == ["Gymnasium Musterstadt\n", "\nLena geht heim."]
     assert result.text == text
     assert result.sent_text == "Gymnasium Musterstadt\n\nLena geht heim."
+
+
+def test_an_answer_without_its_ends_keeps_the_line_breaks_of_the_printed_text() -> None:
+    """
+    Given  a printed line between two of the student's stretches, and answers that come back
+    without the whitespace they began and ended with
+    When   the text is proofread in parts
+    Then   the printed line stands on its own line again, so the marks are found in the answer
+    """
+    corrector = _Stripped()
+    unit = ProofreadText(corrector, None, "German", events=_Events())
+    text = f"Gymnasium Musterstadt\n{TASK}\nLena geht heim.\nTom bleibt hier."
+
+    result = unit(text, passages=(TASK,), text_format="plain")
+
+    assert corrector.sent == ["Gymnasium Musterstadt\n", "\nLena geht heim.\nTom bleibt hier."]
+    assert result.text == text
+    assert [segment.kind for segment in locate(result.text, (TASK,))] == [
+        "student",
+        "task",
+        "student",
+    ]
 
 
 def test_a_name_inside_the_task_is_hidden_from_the_model_too() -> None:

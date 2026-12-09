@@ -23,7 +23,7 @@ Not pure: it talks to a model.  No Qt, no provider imports of its own.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import logging
 from pathlib import Path
 from typing import Protocol
@@ -423,7 +423,7 @@ class ProofreadText:
                     warnings=outcome.warnings,
                     failed=True,
                 )
-            outcomes.append(outcome)
+            outcomes.append(replace(outcome, text=_edged(part.text, outcome.text)))
         self._finish_sample(outcomes, sent)
         return _combined(parts, outcomes, whole, text_format)
 
@@ -521,12 +521,23 @@ def _combined(
         (explanations_missing(),) if incomplete else (),
     )
     return CorrectionOutcome(
-        text="".join(outcome.text for outcome in outcomes),
+        text="".join(outcome.text for outcome in outcomes).strip(),
         review=merged,
         warnings=warnings,
         left_out=sum(outcome.left_out for outcome in outcomes),
         fell_back=any(outcome.fell_back for outcome in outcomes),
     )
+
+
+def _edged(source: str, answer: str) -> str:
+    """Return *answer* within the whitespace its stretch of the text began and ended with.
+
+    An answer comes back without the whitespace it began and ended with, which is right for a
+    text that went out whole: the line break between a student's stretch and the printed text
+    beside it stands at that stretch's end, and a text put together from parts would lose it.
+    """
+    lead = len(source) - len(source.lstrip())
+    return f"{source[:lead]}{answer.strip()}{source[len(source.rstrip()) :]}"
 
 
 def _bounds(

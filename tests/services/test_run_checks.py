@@ -1021,6 +1021,51 @@ def test_a_missing_spacy_is_told_apart_from_a_missing_model(tmp_path: Path) -> N
     assert spacy_missing[0].models == (svc.anonymization.spacy_model_for_language("german"),)
 
 
+def test_a_chosen_name_model_is_what_removing_names_needs(tmp_path: Path) -> None:
+    """
+    Given  a teacher who chose a name model of another language, as the multilingual one is
+    When   removing names is checked while only that model is installed, and then while it is not
+    Then   nothing is missing, and what is missing is the chosen model, not the language's own
+    """
+    svc = _make_svc()
+    cfg = _ollama_config(tmp_path, language="English", anonymizer_primary_model="xx_ent_wiki_sm")
+
+    with patch.object(
+        svc.anonymization, "list_installed_spacy_models", return_value=["xx_ent_wiki_sm"]
+    ):
+        assert svc.run_checks.check_stage_requirements(cfg, "anonymizer") == []
+    with patch.object(
+        svc.anonymization, "list_installed_spacy_models", return_value=["en_core_web_sm"]
+    ):
+        issues = svc.run_checks.check_stage_requirements(cfg, "anonymizer")
+
+    assert [issue.kind for issue in issues] == [IssueKind.NAME_DETECTION_MISSING]
+    assert issues[0].models == ("xx_ent_wiki_sm",)
+
+
+def test_a_chosen_second_name_model_that_is_missing_is_asked_for_too(tmp_path: Path) -> None:
+    """
+    Given  a teacher who chose both name models, only the first of them installed
+    When   removing names is checked
+    Then   the model that is missing is named, as the preview's answer says it would not work
+    """
+    svc = _make_svc()
+    cfg = _ollama_config(
+        tmp_path,
+        language="English",
+        anonymizer_primary_model="xx_ent_wiki_sm",
+        anonymizer_secondary_model="de_core_news_sm",
+    )
+
+    with patch.object(
+        svc.anonymization, "list_installed_spacy_models", return_value=["xx_ent_wiki_sm"]
+    ):
+        issues = svc.run_checks.check_stage_requirements(cfg, "anonymizer")
+
+    assert [issue.kind for issue in issues] == [IssueKind.NAME_DETECTION_MISSING]
+    assert issues[0].models == ("de_core_news_sm",)
+
+
 # ── What is sent for this file ─────────────────────────────────────────────────
 
 
@@ -1037,6 +1082,7 @@ def test_a_spacy_model_downloaded_while_the_app_runs_is_found_at_once(tmp_path: 
     packages = tmp_path / "packages"
     (packages / "spacy").mkdir(parents=True)
     svc = _make_svc()
+    cfg = _ollama_config(tmp_path, language="German")
     original = sys.path.copy()
     try:
         with patch(
@@ -1045,7 +1091,7 @@ def test_a_spacy_model_downloaded_while_the_app_runs_is_found_at_once(tmp_path: 
         ):
             inject_addon_packages_dir()
             assert not svc.anonymization.anonymizer_available("German")
-            assert [issue.kind for issue in svc.run_checks._name_detection_issues("German")] == [
+            assert [issue.kind for issue in svc.run_checks._name_detection_issues(cfg)] == [
                 IssueKind.NAME_DETECTION_MISSING
             ]
 
@@ -1055,7 +1101,7 @@ def test_a_spacy_model_downloaded_while_the_app_runs_is_found_at_once(tmp_path: 
             svc.anonymization.forget_installed_models()
 
             assert svc.anonymization.anonymizer_available("German")
-            assert svc.run_checks._name_detection_issues("German") == []
+            assert svc.run_checks._name_detection_issues(cfg) == []
     finally:
         sys.path[:] = original
 

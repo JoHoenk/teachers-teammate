@@ -39,7 +39,7 @@ from ...domain.install_item import InstallItem
 from ...settings_schema import DEFAULTS
 from ...texts import privacy as priv
 from ...texts import settings as st
-from .. import _html, _theme
+from .. import _handles, _html, _theme
 from .._anonymizer_config_widget import AnonymizerConfigWidget
 from .._privacy_settings import DISPLAY_ANONYMIZED_DEFAULT, FlowAcknowledgements
 from ._page import (
@@ -90,6 +90,7 @@ class SendingDataTab(QWidget):
         layout.addWidget(self._heading)
 
         self._list = QListWidget()
+        self._list.setObjectName(_handles.ASK_AGAIN_LIST)
         self._list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self._list.setWordWrap(True)
         self._list.setTextElideMode(Qt.TextElideMode.ElideNone)
@@ -106,6 +107,7 @@ class SendingDataTab(QWidget):
         self._forget_selected_btn.clicked.connect(self._forget_selected)
         buttons.addWidget(self._forget_selected_btn)
         self._forget_all_btn = QPushButton(priv.ASK_AGAIN_ALL)
+        self._forget_all_btn.setObjectName(_handles.ASK_AGAIN_ALL_BUTTON)
         self._forget_all_btn.clicked.connect(self.forget_all)
         buttons.addWidget(self._forget_all_btn)
         buttons.addStretch(1)

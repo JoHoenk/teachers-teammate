@@ -134,14 +134,15 @@ class SettingsFile(QObject):
             self._panel.load_from_dict(values)
             # Before anything else is written down: how much this session puts into the log.
             self._apply_log_detail()
-            # Before the queue is shown: a row must never name a result this just deleted.
+            self._hooks.say(win.settings_loaded(config_path))
+            # Before the queue is shown: a row must never name a result this just deleted.  Said
+            # after the line above, which would otherwise be the last word on the status bar.
             self._expire_stored_results()
             # Signals fired during bulk field restoration can run queue refresh
             # before all dependent settings (e.g. docx_enabled) are applied. Run one
             # final refresh after the full config is loaded so cached state is
             # shown consistently on startup.
             self._hooks.queue_loaded()
-            self._hooks.say(win.settings_loaded(config_path))
             for notice in loaded.notices:
                 self.show_notice(notice)
             if self._remember_version():

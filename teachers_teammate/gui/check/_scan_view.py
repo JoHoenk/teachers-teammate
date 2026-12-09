@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 from ...domain.page_layout import Mark
 from ...texts import check as check_text
 from .. import _theme
+from .._handles import SCAN_VIEW
 from .._image_utils import load_pixmap
 from .._image_view import ZoomableImageView
 
@@ -68,6 +69,7 @@ class ScanView(ZoomableImageView):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.setObjectName(SCAN_VIEW)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._prepared: tuple[Path, ...] = ()
@@ -84,6 +86,7 @@ class ScanView(ZoomableImageView):
         self._fit_page = True
         self._mark: Mark | None = None
         self._mark_items: list[QGraphicsPolygonItem] = []
+        self._mark_pages: list[int] = []
         self.verticalScrollBar().valueChanged.connect(self._refresh_full_pages)
 
     @property
@@ -124,6 +127,11 @@ class ScanView(ZoomableImageView):
         self._mark = mark
         self._draw_mark(scroll=changed)
 
+    @property
+    def marked_pages(self) -> tuple[int, ...]:
+        """The pages the sentence under the cursor is shaded on, from the top."""
+        return tuple(self._mark_pages)
+
     def show_originals(self, on: bool) -> None:
         """Swap every page that has an original for the page as it was scanned."""
         if on == self._showing_originals:
@@ -147,6 +155,7 @@ class ScanView(ZoomableImageView):
         self._layout_key = (0, 0)
         self._mark = None
         self._mark_items = []
+        self._mark_pages = []
 
     # ── Layout ────────────────────────────────────────────────────────────
 
@@ -189,6 +198,7 @@ class ScanView(ZoomableImageView):
         self._items = []
         self._widths = []
         self._mark_items = []  # the scene took the drawn marks with it
+        self._mark_pages = []
         self._layout_key = self._key()
         available_width = max(self.viewport().width() - 2 * _MARGIN, 1)
         available_height = max(self.viewport().height() - 2 * _MARGIN, 1)
@@ -230,6 +240,7 @@ class ScanView(ZoomableImageView):
         for item in self._mark_items:
             self._scene.removeItem(item)
         self._mark_items = []
+        self._mark_pages = []
         mark = self._mark
         if mark is None or self._showing_originals:
             return
@@ -243,6 +254,7 @@ class ScanView(ZoomableImageView):
                 continue
             item.setZValue(1)
             self._mark_items.append(item)
+            self._mark_pages.append(page)
         if scroll:
             self._reveal_mark()
 

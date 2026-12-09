@@ -8,7 +8,9 @@ from tools.extract_test_specs import (
     Criterion,
     TestSpec as Spec,
     UseCase,
+    journey_steps,
     parse_criteria,
+    parse_journeys,
     render_rst,
 )
 
@@ -59,7 +61,7 @@ def test_each_criterion_is_listed_with_what_verifies_it_or_as_open() -> None:
         {_USE_CASE.name: _USE_CASE},
         criteria={each.name: each for each in (tested, walked, bare)},
         criterion_specs={tested.name: [spec]},
-        steps={walked.name: ["stop-now"]},
+        steps={walked.name: ["teacher/stop-now"]},
     )
 
     blocks = {
@@ -68,6 +70,34 @@ def test_each_criterion_is_listed_with_what_verifies_it_or_as_open() -> None:
     }
     assert tested.description in blocks[tested.name]
     assert "``services`` · **test_it_stops** — Then it ends" in blocks[tested.name]
-    assert "walkthrough step ``stop-now``" in blocks[walked.name]
+    assert "journey step ``teacher/stop-now``" in blocks[walked.name]
     assert "**open**" in blocks[bare.name]
     assert page.count("**open**") == 1
+
+
+def _journey(folder: Path, name: str, step: str, criterion: str) -> Path:
+    """Write a journey module of *name* with one step, which verifies *criterion*."""
+    path = folder / f"_journey_{name}.py"
+    path.write_text(
+        f'STEPS = (("{step}", "_step"),)\nCRITERIA = {{"{step}": ["{criterion}"]}}\n',
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_two_journeys_with_a_step_of_one_name_keep_their_criteria_apart(tmp_path: Path) -> None:
+    """
+    Given  two journey modules that each have a step called ``restart``, naming different criteria
+    When   their steps and criteria are read together
+    Then   each step is known by its journey, and neither takes the other's criteria
+    """
+    paths = [
+        _journey(tmp_path, "teacher", "restart", "Stop_A_Run_One"),
+        _journey(tmp_path, "maintenance", "restart", "Stop_A_Run_Two"),
+    ]
+
+    assert journey_steps(paths) == {"teacher/restart", "maintenance/restart"}
+    assert parse_journeys(paths) == {
+        "teacher/restart": ["Stop_A_Run_One"],
+        "maintenance/restart": ["Stop_A_Run_Two"],
+    }

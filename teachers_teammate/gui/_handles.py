@@ -110,6 +110,21 @@ ADDONS_UPDATE_BUTTON = "addonsUpdateButton"
 RESTORE_DEFAULTS_BUTTON = "restoreDefaultsButton"
 """*Restore defaults…*, beside OK and Cancel."""
 
+# ── the Online services page ─────────────────────────────────────────────────
+
+KEY_GROUP = "keyGroup"
+"""The group of saved keys, one row each; the AI service's own key row is not in it."""
+KEY_GROUP_NOTE = "keyGroupNote"
+"""The line above the key rows: where a key saved here is kept."""
+KEY_ADD_BOX = "keyAddBox"
+"""The list of services that have no key row yet."""
+KEY_ADD_BUTTON = "keyAddButton"
+"""*Add key*: a row for the service the list names."""
+KEY_FIELD = "keyField"
+"""One row's key field, masked; the walk types into it and reads it back."""
+KEY_REMOVE = "keyRemoveButton"
+"""One row's *Remove*, which empties the field the window stores on OK."""
+
 # ── the Privacy page ─────────────────────────────────────────────────────────
 
 ASK_AGAIN_LIST = "askAgainList"

@@ -3,7 +3,7 @@
 # through the installed app.
 #
 # Usage (from the repo root, on macOS):
-#   bash tools/packaging/test_macos_install.sh <new.dmg> <old.dmg> <smoke.json> [<e2e.json>]
+#   bash tools/packaging/test_macos_install.sh <new.dmg> <old.dmg> <smoke.json> [<results folder>]
 #
 # CAUTION: it replaces /Applications/teachers-teammate.app. Run it on a CI runner or a
 # throwaway Mac, not on a machine where the app is in use.
@@ -19,19 +19,23 @@
 
 set -euo pipefail
 
-NEW_DMG="${1:?usage: test_macos_install.sh <new.dmg> <old.dmg> <smoke.json> [<e2e.json>]}"
-OLD_DMG="${2:?usage: test_macos_install.sh <new.dmg> <old.dmg> <smoke.json> [<e2e.json>]}"
-SMOKE_OUT="${3:?usage: test_macos_install.sh <new.dmg> <old.dmg> <smoke.json> [<e2e.json>]}"
+NEW_DMG="${1:?usage: test_macos_install.sh <new.dmg> <old.dmg> <smoke.json> [<results folder>]}"
+OLD_DMG="${2:?usage: test_macos_install.sh <new.dmg> <old.dmg> <smoke.json> [<results folder>]}"
+SMOKE_OUT="${3:?usage: test_macos_install.sh <new.dmg> <old.dmg> <smoke.json> [<results folder>]}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 APP="/Applications/teachers-teammate.app"
-# Where the walkthrough writes its result and its pictures; both are uploaded by CI. The walk
-# of the old version and the one over the data it leaves write their own results beside them.
-E2E_OUT="${4:-$(pwd)/e2e.json}"
-E2E_SHOTS="$(dirname "${E2E_OUT}")/e2e-shots"
-E2E_OLD_OUT="$(dirname "${E2E_OUT}")/e2e-old.json"
-E2E_OLD_SHOTS="$(dirname "${E2E_OUT}")/e2e-old-shots"
-E2E_UPGRADE_OUT="$(dirname "${E2E_OUT}")/e2e-upgrade.json"
-E2E_UPGRADE_SHOTS="$(dirname "${E2E_OUT}")/e2e-upgrade-shots"
+# Where the walks write their results and their pictures; all are uploaded by CI. One file per
+# journey (e2e-<journey>.json), and the old version's own walk beside them: a release from before
+# the journeys still writes the one file it knows.
+RESULTS="${4:-$(pwd)}"
+E2E_OUT="${RESULTS}/e2e-teacher.json"
+E2E_SHOTS="${RESULTS}/e2e-teacher-shots"
+KEYS_OUT="${RESULTS}/e2e-keys.json"
+KEYS_SHOTS="${RESULTS}/e2e-keys-shots"
+E2E_OLD_OUT="${RESULTS}/e2e-old.json"
+E2E_OLD_SHOTS="${RESULTS}/e2e-old-shots"
+E2E_UPGRADE_OUT="${RESULTS}/e2e-upgrade.json"
+E2E_UPGRADE_SHOTS="${RESULTS}/e2e-upgrade-shots"
 
 WORK="$(mktemp -d)"
 MOUNT=""
@@ -99,11 +103,20 @@ python3 "${ROOT}/tools/build/check_macos_bundle.py" --plist --version "${version
 #    models. The script sits outside the .app, so this cannot change anything in the bundle;
 #    the build job verifies the signature of the one the dmg carries. ──
 if ! "${APP}/Contents/MacOS/teachers-teammate" --_run_script "${ROOT}/tests/e2e/walkthrough.py" \
-    "${E2E_OUT}" --screenshots "${E2E_SHOTS}"; then
+    "${E2E_OUT}" --journey teacher --screenshots "${E2E_SHOTS}"; then
     cat "${E2E_OUT}" || true
     exit 1
 fi
 cat "${E2E_OUT}"
+
+# ── The key of an online service: saved, found after a start, and removed. The login keychain
+#    is what the app keeps it in on a Mac, and the walk asks the machine's own store which it was. ──
+if ! "${APP}/Contents/MacOS/teachers-teammate" --_run_script "${ROOT}/tests/e2e/walkthrough.py" \
+    "${KEYS_OUT}" --journey keys --screenshots "${KEYS_SHOTS}"; then
+    cat "${KEYS_OUT}" || true
+    exit 1
+fi
+cat "${KEYS_OUT}"
 
 # ── The new app opens what the old version left: its settings, its documents, its add-ons ──
 if ! "${APP}/Contents/MacOS/teachers-teammate" --_run_script "${ROOT}/tests/e2e/walkthrough.py" \

@@ -13,8 +13,10 @@ import re
 
 import pytest
 
+from teachers_teammate.domain.data_location import is_ollama_cloud_model
 from tests._repo import repo_root
 from tests.e2e import _journey_privacy, walkthrough
+from tests.e2e._stand_in import STAND_IN_MODELS
 from tests.e2e._walk import NEEDS, Walk
 
 
@@ -25,7 +27,9 @@ def test_every_journey_names_the_walk_that_runs_it() -> None:
     Then   it is there under its own name, and it is a walk that names that journey
     """
     assert sorted(walkthrough.JOURNEYS) == [
+        "keys",
         "maintenance",
+        "names",
         "privacy",
         "teacher",
         "upgrade",
@@ -59,6 +63,22 @@ def test_a_journey_needs_only_what_the_walk_knows() -> None:
     for name, walk in walkthrough.JOURNEYS.items():
         assert walk.JOURNEY.needs, name
         assert walk.JOURNEY.needs <= set(NEEDS), name
+
+
+def test_a_journey_about_a_text_leaving_is_served_a_cloud_tag() -> None:
+    """
+    Given  the journeys of the walk and the models the stand-in serves each of them
+    When   a journey's steps ask what was sent — the walk of a text that leaves the computer
+    Then   its models carry the cloud tag, the one thing that makes its proofreading an online
+           step, so the journey meets the question it is about
+    """
+    for name, walk in walkthrough.JOURNEYS.items():
+        steps = [step for step, _method in walk.JOURNEY.steps]
+        if "what-is-sent" not in steps:
+            continue
+        model, compare = STAND_IN_MODELS[name]
+        assert is_ollama_cloud_model(model), name
+        assert is_ollama_cloud_model(compare), name
 
 
 def test_an_unknown_journey_is_not_a_choice(tmp_path: Path) -> None:

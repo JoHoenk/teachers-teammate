@@ -11,6 +11,7 @@ py_library(
     name = "ci_tools_lib",
     srcs = [
         "__init__.py",
+        "changed_paths.py",
         "check_lint_coverage.py",
         "check_setuptools_wheel.py",
         "coverage_summary.py",

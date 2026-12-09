@@ -25,7 +25,11 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 import dataclasses
 import json
+import os
 from pathlib import Path
+import re
+import shutil
+import subprocess
 import sys
 import time
 from PIL import Image, ImageDraw, ImageFont
@@ -86,20 +90,23 @@ from teachers_teammate.gui._long_job import long_jobs_running
 from teachers_teammate.gui.composition import build_main_window
 from teachers_teammate.gui.settings import SettingsPage, SettingsWindow
 from teachers_teammate.application.engines._schemas import Category
+from teachers_teammate.infrastructure.power import KEEP_AWAKE_REASON, default_keep_awake
 from teachers_teammate.infrastructure.storage_root import compare_root, resolve_data_folder
+from teachers_teammate.infrastructure.wsl import running_in_wsl
 from teachers_teammate.texts import compare as compare_text
 from teachers_teammate.texts import dialogs as dlg
 from teachers_teammate.texts import main_window as win
+from teachers_teammate.texts import run as run_text
 from teachers_teammate.texts._types import Answer, ChoiceRole, StandardButton
 
 try:  # Bazel and a checkout hold this folder's modules as the package tests.e2e
+    from tests.e2e._stand_in import ProofreadingSetup
     from tests.e2e._walk import (
         BACKGROUND_MS,
         EDIT_COMMIT_S,
         INPUT_FOLDER,
         OUTPUT_FOLDER,
         Journey,
-        ProofreadingSetup,
         RUN_S,
         Recorder,
         UI_S,
@@ -110,13 +117,13 @@ try:  # Bazel and a checkout hold this folder's modules as the package tests.e2e
         docx_text,
     )
 except ModuleNotFoundError:  # a bundle mounts them beside the script, and no folder joins sys.path
+    from _stand_in import ProofreadingSetup  # ty: ignore[unresolved-import]
     from _walk import (  # ty: ignore[unresolved-import]
         BACKGROUND_MS,
         EDIT_COMMIT_S,
         INPUT_FOLDER,
         OUTPUT_FOLDER,
         Journey,
-        ProofreadingSetup,
         RUN_S,
         Recorder,
         UI_S,
@@ -199,6 +206,14 @@ PLATFORM_STEPS: tuple[tuple[str, tuple[str, ...], str, tuple[str, ...]], ...] = 
     # work, which is how a Bazel walk exercises this step rather than a bundle build.
     ("long-output-path", ("run",), "_step_long_output_path", ("linux", "win32")),
     ("case-spelling", ("restart",), "_step_case_spelling", ("darwin", "win32")),
+    # While the run holds the machine awake: what the system's own tool lists, and what the window
+    # says about it.  A machine with no tool (a container, WSL) walks the step as skipped.
+    (
+        "keep-awake",
+        ("run",),
+        "_step_keep_awake",
+        ("linux", "darwin", "win32"),
+    ),
 )
 
 
@@ -257,6 +272,7 @@ CRITERIA: dict[str, list[str]] = {
         "Compare_Proofreading_Models_Verdict_Counts_For_The_Wording",
     ],
     "export-held-open": ["DOCX_Report_Export_Held_Open_File_Is_Named"],
+    "keep-awake": ["Keep_The_Computer_Awake_No_Sleep_During_A_Run"],
 }
 
 
@@ -444,6 +460,89 @@ def _deep_folder(base: Path) -> Path:
     return folder
 
 
+#: What each system answers with when it is asked what keeps it from going to sleep.  A machine
+#: without the tool cannot be asked, and the step says so instead.
+KEEP_AWAKE_TOOLS: dict[str, tuple[str, ...]] = {
+    "win32": ("powercfg", "/requests"),
+    "darwin": ("pmset", "-g", "assertions"),
+    "linux": ("systemd-inhibit", "--list"),
+}
+
+#: The folder ``systemd`` creates while it is the machine's init system; a container has none.
+SYSTEMD_RUN = Path("/run/systemd/system")
+
+#: The name the Linux lock carries as its owner (``--who`` of ``infrastructure/power.py``): a
+#: short column, which ``systemd-inhibit --list`` keeps whole where it shortens the reason.
+KEEP_AWAKE_OWNER = "Teacher's Teammate"
+
+
+def _system(platform: str = sys.platform) -> str:
+    """Return the row of :data:`KEEP_AWAKE_TOOLS` *platform* is under."""
+    return "linux" if platform.startswith("linux") else platform
+
+
+def keep_awake_tool(
+    platform: str = sys.platform,
+    *,
+    which: Callable[[str], str | None] = shutil.which,
+    in_wsl: Callable[[], bool] = running_in_wsl,
+    systemd: Path = SYSTEMD_RUN,
+) -> tuple[str, ...] | None:
+    """Return how to ask this machine what keeps it awake, or ``None`` where nothing can.
+
+    A container carries the tools without the system behind them: no ``systemd`` answers
+    ``systemd-inhibit`` there, so nothing would be listed even if the app held the lock.  The
+    same goes for WSL, whose sleep the Windows side decides.
+    """
+    if default_keep_awake(platform=platform, which=which, in_wsl=in_wsl) is None:
+        return None
+    if platform.startswith("linux") and not systemd.is_dir():
+        return None
+    return KEEP_AWAKE_TOOLS[_system(platform)]
+
+
+def _command_of(pid: str) -> str:
+    """Return the command line of the process *pid* (empty when it has ended)."""
+    done = subprocess.run(
+        ["ps", "-o", "command=", "-p", pid], capture_output=True, text=True, check=False
+    )
+    return done.stdout.strip()
+
+
+#: A line of ``pmset -g assertions`` that names the process holding an idle-sleep assertion.
+_CAFFEINATE_LINE = re.compile(r"pid\s+(\d+)\(caffeinate\):.*PreventUserIdleSystemSleep")
+
+
+def listed(
+    said: str,
+    platform: str = sys.platform,
+    *,
+    command_of: Callable[[str], str] = _command_of,
+    own_pid: int | None = None,
+) -> bool:
+    """Whether *said*, what the system's tool printed, lists this app holding the computer awake."""
+    system = _system(platform)
+    if system == "win32":
+        # ``powercfg /requests`` has a section per request type; the app's is a SYSTEM one.
+        if "SYSTEM:" not in said:
+            return False
+        section = said.split("SYSTEM:", 1)[1].split("AWAYMODE:", 1)[0]
+        app = Path(sys.executable).stem.lower()
+        return KEEP_AWAKE_REASON in section or app in section.lower()
+    if system == "darwin":
+        # The summary at the top names the assertion whoever holds it; the lines by process say
+        # who does, and the helper that holds it for this app is told this app's pid (``-w``).
+        mine = f"-w {own_pid if own_pid is not None else os.getpid()}"
+        return any(mine in command_of(found.group(1)) for found in _CAFFEINATE_LINE.finditer(said))
+    return KEEP_AWAKE_OWNER in said
+
+
+def _holders(said: str) -> str:
+    """Return the lines of *said* that name a process, and this process's id."""
+    lines = [line.strip() for line in said.splitlines() if "pid " in line]
+    return f"own pid {os.getpid()}; " + " | ".join(lines)[:1500]
+
+
 class TeacherWalk(Walk):
     """A teacher's session: the documents, the run, and what it left in the window."""
 
@@ -555,6 +654,63 @@ class TeacherWalk(Walk):
         if not self._tabs().isTabEnabled(self._check_tab()):
             raise _Failed("the Check tab stays disabled after a run")
         self._screenshot("run")
+
+    def _step_keep_awake(self) -> None:
+        """Run again, and ask the system while the run is held that the computer may not sleep.
+
+        The answers are the ones a teacher's IT would read: ``powercfg /requests`` on Windows,
+        ``pmset -g assertions`` on macOS, ``systemd-inhibit --list`` on Linux.  The window has to
+        say the same thing, and both are read while the worker waits at a stop point, so the
+        request is certainly there when it is looked for — and the window still shows its note,
+        which it hides once the run is over.
+        """
+        tool = keep_awake_tool()
+        if tool is None:
+            self._readings["keep-awake"] = f"skipped: nothing asks {sys.platform} for this"
+            return
+        said: list[str] = []
+        held: list[bool] = []
+        notes: list[tuple[str, bool]] = []
+
+        def ask() -> None:
+            note = self._child(QLabel, _handles.AWAKE_NOTE)
+            notes.append((note.text(), not note.isHidden()))
+            done = subprocess.run(
+                tool,
+                capture_output=True,
+                text=True,
+                timeout=RUN_S,
+                check=False,
+                env={**os.environ, "COLUMNS": "400"},
+            )
+            if done.returncode != 0:
+                raise _Failed(f"{' '.join(tool)} ended {done.returncode}: {done.stderr.strip()}")
+            said.append(done.stdout)
+            # Read now: the helper that holds the request ends with the run.
+            held.append(listed(done.stdout))
+
+        self._table().selectAll()
+        self._recorder.begin()
+        self._recorder.arm_stop_point(
+            when=lambda event: isinstance(event, FileStarted), clicks=0, while_held=ask
+        )
+        self._click_run()
+        summary = self._wait_run("the run the system is asked about")
+        if summary.status is not RunStatus.DONE:
+            raise _Failed(
+                f"the run ended {summary.status}: {summary.error or list(summary.failed)}"
+            )
+        if not said:
+            raise _Failed("the run never reached the stop point, so the system was not asked")
+        if notes[0] == (run_text.AWAKE_REFUSED, True) and sys.platform.startswith("linux"):
+            # A runner without a logind session refuses the lock; the window says so, as it must.
+            self._readings["keep-awake"] = "skipped: the system refused the lock"
+            return
+        if notes[0] != (run_text.AWAKE_HELD, True):
+            raise _Failed(f"the window says {notes[0]!r}, not that the computer is kept awake")
+        if not held[0]:
+            raise _Failed(f"{' '.join(tool)} does not list the app: {_holders(said[0])!r}")
+        self._readings["keep-awake"] = f"{' '.join(tool)}: {said[0].strip()[:200]}"
 
     def _step_open(self) -> None:
         """Open the image in the Check tab and read what is shown against the store."""

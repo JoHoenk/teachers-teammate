@@ -24,6 +24,11 @@ on:
       version:
         required: true
         type: string
+      advisory:
+        description: "Report this build without failing the caller (a pull request's macOS leg: the runner pool loses those runs)"
+        required: false
+        type: boolean
+        default: false
     outputs:
       packaged:
         description: "'true' once the installer is uploaded: the install jobs have nothing to test before"
@@ -39,7 +44,10 @@ jobs:
   build:
     name: Build & Package (${{ inputs.os }})
     runs-on: ${{ inputs.os }}
-    timeout-minutes: 40
+    # The walks (15 and 12 minutes at most) come after the build, which takes the rest.
+    timeout-minutes: 60
+    # The caller cannot say this: a job that calls a reusable workflow has no `continue-on-error`.
+    continue-on-error: ${{ inputs.advisory }}
     outputs:
       packaged: ${{ steps.packaged.outputs.done }}
 
@@ -306,23 +314,41 @@ jobs:
         shell: bash
         run: echo "done=true" >> "$GITHUB_OUTPUT"
 
-      # ── The app walkthrough ──────────────────────────────────────────────
+      # ── The app walks ────────────────────────────────────────────────────
       # tests/e2e/walkthrough.py is the only check that builds the real main window on the
       # system's own platform plugin — the smoke test runs offscreen — and that reads the three
       # documents with the models the bundle carries. The script sits outside the bundle and is
-      # run by the bundle's own runner, so the macOS signature is untouched. Its e2e.json names
-      # the step that failed and what the guards caught; the screenshots are what a teacher
+      # run by the bundle's own runner, so the macOS signature is untouched. Its e2e-<journey>.json
+      # names the step that failed and what the guards caught; the screenshots are what a teacher
       # would have seen.
+      #
+      # Two journeys here: the teacher's, with proofreading, and the privacy one, which asks
+      # whether the documents may leave this computer. Both proofread against a stand-in
+      # (tests/fakes/serve_stand_in.py): the walk runs inside the signed app, so it cannot share
+      # a test's server. The stand-in serves for as long as the command after `--` runs and ends
+      # with that command's status. The privacy stand-in's models carry a cloud tag, so the app
+      # takes that step for an online service while the server stays here.
       #
       # After the packages are uploaded, on purpose: a failed walk must not cost this platform
       # its installers (the release is blocked by the red job all the same), and nothing the app
       # writes while it runs can end up inside one of them.
-      - name: Walk through the app
-        timeout-minutes: 20
+      - name: Walk through the app (teacher, with proofreading)
+        timeout-minutes: 15
         shell: bash
         run: |
-          python tools/build/run_bundle.py --result e2e.json --display xvfb -- \
-            --_run_script tests/e2e/walkthrough.py e2e.json --screenshots e2e-shots
+          python -m tests.fakes.serve_stand_in stand-in-teacher.json --journey teacher -- \
+            python tools/build/run_bundle.py --result e2e-teacher.json --display xvfb -- \
+            --_run_script tests/e2e/walkthrough.py e2e-teacher.json \
+            --screenshots e2e-teacher-shots --proofreading stand-in-teacher.json
+
+      - name: Walk through the app (privacy, with the stand-in)
+        timeout-minutes: 12
+        shell: bash
+        run: |
+          python -m tests.fakes.serve_stand_in stand-in-privacy.json --journey privacy -- \
+            python tools/build/run_bundle.py --result e2e-privacy.json --display xvfb -- \
+            --_run_script tests/e2e/walkthrough.py e2e-privacy.json --journey privacy \
+            --screenshots e2e-privacy-shots --proofreading stand-in-privacy.json
 
       # The walk runs the app from outside the bundle, so the signature the build verified has
       # to be intact afterwards.
@@ -330,13 +356,14 @@ jobs:
         if: runner.os == 'macOS'
         run: codesign --verify --deep --strict dist/teachers-teammate.app
 
-      - name: Upload the walkthrough result
+      - name: Upload the walkthrough results
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ${{ inputs.artifact_prefix }}-${{ inputs.artifact }}-e2e
           retention-days: ${{ inputs.retention_days }}
           path: |
-            e2e.json
-            e2e-shots/
+            e2e-*.json
+            stand-in-*.json
+            e2e-*-shots/
           if-no-files-found: warn

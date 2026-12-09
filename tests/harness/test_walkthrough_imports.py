@@ -28,11 +28,14 @@ SCRIPTS = [
 #: The modules a bundle mounts beside the scripts, which the scripts import.
 MODULES = [
     _E2E / "_drivers.py",
+    _E2E / "_journey_keys.py",
     _E2E / "_journey_maintenance.py",
+    _E2E / "_journey_names.py",
     _E2E / "_journey_privacy.py",
     _E2E / "_journey_teacher.py",
     _E2E / "_journey_upgrade.py",
     _E2E / "_journey_worksheets.py",
+    _E2E / "_stand_in.py",
     _E2E / "_walk.py",
 ]
 
@@ -61,7 +64,9 @@ STDLIB = frozenset(
         "logging",
         "os",
         "pathlib",
+        "re",
         "shutil",
+        "subprocess",
         "sys",
         "tempfile",
         "threading",

@@ -38,7 +38,7 @@ from ...domain.credentials import KeyLocation
 from ...messages import message_of
 from ...texts import credentials as keys_text
 from ...texts import dialogs as dlg
-from .. import _html, _theme
+from .. import _handles, _html, _theme
 from .._errors import show_failure, show_notice
 from .._timers import single_shot
 
@@ -272,6 +272,7 @@ class ApiKeyRow(QWidget):
         layout.addWidget(self._name, 0, 0)
 
         self.field = QLineEdit(drafts.value(env_key))
+        self.field.setObjectName(_handles.KEY_FIELD)
         self.field.setEchoMode(QLineEdit.EchoMode.Password)
         self.field.setPlaceholderText(keys_text.KEY_PLACEHOLDER)
         self.field.setMinimumWidth(220)
@@ -283,6 +284,7 @@ class ApiKeyRow(QWidget):
         layout.addWidget(self._reveal, 1, 1)
 
         self.remove_button = QPushButton(keys_text.REMOVE_KEY)  # shares the column with Show
+        self.remove_button.setObjectName(_handles.KEY_REMOVE)
         self.remove_button.clicked.connect(self._on_remove_clicked)
         layout.addWidget(self.remove_button, 0, 1)
 
@@ -388,11 +390,13 @@ class CredentialsGroup(QGroupBox):
         drafts: ApiKeyDrafts | None = None,
     ) -> None:
         super().__init__(keys_text.GROUP_TITLE, parent)
+        self.setObjectName(_handles.KEY_GROUP)
         self.drafts = drafts or ApiKeyDrafts(providers, keys, parent=self)
         layout = QVBoxLayout(self)
 
         in_keychain = self.drafts.location() is KeyLocation.KEYCHAIN
         note = QLabel(keys_text.GROUP_NOTE_KEYCHAIN if in_keychain else keys_text.GROUP_NOTE_FILE)
+        note.setObjectName(_handles.KEY_GROUP_NOTE)
         note.setWordWrap(True)
         _theme.set_role(note, _theme.Role.NOTE)
         layout.addWidget(note)
@@ -406,8 +410,10 @@ class CredentialsGroup(QGroupBox):
         add_layout = QHBoxLayout(self._add_row)
         add_layout.setContentsMargins(0, 0, 0, 0)
         self._add_combo = QComboBox()
+        self._add_combo.setObjectName(_handles.KEY_ADD_BOX)
         add_layout.addWidget(self._add_combo, stretch=1)
         self._add_btn = QPushButton(keys_text.ADD_KEY)
+        self._add_btn.setObjectName(_handles.KEY_ADD_BUTTON)
         self._add_btn.clicked.connect(self._add_new_row)
         add_layout.addWidget(self._add_btn)
         layout.addWidget(self._add_row)

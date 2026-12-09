@@ -16,10 +16,12 @@ from __future__ import annotations
 
 try:  # Bazel and a checkout hold the driver as a module of this package
     from tests.e2e._drivers import DriverError, MainWindowDriver, wait_for
+    from tests.e2e._stand_in import ProofreadingSetup
 except (
     ModuleNotFoundError
 ):  # a bundle mounts the driver beside the script, and no folder joins sys.path
     from _drivers import DriverError, MainWindowDriver, wait_for  # ty: ignore[unresolved-import]
+    from _stand_in import ProofreadingSetup  # ty: ignore[unresolved-import]
 
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
@@ -97,7 +99,6 @@ from teachers_teammate.gui._results_table import ResultsTable
 from teachers_teammate.gui._long_job import long_jobs_running
 from teachers_teammate.gui._worker import OCRWorker
 from teachers_teammate.gui.settings import SettingsPage, SettingsWindow
-from teachers_teammate.application.engines._schemas import Category
 from teachers_teammate.infrastructure.preview_image_store import PreviewImageStore
 from teachers_teammate.infrastructure.result_cache import ResultFolders
 from teachers_teammate.infrastructure.storage_root import artifacts_root, resolve_data_folder
@@ -139,43 +140,6 @@ RECEIVED_PATH = "/_received"
 #: The folder below ``root`` the journey's documents sit in, and where its results go.
 INPUT_FOLDER = "Eingang mit Leerzeichen"
 OUTPUT_FOLDER = "Ausgabe"
-
-
-# ── the proofreading ─────────────────────────────────────────────────────────
-#: What the model writes in place of the last word of every text, and what it answers when the app
-#: asks why.  The last word, whatever the reader made of it: the stand-in cannot know what a page
-#: was read as, and one change per document is what the walk needs, the same on every machine.
-PROOFREADING_WORD = "Zielwort"
-PROOFREADING_EXPLANATION = "The student chose the wrong word."
-#: The category the stand-in files its change under; ``word_choice`` is not a minor one, so the
-#: list counts the item on its own.
-PROOFREADING_CATEGORY: Category = "word_choice"
-#: What the second model of the comparison writes in place of the same last word, so the two
-#: models disagree at exactly one place.
-COMPARE_WORD = "Vergleichswort"
-#: The sentence the stand-in writes under the first line of every text it reviews.
-REVIEW_REPORT = "The text is complete and consistent."
-
-
-@dataclasses.dataclass(frozen=True)
-class ProofreadingSetup:
-    """A proofreading server and the model the walk asks: the stand-in's address, tag and words.
-
-    The walk knows nothing else about the stand-in: it names what the run is pointed at and what
-    the model answers — the word it writes in place of the last word of every text, and the
-    sentence and category it explains each change with.
-    """
-
-    url: str
-    model: str
-    compare_model: str
-    """A second model on the same server, which the compare window asks beside :attr:`model`."""
-    word: str = PROOFREADING_WORD
-    explanation: str = PROOFREADING_EXPLANATION
-    category: Category = PROOFREADING_CATEGORY
-    compare_word: str = COMPARE_WORD
-    report: str = REVIEW_REPORT
-    """The sentence the stand-in writes into every content review it answers."""
 
 
 class _Failed(DriverError):
@@ -540,10 +504,13 @@ class Warnings(logging.Handler):
 
 @dataclasses.dataclass(frozen=True)
 class _StopPoint:
-    """Where a run is to be stopped: which event, and how often Stop is clicked."""
+    """Where a run is to be stopped: which event, how often Stop is clicked, and what else runs."""
 
     when: Callable[[Any], bool]
     clicks: int
+    #: What to run while the worker waits here, which is where a step asks the system what the
+    #: running app holds (the ``keep-awake`` step).
+    while_held: Callable[[], None] | None = None
 
 
 class Recorder(QObject):
@@ -579,9 +546,19 @@ class Recorder(QObject):
         self._stop_point = None
         self.worker = None
 
-    def arm_stop_point(self, *, when: Callable[[Any], bool], clicks: int) -> None:
-        """Click Stop *clicks* times when the run says an event *when* accepts."""
-        self._stop_point = _StopPoint(when, clicks)
+    def arm_stop_point(
+        self,
+        *,
+        when: Callable[[Any], bool],
+        clicks: int,
+        while_held: Callable[[], None] | None = None,
+    ) -> None:
+        """Click Stop *clicks* times when the run says an event *when* accepts.
+
+        *while_held* runs first, on the GUI thread, while the worker waits here: a step reads what
+        only holds while the run goes.
+        """
+        self._stop_point = _StopPoint(when, clicks, while_held)
 
     def build(self, config: Config, files: Sequence[Path], *, run_service: RunService) -> Any:
         """Build the real worker and listen to it first; the window's factory is this method."""
@@ -621,6 +598,8 @@ class Recorder(QObject):
                 worker.progress.disconnect(self._stop_here)
             except RuntimeError, TypeError:
                 pass  # already gone with the worker
+        if point.while_held is not None:
+            point.while_held()
         for _ in range(point.clicks):
             self._on_stop()
 
@@ -695,8 +674,9 @@ def hang_report(walk: Walk | None) -> dict[str, Any]:
 
 
 #: What a journey may need of the machine it runs on: the reader models of ``tests/conftest.py``, a
-#: server that proofreads, a model that finds names, and the network an add-on install needs.
-NEEDS = ("reader_models", "proofreading", "name_model", "network")
+#: server that proofreads, a model that finds names, the network an add-on install needs, and a
+#: system whose own secret store can be written (the keys journey's last step).
+NEEDS = ("reader_models", "proofreading", "name_model", "network", "secret_store")
 
 
 @dataclasses.dataclass(frozen=True)

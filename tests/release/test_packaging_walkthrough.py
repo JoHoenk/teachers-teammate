@@ -37,14 +37,14 @@ def test_the_deb_container_walks_through_the_installed_app() -> None:
         assert package in script
 
     smoke = script.index("--_smoke_test /smoke/smoke.json")
-    walk = script.index("--_run_script /walk/walkthrough.py /smoke/e2e.json")
+    walk = script.index("/smoke/e2e-teacher.json")
     assert smoke < walk
     # A missing xcb library stops Qt before the script writes any result: the two checks that
     # name the cause run first, so the walk's bare exit code is not all the log says.
     assert script.index("libqxcb.so") < walk
     assert script.index("/check_desktop_entry.py") < walk
     # The pictures go beside the result, which is what the job uploads.
-    assert "--screenshots /smoke/e2e-shots" in script[walk:]
+    assert "--screenshots /smoke/e2e-teacher-shots" in script[walk:]
 
 
 def test_the_deb_container_walks_on_wayland_when_the_bundle_carries_it() -> None:
@@ -56,10 +56,10 @@ def test_the_deb_container_walks_on_wayland_when_the_bundle_carries_it() -> None
     """
     script = _script("DEB_INSTALL_SCRIPT", "test_deb_install.sh")
 
-    xcb_walk = script.index("--_run_script /walk/walkthrough.py /smoke/e2e.json")
-    wayland_walk = script.index("--_run_script /walk/walkthrough.py /smoke/e2e-wayland.json")
+    xcb_walk = script.index("/smoke/e2e-teacher.json")
+    wayland_walk = script.index("/smoke/e2e-teacher-wayland.json")
     assert xcb_walk < wayland_walk
-    assert "--screenshots /smoke/e2e-wayland-shots" in script[wayland_walk:]
+    assert "--screenshots /smoke/e2e-teacher-wayland-shots" in script[wayland_walk:]
     # The plugin is what the .deb claims by carrying it; without it there is nothing to walk.
     claim = script.index("libqwayland")
     assert claim < wayland_walk
@@ -135,7 +135,7 @@ def test_the_macos_install_opens_the_old_versions_data() -> None:
     assert "set -euo pipefail" in script[:old_walk]
     assert "installed no add-on" not in script
     # After the ordinary walk, so a failure in either names its own result.
-    assert script.index('"${E2E_OUT}" --screenshots "${E2E_SHOTS}"') < walk
+    assert script.index('"${E2E_OUT}" --journey teacher --screenshots "${E2E_SHOTS}"') < walk
 
 
 def test_the_windows_installer_opens_the_old_versions_data() -> None:
@@ -190,3 +190,30 @@ def test_the_windows_installer_walks_through_the_installed_copy() -> None:
     assert "Assert-Walk " in body
     assert "--screenshots" in body
     assert "Join-Path $PSScriptRoot '..\\..\\tests\\e2e\\walkthrough.py'" in script
+
+
+def test_the_install_jobs_walk_the_key_of_an_online_service() -> None:
+    """
+    Given  the three install tests, each of which walks a copy installed on that system
+    When   the walks of the keys journey are read
+    Then   each runs after the teacher's walk and keeps its own result beside it, so a failure
+           names the journey it was in
+    """
+    deb = _script("DEB_INSTALL_SCRIPT", "test_deb_install.sh")
+    teacher = deb.index("/smoke/e2e-teacher.json")
+    keys = deb.index("/smoke/e2e-keys.json")
+    assert teacher < keys
+    assert "--journey keys" in deb[keys:]
+    assert "--screenshots /smoke/e2e-keys-shots" in deb[keys:]
+
+    macos = _script("MACOS_INSTALL_SCRIPT", "test_macos_install.sh")
+    teacher_mac = macos.index('"${E2E_OUT}" --journey teacher')
+    keys_mac = macos.index('"${KEYS_OUT}" --journey keys')
+    assert teacher_mac < keys_mac
+    assert '--screenshots "${KEYS_SHOTS}"' in macos[keys_mac:]
+
+    windows = _script("WINDOWS_INSTALLER_SCRIPT", "test_windows_installer.ps1")
+    assert windows.index("Assert-WalkthroughPasses $UserDir") < windows.index(
+        "Assert-KeysWalkPasses $UserDir"
+    )
+    assert "'--journey', 'keys'" in windows

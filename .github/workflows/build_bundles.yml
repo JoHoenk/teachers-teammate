@@ -5,8 +5,10 @@ name: Build bundles
 #   gh run download <run-id> -n teachers-teammate-linux
 #
 # Only the newest manual build is kept: once a build succeeds, artifacts from earlier manual
-# runs are deleted (a failed build leaves the previous one in place). Pull-request builds
-# carry their own artifact prefix and are left alone.
+# runs are deleted (a failed build leaves the previous one in place).
+#
+# A pull request builds the bundles in `pull_request_checks.yml`, for the paths
+# `tools/ci/changed_paths.py` names, under the artifact prefix `teachers-teammate-pr`.
 
 on:
   workflow_dispatch:
@@ -16,60 +18,37 @@ on:
         required: true
         type: string
         default: "v0.0.0-rc.1"
-  # The installer scripts and the bundle spec are only exercised on their own system, and the app
-  # walkthrough runs on the bundles: a change to any of them, or to the app or the walkthrough,
-  # builds and tests the bundles here rather than after the release.
-  pull_request:
-    paths:
-      - "teachers_teammate/**"
-      - "tests/e2e/**"
-      - "tools/packaging/**"
-      - "tools/build/**"
-      - "requirements*.txt"
-      - "pyproject.toml"
-      - "MODULE.bazel*"
-      - ".python-version"
-      - ".github/actions/build-venv/**"
-      - ".github/workflows/build_*.yml"
 
-# A new push to the same pull request cancels the run it supersedes; a dispatch is never
-# cancelled, so two dispatches cannot delete each other's artifacts.
+# Two dispatches run side by side: neither cancels the other, so neither can delete the other's
+# artifacts.
 concurrency:
-  group: build_bundles-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: build_bundles-${{ github.run_id }}
+  cancel-in-progress: false
 
 env:
   ARTIFACT_PREFIX: teachers-teammate
 
 jobs:
   build-bundles:
-    # Read access is enough (nothing is published), so a pull request from a fork, whose
-    # token cannot be raised, builds like any other.
+    # Read access is enough: nothing is published.
     permissions:
       contents: read
     uses: ./.github/workflows/build_artifacts.yml
     with:
-      # A pull request has no input: it builds the version a dispatch offers by default, so the
-      # test version is written down once. Older than anything published, which the installer
-      # tests rely on (they allow the downgrade).
-      version: ${{ inputs.version || 'v0.0.0-rc.1' }}
+      version: ${{ inputs.version }}
       retention_days: 2
-      # A pull request's bundles are named apart, so the prune step below never deletes
-      # artifacts a reviewer may still want to download.
-      artifact_prefix: ${{ github.event_name == 'pull_request' && 'teachers-teammate-pr' || 'teachers-teammate' }}
+      artifact_prefix: teachers-teammate
 
   prune-old-artifacts:
     name: Delete previous bundle artifacts
     needs: [build-bundles]
-    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       actions: write
     steps:
       # By pattern, not by a list of names: the install jobs upload one smoke result per image
-      # (`...-linux-installed-smoke-ubuntu-24.04`), and a new job must not need an edit here. A
-      # pull request's artifacts start with `teachers-teammate-pr-`, which the pattern skips.
+      # (`...-linux-installed-smoke-ubuntu-24.04`), and a new job must not need an edit here.
       - name: Delete artifacts from earlier runs
         env:
           GH_TOKEN: ${{ github.token }}

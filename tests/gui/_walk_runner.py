@@ -7,7 +7,7 @@ stand-in (``tests/gui/test_gui_walk_<journey>.py``) share this.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 import json
 import os
 from pathlib import Path
@@ -25,10 +25,16 @@ from tests.e2e._walk import WALK_S
 CHILD_S = WALK_S + 120.0
 
 
-def walk_journey(tmp_path: Path, journey: str) -> tuple[int, dict[str, Any], str]:
-    """Walk *journey* against the stand-in; return its exit code, its result and its output."""
+def walk_journey(
+    tmp_path: Path, journey: str, *, env: Mapping[str, str] | None = None
+) -> tuple[int, dict[str, Any], str]:
+    """Walk *journey* against the stand-in; return its exit code, its result and its output.
+
+    *env* is added to what the child runs with, for a journey that must not reach the machine's
+    own folders.
+    """
     out = tmp_path / f"{journey}.json"
-    env = dict(os.environ)
+    env = {**os.environ, **(env or {})}
     env[MODELS_DIR_ENV] = str(models_store(tmp_path).root())
     # What Bazel puts on this process's path is what the child imports the app and the tests from.
     env["PYTHONPATH"] = os.pathsep.join(entry for entry in sys.path if entry)
@@ -56,11 +62,17 @@ def walk_journey(tmp_path: Path, journey: str) -> tuple[int, dict[str, Any], str
     return done.returncode, json.loads(out.read_text(encoding="utf-8")), printed
 
 
-def assert_journey_passes(tmp_path: Path, journey: str, steps: Sequence[tuple[str, str]]) -> None:
+def assert_journey_passes(
+    tmp_path: Path,
+    journey: str,
+    steps: Sequence[tuple[str, str]],
+    *,
+    env: Mapping[str, str] | None = None,
+) -> None:
     """Walk *journey* and fail unless every step of *steps* passed with nothing unexpected."""
-    code, result, printed = walk_journey(tmp_path, journey)
+    code, result, printed = walk_journey(tmp_path, journey, env=env)
 
-    assert result["failed"] == [], printed
+    assert result["failed"] == [], [result["failed"], printed]
     assert [step["name"] for step in result["steps"]] == [name for name, _method in steps]
     assert all(step["ok"] for step in result["steps"]), [
         step for step in result["steps"] if not step["ok"]

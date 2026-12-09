@@ -59,10 +59,12 @@ store at an empty temporary folder, so nothing downloads.
 `sys.modules`, `sys.path` or the environment changed. A single `pytest tests` run shows such leaks.
 A test that replaces modules restores them (`with patch.dict(sys.modules):`).
 
-**Platform tests.** `platform_tests.yml` runs the tests marked `platform` (`PLATFORM_TEST_FILES` in
-`tests/conftest.py`) in a plain venv on Windows and macOS, with the versions the bundle ships. They
-cover paths, processes, Ollama and locale. Use `Path`, `tmp_path` and `os.sep`, never a POSIX-only
-path or call. They block no merge.
+**Platform tests.** The `platform` job of `tests.yml` runs the tests marked `platform`
+(`PLATFORM_TEST_FILES` in `tests/conftest.py`) in a plain venv on Windows and macOS, with the
+versions the bundle ships. They cover paths, processes, Ollama and locale. Use `Path`, `tmp_path`
+and `os.sep`, never a POSIX-only path or call. They are part of the gate: a system the app no longer
+starts on blocks the merge. On a pull request the macOS leg reports without blocking, since the
+runner pool loses macOS runs to "not acquired"; a release blocks on it.
 
 ### Test groups in CI
 
@@ -227,7 +229,9 @@ always made; the result says which journey was walked.
 | --- | --- | --- |
 | `teacher` | `reader_models`, `proofreading` | the gate, every bundle build, every install job |
 | `upgrade` | `reader_models`, `network` | the gate, every install job after the update |
-| `privacy` | `proofreading`, `name_model` | the gate |
+| `privacy` | `proofreading` | the gate, every bundle build |
+| `names` | `proofreading`, `name_model` | the gate |
+| `keys` | `secret_store` | the install jobs |
 | `maintenance` | `proofreading` | the gate |
 | `worksheets` | `proofreading` | the gate |
 
@@ -278,7 +282,8 @@ finds the model's word in the Word file, and spoils a stored review, which the a
 logged warning (`application/documents/_merged.py`). It also compares that model with a second one
 that writes another word in the same place: one disagreement in *Changes*, the answer under
 `compare/`, a verdict under `compare_marks/`, and *Use for proofreading* in the settings file and
-back. The bundle walk never has proofreading on.
+back. The bundle walks the same journey with the same proofreading: `tests/fakes/serve_stand_in.py`
+is `FakeOllama` in a process of its own, and `--proofreading <file>` points the run at it.
 
 ### Against a bundle
 
@@ -338,11 +343,34 @@ system's behaviour, each after a given step:
 
 ### In CI
 
-Every journey runs from source in the `walkthrough` group of the gate. A bundle runs the `teacher`
-journey: on the build machine (`xvfb-run` on Linux), and every install job on the installed copy —
-the `.deb` in ubuntu:24.04, ubuntu:26.04 and debian:13, the `.app` on macOS 15 and 26, the setup on
-Windows Server 2022 and 2025. Containers walk a second time under `weston --backend=headless` and
-require `platform: wayland` in the result.
+Every journey runs from source in the `walkthrough` group of the gate. On a shipped copy, the
+journeys that need nothing but the app run where that copy is:
+
+| Where | Journeys |
+| --- | --- |
+| the gate, from source | all of them |
+| every build machine (`xvfb-run` on Linux) | `teacher` and `privacy`, proofreading against a stand-in |
+| the `.deb` in ubuntu:24.04, ubuntu:26.04 and debian:13 | `teacher`, `keys`, and under `weston --backend=headless` `teacher` again, which requires `platform: wayland` in the result |
+| the `.app` on macOS 15 and 26, the setup on Windows Server 2022 and 2025 | `teacher` and `keys` |
+
+The build machines' proofreading is the stand-in of `tests/fakes/serve_stand_in.py`: the walk runs
+inside the signed app, so it cannot share a test's server. The step runs the walk as the command
+after `--`; the stand-in serves for as long as it runs and ends with its status. Its models and its
+words are `tests/e2e/_stand_in.py`, which the walk mounts too. The gate builds the bundles and the
+wheel for the paths of `tools/ci/changed_paths.py` and not for a docs-only pull request; the macOS
+legs are advisory there (`macos_advisory`), since the runner pool loses macOS runs to "not
+acquired".
+
+The first four steps of `keys` run in the walk's own folder, where the app keeps keys in a file of
+its own: the page's note says so, the file has mode `0600`, and *Remove* empties it. The last step,
+`system-store`, writes a key of its own into the machine's credential store and removes it again,
+in a `finally` as well: Credential Manager on Windows and the login keychain on macOS, where a
+store that refuses and leaves the key in the app's file fails the step; on Linux either the Secret
+Service or the file. It runs only on an install job, never on a developer's machine; the gate
+walks the journey with a home folder of its own and no session bus. The teacher's journey also runs
+the platform step `keep-awake` where the system has a tool to ask (`powercfg /requests`,
+`pmset -g assertions`, `systemd-inhibit --list`), which lists the app while a run is held at a
+stop point; a container and WSL have none, and the step is recorded as skipped.
 
 Each of the three install jobs also upgrades from the newest published release. Before the update,
 that release walks its own window with the walkthrough of its tag
@@ -353,11 +381,19 @@ to leave its documents and their results behind; the upgrade walk fails when it 
 The walk ends on a corrected text and names it in `walk-corrections.json`; the upgrade walk fails
 when that correction is gone, and records a release that left no such file.
 
-Each job uploads `e2e.json` and screenshots even on failure (`<prefix>-<platform>-e2e`, or
-`…-installed-e2e-<image or os>`; plus `e2e-wayland.json` and `weston.log` in containers, and from
-an install job `e2e-old.json` and `e2e-upgrade.json`, each with its `-shots/`, for the old
-version's walk and the one over its data). The build job walks after uploading the packages, so a
-failed walk never costs a platform its installers.
+Each walk writes one result file per journey, `e2e-<journey>.json` with its `-shots/`, and every
+job uploads them even on failure (`<prefix>-<platform>-e2e`, or `…-installed-e2e-<image or os>`).
+A container adds `e2e-teacher-wayland.json` and `weston.log`; an install job adds `e2e-old.json` and
+`e2e-upgrade.json` for the old version's walk and the one over its data; a build machine adds
+`stand-in-<journey>.json`, the address the walk proofread against. The build job walks
+after uploading the packages, so a failed walk never costs a platform its installers.
+
+The wheel is the fourth shipped form: `build_wheel.yml` runs `tests/e2e/cli_walk.py` on the
+installed command line, which reads two texts and proofreads them against the same stand-in, once
+into Word files, once with the model on the command line against the one in `ocr.toml`, and once
+against an address nobody answers. It imports only the standard library and python-docx, as a
+machine with the wheel installed has; `tests/harness/test_cli_walk.py` runs it against this
+checkout's command line in the gate.
 
 ### Adding a journey or a step
 

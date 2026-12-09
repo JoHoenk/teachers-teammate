@@ -414,6 +414,13 @@ py_library(
     deps = _DOMAIN_LIB,
 )
 
+# The worker a test hands the window: the shape of ``OCRWorker``, saying the events it is given.
+py_library(
+    name = "scripted_worker",
+    srcs = ["fakes/scripted_worker.py"],
+    deps = _RUN_LIB + ["@ocr_test_dependencies//pyside6_essentials:pkg"],
+)
+
 py_library(
     name = "addon_helpers",
     srcs = ["adapters/_addon_helpers.py"],
@@ -514,6 +521,7 @@ py_library(
     srcs = ["gui/_gui_harness.py"],
     deps = _RUN_LIB + _COMPOSITION_LIB + _GUI_DEPS + [
         ":gui_drivers",
+        ":scripted_worker",
         "//teachers_teammate:gui_layer_lib",
         "@ocr_test_dependencies//pytest:pkg",
     ] + _AI_RESOURCES_LIB,
@@ -1200,6 +1208,12 @@ app_test(
     deps = ["//tools/ci:ci_tools_lib"],
 )
 
+# The tables the weekly mutation job writes into its summary.
+app_test(
+    "release/test_mutation_summary.py",
+    deps = ["//tools/ci:ci_tools_lib"],
+)
+
 app_test(
     "architecture/test_check_lint_coverage.py",
     deps = ["//tools/ci:ci_tools_lib"],
@@ -1429,7 +1443,7 @@ app_test(
     data = [":all_sources"],
 )
 
-# How far a GUI test reaches inside the window, and how many sentences it writes itself: both
+# How far a GUI test reaches inside the window, and how many sentences it writes itself: all
 # numbers may only go down.
 app_test(
     "architecture/test_gui_reach.py",
@@ -2790,6 +2804,7 @@ py_library(
         ":fake_settings_store",
         ":gui_drivers",
         ":gui_harness",
+        ":scripted_worker",
         "//teachers_teammate:gui_layer_lib",
         "@ocr_test_dependencies//pytest:pkg",
     ] + _AI_RESOURCES_LIB,

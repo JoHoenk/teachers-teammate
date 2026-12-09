@@ -49,7 +49,6 @@ from tests.conftest import make_config
 from tests.e2e._drivers import MainWindowDriver
 
 from ._gui_harness import (
-    DummyWorker,
     app_services,
     drain,
     driver,
@@ -610,10 +609,11 @@ def test_a_skipped_file_opens_no_error_dialog_and_is_counted_apart(
 ) -> None:
     """
     Given  a queued scan and a run that leaves it out because text recognition is off
-    When   _on_file_done reports it as skipped
+    When   the run reports the file as skipped
     Then   no "Processing error" dialog opens, the row says "skipped", and the finished run
            names the skipped file
     """
+    worker = pretend_a_run_is_going(main_window, monkeypatch)
     shown = record_notices(monkeypatch)
     source = "/tmp/scan.png"
     monkeypatch.setattr(
@@ -623,7 +623,7 @@ def test_a_skipped_file_opens_no_error_dialog_and_is_counted_apart(
     )
     main_window.queue.set_queue([queue_entry(source, "scan.png")])
 
-    main_window._run_controller._on_file_done(
+    worker.say(
         FileDone(
             FileOutcome(
                 source_id=source,

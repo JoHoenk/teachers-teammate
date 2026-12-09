@@ -100,6 +100,9 @@ python -m pytest tests -m "not needs_ollama" \
 genhtml coverage/all.dat -o coverage_html/
 ```
 
+The names walk also needs spaCy (the `privacy` extra) and `SPACY_XX_ENT_WIKI_SM` naming the model
+wheel `MODULE.bazel` pins, as the `Coverage` workflow sets them up; without them it fails.
+
 `[tool.coverage.run]` in `pyproject.toml` names the package and writes relative paths; its `patch =
 subprocess` also counts the walks the tests start as processes of their own.
 
@@ -110,6 +113,55 @@ lines only the unit tests reach. Nothing gates a merge; a report with no line re
 
 Not with `bazel coverage`: rules_python resolves `py_test` to its own 3.14 toolchain, which carries
 no coverage tool, and the report comes out with every file at `LF:0`.
+
+### Mutation testing
+
+Coverage says which line a test ran; it does not say whether the test would notice the line
+changed. `mutmut` answers that: it edits one line at a time — invert a condition, drop a call,
+return `None` — and runs the selected tests that reach that function. A mutant they do not notice
+is a behaviour they do not hold, which is where a refactor can change what a teacher gets without a
+red test.
+
+The scopes are the four places where such a change costs the most: `domain/proofreading/`,
+`domain/text.py`, `application/run/` and `application/anonymization.py`. Weekly and on dispatch,
+the `Mutation` workflow mutates each of them in a copy of the tree, one after another and each into
+its own cache, against the test folders it names for that scope. `tools/ci/mutation_summary.py`
+writes two tables into the job's summary: the mutants of each module by what the tests said of them,
+then the ones no selected test noticed, with the line and the name `mutmut show` reads.
+
+Nothing gates a merge, and a survivor is a question, not a bug: a mutant of a line whose behaviour
+another line already holds changes nothing. A scope with no checked mutant fails the job.
+
+On a laptop, `mutmut` goes into the development environment, at the version the workflow pins: it
+runs pytest in its own process.
+
+```bash
+source .venv/bin/activate                  # tools/build/make_venv.py .venv --for dev
+pip install -c pyinstaller-work/constraints.txt -r tools/ci/mutation_requirements.txt
+cp -a . /tmp/mutation && cd /tmp/mutation
+export TEACHERS_TEAMMATE_TMPDIR=$PWD/store  # the tests write there, as under Bazel
+cat > setup.cfg <<'EOF'
+[mutmut]
+source_paths=teachers_teammate/domain/text.py
+also_copy=teachers_teammate
+pytest_add_cli_args_test_selection=
+    -q
+    -p
+    no:cacheprovider
+    tests/domain
+EOF
+python -m mutmut run                       # `mutmut show <name>` for one mutant
+python tools/ci/mutation_summary.py mutants
+```
+
+`also_copy` is what makes the copy importable: `source_paths` is only what gets mutated, so the
+rest of the package has to be named too, and `tools` for a selection whose tests import it. mutmut
+reads `setup.cfg` only while `pyproject.toml` has no `[tool.mutmut]`, which would override it. It
+refuses to start when a test of its clean run fails — that is a test that needs the state of another
+test or a file the copy lacks, not a mutant.
+
+Bazel stays out of it: mutmut edits files and reruns pytest in one process, which is the opposite
+of a hermetic test target.
 
 ---
 
@@ -164,8 +216,19 @@ no coverage tool, and the report comes out with every file at `LF:0`.
   by the name `gui/_handles.py` gives it; the walkthrough uses it, so a test and the bundle walk
   click the same thing. The harness's `main_window` comes with `driver`, `app_services` (what the
   window is built over) and `workers` (what its runs started).
-  `tests/architecture/test_gui_reach.py` counts the private reads of the window, also through the driver, and the sentences a
-  GUI test writes itself; both numbers only go down. No GUI test asserts on a hex colour,
+- **A run in a GUI test:** the window starts `tests/fakes/scripted_worker.py:ScriptedWorker`, which
+  says the `domain/run_events.py` events the test writes: `pretend_a_run_is_going(main_window,
+  monkeypatch)` for a run already going, `workers[-1]` for the one a `start()` made, and
+  `worker.play(FileStarted(...), Hold(), RunFinished(...))` for a script, each `Hold` a point where
+  the test clicks Stop and then `worker.resume()`. A test never calls a private slot or private
+  controller method by name, so the window is driven exactly as the run drives it; what it cannot
+  drive that way, it clicks. `MainWindowDriver.tick()` is the progress timer's turn.
+- **A rule is not a GUI test:** which models are offered, which step a run requires, what a
+  setting means — that belongs to the service that owns the rule, tested there. A page keeps one
+  test that it shows what the service says and sends what the teacher does.
+- **Reach:** `tests/architecture/test_gui_reach.py` counts the private reads and patches of the
+  window, also through the driver, the private methods a test calls by name, and the sentences a
+  GUI test writes itself; all three numbers only go down. No GUI test asserts on a hex colour,
   written in the assert or under a module name.
 
 ## Test dependencies and Bazel's cache

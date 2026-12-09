@@ -16,9 +16,9 @@ from teachers_teammate.gui.composition import build_main_window
 from teachers_teammate.texts import dialogs as dlg
 from teachers_teammate.texts._types import Answer, Notice, Question, StandardButton
 from tests.conftest import make_config
+from tests.fakes.scripted_worker import ScriptedWorker
 
 from ._gui_harness import (
-    DummyWorker,
     app_services,
     drain,
     driver,
@@ -91,7 +91,7 @@ def test_the_update_switch_in_the_settings_file_decides_the_check(
         lambda self, _: config_path,
     )
 
-    win = build_main_window(app_service=real_service(), worker_factory=DummyWorker)
+    win = build_main_window(app_service=real_service(), worker_factory=ScriptedWorker)
     qtbot.addWidget(win)
 
     assert asked == ([win._show_update_banner] if asks else [])

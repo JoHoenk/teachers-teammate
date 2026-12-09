@@ -37,9 +37,9 @@ from tests.e2e._drivers import MainWindowDriver
 from tests.conftest import make_config
 
 from tests.fakes.memory_settings import MemorySettings, SharedMemorySettings
+from tests.fakes.scripted_worker import ScriptedWorker
 
 from ._gui_harness import (
-    DummyWorker,
     app_services,
     drain,
     fake_pull_threads,
@@ -95,13 +95,6 @@ class _SpontaneousClose:
         self.accepted = True
 
 
-def _running_worker(main_window) -> DummyWorker:
-    worker = DummyWorker(None)
-    worker.start()
-    main_window._run_controller._worker = worker
-    return worker
-
-
 def _menu(window: MainWindow, title: str):
     return next(a.menu() for a in window.menuBar().actions() if a.text() == title)
 
@@ -130,7 +123,7 @@ def _make_first_start_window(qtbot, monkeypatch, tmp_path: Path, detection) -> M
     monkeypatch.setattr(
         ModelRecommendationService, "detect_hardware", lambda self, url, **_kw: detection
     )
-    win = build_main_window(app_service=real_service(), worker_factory=DummyWorker)
+    win = build_main_window(app_service=real_service(), worker_factory=ScriptedWorker)
     qtbot.addWidget(win)
     return win
 
@@ -259,8 +252,8 @@ def ready_window(qtbot, monkeypatch, workers) -> MainWindow:
     monkeypatch.setattr(MainWindow, "_load_toml_if_present", lambda self: None)
     no_update_check(monkeypatch)
 
-    def _worker(config, files=None, run_service=None) -> DummyWorker:
-        workers.append(DummyWorker(config, files, run_service))
+    def _worker(config, files=None, run_service=None) -> ScriptedWorker:
+        workers.append(ScriptedWorker(config, files, run_service))
         return workers[-1]
 
     win = build_main_window(app_service=real_service(), worker_factory=_worker)
@@ -320,7 +313,7 @@ def _window_with_update_setting(qtbot, monkeypatch, value: bool | None) -> tuple
         return values
 
     monkeypatch.setattr(PanelValues, "defaults", defaults)
-    win = build_main_window(app_service=real_service(), worker_factory=DummyWorker)
+    win = build_main_window(app_service=real_service(), worker_factory=ScriptedWorker)
     qtbot.addWidget(win)
     return win, asked
 

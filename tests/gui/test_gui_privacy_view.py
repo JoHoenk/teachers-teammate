@@ -33,6 +33,7 @@ from tests.e2e._drivers import MainWindowDriver
 from tests.conftest import make_config
 
 from ..fakes.memory_settings import MemorySettings
+from ..fakes.scripted_worker import ScriptedWorker
 from ._gui_harness import (
     driver,
     install_scripted_settings_window,
@@ -47,41 +48,6 @@ ANONYMIZED = "[PERSON_1] schreibt an [PERSON_2]."
 MAPPING = {"[PERSON_1]": "Anna Müller", "[PERSON_2]": "Bernd"}
 
 # ── where the setting is chosen: Privacy Settings and the eye button ─────
-
-
-class _DummySignal:
-    def __init__(self) -> None:
-        self._subs: list = []
-
-    def connect(self, fn) -> None:
-        self._subs.append(fn)
-
-    def emit(self, *args) -> None:
-        for fn in self._subs:
-            fn(*args)
-
-
-class _DummyWorker:
-    def __init__(self, _config, files=None, run_service=None) -> None:
-        self.progress = _DummySignal()
-        self.stop_event = threading.Event()
-        self.stop_after_file_event = threading.Event()
-        self._running = False
-
-    def start(self) -> None:
-        self._running = True
-
-    def isRunning(self) -> bool:
-        return self._running
-
-    def request_stop(self, *, now: bool) -> None:
-        self.stop_after_file_event.set()
-        if now:
-            self.stop_event.set()
-
-    def wait(self, _msecs: int) -> bool:
-        self._running = False
-        return True
 
 
 def _no_update_check(_newer_release, _on_available, *, owner=None) -> None:
@@ -157,7 +123,7 @@ def main_window(qtbot, monkeypatch, settings) -> MainWindow:
     monkeypatch.setattr(
         AnonymizationService, "anonymizer_available", lambda self, _lang, _config=None: True
     )
-    win = build_main_window(app_service=real_service(), worker_factory=_DummyWorker)
+    win = build_main_window(app_service=real_service(), worker_factory=ScriptedWorker)
     qtbot.addWidget(win)
     # The Check tab is disabled while no document can be opened, and these tests drive the
     # preview panel that lives in it, so they open the tab themselves.
@@ -287,7 +253,7 @@ def test_the_privacy_checkbox_reflects_a_stored_choice(qtbot, monkeypatch, setti
     monkeypatch.setattr(
         AnonymizationService, "anonymizer_available", lambda self, _lang, _config=None: True
     )
-    win = build_main_window(app_service=real_service(), worker_factory=_DummyWorker)
+    win = build_main_window(app_service=real_service(), worker_factory=ScriptedWorker)
     qtbot.addWidget(win)
 
     page = _privacy_page(qtbot, win, monkeypatch)
@@ -412,7 +378,7 @@ def test_a_stored_choice_to_show_the_names_is_kept(qtbot, monkeypatch, settings)
         AnonymizationService, "anonymizer_available", lambda self, _lang, _config=None: True
     )
 
-    win = build_main_window(app_service=real_service(), worker_factory=_DummyWorker)
+    win = build_main_window(app_service=real_service(), worker_factory=ScriptedWorker)
     qtbot.addWidget(win)
 
     assert not win._privacy_controller.display_anonymized
@@ -432,7 +398,7 @@ def test_the_setting_is_restored_from_the_last_session(qtbot, monkeypatch, setti
         AnonymizationService, "anonymizer_available", lambda self, _lang, _config=None: True
     )
 
-    win = build_main_window(app_service=real_service(), worker_factory=_DummyWorker)
+    win = build_main_window(app_service=real_service(), worker_factory=ScriptedWorker)
     qtbot.addWidget(win)
 
     assert win._privacy_controller.display_anonymized
@@ -455,7 +421,7 @@ def test_the_string_language_without_spacy_disables_the_choice(
         lambda self, _lang, _config=None: False,
     )
 
-    win = build_main_window(app_service=real_service(), worker_factory=_DummyWorker)
+    win = build_main_window(app_service=real_service(), worker_factory=ScriptedWorker)
     qtbot.addWidget(win)
 
     assert not MainWindowDriver(win).button(_handles.HIDE_NAMES_BOX).isEnabled()

@@ -252,8 +252,8 @@ class RunController(QObject):
         worker.request_stop(now=True)
         try:
             worker.progress.disconnect()
-        except RuntimeError, TypeError, AttributeError:
-            pass  # nothing connected, or a test double without disconnect
+        except RuntimeError, TypeError:
+            pass  # nothing connected
         worker.wait(CLOSE_GRACE_MS)
 
     def start(

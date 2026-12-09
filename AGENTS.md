@@ -159,7 +159,10 @@ Dependencies point inward: domain ← application ← infrastructure, presentati
   `tests/_properties.py`, not a list of hand-picked examples.
 - A GUI test drives the window through `tests/e2e/_drivers.py:MainWindowDriver` and the names of
   `gui/_handles.py`, never a private attribute; it compares a line the app renders from `texts/`,
-  not a sentence of its own. `tests/architecture/test_gui_reach.py` holds both counts down.
+  not a sentence of its own. It emits a signal or clicks; it never calls a private slot or
+  private controller method by name. A run's worker is
+  `tests/fakes/scripted_worker.py:ScriptedWorker`, which says the events the test writes and waits
+  where it needs to click Stop. `tests/architecture/test_gui_reach.py` holds the three counts down.
 
 ## Writing
 

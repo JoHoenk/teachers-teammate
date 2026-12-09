@@ -27,7 +27,19 @@ from teachers_teammate.gui._dependency_guard_dialog import DependencyGuardDialog
 from teachers_teammate.gui._main_window import MainWindow
 from teachers_teammate.gui._readiness_controller import ReadinessController
 from teachers_teammate.gui._results_table import ResultsTable
-from teachers_teammate.domain.run_events import FileSeconds, FileDone
+from teachers_teammate.domain.run_events import (
+    FileDone,
+    FileSeconds,
+    FileStarted,
+    FirstToken,
+    QueueReading,
+    ReadingDone,
+    RunFinished,
+    RunStarted,
+    StepSource,
+    StepStarted,
+    Waiting,
+)
 from teachers_teammate.gui.composition import build_main_window
 from teachers_teammate.gui.settings import SettingsPage, SettingsResult
 from teachers_teammate.messages import detail
@@ -53,9 +65,9 @@ from teachers_teammate.texts import run as run_text
 from teachers_teammate.texts.settings import WHERE_READING_MODELS
 from tests.e2e._drivers import MainWindowDriver
 from tests.conftest import make_config, with_settings
+from tests.fakes.scripted_worker import run_settings
 
 from ._gui_harness import (
-    DummyWorker,
     app_services,
     drain,
     driver,
@@ -261,9 +273,10 @@ def test_a_run_whose_files_failed_asks_nothing_and_counts_them(
     monkeypatch.setattr(app_services.documents, "load_view", lambda *_a, **_k: None)
     failed = ("a.png", "b.png", "c.png")
     main_window.queue.set_queue([queue_entry(f"/tmp/{name}", name) for name in failed])
+    worker = pretend_a_run_is_going(main_window, monkeypatch)
 
     for name in failed:
-        main_window._run_controller._on_file_done(
+        worker.say(
             FileDone(
                 FileOutcome(
                     source_id=f"/tmp/{name}",
@@ -274,7 +287,7 @@ def test_a_run_whose_files_failed_asks_nothing_and_counts_them(
                 seconds=FileSeconds(),
             )
         )
-    main_window._run_controller._on_run_finished(RunSummary(failed=failed))
+    worker.say(RunFinished(RunSummary(failed=failed)))
 
     assert shown == []
     assert driver.progress().format() == run_text.run_failed_count(3)
@@ -287,12 +300,13 @@ def test_main_window_finished_updates_progress_and_tray(main_window, driver, mon
     When   the run finishes with a successful summary
     Then   buttons/progress are reset and a tray notification is sent
     """
+    worker = pretend_a_run_is_going(main_window, monkeypatch)
     main_window._run_session.names = ["a.png"]
     driver.progress().setRange(0, 2)
     seen: list[str] = []
     monkeypatch.setattr(main_window._tray, "showMessage", lambda *_args: seen.append("tray"))
 
-    main_window._run_controller._on_run_finished(RunSummary(succeeded=("a.png",)))
+    worker.say(RunFinished(RunSummary(succeeded=("a.png",))))
 
     assert driver.button(_handles.RUN_BUTTON).isEnabled() is True
     assert driver.button(_handles.STOP_BUTTON).isEnabled() is False
@@ -304,35 +318,45 @@ def test_main_window_finished_updates_progress_and_tray(main_window, driver, mon
 
 @pytest.mark.gui
 @pytest.mark.criterion("Keep_The_Computer_Awake_No_Sleep_During_A_Run")
-def test_the_awake_note_shows_during_a_run_and_warns_on_battery(main_window, driver) -> None:
+def test_the_awake_note_shows_during_a_run_and_warns_on_battery(
+    main_window, driver, monkeypatch
+) -> None:
     """
     Given  a run that holds the computer awake on battery power
     When   the keep-awake state arrives, and later the run finishes
     Then   the note and the battery warning show, and both are hidden after the run
     """
-    main_window._run_controller._on_keep_awake(
-        KeepAwakeState(enabled=True, held=True, on_battery=True)
+    worker = pretend_a_run_is_going(main_window, monkeypatch)
+    worker.say(
+        RunStarted(
+            settings=run_settings(),
+            keep_awake=KeepAwakeState(enabled=True, held=True, on_battery=True),
+        )
     )
 
     assert driver.label(_handles.AWAKE_NOTE).isHidden() is False
     assert "awake" in driver.label(_handles.AWAKE_NOTE).text()
     assert driver.label(_handles.BATTERY_NOTE).isHidden() is False
 
-    main_window._run_controller._on_run_finished(RunSummary())
+    worker.say(RunFinished(RunSummary()))
 
     assert driver.label(_handles.AWAKE_NOTE).isHidden() is True
     assert driver.label(_handles.BATTERY_NOTE).isHidden() is True
 
 
 @pytest.mark.gui
-def test_the_awake_note_says_so_when_the_system_refused(main_window, driver) -> None:
+def test_the_awake_note_says_so_when_the_system_refused(main_window, driver, monkeypatch) -> None:
     """
     Given  the system did not allow staying awake
     When   the keep-awake state arrives
     Then   the note says the computer may go to sleep, and there is no battery warning
     """
-    main_window._run_controller._on_keep_awake(
-        KeepAwakeState(enabled=True, held=False, on_battery=False)
+    worker = pretend_a_run_is_going(main_window, monkeypatch)
+    worker.say(
+        RunStarted(
+            settings=run_settings(),
+            keep_awake=KeepAwakeState(enabled=True, held=False, on_battery=False),
+        )
     )
 
     assert driver.label(_handles.AWAKE_NOTE).text() == run_text.AWAKE_REFUSED
@@ -341,15 +365,19 @@ def test_the_awake_note_says_so_when_the_system_refused(main_window, driver) -> 
 
 @pytest.mark.gui
 def test_the_awake_note_does_not_blame_the_system_when_nothing_was_requested(
-    main_window, driver
+    main_window, driver, monkeypatch
 ) -> None:
     """
     Given  a computer with no way to ask for staying awake (nothing was requested)
     When   the keep-awake state arrives
     Then   the note says the app cannot do it, not that the system did not allow it
     """
-    main_window._run_controller._on_keep_awake(
-        KeepAwakeState(enabled=True, held=False, available=False)
+    worker = pretend_a_run_is_going(main_window, monkeypatch)
+    worker.say(
+        RunStarted(
+            settings=run_settings(),
+            keep_awake=KeepAwakeState(enabled=True, held=False, available=False),
+        )
     )
 
     text = driver.label(_handles.AWAKE_NOTE).text()
@@ -357,14 +385,18 @@ def test_the_awake_note_does_not_blame_the_system_when_nothing_was_requested(
 
 
 @pytest.mark.gui
-def test_no_awake_note_when_keep_awake_is_off(main_window, driver) -> None:
+def test_no_awake_note_when_keep_awake_is_off(main_window, driver, monkeypatch) -> None:
     """
     Given  keep_awake switched off
     When   the keep-awake state arrives
     Then   no note and no battery warning are shown
     """
-    main_window._run_controller._on_keep_awake(
-        KeepAwakeState(enabled=False, held=False, on_battery=True)
+    worker = pretend_a_run_is_going(main_window, monkeypatch)
+    worker.say(
+        RunStarted(
+            settings=run_settings(),
+            keep_awake=KeepAwakeState(enabled=False, held=False, on_battery=True),
+        )
     )
 
     assert driver.label(_handles.AWAKE_NOTE).isHidden() is True
@@ -378,25 +410,27 @@ def test_main_window_on_finished_shows_error_format(main_window, driver, monkeyp
     When   the run finishes with a failed file
     Then   progress bar format shows 'error'
     """
+    worker = pretend_a_run_is_going(main_window, monkeypatch)
     seen: list[str] = []
     monkeypatch.setattr(main_window._tray, "showMessage", lambda *_args: seen.append("tray"))
     main_window._run_session.names = []
-    main_window._run_controller._on_run_finished(RunSummary(failed=("a.png",)))
+    worker.say(RunFinished(RunSummary(failed=("a.png",))))
     assert "error" in driver.progress().format().lower()
 
 
 @pytest.mark.gui
-def test_main_window_on_file_started_updates_progress(main_window, driver) -> None:
+def test_main_window_on_file_started_updates_progress(main_window, driver, monkeypatch) -> None:
     """
     Given  a MainWindow with steps_per_file=1
-    When   _on_file_started is called for file 2 of 3
+    When   the run says it starts file 2 of 3
     Then   progress value advances and format shows file index
     """
+    worker = pretend_a_run_is_going(main_window, monkeypatch)
     main_window._run_session.steps_per_file = 1
     driver.progress().setRange(0, 3)
     main_window.queue.set_queue([queue_entry("a.png"), queue_entry("b.png"), queue_entry("c.png")])
 
-    main_window._run_controller._on_file_started("b.png", "b.png", 2, 3)
+    worker.say(FileStarted(Path("b.png"), 2, 3, source_id="b.png"))
 
     assert "2/3" in driver.progress().format()
 
@@ -415,7 +449,7 @@ def test_the_bar_and_the_time_left_follow_the_clock(main_window, driver, monkeyp
 
     clock = {"now": 1000.0}
     monkeypatch.setattr(run_controller_module.time, "monotonic", lambda: clock["now"])
-    pretend_a_run_is_going(main_window, monkeypatch)
+    worker = pretend_a_run_is_going(main_window, monkeypatch)
     main_window._run_session.pace = RunPace(TimeRange(100.0, 100.0))
     main_window._run_session.pace.set_files(1)
     main_window._run_session.pace.set_pages(1)
@@ -423,30 +457,30 @@ def test_the_bar_and_the_time_left_follow_the_clock(main_window, driver, monkeyp
     driver.progress().setRange(0, 2)
 
     clock["now"] = 990.0
-    main_window._run_controller._on_file_started("a.png", "a.png", 1, 1)
+    worker.say(FileStarted(Path("a.png"), 1, 1, source_id="a.png"))
     clock["now"] = 1000.0
-    main_window._run_controller._on_stage_started("a.png", "a.png", "correction", 1, 1)
+    worker.say(StepStarted(Stage.CORRECTION, StepSource.RUN, Path("a.png"), source_id="a.png"))
     clock["now"] = 1050.0
-    main_window._run_controller._refresh_progress()
+    driver.tick()
 
     assert driver.progress().maximum() == run_session_module.PROGRESS_RESOLUTION
     assert driver.progress().value() == 500
     assert run_text.time_left("50 s") in driver.progress().format()
 
     clock["now"] = 1051.0
-    main_window._run_controller._refresh_progress()
+    driver.tick()
 
     assert driver.progress().value() == 510
     assert run_text.time_left("49 s") in driver.progress().format()
 
     # An event of the run does not push the bar back to a step count.
-    main_window._run_controller._on_ocr_done("a.png", "a.png", 1, 1)
+    worker.say(ReadingDone(1, Path("a.png"), source_id="a.png"))
     assert driver.progress().value() == 510
 
 
 @pytest.mark.gui
 def test_the_clock_waits_for_the_first_token_of_a_local_model(
-    main_window, driver, monkeypatch, stored
+    main_window, driver, monkeypatch, stored, workers
 ) -> None:
     """
     Given  a run whose proofreading waits for a local Ollama server, on a document open in Check
@@ -461,19 +495,19 @@ def test_the_clock_waits_for_the_first_token_of_a_local_model(
     monkeypatch.setattr(main_window, "_save_settings", lambda **_kw: None)
     clock = {"now": 1000.0}
     monkeypatch.setattr(run_controller_module.time, "monotonic", lambda: clock["now"])
-    pretend_a_run_is_going(main_window, monkeypatch)
     main_window._run_controller.start(make_config(Path("/tmp")), [a])
+    worker = workers[-1]
     main_window._run_session.waits_for_ollama = True
-    main_window._run_controller._on_file_started(a, "a.png", 1, 1)
+    worker.say(FileStarted(Path(a), 1, 1, source_id=a))
 
     clock["now"] = 1005.0
-    main_window._run_controller._on_stage_started(a, "a.png", "correction", 1, 1)
+    worker.say(StepStarted(Stage.CORRECTION, StepSource.RUN, Path(a), source_id=a))
 
     assert main_window._run_session.pace._work_started_at is None
 
     clock["now"] = 1010.0
-    main_window._run_controller._on_stage_detail(
-        a, WaitDetail(WaitKind.BUSY, "gemma4:e4b", "ministral-3:8b")
+    worker.say(
+        Waiting(WaitDetail(WaitKind.BUSY, "gemma4:e4b", "ministral-3:8b"), Path(a), source_id=a)
     )
 
     assert (
@@ -486,7 +520,7 @@ def test_the_clock_waits_for_the_first_token_of_a_local_model(
     assert main_window._run_session.pace._work_started_at is None
 
     clock["now"] = 1020.0
-    main_window._run_controller._on_first_token(a)
+    worker.say(FirstToken(Path(a), source_id=a))
 
     assert main_window._run_session.pace._work_started_at == 1020.0
     assert "correcting" in driver.progress().format()
@@ -495,7 +529,7 @@ def test_the_clock_waits_for_the_first_token_of_a_local_model(
 
 @pytest.mark.gui
 def test_a_wait_note_of_another_stage_goes_with_the_first_token(
-    main_window, driver, monkeypatch, stored
+    main_window, driver, monkeypatch, stored, workers
 ) -> None:
     """
     Given  a run that reads with a local model, which shows a loading note while it waits
@@ -507,16 +541,16 @@ def test_a_wait_note_of_another_stage_goes_with_the_first_token(
     driver.open_document(a)
     monkeypatch.setattr(main_window._run_controller, "_start_pace", lambda *_a, **_kw: None)
     monkeypatch.setattr(main_window, "_save_settings", lambda **_kw: None)
-    pretend_a_run_is_going(main_window, monkeypatch)
     main_window._run_controller.start(make_config(Path("/tmp")), [a])
-    main_window._run_controller._on_file_started(a, "a.png", 1, 1)
-    main_window._run_controller._on_stage_started(a, "a.png", "ocr", 1, 1)
+    worker = workers[-1]
+    worker.say(FileStarted(Path(a), 1, 1, source_id=a))
+    worker.say(StepStarted(Stage.OCR, StepSource.RUN, Path(a), source_id=a))
 
-    main_window._run_controller._on_stage_detail(a, WaitDetail(WaitKind.LOADING, "qwen3-vl:8b"))
+    worker.say(Waiting(WaitDetail(WaitKind.LOADING, "qwen3-vl:8b"), Path(a), source_id=a))
 
     assert "Loading qwen3-vl:8b" in driver.progress().format()
 
-    main_window._run_controller._on_first_token(a)
+    worker.say(FirstToken(Path(a), source_id=a))
 
     assert "Loading" not in driver.progress().format()
     assert "OCR" in driver.progress().format()
@@ -526,7 +560,7 @@ def test_a_wait_note_of_another_stage_goes_with_the_first_token(
 
 @pytest.mark.gui
 def test_a_run_without_a_local_model_starts_its_clock_at_the_stage(
-    main_window, driver, monkeypatch, stored
+    main_window, driver, monkeypatch, stored, workers
 ) -> None:
     """
     Given  a run that does not proofread on a local server
@@ -539,29 +573,32 @@ def test_a_run_without_a_local_model_starts_its_clock_at_the_stage(
     monkeypatch.setattr(main_window, "_save_settings", lambda **_kw: None)
     clock = {"now": 1000.0}
     monkeypatch.setattr(run_controller_module.time, "monotonic", lambda: clock["now"])
-    pretend_a_run_is_going(main_window, monkeypatch)
     main_window._run_controller.start(make_config(Path("/tmp")), [a])
-    main_window._run_controller._on_file_started(a, "a.png", 1, 1)
+    worker = workers[-1]
+    worker.say(FileStarted(Path(a), 1, 1, source_id=a))
 
     clock["now"] = 1005.0
-    main_window._run_controller._on_stage_started(a, "a.png", "correction", 1, 1)
+    worker.say(StepStarted(Stage.CORRECTION, StepSource.RUN, Path(a), source_id=a))
 
     assert main_window._run_session.pace._work_started_at == 1005.0
 
 
 @pytest.mark.gui
-def test_the_reading_pass_says_which_file_it_reads_and_keeps_the_bar(main_window, driver) -> None:
+def test_the_reading_pass_says_which_file_it_reads_and_keeps_the_bar(
+    main_window, driver, monkeypatch
+) -> None:
     """
     Given  a MainWindow of a two-step run over three files
     When   the reading pass reads file 2 of 3
     Then   the progress line names that file as read first, and the bar has not moved
     """
+    worker = pretend_a_run_is_going(main_window, monkeypatch)
     main_window._run_session.steps_per_file = 2
     driver.progress().setRange(0, 6)
     driver.progress().setValue(0)
     main_window.queue.set_queue([queue_entry("a.png"), queue_entry("b.png"), queue_entry("c.png")])
 
-    main_window._run_controller._on_read_first("b.png", "b.png", 2, 3)
+    worker.say(QueueReading(Path("b.png"), 2, 3, source_id="b.png"))
 
     assert "[2/3] b.png" in driver.progress().format()
     assert check_text.PROGRESS_READING_FIRST in driver.progress().format()
@@ -569,17 +606,21 @@ def test_the_reading_pass_says_which_file_it_reads_and_keeps_the_bar(main_window
 
 
 @pytest.mark.gui
-def test_main_window_on_ocr_done_updates_progress_in_two_step(main_window, driver) -> None:
+def test_main_window_on_ocr_done_updates_progress_in_two_step(
+    main_window, driver, monkeypatch
+) -> None:
     """
     Given  a MainWindow with steps_per_file=2
-    When   _on_ocr_done is called for file 1 of 2
+    When   the run says it read file 1 of 2
     Then   progress value advances to 1 and format mentions correcting
     """
+    worker = pretend_a_run_is_going(main_window, monkeypatch)
     main_window._run_session.steps_per_file = 2
     driver.progress().setRange(0, 4)
     main_window.queue.set_queue([queue_entry("a.png"), queue_entry("b.png")])
+    worker.say(FileStarted(Path("a.png"), 1, 2, source_id="a.png"))
 
-    main_window._run_controller._on_ocr_done("a.png", "a.png", 1, 2)
+    worker.say(ReadingDone(1, Path("a.png"), source_id="a.png"))
 
     assert driver.progress().value() == 1
     assert "correct" in driver.progress().format().lower()
@@ -1418,9 +1459,7 @@ def test_stage_rerun_is_refused_while_a_worker_runs(
     """
     cfg = make_config(tmp_path)
     monkeypatch.setattr(driver.config_panel().values, "to_config", lambda: cfg)
-    worker = DummyWorker(cfg)
-    worker.start()
-    main_window._run_controller._worker = worker
+    pretend_a_run_is_going(main_window, monkeypatch)
     invalidated: list = []
     monkeypatch.setattr(
         app_services.commands,

@@ -268,6 +268,16 @@ class MainWindowDriver:
         """Click Stop once."""
         self.button(_handles.STOP_BUTTON).click()
 
+    def tick(self) -> None:
+        """Let the run's clock tick, as it does once a second while a run is going.
+
+        Between two events of a run the bar and the time left are redrawn on that tick, so a test
+        that moves the clock on reads them here rather than by calling the window's slot.
+        """
+        timer = self.window._run_controller._progress_timer
+        assert timer.isActive(), "no run is going, so its clock does not tick"
+        timer.timeout.emit()
+
     def open_document(self, source_id: str) -> None:
         """Click the Open button of the row of *source_id* and wait for the Check tab."""
         opener = next(

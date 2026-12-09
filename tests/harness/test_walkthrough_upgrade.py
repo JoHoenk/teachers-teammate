@@ -11,27 +11,27 @@ import json
 from pathlib import Path
 
 from tests.e2e import walkthrough
+from tests.e2e._journey_teacher import TeacherWalk, walk_steps
+from tests.e2e._journey_upgrade import UPGRADE_STEPS, UpgradeWalk
 
 
 def test_the_upgrade_walk_runs_the_upgrade_steps() -> None:
     """
-    Given  a walk with --after-upgrade, and one without it
+    Given  the upgrade journey, and the teacher's
     When   each names the steps it runs
-    Then   the first runs the upgrade steps and the second plays teacher, so one file holds both
+    Then   the first runs the upgrade steps and the second plays teacher
     """
-    upgrade = walkthrough.Walk(
+    upgrade = UpgradeWalk(
         root=Path(),
-        service=None,  # ty: ignore[invalid-argument-type]
-        after_upgrade=True,
+        service=None,
     )
-    teacher = walkthrough.Walk(
+    teacher = TeacherWalk(
         root=Path(),
-        service=None,  # ty: ignore[invalid-argument-type]
-        after_upgrade=False,
+        service=None,
     )
 
-    assert upgrade._steps_to_run() == walkthrough.UPGRADE_STEPS
-    assert teacher._steps_to_run() == walkthrough.walk_steps(proofreading=False)
+    assert upgrade._steps_to_run() == UPGRADE_STEPS
+    assert teacher._steps_to_run() == walk_steps(proofreading=False)
 
 
 def test_every_upgrade_step_names_a_method_the_walk_has() -> None:
@@ -40,15 +40,14 @@ def test_every_upgrade_step_names_a_method_the_walk_has() -> None:
     When   the methods are looked up on the walk
     Then   every one is there and every name is used once, so a rename fails here and not in CI
     """
-    names = [name for name, _method in walkthrough.UPGRADE_STEPS]
-    walk = walkthrough.Walk(
+    names = [name for name, _method in UPGRADE_STEPS]
+    walk = UpgradeWalk(
         root=Path(),
-        service=None,  # ty: ignore[invalid-argument-type]
-        after_upgrade=True,
+        service=None,
     )
 
     assert len(set(names)) == len(names)
-    for _name, method in walkthrough.UPGRADE_STEPS:
+    for _name, method in UPGRADE_STEPS:
         assert callable(getattr(walk, method))
 
 

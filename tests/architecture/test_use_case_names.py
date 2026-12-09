@@ -15,19 +15,29 @@ from __future__ import annotations
 from pathlib import Path
 
 from tools.extract_test_specs import (
+    journey_steps,
     parse_criteria,
     parse_rules,
     parse_use_cases,
-    parse_walkthrough,
+    parse_journeys,
     tagged,
-    walkthrough_steps,
 )
 from tests._repo import repo_root, requirements_files, suite_test_files
 
 
-def _walkthrough() -> Path:
-    """Return the walkthrough script."""
-    return repo_root() / "tests" / "e2e" / "walkthrough.py"
+def _journeys() -> list[Path]:
+    """Return the journey modules of the walk, one per journey."""
+    return sorted((repo_root() / "tests" / "e2e").glob("_journey_*.py"))
+
+
+def _steps() -> set[str]:
+    """Return every step of every journey, as ``journey/step``."""
+    return journey_steps(_journeys())
+
+
+def _criteria() -> dict[str, list[str]]:
+    """Return ``{journey/step: the criteria it names}``, as every journey module declares them."""
+    return parse_journeys(_journeys())
 
 
 def _unknown(marker: str, known: set[str]) -> list[str]:
@@ -101,13 +111,13 @@ def test_every_criterion_is_named_after_its_use_case() -> None:
 
 def test_the_walkthrough_names_its_own_steps_and_known_criteria() -> None:
     """
-    Given  every name of the walkthrough's CRITERIA mapping
-    When   they are held against the steps the walkthrough runs and the criteria of the TRLC
-    Then   every step is one the walkthrough has and every criterion is one the requirements hold
+    Given  every name of every journey's CRITERIA mapping
+    When   they are held against the steps the journeys run and the criteria of the TRLC
+    Then   every step is one a journey has and every criterion is one the requirements hold
     """
-    mapping = parse_walkthrough(_walkthrough())
+    mapping = _criteria()
 
-    assert sorted(set(mapping) - walkthrough_steps(_walkthrough())) == []
+    assert sorted(set(mapping) - _steps()) == []
     assert (
         sorted(
             {name for names in mapping.values() for name in names}

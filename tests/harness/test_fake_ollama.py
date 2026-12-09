@@ -21,6 +21,7 @@ import pytest
 
 from teachers_teammate.domain.correction_prompts import correct_user, explain_user, unclear_user
 from teachers_teammate.domain.ollama_discovery import WaitKind
+from teachers_teammate.domain.review_prompts import review_message
 from teachers_teammate.infrastructure import ollama_client, ollama_stream
 from teachers_teammate.infrastructure.ollama_client import OllamaClient
 from teachers_teammate.application.engines._schemas import (
@@ -439,3 +440,42 @@ def test_a_stand_in_that_cannot_answer_says_why_over_http(fake: FakeOllama) -> N
 
     assert caught.value.code == 500
     assert "carries no text" in caught.value.read().decode()
+
+
+def test_the_requests_it_answered_are_read_back_over_http(fake: FakeOllama) -> None:
+    """
+    Given  a fake that proofreads, asked through the app's client
+    When   its own route is read
+    Then   it names the model, the instructions and the text of every request it answered, which
+           is what a walk compares with what the app showed a teacher
+    """
+    fake.answer_chats(ProofreadingAnswers(last_word="Zielwort"))
+    client = OllamaClient(fake.url)
+    asked = correct_user("Hello Wor1d", language="English", level="A2")
+    client.chat("m:1b", asked, system="You correct texts.")
+
+    with urlopen(f"{fake.url}/_received", timeout=5) as answer:  # the fake answers on loopback
+        received = json.loads(answer.read().decode())["received"]
+
+    assert received == [
+        {"model": "m:1b", "system": "You correct texts.", "user": asked, "kind": "proofreading"}
+    ]
+
+
+def test_a_content_review_is_told_from_a_proofreading_in_what_it_answered(
+    fake: FakeOllama,
+) -> None:
+    """
+    Given  a fake that answers a proofreading and then a content review
+    When   its own route is read
+    Then   each request says which step asked, so a walk can tell a review from a proofreading
+    """
+    fake.answer_chats(ProofreadingAnswers(last_word="Zielwort"))
+    client = OllamaClient(fake.url)
+    client.chat("m:1b", correct_user("Hello Wor1d", language="English", level="A2"), system="s")
+    client.chat("m:1b", review_message("English", "Hello World"), system="s")
+
+    with urlopen(f"{fake.url}/_received", timeout=5) as answer:  # the fake answers on loopback
+        received = json.loads(answer.read().decode())["received"]
+
+    assert [one["kind"] for one in received] == ["proofreading", "review"]

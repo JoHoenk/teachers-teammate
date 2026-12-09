@@ -22,7 +22,7 @@ from tools.extract_test_specs import (
     parse_criteria,
     parse_rules,
     parse_use_cases,
-    parse_walkthrough,
+    parse_journeys,
     tagged,
 )
 from tests._repo import repo_root, requirements_files, suite_test_files
@@ -64,6 +64,11 @@ def _rules() -> dict[str, Rule]:
     return parse_rules(requirements_files())
 
 
+def _walked() -> dict[str, list[str]]:
+    """Return ``{journey/step: the criteria it names}`` of every journey of the app."""
+    return parse_journeys(sorted((repo_root() / "tests" / "e2e").glob("_journey_*.py")))
+
+
 def _covered(marker: str) -> set[str]:
     """Return the names *marker* gives a test above the adapter layer, or a walkthrough step."""
     targets = calls()
@@ -75,8 +80,7 @@ def _covered(marker: str) -> set[str]:
         if target.level in ABOVE_ADAPTER or Path(path).parent.name in END_TO_END:
             covered.add(name)
     if marker == "criterion":
-        walk = parse_walkthrough(repo_root() / "tests" / "e2e" / "walkthrough.py")
-        covered |= {name for names in walk.values() for name in names}
+        covered |= {name for names in _walked().values() for name in names}
     return covered
 
 

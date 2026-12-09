@@ -45,15 +45,27 @@ from teachers_teammate.gui import _dialogs, _handles
 from teachers_teammate.gui._app_bootstrap import create_app
 from teachers_teammate.gui.composition import build_main_window
 from teachers_teammate.infrastructure.onnx.store import MODELS_DIR_ENV
+from teachers_teammate.domain.output_files import DOCX_SUFFIX
 from teachers_teammate.texts import issues as issues_text
 from tests.conftest import models_store, skip_no_page_models, skip_no_reader_models
 from tests.e2e import walkthrough
 from tests.e2e._drivers import DriverError, wait_for
+from tests.e2e._journey_teacher import (
+    INPUT_FOLDER,
+    PDF_NAME,
+    PNG_NAME,
+    TeacherWalk,
+    _deep_folder,
+    walk_steps,
+    write_inputs,
+    write_settings,
+)
+from tests.e2e._walk import WALK_S, Modals, _reads, saved_config
 
 pytestmark = [pytest.mark.gui]
 
 #: Longer than the child's own watchdog, so the child writes its result before this gives up.
-CHILD_S = walkthrough.WALK_S + 120.0
+CHILD_S = WALK_S + 120.0
 
 
 def _walk(tmp_path: Path, fault: str = "plain") -> tuple[int, dict[str, Any], str]:
@@ -93,7 +105,7 @@ def test_the_walk_passes_on_the_real_models(tmp_path: Path) -> None:
 
     assert result["failed"] == [], printed
     assert [step["name"] for step in result["steps"]] == [
-        name for name, _method in walkthrough.walk_steps(proofreading=False)
+        name for name, _method in walk_steps(proofreading=False)
     ]
     assert all(step["ok"] for step in result["steps"]), [
         step for step in result["steps"] if not step["ok"]
@@ -110,8 +122,7 @@ def test_the_walk_passes_on_the_real_models(tmp_path: Path) -> None:
     assert result["hang"] == {}
     # What the reader made of the pages is in the result, so a slack that hides a misreading shows.
     assert set(result["readings"]) == {
-        Path(name).stem + walkthrough.DOCX_SUFFIX
-        for name in (walkthrough.PNG_NAME, walkthrough.PDF_NAME)
+        Path(name).stem + DOCX_SUFFIX for name in (PNG_NAME, PDF_NAME)
     }
 
 
@@ -130,7 +141,7 @@ def test_the_walk_passes_with_proofreading(tmp_path: Path) -> None:
 
     assert result["failed"] == [], printed
     assert [step["name"] for step in result["steps"]] == [
-        name for name, _method in walkthrough.walk_steps(proofreading=True)
+        name for name, _method in walk_steps(proofreading=True)
     ]
     assert result["ok"] is True
     assert code == 0, printed
@@ -248,7 +259,7 @@ def test_a_wait_that_runs_out_names_what_the_guards_caught(qtbot, tmp_path: Path
     When   a wait runs out before the step's condition holds
     Then   the failure names the window and its words, not only the wait
     """
-    walk = walkthrough.Walk(root=tmp_path, service=build_app_services())
+    walk = TeacherWalk(root=tmp_path, service=build_app_services())
     window = QDialog()
     qtbot.addWidget(window)
     window.setWindowTitle("The run can't start")
@@ -273,7 +284,7 @@ def test_a_closed_window_is_quoted_as_the_teacher_read_it(qtbot) -> None:
     When   the walk records it as closed
     Then   the record has the visible words only, with entities decoded and lines apart
     """
-    walk = walkthrough.Modals()
+    walk = Modals()
     window = QDialog()
     qtbot.addWidget(window)
     window.setWindowTitle("Title")
@@ -299,7 +310,7 @@ def test_a_slot_exception_is_reported_by_one_guard_only(qtbot, tmp_path: Path) -
     When   a later guard looks for what no step expected
     Then   it finds nothing, until another slot raises, and the result keeps both
     """
-    walk = walkthrough.Walk(root=tmp_path, service=build_app_services())
+    walk = TeacherWalk(root=tmp_path, service=build_app_services())
 
     walk._on_exception(RuntimeError, RuntimeError("first"), None)
     first = walk._unexpected()
@@ -337,7 +348,7 @@ def test_a_reading_is_compared_with_the_slack_of_one_character_in_eight(
     When   they are compared
     Then   case, spacing and one wrong, missing or extra character do not matter, a word does
     """
-    assert walkthrough._reads(text, words) is expected
+    assert _reads(text, words) is expected
 
 
 @skip_no_reader_models
@@ -355,9 +366,9 @@ def test_saved_config_names_the_same_documents_as_the_window(
     create_app()
     monkeypatch.setenv(MODELS_DIR_ENV, str(models_store(tmp_path).root()))
     with walkthrough.isolated() as root:
-        walkthrough.write_settings(root)
-        inputs = root / walkthrough.INPUT_FOLDER
-        walkthrough.write_inputs(inputs)
+        write_settings(root)
+        inputs = root / INPUT_FOLDER
+        write_inputs(inputs)
         service = build_app_services()
         window = build_main_window(app_service=service)
         window.show()
@@ -372,7 +383,7 @@ def test_saved_config_names_the_same_documents_as_the_window(
             for source in queue.queued_source_ids()
         ]
         window.close()
-        config = walkthrough.saved_config(root)
+        config = saved_config(root)
         saved = service.documents.queue_entries(config, [Path(source) for source, _o, _t in shown])
 
     assert Path(config.input_dir).resolve() == inputs.resolve()
@@ -395,6 +406,7 @@ _OWN = [
     "run-again",
     "stop-after-file",
     "stop-now",
+    "close-during-run",
     "finish",
     "leave-correction",
     "restart",
@@ -417,7 +429,7 @@ def test_a_linux_walk_runs_the_results_folder_past_the_limit_only() -> None:
     """
     expected = [*_OWN[:3], "long-output-path", *_OWN[3:]]
 
-    assert _names(walkthrough.walk_steps(proofreading=False, platform="linux")) == expected
+    assert _names(walk_steps(proofreading=False, platform="linux")) == expected
 
 
 def test_a_windows_walk_runs_its_export_steps_and_its_two_spellings() -> None:
@@ -432,13 +444,13 @@ def test_a_windows_walk_runs_its_export_steps_and_its_two_spellings() -> None:
         "long-output-path",
         *_OWN[3:6],
         "export-held-open",
-        *_OWN[6:11],
+        *_OWN[6:12],
         "restart",
         "case-spelling",
-        *_OWN[12:],
+        *_OWN[13:],
     ]
 
-    assert _names(walkthrough.walk_steps(proofreading=False, platform="win32")) == expected
+    assert _names(walk_steps(proofreading=False, platform="win32")) == expected
 
 
 def test_a_macos_walk_runs_the_two_spellings_only() -> None:
@@ -447,9 +459,9 @@ def test_a_macos_walk_runs_the_two_spellings_only() -> None:
     When   the step list is built for macOS
     Then   only the folder reached through two spellings is added, after the restart
     """
-    expected = [*_OWN[:12], "case-spelling", *_OWN[12:]]
+    expected = [*_OWN[:13], "case-spelling", *_OWN[13:]]
 
-    assert _names(walkthrough.walk_steps(proofreading=False, platform="darwin")) == expected
+    assert _names(walk_steps(proofreading=False, platform="darwin")) == expected
 
 
 def test_the_proofreading_steps_and_the_systems_own_both_run() -> None:
@@ -465,14 +477,18 @@ def test_the_proofreading_steps_and_the_systems_own_both_run() -> None:
         "long-output-path",
         "open",
         "proofreading-items",
+        "scan-shade",
+        "cards",
         "correct",
         "proofreading-checked",
         "compare-models",
+        "checked-export",
         "export",
         "export-held-open",
         "run-again",
         "stop-after-file",
         "stop-now",
+        "close-during-run",
         "finish",
         "leave-correction",
         "restart",
@@ -482,7 +498,7 @@ def test_the_proofreading_steps_and_the_systems_own_both_run() -> None:
         "shut-down",
     ]
 
-    assert _names(walkthrough.walk_steps(proofreading=True, platform="win32")) == expected
+    assert _names(walk_steps(proofreading=True, platform="win32")) == expected
 
 
 def test_the_long_results_folder_is_past_the_windows_limit(tmp_path: Path) -> None:
@@ -491,7 +507,7 @@ def test_the_long_results_folder_is_past_the_windows_limit(tmp_path: Path) -> No
     When   the walk makes it long enough for the Windows step
     Then   the path is past 260 characters, and every name in it is one a file system takes
     """
-    folder = walkthrough._deep_folder(tmp_path)
+    folder = _deep_folder(tmp_path)
 
     assert len(str(folder)) > 260
     assert all(len(part) < 200 for part in folder.relative_to(tmp_path).parts)

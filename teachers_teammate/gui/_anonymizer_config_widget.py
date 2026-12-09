@@ -43,6 +43,7 @@ from ..texts import privacy
 from . import _theme
 from ._background import LatestTask
 from ._errors import show_notice
+from ._handles import HIDDEN_TEXTS_LIST, PRIMARY_MODEL_BOX
 
 _logger = logging.getLogger(__name__)
 
@@ -51,7 +52,13 @@ class _TextListBox(QWidget):
     """A list of texts the teacher edits: its label, a note, the entries and the buttons."""
 
     def __init__(
-        self, label: str, intro: str, placeholder: str, parent: QWidget | None = None
+        self,
+        label: str,
+        intro: str,
+        placeholder: str,
+        *,
+        name: str = "",
+        parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         layout = QVBoxLayout(self)
@@ -66,6 +73,8 @@ class _TextListBox(QWidget):
         layout.addWidget(note)
 
         self._list = QListWidget()
+        if name:
+            self._list.setObjectName(name)
         self._list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self._list.setMaximumHeight(90)
         layout.addWidget(self._list)
@@ -214,6 +223,7 @@ class AnonymizerConfigWidget(QWidget):
         primary_row = QHBoxLayout()
         primary_row.addWidget(QLabel(privacy.PRIMARY_MODEL_LABEL))
         self._primary_model = QComboBox()
+        self._primary_model.setObjectName(PRIMARY_MODEL_BOX)
         self._primary_model.setEnabled(False)
         self._primary_model.addItem(privacy.MODEL_DETECTING, userData="__loading__")
         primary_row.addWidget(self._primary_model, stretch=1)
@@ -294,10 +304,14 @@ class AnonymizerConfigWidget(QWidget):
         regex_layout.addWidget(self._error_label)
 
         self._hide_box = _TextListBox(
-            privacy.HIDE_LABEL, privacy.HIDE_INTRO, privacy.HIDE_PLACEHOLDER, self
+            privacy.HIDE_LABEL,
+            privacy.HIDE_INTRO,
+            privacy.HIDE_PLACEHOLDER,
+            name=HIDDEN_TEXTS_LIST,
+            parent=self,
         )
         self._keep_box = _TextListBox(
-            privacy.KEEP_LABEL, privacy.KEEP_INTRO, privacy.KEEP_PLACEHOLDER, self
+            privacy.KEEP_LABEL, privacy.KEEP_INTRO, privacy.KEEP_PLACEHOLDER, parent=self
         )
         regex_layout.addWidget(self._hide_box)
         regex_layout.addWidget(self._keep_box)

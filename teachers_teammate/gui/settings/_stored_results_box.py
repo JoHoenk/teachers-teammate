@@ -31,7 +31,7 @@ from ...domain.storage import StoredSummary
 from ...settings_schema import DEFAULTS
 from ...texts import dialogs as dlg
 from ...texts import privacy as priv
-from .. import _dialogs, _theme
+from .. import _dialogs, _handles, _theme
 from .._background import LatestTask, run_in_background
 from .._errors import show_notice
 from ._page import SettingsContext
@@ -64,18 +64,22 @@ class StoredResultsBox(QGroupBox):
 
         delete_row = QHBoxLayout()
         self._delete_btn = QPushButton(priv.STORED_DELETE)
+        self._delete_btn.setObjectName(_handles.STORED_DELETE_BUTTON)
         self._delete_btn.clicked.connect(self._delete)
         delete_row.addWidget(self._delete_btn)
         delete_row.addStretch(1)
         layout.addLayout(delete_row)
 
         self._include_work = QCheckBox(priv.STORED_INCLUDE_WORK)
+        self._include_work.setObjectName(_handles.STORED_INCLUDE_WORK_BOX)
         self._include_work.setToolTip(priv.STORED_INCLUDE_WORK_TIP)
         layout.addWidget(self._include_work)
 
         keep_row = QHBoxLayout()
         self._keep = QCheckBox(priv.STORED_KEEP)
+        self._keep.setObjectName(_handles.STORED_KEEP_BOX)
         self._days = QSpinBox()
+        self._days.setObjectName(_handles.STORED_KEEP_DAYS)
         self._days.setRange(1, KEEP_DAYS_MAX)
         self._days.setValue(KEEP_DAYS_PRESELECTED)
         self._days.setSuffix(priv.STORED_KEEP_SUFFIX)

@@ -11,7 +11,7 @@ A use case with criteria lists each of them with its tests and walkthrough steps
 either reads **open**.  A use case without criteria lists the tests that carry its name.
 
 The counts it prints name, per criterion, use case and rule, the tests that carry the tag in each
-folder of ``tests/`` and the steps of the walkthrough that name it.
+folder of ``tests/`` and the steps of the journeys that name it, as ``<journey>/<step>``.
 
 Usage:
     python tools/extract_test_specs.py [test_file ...] --output path/to/test_specs.rst
@@ -19,7 +19,8 @@ Usage:
         --use-cases docs/requirements/use_cases.trlc \\
         --use-cases docs/requirements/evaluation_tools.trlc \\
         --rules docs/requirements/rules.trlc \\
-        --walkthrough tests/e2e/walkthrough.py
+        --walkthrough tests/e2e/_journey_teacher.py \\
+        --walkthrough tests/e2e/_journey_upgrade.py   # once per journey module
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ from __future__ import annotations
 import argparse
 import ast
 from collections import Counter, defaultdict
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 import re
@@ -169,12 +170,13 @@ def _target_of(node: ast.stmt) -> ast.expr | None:
     return None
 
 
-#: The step tuples of the walkthrough: the teacher's, the proofreading ones, the platform ones.
+#: The step tuples of a journey: the teacher's, the proofreading ones, the platform ones, the
+#: upgrade's.
 _STEP_TUPLES = ("STEPS", "PROOFREADING_STEPS", "PLATFORM_STEPS", "UPGRADE_STEPS")
 
 
 def walkthrough_steps(path: Path) -> set[str]:
-    """Return the name of every step the walkthrough defines."""
+    """Return the name of every step the journey module *path* defines."""
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     names: set[str] = set()
     for node in tree.body:
@@ -189,9 +191,9 @@ def walkthrough_steps(path: Path) -> set[str]:
 
 
 def parse_walkthrough(path: Path) -> dict[str, list[str]]:
-    """Return ``{step name: the criteria it names}`` from the walkthrough's CRITERIA mapping.
+    """Return ``{step name: the criteria it names}`` from a journey's CRITERIA mapping.
 
-    The walkthrough imports pytest, so it is read rather than imported.
+    A journey module imports Qt and the app, so it is read rather than imported.
 
     Raises:
         ValueError: when the file holds no CRITERIA mapping of names.
@@ -206,6 +208,28 @@ def parse_walkthrough(path: Path) -> dict[str, list[str]]:
             mapping[str(step)] = [str(name) for name in names]
         return mapping
     raise ValueError(f"{path} holds no CRITERIA mapping")
+
+
+def journey_of(path: Path) -> str:
+    """Return the journey a module stands for: ``_journey_teacher.py`` is ``teacher``."""
+    return path.stem.removeprefix("_journey_")
+
+
+def journey_steps(paths: Sequence[Path]) -> set[str]:
+    """Return every step of the journey modules *paths* as ``<journey>/<step>``.
+
+    Steps of two journeys may share a name (``start``, ``log``), so a step is known by its journey.
+    """
+    return {f"{journey_of(path)}/{step}" for path in paths for step in walkthrough_steps(path)}
+
+
+def parse_journeys(paths: Sequence[Path]) -> dict[str, list[str]]:
+    """Return ``{<journey>/<step>: the criteria it names}`` from the journey modules *paths*."""
+    return {
+        f"{journey_of(path)}/{step}": names
+        for path in paths
+        for step, names in parse_walkthrough(path).items()
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -380,7 +404,7 @@ def _criterion_lines(criterion: Criterion, part: _Part) -> list[str]:
         + (f" — Then {spec.then}" if spec.then else "")
         for spec in part.criterion_specs.get(criterion.name, [])
     ]
-    proofs += [f"* walkthrough step ``{step}``" for step in part.steps.get(criterion.name, [])]
+    proofs += [f"* journey step ``{step}``" for step in part.steps.get(criterion.name, [])]
     return lines + (proofs or ["**open**"]) + [""]
 
 
@@ -516,9 +540,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--walkthrough",
         type=Path,
-        default=None,
+        action="append",
+        default=[],
         metavar="FILE",
-        help="the walkthrough script; its CRITERIA mapping names the steps that cover a criterion",
+        help="a journey module, once per journey; its CRITERIA mapping names the steps that cover "
+        "a criterion",
     )
     args = parser.parse_args(argv)
 
@@ -526,7 +552,7 @@ def main(argv: list[str] | None = None) -> int:
         use_cases = parse_use_cases(args.use_cases)
         criteria = parse_criteria(args.use_cases)
         rules = parse_rules(args.rules)
-        walkthrough = parse_walkthrough(args.walkthrough) if args.walkthrough else {}
+        walkthrough = parse_journeys(args.walkthrough)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

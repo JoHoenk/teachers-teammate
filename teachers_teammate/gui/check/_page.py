@@ -70,17 +70,25 @@ from ...texts import privacy as privacy_text
 from .. import _theme
 from .._export_menu import ExportKind
 from .._handles import (
+    CHECK_BANNER_ACTION,
+    CHECK_BANNER_EXTRA_ACTION,
+    CHECK_BANNER_TEXT,
     CHECK_COMPARE_BUTTON,
     CHECK_NAME,
     CHECK_POSITION,
     CHECK_RUN_STRIP,
+    CHECK_SHOW_SCAN_BUTTON,
+    CHECK_UNDO_ACTION,
     CHECKED_BUTTON,
     COPIED_NOTE,
     COPY_ENTRY_PREFIX,
     FINAL_VIEW,
     FINAL_VIEW_BUTTON,
     HIDE_NAMES_BOX,
+    MARKED_VIEW,
+    MARKED_VIEW_BUTTON,
     READ_VIEW,
+    READ_VIEW_BUTTON,
 )
 from .._qt import present
 from .._timers import single_shot
@@ -230,6 +238,7 @@ class _Banner(QWidget):
     """One strip above the text: why it cannot be edited, or what it costs to edit it."""
 
     action_clicked = Signal()
+    extra_clicked = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -237,24 +246,44 @@ class _Banner(QWidget):
         layout.setContentsMargins(6, 2, 6, 2)
         layout.setSpacing(8)
         self._label = QLabel()
+        self._label.setObjectName(CHECK_BANNER_TEXT)
         self._label.setWordWrap(True)
         layout.addWidget(self._label, 1)
         self._button = QPushButton()
+        self._button.setObjectName(CHECK_BANNER_ACTION)
         self._button.clicked.connect(self.action_clicked)
         layout.addWidget(self._button)
+        self._extra = QPushButton()
+        self._extra.setObjectName(CHECK_BANNER_EXTRA_ACTION)
+        self._extra.clicked.connect(self.extra_clicked)
+        layout.addWidget(self._extra)
         self.setVisible(False)
 
-    def show_message(self, text: str, *, action: str = "", reason: str = "") -> None:
+    def show_message(
+        self,
+        text: str,
+        *,
+        action: str = "",
+        reason: str = "",
+        extra: str = "",
+        extra_tip: str = "",
+        extra_reason: str = "",
+    ) -> None:
         """Show *text*, with a button labelled *action* when there is something to do about it.
 
         A *reason* greys the button out and is its tooltip: the strip keeps its height, and the
-        button says why it does nothing now.
+        button says why it does nothing now.  An *extra* button offers a second thing: *extra_tip*
+        is its tooltip, and an *extra_reason* greys it out and takes the tooltip's place.
         """
         self._label.setText(text)
         self._button.setText(action)
         self._button.setVisible(bool(action))
         self._button.setEnabled(not reason)
         self._button.setToolTip(reason)
+        self._extra.setText(extra)
+        self._extra.setVisible(bool(extra))
+        self._extra.setEnabled(not extra_reason)
+        self._extra.setToolTip(extra_reason or extra_tip)
         self.setVisible(True)
 
     def hide_message(self) -> None:
@@ -270,6 +299,11 @@ class _Banner(QWidget):
     def action(self) -> str:
         """The label of the strip's button, or ``""``."""
         return self._button.text() if not self._button.isHidden() else ""
+
+    @property
+    def extra_action(self) -> str:
+        """The label of the strip's second button, or ``""``."""
+        return self._extra.text() if not self._extra.isHidden() else ""
 
 
 class _SourceDialog(QDialog):
@@ -346,6 +380,7 @@ class CheckBody(QWidget):
         layout.setSpacing(2)
 
         self._show_scan_btn = QToolButton()
+        self._show_scan_btn.setObjectName(CHECK_SHOW_SCAN_BUTTON)
         self._show_scan_btn.setText(check_text.SHOW_SCAN)
         self._show_scan_btn.clicked.connect(self._on_show_scan)
         self._show_scan_btn.setVisible(False)
@@ -353,6 +388,7 @@ class CheckBody(QWidget):
 
         self.banner = _Banner()
         self.banner.action_clicked.connect(self._on_banner_action)
+        self.banner.extra_clicked.connect(self._on_edit_anyway)
         self._banner_task: bool | None = None  # what the strip's button sends, on a task strip
         layout.addWidget(self.banner)
 
@@ -365,6 +401,7 @@ class CheckBody(QWidget):
         self.read_view = ReadView()
         self.read_view.setObjectName(READ_VIEW)
         self.marked_view = MarkedView()
+        self.marked_view.setObjectName(MARKED_VIEW)
         self.final_view = FinalView()
         self.final_view.setObjectName(FINAL_VIEW)
         for view in (self.read_view, self.marked_view, self.final_view):
@@ -379,6 +416,7 @@ class CheckBody(QWidget):
         self._connect_views()
 
         self._undo_action = self._build_history_action(QKeySequence.StandardKey.Undo, self._on_undo)
+        self._undo_action.setObjectName(CHECK_UNDO_ACTION)
         self._redo_action = self._build_history_action(QKeySequence.StandardKey.Redo, self._on_redo)
         document = self.final_view.document()
         document.undoAvailable.connect(self._refresh_history_actions)
@@ -757,13 +795,17 @@ class CheckBody(QWidget):
         self._redo_action.setEnabled(editable and document.isRedoAvailable())
 
     def _refresh_banner(self) -> None:
-        """Show the one strip that matters most: the lock, a failed hide, a lost proofreading, a
-        warning.
+        """Show the one strip that matters most: the lock, a failed hide, a lost proofreading,
+        the printed text this document leaves alone, the reading fix, or a warning.
 
         Hiding the names is not a reason of its own: the 👁 toggle shows it, and a strip that
         came and went with it moved the texts.  A hide that failed is one, because the names
         then stand in the text while the toggle says they are hidden.  The notice is what a
         reading fix left behind: it is shown once, until the next document or the next fix.
+        The printed text comes before the reading fix: only this strip offers to proofread the
+        print after all, so a document with printed text is where the teacher needs it.  The
+        reading fix stays reachable as the strip's second button, and a warning is added to the
+        text of the strip.
         """
         doc = self._doc
         self._banner_task = None
@@ -779,7 +821,33 @@ class CheckBody(QWidget):
         if self._notice:
             self.banner.show_message(self._notice)
             return
-        if doc.has_proofreading and not self._edit_allowed:
+        reading_fix = doc.has_proofreading and not self._edit_allowed
+        # The print's strip carries what comes after it, so a warning is read beside it, and the
+        # reading fix is a second button rather than a strip the print would hide.
+        beside = "" if reading_fix or not doc.warnings else f"\n{render_all(doc.warnings)}"
+        extra: dict[str, str] = {}
+        if reading_fix:
+            extra = {
+                "extra": check_text.EDIT_ANYWAY,
+                "extra_tip": check_text.READING_FIX_WARNING,
+                "extra_reason": check_text.SHOW_NAMES_TO_CHANGE if self._masking.enabled else "",
+            }
+        task = check_text.task_text_notice(len(doc.task_segments))
+        if task:
+            self.banner.show_message(
+                f"{task}{beside}", action=check_text.PROOFREAD_TASK_TEXT_AGAIN, **extra
+            )
+            self._banner_task = True
+            return
+        if doc.task_text_taken_back:
+            self.banner.show_message(
+                f"{check_text.TASK_TEXT_PROOFREAD}{beside}",
+                action=check_text.LEAVE_TASK_TEXT_ALONE,
+                **extra,
+            )
+            self._banner_task = False
+            return
+        if reading_fix:
             self.banner.show_message(
                 check_text.READING_FIX_WARNING,
                 action=check_text.EDIT_ANYWAY,
@@ -788,17 +856,6 @@ class CheckBody(QWidget):
             return
         if doc.warnings:
             self.banner.show_message(render_all(doc.warnings))
-            return
-        task = check_text.task_text_notice(len(doc.task_segments))
-        if task:
-            self.banner.show_message(task, action=check_text.PROOFREAD_TASK_TEXT_AGAIN)
-            self._banner_task = True
-            return
-        if doc.task_text_taken_back:
-            self.banner.show_message(
-                check_text.TASK_TEXT_PROOFREAD, action=check_text.LEAVE_TASK_TEXT_ALONE
-            )
-            self._banner_task = False
             return
         self.banner.hide_message()
 
@@ -816,6 +873,10 @@ class CheckBody(QWidget):
         if self._banner_task is not None:
             self.task_text_again.emit(self._banner_task)
             return
+        self._on_edit_anyway()
+
+    def _on_edit_anyway(self) -> None:
+        """Let the teacher change what was read, after the strip said what that can cost."""
         self._edit_allowed = True
         self._refresh()
 
@@ -1205,6 +1266,10 @@ class CheckPage(QWidget):
             button = QPushButton(view.label)
             if view is ViewKind.FINAL:
                 button.setObjectName(FINAL_VIEW_BUTTON)
+            elif view is ViewKind.READ:
+                button.setObjectName(READ_VIEW_BUTTON)
+            else:
+                button.setObjectName(MARKED_VIEW_BUTTON)
             button.setCheckable(True)
             button.setFlat(True)
             button.clicked.connect(lambda _checked=False, v=view: self.set_view(v))

@@ -493,6 +493,10 @@ def not_enough_memory(shortfall: MemoryShortfall) -> Question:
     )
 
 
+#: The button that goes ahead once the teacher agreed; the other one is Cancel.
+CONTINUE = "continue"
+
+
 def documents_leave_computer(
     level: str, steps: Sequence[tuple[str, str]], advice: Sequence[str]
 ) -> Question:
@@ -507,7 +511,7 @@ def documents_leave_computer(
         "Your documents will leave this computer",
         f"{level}\n\nThese steps send content away from this computer:\n\n{lines}{tips}\n\n"
         "Make sure your school's data protection rules allow this.",
-        (Choice("Continue"), cancel()),
+        (Choice("Continue", id=CONTINUE), cancel()),
         kind=QuestionKind.WARNING,
         checkbox=f"Don't ask again for these settings (change under {WHERE_PRIVACY})",
     )
@@ -520,7 +524,6 @@ _LISTED_NAMES = 10
 KEEP_MY_CHANGES = "keep"
 PROOFREAD_AGAIN = "proofread-again"
 READ_AGAIN = "read-again"
-CONTINUE = "continue"
 
 
 def _bullets(names: Sequence[str]) -> str:
@@ -636,6 +639,10 @@ def read_again(names: Sequence[str]) -> Question:
     )
 
 
+#: The answer of :func:`delete_stored_results` that goes ahead.
+DELETE_STORED = "delete-stored"
+
+
 def delete_stored_results(*, include_work: bool) -> Question:
     """Ask before the stored results of earlier runs are deleted.
 
@@ -657,7 +664,7 @@ def delete_stored_results(*, include_work: bool) -> Question:
         "Delete stored results",
         body,
         (
-            Choice("Delete", role=ChoiceRole.DESTRUCTIVE),
+            Choice("Delete", role=ChoiceRole.DESTRUCTIVE, id=DELETE_STORED),
             Choice("Keep", role=ChoiceRole.REJECT, default=True),
         ),
         kind=QuestionKind.WARNING,

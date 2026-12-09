@@ -7,7 +7,7 @@ import dataclasses
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence, QTextCursor
-from PySide6.QtWidgets import QListWidget, QMenu, QToolTip
+from PySide6.QtWidgets import QListWidget, QMenu, QPushButton, QToolTip
 
 from teachers_teammate.application.documents import CheckDocument, ItemKind
 from teachers_teammate.application.documents._check import check_document_of
@@ -429,6 +429,68 @@ def test_the_banner_says_that_printed_text_was_left_alone(qtbot) -> None:
     with qtbot.waitSignal(body.task_text_again) as blocker:
         body.banner.action_clicked.emit()
     assert blocker.args == [True]
+
+
+@pytest.mark.gui
+@pytest.mark.criterion("Leave_The_Printed_Text_Alone_Grey_And_Counted")
+def test_a_proofread_document_says_what_printed_text_it_leaves_alone(qtbot) -> None:
+    """
+    Given  a proofread document marked with its first sentence as printed text
+    When   the body shows it
+    Then   the strip counts the passages, with the printed text's button, and keeps the reading
+           fix as a second button that edits anyway
+    """
+    doc = dataclasses.replace(
+        _document(review=_review(RAW, CORRECTED)), task_segments=((0, len(RAW)),)
+    )
+    body = _body(qtbot, doc)
+
+    assert body.banner.text == check_text.task_text_notice(1)
+    assert body.banner.action == check_text.PROOFREAD_TASK_TEXT_AGAIN
+    assert body.banner.extra_action == check_text.EDIT_ANYWAY
+
+    body.banner.extra_clicked.emit()
+
+    assert body.banner.text == check_text.task_text_notice(1)
+    assert body.banner.extra_action == ""
+    assert body.read_view.isReadOnly() is False
+
+
+@pytest.mark.gui
+def test_the_second_button_waits_while_the_names_are_hidden(qtbot) -> None:
+    """
+    Given  a proofread document with printed text, and the names hidden
+    When   the body shows it
+    Then   the second button is greyed out and says why, as the strip's only button is
+    """
+    doc = dataclasses.replace(
+        _document(review=_review(RAW, CORRECTED)), task_segments=((0, len(RAW)),)
+    )
+    body = _body(qtbot, doc, _masking())
+
+    extra = body.banner.findChild(QPushButton, _handles.CHECK_BANNER_EXTRA_ACTION)
+    assert extra is not None
+    assert not extra.isEnabled()
+    assert extra.toolTip() == check_text.SHOW_NAMES_TO_CHANGE
+
+
+@pytest.mark.gui
+@pytest.mark.criterion("Leave_The_Printed_Text_Alone_Grey_And_Counted")
+def test_a_warning_is_read_beside_the_notice_about_printed_text(qtbot) -> None:
+    """
+    Given  a document whose reading fix was dismissed, with printed text and a warning
+    When   the body shows it
+    Then   the strip says the passages and the warning, so the warning is not hidden by them
+    """
+    doc = dataclasses.replace(
+        _document(review=_review(RAW, CORRECTED), warning=WARNING),
+        task_segments=((0, len(RAW)),),
+    )
+    body = _body(qtbot, doc)
+    body.banner.extra_clicked.emit()
+
+    assert body.banner.text == f"{check_text.task_text_notice(1)}\n{WARNING}"
+    assert body.banner.action == check_text.PROOFREAD_TASK_TEXT_AGAIN
 
 
 @pytest.mark.gui

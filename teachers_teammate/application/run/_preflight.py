@@ -563,7 +563,7 @@ class RunChecks:
         if stage in (Stage.CORRECTION, Stage.EVALUATION):
             return self._llm_stage_issues(config, stage)
         if stage == "anonymizer":
-            return self._name_detection_issues(config.language)
+            return self._name_detection_issues(config)
         return []
 
     def _ocr_engine_issues(self, engine: str) -> list[RequirementIssue]:
@@ -625,16 +625,24 @@ class RunChecks:
         """Return whether *distribution* is installed but waits for the next start."""
         return self._addons.addon_waits_for_restart(distribution)
 
-    def _name_detection_issues(self, language: str) -> list[RequirementIssue]:
-        """Return what removing names still needs: spaCy itself or the model of *language*."""
+    def _name_detection_issues(self, config: Config) -> list[RequirementIssue]:
+        """Return what removing names still needs: spaCy itself or the models it loads.
+
+        The models are the ones ``anonymizer_models`` names, which is what ``anonymizer_available``
+        answers the preview with: a chosen model counts, the document language's own only when
+        nothing was chosen, and an extra model that is not downloaded is left out.
+        """
         if self._addon_waits_for_restart("spacy"):
             return [self._addon_restart_issue("name detection")]
         if self._addon_needs_update("spacy"):
             return [self._addons_outdated_issue()]
         installed_models = self._anonymization.list_installed_spacy_models()
-        required = self._anonymization.spacy_model_for_language(language)
-        if required in installed_models:
+        required = self._anonymization.anonymizer_models(
+            config.language, config.anonymizer.resolved
+        )
+        missing = tuple(model for model in required if model not in installed_models)
+        if not missing:
             return []
         if not installed_models and not self._addons.is_addon_available(PRIVACY_ADDON_ID):
-            return [RequirementIssue(IssueKind.PRIVACY_ADDON_MISSING, models=(required,))]
-        return [RequirementIssue(IssueKind.NAME_DETECTION_MISSING, models=(required,))]
+            return [RequirementIssue(IssueKind.PRIVACY_ADDON_MISSING, models=missing)]
+        return [RequirementIssue(IssueKind.NAME_DETECTION_MISSING, models=missing)]

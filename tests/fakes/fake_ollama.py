@@ -6,6 +6,11 @@ fake answers the seven requests the app makes — ``/api/version``, ``/api/tags`
 ``/api/show``, ``/api/pull``, ``/api/chat`` and ``/api/generate`` — on ``127.0.0.1:0``, so it never
 clashes with an Ollama running on the developer's computer.
 
+It answers one route of its own, which no Ollama has: ``GET /_received`` returns the chat requests
+it answered, as ``{"received": [{"model": …, "system": …, "user": …, "kind": …}, …]}``.  A walk reads that over
+the wire — from a checkout and from a bundle alike — and compares what the app showed a teacher
+with what it sent.
+
 It is threaded on purpose: the GUI lists the models while a pull is streaming, and a
 single-threaded server would answer the second request only after the first had finished.
 
@@ -39,6 +44,7 @@ import time
 from typing import Any
 
 from teachers_teammate.domain.correction_prompts import correct_user, parameters
+from teachers_teammate.domain.review_prompts import review_message
 from teachers_teammate.application.engines._schemas import (
     Category,
     ExplainAnswer,
@@ -48,6 +54,8 @@ from teachers_teammate.application.engines._schemas import (
 
 #: The version the fake reports; the app only shows it.
 VERSION = "0.12.3"
+#: The fake's own route, which no Ollama has: the chat requests it answered, as it answered them.
+RECEIVED = "/_received"
 #: An address on the loopback interface at which nothing listens: a request to it is refused.
 UNREACHABLE_URL = "http://127.0.0.1:1"
 #: The capabilities of a model a test does not describe: a text model.
@@ -99,6 +107,19 @@ TEXT_MARKER = _text_marker()
 assert TEXT_MARKER, "the proofreading exchange writes nothing in front of the text"
 
 
+def _review_marker() -> str:
+    """Return what a content review writes in front of its text, from the review's own message."""
+    # A message without a language or a text is the framing alone, after the language's label.
+    framed = review_message("", "")
+    return framed[framed.index("\n") :]
+
+
+#: Where the text of a content review's request begins: it carries no answer shape, so this is
+#: what tells its request from a proofreading's.
+REVIEW_MARKER = _review_marker()
+assert REVIEW_MARKER, "the content review writes nothing in front of its text"
+
+
 @dataclass(frozen=True)
 class ProofreadingAnswers:
     """A model that corrects the text it is sent, explains every edit the same way, and doubts none.
@@ -111,7 +132,8 @@ class ProofreadingAnswers:
     change; ``skips_before_gap`` makes it answer only the part after a run of blank lines, as a
     model that reads a wide gap as two texts does.  The two structured steps answer in the app's
     own answer shapes, so a renamed field or a new required one raises here instead of somewhere
-    in the walk.
+    in the walk.  A content review is answered too: ``report`` under the first line of the text it
+    was sent, which is free text, as a real model's report is.
     """
 
     edits: tuple[tuple[str, str], ...] = ()
@@ -125,9 +147,13 @@ class ProofreadingAnswers:
     ``0`` reads the whole text, as a model that answers it does.  ``3`` is the model of the
     held-out text: four blank lines between two essays and the answer was the second essay alone.
     """
+    report: str = "The text is complete and consistent."
+    """What a content review answers under the text's first line, so two reports differ."""
 
     def __call__(self, body: dict[str, Any]) -> str:
-        """Answer one chat request of the proofreading exchange."""
+        """Answer one chat request of the proofreading exchange, or of a content review."""
+        if REVIEW_MARKER in _user_text(body):
+            return self._reviewed(_carried(body, REVIEW_MARKER, "to review"))
         schema = body.get("format") or {}
         properties = schema.get("properties") or {}
         if "edits" in properties:
@@ -145,6 +171,11 @@ class ProofreadingAnswers:
             ]
         )
         return answer.model_dump_json()
+
+    def _reviewed(self, text: str) -> str:
+        """Answer a content review: its report, under the first line of the text it was sent."""
+        first = next((line.strip() for line in text.splitlines() if line.strip()), "")
+        return f"{first}\n\n{self.report}"
 
     def _corrected(self, text: str, model: str) -> str:
         """Answer step ①/③: what it reads of the text, with the words *model* changes."""
@@ -165,13 +196,23 @@ def _after_gap(text: str, breaks: int) -> str:
     return text[found.end() :] if found else text
 
 
+def _user_text(body: dict[str, Any]) -> str:
+    """Return everything a request says: the parts of its messages, the system one included."""
+    return "".join(str(message.get("content") or "") for message in body.get("messages") or ())
+
+
+def _carried(body: dict[str, Any], marker: str, what: str) -> str:
+    """Return the text a request carries, read with the framing *marker* its step writes."""
+    user = _user_text(body)
+    _framing, found, text = user.rpartition(marker)
+    if not found:
+        raise ValueError(f"this request carries no text {what}: {user[:200]!r}")
+    return text
+
+
 def _asked_text(body: dict[str, Any]) -> str:
     """Return the text a proofreading request carries, read with the exchange's own framing."""
-    user = "".join(str(message.get("content") or "") for message in body.get("messages") or ())
-    _framing, marker, text = user.rpartition(TEXT_MARKER)
-    if not marker:
-        raise ValueError(f"this request carries no text to proofread: {user[:200]!r}")
-    return text
+    return _carried(body, TEXT_MARKER, "to proofread")
 
 
 def _edit_numbers(schema: dict[str, Any]) -> list[int]:
@@ -262,6 +303,8 @@ class FakeOllama:
         self._ps_calls = 0
         #: What ``/api/chat`` answers; ``None`` is :data:`CHAT_ANSWER`.
         self._chat_answer: ChatAnswer | None = None
+        #: The chat requests it answered, as ``/_received`` reports them.
+        self._answered: list[dict[str, str]] = []
         #: How long ``/api/tags`` waits before it answers, in seconds.
         self._tags_delay = 0.0
         #: What the last chunk of an answer reports.
@@ -372,6 +415,38 @@ class FakeOllama:
         """
         with self._lock:
             self._chat_answer = answer
+
+    def record_answered(self, body: dict[str, Any]) -> None:
+        """Remember one chat request it answered: its model, its instructions, its text and kind.
+
+        A request carries its parts as messages; the walk reads them back split the way a teacher's
+        question is: ``system`` is what the app told the model, ``user`` what it sent of the
+        document, and ``kind`` which step asked: a ``review`` of a content review, a
+        ``proofreading`` otherwise.
+        """
+        messages = [one for one in body.get("messages") or [] if isinstance(one, dict)]
+        with self._lock:
+            self._answered.append(
+                {
+                    "model": str(body.get("model") or ""),
+                    "system": "\n\n".join(
+                        str(one.get("content") or "")
+                        for one in messages
+                        if one.get("role") == "system"
+                    ),
+                    "user": "\n\n".join(
+                        str(one.get("content") or "")
+                        for one in messages
+                        if one.get("role") != "system"
+                    ),
+                    "kind": "review" if REVIEW_MARKER in _user_text(body) else "proofreading",
+                }
+            )
+
+    def answered(self) -> list[dict[str, str]]:
+        """Return the chat requests it answered, in order, as ``/_received`` reports them."""
+        with self._lock:
+            return list(self._answered)
 
     def chat_answer(self, body: dict[str, Any]) -> str:
         """Return the assistant's content for one chat request."""
@@ -557,6 +632,8 @@ def _handler_for(fake: FakeOllama) -> type[BaseHTTPRequestHandler]:
                 self._pull(str(body.get("model") or ""))
             elif method == "POST" and self.path == "/api/generate":
                 self._generate(body)
+            elif method == "GET" and self.path == RECEIVED:
+                self._json({"received": fake.answered()})
             else:
                 self._json({"error": f"no such route: {method} {self.path}"}, status=404)
 
@@ -612,6 +689,7 @@ def _handler_for(fake: FakeOllama) -> type[BaseHTTPRequestHandler]:
                 self._json({"error": f"the stand-in cannot answer: {exc}"}, status=500)
                 return
             fake.wait_for_turn(tag)
+            fake.record_answered(body)
             report = fake.chat_report()
             self.send_response(200)
             self.send_header("Content-Type", "application/x-ndjson")

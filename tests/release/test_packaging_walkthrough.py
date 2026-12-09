@@ -32,12 +32,12 @@ def test_the_deb_container_walks_through_the_installed_app() -> None:
     """
     script = _script("DEB_INSTALL_SCRIPT", "test_deb_install.sh")
 
-    assert "${ROOT}/tests/e2e/walkthrough.py:/walkthrough.py:ro" in script
+    assert "${ROOT}/tests/e2e:/walk:ro" in script
     for package in ("xvfb", "xauth", "fonts-dejavu-core"):
         assert package in script
 
     smoke = script.index("--_smoke_test /smoke/smoke.json")
-    walk = script.index("--_run_script /walkthrough.py /smoke/e2e.json")
+    walk = script.index("--_run_script /walk/walkthrough.py /smoke/e2e.json")
     assert smoke < walk
     # A missing xcb library stops Qt before the script writes any result: the two checks that
     # name the cause run first, so the walk's bare exit code is not all the log says.
@@ -56,8 +56,8 @@ def test_the_deb_container_walks_on_wayland_when_the_bundle_carries_it() -> None
     """
     script = _script("DEB_INSTALL_SCRIPT", "test_deb_install.sh")
 
-    xcb_walk = script.index("--_run_script /walkthrough.py /smoke/e2e.json")
-    wayland_walk = script.index("--_run_script /walkthrough.py /smoke/e2e-wayland.json")
+    xcb_walk = script.index("--_run_script /walk/walkthrough.py /smoke/e2e.json")
+    wayland_walk = script.index("--_run_script /walk/walkthrough.py /smoke/e2e-wayland.json")
     assert xcb_walk < wayland_walk
     assert "--screenshots /smoke/e2e-wayland-shots" in script[wayland_walk:]
     # The plugin is what the .deb claims by carrying it; without it there is nothing to walk.

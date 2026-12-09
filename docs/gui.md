@@ -365,7 +365,10 @@ A checkable button in the Check header (`CheckPage.checked_toggled`, `refresh_ch
 
 One `_Banner` (`_refresh_banner`) shows the most important reason: the lock, a failed hide, what a
 reading fix took (the `ReadingFix` that `edit_transcription` returns on its view; it stays until
-the document changes or a proofreading is back), the reading fix, then `doc.warning`. Nothing that toggles with 👁 is in it,
+the document changes or a proofreading is back), the printed text the document leaves alone
+(`task_text_notice`, whose button is *Proofread this after all* — the only place that offers it),
+the reading fix, then `doc.warning`. Beside the printed text's strip the reading fix is a second
+button (*Edit anyway*) and a warning is added to its line. Nothing that toggles with 👁 is in it,
 because a strip that comes and goes moves the text under the cursor. *Edit anyway* of the reading fix
 is greyed out while names are hidden. A failed hide is the exception: names show while the toggle
 says hidden, so the strip says so and offers to show them.

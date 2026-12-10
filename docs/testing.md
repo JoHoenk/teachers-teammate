@@ -295,8 +295,8 @@ always made; the result says which journey was walked.
 | `privacy` | `proofreading` | the gate, every bundle build |
 | `names` | `proofreading`, `name_model` | the gate |
 | `keys` | `secret_store` | the install jobs |
-| `maintenance` | `proofreading` | the gate |
-| `worksheets` | `proofreading` | the gate |
+| `maintenance` | `proofreading` | the gate, every bundle build |
+| `worksheets` | `proofreading` | the gate, every bundle build |
 
 A *need* is what the machine has to have: the reader models of `tests/conftest.py`, a server that
 proofreads, the name model `xx_ent_wiki_sm`, or the network an add-on install reads. Which criterion
@@ -412,7 +412,7 @@ journeys that need nothing but the app run where that copy is:
 | Where | Journeys |
 | --- | --- |
 | the gate, from source | all of them |
-| every build machine (`xvfb-run` on Linux) | `teacher` and `privacy`, proofreading against a stand-in |
+| every build machine (`xvfb-run` on Linux) | `teacher`, `privacy`, `maintenance` and `worksheets`, proofreading against a stand-in |
 | the `.deb` in ubuntu:24.04, ubuntu:26.04 and debian:13 | `teacher`, `keys`, and under `weston --backend=headless` `teacher` again, which requires `platform: wayland` in the result |
 | the `.app` on macOS 15 and 26, the setup on Windows Server 2022 and 2025 | `teacher` and `keys` |
 

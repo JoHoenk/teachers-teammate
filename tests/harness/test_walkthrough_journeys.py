@@ -65,6 +65,19 @@ def test_a_journey_needs_only_what_the_walk_knows() -> None:
         assert walk.JOURNEY.needs <= set(NEEDS), name
 
 
+def test_every_journey_that_proofreads_has_models_on_the_stand_in() -> None:
+    """
+    Given  the journeys that need a proofreading
+    When   each is looked up among the stand-in's models
+    Then   it is there, so a bundle walk can start the stand-in with its --journey
+    """
+    proofreading = {
+        name for name, walk in walkthrough.JOURNEYS.items() if "proofreading" in walk.JOURNEY.needs
+    }
+
+    assert proofreading <= set(STAND_IN_MODELS), proofreading - set(STAND_IN_MODELS)
+
+
 def test_a_journey_about_a_text_leaving_is_served_a_cloud_tag() -> None:
     """
     Given  the journeys of the walk and the models the stand-in serves each of them

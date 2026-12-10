@@ -434,7 +434,9 @@ Service or the file. It runs only on an install job, never on a developer's mach
 walks the journey with a home folder of its own and no session bus. The teacher's journey also runs
 the platform step `keep-awake` where the system has a tool to ask (`powercfg /requests`,
 `pmset -g assertions`, `systemd-inhibit --list`), which lists the app while a run is held at a
-stop point; a container and WSL have none, and the step is recorded as skipped.
+stop point; a container and WSL have none, and the step is recorded as skipped. logind refuses
+the lock to a process outside a desktop session, so the Linux build machine grants it to the
+runner's user with a polkit rule, and its job fails when the reading says skipped.
 
 Each of the three install jobs also upgrades from the newest published release. Before the update,
 that release walks its own window with the walkthrough of its tag

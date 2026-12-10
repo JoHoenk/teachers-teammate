@@ -95,6 +95,28 @@ jobs:
             libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libxcb-util1 \
             libxcb-xkb1 libxkbcommon-x11-0 xvfb xauth
 
+      # logind refuses a lock to a process outside a desktop session ("Failed to inhibit: Access
+      # denied"), which is how the runner starts everything. A teacher's session is granted it,
+      # so this rule grants it to the runner's user, and the walk's keep-awake step checks the
+      # lock instead of recording a refusal.
+      - name: Let the walk hold a keep-awake lock (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          # Without polkitd, logind grants the lock to root only.
+          sudo apt-get install -y --no-install-recommends polkitd
+          sudo mkdir -p /etc/polkit-1/rules.d
+          cat <<EOF | sudo tee /etc/polkit-1/rules.d/50-ci-keep-awake.rules > /dev/null
+          polkit.addRule(function (action, subject) {
+            if (action.id.indexOf("org.freedesktop.login1.inhibit-block-") === 0
+                && subject.user === "$(id -un)") {
+              return polkit.Result.YES;
+            }
+          });
+          EOF
+          # polkitd reads a rules folder it watched from its start; this one may be new.
+          sudo systemctl restart polkit
+          systemd-inhibit --what=idle:sleep --mode=block true
+
       - name: Create the build environment
         uses: ./.github/actions/build-venv
 
@@ -342,6 +364,18 @@ jobs:
             python tools/build/run_bundle.py --result e2e-teacher.json --display xvfb -- \
             --_run_script tests/e2e/walkthrough.py e2e-teacher.json \
             --screenshots e2e-teacher-shots --proofreading stand-in-teacher.json
+
+      # The walk passes a keep-awake step that was refused or had nothing to ask; here the lock
+      # has to have been held and listed.
+      - name: The walk checked the keep-awake lock (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          python - <<'EOF'
+          import json, sys
+          reading = json.load(open("e2e-teacher.json", encoding="utf-8"))["readings"]["keep-awake"]
+          print(reading)
+          sys.exit(reading.startswith("skipped"))
+          EOF
 
       - name: Walk through the app (privacy, with the stand-in)
         timeout-minutes: 12

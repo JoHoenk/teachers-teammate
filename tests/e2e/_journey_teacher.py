@@ -1,8 +1,8 @@
 """The teacher journey: the documents a teacher brings and the steps of a session with them.
 
 Three documents — an image, a two-page scan and a text file — the settings file a walk runs with,
-and the steps over them: choosing the folder, a run, the Check tab, a correction, a Word export, a
-cached second run, both Stop clicks, closing and reopening, every settings window, and shutdown.
+and the steps over them: choosing the folder, a run, the Check tab, a correction, a Word and a text
+export, a cached second run, both Stop clicks, closing and reopening, every settings window, and shutdown.
 ``STEPS``, ``PROOFREADING_STEPS`` and ``PLATFORM_STEPS`` say what runs where, and
 :class:`TeacherWalk` is the walk over them.
 
@@ -69,7 +69,7 @@ from teachers_teammate import __version__
 from teachers_teammate.application.documents import CheckDocument, ItemKind, StageState
 from teachers_teammate.composition import AppServices, build_app_services
 from teachers_teammate.domain.providers import OLLAMA_PROVIDER
-from teachers_teammate.domain.output_files import DOCX_SUFFIX, output_path
+from teachers_teammate.domain.output_files import DOCX_SUFFIX, TEXT_SUFFIX, output_path
 from teachers_teammate.domain.proofreading.option_marks import Verdict
 from teachers_teammate.domain.proofreading.review import CorrectionReview
 from teachers_teammate.domain.run_events import (
@@ -159,6 +159,8 @@ LOCKED_FOLDER = "Gesperrt"
 #: Where the export of the checked document writes: a folder of its own, so what it wrote is
 #: everything that folder holds.
 CHECKED_FOLDER = "Geprüft"
+#: Where the text export writes: a folder of its own, so what it wrote is everything it holds.
+TEXT_FOLDER = "Texte"
 #: A results folder as long as a long path needs: over 260 characters, where Windows needs its
 #: long-path support.  One name stays short enough for any file system's limit on a name.
 LONG_PATH = 300
@@ -172,6 +174,7 @@ STEPS: tuple[tuple[str, str], ...] = (
     ("open", "_step_open"),
     ("correct", "_step_correct"),
     ("export", "_step_export"),
+    ("text-export", "_step_text_export"),
     ("run-again", "_step_run_again"),
     ("stop-after-file", "_step_stop_after_file"),
     ("stop-now", "_step_stop_now"),
@@ -251,6 +254,7 @@ CRITERIA: dict[str, list[str]] = {
     "open": ["Keep_Worked_On_Corrections_My_Work_Is_Stored_Apart"],
     "correct": ["Manual_Text_Editing_Typing_Is_Saved_By_Itself"],
     "export": ["DOCX_Report_Export_Export_Writes_Current_Texts"],
+    "text-export": ["Text_File_Export_Export_Writes_The_Current_Text"],
     "run-again": ["Config_Aware_Cache_Reuse_Unchanged_Run_Asks_Nothing_Again"],
     "stop-after-file": ["Stop_A_Run_First_Click_Finishes_The_File"],
     "stop-now": ["Stop_A_Run_Not_An_Error"],
@@ -535,6 +539,22 @@ def listed(
         mine = f"-w {own_pid if own_pid is not None else os.getpid()}"
         return any(mine in command_of(found.group(1)) for found in _CAFFEINATE_LINE.finditer(said))
     return KEEP_AWAKE_OWNER in said
+
+
+def _utf8(path: Path) -> str:
+    """Return the text of *path*, failing the step unless it is UTF-8 throughout."""
+    try:
+        return path.read_bytes().decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise _Failed(f"{path.name} is not UTF-8: {exc}") from exc
+
+
+def _lines(text: str) -> list[str]:
+    """Return the lines of *text* without the empty ones it ends with."""
+    lines = text.splitlines()
+    while lines and not lines[-1].strip():
+        lines.pop()
+    return lines
 
 
 def _holders(said: str) -> str:
@@ -1177,7 +1197,7 @@ class TeacherWalk(Walk):
             start=proposal,
             reply=target,
         )
-        self._docx_export_action().trigger()
+        self._export_action(ExportKind.DOCX).trigger()
         self._settle(
             lambda: target.is_file(), "the exported Word file of the checked document", UI_S
         )
@@ -1190,16 +1210,14 @@ class TeacherWalk(Walk):
         # The steps after this one work on the Check tab, where the document is open.
         self._tabs().setCurrentIndex(self._check_tab())
 
-    def _docx_export_action(self) -> QAction:
-        """Return the Word entry of the Export button's menu, or fail the step naming it."""
+    def _export_action(self, kind: ExportKind) -> QAction:
+        """Return the *kind* entry of the Export button's menu, or fail the step naming it."""
         menu = self._button(_handles.EXPORT_BUTTON).menu()
         if menu is None:
             raise _Failed("the Export button has no menu")
-        action = next(
-            (entry for entry in menu.actions() if entry.text() == ExportKind.DOCX.label), None
-        )
+        action = next((entry for entry in menu.actions() if entry.text() == kind.label), None)
         if action is None:
-            raise _Failed(f"the Export menu has no {ExportKind.DOCX.label!r} entry")
+            raise _Failed(f"the Export menu has no {kind.label!r} entry")
         return action
 
     def _step_export(self) -> None:
@@ -1221,13 +1239,56 @@ class TeacherWalk(Walk):
             start=proposal,
             reply=target,
         )
-        self._docx_export_action().trigger()
+        self._export_action(ExportKind.DOCX).trigger()
         self._settle(lambda: target.is_file(), "the exported Word file", UI_S)
         self._assert_docx(target, (TYPED_WORD,))
         run_file = self._run_docx(PNG_NAME)
         if TYPED_WORD in docx_text(run_file):
             raise _Failed(f"the export changed the run's own {run_file.name}")
         self._screenshot("export")
+
+    def _step_text_export(self) -> None:
+        """Export the whole queue as text files: one per document, in UTF-8, with its transcription.
+
+        Each file holds what the store holds as read (with the teacher's typing, where the text is
+        not proofread), and the text file comes back as it was.  The files are decoded strictly,
+        so a writer that follows the system's code page instead of UTF-8 fails here, on Windows
+        first.  Lines are compared, not line endings.
+        """
+        self._tabs().setCurrentIndex(0)
+        self._table().selectAll()
+        folder = self._root / EXPORT_FOLDER / TEXT_FOLDER
+        folder.mkdir(parents=True, exist_ok=True)
+        files = {
+            name: folder / (Path(name).stem + TEXT_SUFFIX)
+            for name in (PNG_NAME, PDF_NAME, TXT_NAME)
+        }
+        self._answers.expect(
+            "pick_folder",
+            title=dlg.save_export_to_folder(ExportKind.TEXT.label).title,
+            reply=folder,
+        )
+        self._export_action(ExportKind.TEXT).trigger()
+        # The status bar names the last file once the export is over, not while it writes.
+        self._settle(
+            lambda: (
+                all(path.is_file() for path in files.values()) and str(folder) in self._ui.status()
+            ),
+            "the three text files and the status line naming their folder",
+            UI_S,
+        )
+        written = sorted(path.name for path in folder.iterdir())
+        if written != sorted(path.name for path in files.values()):
+            raise _Failed(f"the text export wrote {written}")
+        for name, path in files.items():
+            text = _utf8(path)
+            stored = self._stored(self._source(name)).raw_plain
+            if _lines(text) != _lines(stored):
+                raise _Failed(f"{path.name} holds {text[:200]!r}, the store {stored[:200]!r}")
+        if _lines(_utf8(files[TXT_NAME])) != [TXT_TEXT]:
+            raise _Failed(f"{files[TXT_NAME].name} is not the text file as it was")
+        if self._proofreading is None and TYPED_WORD not in _utf8(files[PNG_NAME]):
+            raise _Failed(f"{files[PNG_NAME].name} does not hold the typed {TYPED_WORD!r}")
 
     def _step_export_held_open(self) -> None:
         """Export a whole queue over a file Word holds open: one notice, and the rest written.
@@ -1257,7 +1318,7 @@ class TeacherWalk(Walk):
         )
         self._answers.expect("notify", mention=(PNG_NAME,))
         with _held_open(locked):
-            self._docx_export_action().trigger()
+            self._export_action(ExportKind.DOCX).trigger()
             self._settle(
                 lambda: all(path.is_file() for path in others),
                 f"the Word files of {', '.join(path.name for path in others)}",

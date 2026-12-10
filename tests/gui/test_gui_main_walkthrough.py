@@ -404,6 +404,7 @@ _OWN = [
     "open",
     "correct",
     "export",
+    "text-export",
     "run-again",
     "stop-after-file",
     "stop-now",
@@ -448,10 +449,10 @@ def test_a_windows_walk_runs_its_export_steps_and_its_two_spellings() -> None:
         "long-output-path",
         *_OWN[3:6],
         "export-held-open",
-        *_OWN[6:12],
+        *_OWN[6:13],
         "restart",
         "case-spelling",
-        *_OWN[13:],
+        *_OWN[14:],
     ]
 
     assert _names(walk_steps(proofreading=False, platform="win32")) == expected
@@ -464,7 +465,7 @@ def test_a_macos_walk_runs_the_two_spellings_only() -> None:
     Then   the system is asked what keeps it awake after the first run, and only the folder
            reached through two spellings is added, after the restart
     """
-    expected = [*_OWN[:3], "keep-awake", *_OWN[3:13], "case-spelling", *_OWN[13:]]
+    expected = [*_OWN[:3], "keep-awake", *_OWN[3:14], "case-spelling", *_OWN[14:]]
 
     assert _names(walk_steps(proofreading=False, platform="darwin")) == expected
 
@@ -491,6 +492,7 @@ def test_the_proofreading_steps_and_the_systems_own_both_run() -> None:
         "checked-export",
         "export",
         "export-held-open",
+        "text-export",
         "run-again",
         "stop-after-file",
         "stop-now",

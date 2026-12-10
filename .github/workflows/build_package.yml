@@ -338,6 +338,15 @@ jobs:
         shell: bash
         run: echo "done=true" >> "$GITHUB_OUTPUT"
 
+      # Every other check starts the bundle in a hidden mode, which skips the start a teacher
+      # gets: the splash, the logging, the error net and the window of a first start. This one
+      # starts it with no argument, waits for the window, and fails when the app ends on its own
+      # or logs an error (tools/build/check_plain_start.py).
+      - name: Start the app as a teacher does
+        timeout-minutes: 5
+        shell: bash
+        run: python tools/build/check_plain_start.py plain-start.json --display xvfb
+
       # ── The app walks ────────────────────────────────────────────────────
       # tests/e2e/walkthrough.py is the only check that builds the real main window on the
       # system's own platform plugin — the smoke test runs offscreen — and that reads the three
@@ -419,6 +428,7 @@ jobs:
           name: ${{ inputs.artifact_prefix }}-${{ inputs.artifact }}-e2e
           retention-days: ${{ inputs.retention_days }}
           path: |
+            plain-start.json
             e2e-*.json
             stand-in-*.json
             e2e-*-shots/

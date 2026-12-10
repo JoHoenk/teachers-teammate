@@ -491,6 +491,23 @@ python-docx and `teachers_teammate` (`tests/harness/test_walkthrough_imports.py`
 
 ---
 
+## The plain start
+
+Every other check starts a bundle in a hidden mode (`--_smoke_test`, `--_run_script`), which skips
+the start a teacher gets: the splash, the logging, the error net and the window of a first start.
+`tools/build/check_plain_start.py` starts the bundle with no argument on a folder of its own and
+`TEACHERS_TEAMMATE_DIAGNOSE=1`. It waits for the diagnostics to report the window's first turn of
+its event loop, lets the app run for ten seconds, and ends it. It fails when the app ends on its
+own, the window does not come up, the crash log holds a stack, or the log holds an `ERROR` line or
+a traceback. Every bundle build runs it once per system (`xvfb-run` on Linux) and uploads
+`plain-start.json` with the walks' results.
+
+```bash
+python tools/build/check_plain_start.py plain-start.json --display xvfb   # after a build
+```
+
+---
+
 ## The update banner
 
 `tests/e2e/update_banner.py` is the one check of the update check that is not a unit test: the

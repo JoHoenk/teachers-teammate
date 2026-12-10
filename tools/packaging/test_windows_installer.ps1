@@ -5,8 +5,9 @@
 .DESCRIPTION
     Runs the NSIS installer the way a teacher and an IT department do: a fresh per-user
     install, an update over it, an install while the app is open, an uninstall that keeps
-    the data, an uninstall that removes it, a folder that belongs to somebody else, the two
-    scopes side by side, and an update from the newest published release. Every step asserts
+    the data and the keys in Credential Manager, an uninstall that removes them, a folder that
+    belongs to somebody else, the two scopes side by side, and an update from the newest
+    published release. Every step asserts
     on the registry, the folders, the shortcuts and the exit code, so a regression in
     tools/packaging/windows.nsi fails the build instead of a teacher's computer.
 
@@ -126,6 +127,58 @@ function Assert-Missing([string]$Path, [string]$Message) {
 
 function Assert-Present([string]$Path, [string]$Message) {
     Assert-True (Test-Path -LiteralPath $Path) $Message
+}
+
+# Two keys of online services, filed in Credential Manager the way keyring files the app's
+# (KEYRING_SERVICE in teachers_teammate/infrastructure/credential_store.py): the first under the
+# service's name, the next under <key>@<service>. They go only with the settings: the uninstaller
+# runs the app's --_forget_keys for them.
+$KeyringService = 'TeachersTeammate'
+$PlantedKeys = @(
+    @{ Target = $KeyringService; User = 'OPENAI_API_KEY' },
+    @{ Target = "ANTHROPIC_API_KEY@$KeyringService"; User = 'ANTHROPIC_API_KEY' }
+)
+
+# Credential Manager's own calls: cmdkey's listing is worded for people, not for a match.
+$CredGeneric = 1
+Add-Type -Namespace TeachersTeammateCI -Name Credentials -MemberDefinition @'
+[DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+public static extern bool CredReadW(string target, int type, int flags, out IntPtr credential);
+[DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+public static extern bool CredDeleteW(string target, int type, int flags);
+[DllImport("advapi32.dll")]
+public static extern void CredFree(IntPtr buffer);
+'@
+
+function Test-Credential([string]$Target) {
+    <# Whether Credential Manager holds a generic credential named exactly $Target. #>
+    $handle = [IntPtr]::Zero
+    if (-not [TeachersTeammateCI.Credentials]::CredReadW($Target, $CredGeneric, 0, [ref]$handle)) {
+        return $false
+    }
+    [TeachersTeammateCI.Credentials]::CredFree($handle)
+    return $true
+}
+
+function Add-PlantedKeys {
+    <# File the planted keys in Credential Manager. #>
+    foreach ($key in $PlantedKeys) {
+        & cmdkey "/generic:$($key.Target)" "/user:$($key.User)" '/pass:ci-marker' | Out-Null
+        Assert-Equal 0 $LASTEXITCODE "cmdkey files the $($key.User) key"
+        $held = Test-Credential $key.Target
+        if (-not $held) {
+            & cmdkey /list | Write-Host
+        }
+        Assert-True $held "Credential Manager holds the $($key.User) key"
+    }
+}
+
+function Assert-PlantedKeys([bool]$Kept, [string]$When) {
+    <# The planted keys are all in Credential Manager ($Kept) or none of them is. #>
+    foreach ($key in $PlantedKeys) {
+        $state = if ($Kept) { 'survives' } else { 'is gone after' }
+        Assert-Equal $Kept (Test-Credential $key.Target) "the $($key.User) key $state $When"
+    }
 }
 
 function Invoke-Setup {
@@ -380,6 +433,10 @@ Remove-Item -LiteralPath $UserStartMenu -Recurse -Force -ErrorAction SilentlyCon
 Remove-Item -LiteralPath $AllUsersStartMenu -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $UserDesktopLink -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $AllUsersDesktopLink -Force -ErrorAction SilentlyContinue
+foreach ($key in $PlantedKeys) {
+    # False when the key is not there, which is the clean slate this wants.
+    [void][TeachersTeammateCI.Credentials]::CredDeleteW($key.Target, $CredGeneric, 0)
+}
 
 # -- 1. A fresh per-user install ---------------------------------------------
 
@@ -449,6 +506,7 @@ foreach ($sub in @('benchmark', 'speed', 'work', 'compare_marks')) {
     New-Item -ItemType Directory -Path (Join-Path $DataDir $sub) -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $DataDir "$sub\marker.txt") -Value 'keep me'
 }
+Add-PlantedKeys
 
 # -- 3. Update over the same install -----------------------------------------
 
@@ -500,6 +558,7 @@ Assert-Present (Join-Path $DataDir 'ocr.toml') 'the settings file survives the u
 foreach ($sub in @('benchmark', 'speed', 'work', 'compare_marks')) {
     Assert-Present (Join-Path $DataDir "$sub\marker.txt") "the $sub data survives the uninstall"
 }
+Assert-PlantedKeys -Kept $true -When 'the uninstall'
 
 # -- 6. Uninstall, removing the data -----------------------------------------
 
@@ -514,6 +573,7 @@ foreach ($sub in @('benchmark', 'speed', 'work', 'compare_marks')) {
     Assert-Missing (Join-Path $DataDir $sub) "the $sub folder is gone"
 }
 Assert-Missing $QtKey 'the Qt settings key is gone'
+Assert-PlantedKeys -Kept $false -When '/DELDATA /DELSETTINGS'
 
 # -- 7. A folder that belongs to somebody else -------------------------------
 
@@ -690,6 +750,7 @@ foreach ($sub in @('packages', 'models', 'Cache', 'benchmark', 'speed')) {
     Set-Content -LiteralPath (Join-Path $DataDir "$sub\marker.txt") -Value 'keep me'
 }
 Set-Content -LiteralPath (Join-Path $DataDir 'ocr.toml') -Value 'keep me'
+Add-PlantedKeys
 Invoke-Uninstaller -Directory $UserDir -Arguments @('/DELDATA')
 foreach ($sub in @('packages', 'models')) {
     Assert-Missing (Join-Path $DataDir $sub) "the $sub folder is gone"
@@ -699,6 +760,7 @@ foreach ($sub in @('Cache', 'benchmark', 'speed')) {
 }
 Assert-Present (Join-Path $DataDir 'ocr.toml') 'the settings file survives /DELDATA'
 Assert-Equal 'keep me' (Get-UninstallValue $QtKey 'ci_marker') 'the Qt settings survive /DELDATA'
+Assert-PlantedKeys -Kept $true -When '/DELDATA'
 
 Write-Step 'Uninstall with /DELSETTINGS only'
 Assert-Equal 0 (Invoke-Setup @('/SCOPE=user')) 'the install exits 0'
@@ -715,6 +777,7 @@ foreach ($sub in @('Cache', 'benchmark', 'speed')) {
     Assert-Missing (Join-Path $DataDir $sub) "the $sub folder is gone"
 }
 Assert-Missing $QtKey 'the Qt settings key is gone'
+Assert-PlantedKeys -Kept $false -When '/DELSETTINGS'
 
 # -- 14. The uninstaller page still takes its defaults from the defines ------
 

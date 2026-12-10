@@ -322,12 +322,14 @@ jobs:
       # names the step that failed and what the guards caught; the screenshots are what a teacher
       # would have seen.
       #
-      # Two journeys here: the teacher's, with proofreading, and the privacy one, which asks
-      # whether the documents may leave this computer. Both proofread against a stand-in
-      # (tests/fakes/serve_stand_in.py): the walk runs inside the signed app, so it cannot share
-      # a test's server. The stand-in serves for as long as the command after `--` runs and ends
-      # with that command's status. The privacy stand-in's models carry a cloud tag, so the app
-      # takes that step for an online service while the server stays here.
+      # Four journeys here: the teacher's, with proofreading; the privacy one, which asks
+      # whether the documents may leave this computer; maintenance, which re-runs and deletes
+      # stored results; and worksheets, which leaves a worksheet's printed text alone. All
+      # proofread against a stand-in (tests/fakes/serve_stand_in.py): the walk runs inside the
+      # signed app, so it cannot share a test's server. The stand-in serves for as long as the
+      # command after `--` runs and ends with that command's status. The privacy stand-in's
+      # models carry a cloud tag, so the app takes that step for an online service while the
+      # server stays here.
       #
       # After the packages are uploaded, on purpose: a failed walk must not cost this platform
       # its installers (the release is blocked by the red job all the same), and nothing the app
@@ -349,6 +351,24 @@ jobs:
             python tools/build/run_bundle.py --result e2e-privacy.json --display xvfb -- \
             --_run_script tests/e2e/walkthrough.py e2e-privacy.json --journey privacy \
             --screenshots e2e-privacy-shots --proofreading stand-in-privacy.json
+
+      - name: Walk through the app (maintenance, with the stand-in)
+        timeout-minutes: 12
+        shell: bash
+        run: |
+          python -m tests.fakes.serve_stand_in stand-in-maintenance.json --journey maintenance -- \
+            python tools/build/run_bundle.py --result e2e-maintenance.json --display xvfb -- \
+            --_run_script tests/e2e/walkthrough.py e2e-maintenance.json --journey maintenance \
+            --screenshots e2e-maintenance-shots --proofreading stand-in-maintenance.json
+
+      - name: Walk through the app (worksheets, with the stand-in)
+        timeout-minutes: 12
+        shell: bash
+        run: |
+          python -m tests.fakes.serve_stand_in stand-in-worksheets.json --journey worksheets -- \
+            python tools/build/run_bundle.py --result e2e-worksheets.json --display xvfb -- \
+            --_run_script tests/e2e/walkthrough.py e2e-worksheets.json --journey worksheets \
+            --screenshots e2e-worksheets-shots --proofreading stand-in-worksheets.json
 
       # The walk runs the app from outside the bundle, so the signature the build verified has
       # to be intact afterwards.

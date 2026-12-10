@@ -38,10 +38,12 @@ COMPARE_MODEL = "walkthrough-second:1b"
 PRIVACY_MODEL = "walkthrough-proofreader:cloud"
 PRIVACY_COMPARE_MODEL = "walkthrough-second:cloud"
 
-#: The stand-in's two models by the name ``--journey`` takes; a journey that names none is served
-#: the first pair.
+#: The stand-in's two models by the name ``--journey`` takes, one entry per journey that
+#: proofreads; a walk that names no journey is the teacher's.
 STAND_IN_MODELS: dict[str, tuple[str, str]] = {
     "teacher": (PROOFREADING_MODEL, COMPARE_MODEL),
+    "maintenance": (PROOFREADING_MODEL, COMPARE_MODEL),
+    "worksheets": (PROOFREADING_MODEL, COMPARE_MODEL),
     "privacy": (PRIVACY_MODEL, PRIVACY_COMPARE_MODEL),
     # The names journey is the privacy one and the name model's work on it: the same text leaves
     # this computer, so it is served the same pair.

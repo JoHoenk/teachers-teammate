@@ -334,8 +334,9 @@ the run, while nothing leaves the machine.
 
 The teacher's walk is the work of the whole app on three documents (PNG, scanned PDF, TXT): choosing
 the folder, a run, the Check tab, the sentence under the cursor, a correction and its card, the
-checked mark and its export, a DOCX and a text export, a cached second run, both Stop clicks, closing during a
-run, closing and reopening, every settings window, and shutdown. Further tests break one thing each
+checked mark and its export, a DOCX and a text export, a cached second run, both Stop clicks, a
+broken PDF that fails alone, closing during a run, closing and reopening, every settings window, and
+shutdown. Further tests break one thing each
 and check the report: a raising reader, an unexpected dialog or window, a raising slot, a reader that
 never returns, a saved config; the plain walk also checks that no thread is left running.
 

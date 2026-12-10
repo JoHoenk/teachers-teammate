@@ -2,7 +2,8 @@
 
 Three documents — an image, a two-page scan and a text file — the settings file a walk runs with,
 and the steps over them: choosing the folder, a run, the Check tab, a correction, a Word and a text
-export, a cached second run, both Stop clicks, closing and reopening, every settings window, and shutdown.
+export, a cached second run, both Stop clicks, a broken file that fails alone, closing and
+reopening, every settings window, and shutdown.
 ``STEPS``, ``PROOFREADING_STEPS`` and ``PLATFORM_STEPS`` say what runs where, and
 :class:`TeacherWalk` is the walk over them.
 
@@ -161,6 +162,14 @@ LOCKED_FOLDER = "Gesperrt"
 CHECKED_FOLDER = "Geprüft"
 #: Where the text export writes: a folder of its own, so what it wrote is everything it holds.
 TEXT_FOLDER = "Texte"
+#: A folder of its own with a PDF no reader can open beside a text file that runs: the run has to
+#: fail the one and finish the other.  The text file's name is none of the walk's, so its Word file
+#: replaces none of theirs in the results folder.
+BROKEN_FOLDER = "Kaputt"
+BROKEN_NAME = "Zerrissen.pdf"
+BROKEN_BYTES = b"%PDF-1.4\nnot a document\n"
+BESIDE_NAME = "Zweiter Zettel.txt"
+BESIDE_TEXT = "Noch ein Zettel"
 #: A results folder as long as a long path needs: over 260 characters, where Windows needs its
 #: long-path support.  One name stays short enough for any file system's limit on a name.
 LONG_PATH = 300
@@ -180,6 +189,7 @@ STEPS: tuple[tuple[str, str], ...] = (
     ("stop-now", "_step_stop_now"),
     ("close-during-run", "_step_close_during_run"),
     ("finish", "_step_finish"),
+    ("failed-file", "_step_failed_file"),
     ("leave-correction", "_step_leave_correction"),
     ("restart", "_step_restart"),
     ("other-windows", "_step_other_windows"),
@@ -260,6 +270,7 @@ CRITERIA: dict[str, list[str]] = {
     "stop-now": ["Stop_A_Run_Not_An_Error"],
     "close-during-run": ["Stop_A_Run_Closing_Asks_First"],
     "finish": ["Stop_A_Run_Not_An_Error"],
+    "failed-file": ["Batch_OCR_Processing_Failed_File_Does_Not_End_The_Run"],
     "leave-correction": ["Manual_Text_Editing_Typing_Is_Saved_By_Itself"],
     "restart": ["Keep_Worked_On_Corrections_My_Work_Is_Stored_Apart"],
     "proofreading-items": ["AI_Proofreading_Correction_Corrects_Explains_And_Lists_Unclear"],
@@ -1505,6 +1516,57 @@ class TeacherWalk(Walk):
             if not self._queue().has_text(source_id):
                 raise _Failed(f"{Path(source_id).name} has no text after the run")
         self._screenshot("documents")
+
+    def _step_failed_file(self) -> None:
+        """Run a broken PDF beside a text file: the PDF fails, the run goes on, and nothing asks.
+
+        A failed file gets its row and the line at the end of the run, never a box, so a dialog
+        fails this step through the walk's guards.  The documents' own folder is chosen again at
+        the end, whatever happened.
+        """
+        folder = self._root / BROKEN_FOLDER
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / BROKEN_NAME).write_bytes(BROKEN_BYTES)
+        (folder / BESIDE_NAME).write_text(BESIDE_TEXT, encoding="utf-8")
+        self._choose_folder(
+            _handles.INPUT_FOLDER_BUTTON,
+            _handles.INPUT_PATH,
+            folder,
+            title=dlg.select_input_folder().title,
+        )
+        try:
+            self._settle(
+                lambda: len(self._queue().queued_source_ids()) == 2, "the folder's two rows", UI_S
+            )
+            self._table().selectAll()
+            self._recorder.begin()
+            self._click_run()
+            summary = self._wait_run("the run with a broken file")
+            if self._names(summary.failed) != [BROKEN_NAME] or self._names(summary.succeeded) != [
+                BESIDE_NAME
+            ]:
+                raise _Failed(
+                    f"the run ended {summary.status}: failed {list(summary.failed)}, "
+                    f"succeeded {list(summary.succeeded)}"
+                )
+            self._settle(
+                lambda: self._ui.progress().format() == run_text.run_failed_count(1),
+                "the line at the end of the run to count the failed file",
+                UI_S,
+            )
+            if not self._queue().has_text(self._source(BESIDE_NAME)):
+                raise _Failed(f"{BESIDE_NAME} has no text after the run")
+            self._screenshot("failed-file")
+        finally:
+            self._choose_folder(
+                _handles.INPUT_FOLDER_BUTTON,
+                _handles.INPUT_PATH,
+                self._inputs(),
+                title=dlg.select_input_folder().title,
+            )
+            self._settle(
+                lambda: len(self._queue().queued_source_ids()) == 3, "the three rows again", UI_S
+            )
 
     def _step_leave_correction(self) -> None:
         """Correct a text once more and write down which: the walk's folder keeps that work.

@@ -1181,6 +1181,12 @@ app_test(
 )
 
 app_test(
+    "release/test_check_plain_start.py",
+    data = ["//teachers_teammate:all_sources"],
+    deps = ["//tools/build:build_tools_lib"] + _INFRASTRUCTURE_LIB,
+)
+
+app_test(
     "release/test_check_desktop_entry.py",
     deps = ["//tools/packaging:packaging_tools_lib"],
 )

@@ -3,7 +3,7 @@
 The other scripts in this folder run as programs (build_standalone.py);
 addon_constraints.py, addon_lock.py, check_addon_resolution.py, fetch_models.py,
 install_nsis.py, make_constraints.py, make_venv.py, run_bundle.py, run_scripts.py, check_pins.py,
-check_linux_bundle.py and check_macos_bundle.py
+check_linux_bundle.py, check_macos_bundle.py and check_plain_start.py
 are also libraries, so a unit test can drive them.  The license inventory lives in
 //tools/licenses.
 """
@@ -34,6 +34,7 @@ py_library(
         "check_linux_bundle.py",
         "check_macos_bundle.py",
         "check_pins.py",
+        "check_plain_start.py",
         "check_smoke.py",
         "fetch_models.py",
         "install_nsis.py",

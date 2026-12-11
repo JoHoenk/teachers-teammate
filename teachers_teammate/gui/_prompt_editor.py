@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 from ..domain.prompt_text import normalize_prompt_text
 from ..texts import main_window as win
 from ..texts import prompts as prompt_text
-from . import _theme
+from . import _handles, _theme
 
 
 class PromptEditor(QWidget):
@@ -60,6 +60,7 @@ class PromptEditor(QWidget):
         vbox.addLayout(header)
 
         self._edit = QPlainTextEdit()
+        self._edit.setObjectName(_handles.PROMPT_INSTRUCTIONS)
         self._edit.setPlainText(prompt or builtin_text)
         vbox.addWidget(self._edit, stretch=1)
 

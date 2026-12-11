@@ -72,6 +72,12 @@ class ZoomableImageView(QGraphicsView):
         self._pix_item = None
         self._show_text(text)
 
+    def shown_pixmap(self) -> QPixmap:
+        """Return the picture the view holds, or a null one when it holds none."""
+        if self._pix_item is None:
+            return QPixmap()
+        return self._pix_item.pixmap()
+
     def clear(self) -> None:
         self._scene.clear()
         self._pix_item = None

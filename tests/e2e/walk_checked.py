@@ -31,10 +31,10 @@ from teachers_teammate.gui._run_start import RunStartController
 from teachers_teammate import composition
 from teachers_teammate.texts import dialogs as dlg
 from tests.e2e import walkthrough
-from tests.e2e._stand_in import STAND_IN_MODELS, ProofreadingSetup
+from tests.e2e._stand_in import STAND_IN_EMPTY, STAND_IN_MODELS, ProofreadingSetup
 from tests.e2e._walk import Walk
 from tests.fakes.fake_ollama import FakeOllama
-from tests.fakes.serve_stand_in import answers_for
+from tests.fakes.serve_stand_in import serve
 
 LEFT_RUNNING = 3
 
@@ -103,12 +103,8 @@ def _journey_of(walked: Sequence[str]) -> str:
 def _proofreading(journey: str) -> ProofreadingSetup:
     """Answer the proofreading like a model would, and let the walk work with the changed text."""
     model, compare = STAND_IN_MODELS.get(journey, STAND_IN_MODELS["teacher"])
-    server = FakeOllama()
+    server, setup = serve(model, compare, installed=journey not in STAND_IN_EMPTY)
     _SERVERS.append(server)
-    server.install(model)
-    server.install(compare)
-    setup = ProofreadingSetup(url=server.url, model=model, compare_model=compare)
-    server.answer_chats(answers_for(setup))
     return setup
 
 

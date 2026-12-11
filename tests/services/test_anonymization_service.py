@@ -6,6 +6,8 @@ from collections.abc import Callable
 import logging
 from pathlib import Path
 import threading
+import time
+from typing import cast
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -15,9 +17,17 @@ from teachers_teammate.application.anonymization import (
     AnonymizationService,
     CachedAnonymizer,
 )
-from teachers_teammate.domain.anonymization import AnonymizerConfig
+from teachers_teammate.application.ports import NameHider
+from teachers_teammate.domain.anonymization import (
+    AnonymizerConfig,
+    AnonymizerNotice,
+    AnonymizerNoticeKind,
+)
+from teachers_teammate.exceptions import ProviderNotAvailableError
 from teachers_teammate.infrastructure.spacy_models import SpacyModels
+from teachers_teammate.messages import detail, personal_info_setup_failed
 from tests.conftest import make_config
+from tests.fakes.fake_name_models import FakeNameHider, FakeNameModels
 
 
 def _no_system_language() -> None:
@@ -30,6 +40,13 @@ def _service(
 ) -> AnonymizationService:
     """Return a service whose spaCy models are never asked for at construction."""
     return AnonymizationService(names=SpacyModels(), system_language=system_language)
+
+
+def _service_over(
+    names: FakeNameModels, system_language: str | None = None
+) -> AnonymizationService:
+    """Return a service over scripted name models, on a computer set to *system_language*."""
+    return AnonymizationService(names=names, system_language=lambda: system_language)
 
 
 # ── The anonymizer and its caches ─────────────────────────────────────────────
@@ -75,8 +92,6 @@ def test_anonymizer_is_never_used_by_two_threads_at_once() -> None:
     When   the threads run at the same time
     Then   the anonymizer is never entered by more than one thread at a time
     """
-    import time  # noqa: PLC0415
-
     lock = threading.Lock()
     state = {"inside": 0, "max": 0}
 
@@ -138,10 +153,6 @@ def test_anonymizer_for_resolves_the_settings_and_says_what_it_left_out(
     When   a run asks for the anonymizer of its config
     Then   the anonymizer is built from the resolved settings, and the notice names the model
     """
-    from teachers_teammate.domain.anonymization import (  # noqa: PLC0415
-        AnonymizerNoticeKind,
-    )
-
     anonymizer = MagicMock()
     svc = _service(lambda: "English")
     config = make_config(
@@ -553,3 +564,331 @@ def test_anonymizer_for_asks_again_which_models_are_installed(tmp_path: Path) ->
 
     assert before is not None
     assert after is None
+
+
+# ── The result cache, the lock, the notices and the models ────────────────────
+
+
+def test_a_cache_keeps_one_text_however_small_it_is_asked_to_be() -> None:
+    """
+    Given  a cache asked to keep no text at all
+    When   two texts are put
+    Then   the last one is still there, because an eviction never empties the cache
+    """
+    cache = AnonymizationResultCache(capacity=0)
+
+    cache.put(("a",), ("A", {}))
+    cache.put(("b",), ("B", {}))
+
+    assert len(cache) == 1
+    assert cache.get(("b",)) is not None
+
+
+class _WaitingLock:
+    """A lock that says when a caller had to wait for it, so a test stops waiting instead."""
+
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        #: Set once a second caller had to wait, which is the overlap a test needs.
+        self.waited = threading.Event()
+
+    def acquire(self, blocking: bool = True, timeout: float = -1.0) -> bool:
+        """Take the lock, saying so when that means waiting for the thread that holds it."""
+        if self._lock.acquire(blocking=False):
+            return True
+        self.waited.set()
+        return self._lock.acquire(blocking, timeout)
+
+    def release(self) -> None:
+        """Give the lock back."""
+        self._lock.release()
+
+    def __enter__(self) -> bool:
+        return self.acquire()
+
+    def __exit__(self, *exc: object) -> None:
+        self.release()
+
+
+def _waiting_lock() -> _WaitingLock:
+    """Return the lock a test hands the anonymizer, watching who has to wait for it."""
+    return _WaitingLock()
+
+
+def test_cached_anonymizer_enters_the_model_once_at_a_time() -> None:
+    """
+    Given  a cached anonymizer holding a lock, and four callers asking at once
+    When   the first caller's model call is held until another has to wait for the lock
+    Then   a caller does wait for it, and the model is entered by one thread only
+    """
+    lock = _waiting_lock()
+    inside = {"now": 0, "most": 0}
+    entered, release = threading.Event(), threading.Event()
+
+    def _held(text: str):
+        inside["now"] += 1
+        inside["most"] = max(inside["most"], inside["now"])
+        entered.set()
+        release.wait(5)  # the model stays inside until the test has seen who waits
+        inside["now"] -= 1
+        return text, {}
+
+    inner = MagicMock(spec=NameHider)
+    inner.anonymize.side_effect = _held
+    anon = CachedAnonymizer(
+        inner, AnonymizationResultCache(), ("English",), cast("threading.RLock", lock)
+    )
+    threads = [threading.Thread(target=anon.anonymize, args=(f"text {n}",)) for n in range(4)]
+    for thread in threads:
+        thread.start()
+    assert entered.wait(5), "the model was never entered"
+    try:
+        assert lock.waited.wait(5), "no caller had to wait for the model to be left"
+        assert inside["most"] == 1, f"{inside['most']} threads were inside the model at once"
+    finally:
+        release.set()
+        for thread in threads:
+            thread.join(5)
+
+
+def test_a_caller_waiting_for_the_lock_uses_what_the_first_one_stored() -> None:
+    """
+    Given  a cached anonymizer whose model is held in the middle of one text
+    When   a second caller asks for that text and has to wait for the lock
+    Then   the model runs once, because the second finds the entry the first stored
+    """
+    lock = _waiting_lock()
+    entered, release = threading.Event(), threading.Event()
+    calls: list[str] = []
+
+    def _held(text: str):
+        calls.append(text)
+        entered.set()
+        release.wait(5)  # the model stays inside until the second caller waits for the lock
+        return "hidden", {}
+
+    inner = MagicMock(spec=NameHider)
+    inner.anonymize.side_effect = _held
+    anon = CachedAnonymizer(
+        inner, AnonymizationResultCache(), ("English",), cast("threading.RLock", lock)
+    )
+    answers: list[tuple[str, dict[str, str]]] = []
+    first = threading.Thread(target=lambda: answers.append(anon.anonymize("text")))
+    first.start()
+    assert entered.wait(5), "the model was never entered"
+    second = threading.Thread(target=lambda: answers.append(anon.anonymize("text")))
+    second.start()
+    assert lock.waited.wait(5), "the second caller did not have to wait for the lock"
+    release.set()
+    first.join(5)
+    second.join(5)
+
+    assert calls == ["text"]
+    assert answers == [("hidden", {}), ("hidden", {})]
+
+
+def test_warm_up_builds_the_anonymizer_with_the_settings_it_was_given() -> None:
+    """
+    Given  a service warmed up for a language with an anonymizer config of its own
+    When   the same text is anonymized with that config
+    Then   the model was loaded once, with that language and config, and the text came from it
+    """
+    names = FakeNameModels()
+    svc = _service_over(names)
+    config = AnonymizerConfig(patterns=(("ID", r"\d+"),))
+
+    svc.warm_up_anonymizer("English", config)
+    svc.anonymize_text("text", "English", config)
+
+    assert names.loads == [("English", config)]
+    assert cast("FakeNameHider", names.hider).texts == ["text"]
+
+
+def test_a_run_asks_for_the_model_of_its_own_language_and_settings(tmp_path: Path) -> None:
+    """
+    Given  a config whose anonymizer a run asks the service for
+    When   the anonymizer is built
+    Then   the name models are asked for that document's language and the resolved settings
+    """
+    names = FakeNameModels()
+
+    _service_over(names).anonymizer_for(make_config(tmp_path, language="German"))
+
+    [(language, anon_config)] = names.loads
+    assert language == "German"
+    assert isinstance(anon_config, AnonymizerConfig)
+
+
+def test_a_missing_add_on_is_reported_with_what_went_wrong(tmp_path: Path) -> None:
+    """
+    Given  an add-on that cannot be loaded
+    When   a run asks for the anonymizer of its config
+    Then   the error carries the reason, so the sentence about it can name it
+    """
+    svc = _service_over(FakeNameModels(error=ImportError("no spacy")))
+
+    with pytest.raises(ProviderNotAvailableError) as raised:
+        svc.anonymizer_for(make_config(tmp_path))
+
+    assert raised.value.args[0] == personal_info_setup_failed(detail("no spacy"))
+
+
+def test_the_anonymizer_a_run_gets_shares_the_services_lock(tmp_path: Path) -> None:
+    """
+    Given  a service whose anonymizer, handed to a run, is inside the model with one text
+    When   another caller asks the service to load a model while that text is being hidden
+    Then   it waits until the text is done, so a run and an export never enter spaCy at once
+    """
+    entered, release = threading.Event(), threading.Event()
+    loaded_while_inside: list[bool] = []
+    inside = threading.Event()
+
+    class _HeldHider(FakeNameHider):
+        def anonymize(self, text: str) -> tuple[str, dict[str, str]]:
+            inside.set()
+            entered.set()
+            release.wait(5)  # the model stays inside until the test has seen who waits
+            inside.clear()
+            return super().anonymize(text)
+
+    class _Names(FakeNameModels):
+        def anonymizer(self, language: str, config: AnonymizerConfig | None = None) -> NameHider:
+            loaded_while_inside.append(inside.is_set())
+            return super().anonymizer(language, config)
+
+    svc = _service_over(_Names(hider=_HeldHider()))
+    built, _notice = svc.anonymizer_for(make_config(tmp_path))
+    hiding = threading.Thread(target=built.anonymize, args=("text",))
+    hiding.start()
+    assert entered.wait(5), "the model was never entered"
+    loading = threading.Thread(target=svc.warm_up_anonymizer, args=("French",))
+    loading.start()
+    try:
+        loading.join(0.5)
+        assert loading.is_alive(), "a model was loaded while a text was being hidden"
+    finally:
+        release.set()
+        hiding.join(5)
+        loading.join(5)
+
+    assert loaded_while_inside == [False, False]
+
+
+def test_hide_this_puts_the_text_on_the_hidden_list() -> None:
+    """
+    Given  a config that keeps a name as written
+    When   the teacher hides it from now on
+    Then   it is on the hide list and no longer on the keep list
+    """
+    hidden = _service().with_hiding(AnonymizerConfig(keep=("Anna",)), "Anna", hide=True)
+
+    assert hidden.hide == ("Anna",)
+    assert hidden.keep == ()
+
+
+def test_dont_hide_this_leaves_the_text_as_written() -> None:
+    """
+    Given  a config that hides a word
+    When   the teacher keeps it as written instead
+    Then   it is on the keep list and no longer on the hide list
+    """
+    kept = _service().with_hiding(AnonymizerConfig(hide=("Montag",)), "Montag", hide=False)
+
+    assert kept.keep == ("Montag",)
+    assert kept.hide == ()
+
+
+def test_a_notice_is_logged_once_and_a_different_one_on_its_own(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """
+    Given  a service whose system model and document models are all missing
+    When   the settings are resolved twice for one document language, then for another
+    Then   the first language is logged once and the second one adds its own line
+    """
+    svc = _service_over(FakeNameModels(), "English")
+    config = AnonymizerConfig(secondary_model="auto:system")
+
+    with caplog.at_level(logging.WARNING):
+        svc.resolve_anonymizer_config("German", config)
+        svc.resolve_anonymizer_config("German", config)
+        once = len(caplog.records)
+        svc.resolve_anonymizer_config("French", config)
+
+    assert (once, len(caplog.records)) == (1, 2)
+
+
+def test_the_warning_names_the_model_that_was_left_out(caplog: pytest.LogCaptureFixture) -> None:
+    """
+    Given  a German document whose automatic English model is not downloaded
+    When   the settings are resolved
+    Then   the one line says so, worded by the detail the run would show a teacher
+    """
+    svc = _service_over(FakeNameModels(), "English")
+
+    with caplog.at_level(logging.WARNING):
+        resolved = svc.resolve_anonymizer_config(
+            "German", AnonymizerConfig(secondary_model="auto:system")
+        )
+
+    notice = AnonymizerNotice(
+        AnonymizerNoticeKind.MODEL_MISSING,
+        document_language="German",
+        system_language="English",
+        missing_model="en_core_web_sm",
+        primary_model="de_core_news_sm",
+    )
+    assert resolved.secondary_model is None
+    assert [record.getMessage() for record in caplog.records] == [
+        f"Extra detection model not used: {notice}"
+    ]
+
+
+def test_without_spacy_nothing_can_be_hidden(monkeypatch) -> None:
+    """
+    Given  a computer without spaCy and a downloaded model
+    When   the service is asked whether names can be hidden
+    Then   it says no, because no model can run without the add-on
+    """
+    svc = _service_over(FakeNameModels(installed=["en_core_web_sm"]))
+    monkeypatch.setattr("teachers_teammate.application.anonymization.find_spec", lambda _name: None)
+
+    assert not svc.anonymizer_available("English")
+
+
+def test_the_system_language_names_the_model_of_its_own() -> None:
+    """
+    Given  a computer set to German, and one whose language is not known
+    When   the model of the system language is asked for
+    Then   the German model is named, and nothing at all for the unknown language
+    """
+    assert _service(lambda: "German").system_spacy_model() == "de_core_news_sm"
+    assert _service().system_spacy_model() is None
+
+
+def test_the_extra_models_leave_out_the_documents_own() -> None:
+    """
+    Given  a service asked for the models that can be the extra one next to German
+    When   the list comes back
+    Then   it holds the other languages' models and the multilingual one, not the German model
+    """
+    models = _service().extra_name_models("German")
+
+    assert "de_core_news_sm" not in models
+    assert {"en_core_web_sm", "xx_ent_wiki_sm"} <= set(models)
+
+
+def test_a_model_download_is_handed_to_the_name_models() -> None:
+    """
+    Given  a service whose name models download a model
+    When   the Add-ons page downloads one into a folder
+    Then   the name models are asked with the model, the folder and the progress callback
+    """
+    names = FakeNameModels()
+
+    def progress(_line: str) -> None:
+        """Take the download's progress line; this test only reads that it was handed on."""
+
+    _service_over(names).download_spacy_model("en_core_web_sm", Path("/models"), progress)
+
+    assert names.installs == [("en_core_web_sm", Path("/models"), progress)]

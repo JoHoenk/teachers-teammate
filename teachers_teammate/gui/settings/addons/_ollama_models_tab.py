@@ -60,7 +60,7 @@ from ....texts.models import (
     too_large_confirmation,
     too_large_tooltip,
 )
-from ... import _dialogs, _theme
+from ... import _dialogs, _handles, _theme
 from .._computer_box import ProfileLine
 from ._common import is_model_tag
 from ._detection import DetectedAddons
@@ -316,6 +316,7 @@ class OllamaModelsTab(QWidget):
     def _build_ollama_model_tree(self) -> QTreeWidget:
         """Build the grouped model tree and populate it from the catalog."""
         tree = QTreeWidget()
+        tree.setObjectName(_handles.OLLAMA_MODELS_TREE)
         tree.setMinimumHeight(160)
         tree.setColumnCount(5)
         tree.setHeaderLabels(["Model", "Suitability", "Memory", "Download size", "License"])

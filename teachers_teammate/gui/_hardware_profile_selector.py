@@ -38,7 +38,7 @@ from ..texts.models import (
     profile_text,
     read_only_profile_text,
 )
-from . import _html, _theme
+from . import _handles, _html, _theme
 from ._background import LatestTask
 
 #: How often the free memory is read again while the page is visible.
@@ -93,6 +93,7 @@ class HardwareProfileSelector(QWidget):
             combo_layout.setContentsMargins(0, 0, 0, 0)
             combo_layout.addWidget(QLabel(MY_COMPUTER_LABEL))
             self._combo = QComboBox()
+            self._combo.setObjectName(_handles.PROFILE_CHOICE)
             for value in PROFILE_SETTINGS:
                 self._combo.addItem(profile_text(value), userData=value)
             idx = self._combo.findData(self._setting)

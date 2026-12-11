@@ -152,7 +152,7 @@ from ...texts.setup import (
     summary_downloads_needed,
     summary_downloads_total,
 )
-from .. import _theme
+from .. import _handles, _theme
 from .._background import LatestTask
 from .._hardware_profile_selector import HardwareProfileSelector
 from .._model_item_delegate import ModelItem, fill_grouped
@@ -317,6 +317,7 @@ class ClassesPage(SetupPage):
 
         layout.addWidget(_heading(CLASSES_LANGUAGE))
         self._language = QComboBox()
+        self._language.setObjectName(_handles.ASSISTANT_LANGUAGE)
         self._language.setEditable(True)
         self._language.addItems(LANGUAGES)
         start = context.language or str(context.settings.get("language") or "")
@@ -330,6 +331,7 @@ class ClassesPage(SetupPage):
         layout.addWidget(_heading(CLASSES_QUESTION))
         self._handwritten = QRadioButton(CLASSES_HANDWRITTEN)
         self._typed = QRadioButton(CLASSES_TYPED)
+        self._typed.setObjectName(_handles.ASSISTANT_TYPED)
         handwritten = bool(context.settings.get("recognition_enabled", True))
         self._handwritten.setChecked(handwritten)
         self._typed.setChecked(not handwritten)
@@ -353,7 +355,7 @@ class LocalAiPage(SetupPage):
 
     page_id = SetupPageId.LOCAL_AI
 
-    def __init__(self, context: SetupContext, assistant: SetupAssistant) -> None:
+    def __init__(self, context: SetupContext, assistant: SetupAssistant) -> None:  # noqa: PLR0915
         super().__init__(context, assistant)
         self.setTitle(LOCAL_AI_TITLE)
         self._status: OllamaStatusLine | None = None
@@ -378,6 +380,7 @@ class LocalAiPage(SetupPage):
         local = self._context.ollama.place(saved).is_this_computer
         self._here = QRadioButton(LOCAL_AI_HERE)
         self._server = QRadioButton(LOCAL_AI_SERVER)
+        self._server.setObjectName(_handles.ASSISTANT_SERVER)
         self._here.setChecked(local)
         self._server.setChecked(not local)
         layout.addWidget(self._here)
@@ -388,6 +391,7 @@ class LocalAiPage(SetupPage):
         server_layout = QHBoxLayout(server_row)
         server_layout.setContentsMargins(22, 0, 0, 0)
         self._url = QLineEdit(saved)
+        self._url.setObjectName(_handles.ASSISTANT_SERVER_URL)
         self._url.setPlaceholderText(DEFAULTS["ollama_url"])
         self._url.setEnabled(not local)
         server_layout.addWidget(self._url, stretch=1)
@@ -527,6 +531,7 @@ class ProofreadingPage(SetupPage):
 
         saved = str(context.settings.get("correction_provider") or DEFAULTS["correction_provider"])
         self._local = QRadioButton(PROOFREADING_LOCAL)
+        self._local.setObjectName(_handles.ASSISTANT_PROOFREADING_LOCAL)
         self._online = QRadioButton(PROOFREADING_ONLINE)
         self._off = QRadioButton(PROOFREADING_OFF)
         # One group, so the three choices exclude each other whatever holds them.
@@ -945,8 +950,10 @@ class SummaryPage(SetupPage):
         self._headline.setWordWrap(True)
         layout.addWidget(self._headline)
         self._rows = SummaryRows()
+        self._rows.setObjectName(_handles.ASSISTANT_SUMMARY_ROWS)
         layout.addWidget(self._rows)
         self._total = _note("")
+        self._total.setObjectName(_handles.ASSISTANT_SUMMARY_TOTAL)
         layout.addWidget(self._total)
         self._disk = _note("")
         self._disk.setVisible(False)

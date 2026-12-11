@@ -234,6 +234,12 @@ class SummaryRows(QWidget):
             download for name, download in self._downloads.items() if self._boxes[name].isChecked()
         ]
 
+    def untick(self, name: str) -> None:
+        """Leave the download *name* out, as a teacher who does not want it does."""
+        box = self._boxes.get(name)
+        if box is not None:
+            box.setChecked(False)
+
     def row_texts(self) -> list[str]:
         """Return the lines as the page shows them, one string per line."""
         return list(self._texts)

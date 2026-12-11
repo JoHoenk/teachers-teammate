@@ -45,7 +45,7 @@ from ...domain.ollama_address import normalize_ollama_url
 from ...settings_schema import CONTEXT_SETTINGS, DEFAULTS, normalize_saved_ollama_url
 from ...texts import models as words
 from ...texts import settings as st
-from .. import _theme
+from .. import _handles, _theme
 from .._background import LatestTask
 from .._ocr_config_selector import OcrModelPicker, OcrServices
 from . import _page
@@ -53,6 +53,7 @@ from ._ai_service_section import (
     CONTENT_REVIEW,
     PROOFREADING,
     AiServiceSection,
+    AiServiceSpec,
     PackageOffer,
     Suggestions,
 )
@@ -180,9 +181,11 @@ class AiModelsPage(SettingsPageBase):
         group = QGroupBox(words.PROOFREADING_GROUP)
         layout = QVBoxLayout(group)
         self._shared = self._build_section(PROOFREADING, same_model_tip=False)
+        self._shared.name_boxes(_handles.PROOFREADING_SERVICE_BOX, _handles.PROOFREADING_MODEL_BOX)
         layout.addWidget(self._shared)
 
         self._override = QCheckBox(words.REVIEW_OVERRIDE_LABEL)
+        self._override.setObjectName(_handles.REVIEW_OWN_MODEL_BOX)
         self._override.setToolTip(words.REVIEW_OVERRIDE_TOOLTIP)
         self._override.toggled.connect(self._on_override_toggled)
         layout.addWidget(self._override)
@@ -191,6 +194,7 @@ class AiModelsPage(SettingsPageBase):
         box_layout = QVBoxLayout(self._review_box)
         box_layout.setContentsMargins(_REVIEW_INDENT, 0, 0, 0)
         self._review = self._build_section(CONTENT_REVIEW, same_model_tip=True)
+        self._review.name_boxes(_handles.REVIEW_SERVICE_BOX, _handles.REVIEW_MODEL_BOX)
         box_layout.addWidget(self._review)
         self._review_box.setVisible(False)
         layout.addWidget(self._review_box)
@@ -205,7 +209,7 @@ class AiModelsPage(SettingsPageBase):
         layout.addLayout(line)
         return group
 
-    def _build_section(self, spec, *, same_model_tip: bool) -> AiServiceSection:
+    def _build_section(self, spec: AiServiceSpec, *, same_model_tip: bool) -> AiServiceSection:
         # One "Suggestions are for …" line at the top of the page, and one resolution of this
         # computer behind it: the picker and both sections follow that selector.
         return AiServiceSection(

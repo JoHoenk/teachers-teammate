@@ -14,7 +14,7 @@ files.
 from __future__ import annotations
 
 try:  # Bazel and a checkout hold the walk's guards as a module of this package
-    from tests.e2e._stand_in import ProofreadingSetup
+    from tests.e2e._stand_in import STOP_WORD, ProofreadingSetup
     from tests.e2e._walk import (
         RUN_S,
         UI_S,
@@ -25,7 +25,7 @@ try:  # Bazel and a checkout hold the walk's guards as a module of this package
         write_text_settings,
     )
 except ModuleNotFoundError:  # a bundle mounts them beside the script, and no folder joins sys.path
-    from _stand_in import ProofreadingSetup  # ty: ignore[unresolved-import]
+    from _stand_in import STOP_WORD, ProofreadingSetup  # ty: ignore[unresolved-import]
     from _walk import (  # ty: ignore[unresolved-import]
         RUN_S,
         UI_S,
@@ -47,6 +47,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QComboBox,
+    QPlainTextEdit,
     QPushButton,
     QSpinBox,
     QTextBrowser,
@@ -57,6 +58,7 @@ from teachers_teammate.gui.settings import SettingsPage
 from teachers_teammate.infrastructure.storage_root import artifacts_root, resolve_data_folder
 from teachers_teammate.texts import dialogs as dlg
 from teachers_teammate.texts import main_window as win
+from teachers_teammate.texts import run as run_text
 from teachers_teammate.texts._types import StandardButton
 
 #: The three documents, one text file each: their opening line tells them apart in a request.
@@ -82,6 +84,20 @@ MIDDLES = (
 #: What the teacher types at the end of the first document's corrected text.
 TYPED = " Und das ist geprüft."
 
+#: What the teacher types into Review content's Options, and what every review must carry.
+INSTRUCTIONS = "Achte besonders auf die Zeitformen und die Satzzeichen."
+
+#: The three documents of the step that stops the server: a folder of its own, so the queue holds
+#: these three alone.  The second one's text holds :data:`STOP_WORD`, so its request is the last
+#: one the stand-in answers and the third document meets a server that is gone.
+STOP_FOLDER = "Halt"
+STOP_NAMES = ("Halt Alpha.txt", "Halt Beta.txt", "Halt Gamma.txt")
+STOP_TEXTS = (
+    "Bericht Alpha ist vollständig. Die Klasse hat die Aufgabe gelöst.\n",
+    f"Bericht Beta hält das Wort {STOP_WORD} und kommt nicht durch.\n",
+    "Bericht Gamma kommt gar nicht mehr an.\n",
+)
+
 #: How many days old the stored results are made, and the retention the walk sets under it.
 AGE_DAYS = 2.0
 KEEP_DAYS = 1
@@ -101,6 +117,13 @@ def write_inputs(folder: Path) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     for name, middle in zip(NAMES, MIDDLES, strict=True):
         (folder / name).write_text(_letter(OPENINGS[name], middle), encoding="utf-8")
+
+
+def _write_stop_inputs(folder: Path) -> None:
+    """Write the three documents of the step that stops the server, the second one holding its word."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, text in zip(STOP_NAMES, STOP_TEXTS, strict=True):
+        (folder / name).write_text(text, encoding="utf-8")
 
 
 def _settings(root: Path, server: ProofreadingSetup | None) -> None:
@@ -125,7 +148,9 @@ STEPS: tuple[tuple[str, str], ...] = (
     ("changed-settings", "_step_changed_settings"),
     ("delete-results", "_step_delete_results"),
     ("delete-with-work", "_step_delete_with_work"),
+    ("automatic-review", "_step_automatic_review"),
     ("expire", "_step_expire"),
+    ("server-stops", "_step_server_stops"),
 )
 
 #: The criteria of ``docs/requirements`` each step of this journey verifies, by step name.
@@ -146,7 +171,14 @@ CRITERIA: dict[str, list[str]] = {
     ],
     "delete-results": ["Delete_Stored_Results_Documents_And_Files_Stay"],
     "delete-with-work": ["Delete_Stored_Results_My_Work_Only_When_Ticked"],
+    "automatic-review": [
+        "Automatic_Content_Evaluation_Run_Reviews_After_Proofreading",
+        "Automatic_Content_Evaluation_Asks_My_Instructions",
+        "Automatic_Content_Evaluation_Uses_The_Proofreading_Model",
+        "Automatic_Content_Evaluation_Report_Appears_Under_Content",
+    ],
     "expire": ["Delete_Stored_Results_Older_Than_At_Start"],
+    "server-stops": ["Batch_OCR_Processing_Failed_File_Does_Not_End_The_Run"],
 }
 
 
@@ -314,6 +346,57 @@ class MaintenanceWalk(Walk):
         if left:
             raise _Failed(f"the teacher's work is still there: {left}")
 
+    def _step_automatic_review(self) -> None:
+        """Tick Review content and type its instructions, then run: every text is reviewed.
+
+        The requests say the order — each document's review follows the proofreading of that same
+        document — and what the review was asked: the instructions typed into its Options, by the
+        proofreading's own model.  The report is the one the Content page shows.
+        """
+        self._ask_for_reviews()
+        sent = self._proofread_all("the run that reviews")
+        reviews = [one for one in sent if one.get("kind") == "review"]
+        if len(reviews) != len(NAMES):
+            raise _Failed(
+                f"the run sent {len(reviews)} reviews, not one per document: {self._said(sent)}"
+            )
+        for name in NAMES:
+            proofread = [
+                index
+                for index, one in enumerate(sent)
+                if one.get("kind") != "review" and OPENINGS[name] in one.get("user", "")
+            ]
+            reviewed = [
+                index
+                for index, one in enumerate(sent)
+                if one.get("kind") == "review" and OPENINGS[name] in one.get("user", "")
+            ]
+            if not proofread or not reviewed:
+                raise _Failed(
+                    f"{name} was proofread {proofread} and reviewed {reviewed}: {self._said(sent)}"
+                )
+            if min(reviewed) < max(proofread):
+                raise _Failed(f"{name} was reviewed before it was proofread")
+            asked = sent[reviewed[0]].get("system", "")
+            if INSTRUCTIONS not in asked:
+                raise _Failed(f"the review of {name} was asked {asked[:160]!r}")
+        setup = self._proofreading
+        if setup is None:  # pragma: no cover - the journey always proofreads
+            raise _Failed("this walk proofreads against no server")
+        asked = {one.get("model") for one in sent}
+        if asked != {setup.model}:
+            raise _Failed(f"the run asked {asked}, not the proofreading model {setup.model!r}")
+        for name in NAMES:
+            report = self._stored(self._source(name)).content_review
+            if self._report() not in report:
+                raise _Failed(f"the stored report of {name} is {report!r}")
+        first = self._source(FIRST_NAME)
+        shown = self._shown_report(first)
+        if plain_words(shown) != plain_words(self._stored(first).content_review):
+            raise _Failed(f"the Content tab shows {shown[:160]!r}")
+        # The later steps are about retention and a failing server, not about reviews.
+        self._child(QCheckBox, _handles.REVIEW_CONTENT_BOX).click()
+
     def _step_expire(self) -> None:
         """Keep one day, age the stored results by two, and start again: they are gone."""
         self._proofread_all("the run before the retention")
@@ -329,6 +412,49 @@ class MaintenanceWalk(Walk):
         if self._stored_documents():
             raise _Failed(f"{self._stored_documents()} results are stored although they expired")
 
+    def _step_server_stops(self) -> None:
+        """Run three documents while the proofreading server goes away: two fail, the run ends.
+
+        The second document's text holds the stand-in's stop word, so its request is the last one
+        the server answers: from there on every connection ends without an answer, as it does when
+        a real server stops in the middle of a run.  The first document is done, the two others are
+        marked failed in their own row, the line at the end counts them, and the window is ready for
+        the next run — a box along the way would fail this step through the walk's guards.
+        """
+        folder = self._root / STOP_FOLDER
+        _write_stop_inputs(folder)
+        self._choose_folder(
+            _handles.INPUT_FOLDER_BUTTON,
+            _handles.INPUT_PATH,
+            folder,
+            title=dlg.select_input_folder().title,
+        )
+        self._settle(
+            lambda: len(self._queue().queued_source_ids()) == len(STOP_NAMES),
+            "the folder's three rows",
+            UI_S,
+        )
+        self._recorder.begin()
+        self._run_all()
+        summary = self._wait_run("the run whose server stopped")
+        done, failed = self._names(summary.succeeded), self._names(summary.failed)
+        if done != [STOP_NAMES[0]] or sorted(failed) != sorted(STOP_NAMES[1:]):
+            raise _Failed(f"the run ended {summary.status}: done {done}, failed {failed}")
+        if summary.status is not RunStatus.FAILED:
+            raise _Failed(f"the run ended {summary.status}, not as a run with failed files")
+        self._settle(
+            lambda: self._ui.progress().format() == run_text.run_failed_count(len(failed)),
+            "the line at the end of the run to count the failed files",
+            UI_S,
+        )
+        self._row_mark(STOP_NAMES[0], win.DONE_MARK)
+        for name in STOP_NAMES[1:]:
+            self._row_mark(name, win.ERROR_MARK)
+        if not self._queue().has_text(self._source(STOP_NAMES[0])):
+            raise _Failed(f"{STOP_NAMES[0]} has no text although it was done")
+        self._settle(self._run_idle, "the window to be ready for the next run", UI_S)
+        self._screenshot("server-stops")
+
     # ── what the steps do to the app ──────────────────────────────────────
 
     def _proofread_again(
@@ -342,6 +468,21 @@ class MaintenanceWalk(Walk):
         if summary.status is not RunStatus.DONE:
             raise _Failed(f"{what} ended {summary.status}: {summary.error or summary.failed}")
         return self._received()[before:]
+
+    def _ask_for_reviews(self) -> None:
+        """Tick Review content and type the instructions into its Options, as a teacher does."""
+        box = self._child(QCheckBox, _handles.REVIEW_CONTENT_BOX)
+        if not box.isChecked():
+            box.click()
+        if not box.isChecked():
+            raise _Failed("Review content stays unticked after a click")
+
+        def type_it(modal: Any) -> None:
+            editor = self._of(modal, QPlainTextEdit, _handles.PROMPT_INSTRUCTIONS)
+            editor.setPlainText(INSTRUCTIONS)
+            modal.accept()
+
+        self._in_modal(lambda: self._button(_handles.REVIEW_OPTIONS_BUTTON).click(), type_it)
 
     def _delete_stored(self, *, include_work: bool) -> None:
         """Delete the stored results on the Privacy page, answering the question it asks."""
@@ -433,6 +574,24 @@ class MaintenanceWalk(Walk):
         """Whether one of *sent* carried the text of the document called *name*."""
         opening = OPENINGS[name]
         return any(opening in one.get("user", "") for one in sent)
+
+    def _row_mark(self, name: str, mark: str) -> None:
+        """Hold the Proofreading cell of *name*'s row to *mark*, the run's own word for the stage."""
+        table = self._table()
+        row = next(
+            (
+                index
+                for index in range(table.rowCount())
+                if table.source_id_for_row(index) == self._source(name)
+            ),
+            None,
+        )
+        if row is None:
+            raise _Failed(f"the queue has no row for {name}")
+        item = table.item(row, self._column(win.PROOFREADING_COLUMN))
+        said = "" if item is None else item.text()
+        if not said.startswith(mark):
+            raise _Failed(f"the Proofreading cell of {name} says {said!r}, not {mark!r}")
 
     def _status_line(self) -> str:
         """Return the line the status bar shows."""

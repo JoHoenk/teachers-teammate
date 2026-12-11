@@ -7,7 +7,8 @@ its own.
 
 :func:`answering` puts an answerer in front of all of them: while it is open, no box and no
 picker is shown, and the answerer says what the teacher would have done.  The app walkthrough
-runs the real window that way.
+runs the real window that way; an answerer that answers :data:`SHOW` has the real one shown
+after all, which is how a walk sees the system's own file picker.
 """
 
 from __future__ import annotations
@@ -55,6 +56,10 @@ _ANSWERING: list[tuple[Answerer, list[Asked]]] = []
 #: What an unanswered call gets back: a real answer is ``None`` for some calls.
 _UNANSWERED = object()
 
+#: What an answerer returns to have the real box or picker shown instead of answering it, which
+#: is how a walk checks that the system's own file picker is the one the app opens.
+SHOW = object()
+
 
 @contextmanager
 def answering(answerer: Answerer) -> Iterator[list[Asked]]:
@@ -88,6 +93,11 @@ def _answer(call: str, item: Notice | Question | FilePrompt) -> Any:
     question = Asked(call, item)
     asked.append(question)
     return answerer(question)
+
+
+def _answered(answer: Any) -> bool:
+    """Whether *answer* is the teacher's, rather than no answer or a call for the real dialog."""
+    return answer is not _UNANSWERED and answer is not SHOW
 
 
 def _checked_answer(question: Question, answer: object) -> Answer:
@@ -142,7 +152,7 @@ def _standard_button(button: StandardButton) -> QMessageBox.StandardButton:
 
 def notify(parent: QWidget | None, notice: Notice) -> None:
     """Show *notice* and wait for the teacher to close it."""
-    if _answer("notify", notice) is not _UNANSWERED:
+    if _answered(_answer("notify", notice)):
         return
     box = QMessageBox(parent)
     box.setIcon(_notice_icon(notice.kind))
@@ -154,7 +164,7 @@ def notify(parent: QWidget | None, notice: Notice) -> None:
 def choose(parent: QWidget | None, question: Question) -> Answer:
     """Show *question*; return the button the teacher clicked and the tick box state."""
     answer = _answer("choose", question)
-    if answer is not _UNANSWERED:
+    if _answered(answer):
         return _checked_answer(question, answer)
     box = QMessageBox(parent)
     box.setIcon(_question_icon(question.kind))
@@ -193,7 +203,7 @@ def ask(parent: QWidget | None, question: Question) -> bool:
 def pick_folder(parent: QWidget | None, prompt: FilePrompt) -> Path | None:
     """Ask for a folder; return it, or ``None`` when the teacher cancelled."""
     answer = _answer("pick_folder", prompt)
-    if answer is not _UNANSWERED:
+    if _answered(answer):
         return None if answer is None else Path(answer)
     chosen = QFileDialog.getExistingDirectory(parent, prompt.title, prompt.start)
     return Path(chosen) if chosen else None
@@ -202,7 +212,7 @@ def pick_folder(parent: QWidget | None, prompt: FilePrompt) -> Path | None:
 def pick_file(parent: QWidget | None, prompt: FilePrompt) -> Path | None:
     """Ask for one file; return it, or ``None`` when the teacher cancelled."""
     answer = _answer("pick_file", prompt)
-    if answer is not _UNANSWERED:
+    if _answered(answer):
         return None if answer is None else Path(answer)
     chosen, _ = QFileDialog.getOpenFileName(parent, prompt.title, prompt.start, prompt.name_filter)
     return Path(chosen) if chosen else None
@@ -211,7 +221,7 @@ def pick_file(parent: QWidget | None, prompt: FilePrompt) -> Path | None:
 def pick_files(parent: QWidget | None, prompt: FilePrompt) -> list[Path]:
     """Ask for several files; return them, or an empty list when the teacher cancelled."""
     answer = _answer("pick_files", prompt)
-    if answer is not _UNANSWERED:
+    if _answered(answer):
         return [Path(path) for path in (answer or [])]
     chosen, _ = QFileDialog.getOpenFileNames(parent, prompt.title, prompt.start, prompt.name_filter)
     return [Path(path) for path in chosen]
@@ -223,7 +233,7 @@ def save_file(parent: QWidget | None, prompt: FilePrompt) -> Path | None:
     ``prompt.start`` is the path the dialog proposes.
     """
     answer = _answer("save_file", prompt)
-    if answer is not _UNANSWERED:
+    if _answered(answer):
         return None if answer is None else Path(answer)
     chosen, _ = QFileDialog.getSaveFileName(parent, prompt.title, prompt.start, prompt.name_filter)
     return Path(chosen) if chosen else None

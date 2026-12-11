@@ -29,7 +29,7 @@ from ..domain.page_preview import PreparedPreview
 from ..messages import message_of
 from ..texts import dialogs as dlg
 from ..texts.models import PREVIEW_ZOOM_HINT, preview_title
-from . import _dialogs, _theme
+from . import _dialogs, _handles, _theme
 from ._background import run_in_background
 from ._config_panel import ConfigPanel
 from ._errors import show_failure
@@ -153,6 +153,7 @@ class PreprocessPreview(QObject):
         proc_pix = load_pixmap(proc_path)
 
         preview = QDialog(owner)
+        preview.setObjectName(_handles.PREVIEW_WINDOW)
         preview.setWindowTitle(preview_title(ocr_config.preprocess_method))
         preview.resize(1000, 620)
 
@@ -164,11 +165,15 @@ class PreprocessPreview(QObject):
 
         img_row = QHBoxLayout()
         step_label = ", ".join(steps) if steps else "unchanged"
-        for title, pix in [("Original", orig_pix), (f"Processed ({step_label})", proc_pix)]:
+        for title, pix, name in (
+            ("Original", orig_pix, _handles.PREVIEW_BEFORE_VIEW),
+            (f"Processed ({step_label})", proc_pix, _handles.PREVIEW_AFTER_VIEW),
+        ):
             col = QVBoxLayout()
             hdr = QLabel(title)
             hdr.setAlignment(Qt.AlignmentFlag.AlignCenter)
             zoom_view = ZoomableImageView()
+            zoom_view.setObjectName(name)
             zoom_view.set_pixmap(pix)
             col.addWidget(hdr)
             col.addWidget(zoom_view, stretch=1)

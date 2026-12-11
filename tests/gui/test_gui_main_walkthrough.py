@@ -124,7 +124,7 @@ def test_the_walk_passes_on_the_real_models(tmp_path: Path) -> None:
     # The system's own step records what it read there under its own name.
     assert set(result["readings"]) == {
         Path(name).stem + DOCX_SUFFIX for name in (PNG_NAME, PDF_NAME)
-    } | {"keep-awake"}
+    } | {"keep-awake", "monitor"}
 
 
 @skip_no_reader_models
@@ -400,6 +400,7 @@ def test_saved_config_names_the_same_documents_as_the_window(
 _OWN = [
     "start",
     "choose-folder",
+    "preview-preprocessing",
     "run",
     "open",
     "correct",
@@ -413,6 +414,7 @@ _OWN = [
     "failed-file",
     "leave-correction",
     "restart",
+    "monitor-times",
     "other-windows",
     "shut-down",
 ]
@@ -428,10 +430,10 @@ def test_a_linux_walk_runs_the_results_folder_past_the_limit_only() -> None:
     Given  the steps of the walk
     When   the step list is built for a Linux machine
     Then   the system is asked what keeps it awake and the long results folder follows the first
-           run — the run into it is the same work there — and the system's other two steps, which
+           run — the run into it is the same work there — and the system's other three steps, which
            need Windows or macOS, do not run
     """
-    expected = [*_OWN[:3], "keep-awake", "long-output-path", *_OWN[3:]]
+    expected = [*_OWN[:4], "keep-awake", "long-output-path", *_OWN[4:]]
 
     assert _names(walk_steps(proofreading=False, platform="linux")) == expected
 
@@ -441,19 +443,21 @@ def test_a_windows_walk_runs_its_export_steps_and_its_two_spellings() -> None:
     Given  the steps of the walk
     When   the step list is built for Windows
     Then   the system is asked what keeps it awake and the long output path follows the first run,
-           the held-open export follows the export, and the folder reached through two spellings
-           follows the restart
+           its own picker follows the folder, the held-open export follows the export, and the
+           folder reached through two spellings follows the restart
     """
     expected = [
-        *_OWN[:3],
+        *_OWN[:2],
+        "native-picker",
+        *_OWN[2:4],
         "keep-awake",
         "long-output-path",
-        *_OWN[3:6],
+        *_OWN[4:7],
         "export-held-open",
-        *_OWN[6:14],
+        *_OWN[7:15],
         "restart",
         "case-spelling",
-        *_OWN[15:],
+        *_OWN[16:],
     ]
 
     assert _names(walk_steps(proofreading=False, platform="win32")) == expected
@@ -463,10 +467,18 @@ def test_a_macos_walk_runs_the_two_spellings_only() -> None:
     """
     Given  the steps of the walk
     When   the step list is built for macOS
-    Then   the system is asked what keeps it awake after the first run, and only the folder
-           reached through two spellings is added, after the restart
+    Then   the system is asked what keeps it awake after the first run, its own picker follows the
+           folder, and the folder reached through two spellings follows the restart
     """
-    expected = [*_OWN[:3], "keep-awake", *_OWN[3:15], "case-spelling", *_OWN[15:]]
+    expected = [
+        *_OWN[:2],
+        "native-picker",
+        *_OWN[2:4],
+        "keep-awake",
+        *_OWN[4:16],
+        "case-spelling",
+        *_OWN[16:],
+    ]
 
     assert _names(walk_steps(proofreading=False, platform="darwin")) == expected
 
@@ -480,6 +492,8 @@ def test_the_proofreading_steps_and_the_systems_own_both_run() -> None:
     expected = [
         "start",
         "choose-folder",
+        "native-picker",
+        "preview-preprocessing",
         "run",
         "keep-awake",
         "long-output-path",
@@ -504,6 +518,7 @@ def test_the_proofreading_steps_and_the_systems_own_both_run() -> None:
         "restart",
         "review-dropped",
         "case-spelling",
+        "monitor-times",
         "other-windows",
         "shut-down",
     ]

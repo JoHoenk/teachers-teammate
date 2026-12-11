@@ -45,7 +45,7 @@ jobs:
     name: Build & Package (${{ inputs.os }})
     runs-on: ${{ inputs.os }}
     # The walks (15 and 12 minutes at most) come after the build, which takes the rest.
-    timeout-minutes: 60
+    timeout-minutes: 90
     # The caller cannot say this: a job that calls a reusable workflow has no `continue-on-error`.
     continue-on-error: ${{ inputs.advisory }}
     outputs:
@@ -355,9 +355,11 @@ jobs:
       # names the step that failed and what the guards caught; the screenshots are what a teacher
       # would have seen.
       #
-      # Four journeys here: the teacher's, with proofreading; the privacy one, which asks
+      # Six journeys here: the teacher's, with proofreading; the privacy one, which asks
       # whether the documents may leave this computer; maintenance, which re-runs and deletes
-      # stored results; and worksheets, which leaves a worksheet's printed text alone. All
+      # stored results; worksheets, which leaves a worksheet's printed text alone; setup, which
+      # meets the assistant a first start opens and pulls the one model it needs; and names,
+      # which installs the name-detection add-on itself. All
       # proofread against a stand-in (tests/fakes/serve_stand_in.py): the walk runs inside the
       # signed app, so it cannot share a test's server. The stand-in serves for as long as the
       # command after `--` runs and ends with that command's status. The privacy stand-in's
@@ -414,6 +416,41 @@ jobs:
             python tools/build/run_bundle.py --result e2e-worksheets.json --display xvfb -- \
             --_run_script tests/e2e/walkthrough.py e2e-worksheets.json --journey worksheets \
             --screenshots e2e-worksheets-shots --proofreading stand-in-worksheets.json
+
+      # The setup journey's stand-in holds no model: the assistant pulls the one the app suggests,
+      # which is the only download a first start answers "typed texts" needs.
+      - name: Walk through the app (setup, with the stand-in)
+        timeout-minutes: 12
+        shell: bash
+        run: |
+          python -m tests.fakes.serve_stand_in stand-in-setup.json --journey setup -- \
+            python tools/build/run_bundle.py --result e2e-setup.json --display xvfb -- \
+            --_run_script tests/e2e/walkthrough.py e2e-setup.json --journey setup \
+            --screenshots e2e-setup-shots --proofreading stand-in-setup.json
+
+      # The names walk hides names with spaCy, which is an add-on: the bundle carries none, so the
+      # walk installs it from the network into a folder of its own. The model's wheel is the one
+      # MODULE.bazel pins, which the walk checks against its digest before it unpacks it.
+      - name: Fetch the name model
+        shell: bash
+        run: |
+          set -euo pipefail
+          url="$(grep -o 'https://[^"]*/xx_ent_wiki_sm-[^"]*\.whl' MODULE.bazel)"
+          if [ "$(wc -l <<< "${url}")" -ne 1 ]; then
+            echo "::error::MODULE.bazel names more than one name model wheel"
+            exit 1
+          fi
+          curl -fsSL --retry 3 -o "${RUNNER_TEMP}/xx_ent_wiki_sm.whl" "${url}"
+          echo "SPACY_XX_ENT_WIKI_SM=${RUNNER_TEMP}/xx_ent_wiki_sm.whl" >> "${GITHUB_ENV}"
+
+      - name: Walk through the app (names, with the stand-in)
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          python -m tests.fakes.serve_stand_in stand-in-names.json --journey names -- \
+            python tools/build/run_bundle.py --result e2e-names.json --display xvfb -- \
+            --_run_script tests/e2e/walkthrough.py e2e-names.json --journey names \
+            --screenshots e2e-names-shots --proofreading stand-in-names.json
 
       # The walk runs the app from outside the bundle, so the signature the build verified has
       # to be intact afterwards.

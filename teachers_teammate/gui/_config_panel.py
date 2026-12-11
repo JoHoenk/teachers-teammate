@@ -461,15 +461,18 @@ class ConfigPanel(QScrollArea):
         review_layout.setContentsMargins(20, 0, 0, 0)
         review_layout.setSpacing(6)
         self._evaluation_enabled = QCheckBox(win.REVIEW_CONTENT)
+        self._evaluation_enabled.setObjectName(_handles.REVIEW_CONTENT_BOX)
         self._evaluation_enabled.setChecked(False)
         self._evaluation_enabled.toggled.connect(self._on_evaluation_enabled_changed)
         self._evaluation_prompt_btn = QPushButton(win.OPTIONS_BUTTON)
+        self._evaluation_prompt_btn.setObjectName(_handles.REVIEW_OPTIONS_BUTTON)
         self._evaluation_prompt_btn.setToolTip(win.REVIEW_OPTIONS_TOOLTIP)
         self._evaluation_prompt_btn.clicked.connect(self._on_configure_evaluation_prompt)
         review_layout.addLayout(
             self._checkbox_row(self._evaluation_enabled, self._evaluation_prompt_btn)
         )
         self._evaluation_uses = self._uses_line(SettingsPage.AI_MODELS, FOCUS_REVIEW)
+        self._evaluation_uses.setObjectName(_handles.REVIEW_USES)
         review_layout.addWidget(self._evaluation_uses)
         v.addWidget(review_rows)
 
@@ -483,6 +486,7 @@ class ConfigPanel(QScrollArea):
         checkbox.toggled.connect(self._on_recognition_changed)
         v.addWidget(checkbox)
         uses = self._uses_line(SettingsPage.AI_MODELS, FOCUS_OCR)
+        uses.setObjectName(_handles.READING_USES)
         v.addWidget(uses)
         # What the switch means for the queue: scans that will be skipped, or "not needed".
         note = QLabel()

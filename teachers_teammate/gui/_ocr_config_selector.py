@@ -80,7 +80,7 @@ from ..texts.models import (
     checking_models_text,
 )
 from ..texts.privacy import plain_http_note
-from . import _theme
+from . import _handles, _theme
 from ._ai_services import AiServices
 from ._busy import ERROR_LINE, LOADING_LINE, BusyIndicator, set_combo
 from ._collapsible_section import CollapsibleSection
@@ -157,6 +157,7 @@ class OcrModelPicker(QWidget):
 
     def _build_engine_row(self, form: QFormLayout) -> None:
         self._ocr_engine = QComboBox()
+        self._ocr_engine.setObjectName(_handles.READING_SERVICE_BOX)
         # Labels for the teacher, engine ids as data: nothing else reads the shown text.
         for engine in self._services.reader.list_ocr_engines():
             self._ocr_engine.addItem(addons.OCR_ENGINE_LABELS.get(engine, engine), engine)
@@ -444,6 +445,7 @@ class ScanQualityControls(QWidget):
         ph.addWidget(self._preprocess, stretch=1)
         if show_preview_button:
             preview_btn = QPushButton(PREVIEW_BUTTON)
+            preview_btn.setObjectName(_handles.SCAN_PREVIEW_BUTTON)
             preview_btn.setFixedWidth(72)
             preview_btn.clicked.connect(self.preprocess_preview_requested.emit)
             ph.addWidget(preview_btn)

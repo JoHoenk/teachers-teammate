@@ -154,7 +154,10 @@ Dependencies point inward: domain ← application ← infrastructure, presentati
 - A teacher-visible change adds or updates its criteria in `docs/requirements/`; its tests carry
   `criterion`. A test of a product rule carries `rule`.
 - Real reader models only in tests marked `needs_reader_models`; others use `fake_reader_store`. No
-  test touches the network. GUI: pytest-qt.
+  test touches the network but `tests/integration/test_real_ollama.py`: `manual`, run only by the
+  weekly `Real Ollama` job, skipped without the server it names, and asserting nothing about the
+  wording. A journey that `needs` the network runs only where `docs/testing.md` → "The journeys"
+  says. GUI: pytest-qt.
 - An invariant of the text arithmetic is a property test with a strategy from
   `tests/_properties.py`, not a list of hand-picked examples.
 - A GUI test drives the window through `tests/e2e/_drivers.py:MainWindowDriver` and the names of

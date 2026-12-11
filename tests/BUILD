@@ -50,6 +50,7 @@ exports_files(
         "e2e/_journey_maintenance.py",
         "e2e/_journey_names.py",
         "e2e/_journey_privacy.py",
+        "e2e/_journey_setup.py",
         "e2e/_journey_teacher.py",
         "e2e/_journey_upgrade.py",
         "e2e/_journey_worksheets.py",
@@ -329,6 +330,12 @@ py_library(
 )
 
 py_library(
+    name = "fake_name_models",
+    srcs = ["fakes/fake_name_models.py"],
+    deps = _APPLICATION_LIB,
+)
+
+py_library(
     name = "fake_ollama_program",
     srcs = ["fakes/fake_ollama_program.py"],
     deps = _APPLICATION_LIB,
@@ -490,6 +497,7 @@ _WALK_SRCS = [
     "e2e/_journey_maintenance.py",
     "e2e/_journey_names.py",
     "e2e/_journey_privacy.py",
+    "e2e/_journey_setup.py",
     "e2e/_journey_teacher.py",
     "e2e/_journey_upgrade.py",
     "e2e/_journey_worksheets.py",
@@ -1018,7 +1026,7 @@ app_test(
 # Personal-info removal: the anonymizer cache, the anonymized texts and the spaCy models.
 app_test(
     "services/test_anonymization_service.py",
-    deps = _APPLICATION_LIB + _INFRASTRUCTURE_LIB,
+    deps = _APPLICATION_LIB + _INFRASTRUCTURE_LIB + [":fake_name_models"],
 )
 
 # The keys of the online services: what the app holds, and what the environment has.
@@ -1081,6 +1089,16 @@ app_test(
 app_test(
     "integration/test_update_check.py",
     deps = _COMPOSITION_LIB + _PIPELINE_DEPS,
+)
+
+# The one test that talks to the network: the weekly `Real Ollama` job runs it against a real
+# server, and `manual` keeps it out of every run that has none.
+app_test(
+    "integration/test_real_ollama.py",
+    tags = ["manual"],
+    deps = _CLI_LIB + _PIPELINE_DEPS + _INFRASTRUCTURE_LIB + [
+        "@ocr_test_dependencies//ollama:pkg",
+    ],
 )
 
 app_test(
@@ -3470,6 +3488,21 @@ app_test(
 # model is needed.
 app_test(
     "gui/test_gui_walk_maintenance.py",
+    size = "large",
+    extra_srcs = _WALK_SRCS + _WALK_RUNNER_SRCS,
+    tags = ["walkthrough"],
+    deps = _COMPOSITION_LIB + _GUI_DEPS + _PIPELINE_DEPS + [
+        ":fake_ollama",
+        "//teachers_teammate:gui_layer_lib",
+        "@ocr_test_dependencies//ollama:pkg",
+    ],
+)
+
+# A journey of its own: the assistant a first start opens, and the setup it leaves behind.  It writes
+# no settings file, so the app opens the assistant by itself; typed texts keep the setup to one model,
+# which the stand-in serves, so nothing is downloaded from the network.
+app_test(
+    "gui/test_gui_walk_setup.py",
     size = "large",
     extra_srcs = _WALK_SRCS + _WALK_RUNNER_SRCS,
     tags = ["walkthrough"],

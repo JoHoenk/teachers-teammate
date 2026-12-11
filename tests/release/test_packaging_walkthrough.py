@@ -168,6 +168,29 @@ def test_the_windows_installer_opens_the_old_versions_data() -> None:
     assert "installed no add-on" not in script
 
 
+def test_the_windows_installer_updates_over_a_running_app() -> None:
+    """
+    Given  the installer test, whose fourth step updates a copy a teacher has open
+    When   that step is read
+    Then   the installed exe itself is started in a folder of its own, its window is waited for,
+           the installer is expected to refuse with exit 10, and the process ends by its id
+    """
+    script = _script("WINDOWS_INSTALLER_SCRIPT", "test_windows_installer.ps1")
+
+    step = script[script.index("Write-Step 'Update while the app is open'") :]
+    step = step[: step.index("Write-Step 'Uninstall, keeping the user data'")]
+    assert "Start-OpenApp $UserDir" in step
+    assert "Assert-Equal 10 (Invoke-Setup @('/SCOPE=user'))" in step
+    assert "Stop-Process -Id $open.Id" in step
+    # A file held open is not the teacher's case: the app runs, with a window on screen.
+    assert "[System.IO.File]::Open(" not in script
+
+    body = script[script.index("function Start-OpenApp") :]
+    body = body[: body.index("\n}\n")]
+    assert "TEACHERS_TEAMMATE_TMPDIR" in body
+    assert "MainWindowHandle" in body
+
+
 def test_the_windows_installer_walks_through_the_installed_copy() -> None:
     """
     Given  the installer test, which installs, updates and uninstalls the setup

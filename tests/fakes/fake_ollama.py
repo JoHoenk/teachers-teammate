@@ -11,6 +11,12 @@ it answered, as ``{"received": [{"model": …, "system": …, "user": …, "kind
 the wire — from a checkout and from a bundle alike — and compares what the app showed a teacher
 with what it sent.
 
+A text that holds the word a test gave :meth:`FakeOllama.stop_on` ends its chat answers for good:
+that request is dropped, and so is every chat request after it, as they are when a server stops in
+the middle of a run.  The routes that list and report (``/api/tags``, ``/_received``) keep answering,
+so a test can still read what the server did.  The word is written into a document and crosses a process boundary with it, so a walk
+whose stand-in runs elsewhere — a bundle's — stops its own server from what it writes.
+
 It is threaded on purpose: the GUI lists the models while a pull is streaming, and a
 single-threaded server would answer the second request only after the first had finished.
 
@@ -303,6 +309,10 @@ class FakeOllama:
         self._ps_calls = 0
         #: What ``/api/chat`` answers; ``None`` is :data:`CHAT_ANSWER`.
         self._chat_answer: ChatAnswer | None = None
+        #: The word that ends its answers (:meth:`stop_on`); ``""`` never stops them.
+        self._stop_word = ""
+        #: Whether it stopped answering chats, once a request carried :attr:`_stop_word`.
+        self._stopped = False
         #: The chat requests it answered, as ``/_received`` reports them.
         self._answered: list[dict[str, str]] = []
         #: How long ``/api/tags`` waits before it answers, in seconds.
@@ -453,6 +463,23 @@ class FakeOllama:
         with self._lock:
             answer = self._chat_answer
         return CHAT_ANSWER if answer is None else answer(body)
+
+    def stop_on(self, word: str) -> None:
+        """Stop answering chats for good from the request whose text holds *word*.
+
+        That request and every chat request after it are not answered at all: their connection
+        ends, as it does when a real server stops in the middle of a run.  A walk writes *word* into a
+        document, so the stop happens where the walk's server is, in another process or not.
+        """
+        with self._lock:
+            self._stop_word = word
+
+    def not_answering(self, body: dict[str, Any]) -> bool:
+        """Note whether *body* ends the answers, and return whether it is answered at all."""
+        with self._lock:
+            if self._stop_word and self._stop_word in _user_text(body):
+                self._stopped = True
+            return self._stopped
 
     def ps(self) -> list[dict[str, Any]]:
         """Return the ``/api/ps`` answer: what is in memory, and when it will be dropped."""
@@ -682,6 +709,11 @@ def _handler_for(fake: FakeOllama) -> type[BaseHTTPRequestHandler]:
         def _chat(self, body: dict[str, Any]) -> None:
             """Stream one answer, after the server is free and the model is loaded."""
             tag = str(body.get("model") or "")
+            if fake.not_answering(body):
+                # A server that is gone: the connection ends with no answer at all, which is how
+                # the app meets one that stopped, and unlike an answer that says it is wrong.
+                self.close_connection = True
+                return
             try:
                 answer = fake.chat_answer(body)
             except Exception as exc:  # noqa: BLE001  # a stand-in that cannot answer says why

@@ -356,6 +356,11 @@ class AiServiceSection(QWidget):
         """Return ``(provider, model)`` as currently shown."""
         return self.provider(), self._model.currentText().strip()
 
+    def name_boxes(self, service: str, model: str) -> None:
+        """Name the two boxes, for a page whose script looks them up (``gui/_handles.py``)."""
+        self._provider.setObjectName(service)
+        self._model.setObjectName(model)
+
     def key_row(self) -> ApiKeyRow:
         """Return the API key row under the service (hidden for a service without a key)."""
         return self._key_row

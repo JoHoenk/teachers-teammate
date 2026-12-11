@@ -31,6 +31,7 @@ def test_every_journey_names_the_walk_that_runs_it() -> None:
         "maintenance",
         "names",
         "privacy",
+        "setup",
         "teacher",
         "upgrade",
         "worksheets",

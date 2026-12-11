@@ -163,6 +163,27 @@ test or a file the copy lacks, not a mutant.
 Bazel stays out of it: mutmut edits files and reruns pytest in one process, which is the opposite
 of a hermetic test target.
 
+### A real Ollama server
+
+Every other test replaces the server with `tests/fakes/fake_ollama.py`. One test asks a real one:
+`tests/integration/test_real_ollama.py` reads the server's snapshot, pulls a small model through
+the app's own client, and proofreads one text file from the command line. It asserts only what any
+model satisfies — the server answers, the model is listed, the run exits 0 and a Word file is
+there — and nothing about the wording.
+
+It is `manual` under Bazel and skips unless `TEACHERS_TEAMMATE_OLLAMA_URL` names the server. The
+model is `TEACHERS_TEAMMATE_OLLAMA_MODEL`, or `smollm2:135m` without it:
+
+```bash
+export TEACHERS_TEAMMATE_OLLAMA_URL=http://127.0.0.1:11434
+export TEACHERS_TEAMMATE_OLLAMA_MODEL=smollm2:135m
+ollama pull "$TEACHERS_TEAMMATE_OLLAMA_MODEL"
+python -m pytest tests/integration/test_real_ollama.py
+```
+
+Weekly and on dispatch, the `Real Ollama` workflow unpacks a pinned server release, checked
+against the SHA-256 written in the workflow, and runs that test against it. It blocks nothing.
+
 ---
 
 ## Writing a test
@@ -272,6 +293,10 @@ bazel test //tests:test_evaluation_machines //tests:test_evaluation_convert_v1 -
   --test_env=GEC_EVALS=$HOME/git/teachers-teammate-evals --test_env=GEC_RESULTS=$HOME/gec-testset
 ```
 
+One test is `manual`: `//tests:test_real_ollama` asks a real server, so no wildcard run collects it
+and only the weekly `Real Ollama` job runs it ("A real Ollama server" above). Name it with
+`--test_env=TEACHERS_TEAMMATE_OLLAMA_URL=…` to run it under Bazel; without the address it skips.
+
 ---
 
 ## The journeys
@@ -293,16 +318,24 @@ always made; the result says which journey was walked.
 | `teacher` | `reader_models`, `proofreading` | the gate, every bundle build, every install job |
 | `upgrade` | `reader_models`, `network` | the gate, every install job after the update |
 | `privacy` | `proofreading` | the gate, every bundle build |
-| `names` | `proofreading`, `name_model` | the gate |
+| `names` | `proofreading`, `name_model`, `network` | the gate, every bundle build |
 | `keys` | `secret_store` | the install jobs |
 | `maintenance` | `proofreading` | the gate, every bundle build |
 | `worksheets` | `proofreading` | the gate, every bundle build |
+| `setup` | `proofreading` | the gate, every bundle build |
 
 A *need* is what the machine has to have: the reader models of `tests/conftest.py`, a server that
 proofreads, the name model `xx_ent_wiki_sm`, or the network an add-on install reads. Which criterion
 sits on which step is a journey's `CRITERIA`; {doc}`Test Specifications by Use Case <test_specs>`
 lists the steps (`<journey>/<step>`) by requirement. The name model's wheel goes onto the path of the
 walk, so the `privacy` journey checks it against the digest `MODULE.bazel` pins before it unpacks it.
+
+The `names` journey hides names, so it needs spaCy and that model. A checkout has spaCy from the
+`privacy` extra; a bundle carries no add-on at all, and its script runs without the teacher's add-on
+folder (`frozen_entry.py` leaves it out). There the walk installs the add-on into a folder of its own
+with the bundle's own pip — the one download the journey makes, which is why its `needs` name the
+network — and unpacks the model's wheel from the path `SPACY_XX_ENT_WIKI_SM` names. Nothing of the
+teacher's add-on folder is read or written.
 
 **Guards.** An unexpected dialog is declined and recorded; an unexpected window is closed and
 recorded with its title and text; an exception in a slot fails its step; warnings and Qt messages
@@ -349,6 +382,21 @@ that writes another word in the same place: one disagreement in *Changes*, the a
 back. The bundle walks the same journey with the same proofreading: `tests/fakes/serve_stand_in.py`
 is `FakeOllama` in a process of its own, and `--proofreading <file>` points the run at it.
 
+The `setup` journey is the one walk without a settings file: the app has seen neither a
+configuration nor a version, so the assistant opens by itself. Its pages are read, *Cancel* leaves
+nothing pulled, and a set up from the menu pulls the writing model from the stand-in — the journey
+answers "typed texts", so the stand-in serves no installed model and nothing is pip-installed. *Run
+again* starts from the answers the assistant wrote. The settings then show a computer type that is
+still there after a restart and in the assistant too, the reading and writing models the add-ons
+list, and an output folder that cannot be made, reported before a page is read.
+
+Three of its checks follow the machine rather than the app. The notice a first start gives about
+the models waits for hardware detection, so the step takes it as it comes. A system that names no
+language the app knows stores none when the assistant is cancelled, so the step holds only that a
+stored language is the one the assistant offered. And no catalogued model is too large for a
+machine with plenty of memory, so the "Won't fit" mark is compared with a row only where the list
+shows one.
+
 ### Against a bundle
 
 `--_run_script` runs the script inside the app, so a bundle runs the script from its own commit.
@@ -392,6 +440,9 @@ Add-ons page and requires the banner to go. That click installs from the network
 needs one. `--root` is refused beside `--after-upgrade`: the folder is the old one's, and the walk
 never removes one that was there before.
 
+Upgrades are tested from the newest release only, and on Windows from v0.5.6 as well: an older
+version's folder is what that release left, not a chain of them.
+
 ### Platform steps
 
 `PLATFORM_STEPS` (`tests/e2e/_journey_teacher.py`) adds steps to the teacher's journey for one
@@ -404,6 +455,11 @@ system's behaviour, each after a given step:
 - `case-spelling` (macOS, Windows): the documents reached through the folder name in capitals —
   one cache entry per document and a second run that recognizes nothing (`document_stem` keys by
   the spelling the volume stores).
+- `native-picker` (macOS, Windows): the input folder is chosen again with the system's own picker,
+  which the step closes from a timer while the app waits in it. The walk asks for it with
+  `_dialogs.SHOW` — an answerer's way of saying "let the real one open" — and requires
+  `DontUseNativeDialog` to be off and the folder to be unchanged. Linux is left out: the bundle
+  ships the desktop-portal theme alone and the build machine runs no portal.
 
 ### In CI
 
@@ -413,7 +469,7 @@ journeys that need nothing but the app run where that copy is:
 | Where | Journeys |
 | --- | --- |
 | the gate, from source | all of them |
-| every build machine (`xvfb-run` on Linux) | `teacher`, `privacy`, `maintenance` and `worksheets`, proofreading against a stand-in |
+| every build machine (`xvfb-run` on Linux) | `teacher`, `privacy`, `maintenance`, `worksheets`, `setup` and `names`, proofreading against a stand-in |
 | the `.deb` in ubuntu:24.04, ubuntu:26.04 and debian:13 | `teacher`, `keys`, and under `weston --backend=headless` `teacher` again, which requires `platform: wayland` in the result |
 | the `.app` on macOS 15 and 26, the setup on Windows Server 2022 and 2025 | `teacher` and `keys` |
 

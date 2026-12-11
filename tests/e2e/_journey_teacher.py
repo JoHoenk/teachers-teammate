@@ -56,6 +56,7 @@ from PySide6.QtWidgets import (
     QAbstractButton,
     QApplication,
     QDialog,
+    QFileDialog,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -88,10 +89,13 @@ from teachers_teammate.gui._background import background_activity, wait_for_back
 from teachers_teammate.gui.check import ScanView
 from teachers_teammate.gui._export_menu import ExportKind
 from teachers_teammate.gui._long_job import long_jobs_running
+from teachers_teammate.gui._image_view import ZoomableImageView
+from teachers_teammate.gui._chart_widget import ChartWidget
 from teachers_teammate.gui.composition import build_main_window
 from teachers_teammate.gui.settings import SettingsPage, SettingsWindow
 from teachers_teammate.application.engines._schemas import Category
 from teachers_teammate.infrastructure.power import KEEP_AWAKE_REASON, default_keep_awake
+from teachers_teammate.infrastructure.gpu_detector import read_system_usage
 from teachers_teammate.infrastructure.storage_root import compare_root, resolve_data_folder
 from teachers_teammate.infrastructure.wsl import running_in_wsl
 from teachers_teammate.texts import compare as compare_text
@@ -106,6 +110,7 @@ try:  # Bazel and a checkout hold this folder's modules as the package tests.e2e
         BACKGROUND_MS,
         EDIT_COMMIT_S,
         INPUT_FOLDER,
+        MODAL_POLL_MS,
         OUTPUT_FOLDER,
         Journey,
         RUN_S,
@@ -123,6 +128,7 @@ except ModuleNotFoundError:  # a bundle mounts them beside the script, and no fo
         BACKGROUND_MS,
         EDIT_COMMIT_S,
         INPUT_FOLDER,
+        MODAL_POLL_MS,
         OUTPUT_FOLDER,
         Journey,
         RUN_S,
@@ -174,11 +180,15 @@ BESIDE_TEXT = "Noch ein Zettel"
 #: long-path support.  One name stays short enough for any file system's limit on a name.
 LONG_PATH = 300
 LONG_PATH_NAME = "Ein langer Ordnername der Ausgabe"
+#: How often the native picker step looks for the system's picker, at ``MODAL_POLL_MS`` a look,
+#: before it stops looking: a picker that never appears must not leave a timer behind.
+PICKER_TRIES = 50
 
 
 STEPS: tuple[tuple[str, str], ...] = (
     ("start", "_step_start"),
     ("choose-folder", "_step_choose_folder"),
+    ("preview-preprocessing", "_step_preview_preprocessing"),
     ("run", "_step_run"),
     ("open", "_step_open"),
     ("correct", "_step_correct"),
@@ -192,6 +202,7 @@ STEPS: tuple[tuple[str, str], ...] = (
     ("failed-file", "_step_failed_file"),
     ("leave-correction", "_step_leave_correction"),
     ("restart", "_step_restart"),
+    ("monitor-times", "_step_monitor_times"),
     ("other-windows", "_step_other_windows"),
     ("shut-down", "_step_shut_down"),
 )
@@ -219,6 +230,9 @@ PLATFORM_STEPS: tuple[tuple[str, tuple[str, ...], str, tuple[str, ...]], ...] = 
     # work, which is how a Bazel walk exercises this step rather than a bundle build.
     ("long-output-path", ("run",), "_step_long_output_path", ("linux", "win32")),
     ("case-spelling", ("restart",), "_step_case_spelling", ("darwin", "win32")),
+    # The picker a bundle opens is the system's own dialog, and only these two systems have one:
+    # the Linux bundle ships the desktop-portal theme alone, and its build machine runs no portal.
+    ("native-picker", ("choose-folder",), "_step_native_picker", ("darwin", "win32")),
     # While the run holds the machine awake: what the system's own tool lists, and what the window
     # says about it.  A machine with no tool (a container, WSL) walks the step as skipped.
     (
@@ -257,6 +271,11 @@ def walk_steps(*, proofreading: bool, platform: str = sys.platform) -> tuple[tup
 #: The criteria of ``docs/requirements`` each step of this journey verifies, by step name.
 CRITERIA: dict[str, list[str]] = {
     "choose-folder": ["Selective_Queue_Execution_Folder_Lists_Its_Files"],
+    "preview-preprocessing": [
+        "Preview_Preprocessing_Shows_Before_And_After",
+        "Preview_Preprocessing_Automatic_Leaves_A_Clean_Scan",
+        "Preview_Preprocessing_Writes_Nothing",
+    ],
     "run": [
         "Batch_OCR_Processing_Mixed_Folder_Runs_The_Ticked_Steps",
         "TXT_Ingestion_Without_OCR_Text_File_Is_Taken_As_It_Is",
@@ -273,6 +292,10 @@ CRITERIA: dict[str, list[str]] = {
     "failed-file": ["Batch_OCR_Processing_Failed_File_Does_Not_End_The_Run"],
     "leave-correction": ["Manual_Text_Editing_Typing_Is_Saved_By_Itself"],
     "restart": ["Keep_Worked_On_Corrections_My_Work_Is_Stored_Apart"],
+    "monitor-times": [
+        "System_Resource_Monitoring_Time_Per_File",
+        "System_Resource_Monitoring_Live_Use",
+    ],
     "proofreading-items": ["AI_Proofreading_Correction_Corrects_Explains_And_Lists_Unclear"],
     "scan-shade": ["Show_Where_A_Sentence_Was_Read_Follows_The_Cursor"],
     "cards": [
@@ -646,6 +669,48 @@ class TeacherWalk(Walk):
             row = self._queue().row_for(source_id)
             if row is None or row.ocr is not StageState.NONE:
                 raise _Failed(f"{Path(source_id).name} already has a reading")
+
+    def _step_preview_preprocessing(self) -> None:
+        """Look at the image preparation's preview, the way a teacher deciding on it does.
+
+        The two pictures are compared as pictures: a clean scan has no step to be prepared with,
+        so what comes out of the automatic preparation has to be what went in.  The output folder
+        — the store in it included — is read before and after: a preview writes into neither.
+        """
+        output = self._output_tree()
+        shown: list[tuple[QPixmap, QPixmap]] = []
+
+        def view(settings: SettingsWindow) -> None:
+            def look(preview: QDialog) -> None:
+                pictures = (
+                    self._of(
+                        preview, ZoomableImageView, _handles.PREVIEW_BEFORE_VIEW
+                    ).shown_pixmap(),
+                    self._of(
+                        preview, ZoomableImageView, _handles.PREVIEW_AFTER_VIEW
+                    ).shown_pixmap(),
+                )
+                if any(picture.isNull() for picture in pictures):
+                    raise _Failed("one side of the preview holds no picture")
+                shown.append(pictures)
+
+            self._in_dialog(
+                lambda: self._of(settings, QPushButton, _handles.SCAN_PREVIEW_BUTTON).click(),
+                look,
+                kind=QDialog,
+                what="the preview",
+                name=_handles.PREVIEW_WINDOW,
+            )
+
+        self._in_settings(SettingsPage.SCAN_QUALITY, view)
+        if not shown:
+            raise _Failed("the preview was never looked at")
+        original, prepared = shown[0]
+        if original.toImage() != prepared.toImage():
+            raise _Failed("the automatic preparation changed a clean scan")
+        if self._output_tree() != output:
+            raise _Failed(f"the preview wrote {self._output_tree()}")
+        self._screenshot("preview-preprocessing")
 
     def _step_run(self) -> None:
         """Run the whole queue and check what each document got."""
@@ -1681,6 +1746,58 @@ class TeacherWalk(Walk):
                 title=dlg.select_input_folder().title,
             )
 
+    def _step_native_picker(self) -> None:
+        """Choose the input folder again, with the system's own picker, and cancel it.
+
+        The walk asks for the real picker instead of answering it (``SHOW`` in
+        ``gui/_dialogs.py``) and takes it away from a timer while the app waits in it, which is how
+        a script closes a window the system shows.  What the step proves is that the app opens that
+        picker rather than one of Qt's own — ``DontUseNativeDialog`` is off and Qt shows nothing of its
+        own — and that cancelling it leaves the folder as it was.
+        """
+        field = self._field(_handles.INPUT_PATH)
+        before = field.text()
+        seen: dict[str, str] = {}
+        looks = [0]
+
+        def picker() -> QFileDialog | None:
+            """Return the picker the app is showing, the visible one first."""
+            found = [one for one in QApplication.topLevelWidgets() if isinstance(one, QFileDialog)]
+            visible = [one for one in found if one.isVisible()]
+            return (visible or found or [None])[-1]
+
+        def close() -> None:
+            """Close the picker, recording which one it is; look again while there is none."""
+            looks[0] += 1
+            found = picker()
+            if found is None:
+                if looks[0] < PICKER_TRIES:
+                    QTimer.singleShot(MODAL_POLL_MS, close)
+                return
+            # Qt hides its own copy of a picker the system shows (WA_DontShowOnScreen), so a Qt
+            # fallback is told from the system's picker even though both leave the option off.
+            native = not found.testOption(
+                QFileDialog.Option.DontUseNativeDialog
+            ) and found.testAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+            seen["native"] = "yes" if native else "no"
+            seen["title"] = found.windowTitle()
+            found.reject()
+
+        self._answers.expect("pick_folder", title=dlg.select_input_folder().title, show=True)
+        # The guard closes what a step did not open: this window is the step's own.
+        self._modals.expected += 1
+        QTimer.singleShot(MODAL_POLL_MS, close)
+        try:
+            self._button(_handles.INPUT_FOLDER_BUTTON).click()
+        finally:
+            self._modals.expected -= 1
+        if seen.get("native") != "yes":
+            raise _Failed(
+                f"the input folder picker is not the system's own: {seen or 'no picker opened'}"
+            )
+        if field.text() != before:
+            raise _Failed(f"cancelling the picker made the input folder {field.text()!r}")
+
     def _step_other_windows(self) -> None:
         """Open every other window and close it again; the settings must be unchanged."""
         settings = self._root / "ocr.toml"
@@ -1723,6 +1840,70 @@ class TeacherWalk(Walk):
             self._in_modal(self._action(action_name).trigger, lambda _modal: None)
         if settings.read_bytes() != before:
             raise _Failed("opening the other windows changed the settings file")
+
+    def _step_monitor_times(self) -> None:
+        """Run again and read the System Monitor: a bar with its time per document, and gauges.
+
+        The window the first runs collected their chart in is gone — the restart step built a new
+        one — so this step runs the queue itself, which is what fills the chart again.  The gauges
+        are read while the window is shown, which is when the app polls them.
+        """
+        self._tabs().setCurrentIndex(0)
+        self._table().selectAll()
+        self._recorder.begin()
+        self._click_run()
+        summary = self._wait_run("the run the monitor lists")
+        if summary.status is not RunStatus.DONE or len(summary.succeeded) != 3:
+            raise _Failed(f"the run ended {summary.status}: {list(summary.succeeded)}")
+        self._action(_handles.SYSTEM_MONITOR).trigger()
+        self._settle(
+            lambda: self._shown(_handles.MONITOR_WINDOW) is not None,
+            f"the window {_handles.MONITOR_WINDOW}",
+            UI_S,
+        )
+        window = self._shown(_handles.MONITOR_WINDOW)
+        if window is None:  # pragma: no cover - the wait above would have failed
+            raise _Failed("the system monitor is not shown")
+        try:
+            chart = self._of(window, ChartWidget, _handles.MONITOR_CHART)
+            self._settle(lambda: bool(chart.data()[0]), "the chart's bars", UI_S)
+            names, reading, proofreading = chart.data()
+            listed = sorted(Path(name).name for name in names)
+            if listed != sorted((PNG_NAME, PDF_NAME, TXT_NAME)):
+                raise _Failed(f"the monitor lists {names}")
+            if not len(names) == len(reading) == len(proofreading):
+                raise _Failed(f"the monitor has {len(names)} bars and {reading}, {proofreading}")
+            if any(one < 0 for one in (*reading, *proofreading)):
+                raise _Failed(f"the monitor shows a time below zero: {reading}, {proofreading}")
+            self._read_gauges(window)
+            window.close()
+            self._settle(
+                lambda: self._shown(_handles.MONITOR_WINDOW) is None,
+                f"the window {_handles.MONITOR_WINDOW} to close",
+                UI_S,
+            )
+        finally:
+            if self._shown(_handles.MONITOR_WINDOW) is not None:
+                window.close()
+
+    def _read_gauges(self, window: QWidget) -> None:
+        """Read the processor's and the memory's live load off the monitor, if it has any."""
+        cpu = window.findChild(QLabel, _handles.MONITOR_CPU_VALUE)
+        ram = window.findChild(QLabel, _handles.MONITOR_RAM_VALUE)
+        usage = read_system_usage()
+        if cpu is None or ram is None or usage is None:
+            self._readings["monitor"] = "skipped: this computer gives no live system stats"
+            return
+        # What the gauges print, from the app's own words: a load is a whole percentage, and a
+        # memory reading names the memory this computer has, which does not change between polls.
+        loads = {win.percent(value) for value in range(101)}
+        self._settle(lambda: cpu.text() in loads, "the processor's reading", UI_S)
+        if cpu.text() not in loads:
+            raise _Failed(f"the processor's load reads {cpu.text()!r}")
+        total = win.memory_use(0.0, usage.ram_total_gb).partition("/")[2]
+        if not ram.text().endswith(total):
+            raise _Failed(f"the memory reading {ram.text()!r} names no memory this computer has")
+        self._readings["monitor"] = f"processor {cpu.text()}, memory {ram.text()}"
 
     def _step_shut_down(self) -> None:
         """Close the window and check that nothing of the app is left running."""

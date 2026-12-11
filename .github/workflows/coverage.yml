@@ -74,6 +74,11 @@ jobs:
       # tests start as processes of their own.
       - name: Measure the whole suite
         continue-on-error: true
+        # One folder for everything the app writes, as `tests/run_test.py` gives it under Bazel:
+        # without it the tests of `test_run_narrative.py` find the platform's root, not the
+        # override they set up.
+        env:
+          TEACHERS_TEAMMATE_TMPDIR: ${{ runner.temp }}/store
         run: |
           python -m pytest tests -p no:cacheprovider -m "$COVERAGE_MARKS" \
             --cov --cov-config=pyproject.toml --cov-report=lcov:coverage/all.dat
@@ -81,6 +86,8 @@ jobs:
       # A criterion's flow: a run in process, and the walks that build the real window.
       - name: Measure the end-to-end set
         continue-on-error: true
+        env:
+          TEACHERS_TEAMMATE_TMPDIR: ${{ runner.temp }}/store
         run: |
           python -m pytest -p no:cacheprovider -m "$COVERAGE_MARKS" \
             --cov --cov-config=pyproject.toml --cov-report=lcov:coverage/e2e.dat \

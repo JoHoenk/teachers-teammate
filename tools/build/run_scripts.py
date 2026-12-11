@@ -45,6 +45,7 @@ MODULES: tuple[Path, ...] = (
     ROOT / "tests" / "e2e" / "_journey_maintenance.py",
     ROOT / "tests" / "e2e" / "_journey_names.py",
     ROOT / "tests" / "e2e" / "_journey_privacy.py",
+    ROOT / "tests" / "e2e" / "_journey_setup.py",
     ROOT / "tests" / "e2e" / "_journey_teacher.py",
     ROOT / "tests" / "e2e" / "_journey_upgrade.py",
     ROOT / "tests" / "e2e" / "_journey_worksheets.py",

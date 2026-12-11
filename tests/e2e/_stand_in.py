@@ -1,7 +1,8 @@
 """The proofreading stand-in as the walk and its server both know it: its models and its words.
 
 A bundle's walk proofreads against a server of its own (``tests/fakes/serve_stand_in.py``), and the
-two sides must agree on the models it serves and on what it answers.  They agree here, in a module
+two sides must agree on the models it serves, on what it answers, and on the word that takes it
+away.  They agree here, in a module
 that imports no Qt and no app window — the server runs in a venv that only has to import the
 answer schema — and that a bundle mounts beside the walk like the others (``tools/build/run_scripts.py``).
 """
@@ -48,7 +49,14 @@ STAND_IN_MODELS: dict[str, tuple[str, str]] = {
     # The names journey is the privacy one and the name model's work on it: the same text leaves
     # this computer, so it is served the same pair.
     "names": (PRIVACY_MODEL, PRIVACY_COMPARE_MODEL),
+    # The setup journey proofreads nothing: it names a model only because the file a bundle
+    # reads must name one, and the assistant pulls the model the app suggests.
+    "setup": (PROOFREADING_MODEL, COMPARE_MODEL),
 }
+
+#: The journeys whose stand-in holds no model when the walk starts: the setup journey's
+#: assistant is the one that pulls a model, so it has to find none installed.
+STAND_IN_EMPTY: frozenset[str] = frozenset({"setup"})
 
 
 @dataclasses.dataclass(frozen=True)
@@ -70,3 +78,11 @@ class ProofreadingSetup:
     compare_word: str = COMPARE_WORD
     report: str = REVIEW_REPORT
     """The sentence the stand-in writes into every content review it answers."""
+
+
+# ── the server ───────────────────────────────────────────────────────────────
+#: The word that takes the stand-in away: the chat request whose text holds it, and every chat
+#: request after it, is not answered at all — the connection ends, as it does when a server stops
+#: in the middle of a run.  The walk writes it into a document, so it reaches the server wherever
+#: it runs.
+STOP_WORD = "midrunstop"

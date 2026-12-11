@@ -334,6 +334,32 @@ def test_an_answerer_answers_every_box_and_picker_instead_of_showing_it(qtbot, m
 
 
 @pytest.mark.gui
+def test_an_answerer_can_ask_for_the_real_picker_and_box(qtbot, monkeypatch) -> None:
+    """
+    Given  an answerer that answers ``SHOW``, meaning "let the real one open"
+    When   the folder picker and a question are asked
+    Then   the system dialog answers each call, and the walk records both
+    """
+    calls: list[tuple] = []
+
+    def folder(*args):
+        calls.append(args)
+        return "/chosen"
+
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", folder)
+    _click(monkeypatch, _standard(QMessageBox.StandardButton.Yes))
+    prompt = FilePrompt("Title", start="/start")
+
+    with _dialogs.answering(lambda _asked: _dialogs.SHOW) as asked:
+        folder_picked = _dialogs.pick_folder(None, prompt)
+        confirmed = _dialogs.ask(None, dlg.search_network())
+
+    assert (folder_picked, confirmed) == (Path("/chosen"), True)
+    assert calls == [(None, "Title", "/start")]
+    assert [call.call for call in asked] == ["pick_folder", "choose"]
+
+
+@pytest.mark.gui
 def test_the_innermost_answerer_answers_and_the_outer_one_still_counts(qtbot, monkeypatch) -> None:
     """
     Given  an answerer that says No, and an inner one that says Yes

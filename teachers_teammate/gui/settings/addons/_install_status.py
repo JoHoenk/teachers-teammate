@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
 from ....domain.install_item import SPACY_ITEM, UPDATE_ADDONS_ITEM, InstallItem, InstallKind
 from ....texts import addons as txt
 from ....texts import dialogs as dlg
-from ... import _html, _theme
+from ... import _handles, _html, _theme
 from ..._install_round import InstallRound
 from ..._long_job import ABORTED
 
@@ -177,6 +177,7 @@ class InstallStatusPane(QWidget):
         action_layout = QHBoxLayout(action_row)
         action_layout.setContentsMargins(0, 0, 0, 0)
         self._dl_install_btn = QPushButton(txt.ADDONS_INSTALL)
+        self._dl_install_btn.setObjectName(_handles.MODELS_INSTALL_BUTTON)
         self._dl_install_btn.clicked.connect(self.install_requested.emit)
         self._dl_abort_btn = QPushButton(txt.ADDONS_ABORT)
         self._dl_abort_btn.setToolTip(txt.ADDONS_ABORT_TOOLTIP)

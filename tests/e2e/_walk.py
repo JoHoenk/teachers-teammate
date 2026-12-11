@@ -92,7 +92,7 @@ from teachers_teammate.gui import _handles
 from teachers_teammate.gui._app_bootstrap import app_icon, create_app
 from teachers_teammate.gui.composition import build_main_window
 from teachers_teammate.gui._background import background_activity, wait_for_background_tasks
-from teachers_teammate.gui._dialogs import Asked, answering
+from teachers_teammate.gui._dialogs import SHOW, Asked, answering
 from teachers_teammate.gui._main_window import MainWindow
 from teachers_teammate.gui._queue_model import QueueModel
 from teachers_teammate.gui._results_table import ResultsTable
@@ -325,6 +325,8 @@ class _Expected:
     reply: Path | None = None
     #: Whether the teacher ticks the box the question carries, as "Don't ask again" is.
     checked: bool = False
+    #: Whether the system's own box or picker is shown instead of this one being answered.
+    show: bool = False
 
     def matches(self, asked: Asked) -> bool:
         """Whether *asked* is this one: the same call, title, proposal and names."""
@@ -354,6 +356,8 @@ class Answers:
         #: The calls no step expected, as they are said in the result.
         self.unexpected: list[str] = []
         self._expected: list[_Expected] = []
+        #: What the GUI may ask at any time, such as a notice that waits for detection.
+        self._allowed: list[_Expected] = []
 
     def expect(
         self,
@@ -365,17 +369,35 @@ class Answers:
         choice: str = "",
         reply: Path | None = None,
         checked: bool = False,
+        show: bool = False,
     ) -> None:
-        """Say that the current step will be asked *call*, and how the teacher answers."""
-        self._expected.append(_Expected(call, title, start, tuple(mention), choice, reply, checked))
+        """Say that the current step will be asked *call*, and how the teacher answers.
+
+        With *show* the answerer gives the call back to the GUI, which shows the system's own
+        box or picker: the step then closes that window itself, and the app's answer is what the
+        real one returns.
+        """
+        self._expected.append(
+            _Expected(call, title, start, tuple(mention), choice, reply, checked, show)
+        )
+
+    def allow(self, call: str, *, title: str = "") -> None:
+        """Say the GUI may ask *call* once, in any step, and that no step fails when it never does.
+
+        A first start's notice about the models waits for hardware detection, which finishes
+        whenever the machine finishes it — during the step that opened the window, or a later
+        one.  A step's own :meth:`expect` is matched first, so an allowance never takes its answer.
+        """
+        self._allowed.append(_Expected(call, title))
 
     def __call__(self, asked: Asked) -> Any:
         """Answer *asked* the way the step said, or record it as unexpected."""
-        for index, expected in enumerate(self._expected):
-            if expected.matches(asked):
-                del self._expected[index]
-                self._record(asked, expected=True)
-                return self._answer(asked, expected)
+        for known in (self._expected, self._allowed):
+            for index, expected in enumerate(known):
+                if expected.matches(asked):
+                    del known[index]
+                    self._record(asked, expected=True)
+                    return self._answer(asked, expected)
         self._record(asked, expected=False)
         self.unexpected.append(self._describe(asked))
         return None
@@ -413,6 +435,8 @@ class Answers:
     @staticmethod
     def _answer(asked: Asked, expected: _Expected) -> Any:
         """Return what the teacher does with *asked*, as the step announced it."""
+        if expected.show:
+            return SHOW
         if asked.call == "notify":
             return None
         if asked.call == "choose":
@@ -1046,6 +1070,15 @@ class Walk:
         """Return the queue behind the table."""
         return self._ui.queue()
 
+    def _column(self, header: str) -> int:
+        """Return the queue's column whose heading is *header*."""
+        table = self._table()
+        for column in range(table.columnCount()):
+            item = table.horizontalHeaderItem(column)
+            if item is not None and item.text() == header:
+                return column
+        raise _Failed(f"the queue has no column {header!r}")
+
     def _field(self, name: str) -> QLineEdit:
         """Return the text field named *name*."""
         return self._ui.field(name)
@@ -1102,6 +1135,17 @@ class Walk:
     def _output(self) -> Path:
         """Return the folder a run writes its results into."""
         return self._root / OUTPUT_FOLDER
+
+    def _output_tree(self) -> list[tuple[str, int]]:
+        """Return what that folder holds, the store included: each file's path in it and its size."""
+        folder = self._output()
+        if not folder.is_dir():
+            return []
+        return sorted(
+            (path.relative_to(folder).as_posix(), path.stat().st_size)
+            for path in folder.rglob("*")
+            if path.is_file()
+        )
 
     def _run_docx(self, name: str) -> Path:
         """Return where a run would write the Word file of the document called *name*."""
@@ -1274,8 +1318,12 @@ class Walk:
         *,
         kind: type[QWidget],
         what: str,
+        name: str = "",
     ) -> None:
         """Run *inside* on the window of type *kind* that *trigger* leads to, then close it.
+
+        With *name* only the window carrying that object name counts, for a trigger whose window
+        opens over another one of the same type.
 
         A window may be followed by a wait window of its own — a report that is computed in the
         background opens one — so *kind* is looked for while the loop runs, and *trigger* runs
@@ -1294,7 +1342,9 @@ class Walk:
                 (
                     one
                     for one in QApplication.topLevelWidgets()
-                    if isinstance(one, kind) and one.isVisible()
+                    if isinstance(one, kind)
+                    and one.isVisible()
+                    and (not name or one.objectName() == name)
                 ),
                 None,
             )

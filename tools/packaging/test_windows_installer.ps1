@@ -4,7 +4,7 @@
 
 .DESCRIPTION
     Runs the NSIS installer the way a teacher and an IT department do: a fresh per-user
-    install, an update over it, an install while the app is open, an uninstall that keeps
+    install, an update over it, an update while the app is open on screen, an uninstall that keeps
     the data and the keys in Credential Manager, an uninstall that removes them, a folder that
     belongs to somebody else, the two scopes side by side, and an update from the newest
     published release. Every step asserts
@@ -76,6 +76,8 @@ $UpgradeResult = Join-Path $Results 'e2e-upgrade.json'
 $UpgradeShots = Join-Path $Results 'e2e-upgrade-shots'
 # What the older version leaves; removed once the step is done.
 $OldData = Join-Path $env:TEMP 'tt-old-data'
+# Where the copy step 4 opens keeps its settings, cache and data: not the teacher's folders.
+$OpenAppData = Join-Path $env:TEMP 'tt-open-app'
 $LatestRelease = Join-Path $PSScriptRoot 'latest_release.py'
 
 $AppName = "Teacher's Teammate"
@@ -316,6 +318,42 @@ function Assert-SmokeTestPasses([string]$Directory) {
     Assert-True ($json -match '"ok":\s*true') "the smoke test result says ok"
 }
 
+function Start-OpenApp([string]$Directory) {
+    <# Start the installed copy as a teacher has it on screen; return its process, window and all. #>
+    Remove-Item -LiteralPath $OpenAppData -Recurse -Force -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Path $OpenAppData -Force | Out-Null
+    # A saved setup, so the window is the main one a teacher has on screen, not the Setup
+    # Assistant a first start opens; no release check goes out from it.
+    Set-Content -LiteralPath (Join-Path $OpenAppData 'ocr.toml') -Encoding UTF8 -Value @(
+        'check_for_updates = false'
+        'language = "English"'
+    )
+    # The app reads its folder from the environment, which the child inherits: its own settings,
+    # cache and data, so the teacher's folders the steps around it check stay as they were.
+    $env:TEACHERS_TEAMMATE_TMPDIR = $OpenAppData
+    try {
+        $process = Start-Process -FilePath (Join-Path $Directory 'teachers-teammate.exe') -PassThru
+    } catch {
+        Remove-Item -LiteralPath $OpenAppData -Recurse -Force -ErrorAction SilentlyContinue
+        throw
+    } finally {
+        Remove-Item Env:\TEACHERS_TEAMMATE_TMPDIR -ErrorAction SilentlyContinue
+    }
+    for ($i = 0; $i -lt 60; $i++) {
+        Start-Sleep -Milliseconds 500
+        $process.Refresh()
+        if ($process.HasExited) {
+            break
+        }
+        if ($process.MainWindowHandle -ne [IntPtr]::Zero) {
+            return $process
+        }
+    }
+    Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $OpenAppData -Recurse -Force -ErrorAction SilentlyContinue
+    throw "FAILED: the installed copy showed no window"
+}
+
 function Assert-Walk {
     <# Run a walkthrough with the installed exe; it passes on exit 0 and a result that says ok. #>
     param(
@@ -529,12 +567,21 @@ Assert-Shortcut $UserDesktopLink (Join-Path $UserDir 'teachers-teammate.exe') `
 # -- 4. The app is still open ------------------------------------------------
 
 Write-Step 'Update while the app is open'
-$exe = Join-Path $UserDir 'teachers-teammate.exe'
-$handle = [System.IO.File]::Open($exe, 'Open', 'Read', 'Read')
+# The teacher's own case: the app is running with its window on screen, not a file held open.
+$open = Start-OpenApp $UserDir
 try {
     Assert-Equal 10 (Invoke-Setup @('/SCOPE=user')) 'the installer exits 10'
+    $open.Refresh()
+    Assert-True (-not $open.HasExited) 'the refused update leaves the app running'
 } finally {
-    $handle.Dispose()
+    # By id, never by name: the walk of the next step starts a copy of the same name.
+    if (-not $open.HasExited) {
+        $null = $open.CloseMainWindow()
+        if (-not $open.WaitForExit(15000)) {
+            Stop-Process -Id $open.Id -Force
+        }
+    }
+    Remove-Item -LiteralPath $OpenAppData -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 # -- 5. Uninstall, keeping the data ------------------------------------------

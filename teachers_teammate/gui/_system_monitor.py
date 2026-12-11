@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QSplitter, QVBoxLayout, QWidget
 from ..domain.system_facts import GpuUsage, SystemUsage
 from ..texts import menus
 from ._chart_widget import ChartWidget
-from ._handles import MONITOR_WINDOW
+from ._handles import MONITOR_CHART, MONITOR_WINDOW
 from ._qsettings import app_settings
 from ._stats_widget import SystemStatsWidget
 
@@ -41,6 +41,7 @@ class SystemMonitorWindow(QWidget):
         self.setWindowTitle(menus.SYSTEM_MONITOR)
         self.setObjectName(MONITOR_WINDOW)
         self.chart = ChartWidget()
+        self.chart.setObjectName(MONITOR_CHART)
         self.stats = SystemStatsWidget(read_system_usage, read_gpu_usage)
         splitter = QSplitter(Qt.Orientation.Vertical)
         splitter.addWidget(self.chart)

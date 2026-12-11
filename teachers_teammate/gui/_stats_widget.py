@@ -19,6 +19,7 @@ from ..domain.system_facts import GpuUsage, SystemUsage
 from ..texts import main_window as txt
 from . import _theme
 from ._background import run_in_background
+from ._handles import MONITOR_CPU_VALUE, MONITOR_RAM_VALUE
 
 
 class SystemStatsWidget(QGroupBox):
@@ -58,8 +59,8 @@ class SystemStatsWidget(QGroupBox):
             return
 
         self._enabled = True
-        self._cpu_bar, self._cpu_val = self._make_row(txt.STATS_CPU)
-        self._ram_bar, self._ram_val = self._make_row(txt.STATS_RAM)
+        self._cpu_bar, self._cpu_val = self._make_row(txt.STATS_CPU, MONITOR_CPU_VALUE)
+        self._ram_bar, self._ram_val = self._make_row(txt.STATS_RAM, MONITOR_RAM_VALUE)
         # The card is asked in a pool thread (NVML start-up can take a while, longer when the
         # card sleeps); its rows appear with the first reading, whenever that comes.
         self._gpu_read_pending = False
@@ -83,7 +84,8 @@ class SystemStatsWidget(QGroupBox):
         if self._enabled:
             self._timer.stop()
 
-    def _make_row(self, name: str) -> tuple[QProgressBar, QLabel]:
+    def _make_row(self, name: str, value_name: str = "") -> tuple[QProgressBar, QLabel]:
+        """Add a row for *name*; *value_name* is the object name of its reading, if any."""
         row = QWidget()
         h = QHBoxLayout(row)
         h.setContentsMargins(0, 0, 0, 0)
@@ -95,6 +97,8 @@ class SystemStatsWidget(QGroupBox):
         progress_bar.setTextVisible(False)
         progress_bar.setFixedHeight(10)
         val = QLabel(txt.STATS_NO_READING)
+        if value_name:
+            val.setObjectName(value_name)
         val.setFixedWidth(100)
         val.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         _theme.set_role(val, _theme.Role.SMALL)

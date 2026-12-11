@@ -8,7 +8,9 @@ holds is the step list, the settings that name the model, and the criteria those
 
 The model is the wheel the gate hands in (:data:`~tests.e2e._journey_privacy.MODEL_VARIABLE`), which
 the walk unpacks into its own folder itself, so the journey runs wherever that wheel is and the
-Add-ons page is not needed.
+Add-ons page is not needed.  The add-on that loads it, spaCy, is in a checkout from the ``privacy``
+extra and in a bundle not at all: there the walk installs it from the network into a folder of its
+own, which is why the journey needs one.
 """
 
 from __future__ import annotations
@@ -80,14 +82,15 @@ CRITERIA: dict[str, list[str]] = {
 }
 
 #: The names journey: the privacy walk, then what the multilingual name model does with it.  It
-#: needs that model, so it runs where the gate hands its wheel in.
+#: needs that model, so it runs where the gate hands its wheel in, and the network, which installs
+#: the add-on in a bundle: ``frozen_entry.py`` leaves the teacher's add-on folder out of a script.
 NAMES = Journey(
     name="names",
     settings=_settings,
     inputs=write_inputs,
     steps=STEPS,
     criteria=CRITERIA,
-    needs=frozenset({"proofreading", "name_model"}),
+    needs=frozenset({"proofreading", "name_model", "network"}),
 )
 
 

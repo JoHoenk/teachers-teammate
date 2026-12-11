@@ -32,6 +32,7 @@ MODULES = [
     _E2E / "_journey_maintenance.py",
     _E2E / "_journey_names.py",
     _E2E / "_journey_privacy.py",
+    _E2E / "_journey_setup.py",
     _E2E / "_journey_teacher.py",
     _E2E / "_journey_upgrade.py",
     _E2E / "_journey_worksheets.py",

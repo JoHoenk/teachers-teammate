@@ -34,15 +34,23 @@ from pathlib import Path
 import subprocess
 import sys
 
-from tests.e2e._stand_in import STAND_IN_MODELS, ProofreadingSetup
+from tests.e2e._stand_in import STAND_IN_EMPTY, STAND_IN_MODELS, STOP_WORD, ProofreadingSetup
 from tests.fakes.fake_ollama import FakeOllama, ProofreadingAnswers
 
 
-def serve(model: str, compare_model: str) -> tuple[FakeOllama, ProofreadingSetup]:
-    """Start a stand-in serving *model* and *compare_model*; return it and what to point the walk at."""
+def serve(
+    model: str, compare_model: str, *, installed: bool = True
+) -> tuple[FakeOllama, ProofreadingSetup]:
+    """Start a stand-in serving *model* and *compare_model*; return it and what to point the walk at.
+
+    Without *installed* it holds neither: the app pulls one, as the setup journey's does.
+    """
     server = FakeOllama()
-    server.install(model)
-    server.install(compare_model)
+    if installed:
+        server.install(model)
+        server.install(compare_model)
+    # The walk's own word: a document holding it takes the server away, in the middle of a run.
+    server.stop_on(STOP_WORD)
     setup = ProofreadingSetup(url=server.url, model=model, compare_model=compare_model)
     server.answer_chats(answers_for(setup))
     return server, setup
@@ -80,7 +88,7 @@ def main(argv: list[str]) -> int:
     )
     options = parser.parse_args(own)
     model, compare_model = STAND_IN_MODELS[options.journey]
-    server, setup = serve(model, compare_model)
+    server, setup = serve(model, compare_model, installed=options.journey not in STAND_IN_EMPTY)
     try:
         options.out.parent.mkdir(parents=True, exist_ok=True)
         # Whole or not at all: a caller polls for the file and reads it the moment it is there.

@@ -12,7 +12,8 @@ an earlier version left (``--after-upgrade <root>``), :mod:`tests.e2e._journey_p
 run of a cloud model is asked and answered, :mod:`tests.e2e._journey_maintenance` keeps the work a
 teacher did on a correction and clears what is stored, :mod:`tests.e2e._journey_worksheets` leaves a
 worksheet's printed text alone, :mod:`tests.e2e._journey_keys` saves and removes the key of an
-online service — and this file holds the entry: the arguments,
+online service, :mod:`tests.e2e._journey_setup` sets the app up at a first start — and this
+file holds the entry: the arguments,
 the one folder the app reads, the result file and ``--journey``, the name of the walk to run.  The
 result says which journey it was, so a job that uploads it names what it walked.
 
@@ -63,6 +64,7 @@ try:  # Bazel and a checkout hold this folder's modules as the package tests.e2e
     from tests.e2e._journey_maintenance import MaintenanceWalk
     from tests.e2e._journey_names import NamesWalk
     from tests.e2e._journey_privacy import PrivacyWalk
+    from tests.e2e._journey_setup import SetupWalk
     from tests.e2e._journey_teacher import TeacherWalk
     from tests.e2e._journey_upgrade import UpgradeWalk
     from tests.e2e._journey_worksheets import WorksheetsWalk
@@ -78,6 +80,7 @@ except ModuleNotFoundError:  # a bundle mounts them beside the script, and no fo
     from _journey_maintenance import MaintenanceWalk  # ty: ignore[unresolved-import]
     from _journey_names import NamesWalk  # ty: ignore[unresolved-import]
     from _journey_privacy import PrivacyWalk  # ty: ignore[unresolved-import]
+    from _journey_setup import SetupWalk  # ty: ignore[unresolved-import]
     from _journey_teacher import TeacherWalk  # ty: ignore[unresolved-import]
     from _journey_upgrade import UpgradeWalk  # ty: ignore[unresolved-import]
     from _journey_worksheets import WorksheetsWalk  # ty: ignore[unresolved-import]
@@ -103,6 +106,7 @@ JOURNEYS: dict[str, type[Walk]] = {
     MaintenanceWalk.JOURNEY.name: MaintenanceWalk,
     KeysWalk.JOURNEY.name: KeysWalk,
     WorksheetsWalk.JOURNEY.name: WorksheetsWalk,
+    SetupWalk.JOURNEY.name: SetupWalk,
 }
 
 

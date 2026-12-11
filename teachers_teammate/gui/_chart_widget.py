@@ -109,6 +109,10 @@ class ChartWidget(QWidget):
         self._animation.stop()
         self._animation.start()
 
+    def data(self) -> tuple[list[str], list[float], list[float]]:
+        """Return what the chart shows: the documents, their reading and their proofreading."""
+        return list(self._names), list(self._ocr), list(self._correction)
+
     def clear_data(self) -> None:
         """Forget the data; only the frame, the title and the legend remain."""
         self._animation.stop()

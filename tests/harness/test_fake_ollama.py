@@ -22,6 +22,7 @@ import pytest
 from teachers_teammate.domain.correction_prompts import correct_user, explain_user, unclear_user
 from teachers_teammate.domain.ollama_discovery import WaitKind
 from teachers_teammate.domain.review_prompts import review_message
+from teachers_teammate.exceptions import OCRError
 from teachers_teammate.infrastructure import ollama_client, ollama_stream
 from teachers_teammate.infrastructure.ollama_client import OllamaClient
 from teachers_teammate.application.engines._schemas import (
@@ -479,3 +480,23 @@ def test_a_content_review_is_told_from_a_proofreading_in_what_it_answered(
         received = json.loads(answer.read().decode())["received"]
 
     assert [one["kind"] for one in received] == ["proofreading", "review"]
+
+
+def test_an_answer_the_word_stops_ends_every_later_one(fake: FakeOllama) -> None:
+    """
+    Given  a fake that proofreads and was given the word that ends its answers
+    When   one request carries that word in its text, and a second one without it follows
+    Then   both chats end without an answer, as they do when a server stops mid-run, and the
+           model list still answers
+    """
+    fake.stop_on("stophere")
+    fake.answer_chats(ProofreadingAnswers(last_word="Zielwort"))
+    client = OllamaClient(fake.url)
+
+    with pytest.raises(OCRError):
+        client.chat("m:1b", correct_user("Hier steht stophere.", language="German", level="A2"))
+    with pytest.raises(OCRError):
+        client.chat("m:1b", correct_user("Hier steht nichts.", language="German", level="A2"))
+
+    assert fake.answered() == []
+    assert client.list_models() == []  # only the chat went away; the listing still answers

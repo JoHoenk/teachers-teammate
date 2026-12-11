@@ -8,7 +8,8 @@ documents are text files, so the run reads no page and needs no reader model.
 The steps are a teacher's: they read where the proofreading runs, answer the question the first
 time with *No* and the second time with *Don't ask again*, run again without being asked, open
 what is sent for one file and hold it to the requests the stand-in received, take the answer back
-in Settings, answer again, let *Restore defaults* forget it, and read the log at the end.
+in Settings, answer again, let *Restore defaults* forget it, give each step a model of its own and
+choose an online proofreading service that has no key, and read the log at the end.
 
 The same walk with *Remove personal info* on is the names journey (``_journey_names.py``): the
 multilingual model it needs is the wheel the gate hands in as :data:`MODEL_VARIABLE`, which the walk
@@ -59,28 +60,38 @@ from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QContextMenuEvent, QKeyEvent
 from PySide6.QtWidgets import (
     QApplication,
+    QCheckBox,
     QComboBox,
     QListWidget,
     QMenu,
     QPushButton,
     QTextEdit,
+    QWidget,
 )
+from teachers_teammate.config import Config
+from teachers_teammate.domain.addon_packages import ADDON_CHECK_MODULE
 from teachers_teammate.domain.data_location import (
     STAGE_ANONYMIZATION,
     DataFlow,
     DataFlowStage,
 )
+from teachers_teammate.domain.local_models import PRIVACY_ADDON_ID
+from teachers_teammate.domain.ocr_engines import LOCAL_OCR_ENGINES
+from teachers_teammate.domain.providers import OLLAMA_PROVIDER, is_self_hosted
 from teachers_teammate.domain.run_summary import RunStatus
 from teachers_teammate.domain.stages import Stage
 from teachers_teammate.gui import _handles
 from teachers_teammate.gui._data_flow_summary import DataFlowSummary, UsesLine, level_tone
+from teachers_teammate.gui._readiness_line import ReadinessLine, Tone as ReadinessTone
 from teachers_teammate.gui._theme import Tone
 from teachers_teammate.gui._what_is_sent_dialog import WhatIsSentDialog
 from teachers_teammate.gui.settings import SettingsPage
+from teachers_teammate.infrastructure.addon_pip import install_addon_subprocess
 from teachers_teammate.infrastructure.logging_setup import LOG_NAME, log_folder, start_logging
 from teachers_teammate.texts import app as app_text
 from teachers_teammate.texts import check as check_text
 from teachers_teammate.texts import dialogs as dlg
+from teachers_teammate.texts import fixes as fixes_text
 from teachers_teammate.texts import main_window as win
 from teachers_teammate.texts import privacy
 from teachers_teammate.texts._types import StandardButton
@@ -160,6 +171,12 @@ def _model_wheel() -> bytes:
     return wheel
 
 
+def _readiness_text(line: ReadinessLine) -> str:
+    """Return what the line above Run says, and ``""`` before it has said anything."""
+    state = line.state
+    return "" if state is None else state.text
+
+
 def write_inputs(folder: Path) -> None:
     """Draw the two text files the journey proves its runs on."""
     folder.mkdir(parents=True, exist_ok=True)
@@ -188,6 +205,7 @@ STEPS: tuple[tuple[str, str], ...] = (
     ("what-is-sent", "_step_what_is_sent"),
     ("ask-again", "_step_ask_again"),
     ("restore-forgets", "_step_restore_forgets"),
+    ("model-per-step", "_step_model_per_step"),
     ("log", "_step_log"),
 )
 
@@ -207,6 +225,11 @@ CRITERIA: dict[str, list[str]] = {
     ],
     "ask-again": ["Remember_Sending_Answers_Listed_And_Asked_Again"],
     "restore-forgets": ["Remember_Sending_Answers_Restore_Defaults_Forgets"],
+    "model-per-step": [
+        "Multi_Provider_Stage_Configuration_Each_Step_Names_Its_Model",
+        "Multi_Provider_Stage_Configuration_Online_Never_Reads",
+        "Multi_Provider_Stage_Configuration_Missing_Key_Is_Named",
+    ],
     "log": [],
 }
 
@@ -242,6 +265,7 @@ class PrivacyWalk(Walk):
 
     def _install_name_model(self) -> None:
         """Unpack the wheel on the path, so the import system finds the model as an add-on does."""
+        self._install_name_package()
         folder = self._root / "name-models"
         folder.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(BytesIO(_model_wheel())) as wheel:
@@ -250,6 +274,39 @@ class PrivacyWalk(Walk):
         importlib.invalidate_caches()
         if importlib.util.find_spec(MODEL_NAME) is None:
             raise _Failed(f"nothing answers to {MODEL_NAME} in {folder}")
+
+    def _install_name_package(self) -> None:
+        """Give this process the name-detection add-on, which a bundle leaves out of the script.
+
+        A checkout has it from the ``privacy`` extra.  A bundle runs the script without the
+        teacher's add-on folder (``frozen_entry.py``), so the walk installs the add-on into a
+        folder of its own with the bundle's own pip — the one download this journey makes — and
+        puts that folder on the path.  The teacher's add-on folder is left as it is.
+        """
+        module = ADDON_CHECK_MODULE[PRIVACY_ADDON_ID]
+        try:
+            importlib.import_module(module)
+            return
+        except ImportError:
+            # Neither a bundle nor every checkout has it: the two cases below differ.
+            pass
+        if not getattr(sys, "frozen", False):
+            # An install in a checkout would go into the environment the walk runs from.
+            raise _Failed(f"this checkout has no {module}: pip install -e '.[{PRIVACY_ADDON_ID}]'")
+        target = self._root / "addons"
+        target.mkdir(parents=True, exist_ok=True)
+        try:
+            install_addon_subprocess(PRIVACY_ADDON_ID, target, lambda _line: None)
+        except (OSError, RuntimeError) as exc:
+            raise _Failed(
+                f"the walk could not install the add-on {PRIVACY_ADDON_ID}: {exc}"
+            ) from exc
+        sys.path.insert(0, str(target))
+        if sys.platform == "win32":
+            os.add_dll_directory(str(target))
+        importlib.invalidate_caches()
+        if importlib.util.find_spec(module) is None:
+            raise _Failed(f"nothing answers to {module} in {target}")
 
     def _step_choose_folder(self) -> None:
         """Write the two text files, then choose their folder the way a teacher does."""
@@ -388,6 +445,49 @@ class PrivacyWalk(Walk):
         if self._ui.remembered_flows():
             raise _Failed("Restore defaults kept the answer, so the app would not ask again")
         self._question_comes_back()
+
+    def _step_model_per_step(self) -> None:
+        """Each step names its own model, and an online step without a key is named above Run.
+
+        One online service that has no key is chosen for the proofreading; the line above Run
+        then names it, and its button opens the step the key belongs to, where the walk puts the
+        stand-in's service and model back.  A bundle carries no add-on, so there the line names
+        what the service needs first (its support), and a checkout that has the packages names
+        the key: the walk asks the app which of the two it is and reads that line.
+        """
+        setup = self._proofreading
+        if setup is None:
+            raise _Failed("this walk proofreads against no server, so it has no models")
+        providers = self._service.providers
+        online = next(
+            (
+                one
+                for one in providers.list_providers()
+                if not is_self_hosted(one) and providers.provider_key_missing(one)
+            ),
+            "",
+        )
+        if not online:
+            raise _Failed("every online service has a key here, so none is missing one")
+        name = providers.display_name(online)
+        support = providers.missing_provider_package(online)
+        wanted = (
+            (fixes_text.package_missing(name), fixes_text.INSTALL)
+            if support
+            else (fixes_text.key_missing(name), fixes_text.ENTER_KEY)
+        )
+
+        def choose(modal: Any) -> None:
+            page = modal.page(SettingsPage.AI_MODELS)
+            if page is None:
+                raise _Failed("the Settings window built no AI models page")
+            self._reading_stays_local(page)
+            self._give_the_review_a_model_of_its_own(page, setup.compare_model)
+            self._ask_for_the_online_service(page, online)
+
+        self._in_settings(SettingsPage.AI_MODELS, choose)
+        self._named_above_run(setup, online, wanted)
+        self._each_step_names_its_model(self._config())
 
     def _step_stand_ins(self) -> None:
         """Choose the name model, remove personal info, and see the stand-ins leave instead."""
@@ -568,6 +668,117 @@ class PrivacyWalk(Walk):
             raise _Failed(f"the log holds {found}")
         self._readings["log"] = f"{len(written.splitlines())} lines, none of the text"
 
+    def _reading_stays_local(self, page: QWidget) -> None:
+        """The reading offers the local engines only, while both writing steps offer a service."""
+        reading = self._of(page, QComboBox, _handles.READING_SERVICE_BOX)
+        offered = [reading.itemData(row) for row in range(reading.count())]
+        elsewhere = [one for one in offered if one not in LOCAL_OCR_ENGINES]
+        if elsewhere:
+            raise _Failed(f"the reading offers {elsewhere}, which read not on this computer")
+        for box_name in (_handles.PROOFREADING_SERVICE_BOX, _handles.REVIEW_SERVICE_BOX):
+            box = self._of(page, QComboBox, box_name)
+            choices = [box.itemData(row) for row in range(box.count())]
+            online = [one for one in choices if one and not is_self_hosted(one)]
+            if not online:
+                raise _Failed(f"{box_name} offers no online service: {choices}")
+        self._readings["reading-stays-local"] = f"{len(offered)} engines, all local"
+
+    def _give_the_review_a_model_of_its_own(self, page: QWidget, model: str) -> None:
+        """Tick the review's own model and choose *model* for it, as a teacher would."""
+        box = self._of(page, QCheckBox, _handles.REVIEW_OWN_MODEL_BOX)
+        if not box.isChecked():
+            box.click()
+        chosen = self._of(page, QComboBox, _handles.REVIEW_MODEL_BOX)
+        self._settle(
+            lambda: chosen.findText(model) >= 0, f"{model} among the review's models", RUN_S
+        )
+        chosen.setCurrentText(model)
+        if chosen.currentText().strip() != model:
+            raise _Failed(f"the review runs {chosen.currentText()!r}, not {model!r}")
+
+    def _ask_for_the_online_service(self, page: QWidget, provider: str) -> None:
+        """Choose *provider* for the proofreading, which is the step an online service serves."""
+        box = self._of(page, QComboBox, _handles.PROOFREADING_SERVICE_BOX)
+        index = box.findData(provider)
+        if index < 0:
+            raise _Failed(f"the proofreading offers no {provider}")
+        box.setCurrentIndex(index)
+        if box.currentData() != provider:
+            raise _Failed(f"the proofreading stayed at {box.currentData()!r}")
+
+    def _named_above_run(
+        self, setup: ProofreadingSetup, provider: str, wanted: tuple[str, str]
+    ) -> None:
+        """The line above Run names what the online step lacks, then the step is put back.
+
+        The button is read, not pressed: what a missing package needs is an install that reaches
+        the network, which no walk does.
+        """
+        line = self._ui.readiness_line()
+        sentence, button_text = wanted
+        self._settle(
+            lambda: sentence in _readiness_text(line),
+            f"the line above Run to say {sentence!r}",
+            RUN_S,
+        )
+        state = line.state
+        if state is not None and state.tone is not ReadinessTone.WARNING:
+            raise _Failed(f"the line above Run says it in {state.tone}, not as a warning")
+        offered = [one.text() for one in self._ui.readiness_buttons() if one.isVisible()]
+        if button_text not in offered:
+            raise _Failed(f"the line above Run offers {offered}, not {button_text!r}")
+
+        def back(modal: Any) -> None:
+            page = modal.page(SettingsPage.AI_MODELS)
+            if page is None:
+                raise _Failed("the Settings window built no AI models page")
+            service = self._of(page, QComboBox, _handles.PROOFREADING_SERVICE_BOX)
+            index = service.findData(OLLAMA_PROVIDER)
+            if index < 0:
+                raise _Failed("the proofreading offers no Ollama any more")
+            service.setCurrentIndex(index)
+            model = self._of(page, QComboBox, _handles.PROOFREADING_MODEL_BOX)
+            self._settle(
+                lambda: model.findText(setup.model) >= 0,
+                f"{setup.model} among the proofreading's models",
+                RUN_S,
+            )
+            model.setCurrentText(setup.model)
+
+        self._in_settings(SettingsPage.AI_MODELS, back)
+        self._settle(
+            lambda: sentence not in _readiness_text(line),
+            "the line above Run to stop naming it",
+            RUN_S,
+        )
+        self._readings["missing-key"] = f"{sentence} — {button_text}"
+
+    def _each_step_names_its_model(self, config: Config) -> None:
+        """The grey line under each step names the service and the model that step uses."""
+        steps = self._service.data_flow.describe_steps(config)
+        wanted: list[tuple[str, Stage, str]] = [
+            (_handles.READING_USES, Stage.OCR, ""),
+            (
+                _handles.PROOFREADING_USES,
+                Stage.CORRECTION,
+                config.proofreading.effective_model,
+            ),
+            (_handles.REVIEW_USES, Stage.EVALUATION, config.review.effective_model),
+        ]
+        said: dict[str, str] = {}
+        for name, stage, model in wanted:
+            one = steps.stage(stage)
+            if one is None:
+                raise _Failed(f"the settings hold no {stage} step, so nothing is named under it")
+            line = plain_words(self._child(UsesLine, name).text())
+            expected = privacy.uses_text(one, model)
+            if expected not in line:
+                raise _Failed(f"the line {name} says {line!r}, not {expected!r}")
+            said[name] = line
+        if config.review.effective_model == config.proofreading.effective_model:
+            raise _Failed("the review runs the proofreading's model, so no step names its own")
+        self._readings["model-per-step"] = " | ".join(said.values())
+
     # ── what the steps read off the app ────────────────────────────────────
 
     def _consent(self) -> Any:
@@ -711,12 +922,3 @@ class PrivacyWalk(Walk):
         missing = [one for one in wanted if one not in said]
         if missing:
             raise _Failed(f"the Proofreading cell says {said!r}, not {missing}")
-
-    def _column(self, header: str) -> int:
-        """Return the queue's column whose heading is *header*."""
-        table = self._table()
-        for column in range(table.columnCount()):
-            item = table.horizontalHeaderItem(column)
-            if item is not None and item.text() == header:
-                return column
-        raise _Failed(f"the queue has no column {header!r}")

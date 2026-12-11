@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import html
+import logging
 from urllib.parse import urlparse
 
 from PySide6.QtCore import QObject, Qt, QUrl, Signal
@@ -35,12 +36,16 @@ from PySide6.QtWidgets import (
 from ...application.ai_resources import ProviderModels, ProviderService
 from ...application.api_keys import ApiKeys
 from ...domain.credentials import KeyLocation
-from ...messages import message_of
+from ...domain.model_listing import KeyCheck, KeyState
+from ...messages import log_failure, message_of, model_list_unexpected
 from ...texts import credentials as keys_text
 from ...texts import dialogs as dlg
 from .. import _handles, _html, _theme
+from .._background import LatestTask
 from .._errors import show_failure, show_notice
 from .._timers import single_shot
+
+_logger = logging.getLogger(__name__)
 
 #: How long after the last keystroke a typed key counts as entered.
 COMMIT_DELAY_MS = 800
@@ -65,17 +70,31 @@ class ApiKeyDrafts(QObject):
     list their models), it goes into the store only on OK (:meth:`apply`), and every other way
     out of the window puts what the app held back (:meth:`discard`).  The environment is never
     written: only a key the teacher exported is read from there.
+
+    A key that is set is checked at once, in the background (:meth:`check`): the service is asked
+    for its models with it, and every row that shows the key says what came back.
     """
 
     #: The key of this environment variable changed (only on a real change).
     changed = Signal(str)
+    #: The check of this environment variable's key started or ended: :meth:`key_check` says which.
+    check_changed = Signal(str)
 
     def __init__(
-        self, providers: ProviderService, keys: ApiKeys, parent: QObject | None = None
+        self,
+        providers: ProviderService,
+        keys: ApiKeys,
+        models: ProviderModels,
+        parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
         self._providers = providers
         self._keys = keys
+        self._models = models
+        #: The last check of each key in this window; a key being checked is in ``_checking``.
+        self._checks: dict[str, KeyCheck] = {}
+        self._checking: set[str] = set()
+        self._check_tasks: dict[str, LatestTask] = {}
         #: What the key was when the window first touched it, and what the app held for it then
         #: (``None`` = nothing, so the environment's counts again), which :meth:`discard` puts back.
         self._initial: dict[str, str] = {}
@@ -143,6 +162,55 @@ class ApiKeyDrafts(QObject):
         self._snapshot(env_key)
         self._keys.remember(env_key, value)
         self.changed.emit(env_key)
+        self.check(env_key)
+
+    # ── whether a key works ───────────────────────────────────────────────────
+
+    def checked_service(self, env_key: str) -> str:
+        """Return the name of the service a key for *env_key* is checked with."""
+        providers = self.providers_of(env_key)
+        return self._providers.display_name(providers[0]) if providers else ""
+
+    def key_check(self, env_key: str) -> KeyCheck | None:
+        """Return what the last check of *env_key*'s key said, ``None`` while none has an answer."""
+        return None if env_key in self._checking else self._checks.get(env_key)
+
+    def is_checking(self, env_key: str) -> bool:
+        """Return whether the service is being asked about *env_key*'s key right now."""
+        return env_key in self._checking
+
+    def check(self, env_key: str) -> None:
+        """Ask the service, in the background, whether it takes the key now held for *env_key*.
+
+        Mistral and Mistral EU share a key; the first of them is asked.  A key that is gone is
+        not checked, and what an earlier check said about it is forgotten.
+        """
+        providers = self.providers_of(env_key)
+        self._checks.pop(env_key, None)
+        if not providers or not self.value(env_key).strip():
+            self._checking.discard(env_key)
+            self.check_changed.emit(env_key)
+            return
+        provider = providers[0]
+        self._checking.add(env_key)
+        self.check_changed.emit(env_key)
+        task = self._check_tasks.setdefault(env_key, LatestTask(self, network=True))
+        task.submit(
+            lambda: self._models.check_key(provider),
+            lambda result, error: self._on_checked(env_key, provider, result, error),
+        )
+
+    def _on_checked(
+        self, env_key: str, provider: str, result: object, error: BaseException | None
+    ) -> None:
+        if error is not None or not isinstance(result, KeyCheck):
+            if error is not None:
+                log_failure(_logger, f"Checking the key of {provider}", error)
+            service = self._providers.display_name(provider)
+            result = KeyCheck(KeyState.FAILED, model_list_unexpected(service))
+        self._checking.discard(env_key)
+        self._checks[env_key] = result
+        self.check_changed.emit(env_key)
 
     def remove(self, env_key: str) -> None:
         """Forget the key (also one that only the environment had, for the rest of the session)."""
@@ -296,6 +364,15 @@ class ApiKeyRow(QWidget):
         self.line.setVisible(inline)
         layout.addWidget(self.line, 2, 0, 1, 2)
 
+        # Whether the service takes the key: asked as soon as a key is entered.
+        self.check_line = QLabel()
+        self.check_line.setObjectName(_handles.KEY_CHECK_LINE)
+        self.check_line.setTextFormat(Qt.TextFormat.RichText)
+        self.check_line.setWordWrap(True)
+        self.check_line.linkActivated.connect(lambda _link: self._drafts.check(self.env_key))
+        layout.addWidget(self.check_line, 3, 0, 1, 2)
+        drafts.check_changed.connect(self._on_check_changed)
+
         self._timer = single_shot(self, COMMIT_DELAY_MS, self.commit)
         self.field.textEdited.connect(lambda _text: self._timer.start())
         self.field.editingFinished.connect(self.commit)
@@ -304,6 +381,7 @@ class ApiKeyRow(QWidget):
         self._set_title(title)
         self._update_remove_button()
         self._update_line()
+        self._update_check_line()
 
     # ── public API ────────────────────────────────────────────────────────────
 
@@ -330,6 +408,7 @@ class ApiKeyRow(QWidget):
         self._set_title(title)
         self.show_value(self._drafts.value(env_key))
         self._update_line()
+        self._update_check_line()
 
     def refresh_line(self) -> None:
         """Say again where the key is kept (the answer can change when it is set or removed)."""
@@ -360,6 +439,33 @@ class ApiKeyRow(QWidget):
             text = html.escape(text)
         self.line.setText(text)
 
+    def _on_check_changed(self, env_key: str) -> None:
+        if env_key == self.env_key:
+            self._update_check_line()
+
+    def _update_check_line(self) -> None:
+        """Say what the service made of the key: being asked, taken, refused, or not asked yet."""
+        env_key = self.env_key
+        if not env_key or not self._drafts.value(env_key).strip():
+            self.check_line.setVisible(False)
+            return
+        service = self._drafts.checked_service(env_key)
+        again = _html.link("check", keys_text.CHECK_KEY_AGAIN)
+        check = self._drafts.key_check(env_key)
+        if self._drafts.is_checking(env_key):
+            text = _html.toned(keys_text.key_checking(service), _theme.Tone.INFO)
+        elif check is None:
+            text = _html.link("check", keys_text.check_key(service))
+        elif check.state is KeyState.WORKS:
+            text = _html.toned(keys_text.key_works(service), _theme.Tone.SUCCESS)
+        elif check.state is KeyState.FAILED:
+            reason = str(check.reason) if check.reason is not None else ""
+            text = f"{_html.toned(keys_text.key_failed(reason), _theme.Tone.ERROR)} {again}"
+        else:
+            text = _html.toned(keys_text.key_unchecked(service), _theme.Tone.MUTED)
+        self.check_line.setText(text)
+        self.check_line.setVisible(True)
+
     def _open_key_page(self, link: str) -> None:
         QDesktopServices.openUrl(QUrl(link))
 
@@ -385,13 +491,14 @@ class CredentialsGroup(QGroupBox):
         self,
         providers: ProviderService,
         keys: ApiKeys,
+        models: ProviderModels,
         parent: QWidget | None = None,
         *,
         drafts: ApiKeyDrafts | None = None,
     ) -> None:
         super().__init__(keys_text.GROUP_TITLE, parent)
         self.setObjectName(_handles.KEY_GROUP)
-        self.drafts = drafts or ApiKeyDrafts(providers, keys, parent=self)
+        self.drafts = drafts or ApiKeyDrafts(providers, keys, models, parent=self)
         layout = QVBoxLayout(self)
 
         in_keychain = self.drafts.location() is KeyLocation.KEYCHAIN

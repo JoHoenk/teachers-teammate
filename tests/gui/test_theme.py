@@ -9,6 +9,7 @@ from PySide6.QtCore import QPoint
 from PySide6.QtGui import QColor, QFontMetrics, QImage
 from PySide6.QtWidgets import (
     QApplication,
+    QComboBox,
     QLabel,
     QPlainTextEdit,
     QPushButton,
@@ -191,6 +192,26 @@ def test_a_line_on_a_read_only_box_is_drawn_in_the_muted_colour(qtbot, dark_them
     _theme.set_role(view, _theme.Role.LINE)
 
     assert view.palette().color(view.foregroundRole()) == QColor(_theme.MUTED)
+
+
+@pytest.mark.gui
+def test_the_list_of_a_narrow_combo_box_has_room_for_its_words(qtbot, dark_theme) -> None:
+    """
+    Given  a combo box as narrow as the level's, holding A1 to C2
+    When   its list opens
+    Then   the list is wider than the box: the list leaves a column for a tick and one for an
+           icon before the words, and a list as narrow as the box left none for them
+    """
+    combo = QComboBox()
+    qtbot.addWidget(combo)
+    combo.addItems(["A1", "A2", "B1", "B2", "C1", "C2"])
+    combo.setFixedWidth(40)
+    combo.show()
+
+    combo.showPopup()
+
+    assert combo.view().width() >= 2 * combo.width()
+    combo.hidePopup()
 
 
 @pytest.mark.gui

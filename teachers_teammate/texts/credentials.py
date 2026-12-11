@@ -40,6 +40,41 @@ def key_line_get_key(link: str) -> str:
     return KEY_LINE_GET_KEY.format(link=link)
 
 
+# ── Whether the key works ─────────────────────────────────────────────────────
+
+KEY_CHECKING = "Checking the key with {service}…"
+KEY_WORKS = "✓ {service} accepted the key."
+KEY_FAILED = "✗ {reason}."
+KEY_UNCHECKED = "{service} cannot be asked about the key ahead of time; the first run uses it."
+CHECK_KEY_AGAIN = "Check again"
+CHECK_KEY = "Check the key with {service}"
+
+
+def key_checking(service: str) -> str:
+    """Return the line shown while *service* is asked whether it takes the key."""
+    return KEY_CHECKING.format(service=service)
+
+
+def check_key(service: str) -> str:
+    """Return the link that asks *service* whether it takes the key shown."""
+    return CHECK_KEY.format(service=service)
+
+
+def key_works(service: str) -> str:
+    """Return the line shown when *service* answered with the key."""
+    return KEY_WORKS.format(service=service)
+
+
+def key_failed(reason: str) -> str:
+    """Return the line shown when the service could not be asked with the key, *reason* why."""
+    return KEY_FAILED.format(reason=reason[:1].upper() + reason[1:])
+
+
+def key_unchecked(service: str) -> str:
+    """Return the line shown for a service that has nothing to ask about a key."""
+    return KEY_UNCHECKED.format(service=service)
+
+
 # ── Why a key or an answer was not kept (``Message`` keys) ──────────────────────
 
 CONFIG_FILE_NOT_WRITTEN = "The file {file} in the app's settings folder could not be written"

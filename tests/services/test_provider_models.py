@@ -6,9 +6,13 @@ import pytest
 
 from teachers_teammate.application.ai_resources import ProviderModels
 from teachers_teammate.composition import build_app_services
-from teachers_teammate.domain.model_listing import ModelListing
+from teachers_teammate.domain.model_listing import KeyCheck, KeyState, ModelListing
 from teachers_teammate.domain.ollama_snapshot import InstalledModel, ServerSnapshot
-from teachers_teammate.messages import check_cannot_connect, model_list_no_key
+from teachers_teammate.messages import (
+    check_cannot_connect,
+    model_list_key_refused,
+    model_list_no_key,
+)
 
 from tests.conftest import make_api_keys
 
@@ -178,3 +182,38 @@ def test_failed_listing_is_asked_again_while_a_live_one_is_remembered() -> None:
     assert calls == 2
     cached = models.get_cached_listing("mistral")
     assert cached is not None and cached.models == ["glm-live"]
+
+
+def test_a_key_is_checked_with_a_fresh_list_and_a_working_one_is_kept() -> None:
+    """
+    Given  a service whose list was fetched a moment ago, and a key entered since
+    When   the key is checked twice
+    Then   the service is asked each time with the key the app holds, the live answer says the
+           key works, and the list it brought is what the picker takes from the cache
+    """
+    plugins = FakeProviderPlugins(lambda _p, **_kw: ModelListing(["mistral-small"], "live"))
+    models = _models(plugins)
+    models.list_provider_models_checked("mistral")
+
+    first = models.check_key("mistral")
+    second = models.check_key("mistral")
+
+    assert (first, second) == (KeyCheck(KeyState.WORKS), KeyCheck(KeyState.WORKS))
+    assert len(plugins.asked) == 3
+    cached = models.get_cached_listing("mistral")
+    assert cached is not None and cached.models == ["mistral-small"]
+
+
+def test_a_refused_key_is_reported_with_the_reason_and_nothing_is_kept() -> None:
+    """
+    Given  a service that does not accept the key
+    When   the key is checked
+    Then   the check fails with the service's reason, and no list is cached for the picker
+    """
+    refused = model_list_key_refused("Mistral")
+    models = _models(
+        FakeProviderPlugins(lambda _p, **_kw: ModelListing(["built-in"], "failed", refused))
+    )
+
+    assert models.check_key("mistral") == KeyCheck(KeyState.FAILED, refused)
+    assert models.get_cached_listing("mistral") is None

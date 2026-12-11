@@ -116,6 +116,7 @@ PROVIDERS: dict[str, ProviderInfo] = {
         needs_api_key=True,
         key_url="https://console.anthropic.com/settings/keys",
         env_key="ANTHROPIC_API_KEY",
+        can_list_models=True,
         package=AddonPackage(
             module="langchain_anthropic", pip="langchain-anthropic", version_spec=">=0.1"
         ),
@@ -189,6 +190,7 @@ PROVIDERS: dict[str, ProviderInfo] = {
         needs_api_key=True,
         key_url="https://dashboard.cohere.com/api-keys",
         env_key="COHERE_API_KEY",
+        can_list_models=True,
         package=AddonPackage(
             module="langchain_cohere", pip="langchain-cohere", version_spec=">=0.1"
         ),

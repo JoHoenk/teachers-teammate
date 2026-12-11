@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import pytest
 
-from teachers_teammate.domain.model_listing import ListedModel, ModelListing, NameStatus
+from teachers_teammate.domain.model_listing import (
+    KeyCheck,
+    KeyState,
+    ListedModel,
+    ModelListing,
+    NameStatus,
+)
 from teachers_teammate.messages import model_list_no_key
 
 
@@ -62,3 +68,26 @@ def test_a_name_is_offered_retiring_also_served_or_not_served(
            it does not hold not served
     """
     assert listing.name_status(name) is status
+
+
+@pytest.mark.parametrize(
+    ("listing", "check"),
+    [
+        (ModelListing(["a"]), KeyCheck(KeyState.WORKS)),
+        (ModelListing(["a"], "builtin"), KeyCheck(KeyState.UNCHECKED)),
+        (
+            ModelListing(["a"], "failed", model_list_no_key("OpenAI")),
+            KeyCheck(KeyState.FAILED, model_list_no_key("OpenAI")),
+        ),
+    ],
+)
+def test_what_a_listing_says_about_the_key_it_was_asked_with(
+    listing: ModelListing, check: KeyCheck
+) -> None:
+    """
+    Given  a listing that is live, built-in or failed
+    When   it is read as a key check
+    Then   a live one says the key works, a failed one passes its reason on, and a built-in one
+           says the key was not tried
+    """
+    assert KeyCheck.of(listing) == check

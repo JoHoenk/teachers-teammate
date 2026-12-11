@@ -789,6 +789,11 @@ section "Functional Requirements" {
         description = "Remove takes the key away wherever it is kept."
     }
 
+    Criterion Keep_Api_Keys_Checked_When_Entered {
+        use_case = Keep_Api_Keys
+        description = "A key I enter is tried with its service at once, and the line under it says whether the service took it or why not, with a link to try again."
+    }
+
     UseCase Delete_Stored_Results {
         description = "As a user I want to empty the stored results, so that I can free the space they use and decide whether my own work goes with them."
     }

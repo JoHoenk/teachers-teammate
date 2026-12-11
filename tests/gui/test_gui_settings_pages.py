@@ -20,14 +20,14 @@ from teachers_teammate.domain.hardware_profile import (
     profile_setting,
 )
 from teachers_teammate.domain.model_fit import RECOMMENDED
-from teachers_teammate.domain.model_listing import ModelListing
+from teachers_teammate.domain.model_listing import KeyCheck, KeyState, ModelListing
 from teachers_teammate.domain.providers import DEFAULT_WRITING_MODEL, ProviderInfo
 from teachers_teammate.messages import (
     model_list_key_refused,
     model_list_no_connection,
     model_list_unreadable,
 )
-from teachers_teammate.gui import _anonymizer_config_widget, _dialogs, _theme
+from teachers_teammate.gui import _anonymizer_config_widget, _dialogs, _handles, _theme
 from teachers_teammate.gui._background import pending_background_tasks
 from teachers_teammate.texts import speed as speed_text
 from teachers_teammate.gui._model_item_delegate import ITEM_LABEL_ROLE
@@ -1357,6 +1357,7 @@ def _credentials(qtbot, monkeypatch, service=None) -> CredentialsGroup:
     group = CredentialsGroup(
         services_of(service or ProviderAppService()).providers,
         services_of(service or ProviderAppService()).keys,
+        services_of(service or ProviderAppService()).models,
     )
     qtbot.addWidget(group)
     group.resize(520, 700)
@@ -1379,11 +1380,46 @@ def test_credentials_group_has_a_row_for_a_key_that_is_already_set(qtbot, monkey
     """
     monkeypatch.setenv("OPENAI_API_KEY", "sk-pre-existing")
     group = CredentialsGroup(
-        services_of(DummyAppService()).providers, services_of(DummyAppService()).keys
+        services_of(DummyAppService()).providers,
+        services_of(DummyAppService()).keys,
+        services_of(DummyAppService()).models,
     )
     qtbot.addWidget(group)
 
     assert group.field("OPENAI_API_KEY") is not None
+
+
+@pytest.mark.gui
+@pytest.mark.criterion("Keep_Api_Keys_Checked_When_Entered")
+def test_a_key_entered_is_checked_and_its_row_says_what_the_service_made_of_it(
+    qtbot, monkeypatch
+) -> None:
+    """
+    Given  the key group, and OpenAI refusing the key at first
+    When   a key is added and typed, and *Check again* is clicked once OpenAI takes it
+    Then   the row says OpenAI did not accept the key, with the link, and then that it did
+    """
+    service = DummyAppService()
+    refused = model_list_key_refused("OpenAI (ChatGPT)")
+    service.key_answer = KeyCheck(KeyState.FAILED, refused)
+    group = _credentials(qtbot, monkeypatch, service)
+    qtbot.mouseClick(
+        group.findChild(QPushButton, _handles.KEY_ADD_BUTTON), Qt.MouseButton.LeftButton
+    )
+    field = group.field("OPENAI_API_KEY")
+    assert field is not None
+    qtbot.keyClicks(field, "sk-typed")
+    field.editingFinished.emit()
+    line = group.findChild(QLabel, _handles.KEY_CHECK_LINE)
+
+    qtbot.waitUntil(lambda: creds.key_failed(str(refused)) in line.text())
+    assert creds.CHECK_KEY_AGAIN in line.text()
+
+    service.key_answer = KeyCheck(KeyState.WORKS)
+    line.linkActivated.emit("check")
+
+    qtbot.waitUntil(lambda: creds.key_works("OpenAI (ChatGPT)") in line.text())
+    assert service.keys_checked == ("openai", "openai")
 
 
 @pytest.mark.gui
@@ -1395,7 +1431,9 @@ def test_applying_saves_the_key_to_the_store_only(qtbot, monkeypatch, credential
     """
     monkeypatch.setenv("OPENAI_API_KEY", "sk-old")
     group = CredentialsGroup(
-        services_of(DummyAppService()).providers, services_of(DummyAppService()).keys
+        services_of(DummyAppService()).providers,
+        services_of(DummyAppService()).keys,
+        services_of(DummyAppService()).models,
     )
     qtbot.addWidget(group)
     group.field("OPENAI_API_KEY").setText("sk-test-key")
@@ -1416,7 +1454,9 @@ def test_applying_leaves_a_key_nobody_touched_alone(qtbot, monkeypatch, credenti
     """
     monkeypatch.setenv("OPENAI_API_KEY", "sk-session-only")
     group = CredentialsGroup(
-        services_of(DummyAppService()).providers, services_of(DummyAppService()).keys
+        services_of(DummyAppService()).providers,
+        services_of(DummyAppService()).keys,
+        services_of(DummyAppService()).models,
     )
     qtbot.addWidget(group)
 
@@ -1439,7 +1479,7 @@ def test_applying_keeps_a_stored_key_that_was_not_edited(
     credential_file["OPENAI_API_KEY"] = "sk-stored"
     services = services_of(DummyAppService())
     services.keys.load_stored(["OPENAI_API_KEY"])
-    group = CredentialsGroup(services.providers, services.keys)
+    group = CredentialsGroup(services.providers, services.keys, services.models)
     qtbot.addWidget(group)
     assert group.field("OPENAI_API_KEY").text() == "sk-stored"
 
@@ -1458,7 +1498,9 @@ def test_applying_an_emptied_key_removes_it(qtbot, monkeypatch, credential_file)
     monkeypatch.setenv("OPENAI_API_KEY", "sk-old")
     credential_file["OPENAI_API_KEY"] = "sk-old"
     group = CredentialsGroup(
-        services_of(DummyAppService()).providers, services_of(DummyAppService()).keys
+        services_of(DummyAppService()).providers,
+        services_of(DummyAppService()).keys,
+        services_of(DummyAppService()).models,
     )
     qtbot.addWidget(group)
     group.field("OPENAI_API_KEY").setText("")
@@ -1480,7 +1522,9 @@ def test_the_note_says_where_the_keys_are_kept(qtbot, monkeypatch) -> None:
     from teachers_teammate.infrastructure import credential_store  # noqa: PLC0415
 
     plain = CredentialsGroup(
-        services_of(DummyAppService()).providers, services_of(DummyAppService()).keys
+        services_of(DummyAppService()).providers,
+        services_of(DummyAppService()).keys,
+        services_of(DummyAppService()).models,
     )
     qtbot.addWidget(plain)
     plain_text = " ".join(label.text() for label in plain.findChildren(QLabel))
@@ -1488,7 +1532,9 @@ def test_the_note_says_where_the_keys_are_kept(qtbot, monkeypatch) -> None:
 
     monkeypatch.setattr(credential_store, "_keyring", lambda: FakeKeyring())
     safe = CredentialsGroup(
-        services_of(DummyAppService()).providers, services_of(DummyAppService()).keys
+        services_of(DummyAppService()).providers,
+        services_of(DummyAppService()).keys,
+        services_of(DummyAppService()).models,
     )
     qtbot.addWidget(safe)
     safe_text = " ".join(label.text() for label in safe.findChildren(QLabel))
@@ -2691,7 +2737,9 @@ def _drafts(monkeypatch) -> ApiKeyDrafts:
         monkeypatch.setenv(name, "")
         monkeypatch.delenv(name)
     return ApiKeyDrafts(
-        services_of(ProviderAppService()).providers, services_of(ProviderAppService()).keys
+        services_of(ProviderAppService()).providers,
+        services_of(ProviderAppService()).keys,
+        services_of(ProviderAppService()).models,
     )
 
 
@@ -2768,7 +2816,7 @@ def test_committing_a_loaded_key_stores_nothing_again(drafts, credential_file) -
     credential_file["OPENAI_API_KEY"] = "sk-stored"
     services = services_of(ProviderAppService())
     services.keys.load_stored(["OPENAI_API_KEY"])
-    drafts = ApiKeyDrafts(services.providers, services.keys)
+    drafts = ApiKeyDrafts(services.providers, services.keys, services.models)
     seen: list[str] = []
     drafts.changed.connect(seen.append)
     assert drafts.value("OPENAI_API_KEY") == "sk-stored"
@@ -2818,7 +2866,9 @@ def test_a_key_only_the_environment_had_leaves_the_session_when_removed(
     assert os.environ["OPENAI_API_KEY"] == "sk-env"
 
     again = ApiKeyDrafts(
-        services_of(ProviderAppService()).providers, services_of(ProviderAppService()).keys
+        services_of(ProviderAppService()).providers,
+        services_of(ProviderAppService()).keys,
+        services_of(ProviderAppService()).models,
     )
     again.remove("OPENAI_API_KEY")
     again.discard()
@@ -2856,7 +2906,9 @@ def test_a_key_the_keychain_refuses_is_reported_as_kept_in_the_file(
     monkeypatch.setattr(credential_store, "_keyring", lambda: FakeKeyring(refuses_writes=True))
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     drafts = ApiKeyDrafts(
-        services_of(ProviderAppService()).providers, services_of(ProviderAppService()).keys
+        services_of(ProviderAppService()).providers,
+        services_of(ProviderAppService()).keys,
+        services_of(ProviderAppService()).models,
     )
 
     drafts.set("OPENAI_API_KEY", "sk-typed")
@@ -2881,7 +2933,7 @@ def test_a_key_that_cannot_be_saved_is_named_and_still_used(monkeypatch, credent
     monkeypatch.setattr(credential_store, "write_text_atomic", refuse)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     services = services_of(ProviderAppService())
-    drafts = ApiKeyDrafts(services.providers, services.keys)
+    drafts = ApiKeyDrafts(services.providers, services.keys, services.models)
 
     drafts.set("OPENAI_API_KEY", "sk-typed")
     stored = drafts.apply()
@@ -3139,7 +3191,9 @@ def test_a_key_has_one_draft_shown_on_both_pages(qtbot, no_keys) -> None:
            key change was announced once per edit
     """
     service = ProviderAppService()
-    drafts = ApiKeyDrafts(services_of(service).providers, services_of(service).keys)
+    drafts = ApiKeyDrafts(
+        services_of(service).providers, services_of(service).keys, services_of(service).models
+    )
     announced: list[str] = []
     drafts.changed.connect(announced.append)
     models = AiModelsPage(settings_context(service, key_drafts=drafts))
@@ -3682,14 +3736,14 @@ def test_the_key_link_scrolls_to_the_group_when_the_service_needs_no_key(
     """
     Given  proofreading on Ollama, which needs no key
     When   the proofreading key link is followed
-    Then   it scrolls to the proofreading group instead
+    Then   it scrolls to the proofreading step instead
     """
     page = _models_page(qtbot, ProviderAppService(), {"correction_provider": "ollama"})
     calls = _recorded_scrolls(page, monkeypatch)
 
     page.focus(FOCUS_PROOFREADING_KEY)
 
-    assert calls == [page._proofreading_group]
+    assert calls == [page._proofreading_section]
 
 
 @pytest.mark.gui
@@ -3827,10 +3881,12 @@ def test_a_section_that_was_never_loaded_asks_no_service_for_a_key(qtbot, no_key
     """
     Given  a section that was never loaded and a key changed elsewhere
     When   the drafts announce the change
-    Then   it starts no fetch
+    Then   it starts no fetch; the only task is the drafts' own check of the key
     """
     service = ProviderAppService()
-    drafts = ApiKeyDrafts(services_of(service).providers, services_of(service).keys)
+    drafts = ApiKeyDrafts(
+        services_of(service).providers, services_of(service).keys, services_of(service).models
+    )
     section = AiServiceSection(PROOFREADING, services=ai_services_of(service), key_drafts=drafts)
     qtbot.addWidget(section)
     drain(qtbot)
@@ -3838,7 +3894,7 @@ def test_a_section_that_was_never_loaded_asks_no_service_for_a_key(qtbot, no_key
     drafts.set("MISTRAL_API_KEY", "k-elsewhere")
 
     # No event was handled since: a task the announcement started would still be pending.
-    assert pending_background_tasks() == []
+    assert [task.split(".")[0] for task in pending_background_tasks()] == ["ApiKeyDrafts"]
     assert section._busy.isHidden()
     assert service.checked_calls == []
 

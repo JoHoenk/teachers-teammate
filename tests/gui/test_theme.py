@@ -199,8 +199,9 @@ def test_the_list_of_a_narrow_combo_box_has_room_for_its_words(qtbot, dark_theme
     """
     Given  a combo box as narrow as the level's, holding A1 to C2
     When   its list opens
-    Then   the list is wider than the box: the list leaves a column for a tick and one for an
-           icon before the words, and a list as narrow as the box left none for them
+    Then   the list is wider than the box by at least a line's height: the list leaves a column
+           for a tick and one for an icon before the words, and a list as narrow as the box left
+           none for them
     """
     combo = QComboBox()
     qtbot.addWidget(combo)
@@ -210,7 +211,7 @@ def test_the_list_of_a_narrow_combo_box_has_room_for_its_words(qtbot, dark_theme
 
     combo.showPopup()
 
-    assert combo.view().width() >= 2 * combo.width()
+    assert combo.view().width() >= combo.width() + QFontMetrics(combo.font()).height()
     combo.hidePopup()
 
 

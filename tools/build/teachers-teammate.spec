@@ -97,6 +97,7 @@ _DROPPED_LIBS = (
     "libatk-bridge-2.0.so",
     "libatspi.so",
     "libepoxy.so",
+    "libgbm.so",
     "libpixman-1.so",
     "liblcms2.so",
     "libfribidi.so",

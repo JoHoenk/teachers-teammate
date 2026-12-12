@@ -396,12 +396,16 @@ the step.  What it relies on:
 - **A model list says where it came from** (`domain/model_listing.py:ModelListing`):
   `live`, `builtin` (the service cannot be asked, by design) or `failed` (with the reason as a
   `Message`: no key, key refused, no connection, an empty or an unreadable answer).  A provider
-  that can be asked answers in `models()` (Google asks its REST endpoint like Mistral does,
-  because the SDK behind `langchain-google-genai` changes between versions); the plug-in's own
+  that can be asked answers in `models()` (Google, Anthropic and Cohere ask their REST endpoint
+  like Mistral does, so listing needs no SDK of its own); the plug-in's own
   list is what a failed ask falls back on.  `LlmFactoryProviders` is the *ProviderPlugins* port,
   `ProviderModels.list_provider_models_checked()` (`application/ai_resources/_models.py`) the
   answer the pages read.  Only a live or
   by-design built-in answer is cached, so a key entered a moment later is noticed.
+- **A key is checked when it is entered.** `ApiKeyDrafts.check()` asks
+  `ProviderModels.check_key()` in the background; it lists the models anew with that key, and
+  `KeyCheck.of(listing)` reads the answer as *works*, *failed* (with the reason) or *unchecked*.
+  Every row that shows the key draws the result.
 - **Choosing another provider asks that provider.** The change handler shows the built-in
   names and starts a fetch tagged with the provider; an answer for any other provider is
   dropped.  A model name from the previous provider is kept only if the new one offers it.
@@ -1799,11 +1803,13 @@ big request would have been — if one could fit.
 OCR is the exception on purpose: it limits a page with `num_predict`, which also ends with
 `done_reason == "length"`, but a partial page is still the best result. `OllamaOCRProcessor`
 passes `allow_truncated=True` and keeps the text read so far; an answer that is empty *and* was
-stopped at its output limit raises `OCRError` instead, because there is nothing to keep. OCR requests
-keep Ollama's own window on purpose: a page is bounded by `num_predict`, and a window the app set
-would only make the OCR model reload when the writing model's window differs. Costs of a fixed
-window: a server started with a larger `OLLAMA_CONTEXT_LENGTH` is overridden downwards, and a model
-that both reads scans and proofreads is reloaded on each switch between the two stages.
+stopped at its output limit raises `OCRError` instead, because there is nothing to keep. An OCR
+request sets `BASE_NUM_CTX` too (`ocr_options`): Ollama's own window is 4096 tokens on a card under
+24 GiB, and one page image takes about 3800 of them (Chandra), which would stop the answer after a
+few lines (`done_reason == "length"` from the window, not from `num_predict`). One page is one
+request, so a longer document adds nothing to a request; the window holds the image and the
+`num_predict` answer. Costs of a fixed window: a server started with a larger
+`OLLAMA_CONTEXT_LENGTH` is overridden downwards.
 `prompt_eval_count` counts only tokens Ollama had to evaluate, so it can be lower than the prompt
 when a prefix is cached; read it as a lower bound.
 

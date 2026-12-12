@@ -10,7 +10,7 @@ from __future__ import annotations
 import threading
 import time
 
-from ...domain.model_listing import ModelListing
+from ...domain.model_listing import KeyCheck, ModelListing
 from ...domain.ollama_snapshot import SNAPSHOT_TTL_S
 from ...domain.providers import is_self_hosted
 from ..ports import Credentials, ProviderPlugins
@@ -68,6 +68,17 @@ class ProviderModels:
         listing = self._online.models(provider, api_key=self._credentials.key_for(provider) or "")
         self.remember_listing(provider, listing)
         return listing
+
+    def check_key(self, provider: str) -> KeyCheck:
+        """Ask the online *provider* for its models with the key the app holds, and say what that
+        says about the key.
+
+        Always asked anew: a list fetched with the key before must not vouch for this one.  A live
+        answer is remembered, so the picker that asks next takes it from the cache.
+        """
+        listing = self._online.models(provider, api_key=self._credentials.key_for(provider) or "")
+        self.remember_listing(provider, listing)
+        return KeyCheck.of(listing)
 
     def remember_listing(self, provider: str, listing: ModelListing) -> None:
         """Cache the online *provider*'s *listing* when it is :attr:`ModelListing.cacheable`.

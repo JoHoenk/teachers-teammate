@@ -1,9 +1,10 @@
 """Settings → AI models: which AI reads the handwriting, proofreads and reviews.
 
-Two groups.  *Reading handwriting* is always local.  *Proofreading and content review* run on
-this computer or at an online service, and by default **one model serves both steps**: the
-content review gets its own service and model only when the teacher ticks "Use a different
-model for content review".  That checkbox has no setting of its own; whether it starts ticked
+Three numbered steps, as in the main window.  *Reading handwriting* is always local.
+*Proofreading* and *Content review* run on this computer or at an online service, and by
+default **one model serves both steps**: the content review gets its own service and model
+only when the teacher ticks "Use a different model for content review".  That checkbox has no
+setting of its own; whether it starts ticked
 is worked out from the saved models (:func:`review_has_own_model`), and with it unticked the
 review settings are saved as a copy of the proofreading ones.
 
@@ -29,7 +30,6 @@ from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QGroupBox,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -48,6 +48,7 @@ from ...texts import settings as st
 from .. import _handles, _theme
 from .._background import LatestTask
 from .._ocr_config_selector import OcrModelPicker, OcrServices
+from .._step_section import separator, step_header
 from . import _page
 from ._ai_service_section import (
     CONTENT_REVIEW,
@@ -66,6 +67,21 @@ _PROOFREADING_KEYS = (PROOFREADING.provider_key, PROOFREADING.model_key)
 _REVIEW_KEYS = (CONTENT_REVIEW.provider_key, CONTENT_REVIEW.model_key)
 #: Left margin of the review rows, so they read as part of the checkbox above them.
 _REVIEW_INDENT = 20
+
+
+def _section(title: str, tooltip: str, body: QWidget) -> QWidget:
+    """Return one step of the page: a line, its numbered heading, and what it chooses.
+
+    The steps look like the main window's, so the page reads as the same workflow.
+    """
+    section = QWidget()
+    layout = QVBoxLayout(section)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(4)
+    layout.addWidget(separator())
+    layout.addWidget(step_header(title, tooltip))
+    layout.addWidget(body)
+    return section
 
 
 class PrivacyLineState(StrEnum):
@@ -121,7 +137,7 @@ class AiModelsPage(SettingsPageBase):
         self._ollama_url = normalize_saved_ollama_url(settings.get("ollama_url"))
         self._loading = False
         self._drafts = context.key_drafts or ApiKeyDrafts(
-            context.ai.providers, context.ai.keys, parent=self
+            context.ai.providers, context.ai.keys, context.ai.models, parent=self
         )
         # The privacy line (see _refresh_privacy_line).
         self._available = bool(context.privacy_available)
@@ -150,17 +166,30 @@ class AiModelsPage(SettingsPageBase):
         self._computer_box.selector.resolved_changed.connect(self._on_profile_resolved)
         layout.addWidget(self._computer_box)
 
-        self._reading_group = self._build_reading_group()
-        layout.addWidget(self._reading_group)
-        self._proofreading_group = self._build_text_group()
-        layout.addWidget(self._proofreading_group)
+        self._reading_section = _section(
+            words.READING_HANDWRITING_STEP,
+            words.READING_HANDWRITING_TOOLTIP,
+            self._build_reading(),
+        )
+        layout.addWidget(self._reading_section)
+        self._proofreading_section = _section(
+            words.PROOFREADING_STEP, words.PROOFREADING_TOOLTIP, self._build_proofreading()
+        )
+        layout.addWidget(self._proofreading_section)
+        review_section = _section(
+            words.CONTENT_REVIEW_STEP, words.CONTENT_REVIEW_TOOLTIP, self._build_review()
+        )
+        layout.addWidget(review_section)
+        line, self._privacy_label, self._privacy_button = self._build_privacy_line()
+        layout.addLayout(line)
         layout.addStretch(1)
 
     # ── construction ──────────────────────────────────────────────────────────
 
-    def _build_reading_group(self) -> QGroupBox:
-        reading = QGroupBox(words.READING_HANDWRITING_GROUP)
+    def _build_reading(self) -> QWidget:
+        reading = QWidget()
         layout = QVBoxLayout(reading)
+        layout.setContentsMargins(0, 0, 0, 0)
         note = QLabel(words.READING_HANDWRITING_NOTE)
         note.setWordWrap(True)
         _theme.set_role(note, _theme.Role.NOTE)
@@ -177,18 +206,27 @@ class AiModelsPage(SettingsPageBase):
         layout.addWidget(self._ocr_picker)
         return reading
 
-    def _build_text_group(self) -> QGroupBox:
-        group = QGroupBox(words.PROOFREADING_GROUP)
-        layout = QVBoxLayout(group)
+    def _build_proofreading(self) -> QWidget:
+        body = QWidget()
+        layout = QVBoxLayout(body)
+        layout.setContentsMargins(0, 0, 0, 0)
         self._shared = self._build_section(PROOFREADING, same_model_tip=False)
         self._shared.name_boxes(_handles.PROOFREADING_SERVICE_BOX, _handles.PROOFREADING_MODEL_BOX)
         layout.addWidget(self._shared)
+        return body
 
+    def _build_review(self) -> QWidget:
+        body = QWidget()
+        layout = QVBoxLayout(body)
+        layout.setContentsMargins(0, 0, 0, 0)
         self._override = QCheckBox(words.REVIEW_OVERRIDE_LABEL)
         self._override.setObjectName(_handles.REVIEW_OWN_MODEL_BOX)
         self._override.setToolTip(words.REVIEW_OVERRIDE_TOOLTIP)
         self._override.toggled.connect(self._on_override_toggled)
         layout.addWidget(self._override)
+        self._shares_note = QLabel(words.REVIEW_SHARES_NOTE)
+        _theme.set_role(self._shares_note, _theme.Role.NOTE)
+        layout.addWidget(self._shares_note)
 
         self._review_box = QWidget()
         box_layout = QVBoxLayout(self._review_box)
@@ -205,9 +243,7 @@ class AiModelsPage(SettingsPageBase):
 
         self._context_row, self._context_combo = self._build_context_row()
         layout.addWidget(self._context_row)
-        line, self._privacy_label, self._privacy_button = self._build_privacy_line()
-        layout.addLayout(line)
-        return group
+        return body
 
     def _build_section(self, spec: AiServiceSpec, *, same_model_tip: bool) -> AiServiceSection:
         # One "Suggestions are for …" line at the top of the page, and one resolution of this
@@ -266,6 +302,7 @@ class AiModelsPage(SettingsPageBase):
             else:
                 self._retire_review()
             self._review_box.setVisible(ticked)
+            self._shares_note.setVisible(not ticked)
             if "proofreading_context" in values:
                 index = self._context_combo.findData(str(values["proofreading_context"]))
                 self._context_combo.setCurrentIndex(index if index >= 0 else 0)
@@ -355,18 +392,18 @@ class AiModelsPage(SettingsPageBase):
     def focus(self, focus: str, preselect: Sequence[InstallItem] = ()) -> None:
         _ = preselect
         if focus == _page.FOCUS_PROOFREADING_KEY:
-            self._focus_key(self._shared, self._proofreading_group)
+            self._focus_key(self._shared, self._proofreading_section)
             return
         if focus == _page.FOCUS_REVIEW_KEY:
             # Unticked, the review shares the proofreading model, and so its key.
             if self._override.isChecked():
                 self._focus_key(self._review, self._review_box)
             else:
-                self._focus_key(self._shared, self._proofreading_group)
+                self._focus_key(self._shared, self._proofreading_section)
             return
         target = {
-            _page.FOCUS_OCR: self._reading_group,
-            _page.FOCUS_PROOFREADING: self._proofreading_group,
+            _page.FOCUS_OCR: self._reading_section,
+            _page.FOCUS_PROOFREADING: self._proofreading_section,
             _page.FOCUS_REVIEW: self._review_box if self._override.isChecked() else self._override,
         }.get(focus)
         if target is not None:
@@ -418,6 +455,7 @@ class AiModelsPage(SettingsPageBase):
         else:
             self._retire_review()
         self._review_box.setVisible(ticked)
+        self._shares_note.setVisible(not ticked)
         self._on_choices_changed()
 
     def _retire_review(self) -> None:

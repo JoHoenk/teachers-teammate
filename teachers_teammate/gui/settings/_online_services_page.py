@@ -32,9 +32,11 @@ class OnlineServicesPage(SettingsPageBase):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(12)
         drafts = context.key_drafts or ApiKeyDrafts(
-            context.ai.providers, context.ai.keys, parent=self
+            context.ai.providers, context.ai.keys, context.ai.models, parent=self
         )
-        self._credentials = CredentialsGroup(context.ai.providers, context.ai.keys, drafts=drafts)
+        self._credentials = CredentialsGroup(
+            context.ai.providers, context.ai.keys, context.ai.models, drafts=drafts
+        )
         layout.addWidget(self._credentials)
         layout.addStretch(1)
 

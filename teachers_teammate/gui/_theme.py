@@ -322,7 +322,6 @@ RULES: dict[Role, RoleRule] = {
     Role.OUTLINED: RoleRule(
         (QPushButton,),
         f"border: 1px solid {OUTLINE_BORDER}; border-radius: 4px; padding: 2px 6px; margin: 2px;",
-        step=-1,
         parts={
             ":hover": f"border-color: {OUTLINE_BORDER_HOVER}; background: {OUTLINE_HOVER_FILL};"
         },
@@ -449,9 +448,15 @@ def _block(role: Role, rule: RoleRule) -> str:
     return "\n".join(css)
 
 
+#: Rules for every widget of a kind, whatever its role.  Fusion draws a combo box's list like a
+#: menu, with a column for a tick and one for an icon before the words: a list as narrow as a
+#: two-letter box (the level) would have no room left for them.
+_GROUND = "QComboBox QAbstractItemView { min-width: 5em; }"
+
+
 def stylesheet() -> str:
-    """Return the QSS of every role, appended to qdarkstyle's."""
-    return "\n".join(_block(role, rule) for role, rule in RULES.items())
+    """Return the QSS of every role and of the ground, appended to qdarkstyle's."""
+    return "\n".join([_GROUND, *(_block(role, rule) for role, rule in RULES.items())])
 
 
 def set_role(widget: QWidget, role: Role, tone: Tone | None = None) -> None:

@@ -228,6 +228,7 @@ def test_the_reading_step_reads_the_drawn_page_with_the_ocr_prompt(
     read = _chats(fake, READING)[-1]
     assert _image_messages(read), "the drawn page is sent as an image"
     assert read["options"]["num_predict"] == OCR_ANSWER_TOKENS
+    assert read["options"]["num_ctx"] == BASE_NUM_CTX
     assert read["options"]["temperature"] == pytest.approx(OCR_TEMPERATURE)
     assert read["messages"][0]["content"] == get_ocr_prompt("English")
     reading = result.step(SpeedStep.READING)

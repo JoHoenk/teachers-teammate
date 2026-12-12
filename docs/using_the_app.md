@@ -205,7 +205,8 @@ it could not make sense of.
 
 **Choosing the service.** Choose the service and model under **Settings → AI models…**. Ollama runs
 on your computer and needs no account. An online service needs an access key from the service:
-choose it, and paste the key in the row that appears below it.
+choose it, and paste the key in the row that appears below it. The app tries the key at once,
+and the line under it says whether the service took it.
 
 The recommended models for your computer are listed in the *Advanced User Guide*: the one with the
 best quality your computer can run, and the faster one beside it. The list marks them *★ Best

@@ -61,7 +61,9 @@ class SetupAssistant(QWizard):
         self._context = context
         self._committed = False
         self._documents_wanted = False
-        self._drafts = ApiKeyDrafts(context.ai.providers, context.ai.keys, parent=self)
+        self._drafts = ApiKeyDrafts(
+            context.ai.providers, context.ai.keys, context.ai.models, parent=self
+        )
         # The round belongs to the window that opened the assistant, not to the assistant: its
         # downloads go on after this window closes, and the window has to hear about them.
         self._round = InstallRound(

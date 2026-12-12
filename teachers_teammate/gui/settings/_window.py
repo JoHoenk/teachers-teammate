@@ -147,7 +147,9 @@ class SettingsWindow(QDialog):
         self._container_layouts: dict[SettingsPage, QVBoxLayout] = {}
         self._restore_all = False
         #: The API keys as edited here: used right away, stored on OK, undone otherwise.
-        self._key_drafts = ApiKeyDrafts(context.ai.providers, context.ai.keys, parent=self)
+        self._key_drafts = ApiKeyDrafts(
+            context.ai.providers, context.ai.keys, context.ai.models, parent=self
+        )
 
         self._build()
         self._restore_geometry()

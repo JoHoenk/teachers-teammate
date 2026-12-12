@@ -24,6 +24,7 @@ from typing import Protocol
 from teachers_teammate.application.engines import APP_EXCHANGES, TextEngines
 from teachers_teammate.application.ports import InstalledModelFiles, ModelPort, PageReader
 from teachers_teammate.config import DEFAULTS
+from teachers_teammate.domain.context_budget import BASE_NUM_CTX
 from teachers_teammate.domain.engine_specs import ReadSpec
 from teachers_teammate.domain.local_models import reader_fingerprint
 from teachers_teammate.domain.model_tags import normalize_tag
@@ -51,8 +52,12 @@ from .records import APP, CARD
 READER = "reader"
 """The name a run writes for the built-in reader, where an Ollama run writes a model tag."""
 
-LIMITS = (("num_predict", 2048.0), ("temperature", OCR_TEMPERATURE))
-"""The app's OCR options — its token limit and this temperature — as a reading's key holds them.
+LIMITS = (
+    ("num_ctx", float(BASE_NUM_CTX)),
+    ("num_predict", 2048.0),
+    ("temperature", OCR_TEMPERATURE),
+)
+"""The app's OCR options — its window, token limit and temperature — as a reading's key holds them.
 
 The request carries them because the app's reader sends them; *test_ocr_eval_engine* holds this
 reading of them to what the request actually says.
@@ -87,7 +92,7 @@ class Ask:
     prompt: str
     """The text a run sends with the page; the reader is asked for no text."""
     limits: tuple[tuple[str, float], ...] = LIMITS
-    """The token limit and the temperature the request carries."""
+    """The window, the token limit and the temperature the request carries."""
     detector: tuple[tuple[str, float], ...] = ()
     """The reader's detector numbers; a model's request has none."""
     cpu_only: bool = False

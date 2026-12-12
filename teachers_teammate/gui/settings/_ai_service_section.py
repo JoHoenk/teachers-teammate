@@ -207,7 +207,9 @@ class AiServiceSection(QWidget):
         offer = offer or PackageOffer()
         self._spec = spec
         self._suggestions = suggestions or Suggestions()
-        self._drafts = key_drafts or ApiKeyDrafts(services.providers, services.keys, parent=self)
+        self._drafts = key_drafts or ApiKeyDrafts(
+            services.providers, services.keys, services.models, parent=self
+        )
         self._show_same_model_tip = self._suggestions.same_model_tip
         self._self_hosted = self_hosted
         self._install_button_text = offer.button_text

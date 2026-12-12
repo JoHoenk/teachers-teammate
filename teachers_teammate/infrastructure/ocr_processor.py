@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ..application.ports import PageReader
+from ..domain.context_budget import BASE_NUM_CTX
 from ..domain.language import Language
 from ..domain.ocr_prompt import get_ocr_prompt
 from ..domain.page_layout import PageReading
@@ -95,8 +96,12 @@ class OllamaOCRProcessor(PageReader):
 
 
 def ocr_options(temperature: float) -> dict[str, float | int]:
-    """Return the options a page's OCR request carries: its temperature and its token limit."""
-    return {"temperature": temperature, "num_predict": OCR_ANSWER_TOKENS}
+    """Return the options a page's OCR request carries: its temperature, answer limit and window.
+
+    The window is set: Ollama's own is 4096 tokens on a graphics card under 24 GiB, and a page
+    image takes nearly all of it (Chandra: 3823), so the answer would stop after a few lines.
+    """
+    return {"temperature": temperature, "num_predict": OCR_ANSWER_TOKENS, "num_ctx": BASE_NUM_CTX}
 
 
 def encode_image(image_path: Path) -> str:

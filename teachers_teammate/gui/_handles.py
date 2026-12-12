@@ -174,6 +174,8 @@ KEY_FIELD = "keyField"
 """One row's key field, masked; the walk types into it and reads it back."""
 KEY_REMOVE = "keyRemoveButton"
 """One row's *Remove*, which empties the field the window stores on OK."""
+KEY_CHECK_LINE = "keyCheckLine"
+"""One row's line saying whether the service took the key."""
 
 # ── the Privacy page ─────────────────────────────────────────────────────────
 

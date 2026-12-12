@@ -622,12 +622,23 @@ def preview_title(method: str) -> str:
 PREVIEW_ZOOM_HINT = "Ctrl + scroll wheel to zoom"
 
 
-# ── Settings → AI models: the two groups of the page ─────────────────────
+# ── Settings → AI models: the three steps of the page ────────────────────
 
-READING_HANDWRITING_GROUP = "Reading handwriting"
+READING_HANDWRITING_STEP = "1  Reading handwriting"
+READING_HANDWRITING_TOOLTIP = "The AI that turns the scanned pages into text."
 READING_HANDWRITING_NOTE = "Always on this computer: pages never go online."
-PROOFREADING_GROUP = "Proofreading and content review"
+PROOFREADING_STEP = "2  Proofreading"
+PROOFREADING_TOOLTIP = (
+    "The AI that corrects the text and explains each change.\n"
+    "It runs on this computer or at an online service."
+)
+CONTENT_REVIEW_STEP = "3  Content review"
+CONTENT_REVIEW_TOOLTIP = (
+    "The AI that comments on what the text says, when Review content is ticked.\n"
+    "It uses the proofreading model unless you choose another one here."
+)
 REVIEW_OVERRIDE_LABEL = "Use a different model for content review"
+REVIEW_SHARES_NOTE = "The content review uses the proofreading model above."
 REVIEW_OVERRIDE_TOOLTIP = (
     "Off: the content review uses the proofreading model.\n"
     "On: choose another service or model for the review only."

@@ -132,3 +132,32 @@ class ModelListing:
         if name in self.also_served:
             return NameStatus.ALSO_SERVED
         return NameStatus.NOT_SERVED if self.source == "live" else NameStatus.UNKNOWN
+
+
+class KeyState(StrEnum):
+    """What asking a service with a key says about the key."""
+
+    WORKS = "works"
+    """The service answered with its own list: it took the key."""
+    FAILED = "failed"
+    """The service could not be asked with it; the reason says whether it refused the key."""
+    UNCHECKED = "unchecked"
+    """The service has no list to ask, so nothing was sent."""
+
+
+@dataclass(frozen=True)
+class KeyCheck:
+    """The answer to "does this key work?", read from a model listing made with it."""
+
+    state: KeyState
+    reason: Message | None = None
+    """Why the check failed (``None`` unless :attr:`state` is ``FAILED``)."""
+
+    @classmethod
+    def of(cls, listing: ModelListing) -> KeyCheck:
+        """Return what *listing* says about the key it was asked with."""
+        if listing.source == "live":
+            return cls(KeyState.WORKS)
+        if listing.source == "failed":
+            return cls(KeyState.FAILED, listing.reason)
+        return cls(KeyState.UNCHECKED)

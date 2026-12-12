@@ -199,19 +199,27 @@ def test_all_expected_providers_are_present() -> None:
 # ── models() — the built-in list, and the one it stands in for ─────────────
 
 
-@pytest.mark.parametrize("name", ["anthropic", "cohere"])
-def test_a_static_list_provider_offers_its_built_in_models(name: str) -> None:
+@pytest.mark.parametrize(
+    ("name", "service", "urlopen"),
+    [
+        ("anthropic", "Anthropic", "teachers_teammate.infrastructure.providers.anthropic"),
+        ("cohere", "Cohere", "teachers_teammate.infrastructure.providers.cohere"),
+    ],
+)
+def test_without_a_key_anthropic_and_cohere_are_not_asked(
+    name: str, service: str, urlopen: str
+) -> None:
     """
-    Given  a provider whose service has no list the app reads
+    Given  Anthropic or Cohere, and the app holding no key
     When   models() is called
-    Then   its built-in list comes back marked built-in, with no reason: nothing failed
+    Then   its built-in list comes back as failed, saying no key is set, and nothing is asked
     """
-    listing = _load(name).models(api_key="")
+    with patch(f"{urlopen}.urllib.request.urlopen") as asked:
+        listing = _load(name).models(api_key="")
 
-    assert listing.source == "builtin"
+    assert (listing.source, listing.reason) == ("failed", model_list_no_key(service))
     assert listing.models
-    assert all(isinstance(model, str) for model in listing.models)
-    assert listing.reason is None
+    asked.assert_not_called()
 
 
 def test_openai_listing_that_fails_keeps_the_built_in_models() -> None:
@@ -716,6 +724,82 @@ def test_google_listing_after_a_failure_says_why_and_falls_back_to_the_built_in_
         listing = mod.models(api_key="k-test")
 
     assert (listing.source, listing.reason) == ("failed", reason)
+    assert listing.models == list(mod.PROVIDER.models)
+
+
+# ── models() — anthropic and cohere ──────────────────────────────────────
+
+_ANTHROPIC_URLOPEN = "teachers_teammate.infrastructure.providers.anthropic.urllib.request.urlopen"
+_COHERE_URLOPEN = "teachers_teammate.infrastructure.providers.cohere.urllib.request.urlopen"
+
+
+def test_anthropic_models_reads_every_page_with_the_key_in_a_header() -> None:
+    """
+    Given  an Anthropic key and an answer in two pages
+    When   anthropic.models() is called
+    Then   the second page is asked after the first one's last id, the key and the API version
+           travel in headers (not the URL), and the Claude models come back in the service's
+           order, marked as live
+    """
+    pages = [
+        _models_response(
+            {
+                "data": [{"id": "claude-sonnet-4-5"}, {"id": "claude-haiku-4-5"}],
+                "has_more": True,
+                "last_id": "claude-haiku-4-5",
+            }
+        ),
+        _models_response({"data": [{"id": "claude-opus-4-1"}], "has_more": False}),
+    ]
+    with patch(_ANTHROPIC_URLOPEN, side_effect=pages) as urlopen:
+        listing = _load("anthropic").models(api_key="k-test")
+
+    first, second = (call.args[0] for call in urlopen.call_args_list)
+    assert (listing.source, listing.models) == (
+        "live",
+        ["claude-sonnet-4-5", "claude-haiku-4-5", "claude-opus-4-1"],
+    )
+    assert first.get_header("X-api-key") == "k-test"
+    assert first.get_header("Anthropic-version")
+    assert "k-test" not in first.full_url
+    assert "after_id=claude-haiku-4-5" in second.full_url
+
+
+def test_cohere_models_asks_for_the_chat_models_with_the_key_as_bearer_token() -> None:
+    """
+    Given  a Cohere key and an answer with two chat models
+    When   cohere.models() is called
+    Then   the chat endpoint's models are asked for with the key as bearer token, and they come
+           back sorted, marked as live
+    """
+    response = _models_response({"models": [{"name": "command-r"}, {"name": "command-a-03-2025"}]})
+    with patch(_COHERE_URLOPEN, return_value=response) as urlopen:
+        listing = _load("cohere").models(api_key="k-test")
+
+    request = urlopen.call_args.args[0]
+    assert (listing.source, listing.models) == ("live", ["command-a-03-2025", "command-r"])
+    assert "endpoint=chat" in request.full_url
+    assert request.get_header("Authorization") == "Bearer k-test"
+
+
+@pytest.mark.parametrize(
+    ("name", "urlopen", "service"),
+    [("anthropic", _ANTHROPIC_URLOPEN, "Anthropic"), ("cohere", _COHERE_URLOPEN, "Cohere")],
+)
+def test_a_refused_key_gives_the_built_in_list_with_the_reason(
+    name: str, urlopen: str, service: str
+) -> None:
+    """
+    Given  an Anthropic or Cohere key the service refuses (401)
+    When   models() is called
+    Then   the built-in list comes back as failed, saying the service did not accept the key
+    """
+    refused = urllib.error.HTTPError("u", 401, "Unauthorized", None, None)  # ty: ignore[invalid-argument-type]
+    mod = _load(name)
+    with patch(urlopen, side_effect=refused):
+        listing = mod.models(api_key="k-wrong")
+
+    assert (listing.source, listing.reason) == ("failed", model_list_key_refused(service))
     assert listing.models == list(mod.PROVIDER.models)
 
 

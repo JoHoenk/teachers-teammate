@@ -31,7 +31,13 @@ from teachers_teammate.domain.install_item import InstallItem, InstallKind
 from teachers_teammate.domain.hardware_profile import HardwareDetection, HardwareProfile
 from teachers_teammate.domain.model_catalog import ModelCategory
 from teachers_teammate.domain.model_fit import ModelRole, best_model, writing_picks
-from teachers_teammate.domain.model_listing import ListedModel, ModelLabel, ModelListing
+from teachers_teammate.domain.model_listing import (
+    KeyCheck,
+    KeyState,
+    ListedModel,
+    ModelLabel,
+    ModelListing,
+)
 from teachers_teammate.domain.name_models import (
     FALLBACK_SPACY_MODEL,
     SPACY_MODELS,
@@ -80,6 +86,15 @@ class DummyAppService(RecommendationServiceStub):
     def busy(self) -> bool:
         """Answer that no run is going."""
         return False
+
+    #: What a key check answers, until a test says otherwise; the providers asked, in order.
+    key_answer: KeyCheck = KeyCheck(KeyState.WORKS)
+    keys_checked: tuple[str, ...] = ()
+
+    def check_key(self, provider: str) -> KeyCheck:
+        """Answer the key check the test set, and note who was asked."""
+        self.keys_checked = (*self.keys_checked, provider)
+        return self.key_answer
 
     def list_providers(self) -> list[str]:
         return ["ollama", "openai"]

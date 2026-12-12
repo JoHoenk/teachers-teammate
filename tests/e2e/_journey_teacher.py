@@ -24,6 +24,7 @@ except (
 
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
+import ctypes
 import dataclasses
 import json
 import os
@@ -183,6 +184,21 @@ LONG_PATH_NAME = "Ein langer Ordnername der Ausgabe"
 #: How often the native picker step looks for the system's picker, at ``MODAL_POLL_MS`` a look,
 #: before it stops looking: a picker that never appears must not leave a timer behind.
 PICKER_TRIES = 50
+
+
+def _cocoa_runs_a_modal_window() -> bool:
+    """Whether macOS is running a window modally, as it does the system's picker."""
+    objc = ctypes.CDLL("/usr/lib/libobjc.A.dylib")
+    for lookup in (objc.objc_getClass, objc.sel_registerName):
+        lookup.restype = ctypes.c_void_p
+        lookup.argtypes = [ctypes.c_char_p]
+    # ``objc_msgSend`` has to be called with the prototype of the method it is sent to.
+    prototype = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)
+    send = prototype(("objc_msgSend", objc))
+    application = send(
+        objc.objc_getClass(b"NSApplication"), objc.sel_registerName(b"sharedApplication")
+    )
+    return bool(send(application, objc.sel_registerName(b"modalWindow")))
 
 
 STEPS: tuple[tuple[str, str], ...] = (
@@ -1767,10 +1783,14 @@ class TeacherWalk(Walk):
             return (visible or found or [None])[-1]
 
         def close() -> None:
-            """Close the picker, recording which one it is; look again while there is none."""
+            """Close the picker, recording which one it is; look again while it is not up."""
             looks[0] += 1
             found = picker()
-            if found is None:
+            # Qt handles pending events before it opens the macOS panel: a dialog closed by then
+            # leaves the panel to open with nothing to close it.
+            opening = sys.platform == "darwin" and not _cocoa_runs_a_modal_window()
+            self._readings["native-picker"] = f"look {looks[0]}{', not open' if opening else ''}"
+            if found is None or opening:
                 if looks[0] < PICKER_TRIES:
                     QTimer.singleShot(MODAL_POLL_MS, close)
                 return

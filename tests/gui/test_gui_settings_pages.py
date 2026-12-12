@@ -2069,6 +2069,29 @@ def test_a_saved_model_the_service_no_longer_offers_is_called_out(qtbot, monkeyp
 
 
 @pytest.mark.gui
+def test_a_saved_name_the_service_takes_without_listing_it_is_not_called_out(
+    qtbot, monkeypatch
+) -> None:
+    """
+    Given  a saved short name of a model the live list holds under its dated id only
+    When   the live list arrives
+    Then   the name stays in the field and no "not offered" note appears
+    """
+    monkeypatch.setenv("MISTRAL_API_KEY", "k-test")
+    svc = ProviderAppService()
+    svc.listing = ModelListing(["glm-20260101"], "live", also_served=("glm",))
+    section = _proofreading(
+        qtbot, svc, {"correction_provider": "mistral", "correction_model": "glm"}
+    )
+    _wait_for_fetch(qtbot, section, svc, calls=1)
+
+    assert section._model.currentText() == "glm"
+    assert models_text.saved_model_not_offered_text("glm", "Mistral") not in (
+        section._status_lbl.text()
+    )
+
+
+@pytest.mark.gui
 def test_a_built_in_model_is_never_listed_twice(qtbot, monkeypatch) -> None:
     """
     Given  a provider that cannot be asked for its models and whose default is in its
@@ -3743,7 +3766,7 @@ def test_the_key_link_scrolls_to_the_group_when_the_service_needs_no_key(
 
     page.focus(FOCUS_PROOFREADING_KEY)
 
-    assert calls == [page._proofreading_section]
+    assert [target.objectName() for target in calls] == [_handles.PROOFREADING_STEP]
 
 
 @pytest.mark.gui

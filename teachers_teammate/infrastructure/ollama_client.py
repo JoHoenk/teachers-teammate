@@ -470,14 +470,16 @@ class OllamaClient:
             raise OCRError(empty_answer_cut_off())
         return content
 
-    def warm_up(self, model: str) -> ChatStats:
-        """Load *model* with one tiny request and return what the server reported of it.
+    def warm_up(self, model: str, *, num_ctx: int) -> ChatStats:
+        """Load *model* with a window of *num_ctx* tokens and return what the server reported.
+
+        A request with another window loads the model again.
 
         Its ``load_duration`` is how long loading the model took; an answer that was already in
         memory reports a share of a second.  Raises like any other request.
         """
         _text, stats = self.chat_with_stats(
-            model, WARMUP_PROMPT, options={"num_predict": WARMUP_ANSWER_TOKENS}
+            model, WARMUP_PROMPT, options={"num_predict": WARMUP_ANSWER_TOKENS, "num_ctx": num_ctx}
         )
         return stats
 

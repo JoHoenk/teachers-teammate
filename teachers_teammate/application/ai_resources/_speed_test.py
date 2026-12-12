@@ -33,7 +33,7 @@ from pathlib import Path
 import threading
 from typing import TYPE_CHECKING, Protocol
 
-from ...domain.context_budget import RunWindows
+from ...domain.context_budget import BASE_NUM_CTX, RunWindows
 from ...domain.correction_policy import DEFAULT_LEVEL
 from ...domain.engine_specs import CORRECTIONS_ONLY, ProofreadSpec, ReadSpec, ReviewSpec
 from ...domain.formatted_text import PLAIN
@@ -336,6 +336,7 @@ class SpeedTest:
             run,
             SpeedStep.READING,
             run.choices.reading_model,
+            window=BASE_NUM_CTX,
             send=lambda: reader.read_pages((reader.prepare(page).path,)),
         )
 
@@ -355,6 +356,7 @@ class SpeedTest:
             run,
             SpeedStep.PROOFREADING,
             run.choices.writing_model,
+            window=run.choices.num_ctx,
             send=lambda: unit(paragraph, PLAIN),
         )
 
@@ -382,15 +384,28 @@ class SpeedTest:
                     stage=Stage.EVALUATION,
                 )
 
-        return self._step(run, SpeedStep.REVIEW, run.choices.review_model, send=send)
+        return self._step(
+            run,
+            SpeedStep.REVIEW,
+            run.choices.review_model,
+            window=run.choices.num_ctx,
+            send=send,
+        )
 
     def _step(
-        self, run: _StepRun, step: SpeedStep, model: str, *, send: Callable[[], object]
+        self,
+        run: _StepRun,
+        step: SpeedStep,
+        model: str,
+        *,
+        window: int,
+        send: Callable[[], object],
     ) -> StepResult:
         """Warm *model* up, send the step's requests and turn what they cost into a speed.
 
-        *send* asks the engine; what it hands back is the engine's business (a read document, a
-        proofread text, a review), and only the requests' figures are read here.
+        *window* is the context window of the step's requests.  *send* asks the engine; what it
+        hands back is the engine's business (a read document, a proofread text, a review), and
+        only the requests' figures are read here.
 
         Raises:
             OllamaUnreachableError: the server cannot be used, which ends the whole test.
@@ -404,7 +419,7 @@ class SpeedTest:
         try:
             # The server loads a model inside its first request; counting that load as reading
             # or writing would report a speed no file of a run reaches.
-            load_s = self._parts.ollama.warm_up(run.url, model, stop=run.stop)
+            load_s = self._parts.ollama.warm_up(run.url, model, num_ctx=window, stop=run.stop)
             send()
         except StageError as exc:
             # The warm-up raises the request's own error, a reading carries it as its cause, a

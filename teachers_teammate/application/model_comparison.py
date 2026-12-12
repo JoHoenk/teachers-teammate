@@ -94,6 +94,19 @@ class _Asked:
     repeat: int
 
 
+def model_config(config: Config, provider: str, model: str) -> Config:
+    """Return *config* on *provider* and *model*, with nothing else changed."""
+    return dataclasses.replace(
+        config,
+        proofreading=dataclasses.replace(config.proofreading, provider=provider, model=model),
+    )
+
+
+def answer_key(variant: Config, key_of: Callable[[Config], str], source: CompareSource) -> str:
+    """Return the key an answer of the settings *variant* about *source* is stored under."""
+    return with_task_text(variant, key_of(variant), source.task_text)
+
+
 def _version_of(runs: Sequence[ComparedResult]) -> Version:
     """Return one model's stored answers as one version: the first, and its further runs."""
     first, *rest = sorted(runs, key=lambda result: result.repeat)
@@ -413,7 +426,7 @@ class ModelComparisonService:
                 failure=model_not_compared(candidate.model, proofreading_not_compared()),
             )
         variant = self.variant(config, candidate)
-        key = with_task_text(variant, self._key(variant), source.task_text)
+        key = answer_key(variant, self._key, source)
         if source.own(key):
             return ComparedRun(candidate=candidate, own=True)
         if repeat == 0:
@@ -509,12 +522,7 @@ class ModelComparisonService:
     @staticmethod
     def variant(config: Config, candidate: Candidate) -> Config:
         """Return *config* on the candidate's provider and model, with nothing else changed."""
-        return dataclasses.replace(
-            config,
-            proofreading=dataclasses.replace(
-                config.proofreading, provider=candidate.provider, model=candidate.model
-            ),
-        )
+        return model_config(config, candidate.provider, candidate.model)
 
     def data_flow_config(self, config: Config, candidate: Candidate) -> Config:
         """Return the settings whose data flow says where *candidate* is asked: proofreading only.
@@ -565,15 +573,13 @@ class ModelComparisonService:
         """Return what the stored answers of *source* made with the settings *keys* differ in.
 
         The document's own proofreading counts as an answer too, so the model the teacher already
-        proofread with is compared with the ones they try beside it.  The teacher's verdicts come
+        proofread with can be compared with the ones they try beside it.  The teacher's verdicts come
         along, in the options and in the figures of each version.
 
         Args:
             source: The text every answer is about.
-            keys: The proofreading keys of the models the window lists now.  An answer made with
-                other settings stays stored but is not a column: the columns differ in the model
-                and in nothing else, and an answer that could be named only by its key says
-                nothing the teacher can read.
+            keys: The proofreading keys of the answers to compare, the document's own among them
+                when it is one.  An answer of any other key stays stored but is not a column.
         """
         stored = self._store.results(source.text_sha)
         own_key = source.stored.key if source.stored is not None else ""
@@ -582,7 +588,7 @@ class ModelComparisonService:
             if result.key in keys:
                 answers.setdefault(result.key, []).append(result)
         versions = [_version_of(runs) for key, runs in sorted(answers.items()) if key != own_key]
-        if source.stored is not None:
+        if source.stored is not None and own_key in keys:
             versions.append(source.stored)
         return compare(
             source.plain,

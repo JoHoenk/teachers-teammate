@@ -240,11 +240,13 @@ that only your user account can read, and the page says so.
 ## Comparing models on one text
 
 **Tools → Compare proofreading models…**, or **Compare models…** in the Check tab of a document you
-have read. The window lists the writing models of this computer (ticked unless they answered this
-text already) and the online services whose key you set.
+have read. The window lists the writing models of this computer and the online services whose key
+you set. A ticked model is compared: models that answered this text start ticked, the others
+unticked, and the tabs show the ticked ones only. Your own proofreading has a row of its own when
+no listed model made it.
 
-- **Cost and time.** *Run selected* asks the ticked models one after another, one request each; a
-  stored answer of the same settings costs none, and neither does the document's own proofreading
+- **Cost and time.** *Run selected* asks the ticked models without an answer one after another,
+  one request each; a stored answer of the same settings costs none, and neither does the document's own proofreading
   when it is that model's. The time shown in a row before the run is an estimate from the speed
   measurements of this computer; the time a model took includes loading it, as the first file of a
   run does. A comparison counts as a run: the stored results cannot be deleted meanwhile and no

@@ -1550,7 +1550,10 @@ app_test(
 app_test(
     "architecture/test_user_text_centralised.py",
     data = ["//teachers_teammate:app_sources"],
-    deps = ["//tools/user_text:user_text_lib"] + _PKG_LIB,
+    deps = [
+        ":source_strings",
+        "//tools/user_text:user_text_lib",
+    ] + _PKG_LIB,
 )
 
 app_test(

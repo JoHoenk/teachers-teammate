@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import json
+import re
 from typing import TYPE_CHECKING
 import urllib.parse
 import urllib.request
@@ -20,6 +22,7 @@ _MODELS_URL = "https://api.anthropic.com/v1/models"
 _API_VERSION = "2023-06-01"
 _LIST_TIMEOUT_S = 10.0
 _MAX_PAGES = 5  # 1000 models a page: far more than Anthropic offers; bounds a misbehaving answer
+_SNAPSHOT_DATE = re.compile(r"-\d{8}$")
 
 
 def _fetch_model_ids(api_key: str) -> list[str]:
@@ -48,9 +51,18 @@ def _fetch_model_ids(api_key: str) -> list[str]:
     return [model for model in dict.fromkeys(ids) if model.startswith("claude-")]
 
 
+def _aliases(ids: list[str]) -> tuple[str, ...]:
+    """Return the short names the API takes for the dated *ids* and does not list."""
+    stems = [_SNAPSHOT_DATE.sub("", model) for model in ids if _SNAPSHOT_DATE.search(model)]
+    return tuple(dict.fromkeys(name for stem in stems for name in (stem, f"{stem}-latest")))
+
+
 def models(*, api_key: str) -> ModelListing:
     """Return the Claude models Anthropic serves and whether the list is live."""
-    return checked_listing(_fetch_model_ids, PROVIDER, service="Anthropic", api_key=api_key)
+    listing = checked_listing(_fetch_model_ids, PROVIDER, service="Anthropic", api_key=api_key)
+    if listing.source != "live":
+        return listing
+    return replace(listing, also_served=_aliases(listing.models))
 
 
 def create(

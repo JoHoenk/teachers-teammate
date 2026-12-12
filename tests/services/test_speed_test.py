@@ -313,6 +313,9 @@ def test_every_step_pays_its_load_before_it_is_measured(tmp_path: Path, fake: Fa
 
     assert _is_warm_up(_chats(fake, READING)[0])
     assert _is_warm_up(_chats(fake, WRITING)[0])
+    # Another window would load the model a second time, inside the measured request.
+    for model in (READING, WRITING):
+        assert len({chat["options"]["num_ctx"] for chat in _chats(fake, model)}) == 1
     assert _chats(fake, READING)[0]["messages"][-1]["content"] == WARMUP_PROMPT
     reading = result.step(SpeedStep.READING)
     assert reading is not None and reading.speed is not None

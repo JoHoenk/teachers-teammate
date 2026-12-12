@@ -663,7 +663,11 @@ class AiServiceSection(QWidget):
         # A saved model the service no longer offers stays in the field (the teacher may have
         # good reasons), but is called out: silently swapping it would be worse.
         self._model.setCurrentText(previous)
-        if previous and self._is_saved_model(previous) and listing.source == "live":
+        if (
+            previous
+            and listing.name_status(previous) is NameStatus.NOT_SERVED
+            and self._is_saved_model(previous)
+        ):
             note = _status_note(saved_model_not_offered_text(previous, service))
             self._status_lbl.setText(f"{_listing_status(listing, service)} {note}")
 

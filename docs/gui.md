@@ -493,6 +493,8 @@ through `ComparisonCandidates`, reads and asks through `ModelComparisonService`,
   (`change_rows`, `side_rows`, `overview_cells`) and the panels only draw them.
   `_models.py:ModelsPanel` is the only panel that owns state — the ticks, the chosen row, the
   per-row line and which models answered, which is what the footer's *Use…* and *Run again* read.
+- A tick means *compared*: `ModelsPanel.shown_keys()` is what `comparison()` is asked for, the
+  document's own proofreading included, and `ticked()` is the ticked rows without an answer.
 - Words are `texts/compare.py`, the confirm dialog is `_dialogs.ask`, and the success line
   (`compare_done`) goes to the main window's status bar.
 

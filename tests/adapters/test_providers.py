@@ -16,6 +16,7 @@ import urllib.error
 from unittest.mock import MagicMock, patch
 
 from teachers_teammate.domain.data_location import DataRegion
+from teachers_teammate.domain.model_listing import NameStatus
 from teachers_teammate.domain.providers import (
     PROVIDERS,
     AddonPackage,
@@ -763,6 +764,25 @@ def test_anthropic_models_reads_every_page_with_the_key_in_a_header() -> None:
     assert first.get_header("Anthropic-version")
     assert "k-test" not in first.full_url
     assert "after_id=claude-haiku-4-5" in second.full_url
+
+
+def test_anthropic_takes_the_short_name_of_a_dated_model_it_lists() -> None:
+    """
+    Given  an answer that lists dated model ids, as Anthropic does
+    When   anthropic.models() is called
+    Then   the short names of those models count as served, and a name it has no model for not
+    """
+    response = _models_response(
+        {"data": [{"id": "claude-haiku-4-5-20251001"}, {"id": "claude-opus-4-6"}]}
+    )
+    with patch(_ANTHROPIC_URLOPEN, return_value=response):
+        listing = _load("anthropic").models(api_key="k-test")
+
+    statuses = [
+        listing.name_status(name)
+        for name in ("claude-haiku-4-5", "claude-haiku-4-5-latest", "claude-sonnet-4-5")
+    ]
+    assert statuses == [NameStatus.ALSO_SERVED, NameStatus.ALSO_SERVED, NameStatus.NOT_SERVED]
 
 
 def test_cohere_models_asks_for_the_chat_models_with_the_key_as_bearer_token() -> None:

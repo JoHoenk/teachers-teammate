@@ -9,8 +9,18 @@ import threading
 from typing import cast
 
 import pytest
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QCloseEvent
-from PySide6.QtWidgets import QAbstractButton, QPushButton, QTableWidget
+from PySide6.QtWidgets import (
+    QAbstractButton,
+    QComboBox,
+    QLabel,
+    QPushButton,
+    QSplitter,
+    QTableWidget,
+    QTextBrowser,
+    QWidget,
+)
 
 from teachers_teammate.application.model_comparison import (
     Candidate,
@@ -84,12 +94,15 @@ class _Service:
         plan: dict,
         *,
         held: tuple[Candidate, ...] | None = None,
+        gate: threading.Event | None = None,
     ) -> None:
         self._source = source
         self._candidates = candidates
         self._plan = plan
         #: What the app holds before the lists are asked for again; ``None``: the same models.
         self._held = held
+        #: Keeps the fresh lists from arriving until the test sets it.
+        self._gate = gate
         #: How often the model lists were asked for again.
         self.refreshed = 0
         self.asked: list[str] = []
@@ -110,6 +123,8 @@ class _Service:
 
     def refresh(self, config: Config) -> None:
         """Ask for the model lists again, as the window does off its thread."""
+        if self._gate is not None:
+            self._gate.wait(10)
         self.refreshed += 1
 
     def marks(self, source: CompareSource) -> tuple[OptionMark, ...]:
@@ -134,15 +149,19 @@ class _Service:
 
     def comparison(self, source: CompareSource, keys: Collection[str]) -> Comparison:
         """Return what the answers stored so far differ in, marked as the teacher marked it."""
+        versions = [
+            replace(
+                result.version(),
+                repeats=tuple(one.text for one in self.repeated.get(result.key, ())),
+            )
+            for result in self.results.values()
+            if result.key in keys
+        ]
+        if source.stored is not None and source.stored.key in keys:
+            versions.append(source.stored)
         return compare(
             source.plain,
-            [
-                replace(
-                    result.version(),
-                    repeats=tuple(one.text for one in self.repeated.get(result.key, ())),
-                )
-                for result in self.results.values()
-            ],
+            versions,
             text_sha=source.text_sha,
             marks=self.marks(source),
         )
@@ -197,7 +216,11 @@ class _Service:
             "k-first": (FIRST_TEXT, FIRST_SECONDS),
             "k-second": (SECOND_TEXT, SECOND_SECONDS),
         }[candidate.key]
+        if plan == "same":  # a model that changes nothing
+            text = SOURCE_TEXT
         result = _result(candidate, text=text, seconds=seconds)
+        if plan == "rekeyed":  # settings changed since the list: the answer has a key of its own
+            result = replace(result, key=f"{candidate.key}-newer")
         if repeat:
             self.repeated.setdefault(candidate.key, []).append(result)
         else:
@@ -293,12 +316,15 @@ def open_window(qtbot, tmp_path: Path):
         candidates: tuple[Candidate, ...] | None = None,
         source: CompareSource | None = None,
         held: tuple[Candidate, ...] | None = None,
+        tick: bool = True,
+        gate: threading.Event | None = None,
     ) -> _Open:
         service = _Service(
             source or _source(),
             candidates or (_candidate("gemma3:12b", "k-first"), _candidate("qwen3:8b", "k-second")),
             dict(plan or {}),
             held=held,
+            gate=gate,
         )
         said: list[str] = []
         used: list[tuple[str, str]] = []
@@ -324,10 +350,65 @@ def open_window(qtbot, tmp_path: Path):
         )
         qtbot.addWidget(window)
         window.open_on("a.pdf")
-        qtbot.waitUntil(lambda: not window.models_pending() and not window.tables_pending())
+        qtbot.waitUntil(
+            lambda: (
+                (gate is not None or not window.models_pending()) and not window.tables_pending()
+            )
+        )
+        if tick:
+            for model in _ticks(window):
+                _tick(window, model, ticked=True)
+            qtbot.waitUntil(lambda: not window.tables_pending())
         return _Open(window=window, service=service, said=said, used=used, confirmed=confirmed)
 
     return _open
+
+
+def _table(window: CompareWindow, handle: str) -> QTableWidget:
+    """Return the table named *handle*, or the table inside that widget."""
+    found = window.findChild(QWidget, handle)
+    assert found is not None
+    table = found if isinstance(found, QTableWidget) else found.findChild(QTableWidget)
+    assert table is not None
+    return table
+
+
+def _ticks(window: CompareWindow) -> dict[str, bool]:
+    """Return the names of the model rows and whether each is ticked."""
+    table = _table(window, _handles.COMPARE_MODELS_LIST)
+    return {
+        table.item(row, 0).text(): table.item(row, 0).checkState() is Qt.CheckState.Checked
+        for row in range(table.rowCount())
+    }
+
+
+def _tick(window: CompareWindow, model: str, *, ticked: bool) -> None:
+    """Tick or untick the row of *model*, as the teacher does."""
+    table = _table(window, _handles.COMPARE_MODELS_LIST)
+    row = list(_ticks(window)).index(model)
+    table.item(row, 0).setCheckState(Qt.CheckState.Checked if ticked else Qt.CheckState.Unchecked)
+
+
+def _columns(table: QTableWidget) -> list[str]:
+    """Return the column names of *table*."""
+    return [table.horizontalHeaderItem(at).text() for at in range(table.columnCount())]
+
+
+def _side_titles(window: CompareWindow) -> list[str]:
+    """Return the titles of the columns of the *Side by side* tab."""
+    panel = window.findChild(QWidget, _handles.COMPARE_SIDE_BY_SIDE)
+    assert panel is not None
+    split = panel.findChild(QSplitter)
+    assert split is not None
+    views = [cast(QTextBrowser, split.widget(at)) for at in range(split.count())]
+    return [view.toPlainText().splitlines()[0] for view in views if not view.isHidden()]
+
+
+def _button(window: CompareWindow, handle: str) -> QAbstractButton:
+    """Return the button named *handle*."""
+    button = window.findChild(QAbstractButton, handle)
+    assert button is not None
+    return button
 
 
 def _changes(window: CompareWindow) -> QTableWidget:
@@ -367,7 +448,7 @@ def test_models_whose_list_had_expired_are_listed_once_it_is_fetched(open_window
     """
     opened = open_window(held=())
 
-    table = opened.window._models._table
+    table = _table(opened.window, _handles.COMPARE_MODELS_LIST)
     assert opened.service.refreshed == 1
     assert [table.item(row, 0).text() for row in range(table.rowCount())] == [
         "gemma3:12b",
@@ -396,7 +477,7 @@ def test_a_row_says_the_catalogs_rating_and_an_online_model_says_online(open_win
 
     opened = open_window(candidates=(works, too_large, online))
 
-    table = opened.window._models._table
+    table = _table(opened.window, _handles.COMPARE_MODELS_LIST)
     roles = {table.item(row, 0).text(): table.item(row, 1).text() for row in range(3)}
     assert roles == {
         "gemma3:12b": compact_suitability_text(Suitability.WORKS, "general"),
@@ -1083,6 +1164,177 @@ def test_a_finished_comparison_says_it_is_done(open_window, qtbot) -> None:
     _ran(qtbot, opened.window)
 
     assert opened.said == [txt.compare_done("a.pdf")]
+
+
+# ── which answers are compared ─────────────────────────────────────────────
+
+
+@pytest.mark.gui
+@pytest.mark.criterion("Compare_Proofreading_Models_Nothing_Leaves_Before_Run")
+def test_a_model_without_an_answer_starts_unticked(open_window) -> None:
+    """
+    Given  one model with a stored answer and one without
+    When   the window lists them and the teacher presses *Run selected*
+    Then   only the answered one is ticked, no model is asked and the line says what to tick
+    """
+    answered = replace(_candidate("gemma3:12b", "k-first"), done=True)
+
+    opened = open_window(candidates=(answered, _candidate("qwen3:8b", "k-second")), tick=False)
+    _button(opened.window, _handles.COMPARE_RUN_BUTTON).click()
+
+    assert _ticks(opened.window) == {"gemma3:12b": True, "qwen3:8b": False}
+    assert opened.service.asked == []
+    line = opened.window.findChild(QLabel, _handles.COMPARE_LINE)
+    assert line is not None and line.text() == txt.TICK_MODELS
+
+
+@pytest.mark.gui
+@pytest.mark.criterion("Compare_Proofreading_Models_Shows_The_Ticked_Answers")
+def test_unticking_a_model_takes_its_answer_out_of_the_tabs(open_window, qtbot) -> None:
+    """
+    Given  a window with an answer from each of two models
+    When   the teacher unticks one of them and then ticks it again
+    Then   its column leaves every tab and comes back, without the model being asked again
+    """
+    opened = open_window()
+    window = opened.window
+    _button(window, _handles.COMPARE_RUN_BUTTON).click()
+    qtbot.waitUntil(lambda: _button(window, _handles.COMPARE_RUN_BUTTON).isEnabled())
+
+    _tick(window, "qwen3:8b", ticked=False)
+
+    overview = _table(window, _handles.COMPARE_OVERVIEW_TABLE)
+    changes = _table(window, _handles.COMPARE_CHANGES_TABLE)
+    qtbot.waitUntil(lambda: _columns(overview) == ["gemma3:12b"])
+    assert _columns(changes) == [txt.STUDENT_WROTE, "gemma3:12b", txt.AGREE]
+    qtbot.waitUntil(lambda: _side_titles(window) == [txt.STUDENT_WROTE, "gemma3:12b"])
+
+    _tick(window, "qwen3:8b", ticked=True)
+
+    qtbot.waitUntil(lambda: _columns(overview) == ["gemma3:12b", "qwen3:8b"])
+    assert opened.service.asked == ["k-first", "k-second"]
+
+
+@pytest.mark.gui
+@pytest.mark.criterion("Compare_Proofreading_Models_Shows_The_Ticked_Answers")
+def test_the_own_proofreading_of_an_unlisted_model_has_a_row(open_window, qtbot) -> None:
+    """
+    Given  a document proofread with settings that no listed model has today
+    When   the teacher chooses the row of that proofreading and then unticks it
+    Then   the row was ticked, offers no model to use, and its column is gone
+    """
+    opened = open_window(source=_own("k-gone"), tick=False)
+    window = opened.window
+    overview = _table(window, _handles.COMPARE_OVERVIEW_TABLE)
+    assert _ticks(window)[txt.OWN_VERSION] is True
+    assert _columns(overview) == [txt.OWN_VERSION]
+
+    _table(window, _handles.COMPARE_MODELS_LIST).setCurrentCell(2, 0)
+    assert not _button(window, _handles.COMPARE_USE_BUTTON).isEnabled()
+    _tick(window, txt.OWN_VERSION, ticked=False)
+
+    qtbot.waitUntil(lambda: _columns(overview) == [])
+
+
+def _release_lists(qtbot, window: CompareWindow, gate: threading.Event) -> None:
+    """Let the fresh model lists arrive and wait until the window shows them."""
+    gate.set()
+    qtbot.waitUntil(lambda: not window.models_pending() and not window.tables_pending())
+
+
+@pytest.mark.gui
+def test_fresh_model_lists_leave_the_ticks_alone(open_window, qtbot) -> None:
+    """
+    Given  a list where the teacher unticked an answered model
+    When   the fresh lists arrive with one model more
+    Then   the unticked one stays unticked and the new one has its default
+    """
+    first = replace(_candidate("gemma3:12b", "k-first"), done=True)
+    second = _candidate("qwen3:8b", "k-second")
+    gate = threading.Event()
+    opened = open_window(candidates=(first, second), held=(first,), gate=gate, tick=False)
+    _tick(opened.window, "gemma3:12b", ticked=False)
+
+    _release_lists(qtbot, opened.window, gate)
+
+    assert _ticks(opened.window) == {"gemma3:12b": False, "qwen3:8b": False}
+
+
+@pytest.mark.gui
+@pytest.mark.criterion("Compare_Proofreading_Models_Shows_The_Ticked_Answers")
+def test_fresh_model_lists_keep_an_answer_filed_under_another_key(open_window, qtbot) -> None:
+    """
+    Given  an answer stored under another key than its row, the settings having changed
+    When   the fresh lists arrive with one model more
+    Then   the answer is still a column, named after its model
+    """
+    first, second = _candidate("gemma3:12b", "k-first"), _candidate("qwen3:8b", "k-second")
+    gate = threading.Event()
+    opened = open_window(
+        candidates=(first, second),
+        held=(first,),
+        gate=gate,
+        tick=False,
+        plan={"k-first": "rekeyed"},
+    )
+    window = opened.window
+    overview = _table(window, _handles.COMPARE_OVERVIEW_TABLE)
+    _tick(window, "gemma3:12b", ticked=True)
+    _button(window, _handles.COMPARE_RUN_BUTTON).click()
+    _ran(qtbot, window)
+    qtbot.waitUntil(lambda: not window.running())
+    assert _columns(overview) == ["gemma3:12b"]
+
+    _release_lists(qtbot, window, gate)
+
+    assert list(_ticks(window)) == ["gemma3:12b", "qwen3:8b"]
+    assert _columns(overview) == ["gemma3:12b"]
+
+
+@pytest.mark.gui
+@pytest.mark.criterion("Compare_Proofreading_Models_Says_Why_No_Changes")
+def test_an_answer_that_changes_nothing_is_said_so(open_window, qtbot) -> None:
+    """
+    Given  a model that leaves the text as the student wrote it
+    When   it has answered
+    Then   the empty list of changes says the models changed nothing
+    """
+    opened = open_window(plan={"k-first": "same"}, tick=False)
+    window = opened.window
+    why = window.findChild(QLabel, _handles.COMPARE_CHANGES_EMPTY)
+    assert why is not None
+    assert why.text() == txt.NOTHING_SHOWN
+
+    _tick(window, "gemma3:12b", ticked=True)
+    _button(window, _handles.COMPARE_RUN_BUTTON).click()
+    _ran(qtbot, window)
+
+    assert _changes(window).rowCount() == 0
+    assert why.text() == txt.NOTHING_CHANGED
+    assert not why.isHidden()
+
+
+@pytest.mark.gui
+@pytest.mark.criterion("Compare_Proofreading_Models_Says_Why_No_Changes")
+def test_a_filter_that_hides_every_change_is_said_so(open_window, qtbot) -> None:
+    """
+    Given  two answers that change different words, so they disagree nowhere
+    When   the teacher keeps only the places the models disagree
+    Then   the empty list says the filter hides every change
+    """
+    opened = open_window()
+    window = opened.window
+    _button(window, _handles.COMPARE_RUN_BUTTON).click()
+    _ran(qtbot, window)
+    why = window.findChild(QLabel, _handles.COMPARE_CHANGES_EMPTY)
+    sites = window.findChild(QComboBox, _handles.COMPARE_CHANGES_FILTER)
+    assert why is not None and sites is not None
+    assert why.isHidden()
+
+    sites.setCurrentIndex(sites.findText(txt.FILTERS["disagree"]))
+
+    assert why.text() == txt.NOTHING_KEPT
+    assert not why.isHidden()
 
 
 class _TeacherClosesIt(QCloseEvent):

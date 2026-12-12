@@ -20,7 +20,7 @@ from ..domain.model_catalog import ModelCategory, ModelUses
 from ..domain.model_fit import ModelRating, Suitability, suitability_rank
 from ..domain.performance_estimate import TimeRange
 from ..domain.providers import OLLAMA_PROVIDER, is_self_hosted
-from .model_comparison import Candidate, CompareSource
+from .model_comparison import Candidate, CompareSource, answer_key, model_config
 from .ports import CompareResults
 
 __all__ = ["ComparisonCandidates"]
@@ -219,14 +219,7 @@ class ComparisonCandidates:
 
         A service elsewhere stays unrated: it has no memory of this computer to fit.
         """
-        key = self._key(
-            dataclasses.replace(
-                config,
-                proofreading=dataclasses.replace(
-                    config.proofreading, provider=provider, model=model
-                ),
-            )
-        )
+        key = answer_key(model_config(config, provider, model), self._key, source)
         own = source.own(key)
         return Candidate(
             provider=provider,

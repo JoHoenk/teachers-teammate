@@ -439,7 +439,7 @@ correctors about the same transcription, one after another.
   proofreads and restores them; a comparison and `FileProcessor` both take it, so a compared
   answer goes the way a run's text goes (`SentRecord` included).
 - `gui/compare/` is the window: `_window.py:CompareWindow` and `CompareHooks`, `_job.py` the models
-  in a `LongJobThread`, `_models.py` the ticks and row states, `_changes.py` / `_side_by_side.py` /
+  in a `LongJobThread`, `_models.py` the ticks (which answers are compared) and row states, `_changes.py` / `_side_by_side.py` /
   `_overview.py` the three tabs, `_rows.py` the `Comparison` turned into rows. Words are
   `texts/compare.py`. See {doc}`gui` → "The compare window"
 

@@ -281,6 +281,7 @@ def _view(
     corrected: str = "",
     config_hash: str = "",
     text_format: str = "plain",
+    task_marks: tuple[str, ...] = (),
 ) -> DocumentStateView:
     """Return the document a comparison starts from, as the window reads it."""
     return DocumentStateView(
@@ -296,6 +297,7 @@ def _view(
         text_format=text_format,
         answer_text=corrected,
         correction_config_hash=config_hash,
+        task_marks=task_marks,
     )
 
 
@@ -1055,7 +1057,7 @@ def test_the_comparison_shows_the_stored_answers_and_the_documents_own(tmp_path:
 
     source = service.source(config, Path("/docs/Lena.txt"))
     assert source is not None
-    comparison = service.comparison(source, _keys(config))
+    comparison = service.comparison(source, _keys(config) | {"own-of-the-document"})
 
     assert len(comparison.versions) == 2
     assert {version.key for version in comparison.versions} == {
@@ -1108,6 +1110,65 @@ def test_a_mark_that_is_taken_back_leaves_nothing(tmp_path: Path) -> None:
 
     assert service.marks(source) == ()
     assert service.comparison(source, _keys(config)).versions[0].marked.right == 0
+
+
+def test_a_document_with_printed_text_finds_the_answers_of_its_own_key(tmp_path: Path) -> None:
+    """
+    Given  a document with a printed passage left alone, and a model that answered it
+    When   the models to choose from are asked for, and the model is run again
+    Then   the model counts as done under the key the answer is stored with, the answer is a
+           column, and the further run asks the model and is stored beside the first
+    """
+    config = _config(tmp_path)
+    results = _Results()
+    unit = _UnitFor(answer=_answer("Der Hund ist laut. Er bellt die ganze Nacht!"))
+    service = _service(
+        tmp_path,
+        unit=unit,
+        results=results,
+        view=_view(
+            transcription=f"Beschreibe einen Hund.\n{TEXT}", task_marks=("Beschreibe einen Hund.",)
+        ),
+    )
+    source = service.source(config, Path("/docs/Lena.txt"))
+    assert source is not None and source.task_text
+    listed = {c.model: c for c in _lister(results).candidates(config, source)}
+    service.run(config, source, [listed["gemma3:12b"]])
+
+    relisted = {c.model: c for c in _lister(results).candidates(config, source)}
+    model = relisted["gemma3:12b"]
+
+    assert model.done is True
+    assert len(service.comparison(source, {model.key}).versions) == 1
+    assert service.next_repeat(source, model) == 1
+    service.run(config, source, [model], repeat=1)
+    assert len(unit.asked) == 2
+    assert len(results.saved) == 2
+
+
+def test_the_documents_own_proofreading_is_left_out_unless_asked_for(tmp_path: Path) -> None:
+    """
+    Given  one stored answer about a text, and the document's own proofreading
+    When   the comparison is asked for with the stored answer's key only
+    Then   the document's own proofreading is no column of it
+    """
+    config = _config(tmp_path)
+    results = _Results()
+    results.save(_result(config, "Der Hund bellt."))
+    service = _service(
+        tmp_path,
+        unit=_UnitFor(),
+        results=results,
+        view=_view(corrected="Der Hund bellt.", config_hash="own-of-the-document"),
+    )
+    source = service.source(config, Path("/docs/Lena.txt"))
+    assert source is not None
+
+    comparison = service.comparison(source, _keys(config))
+
+    assert [version.key for version in comparison.versions] == [
+        _key_of(config, "gemma3:12b", make_key_facts())
+    ]
 
 
 def _result(config, text: str, *, repeat: int = 0) -> ComparedResult:

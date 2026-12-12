@@ -54,6 +54,8 @@ class FakeOllamaServer:
         self.warm_up_answers: dict[str, float | None] = {}
         #: The models the app warmed up, in order.
         self.warmed: list[str] = []
+        #: The window each of them was warmed up with.
+        self.warmed_windows: list[int] = []
 
     def snapshot(self, url: str, *, timeout: float | None = None) -> ServerSnapshot:
         """Return the scripted answer, counting the ask."""
@@ -98,10 +100,13 @@ class FakeOllamaServer:
         _ = url
         self.unloaded.append(model)
 
-    def warm_up(self, url: str, model: str, *, stop: threading.Event | None = None) -> float | None:
+    def warm_up(
+        self, url: str, model: str, *, num_ctx: int, stop: threading.Event | None = None
+    ) -> float | None:
         """Record the warm-up and return what loading *model* was scripted to take."""
         _ = url, stop
         self.warmed.append(model)
+        self.warmed_windows.append(num_ctx)
         return self.warm_up_answers.get(model)
 
 

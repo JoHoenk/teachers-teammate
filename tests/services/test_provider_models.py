@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+import threading
+
 import pytest
 
 from teachers_teammate.application.ai_resources import ProviderModels
+from teachers_teammate.application.api_keys import ApiKeys
 from teachers_teammate.composition import build_app_services
 from teachers_teammate.domain.model_listing import KeyCheck, KeyState, ModelListing
 from teachers_teammate.domain.ollama_snapshot import InstalledModel, ServerSnapshot
@@ -217,3 +221,82 @@ def test_a_refused_key_is_reported_with_the_reason_and_nothing_is_kept() -> None
 
     assert models.check_key("mistral") == KeyCheck(KeyState.FAILED, refused)
     assert models.get_cached_listing("mistral") is None
+
+
+def _keyed_models(plugins: FakeProviderPlugins) -> tuple[ProviderModels, ApiKeys]:
+    """Return the model lists over *plugins* and the keys they read."""
+    keys = make_api_keys(FakeSecretStore(), environment=lambda _name: None)
+    models = ProviderModels(ollama=service_over(_NoServer()), credentials=keys, online=plugins)
+    return models, keys
+
+
+def test_a_list_fetched_with_a_key_that_is_gone_is_not_kept() -> None:
+    """
+    Given  a key that is put back while the service is still being asked with it
+    When   the answer arrives
+    Then   the list is not kept for the picker
+    """
+
+    def _answer_late(_provider: str, **_kwargs: str) -> ModelListing:
+        keys.remember("MISTRAL_API_KEY", "the-old-key")
+        return ModelListing(["mistral-small"], "live")
+
+    models, keys = _keyed_models(FakeProviderPlugins(_answer_late))
+    keys.remember("MISTRAL_API_KEY", "a-new-key")
+
+    assert models.check_key("mistral") == KeyCheck(KeyState.WORKS)
+
+    assert models.get_cached_listing("mistral") is None
+
+
+def test_the_picker_and_the_check_of_a_key_share_one_request() -> None:
+    """
+    Given  a key check that is waiting for the service
+    When   the picker asks for the same list with the same key
+    Then   the service is asked once and both get its answer
+    """
+    asked, release = threading.Event(), threading.Event()
+
+    def _slow(_provider: str, **_kwargs: str) -> ModelListing:
+        asked.set()
+        release.wait(5)
+        return ModelListing(["mistral-small"], "live")
+
+    plugins = FakeProviderPlugins(_slow)
+    models, keys = _keyed_models(plugins)
+    keys.remember("MISTRAL_API_KEY", "k-test")
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        check = pool.submit(models.check_key, "mistral")
+        assert asked.wait(5)
+        picker = pool.submit(models.list_provider_models, "mistral")
+        with pytest.raises(TimeoutError):
+            picker.result(timeout=0.2)
+        release.set()
+
+        assert check.result(5) == KeyCheck(KeyState.WORKS)
+        assert picker.result(5) == ["mistral-small"]
+
+    assert plugins.asked == [("mistral", "k-test")]
+
+
+def test_a_request_that_raises_is_asked_again_next_time() -> None:
+    """
+    Given  a service whose first answer is an error
+    When   its models are asked for twice
+    Then   the first ask raises and the second asks the service again
+    """
+    answers = [OSError("no route"), ModelListing(["mistral-small"], "live")]
+
+    def _fail_once(_provider: str, **_kwargs: str) -> ModelListing:
+        answer = answers.pop(0)
+        if isinstance(answer, OSError):
+            raise answer
+        return answer
+
+    models, _keys = _keyed_models(FakeProviderPlugins(_fail_once))
+
+    with pytest.raises(OSError, match="no route"):
+        models.list_provider_models("mistral")
+
+    assert models.list_provider_models("mistral") == ["mistral-small"]

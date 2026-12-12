@@ -56,6 +56,7 @@ _DROPPED = (
     "plugins/egldeviceintegrations/",
     "libQt6EglFSDeviceIntegration",
     "libQt6EglFsKmsSupport",
+    "libQt6EglFsKmsGbmSupport",
     # Raw input devices and the TUIO touch plugin, which is the only reason for QtNetwork.
     "plugins/generic/",
     "libQt6Network",
@@ -96,6 +97,7 @@ _DROPPED_LIBS = (
     "libatk-bridge-2.0.so",
     "libatspi.so",
     "libepoxy.so",
+    "libgbm.so",
     "libpixman-1.so",
     "liblcms2.so",
     "libfribidi.so",

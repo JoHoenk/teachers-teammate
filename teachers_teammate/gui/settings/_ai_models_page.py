@@ -175,6 +175,7 @@ class AiModelsPage(SettingsPageBase):
         self._proofreading_section = _section(
             words.PROOFREADING_STEP, words.PROOFREADING_TOOLTIP, self._build_proofreading()
         )
+        self._proofreading_section.setObjectName(_handles.PROOFREADING_STEP)
         layout.addWidget(self._proofreading_section)
         review_section = _section(
             words.CONTENT_REVIEW_STEP, words.CONTENT_REVIEW_TOOLTIP, self._build_review()

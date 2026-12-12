@@ -7,6 +7,7 @@ its package — is :class:`~teachers_teammate.application.ai_resources._provider
 
 from __future__ import annotations
 
+from concurrent.futures import Future
 import threading
 import time
 
@@ -39,6 +40,8 @@ class ProviderModels:
         # covers the dict.
         self._cache_lock = threading.RLock()
         self._model_cache: dict[str, tuple[float, ModelListing]] = {}
+        #: The requests under way, by provider and key.
+        self._asking: dict[tuple[str, str], Future[ModelListing]] = {}
 
     # *base_url* below is the address of the teacher's Ollama server.  Only a self-hosted
     # provider's list depends on it; an online provider's is one list, whatever is passed, so a
@@ -65,20 +68,45 @@ class ProviderModels:
         cached = self.get_cached_listing(provider, base_url=base_url)
         if cached is not None:
             return cached
-        listing = self._online.models(provider, api_key=self._credentials.key_for(provider) or "")
-        self.remember_listing(provider, listing)
-        return listing
+        return self._ask(provider)
 
     def check_key(self, provider: str) -> KeyCheck:
         """Ask the online *provider* for its models with the key the app holds, and say what that
         says about the key.
 
-        Always asked anew: a list fetched with the key before must not vouch for this one.  A live
-        answer is remembered, so the picker that asks next takes it from the cache.
+        Never answered from the cache: a list fetched with the key before must not vouch for this
+        one.
         """
-        listing = self._online.models(provider, api_key=self._credentials.key_for(provider) or "")
-        self.remember_listing(provider, listing)
-        return KeyCheck.of(listing)
+        return KeyCheck.of(self._ask(provider))
+
+    def _ask(self, provider: str) -> ModelListing:
+        """Ask the online *provider* with the key the app holds.
+
+        Callers that ask with the same key at the same time share one request.  The answer is
+        remembered only while the app still holds that key.
+        """
+        key = self._credentials.key_for(provider) or ""
+        with self._cache_lock:
+            under_way = self._asking.get((provider, key))
+            if under_way is None:
+                answer: Future[ModelListing] = Future()
+                self._asking[(provider, key)] = answer
+        if under_way is not None:
+            return under_way.result()
+        try:
+            listing = self._online.models(provider, api_key=key)
+            with self._cache_lock:
+                if (self._credentials.key_for(provider) or "") == key:
+                    self.remember_listing(provider, listing)
+        except BaseException as exc:
+            answer.set_exception(exc)
+            raise
+        else:
+            answer.set_result(listing)
+            return listing
+        finally:
+            with self._cache_lock:
+                del self._asking[(provider, key)]
 
     def remember_listing(self, provider: str, listing: ModelListing) -> None:
         """Cache the online *provider*'s *listing* when it is :attr:`ModelListing.cacheable`.

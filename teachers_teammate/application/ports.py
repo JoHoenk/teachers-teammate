@@ -117,8 +117,12 @@ class OllamaServer(Protocol):
         """Drop *model* out of the server's memory."""
         ...
 
-    def warm_up(self, url: str, model: str, *, stop: threading.Event | None = None) -> float | None:
+    def warm_up(
+        self, url: str, model: str, *, num_ctx: int, stop: threading.Event | None = None
+    ) -> float | None:
         """Load *model* at *url* with one tiny request and return how long loading took.
+
+        *num_ctx* is the window of the requests that follow.
 
         ``None`` when the model was already in memory: its load time is then unknown, and a
         stored ``0`` would claim the model loads instantly.  Blocking network call.

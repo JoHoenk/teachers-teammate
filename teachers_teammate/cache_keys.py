@@ -18,7 +18,7 @@ from pathlib import Path
 
 from .config import Config, OcrConfig
 from .domain.anonymization import resolve_anonymizer_config
-from .domain.context_budget import RunWindows, window_from_setting
+from .domain.context_budget import BASE_NUM_CTX, RunWindows, window_from_setting
 from .domain.data_location import SentRecord
 from .domain.freshness import ExpectedHashes, compute_config_hash
 from .domain.key_facts import KeyFacts
@@ -83,6 +83,8 @@ def ocr_key(config: Config, source: Path, facts: KeyFacts) -> str:
         config.language,
         get_ocr_prompt(config.language),
         format(ocr.temperature, ".1f"),
+        # A window too small for the page cuts its text off, so the window is part of the result.
+        str(BASE_NUM_CTX),
     )
 
 

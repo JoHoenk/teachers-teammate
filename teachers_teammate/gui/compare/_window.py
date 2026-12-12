@@ -50,8 +50,10 @@ from .._errors import show_failure
 from .._handles import (
     COMPARE_AGAIN_BUTTON,
     COMPARE_DOCUMENT,
+    COMPARE_LINE,
     COMPARE_MODELS_LIST,
     COMPARE_RUN_BUTTON,
+    COMPARE_SIDE_BY_SIDE,
     COMPARE_STOP_BUTTON,
     COMPARE_USE_BUTTON,
     COMPARE_WINDOW,
@@ -138,6 +140,7 @@ class CompareWindow(QWidget):
         self._models = ModelsPanel()
         self._models.setObjectName(COMPARE_MODELS_LIST)
         self._models.row_chosen.connect(self._refresh_footer)
+        self._models.ticks_changed.connect(self._on_ticks_changed)
         self._run_btn = QPushButton(txt.RUN_SELECTED)
         self._run_btn.setObjectName(COMPARE_RUN_BUTTON)
         self._run_btn.clicked.connect(self.run_selected)
@@ -156,11 +159,13 @@ class CompareWindow(QWidget):
         buttons.addStretch()
 
         self._line = QLabel()
+        self._line.setObjectName(COMPARE_LINE)
         _theme.set_role(self._line, _theme.Role.LINE)
 
         self._changes = ChangesPanel()
         self._changes.mark_requested.connect(self._on_mark_requested)
         self._side_by_side = SideBySidePanel()
+        self._side_by_side.setObjectName(COMPARE_SIDE_BY_SIDE)
         self._overview = OverviewPanel()
         self._tabs = QTabWidget()
         self._tabs.addTab(self._changes, txt.TAB_CHANGES)
@@ -263,25 +268,32 @@ class CompareWindow(QWidget):
         self._models_pending = True
         self._lists.submit(lambda: self._hooks.refresh_models(config), self._on_lists_refreshed)
 
-    def _show_candidates(self, candidates: tuple[Candidate, ...]) -> None:
-        """List *candidates* and show the stored answers of the open document."""
+    def _show_candidates(
+        self, candidates: tuple[Candidate, ...], *, keep_ticks: bool = False
+    ) -> None:
+        """List *candidates* and show the stored answers of the ticked ones."""
         source = self._source
         if source is None:
             return
         self._listed = candidates
-        self._labels = {candidate.key: candidate.model for candidate in candidates}
+        labels = {candidate.key: candidate.model for candidate in candidates}
         stored = source.stored
         if stored is not None:
             # The model that made the document's proofreading is the one whose key it carries; with
             # other settings than today's it may be none of the listed ones.
-            made_by = self._labels.get(stored.key)
-            self._labels[stored.key] = (
+            made_by = labels.get(stored.key)
+            labels[stored.key] = (
                 txt.own_version(made_by) if made_by is not None else txt.OWN_VERSION
             )
-        self._models.show_candidates(candidates, self._labels)
-        self._summary.setText(
-            txt.summary(self._name(), source.words, source.language, len(self._models.ticked()))
+        # A list that replaces the one shown keeps the names of the answers filed beside its rows.
+        self._labels = {**self._labels, **labels} if keep_ticks else labels
+        self._models.show_candidates(
+            candidates,
+            self._labels,
+            own_key=stored.key if stored is not None else "",
+            keep_ticks=keep_ticks,
         )
+        self._refresh_summary()
         self._refresh_tables()
         self._refresh_footer()
 
@@ -299,7 +311,7 @@ class CompareWindow(QWidget):
             return
         candidates = tuple(self._hooks.candidates(self._hooks.config(), self._source))
         if candidates != self._listed:
-            self._show_candidates(candidates)
+            self._show_candidates(candidates, keep_ticks=True)
 
     def models_pending(self) -> bool:
         """Return whether the fresh model lists are still being asked for."""
@@ -313,6 +325,20 @@ class CompareWindow(QWidget):
         """Return whether the tabs still wait for the comparison that is being built."""
         return self._tables_pending
 
+    def _on_ticks_changed(self) -> None:
+        """Compare what is ticked now, and say what running it would cost."""
+        self._refresh_summary()
+        self._refresh_tables()
+
+    def _refresh_summary(self) -> None:
+        """Say which document is compared, and how many requests *Run selected* would make."""
+        source = self._source
+        if source is None:
+            return
+        self._summary.setText(
+            txt.summary(self._name(), source.words, source.language, len(self._models.ticked()))
+        )
+
     def _refresh_tables(self) -> None:
         """Build the comparison of what is stored and give it to the tabs when it is ready.
 
@@ -323,7 +349,7 @@ class CompareWindow(QWidget):
         if source is None:
             return
         service = self._hooks.service
-        keys = frozenset(self._labels)
+        keys = self._models.shown_keys()
         self._tables_pending = True
         self._tables.submit(lambda: service.comparison(source, keys), self._on_comparison)
 
@@ -445,6 +471,10 @@ class CompareWindow(QWidget):
 
     def _on_row_done(self, ran: ComparedRun) -> None:
         """Say what became of one model, and show the answers stored so far."""
+        if ran.result is not None:
+            # Made with the settings of the start of the job: they may differ from the list's.
+            self._labels.setdefault(ran.result.key, ran.candidate.model)
+            self._models.add_answer_key(ran.candidate.key, ran.result.key)
         if ran.failure is not None:
             self._models.set_state(ran.candidate.key, render(ran.failure))
         elif ran.stopped:
@@ -455,9 +485,7 @@ class CompareWindow(QWidget):
         else:
             self._models.mark_done(ran.candidate.key)
             self._models.set_state(ran.candidate.key, txt.done_in(_seconds(ran)))
-        if ran.result is not None:
-            # Made with the settings of the start of the job: they may differ from the list's.
-            self._labels.setdefault(ran.result.key, ran.candidate.model)
+        self._refresh_summary()
         self._refresh_tables()
 
     def _on_job_done(self) -> None:

@@ -71,7 +71,9 @@ class OllamaServerClient:
         """Drop *model* out of the server's memory at *url*; never raises."""
         self._client(url).unload(model)
 
-    def warm_up(self, url: str, model: str, *, stop: threading.Event | None = None) -> float | None:
+    def warm_up(
+        self, url: str, model: str, *, num_ctx: int, stop: threading.Event | None = None
+    ) -> float | None:
         """Load *model* at *url* and return how long loading took, ``None`` when it was loaded.
 
         A model already in memory costs no load, and its ``load_duration`` would report the
@@ -81,4 +83,4 @@ class OllamaServerClient:
         client = self._client(url, cancel_event=stop)
         if client.activity().has(model):
             return None
-        return client.warm_up(model).load_duration / NANOSECONDS
+        return client.warm_up(model, num_ctx=num_ctx).load_duration / NANOSECONDS

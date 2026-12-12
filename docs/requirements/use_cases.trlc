@@ -610,9 +610,19 @@ section "Functional Requirements" {
         description = "Each model is asked with my settings and nothing else, so an answer is what a run with that model would give."
     }
 
+    Criterion Compare_Proofreading_Models_Shows_The_Ticked_Answers {
+        use_case = Compare_Proofreading_Models
+        description = "Only the models I tick are compared, the document's own proofreading among them, and an unticked answer is kept."
+    }
+
     Criterion Compare_Proofreading_Models_Lists_Each_Wording {
         use_case = Compare_Proofreading_Models
         description = "The list of changes says the student's words, what each model wrote there, and how many models agree."
+    }
+
+    Criterion Compare_Proofreading_Models_Says_Why_No_Changes {
+        use_case = Compare_Proofreading_Models
+        description = "An empty list of changes says why: no ticked model has answered, the models changed nothing, or the filter hides every change."
     }
 
     Criterion Compare_Proofreading_Models_Verdict_Counts_For_The_Wording {

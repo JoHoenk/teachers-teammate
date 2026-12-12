@@ -7,9 +7,10 @@ because a changed key makes every stored result stale — every document is read
 again, and what was sent cannot be unsent.
 
 So the digests below may change only with an intended bump of ``AUTO_VERSION``,
-``PROMPT_VERSION``, ``READER_VERSION`` or the reader's fingerprint — never with a move of the
-code that computes them, and never with a refactoring.  When a bump is the reason, update the
-value here in the same commit that bumps it, and say so in the commit message.
+``PROMPT_VERSION``, ``READER_VERSION``, the reader's fingerprint or the window of an Ollama
+reading request — never with a move of the code that computes them, and never with a
+refactoring.  When a bump is the reason, update the value here in the same commit that bumps it,
+and say so in the commit message.
 """
 
 from __future__ import annotations
@@ -45,8 +46,8 @@ _WIDE = RunWindows(proofreading=16384, evaluation=32768)
 
 #: ``name -> digest`` of every OCR key of the matrix.
 _OCR_KEYS: dict[str, str] = {
-    "ollama/auto/models/pdf-never": "eec6f680763dc3dad9fb2c697aa97186f3aebb7bc8e41e91ed6917e324d9b56f",
-    "ollama/none/png": "3ca2accbeae2301a268e2638f8884ce21704967e755c6c94d89b156bdc2db077",
+    "ollama/auto/models/pdf-never": "3197abfaa125b37aed94732a610c534ff7d2e7cf1cdc3b25096d45a47eb4e20d",
+    "ollama/none/png": "5f4afacc961aa02d64cabd99d09e5382a84ea2e37273a2264a776c80b5123f1b",
     "ppocr/auto/models/pdf": "e0993d8718232db1ca0ed1b2b1fd25670ad0ee7ffc4db29a85eaae524bfb723d",
     "ppocr/auto/no-models/png": "88221786341dd66d6d8d279b7c38676a763780d60dd33439b8b356985d7b5b13",
     "ppocr/none/txt": "c7ab3e15ad602101a3844922447ae117c61b5ff26e509224203166f70cee523b",

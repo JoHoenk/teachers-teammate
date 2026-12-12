@@ -28,7 +28,13 @@ from ...domain.proofreading.model_comparison import ChangeSite, Comparison, Opti
 from ...domain.proofreading.option_marks import Verdict
 from ...texts import compare as txt
 from .. import _theme
-from .._handles import COMPARE_CHANGES_TABLE, COMPARE_MARK_RIGHT, COMPARE_MARK_WRONG
+from .._handles import (
+    COMPARE_CHANGES_EMPTY,
+    COMPARE_CHANGES_FILTER,
+    COMPARE_CHANGES_TABLE,
+    COMPARE_MARK_RIGHT,
+    COMPARE_MARK_WRONG,
+)
 from ._rows import Sites, change_rows, kept
 
 __all__ = ["ChangesPanel"]
@@ -47,9 +53,11 @@ class ChangesPanel(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._comparison: Comparison | None = None
+        self._read = False
         self._labels: dict[str, str] = {}
         self._shown: tuple[ChangeSite, ...] = ()
         self._filter = QComboBox(self)
+        self._filter.setObjectName(COMPARE_CHANGES_FILTER)
         for sites in Sites:
             self._filter.addItem(txt.FILTERS[sites.value], sites)
         self._filter.currentIndexChanged.connect(lambda _index: self._fill())
@@ -59,6 +67,7 @@ class ChangesPanel(QWidget):
         self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self._table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self._empty = QLabel()
+        self._empty.setObjectName(COMPARE_CHANGES_EMPTY)
         _theme.set_role(self._empty, _theme.Role.LINE)
         self._empty.setWordWrap(True)
         self._table.itemSelectionChanged.connect(self._show_why)
@@ -83,13 +92,13 @@ class ChangesPanel(QWidget):
         """Show the places the models of *comparison* changed the text of *source*."""
         self._comparison = comparison
         self._labels = dict(labels)
-        self._empty.setText(txt.NOT_READ if source is None else txt.NOTHING_STORED)
+        self._read = source is not None
         self._fill()
 
     def _fill(self) -> None:
         """Draw the rows the chosen filter keeps, keeping the row the teacher had chosen."""
         chosen = self._table.currentRow()
-        only = self._filter.currentData() or Sites.ALL
+        only = Sites(self._filter.currentData() or Sites.ALL)  # Qt returns a str
         rows = change_rows(self._comparison, only=only) if self._comparison else ()
         versions = self._comparison.versions if self._comparison else ()
         self._table.clear()
@@ -111,10 +120,19 @@ class ChangesPanel(QWidget):
         sites = self._comparison.sites if self._comparison else ()
         self._shown = tuple(site for site in sites if kept(site, only))
         self._table.resizeColumnsToContents()
+        self._empty.setText(self._why_empty(bool(versions), only))
         self._empty.setVisible(not rows)
         if 0 <= chosen < len(rows):
             self._table.setCurrentCell(chosen, 0)
         self._show_why()
+
+    def _why_empty(self, answered: bool, only: Sites) -> str:
+        """Say why the table has no rows."""
+        if not self._read:
+            return txt.NOT_READ
+        if not answered:
+            return txt.NOTHING_SHOWN
+        return txt.NOTHING_CHANGED if only is Sites.ALL else txt.NOTHING_KEPT
 
     def _show_why(self) -> None:
         """Say what the models explained about the chosen row: nothing until one is chosen."""

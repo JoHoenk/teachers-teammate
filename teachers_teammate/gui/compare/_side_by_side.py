@@ -37,8 +37,8 @@ class SideBySidePanel(QWidget):
     def show_comparison(self, comparison: Comparison | None, labels: Mapping[str, str]) -> None:
         """Show *comparison* as the student's sentences beside every version's."""
         self._clear()
-        if comparison is None or not comparison.rows:
-            self._empty.setPlainText(txt.NOTHING_STORED)
+        if comparison is None or not comparison.rows or not comparison.versions:
+            self._empty.setPlainText(txt.NOTHING_SHOWN)
             self._empty.setVisible(True)
             return
         self._empty.setVisible(False)
@@ -69,6 +69,7 @@ class SideBySidePanel(QWidget):
     def _clear(self) -> None:
         """Drop the columns of the previous comparison."""
         for view in self._views:
+            view.hide()
             view.deleteLater()
         self._views.clear()
 

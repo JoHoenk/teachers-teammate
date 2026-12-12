@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 from ...domain.proofreading.model_comparison import Comparison
 from ...texts import compare as txt
 from .. import _theme
+from .._handles import COMPARE_OVERVIEW_TABLE
 from ._rows import overview_cells
 
 __all__ = ["OverviewPanel"]
@@ -34,6 +35,7 @@ class OverviewPanel(QWidget):
         self._note.setWordWrap(True)
         _theme.set_role(self._note, _theme.Role.LINE)
         self._table = QTableWidget(0, 0, self)
+        self._table.setObjectName(COMPARE_OVERVIEW_TABLE)
         self._table.verticalHeader().setVisible(False)
         self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         layout = QVBoxLayout(self)

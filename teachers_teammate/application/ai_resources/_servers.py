@@ -297,14 +297,16 @@ class OllamaServerService:
         """Drop *model* out of the server's memory at *url*, so it costs no memory any more."""
         self._server.unload(url, model)
 
-    def warm_up(self, url: str, model: str, *, stop: threading.Event | None = None) -> float | None:
+    def warm_up(
+        self, url: str, model: str, *, num_ctx: int, stop: threading.Event | None = None
+    ) -> float | None:
         """Load *model* at *url* and return how long loading took; ``None`` when it was loaded.
 
         The speed test asks this before a step measures it: a model that is not in memory yet
         pays its load inside the first request, and a measurement that counted it would report
         a speed no file of a run reaches.
         """
-        return self._server.warm_up(normalize_ollama_url(url), model, stop=stop)
+        return self._server.warm_up(normalize_ollama_url(url), model, num_ctx=num_ctx, stop=stop)
 
     def wait_for(self, url: str, model: str) -> WaitDetail:
         """Return why *model* has to wait for another one at *url*, or nothing.

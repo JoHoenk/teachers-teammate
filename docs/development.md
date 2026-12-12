@@ -239,10 +239,10 @@ No answer cap is sent: the request is exactly a run's, so what the test measures
 pays for that step.  The rates come from what the server reported of the request
 (`RequestFigures`), never from a count of the test's own.  A step whose request was cut off by
 its window or by its time is `TOO_SLOW`, and a model the server does not hold is `SKIPPED`.  A
-warm-up request (`WARMUP_PROMPT`, one token) loads the model first, so the load time is reported
-separately instead of being counted as speed; it is asked through *OllamaServer*, which is also
-where the server's facts come from — is it reachable, which models are loaded, what share of each
-sits on the card.
+warm-up request (`WARMUP_PROMPT`, one token) loads the model first, with the window of the step's
+requests, so the load time is reported separately instead of being counted as speed; it is asked
+through *OllamaServer*, which is also where the server's facts come from — is it reachable, which
+models are loaded, what share of each sits on the card.
 
 The test page is drawn (`draw_test_page`, `TEST_PAGE_WORDS`) and then preprocessed exactly as
 a run preprocesses a scan, because the image the model sees decides the image token count.

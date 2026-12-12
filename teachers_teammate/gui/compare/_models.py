@@ -32,7 +32,9 @@ _NAME, _ROLE, _TIME, _STATE = range(4)
 class ModelRow:
     """One line of the list: a candidate and the cells the window shows of it."""
 
-    candidate: Candidate
+    candidate: Candidate | None
+    """``None`` for the document's own proofreading when no listed model made it."""
+
     name: QTableWidgetItem
     state: QTableWidgetItem
 
@@ -40,12 +42,15 @@ class ModelRow:
 class ModelsPanel(QWidget):
     """The models to tick, each with its time and what it has done so far.
 
-    A row is ticked to be asked; a row that answered already, or that the document's own
-    proofreading answers, says so and is not ticked again.
+    A ticked row is compared: its answer is a column, and a row without one is asked on *Run
+    selected*.  A row that answered starts ticked, so nothing is sent without a tick.
     """
 
     #: The teacher picked another row: the footer's button follows the model they chose.
     row_chosen = Signal()
+
+    #: A tick changed: the tabs follow the rows that are compared.
+    ticks_changed = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -54,6 +59,8 @@ class ModelsPanel(QWidget):
         self._answered: set[str] = set()
         self._own: set[str] = set()
         self._running: set[str] = set()
+        #: The keys a row's answers are stored under beside its own, by the row's key.
+        self._more_keys: dict[str, set[str]] = {}
         self._table = QTableWidget(0, 4, self)
         self._table.setHorizontalHeaderLabels([txt.MODELS, "", txt.TIME, ""])
         self._table.verticalHeader().setVisible(False)
@@ -61,7 +68,7 @@ class ModelsPanel(QWidget):
         self._table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self._table.itemSelectionChanged.connect(self.row_chosen)
-        self._table.itemChanged.connect(lambda _item: self.row_chosen.emit())
+        self._table.itemChanged.connect(self._on_item_changed)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self._table)
@@ -70,36 +77,75 @@ class ModelsPanel(QWidget):
         self._empty.setWordWrap(True)
         layout.addWidget(self._empty)
 
-    def show_candidates(self, candidates: Sequence[Candidate], labels: Mapping[str, str]) -> None:
-        """Fill the list with *candidates*, naming each by its model in *labels*."""
+    def show_candidates(
+        self,
+        candidates: Sequence[Candidate],
+        labels: Mapping[str, str],
+        *,
+        own_key: str = "",
+        keep_ticks: bool = False,
+    ) -> None:
+        """Fill the list with *candidates*, naming each by its model in *labels*.
+
+        *own_key* is the key of the document's own proofreading: when no candidate has it, it gets
+        a row of its own.  *keep_ticks* leaves the rows that stay as the teacher ticked them, with the other keys
+        their answers are stored under.
+        """
+        ticks = {key: self._is_ticked(row) for key, row in self._rows.items()} if keep_ticks else {}
         self._rows.clear()
         self._labels = dict(labels)
         self._answered = {candidate.key for candidate in candidates if candidate.done}
         self._own = {candidate.key for candidate in candidates if candidate.own}
         self._running = set()
-        self._table.setRowCount(0)
-        for candidate in candidates:
-            self._add(candidate)
+        if not keep_ticks:
+            self._more_keys = {}
+        self._table.blockSignals(True)
+        try:
+            self._table.setRowCount(0)
+            for candidate in candidates:
+                self._add(
+                    candidate.key,
+                    candidate,
+                    ticked=ticks.get(candidate.key, candidate.done),
+                )
+            if own_key and own_key not in self._rows:
+                self._answered.add(own_key)
+                self._own.add(own_key)
+                self._add(own_key, None, ticked=ticks.get(own_key, True))
+        finally:
+            self._table.blockSignals(False)
         self._table.resizeColumnsToContents()
-        self._empty.setVisible(not candidates)
+        self._empty.setVisible(not self._rows)
 
-    def _add(self, candidate: Candidate) -> None:
-        """Add one candidate as a row, ticked unless it is done already."""
+    def _add(self, key: str, candidate: Candidate | None, *, ticked: bool) -> None:
+        """Add the row of *key*; without a *candidate* it is the document's own proofreading."""
         row = self._table.rowCount()
         self._table.insertRow(row)
-        name = QTableWidgetItem(candidate.model)
+        name = QTableWidgetItem(candidate.model if candidate else txt.OWN_VERSION)
         name.setFlags(
             Qt.ItemFlag.ItemIsEnabled
             | Qt.ItemFlag.ItemIsSelectable
             | Qt.ItemFlag.ItemIsUserCheckable
         )
-        name.setCheckState(Qt.CheckState.Unchecked if candidate.done else Qt.CheckState.Checked)
+        name.setCheckState(Qt.CheckState.Checked if ticked else Qt.CheckState.Unchecked)
         self._table.setItem(row, _NAME, name)
-        self._table.setItem(row, _ROLE, QTableWidgetItem(self._role(candidate)))
-        self._table.setItem(row, _TIME, QTableWidgetItem(self._time(candidate)))
-        state = QTableWidgetItem(self._state(candidate))
+        role = self._role(candidate) if candidate else ""
+        self._table.setItem(row, _ROLE, QTableWidgetItem(role))
+        estimated = self._time(candidate) if candidate else ""
+        self._table.setItem(row, _TIME, QTableWidgetItem(estimated))
+        state = QTableWidgetItem(self._state(candidate) if candidate else txt.ANSWERED)
         self._table.setItem(row, _STATE, state)
-        self._rows[candidate.key] = ModelRow(candidate=candidate, name=name, state=state)
+        self._rows[key] = ModelRow(candidate=candidate, name=name, state=state)
+
+    def _on_item_changed(self, item: QTableWidgetItem) -> None:
+        """Follow a changed cell: the footer always, the tabs when it is a tick."""
+        self.row_chosen.emit()
+        if item.column() == _NAME:
+            self.ticks_changed.emit()
+
+    @staticmethod
+    def _is_ticked(row: ModelRow) -> bool:
+        return row.name.checkState() is Qt.CheckState.Checked
 
     @staticmethod
     def _state(candidate: Candidate) -> str:
@@ -142,9 +188,26 @@ class ModelsPanel(QWidget):
         """Return the ticked models that have not answered yet, in the order of the list."""
         return tuple(
             row.candidate
-            for row in self._rows.values()
-            if row.name.checkState() is Qt.CheckState.Checked and not row.candidate.done
+            for key, row in self._rows.items()
+            if row.candidate is not None and self._is_ticked(row) and key not in self._answered
         )
+
+    def shown_keys(self) -> frozenset[str]:
+        """Return the keys of the answers the teacher wants compared: those of the ticked rows."""
+        return frozenset(
+            found
+            for key, row in self._rows.items()
+            if self._is_ticked(row)
+            for found in (key, *self._more_keys.get(key, ()))
+        )
+
+    def add_answer_key(self, key: str, answer_key: str) -> None:
+        """Count an answer stored under *answer_key* as one of the row *key*.
+
+        The settings may have changed since the list was made, so an answer can have another key.
+        """
+        if answer_key != key:
+            self._more_keys.setdefault(key, set()).add(answer_key)
 
     def chosen(self) -> Candidate | None:
         """Return the model of the selected row, or ``None`` when no row is selected."""
@@ -175,8 +238,10 @@ class ModelsPanel(QWidget):
         """
         for key in list(self._running):
             row = self._rows.get(key)
-            if row is not None:
-                row.state.setText(self._state(row.candidate))
+            if row is None or row.candidate is None:
+                continue
+            answered = key in self._answered and not row.candidate.own
+            row.state.setText(txt.ANSWERED if answered else self._state(row.candidate))
         self._running.clear()
 
     def own(self, key: str) -> bool:
@@ -188,8 +253,8 @@ class ModelsPanel(QWidget):
         return key in self._answered
 
     def mark_done(self, key: str) -> None:
-        """Show the model of *key* as answered, so running it again is a choice of its own."""
+        """Show the model of *key* as answered and compare it; asking again is a choice of its own."""
         row = self._rows.get(key)
         if row is not None:
             self._answered.add(key)
-            row.name.setCheckState(Qt.CheckState.Unchecked)
+            row.name.setCheckState(Qt.CheckState.Checked)

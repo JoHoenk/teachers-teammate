@@ -14,10 +14,12 @@ from __future__ import annotations
 
 import ast
 from pathlib import Path
+import re
 
 from tools.user_text import inventory
 from tools.user_text.allowlist import ALLOWED
 from tests._repo import repo_root
+from tests.architecture._strings import strings
 
 #: The package that owns every teacher-facing sentence.
 TEXTS = "teachers_teammate/texts"
@@ -101,6 +103,23 @@ def test_an_invariant_raise_is_exempt() -> None:
     source = 'raise RuntimeError("GlobalMemoryStatusEx failed")\n'
 
     assert inventory.scan_source(source, path=path) == []
+
+
+def test_no_sentence_shows_an_escape_sequence() -> None:
+    """
+    Given  every sentence in ``teachers_teammate/texts``
+    When   it is searched for a written-out unicode escape
+    Then   there is none, so no teacher reads ``\\u2026`` where a character belongs
+    """
+    root = repo_root()
+    offenders = [
+        f"  {path.relative_to(root)}  {text!r}"
+        for path in sorted((root / TEXTS).rglob("*.py"))
+        for text in strings(path)
+        if re.search(r"\\u[0-9a-fA-F]{4}", text)
+    ]
+
+    assert not offenders, "Escaped twice:\n" + "\n".join(offenders)
 
 
 def test_only_texts_builds_a_notice() -> None:

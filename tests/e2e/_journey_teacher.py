@@ -1154,6 +1154,7 @@ class TeacherWalk(Walk):
             raise _Failed(f"{setup.compare_model} says it answered already: {rows}")
 
         answer = self._compare_answer_file(image, setup.compare_model)
+        models.item(rows[setup.compare_model][0], 0).setCheckState(Qt.CheckState.Checked)
         self._compare_button(window, _handles.COMPARE_RUN_BUTTON).click()
         self._settle(
             lambda: (

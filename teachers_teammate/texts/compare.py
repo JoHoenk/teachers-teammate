@@ -33,7 +33,7 @@ def model_not_compared(model: str, reason: str) -> str:
 # ── The window ───────────────────────────────────────────────────────────────
 
 #: The Check tab's button beside *Proofread again*, and its tip.
-COMPARE_MODELS = "Compare models\\u2026"
+COMPARE_MODELS = "Compare models\u2026"
 COMPARE_MODELS_TIP = (
     "Ask several writing models about this document's text and see what each of them changed."
 )
@@ -47,14 +47,25 @@ NOT_READ = "This document has not been read yet, so there is no text to compare.
 #: What the header says when the store holds no answer yet.
 NOTHING_STORED = "No model has answered this text yet."
 
+#: What the tabs say when no ticked row holds an answer.
+NOTHING_SHOWN = "No ticked model has answered this text yet."
+
+#: What the *Changes* tab says when the answers leave it without a row.
+NOTHING_CHANGED = "The ticked models changed nothing."
+NOTHING_KEPT = "The filter above hides every change."
+
 #: The document's own request beside the models: ``"1 request"`` or ``"3 requests"``.
+NO_REQUESTS = "no request"
 REQUESTS = "1 request"
 REQUESTS_MANY = "{count} requests"
 
 
 def summary(name: str, words: int, language: str, requests: int) -> str:
     """Return the header's one line: the document, its size, its language and its cost."""
-    cost = REQUESTS if requests <= 1 else REQUESTS_MANY.format(count=requests)
+    if requests > 1:
+        cost = REQUESTS_MANY.format(count=requests)
+    else:
+        cost = REQUESTS if requests == 1 else NO_REQUESTS
     return f"{name} \u00b7 {words} words \u00b7 {language} \u00b7 {cost}"
 
 
@@ -63,8 +74,8 @@ RUN_SELECTED = "Run selected"
 RUN_AGAIN = "Run again"
 STOP = "Stop"
 
-#: What the window's progress line says when nothing is ticked.
-TICK_MODELS = "Tick at least one model to compare."
+#: What the window's progress line says when no ticked model is left to ask.
+TICK_MODELS = "Tick a model that has not answered yet."
 
 TAB_CHANGES = "Changes"
 TAB_SIDE_BY_SIDE = "Side by side"

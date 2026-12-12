@@ -244,10 +244,14 @@ To see which writing model suits your documents, open a document you have read, 
 press **Compare models…** beside **Proofread again** — or use **Tools → Compare proofreading
 models…** and pick the document in the window. Tick the models you want to compare and press **Run selected**.
 
+A tick means the model is compared: the three tabs show the ticked models only, and **Run selected**
+asks the ticked ones that have no answer yet. Models with an answer start ticked, the others
+unticked. Unticking an answer hides it and keeps it.
+
 - **Changes** lists every place a model changed the text: the student's words, what each model wrote
   there, and how many models agree. Choose a row to read what each model said about it.
-- **Side by side** shows the student's sentences beside each model's, with the sentences a model
-  changed marked in colour.
+- **Side by side** shows the student's sentences beside each model's first answer, with the
+  sentences a model changed marked in colour.
 - **Overview** has one column per model: how long the answer took, how many places it changed, how
   many of those the others changed too, how many only it changed, how many it explained, and what
   went wrong.

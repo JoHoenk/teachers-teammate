@@ -43,7 +43,6 @@ from teachers_teammate.gui.settings._ai_service_section import (
     PROOFREADING,
     AiServiceSection,
     AiServiceSpec,
-    PackageOffer,
     Suggestions,
     service_groups,
 )
@@ -64,7 +63,6 @@ from teachers_teammate.gui.settings._ai_setup_page import AiSetupPage
 from teachers_teammate.gui.settings._online_services_page import OnlineServicesPage
 from teachers_teammate.texts import models as models_text
 from teachers_teammate.texts import settings as settings_text
-from teachers_teammate.texts import issues as issues_text
 from teachers_teammate.texts import credentials as creds
 
 from ..fakes.fake_keyring import FakeKeyring
@@ -105,7 +103,7 @@ def _section(
             hardware_profile=profile_setting(hardware_profile),
             ollama_url=str(values.get("ollama_url", DEFAULTS["ollama_url"])),
         ),
-        offer=PackageOffer(open_downloads=open_downloads),
+        open_downloads=open_downloads,
     )
     qtbot.addWidget(section)
     section.load(values)
@@ -384,41 +382,6 @@ def test_the_same_model_tip_follows_the_other_step_live(qtbot, monkeypatch) -> N
 
     page._shared._model.setCurrentText("qwen3.5:9b")
     assert not page._review._same_model_tip_lbl.isHidden()
-
-
-@pytest.mark.gui
-def test_a_missing_package_sends_the_install_to_add_ons(qtbot, monkeypatch) -> None:
-    """
-    Given  Mistral chosen for proofreading while its package is not installed
-    When   the hint's "Install…" is pressed
-    Then   the page asks the window for Add-ons with the Mistral package preselected, and no
-           dialog is opened; after an install the hint is checked again
-    """
-    monkeypatch.setenv("MISTRAL_API_KEY", "k-test")
-    svc = ProviderAppService()
-    svc.missing = {"mistral": "langchain-mistralai"}
-    page = AiModelsPage(settings_context(svc, settings={"correction_provider": "mistral"}))
-    qtbot.addWidget(page)
-    page.load({"correction_provider": "mistral"})
-    page.show()
-    hint = page._shared._package_hint
-    assert issues_text.PACKAGE_MISSING.format(name="Mistral") in hint.message()
-    requests: list[tuple] = []
-    page.navigate_requested.connect(lambda *args: requests.append(args))
-
-    hint._button.click()
-
-    assert requests == [
-        (
-            SettingsPage.ADDONS,
-            FOCUS_LOCAL_MODELS,
-            [InstallItem(InstallKind.PROVIDER, "mistral")],
-        )
-    ]
-
-    svc.missing = {}  # the user installed it
-    page.on_packages_changed()
-    assert hint.isHidden()
 
 
 @pytest.mark.gui
@@ -2270,52 +2233,6 @@ def test_the_ollama_hint_comes_back_when_ollama_does_not_answer(qtbot) -> None:
     assert not section._guidance.isHidden()
 
 
-@pytest.mark.gui
-def test_a_missing_provider_package_offers_the_install_in_add_ons(qtbot, monkeypatch) -> None:
-    """
-    Given  Mistral is chosen while its package is not installed, and Add-ons can be reached
-    When   the section is shown and the Install button is pressed
-    Then   the hint says Mistral support is not installed yet (no "download the full release"),
-           Add-ons is asked for with the Mistral package, and once the package is installed
-           and the window reports it, the hint is gone
-    """
-    monkeypatch.setenv("MISTRAL_API_KEY", "k-test")
-    svc = ProviderAppService()
-    svc.missing = {"mistral": "langchain-mistralai"}
-    opened: list[list[str]] = []
-    section = _proofreading(
-        qtbot,
-        svc,
-        {"correction_provider": "mistral"},
-        open_downloads=lambda preselect, parent: opened.append(list(preselect)),
-    )
-    section.show()
-    hint = section._package_hint
-    assert issues_text.PACKAGE_MISSING.format(name="Mistral") in hint.message()
-    assert "full-featured release" not in hint.message()
-
-    hint._button.click()
-    assert opened == [[InstallItem(InstallKind.PROVIDER, "mistral")]]
-
-    svc.missing = {}  # the user installed it
-    section.on_packages_changed()
-    assert hint.isHidden()
-
-
-@pytest.mark.gui
-def test_no_install_hint_when_the_package_is_installed(qtbot, monkeypatch) -> None:
-    """
-    Given  a provider whose package is installed
-    When   the section is shown
-    Then   no install hint appears
-    """
-    monkeypatch.setenv("MISTRAL_API_KEY", "k-test")
-    section = _proofreading(qtbot, ProviderAppService(), {"correction_provider": "mistral"})
-    section.show()
-
-    assert section._package_hint.isHidden()
-
-
 # ── model guidance in the section ──────────────────────────────────────────────
 
 
@@ -2920,11 +2837,11 @@ def test_the_service_list_shows_every_service_grouped_by_where_it_runs(
     """
     Given  four services: Ollama, Mistral (EU), Mistral (declares no region) and OpenAI
     When   the grouped list is built without any key, and then for another server address where
-           Mistral misses its package and OpenAI has a key
+           OpenAI has a key
     Then   all four are listed, in the order own computer · EU · everything else, sorted by name
            inside a group, "outside the EU" also for the service that declares no region, the
-           services that need a key say so, the place is written before what is missing, and
-           another address turns "this computer" into "own server"
+           services that need a key say so, and another address turns "this computer" into
+           "own server"
     """
     groups = service_groups(ai_services_of(ProviderAppService()), DEFAULTS["ollama_url"])
 
@@ -2944,12 +2861,11 @@ def test_the_service_list_shows_every_service_grouped_by_where_it_runs(
     ]
 
     service = ProviderAppService()
-    service.missing = {"mistral": "langchain-mistralai"}
     monkeypatch.setenv("OPENAI_API_KEY", "sk-x")
     elsewhere = service_groups(ai_services_of(service), "http://192.168.1.50:11434")
 
     texts = dict(item for group in _service_texts(elsewhere) for item in group)
-    assert texts["Mistral"] == "outside the EU · not installed · key needed"
+    assert texts["Mistral"] == "outside the EU · key needed"
     assert texts["OpenAI (ChatGPT)"] == "outside the EU"
     assert texts["Ollama"] == "own server"
 
@@ -2982,28 +2898,22 @@ def test_the_saved_service_is_selected_by_its_id(qtbot, no_keys) -> None:
 
 
 @pytest.mark.gui
-def test_the_service_marks_follow_a_key_a_package_and_the_server(qtbot, no_keys) -> None:
+def test_the_service_marks_follow_a_key_and_the_server(qtbot, no_keys) -> None:
     """
-    Given  a section with Mistral (EU) chosen, without a key and without its package
-    When   a key is committed, the package gets installed, and another server is entered
-    Then   "key needed" goes, "not installed" goes, and "this computer" becomes "own server"
+    Given  a section with Mistral (EU) chosen and no key
+    When   a key is committed and another server is entered
+    Then   "key needed" goes, and "this computer" becomes "own server"
     """
-    service = ProviderAppService()
-    service.missing = {"mistral_eu": "langchain-mistralai"}
-    section = _proofreading(qtbot, service, {"correction_provider": "mistral_eu"})
+    section = _proofreading(qtbot, ProviderAppService(), {"correction_provider": "mistral_eu"})
 
     def label(provider_id: str) -> str:
         return str(
             section._provider.itemData(section._provider.findData(provider_id), ITEM_LABEL_ROLE)
         )
 
-    assert label("mistral_eu") == "EU · not installed · key needed"
+    assert label("mistral_eu") == "EU · key needed"
 
     commit_key(section.key_row(), "k-test")
-    assert label("mistral_eu") == "EU · not installed"
-
-    service.missing = {}
-    section.on_packages_changed()
     assert label("mistral_eu") == "EU"
 
     section.set_ollama_url("http://192.168.1.50:11434")
@@ -3305,7 +3215,7 @@ def test_a_review_that_is_not_loaded_asks_no_service(qtbot) -> None:
     page = _models_page(qtbot, _ListingService(), _same_model_settings())
 
     page.set_ollama_url("http://192.168.1.50:11434")
-    page.on_packages_changed()
+    page.on_downloads_finished()
 
     assert page._review._busy.isHidden()
     assert page._review._guidance._models == []
@@ -3544,7 +3454,7 @@ def test_without_name_detection_the_line_offers_the_install(qtbot, monkeypatch) 
     ]
 
     service.anonymizer_ready = True
-    page.on_packages_changed()
+    page.on_downloads_finished()
     qtbot.waitUntil(lambda: page._privacy_state is PrivacyLineState.WILL_TURN_ON, timeout=5000)
     assert page.turn_on_anonymization()
 
@@ -3774,42 +3684,6 @@ def test_ticking_the_override_changes_nothing_when_no_model_is_chosen(qtbot) -> 
     assert before["evaluate_model"] == DummyAppService().default_model(
         before["correction_provider"]
     )
-
-
-class _CountingService(ProviderAppService):
-    """Counts how often a package is looked for (each look scans the import path)."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.package_looks = 0
-
-    def missing_provider_package(self, provider: str) -> str | None:
-        self.package_looks += 1
-        return super().missing_provider_package(provider)
-
-
-@pytest.mark.gui
-def test_a_key_change_does_not_look_for_packages_again(qtbot, no_keys) -> None:
-    """
-    Given  a loaded section
-    When   a key is committed, and then a package install finishes
-    Then   only the install looks for the packages again
-    """
-    service = _CountingService()
-    section = _proofreading(qtbot, service, {"correction_provider": "mistral_eu"})
-    looks = service.package_looks
-
-    commit_key(section.key_row(), "k-test")
-    assert section.provider() == "mistral_eu"
-    assert "key needed" not in str(
-        section._provider.itemData(section._provider.findData("mistral_eu"), ITEM_LABEL_ROLE)
-    )
-    after_key = service.package_looks
-    section.on_packages_changed()
-    drain(qtbot)  # the lists the install asks for have arrived
-
-    assert after_key - looks <= 2  # the one provider asked about when the key row retargets
-    assert service.package_looks - after_key >= len(service.list_providers())
 
 
 @pytest.mark.gui

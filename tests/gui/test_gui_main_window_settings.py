@@ -50,11 +50,7 @@ from teachers_teammate.gui._settings_file import SettingsFile
 from teachers_teammate.gui._setup_launcher import SetupLauncher
 from teachers_teammate.domain.run_events import FileDone, FileSeconds, FileStarted, RunFinished
 from teachers_teammate.gui.settings import SettingsPage, SettingsResult
-from teachers_teammate.gui.settings._page import (
-    FOCUS_LOCAL_MODELS,
-    FOCUS_ONLINE_SERVICES,
-    FOCUS_PROOFREADING_KEY,
-)
+from teachers_teammate.gui.settings._page import FOCUS_LOCAL_MODELS, FOCUS_PROOFREADING_KEY
 from teachers_teammate.gui.settings._window import SUB_PAGES
 from teachers_teammate.domain.run_summary import (
     FileOutcome,
@@ -1571,30 +1567,6 @@ def test_missing_model_dialog_opens_addons_with_models_preselected(
         InstallItem(InstallKind.OLLAMA, "qwen3-vl:8b"),
         InstallItem(InstallKind.OLLAMA, "qwen3.5:9b"),
     ]
-
-
-@pytest.mark.gui
-def test_the_panels_dependency_guard_opens_addons_with_its_focus(
-    main_window, driver, monkeypatch
-) -> None:
-    """
-    Given  the config panel's dependency guard asking for the name-detection add-on
-    When   the panel emits open_settings_requested for Add-ons
-    Then   Settings opens on Add-ons with that focus and entries
-    """
-    scripted = install_scripted_settings_window(monkeypatch, accepted=False)
-
-    driver.config_panel().open_settings_requested.emit(
-        SettingsPage.ADDONS,
-        FOCUS_ONLINE_SERVICES,
-        [InstallItem(InstallKind.PROVIDER, "mistral")],
-    )
-
-    assert len(scripted.instances) == 1
-    window = scripted.instances[0]
-    assert window.page is SettingsPage.ADDONS
-    assert window.focus == FOCUS_ONLINE_SERVICES
-    assert window.preselect == [InstallItem(InstallKind.PROVIDER, "mistral")]
 
 
 @pytest.mark.gui

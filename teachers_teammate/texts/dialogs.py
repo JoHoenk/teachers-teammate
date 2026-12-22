@@ -344,15 +344,6 @@ def copy_failed(reason: str) -> Notice:
     return Notice("Copy", reason, NoticeKind.WARNING)
 
 
-def spacy_not_installed() -> Notice:
-    """Tell the teacher that a name detection model needs spaCy first."""
-    return Notice(
-        "spaCy not installed",
-        "spaCy must be installed before you can download a model.\n\n"
-        f"Install it under {WHERE_ADDONS} (Name detection) first.",
-    )
-
-
 def stage_warning(message: str) -> Notice:
     """Tell the teacher what a step warned about for one document."""
     return Notice("Stage Warning", message, NoticeKind.WARNING)

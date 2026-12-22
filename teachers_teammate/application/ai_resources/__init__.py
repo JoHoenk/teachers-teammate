@@ -8,7 +8,7 @@ One package answers what the app does to get, keep and choose AI resources, in s
   :class:`ProviderModels`.
 * :mod:`._offers` — the list of AI services a picker shows, grouped by where each runs,
   :class:`ServiceOffers`.
-* :mod:`._downloads` — the add-on packages, :class:`AddonService`, and the engines of text
+* :mod:`._downloads` — the model downloads, :class:`AddonService`, and the engines of text
   recognition, :class:`ReaderService`.
 * :mod:`._advice` — what this computer makes of a model, :class:`ModelRecommendationService`, and
   the context choice it answers.

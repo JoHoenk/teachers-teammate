@@ -9,8 +9,8 @@ def test_main_starts_the_process_before_the_command_runs(monkeypatch) -> None:
     """
     Given  main() with no services handed in
     When   it is called
-    Then   the add-on folder and the log start first, the command then runs over the app's
-           services, and the process exits with the command's code
+    Then   the log starts first, the command then runs over the app's services, and the
+           process exits with the command's code
     """
     import teachers_teammate.cli_composition as mod  # noqa: PLC0415
 
@@ -18,7 +18,7 @@ def test_main_starts_the_process_before_the_command_runs(monkeypatch) -> None:
     app_service = object()
     handed: dict[str, object] = {}
 
-    monkeypatch.setattr(mod, "inject_addon_packages_dir", lambda: calls.append("inject"))
+    monkeypatch.setattr(mod, "remove_retired_addon_folders", lambda: calls.append("retired"))
     monkeypatch.setattr(mod, "start_logging", lambda **_kwargs: calls.append("log"))
     monkeypatch.setattr(
         mod, "build_cli_app_service", lambda: (calls.append("services"), app_service)[1]
@@ -37,7 +37,7 @@ def test_main_starts_the_process_before_the_command_runs(monkeypatch) -> None:
 
     mod.main(argv=["--help"], exit_fn=codes.append)
 
-    assert calls == ["inject", "log", "services", "command"]
+    assert calls == ["retired", "log", "services", "command"]
     assert codes == [3]
     assert handed["argv"] == ["--help"]
     assert handed["services"] is app_service
@@ -54,7 +54,7 @@ def test_main_prints_the_version_before_anything_starts(monkeypatch, capsys) -> 
     def _not_reached(*_args: object, **_kwargs: object) -> None:
         raise AssertionError("--version must not start anything")
 
-    monkeypatch.setattr(mod, "inject_addon_packages_dir", _not_reached)
+    monkeypatch.setattr(mod, "remove_retired_addon_folders", _not_reached)
     monkeypatch.setattr(mod, "start_logging", _not_reached)
     monkeypatch.setattr(mod, "build_cli_app_service", _not_reached)
 

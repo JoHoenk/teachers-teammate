@@ -21,7 +21,6 @@ from teachers_teammate.composition import (
 )
 from teachers_teammate.application.documents import DocumentCommands
 from teachers_teammate.application.ports import (
-    AddonPackages,
     HardwareProbe,
     OllamaProgram,
     OllamaServer,
@@ -88,13 +87,12 @@ def _make_svc(  # one keyword per part a test replaces
     ollama: OllamaServer | None = None,
     program: OllamaProgram | None = None,
     server_discovery: ServerDiscovery | None = None,
-    addons: AddonPackages | None = None,
 ) -> AppServices:
     """Return the services over a computer nothing is probed from unless a test scripts one."""
     return _build_services(
         inputs=inputs or _input_reader_of(),
         result_cache=result_cache or FakeResultCache(_empty_store()),
-        files=FileParts(models=model_store or _DEFAULT_STORE, addons=addons),
+        files=FileParts(models=model_store or _DEFAULT_STORE),
         hardware=hardware if hardware is not None else FakeHardwareProbe(),
         ollama=OllamaParts(
             server=ollama,

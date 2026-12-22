@@ -144,8 +144,6 @@ Dependencies point inward: domain ← application ← infrastructure, presentati
   ports are `fake_ollama_server.py:FakeOllamaServer`, `fake_ollama_program.py:FakeOllamaProgram`
   and `fake_server_discovery.py:FakeServerDiscovery`, with `service_over()` to hand them to the
   real service. Extend them, never write a second one or monkeypatch `OllamaClient`.
-- Only `langchain-core` is installed under Bazel: simulate a missing provider with
-  `patch.dict(sys.modules, {"langchain_anthropic": None})` and expect `RuntimeError`.
 - A double of a port lives in `tests/fakes/`, typed as its Protocol. A service test hands it to
   `build_app_services()`; it never patches the adapter's module.
 - A run's narrative in a test is `tests/fakes/recorded_events.py:RecordedEvents`; a test checks

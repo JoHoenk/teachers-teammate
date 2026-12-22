@@ -92,11 +92,6 @@ A failed file is never a dialog. The row says why (`_results_table._warning_text
 end-of-run line and the tray count the failures. A run with every file failed leaves the teacher
 one line, not thirty boxes.
 
-An installer keeps a pane of its own, but it shows progress — pip's output. When pip fails, the
-last twenty lines of it go to the log at WARNING (`addon_pip.PIP_FAILURE_LINES`), since the
-pane closes with the dialog. That is the child process's output, not the error: the handler
-still logs the error once.
-
 ## Where an event goes
 
 | Kind | Example | Teacher sees | Log |

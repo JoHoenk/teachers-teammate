@@ -11,8 +11,8 @@ What is replaced, each at the narrowest seam:
 
 * Ollama — :class:`~tests.fakes.fake_ollama.FakeOllama` on one loopback port, so a server on the
   developer's computer cannot answer instead.
-* pip and the name models — recording stubs on the service's ``install_packages`` and on
-  ``download_name_models``: the real downloads have their own tests and need the network.
+* The name models — a recording stub on the service's ``download_name_models``: the real
+  download has its own tests and needs the network.
 * What the model store holds — a :class:`ModelStore` under ``tmp_path`` with a ``bundled_root``
   that does not exist, so a ``_models`` folder left by a local build cannot change the setup plan.
 * The computer — ``hardware_profile = "16gb"``, a fixed free disk and a fixed memory, so the
@@ -121,20 +121,13 @@ def wait_until(qtbot: Any, condition: Callable[[], bool], message: str) -> None:
 class Downloads:
     """What the install round asked for, instead of really downloading it.
 
-    The real pip installs, spaCy models and model files have their own tests and need the
-    network; here only *that* they were asked for matters.
+    The real model downloads have their own tests and need the network; here only *that* they
+    were asked for matters.
     """
 
     def __init__(self) -> None:
-        #: The pip package lists the round installed, in order.
-        self.packages: list[list[str]] = []
         #: The name-detection models the round downloaded, in order.
         self.name_models: list[str] = []
-
-    def install_packages(self, packages: list[str], progress_cb: Callable[[str], None]) -> None:
-        """Record the packages and report them as installed."""
-        self.packages.append(list(packages))
-        progress_cb(f"installed {', '.join(packages)}")
 
     def download_name_models(
         self,
@@ -390,9 +383,6 @@ class Walkthrough:
             ),
         )
         self.service = self.services.run
-        monkeypatch.setattr(
-            self.services.addons, "install_packages", self.downloads.install_packages
-        )
         # The computer's language is not the machine's: the extra names language is the same everywhere.
         monkeypatch.setattr(AnonymizationService, "system_spacy_model", lambda _service: None)
         monkeypatch.setattr(
@@ -892,25 +882,19 @@ def test_s8_cancel_on_a_first_start_leaves_a_working_setup(walkthrough, monkeypa
     assert walk.fake.pulled == []
 
 
-# ── S7: an online service whose package is missing ────────────────────────────
+# ── S7: an online service needs only its key ──────────────────────────────────
 
 
-def test_s7_an_online_service_installs_its_package_and_keeps_the_key(
-    walkthrough, monkeypatch, credential_file
-) -> None:
+@pytest.mark.criterion("Ready_After_Install_Reaches_Every_Online_Service")
+def test_s7_an_online_service_needs_only_its_key(walkthrough, monkeypatch, credential_file) -> None:
     """
-    Given  a computer without the package the online proofreading needs
+    Given  a computer whose proofreading is to run in an online service
     When   the teacher answers typed texts, picks that service, types its key and ticks
            "remove names"
-    Then   the package is installed, the service and its model are saved, and the key is kept
-           in the credential store
+    Then   nothing is installed, the service and its model are saved, and the key is kept in
+           the credential store
     """
     walk = walkthrough()
-    monkeypatch.setattr(
-        walk.services.providers,
-        "missing_provider_package",
-        lambda provider: "langchain-mistralai" if provider == "mistral" else None,
-    )
     monkeypatch.setattr(
         walk.services.anonymization,
         "list_installed_spacy_models",
@@ -934,10 +918,10 @@ def test_s7_an_online_service_installs_its_package_and_keeps_the_key(
 
     driver = walk.run(script)
 
-    assert walk.downloads.packages == [["langchain-mistralai"]]
+    assert walk.downloads.name_models == []
     saved = walk.saved_settings()
     assert saved["correction_provider"] == PROVIDER
     assert saved["correction_model"] == MODEL
     assert saved["anonymization_enabled"] is True
     assert credential_file.get("MISTRAL_API_KEY") == KEY
-    assert set(driver.rows.values()) == {DONE_DONE}
+    assert driver.rows == {}  # nothing to install, so the Done page lists nothing

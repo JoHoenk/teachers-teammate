@@ -14,11 +14,11 @@
 #
 # apt resolves Depends, so a library missing from the control file fails here rather than on a
 # user's machine. The upgrade from the newest release comes first, because it is the one path a
-# fresh install never takes: the old version walks its own window and installs an add-on, and
-# the new one opens what that left (--after-upgrade). Then the xcb plugin, the launcher, the
-# smoke test, the teacher's walk, the keys walk, the same walk on Wayland, and the
-# remove/purge pair. Not a real desktop (no window manager): that stays on
-# the VM list, and the walkthrough brings the one font its window needs.
+# fresh install never takes: the old version walks its own window, and the new one opens what
+# that left (--after-upgrade). Then the xcb plugin, the launcher, the smoke test, the teacher's
+# walk, the keys walk, the same walk on Wayland, and the remove/purge pair. Not a real desktop
+# (no window manager): that stays on the VM list, and the walkthrough brings the one font its
+# window needs.
 #
 # CI runs this script (build_artifacts.yml, job install-linux); nothing else is in the workflow.
 
@@ -78,14 +78,6 @@ docker run --rm \
         cat /smoke/e2e-old.json || true
         exit 1
     fi
-    # The name-detection add-on, installed the way that version installs it: with its own pip and
-    # no constraints, so the packages it shares with the app are the newest ones, not the ones
-    # this app was built with. An update over that folder makes it outdated, which is the branch
-    # only the installed app can reach. Both versions keep their add-ons in the data folder
-    # platformdirs names, so the new app finds the folder the old one filled.
-    teachers-teammate --_pip_install_mode install \
-        --target "${HOME}/.local/share/teachers_teammate/packages" --prefer-binary spacy
-
     # A test build is older than anything published: apt has to be told, as the Windows
     # installer needs /ALLOWDOWNGRADE.
     apt-get update -qq

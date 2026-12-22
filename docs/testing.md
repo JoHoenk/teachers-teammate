@@ -207,9 +207,6 @@ against the SHA-256 written in the workflow, and runs that test against it. It b
   every search.  `tests/fakes/fake_ollama_server.py:service_over` puts the app's server service
   over them, so a service test keeps the real memory and policy.  `FakeHardwareProbe` answers for
   this computer, `FakeReleaseFeed` for the release feed.
-- **Optional packages:** under Bazel only `langchain-core` is installed. Mock provider imports with
-  `patch.dict(sys.modules, {...})`; `{"langchain_anthropic": None}` simulates a missing one and
-  `create()` raises `RuntimeError` ("is not installed").
 - **Proofreading step:** a pipeline test that scripts the corrector's answers hands in
   `tests/fakes/fake_corrector.py:FakeCorrector` through `proofreading_factory(corrector)`, which
   also stands in for the LangChain model; it records the texts it was asked for. A test of the exchange itself runs the real corrector against `FakeOllama`.
@@ -317,26 +314,24 @@ always made; the result says which journey was walked.
 | Journey | Needs | Where it runs |
 | --- | --- | --- |
 | `teacher` | `reader_models`, `proofreading` | the gate, every bundle build, every install job |
-| `upgrade` | `reader_models`, `network` | the gate, every install job after the update |
+| `upgrade` | `reader_models` | the gate, every install job after the update |
 | `privacy` | `proofreading` | the gate, every bundle build |
-| `names` | `proofreading`, `name_model`, `network` | the gate, every bundle build |
+| `names` | `proofreading`, `name_model` | the gate, every bundle build |
 | `keys` | `secret_store` | the install jobs |
 | `maintenance` | `proofreading` | the gate, every bundle build |
 | `worksheets` | `proofreading` | the gate, every bundle build |
 | `setup` | `proofreading` | the gate, every bundle build |
 
 A *need* is what the machine has to have: the reader models of `tests/conftest.py`, a server that
-proofreads, the name model `xx_ent_wiki_sm`, or the network an add-on install reads. Which criterion
-sits on which step is a journey's `CRITERIA`; {doc}`Test Specifications by Use Case <test_specs>`
-lists the steps (`<journey>/<step>`) by requirement. The name model's wheel goes onto the path of the
-walk, so the `privacy` journey checks it against the digest `MODULE.bazel` pins before it unpacks it.
+proofreads, the name model `xx_ent_wiki_sm`. Which criterion sits on which step is a journey's
+`CRITERIA`; {doc}`Test Specifications by Use Case <test_specs>` lists the steps
+(`<journey>/<step>`) by requirement. The name model's wheel goes onto the path of the walk, so the
+`privacy` journey checks it against the digest `MODULE.bazel` pins before it unpacks it.
 
-The `names` journey hides names, so it needs spaCy and that model. A checkout has spaCy from the
-`privacy` extra; a bundle carries no add-on at all, and its script runs without the teacher's add-on
-folder (`frozen_entry.py` leaves it out). There the walk installs the add-on into a folder of its own
-with the bundle's own pip — the one download the journey makes, which is why its `needs` name the
-network — and unpacks the model's wheel from the path `SPACY_XX_ENT_WIKI_SM` names. Nothing of the
-teacher's add-on folder is read or written.
+The `names` journey hides names, so it needs spaCy and that model. Both come with the app: a
+checkout has spaCy from `[project] dependencies` and unpacks the pinned model wheels through
+`conftest.name_models_store()`, a bundle carries the five bundled models and spaCy in its own
+files. The walk makes no download and installs nothing.
 
 **Guards.** An unexpected dialog is declined and recorded; an unexpected window is closed and
 recorded with its title and text; an exception in a slot fails its step; warnings and Qt messages
@@ -386,10 +381,10 @@ is `FakeOllama` in a process of its own, and `--proofreading <file>` points the 
 The `setup` journey is the one walk without a settings file: the app has seen neither a
 configuration nor a version, so the assistant opens by itself. Its pages are read, *Cancel* leaves
 nothing pulled, and a set up from the menu pulls the writing model from the stand-in — the journey
-answers "typed texts", so the stand-in serves no installed model and nothing is pip-installed. *Run
+answers "typed texts", so the stand-in serves no installed model and nothing is downloaded. *Run
 again* starts from the answers the assistant wrote. The settings then show a computer type that is
-still there after a restart and in the assistant too, the reading and writing models the add-ons
-list, and an output folder that cannot be made, reported before a page is read.
+still there after a restart and in the assistant too, the reading and writing models the model list
+offers, and an output folder that cannot be made, reported before a page is read.
 
 Three of its checks follow the machine rather than the app. The notice a first start gives about
 the models waits for hardware detection, so the step takes it as it comes. A system that names no
@@ -420,9 +415,9 @@ starts, leaving no `e2e.json`. On a Wayland desktop Qt follows `WAYLAND_DISPLAY`
 
 The walk makes its own temporary folder and removes it at the end. `--root <dir>` runs it in a
 folder of yours instead, and `--keep` leaves that folder as the walk left it (settings file,
-documents, stored results, add-on folder, log), which is what a failed walk or an upgrade is looked
-into with. Without `--keep` the walk removes only a folder it made itself; one that exists already,
-such as the data root an earlier version left, is never removed.
+documents, stored results, log), which is what a failed walk or an upgrade is looked into with.
+Without `--keep` the walk removes only a folder it made itself; one that exists already, such as the
+data root an earlier version left, is never removed.
 
 ### Over the data an earlier version left
 
@@ -435,11 +430,11 @@ log holds an `ERROR` line or a traceback, or when the settings file lost a value
 result comes back unless `READER_VERSION` or `AUTO_VERSION` asks for a new reading; a review that no
 longer fits is dropped with a warning, as everywhere else.
 
-The add-on folder is the one the old version filled: a folder the update made outdated shows
-`ADDONS_OUTDATED` in readiness, and the walk clicks *Update add-ons* on the Settings window's
-Add-ons page and requires the banner to go. That click installs from the network, so this walk
-needs one. `--root` is refused beside `--after-upgrade`: the folder is the old one's, and the walk
-never removes one that was there before.
+The add-on folder is the one the old version filled: the first start after the update removes
+`packages/` and its three staging folders under the app data folder, and the walk requires them
+gone while the documents, the stored results and the settings stay. Nothing waits for an update,
+and this walk needs no network. `--root` is refused beside `--after-upgrade`: the folder is the
+old one's, except for those add-on folders, and the walk never removes one that was there before.
 
 Upgrades are tested from the newest release only, and on Windows from v0.5.6 as well: an older
 version's folder is what that release left, not a chain of them.
@@ -495,14 +490,14 @@ stop point; a container and WSL have none, and the step is recorded as skipped. 
 the lock to a process outside a desktop session, so the Linux build machine grants it to the
 runner's user with a polkit rule, and its job fails when the reading says skipped.
 
-Each of the three install jobs also upgrades from the newest published release. Before the update,
-that release walks its own window with the walkthrough of its tag
-(`latest_release.py walkthrough`), `--root <dir> --keep`, and installs the name-detection add-on
-with its own pip, which the update then finds outdated. After the update the installed copy walks
-that folder with `--after-upgrade`, before the uninstaller removes the data. A release's walk has
-to leave its documents and their results behind; the upgrade walk fails when it finds none.
-The walk ends on a corrected text and names it in `walk-corrections.json`; the upgrade walk fails
-when that correction is gone, and records a release that left no such file.
+Each of the three install jobs also upgrades from the newest published release. Before the
+update, that release walks its own window with the walkthrough of its tag
+(`latest_release.py walkthrough`) and `--root <dir> --keep`, so the folder it filled stays for the
+new version. After the update the installed copy walks that folder with `--after-upgrade`, before
+the uninstaller removes the data. A release's walk has to leave its documents and their results
+behind; the upgrade walk fails when it finds none. The walk ends on a corrected text and names it
+in `walk-corrections.json`; the upgrade walk fails when that correction is gone, and records a
+release that left no such file.
 
 Each walk writes one result file per journey, `e2e-<journey>.json` with its `-shots/`, and every
 job uploads them even on failure (`<prefix>-<platform>-e2e`, or `…-installed-e2e-<image or os>`).

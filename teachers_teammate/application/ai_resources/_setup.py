@@ -23,7 +23,7 @@ from typing import Any
 from ...domain.anonymization import SECONDARY_MODEL_AUTO
 from ...domain.data_location import STAGE_ANONYMIZATION
 from ...domain.hardware_profile import HardwareProfile, profile_setting
-from ...domain.local_models import PRIVACY_ADDON_ID, READER_MODEL_NAME
+from ...domain.local_models import READER_MODEL_NAME
 from ...domain.model_catalog import OLLAMA_CATALOG, ModelCategory, find_spec
 from ...domain.model_fit import (
     DiskVerdict,
@@ -48,7 +48,6 @@ from ...settings_schema import DEFAULTS
 from ..anonymization import AnonymizationService
 from ..correction_options import review_has_own_model
 from ._advice import ModelRecommendationService
-from ._downloads import AddonService
 from ._providers import ProviderService
 from ._servers import OllamaServerService
 
@@ -145,11 +144,8 @@ class SetupFacts:
     free_disk_gb: float | None
     #: "Remove personal info" is ticked in the main window right now.
     removal_on: bool
-    spacy_installed: bool
     #: The spaCy model the document language needs.
     spacy_model: str
-    #: pip name of the online provider's package, or ``""`` when nothing is missing.
-    missing_package: str
     #: The spaCy models that are downloaded (for the extra language's model).
     installed_spacy_models: frozenset[str] = frozenset()
     #: The spaCy model of this computer's language, or ``""`` when it is not known.
@@ -221,7 +217,6 @@ def build_model_choices(
 class DownloadKind(StrEnum):
     """What a planned download is."""
 
-    PACKAGE = "package"
     SPACY_MODEL = "spacy_model"
     OLLAMA_MODEL = "ollama_model"
 
@@ -231,7 +226,7 @@ class PlannedDownload:
     """One download the install round runs."""
 
     kind: DownloadKind
-    #: pip package, spaCy model or Ollama tag.
+    #: spaCy model or Ollama tag.
     name: str
     #: The stage that needs it: ``"ocr"``, ``"correction"`` or ``"anonymization"``.
     stage: str
@@ -510,7 +505,7 @@ def _names_plan(
         stage=STAGE_ANONYMIZATION,
         provider="",
         model=facts.spacy_model,
-        installed=facts.spacy_installed and facts.spacy_model in facts.installed_spacy_models,
+        installed=facts.spacy_model in facts.installed_spacy_models,
         view_only=not removal,
     )
     extra = extra_names_model(answers, facts)
@@ -545,15 +540,7 @@ def _downloads_plan(
 ) -> list[PlannedDownload]:
     """Return the downloads in the order the install round runs them."""
     local_proofreading = place is ProofreadingPlace.LOCAL
-    downloads: list[PlannedDownload] = []
-    # The online service's package is only needed when proofreading goes there.
-    if facts.missing_package and place is ProofreadingPlace.ONLINE:
-        downloads.append(
-            PlannedDownload(
-                kind=DownloadKind.PACKAGE, name=facts.missing_package, stage=Stage.CORRECTION
-            )
-        )
-    downloads += _name_model_downloads(facts, names_wanted=names_wanted, extra_models=extra_models)
+    downloads = _name_model_downloads(facts, names_wanted=names_wanted, extra_models=extra_models)
     proposed = [(reading_tag, Stage.OCR)]
     if local_proofreading:
         proposed.append((correction_model, Stage.CORRECTION))
@@ -578,17 +565,10 @@ def _downloads_plan(
 def _name_model_downloads(
     facts: SetupFacts, *, names_wanted: bool, extra_models: Sequence[str]
 ) -> list[PlannedDownload]:
-    """Return the spaCy package and the name-model files a plan installs, in their order."""
+    """Return the name-model files a plan installs, in their order."""
     wanted = [facts.spacy_model, *extra_models] if names_wanted else []
     missing = [model for model in wanted if model not in facts.installed_spacy_models]
-    if not missing:
-        return []
-    downloads = []
-    if not facts.spacy_installed:
-        downloads.append(
-            PlannedDownload(kind=DownloadKind.PACKAGE, name="spacy", stage=STAGE_ANONYMIZATION)
-        )
-    return downloads + [
+    return [
         PlannedDownload(
             kind=DownloadKind.SPACY_MODEL,
             name=model,
@@ -707,7 +687,6 @@ class SetupService:
         providers: ProviderService,
         recommendations: ModelRecommendationService,
         anonymization: AnonymizationService,
-        addons: AddonService,
         computer: ThisComputer,
     ) -> None:
         self._ollama = ollama
@@ -715,7 +694,6 @@ class SetupService:
         self._providers = providers
         self._recommendations = recommendations
         self._anonymization = anonymization
-        self._addons = addons
 
     # ── What the setup plan needs to know ─────────────────────────────────
 
@@ -741,15 +719,9 @@ class SetupService:
             installed_tags=(frozenset(self._ollama.snapshot(url).tags) if running else frozenset()),
             free_disk_gb=self._ollama.free_disk_gb() if local else None,
             removal_on=bool(current.get("anonymization_enabled")),
-            spacy_installed=self._addons.is_addon_available(PRIVACY_ADDON_ID),
             spacy_model=self._anonymization.spacy_model_for_language(answers.language),
             installed_spacy_models=frozenset(self._anonymization.list_installed_spacy_models()),
             system_spacy_model=self._anonymization.system_spacy_model() or "",
-            missing_package=(
-                self._providers.missing_provider_package(answers.online_choice[0]) or ""
-                if answers.proofreading is ProofreadingPlace.ONLINE
-                else ""
-            ),
         )
 
     def system_language(self) -> str | None:

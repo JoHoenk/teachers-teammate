@@ -89,6 +89,11 @@ class FakeGuiService(LocalDataFlowStub):
         """Answer as the installed app does: it carries the bundled models."""
         return BUNDLED_NAME_MODELS
 
+    def license_of(self, part: str) -> str | None:
+        """Answer as the bundled inventory does for no part: no licence known."""
+        _ = part
+        return None
+
     # ── OCR discovery queries (settings dialogs, OcrConfigSelector) ──────────
     def list_providers(self) -> list[str]:
         return ["ollama", "openai"]
@@ -339,9 +344,7 @@ def neutralize_gui_threads(monkeypatch: Any) -> None:
 
     Keeps the smoke harness offline and starts nothing that would outlive the test.
     """
-    monkeypatch.setattr(_install_round._PipInstallThread, "start", lambda self: None)
-
-    # Everything else runs on the shared pool (model lists, spaCy models, the update check,
+    # The background tasks run on the shared pool (model lists, spaCy models, the update check,
     # hardware detection, installed-model checks): do not start any of it in the harness.
     monkeypatch.setattr(LatestTask, "submit", lambda self, fn, on_done: 0)
     monkeypatch.setattr(LatestTask, "submit_streaming", lambda self, fn, on_item, on_done: 0)
@@ -446,7 +449,7 @@ class ScriptedSettingsWindow(QObject):
     """
 
     preprocess_preview_requested = Signal(object)
-    packages_changed = Signal()
+    downloads_finished = Signal()
     addon_installed = Signal(str)
 
     code: ClassVar[int] = 0

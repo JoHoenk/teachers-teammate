@@ -135,17 +135,15 @@ def _choose_online(assistant: SetupAssistant) -> None:
     proofreading._online.setChecked(True)
 
 
-#: The pip package of the OpenAI service, which the setup plan installs.
-OPENAI_PACKAGE = InstallItem(InstallKind.PACKAGE, "langchain-openai")
+#: The name model the done page's round downloads, which the setup plan plans.
+NAME_MODEL = InstallItem(InstallKind.SPACY, "en_core_web_sm")
 
 
 def _round_item(download: PlannedDownload) -> InstallItem:
     """Return the install round's item for a download of the setup plan."""
     if download.kind is DownloadKind.SPACY_MODEL:
         return InstallItem(InstallKind.SPACY, download.name)
-    if download.kind is DownloadKind.OLLAMA_MODEL:
-        return InstallItem(InstallKind.OLLAMA, download.name)
-    return InstallItem(InstallKind.PACKAGE, download.name)
+    return InstallItem(InstallKind.OLLAMA, download.name)
 
 
 # ── Your classes ──────────────────────────────────────────────────────────────
@@ -335,43 +333,6 @@ def test_the_online_section_offers_no_ollama(qtbot) -> None:
     offered = [section._provider.itemData(index) for index in range(section._provider.count())]
     assert "ollama" not in offered
     assert "openai" in offered
-
-
-@pytest.mark.criterion("Runtime_Addon_Installation_Installs_Without_A_Terminal")
-def test_install_now_installs_the_package_through_the_round(qtbot, monkeypatch) -> None:
-    """
-    Given  an online service whose package is missing
-    When   "Install now" is pressed
-    Then   the round installs that package, so the key can be checked afterwards
-    """
-    service = SetupAppService()
-    service.missing["openai"] = "langchain-openai"
-    assistant = _assistant(qtbot, _context(service))
-    started: list[dict[str, Any]] = []
-    monkeypatch.setattr(
-        assistant.install_round(), "start", lambda **kwargs: started.append(kwargs) or True
-    )
-    page = _page(assistant, SetupPageId.PROOFREADING)
-    page.initializePage()
-    page._install_package([InstallItem(InstallKind.PROVIDER, "openai")], None)
-    assert started == [{"packages": ["langchain-openai"]}]
-
-
-def test_install_now_does_nothing_when_the_package_is_there(qtbot, monkeypatch) -> None:
-    """
-    Given  an online service whose package is installed
-    When   "Install now" is pressed
-    Then   no round starts, because there is nothing to install
-    """
-    assistant = _assistant(qtbot, _context(SetupAppService()))
-    started: list[dict[str, Any]] = []
-    monkeypatch.setattr(
-        assistant.install_round(), "start", lambda **kwargs: started.append(kwargs) or True
-    )
-    _page(assistant, SetupPageId.PROOFREADING)._install_package(
-        [InstallItem(InstallKind.PROVIDER, "openai")], None
-    )
-    assert started == []
 
 
 def test_the_suggestion_names_the_model_and_its_fit(qtbot) -> None:
@@ -1220,7 +1181,7 @@ def test_the_done_page_lists_the_downloads_it_started(qtbot, monkeypatch) -> Non
 
 def test_the_done_page_follows_the_install_round(qtbot, monkeypatch) -> None:
     """
-    Given  a done page whose round is installing a package
+    Given  a done page whose round is downloading a name model
     When   the round starts, finishes and fails an item
     Then   the line says so, so the teacher sees the progress without the log
     """
@@ -1230,10 +1191,10 @@ def test_the_done_page_follows_the_install_round(qtbot, monkeypatch) -> None:
     done.initializePage()
     round_ = assistant.install_round()
 
-    round_.item_started.emit(OPENAI_PACKAGE)
-    assert done._rows._state["langchain-openai"] == DONE_RUNNING
-    round_.item_done.emit(OPENAI_PACKAGE)
-    assert done._rows._state["langchain-openai"] == DONE_DONE
+    round_.item_started.emit(NAME_MODEL)
+    assert done._rows._state["en_core_web_sm"] == DONE_RUNNING
+    round_.item_done.emit(NAME_MODEL)
+    assert done._rows._state["en_core_web_sm"] == DONE_DONE
     round_.failed.emit(InstallItem(InstallKind.SPACY, "de_core_news_sm"), "no network")
     assert done._rows._state["de_core_news_sm"] == DONE_FAILED.format(message="no network")
 

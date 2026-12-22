@@ -13,7 +13,6 @@ import sys
 import pytest
 from PySide6.QtWidgets import QApplication, QWidget
 
-from teachers_teammate import composition as app_composition
 from teachers_teammate.gui import _app_bootstrap
 from teachers_teammate.gui import composition as gui_composition
 from teachers_teammate.gui._app_bootstrap import create_app, finish_process
@@ -197,24 +196,19 @@ def test_a_long_job_that_finished_does_not_force_a_hard_exit(monkeypatch) -> Non
 
 
 @pytest.mark.gui
-def test_the_gui_entry_point_injects_the_add_on_folder_first(monkeypatch) -> None:
+def test_the_gui_entry_point_hands_the_window_factory_and_the_start_to_the_bootstrap(
+    monkeypatch,
+) -> None:
     """
-    Given  a wheel install, where nothing else put the add-on folder on sys.path
-    When   the process is started through the gui entry point
-    Then   the add-on folder is injected on the way in, before the window is built, and
-           main_gui gets the window factory and the start the root built
+    Given  a start through the gui entry point
+    When   the module runs its ``main()``
+    Then   main_gui gets the window factory and the start the root built
     """
-    calls: list[str] = []
     handed: dict[str, object] = {}
-
-    def _inject() -> None:
-        calls.append("inject")
 
     def _main_gui(**kwargs: object) -> None:
         handed.update(kwargs)
-        calls.append("window")
 
-    monkeypatch.setattr(app_composition, "inject_addon_packages_dir", _inject)
     monkeypatch.setattr(gui_composition, "gui_start", lambda: "the start")
     monkeypatch.setattr(_app_bootstrap, "main_gui", _main_gui)
 
@@ -222,6 +216,5 @@ def test_the_gui_entry_point_injects_the_add_on_folder_first(monkeypatch) -> Non
     entry = runpy.run_module("teachers_teammate.gui.__main__")
     entry["main"]()
 
-    assert calls == ["inject", "window"]
     assert handed["window_factory"] is entry["build_main_window"]
     assert handed["start"] == "the start"

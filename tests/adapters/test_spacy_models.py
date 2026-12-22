@@ -99,33 +99,6 @@ def test_no_secondary_model_loads_one_pipeline(tmp_path: Path) -> None:
     assert spacy.load.call_count == 1
 
 
-def _pip_installed(folder: Path, name: str) -> Path:
-    """Leave *name* in *folder* as pip unpacked it for an earlier version of the app."""
-    model = folder / NAME_MODELS[name].archive_root
-    model.mkdir(parents=True)
-    (model / "meta.json").write_text("{}", encoding="utf-8")
-    return model
-
-
-def test_a_model_pip_installed_earlier_is_used_without_a_download(tmp_path: Path) -> None:
-    """
-    Given  a French model in the add-on folder, where an earlier version installed it
-    When   the installed models are asked for and it is loaded
-    Then   it counts as installed and spaCy loads that folder
-    """
-    packages = tmp_path / "packages"
-    model = _pip_installed(packages, "fr_core_news_sm")
-    store = ModelStore(tmp_path / "models", bundled_root=tmp_path / "nothing", pip_root=packages)
-    names = SpacyModels(store)
-    spacy = MagicMock(spec=["load", "prefer_gpu"])
-
-    with patch.dict(sys.modules, {"spacy": spacy}):
-        names.load("fr_core_news_sm", None)
-
-    assert names.installed() == ["fr_core_news_sm"]
-    spacy.load.assert_called_once_with(model)
-
-
 def test_a_missing_model_says_where_to_download_it(tmp_path: Path) -> None:
     """
     Given  a store without the French model

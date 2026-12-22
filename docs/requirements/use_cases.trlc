@@ -371,30 +371,6 @@ section "Functional Requirements" {
         description = "The preview stays on the computer: it asks no service."
     }
 
-    UseCase Runtime_Addon_Installation {
-        description = "As a user of a packaged build I want to install optional components (name detection, support for online services) from within the app so that I can enable extra features without using a terminal."
-    }
-
-    Criterion Runtime_Addon_Installation_Installs_Without_A_Terminal {
-        use_case = Runtime_Addon_Installation
-        description = "Settings → Add-ons installs name detection and support for online services without a terminal."
-    }
-
-    Criterion Runtime_Addon_Installation_Outdated_Add_On_Is_Named {
-        use_case = Runtime_Addon_Installation
-        description = "An add-on an update made outdated is named in the line above Run Selected, and Update add-ons brings it up to date."
-    }
-
-    Criterion Runtime_Addon_Installation_Restart_Is_Said {
-        use_case = Runtime_Addon_Installation
-        description = "An install that needs a restart says so; the new package is used from the next start, and the app never restarts itself."
-    }
-
-    Criterion Runtime_Addon_Installation_Shipped_Parts_Need_No_Update {
-        use_case = Runtime_Addon_Installation
-        description = "What an earlier version installed as an add-on and the app now carries itself asks for no update."
-    }
-
     UseCase Language_Model_Download {
         description = "As a user I want to download a language model for personal-information detection from within the app so that anonymization works for my document language without any command-line steps."
     }
@@ -419,11 +395,6 @@ section "Functional Requirements" {
         description = "The Setup Assistant downloads the French model for French documents, and when French is ticked as an extra language."
     }
 
-    Criterion Language_Model_Download_Uses_An_Earlier_Download {
-        use_case = Language_Model_Download
-        description = "A French model an earlier version installed is used without downloading it again."
-    }
-
     Criterion Language_Model_Download_Can_Be_Aborted {
         use_case = Language_Model_Download
         description = "Abort stops a model download and no other download."
@@ -441,6 +412,11 @@ section "Functional Requirements" {
     Criterion Ready_After_Install_Hides_Names_Without_A_Download {
         use_case = Ready_After_Install
         description = "In the installed app, name hiding works at once for English, German, Dutch, Portuguese and every language without a model of its own."
+    }
+
+    Criterion Ready_After_Install_Reaches_Every_Online_Service {
+        use_case = Ready_After_Install
+        description = "Every online service works once its key is entered; nothing is installed for it."
     }
 
     UseCase DOCX_Report_Export {
@@ -886,9 +862,9 @@ section "Functional Requirements" {
         description = "Their stored texts, reviews and my own work come back unchanged."
     }
 
-    Criterion Open_The_Data_Of_An_Earlier_Version_Add_Ons_Are_Updated {
+    Criterion Open_The_Data_Of_An_Earlier_Version_Add_On_Folder_Is_Removed {
         use_case = Open_The_Data_Of_An_Earlier_Version
-        description = "The add-ons are updated and the settings are written back unchanged."
+        description = "The first start after an update removes the add-on folder an earlier version filled; documents, results and settings stay."
     }
 
     UseCase Stop_A_Run {

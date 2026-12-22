@@ -53,12 +53,11 @@ before its release exists.
 
 | Workflow | Runs on | What it does |
 |---|---|---|
-| `pull_request_checks.yml` | pushes to `main`, pull requests | lint (Bazel format check, ruff, ty; shellcheck and PSScriptAnalyzer for the scripts), the three lock files against `pyproject.toml` and each other, the Bazel tests, the tests marked `platform` on Windows and macOS (macOS advisory), the docs build (`build_docs.yml`), CodeQL, and — when the diff touches a path of `tools/ci/changed_paths.py` — the wheel and the three bundles with their installs (macOS advisory); the `check` job is the required status |
+| `pull_request_checks.yml` | pushes to `main`, pull requests | lint (Bazel format check, ruff, ty; shellcheck and PSScriptAnalyzer for the scripts), the lock files against `pyproject.toml` and each other, the Bazel tests, the tests marked `platform` on Windows and macOS (macOS advisory), the docs build (`build_docs.yml`), CodeQL, and — when the diff touches a path of `tools/ci/changed_paths.py` — the wheel and the three bundles with their installs (macOS advisory); the `check` job is the required status |
 | `deploy_docs.yml` | pushes to `main`, manual | builds the Sphinx site and deploys it to GitHub Pages |
 | `release.yml` | a `v*` tag | the release above |
 | `release_dry_run.yml` | manual, with a version | the whole release build without touching a release |
 | `build_bundles.yml` | manual | the three bundles as workflow artifacts (2 days), pruned to the newest run; a pull request's bundles are built by `pull_request_checks.yml` for the paths of `tools/ci/changed_paths.py` |
-| `addon_resolution.yml` | weekly | resolves every add-on's requirement against the bundle's versions, so a new `langchain-*` or spaCy release that breaks an add-on shows up before release day |
 | `dependabot.yml` | weekly | dependency bumps, each held back 7 days after its release (security updates are not) |
 
 Test the bundles of the current branch without a release:
@@ -72,8 +71,7 @@ gh run download <run-id> -n teachers-teammate-linux   # or -windows, -macos
 What CI checks on a build:
 
 - **Wheel:** installed into a clean venv; every console script must start.
-- **Bundle:** the smoke test (`--_smoke_test`), every add-on installed and used
-  (`--_addon_smoke_test`, needs the network), the update banner against the release feed
+- **Bundle:** the smoke test (`--_smoke_test`), the update banner against the release feed
   (`tests/e2e/update_banner.py`, needs the network), and the walkthrough ([testing.md](testing.md)
   → "The journeys" and "The update banner"). A bundle runs those two scripts only, and
   imports the modules they bring from beside themselves: the build records the digests of all of
@@ -137,7 +135,6 @@ same bundle. Check that it starts:
 
 ```bash
 QT_QPA_PLATFORM=offscreen ./dist/teachers-teammate/teachers-teammate --_smoke_test smoke.json
-QT_QPA_PLATFORM=offscreen ./dist/teachers-teammate/teachers-teammate --_addon_smoke_test addon_smoke.json
 ```
 
 CI starts the bundle through `tools/build/run_bundle.py`, which finds the executable on each
@@ -286,7 +283,7 @@ For IT departments installing silently.
 | Only for me (default) | `%LOCALAPPDATA%\Programs\TeachersTeammate` | nothing |
 | All users | `%ProgramFiles%\TeachersTeammate` | administrator rights |
 
-Settings, models and add-ons live per account in `%LOCALAPPDATA%\teachers_teammate`, in either
+Settings and downloaded models live per account in `%LOCALAPPDATA%\teachers_teammate`, in either
 scope, and survive an update.
 
 | Argument | Meaning |
@@ -299,8 +296,9 @@ scope, and survive an update.
 | `/ALLOWDOWNGRADE` | allow an older version (silent) |
 | `/D=<folder>` | install folder of a fresh install (last argument, not quoted) |
 
-A silent uninstall keeps all user data unless `/DELDATA` (add-ons and models) or `/DELSETTINGS`
-(settings, saved keys, the teacher's corrections, the speed measurements, results cache) is given.
+A silent uninstall keeps all user data unless `/DELDATA` (models, and the add-on folder of an
+earlier version) or `/DELSETTINGS` (settings, saved keys, the teacher's corrections, the speed
+measurements, results cache) is given.
 
 | Exit code | Meaning |
 |---|---|

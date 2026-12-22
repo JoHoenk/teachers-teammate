@@ -16,7 +16,7 @@ from PySide6.QtWidgets import QWidget
 
 from teachers_teammate.composition import build_app_services
 from teachers_teammate.domain.anonymization import AnonymizerConfig
-from teachers_teammate.gui._addon_installer_dialog import AddonInstallerDialog
+from teachers_teammate.gui._addon_installer_dialog import SpacyModelDownloadDialog
 from teachers_teammate.gui._anonymizer_config_widget import AnonymizerConfigWidget
 from teachers_teammate.gui._chart_widget import ChartWidget
 from teachers_teammate.gui._collapsible_section import CollapsibleSection
@@ -32,7 +32,7 @@ from teachers_teammate.gui._system_monitor import SystemMonitorWindow
 from teachers_teammate.gui.composition import build_main_window
 from teachers_teammate.gui.settings import SettingsPage, SettingsWindow
 
-from ._service_stubs import make_config_panel, ocr_services_of, services_of, stored_location
+from ._service_stubs import make_config_panel, ocr_services_of, stored_location
 from ._gui_harness import (
     FakeGuiService,
     exercise_lifecycle,
@@ -51,6 +51,12 @@ def _anonymizer_config_widget() -> AnonymizerConfigWidget:
     )
 
 
+def _name_model_download_dialog() -> SpacyModelDownloadDialog:
+    """Return the name-model download dialog over the real services."""
+    services = build_app_services()
+    return SpacyModelDownloadDialog(addons=services.addons, anonymization=services.anonymization)
+
+
 WIDGET_BUILDERS: list[tuple[str, Callable[[], QWidget]]] = [
     ("main_window", lambda: build_main_window()),
     # One Settings window per page: each page builds its own widgets and background work.
@@ -62,7 +68,7 @@ WIDGET_BUILDERS: list[tuple[str, Callable[[], QWidget]]] = [
         for page in SettingsPage
     ],
     ("anonymizer", _anonymizer_config_widget),
-    ("addon_installer", lambda: AddonInstallerDialog("privacy", addons=services_of(_FAKE).addons)),
+    ("name_model_download", _name_model_download_dialog),
     ("about", lambda: AboutDialog()),
     ("help", lambda: HelpDialog()),
     ("licenses", lambda: LicensesDialog()),

@@ -77,10 +77,7 @@ FOCUS_DETECTION = "detection"
 FOCUS_PATTERNS = "patterns"
 
 FOCUS_LOCAL_MODELS = "local_models"
-FOCUS_ONLINE_SERVICES = "online_services"
 FOCUS_NAME_DETECTION = "name_detection"
-#: The banner above the tabs that offers *Update add-ons* (not a tab).
-FOCUS_ADDON_UPDATE = "addon_update"
 
 
 @dataclass(frozen=True)
@@ -198,7 +195,7 @@ class SettingsPageBase(QWidget):
     def on_shown(self) -> None:
         """The page became visible: refresh what may have changed meanwhile."""
 
-    def on_packages_changed(self) -> None:
+    def on_downloads_finished(self) -> None:
         """An add-on, AI model or language model was installed: look again."""
 
     def set_hardware_setting(self, setting: HardwareProfileSetting) -> None:

@@ -63,14 +63,14 @@ def _load_provider(provider: str) -> ModuleType | None:
 
     The one place a provider is imported.  Only an online provider's id gets here: a name with
     a dot, a slash or a leading underscore would import something that is no provider.  A
-    provider whose package is not installed gives ``None`` instead of an error.
+    provider whose module cannot be imported gives ``None`` instead of an error.
     """
     if not _PROVIDER_NAME.fullmatch(provider) or provider not in online_providers():
         return None
     try:
         return importlib.import_module(f".providers.{provider}", package=__package__)
     except ImportError:
-        _logger.debug("provider '%s' is not installed", provider)
+        _logger.debug("the module of provider '%s' could not be imported", provider)
         return None
 
 
@@ -80,8 +80,7 @@ def _provider_module(provider: str) -> ProviderPlugin:
     Raises:
         ValueError: *provider* is no online provider (unknown, or the self-hosted one, which
             has no plug-in).
-        ProviderNotAvailableError: the provider is listed, but its module cannot be imported
-            (a package it needs is not installed).
+        ProviderNotAvailableError: the provider is listed, but its module cannot be imported.
     """
     available = online_providers()
     if provider not in available:
@@ -123,7 +122,7 @@ def build_llm(provider: str, model: str, *, temperature: float, api_key: str) ->
 
     Raises:
         ValueError: *provider* is no online provider.
-        ProviderNotAvailableError: The provider's package is not installed.
+        ProviderNotAvailableError: The provider's module could not be imported.
     """
     module = _provider_module(provider.lower())
     try:

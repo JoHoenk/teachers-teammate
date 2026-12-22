@@ -122,7 +122,7 @@ rectangle "Application layer — use cases with their APIs, memory and ports; th
   rectangle "**Pipeline ports**\nInputFolder · InputFile\nPagePreparer · PageReader\nNotationReader · NameHider\nDocumentWriter" <<port>> as PPipe
   rectangle "**Model ports**\nModelConnections → ModelPort\nOllamaServer · OllamaProgram\nServerDiscovery · ProviderPlugins" <<port>> as PModel
   rectangle "**Store ports**\nResultCache · TeacherWork\nCompareResults · OptionMarks\nSpeedStore · SettingsStore\nSecretStore" <<port>> as PStore
-  rectangle "**Resource ports**\nModelFiles\nAddonPackages\nNameModels" <<port>> as PRes
+  rectangle "**Resource ports**\nModelFiles\nNameModels" <<port>> as PRes
   rectangle "**System ports**\nHardwareProbe · Locality\n(callables: clock · keep awake\nnewest release · log detail)" <<port>> as PSys
 
   RamRun -[hidden]down- PPipe
@@ -177,9 +177,9 @@ database "**Data root**\nnot rebuildable\nwork/ · compare_marks/\nspeed/ · log
 database "**Config root**\nocr.toml (settings,\nsend acknowledgements)\nkey fallback (user only)" as DConfig
 database "**Native settings store**\nwindow layout" as DNative
 database "**OS keychain**\nAPI keys" as DKeychain
-database "**App data**\npackages/ · models/" as DAppData
+database "**App data**\nmodels/" as DAppData
 database "**App bundle**\nONNX models\nconstraints · assets" as DBundle
-cloud "**Download sources**\nHugging Face · PyPI\nGitHub (spaCy, releases)" as NDownloads
+cloud "**Download sources**\nGitHub (releases)" as NDownloads
 node "**OS facilities**\nGPU tools · power\nlocale · DNS\nprocess start" as NOS
 
 APipe --> DInput : read

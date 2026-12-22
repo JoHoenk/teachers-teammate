@@ -114,8 +114,6 @@ from ...texts.setup import (
     PRIVACY_STAYS,
     PRIVACY_STAYS_NOTE,
     PRIVACY_TITLE,
-    PROOFREADING_INSTALL_NOW,
-    PROOFREADING_INSTALL_TOOLTIP,
     PROOFREADING_INTRO,
     PROOFREADING_LOCAL,
     PROOFREADING_MODEL,
@@ -162,7 +160,6 @@ from .._ollama_status_line import OllamaStatusLine
 from ..settings._ai_service_section import (
     PROOFREADING,
     AiServiceSection,
-    PackageOffer,
     Suggestions,
 )
 from ..settings._server_search_dialog import ServerSearchDialog
@@ -257,8 +254,8 @@ class SetupPage(QWizardPage):
     def shutdown(self) -> None:
         """Stop background work before the window is destroyed."""
 
-    def on_packages_changed(self) -> None:
-        """A package was installed: ask the service for its models again."""
+    def on_downloads_finished(self) -> None:
+        """A download finished: nothing on this page lists models."""
 
 
 def _heading(text: str) -> QLabel:
@@ -625,10 +622,10 @@ class ProofreadingPage(SetupPage):
         if self._section is not None:
             self._section.shutdown()
 
-    def on_packages_changed(self) -> None:
-        """A package was installed: ask the service for its models again."""
+    def on_downloads_finished(self) -> None:
+        """A model arrived: ask the service for its models again."""
         if self._section is not None:
-            self._section.on_packages_changed()
+            self._section.on_downloads_finished()
 
     # ── handlers ──────────────────────────────────────────────────────────────
 
@@ -651,11 +648,6 @@ class ProofreadingPage(SetupPage):
                 ollama_url=answers.ollama_url,
                 same_model_tip=False,
             ),
-            offer=PackageOffer(
-                open_downloads=self._install_package,
-                button_text=PROOFREADING_INSTALL_NOW,
-                button_tooltip=PROOFREADING_INSTALL_TOOLTIP,
-            ),
             key_drafts=self.assistant().key_drafts(),
             self_hosted=False,
             parent=self._online_holder,
@@ -663,18 +655,6 @@ class ProofreadingPage(SetupPage):
         section.load(self._context.settings)
         self._online_layout.addWidget(section)
         self._section = section
-
-    def _install_package(self, preselect: list[InstallItem], _parent: QWidget | None) -> None:
-        """Install the service's package right here, then ask it for its models."""
-        packages = [
-            pip_name
-            for entry in preselect
-            if entry.kind is InstallKind.PROVIDER
-            for pip_name in [self._context.ai.providers.missing_provider_package(entry.name)]
-            if pip_name
-        ]
-        if packages:
-            self.assistant().install_round().start(packages=packages)
 
     def _ask_for_suggestion(self) -> None:
         """Ask the setup plan which local model this computer would get, and show how it fits."""
@@ -1132,8 +1112,8 @@ class DonePage(SetupPage):
         self._overall.setFormat(done_overall(rows.finished(), rows.total()))
         self._speed_waits.setVisible(rows.pending_models())
 
-    def on_packages_changed(self) -> None:
-        """A package arrived: the speed test may have a model it did not have before."""
+    def on_downloads_finished(self) -> None:
+        """A model arrived: the speed test may have something it did not have before."""
         if self._speed is not None:
             self._speed.refresh()
 
@@ -1278,7 +1258,7 @@ class _DownloadRows(QWidget):
     def error(self, message: str) -> None:
         """A pull failed; the manager names no model, so every running Ollama row says why.
 
-        Only Ollama pulls come through the manager: the packages' rows are the install round's,
+        Only Ollama pulls come through the manager: a name model's row is the install round's,
         which reports its own failures by name.
         """
         for name, status in self._labels.items():

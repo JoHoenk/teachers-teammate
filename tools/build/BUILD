@@ -1,9 +1,8 @@
 """Bazel targets for the standalone-build tools.
 
 The other scripts in this folder run as programs (build_standalone.py);
-addon_constraints.py, addon_lock.py, check_addon_resolution.py, fetch_models.py,
-install_nsis.py, make_constraints.py, make_venv.py, place_models.py, run_bundle.py,
-run_scripts.py, check_pins.py, check_linux_bundle.py, check_macos_bundle.py and
+fetch_models.py, install_nsis.py, make_constraints.py, make_venv.py, place_models.py,
+run_bundle.py, run_scripts.py, check_pins.py, check_linux_bundle.py, check_macos_bundle.py and
 check_plain_start.py are also libraries, so a unit test can drive them.  The license inventory
 lives in //tools/licenses.
 """
@@ -26,10 +25,6 @@ py_library(
     name = "build_tools_lib",
     srcs = [
         "__init__.py",
-        "addon_constraints.py",
-        "addon_lock.py",
-        "addon_pins.py",
-        "check_addon_resolution.py",
         "check_linux_bundle.py",
         "check_macos_bundle.py",
         "check_pins.py",
@@ -41,7 +36,6 @@ py_library(
         "make_venv.py",
         "make_version_resource.py",
         "place_models.py",
-        "platform_lock.py",
         "run_bundle.py",
         "run_scripts.py",
     ],
@@ -57,8 +51,7 @@ py_library(
 py_library(
     name = "lint_lib",
     srcs = glob(["*.py"]),
-    # The checks read the app's model catalog and its add-on resolution, so the linter has to
-    # resolve the package's layers.
+    # The checks read the app's model catalog, so the linter has to resolve the package's layers.
     tags = ["manual"],
     visibility = ["//visibility:public"],
     deps = [

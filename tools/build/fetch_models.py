@@ -5,7 +5,7 @@ The bundle carries all of them; the wheel carries the reader and the page models
 (``//tools/build:place_models``) and downloads a name model when a teacher asks for one.  Either
 way the default setup works without a download: the built-in reader reads, *Automatic* image
 preparation has its two models, and names are hidden in every language whose model ships.
-Everything else — the French name model, spaCy and the Ollama models — stays a download the Setup
+Everything else — the French name model and the Ollama models — stays a download the Setup
 Assistant offers, because those are large or come under a licence we do not ship.
 
 The files are the ones pinned in ``teachers_teammate/domain/local_models.py``: same revision,

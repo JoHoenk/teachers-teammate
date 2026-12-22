@@ -23,45 +23,32 @@ from teachers_teammate.domain.model_catalog import (
     OLLAMA_CATALOG,
 )
 from teachers_teammate.domain.model_fit import RECOMMENDED
-from teachers_teammate.domain.providers import (
-    DEFAULT_WRITING_MODEL,
-    AddonPackage,
-    ProviderInfo,
-)
+from teachers_teammate.domain.providers import DEFAULT_WRITING_MODEL
 from teachers_teammate.gui import _dialogs, _theme
-from teachers_teammate.messages import addon_no_version, addon_offline
 from teachers_teammate.texts import addons as txt
 from teachers_teammate.gui._constants import _SPACY_MODEL_CHOICES
-from teachers_teammate.domain.install_item import SPACY_ITEM, InstallItem, InstallKind
-from teachers_teammate.gui.settings.addons import DetectedAddons, _install_status
+from teachers_teammate.domain.install_item import InstallItem, InstallKind
+from teachers_teammate.gui.settings.addons import DetectedAddons
 from teachers_teammate.gui.settings._addons_page import AddonsPage
 from teachers_teammate.domain.name_models import FALLBACK_SPACY_MODEL, SPACY_MODELS
 from teachers_teammate.gui.settings._page import (
-    FOCUS_ADDON_UPDATE,
     FOCUS_LOCAL_MODELS,
     FOCUS_NAME_DETECTION,
     SettingsPage,
 )
-from teachers_teammate.exceptions import AddonInstallError, AddonUpdateError
 from teachers_teammate.texts._types import Question
 from teachers_teammate.texts import models as models_text
-from teachers_teammate.texts.dialogs import INSTALLATION_RUNNING
 
 from ..fakes.fake_ollama import FakeOllama
 from ._gui_harness import FakeJobThread, drain, settings_context
 from ._service_stubs import (
-    ADDON_UPDATE_PROGRESS,
     FinishedThreadStub,
     RecommendationServiceStub,
 )
 
-#: The items these tests hand to the page, and the German name-detection model.
-MISTRAL = InstallItem(InstallKind.PROVIDER, "mistral")
-MISTRAL_EU = InstallItem(InstallKind.PROVIDER, "mistral_eu")
-OPENAI = InstallItem(InstallKind.PROVIDER, "openai")
+#: The name-detection models these tests hand to the page.
 GERMAN_NAMES = InstallItem(InstallKind.SPACY, "de_core_news_sm")
 FRENCH_NAMES = InstallItem(InstallKind.SPACY, "fr_core_news_sm")
-OPENAI_PACKAGE = InstallItem(InstallKind.PACKAGE, "langchain-openai")
 
 #: The BEST writing model of the 8gb profile the dialog starts on, and of a basic computer.
 _BEST_WRITING_8GB = RECOMMENDED["general"][HardwareProfile.CARD_8GB][0]
@@ -108,13 +95,6 @@ class _StubService(RecommendationServiceStub):
         return {
             InstallItem(InstallKind.OLLAMA, m): (m in self.installed) for m in (ollama_models or [])
         }
-
-    def is_addon_available(self, addon: str) -> bool:
-        _ = addon
-        return False
-
-    def pending_addon_packages(self) -> list[str]:
-        return []
 
     def list_ollama_model_sizes(self, url: str) -> dict[str, int]:
         _ = url
@@ -368,107 +348,6 @@ def test_preselect_ticks_given_tags(qtbot) -> None:
     assert dlg.ollama_models._model_items["glm-ocr:q8_0"].checkState(0) is Qt.CheckState.Checked
 
 
-class _ProviderPackagesService(_StubService):
-    """Stub that knows two LLM provider packages and which of them are installed."""
-
-    def __init__(self, installed_providers: frozenset[str] = frozenset()) -> None:
-        super().__init__()
-        self.installed_providers = installed_providers
-
-    def list_provider_packages(self) -> dict[str, tuple[str, str]]:
-        return {
-            "mistral": ("langchain_mistralai", "langchain-mistralai"),
-            "openai": ("langchain_openai", "langchain-openai"),
-        }
-
-    def list_providers(self) -> list[str]:
-        return ["mistral", "mistral_eu", "openai"]
-
-    def get_provider_info(self, provider: str) -> ProviderInfo:
-        package = (
-            AddonPackage(module="langchain_mistralai", pip="langchain-mistralai")
-            if provider in ("mistral", "mistral_eu")  # one package serves both
-            else AddonPackage(module="langchain_openai", pip="langchain-openai")
-        )
-        return ProviderInfo(
-            name=provider,
-            display_name=provider.title(),
-            default_model=f"{provider}-model",
-            package=package,
-        )
-
-    def get_installation_status(self, *, ollama_models=None, **kwargs) -> dict[InstallItem, bool]:
-        status = super().get_installation_status(ollama_models=ollama_models, **kwargs)
-        for name in self.list_provider_packages():
-            status[InstallItem(InstallKind.PROVIDER, name)] = name in self.installed_providers
-        return status
-
-
-def test_provider_preselect_opens_the_providers_tab_and_ticks_the_package(qtbot) -> None:
-    """
-    Given  the page focused with Mistral among the preselected items (the Install button of an AI
-           service hint), and Mistral not installed
-    When   install detection finishes
-    Then   the Online AI services tab is shown, the Mistral box is ticked and the pip package
-           would be installed, while OpenAI stays unticked
-    """
-    from PySide6.QtWidgets import QTabWidget  # noqa: PLC0415
-
-    dlg = _make_dialog(qtbot, service=_ProviderPackagesService(), preselect=[MISTRAL])
-    dlg._on_detection_done(_detection_results(dlg, set()))
-
-    assert dlg.findChild(QTabWidget).currentIndex() == AddonsPage.TAB_ONLINE_SERVICES
-    assert dlg.providers.checkboxes[MISTRAL].isChecked() is True
-    assert dlg.providers.checkboxes[OPENAI].isChecked() is False
-    assert dlg._collect_pip_packages() == ["langchain-mistralai"]
-
-
-def test_provider_preselect_for_a_provider_sharing_a_package_ticks_the_shared_box(qtbot) -> None:
-    """
-    Given  the dialog opened with Mistral (EU) preselected, while the list offers the
-           package shared by Mistral and Mistral (EU) once, under "mistral"
-    When   install detection finishes
-    Then   the shared Mistral box is ticked, so the Install button of the EU service works
-    """
-    dlg = _make_dialog(qtbot, service=_ProviderPackagesService(), preselect=[MISTRAL_EU])
-    dlg._on_detection_done(_detection_results(dlg, set()))
-
-    assert dlg.providers.checkboxes[MISTRAL].isChecked() is True
-    assert dlg._collect_pip_packages() == ["langchain-mistralai"]
-
-
-def test_provider_preselect_leaves_an_installed_package_alone(qtbot) -> None:
-    """
-    Given  a preselected provider whose package is already installed
-    When   install detection finishes
-    Then   its box shows "Installed" and is disabled, so nothing is installed again
-    """
-    service = _ProviderPackagesService(installed_providers=frozenset({"mistral"}))
-    dlg = _make_dialog(qtbot, service=service, preselect=[MISTRAL])
-    detected = _detection_results(dlg, set())
-    detected.installed.update({MISTRAL: True, OPENAI: False})
-
-    dlg._on_detection_done(detected)
-
-    box = dlg.providers.checkboxes[MISTRAL]
-    assert "Installed" in box.text()
-    assert not box.isEnabled()
-    assert dlg._collect_pip_packages() == []
-
-
-def test_provider_preselect_is_not_mistaken_for_an_ollama_model(qtbot) -> None:
-    """
-    Given  a provider key in preselect
-    When   the dialog opens
-    Then   no Ollama model row is added for it
-    """
-    dlg = _make_dialog(qtbot, service=_ProviderPackagesService(), preselect=[MISTRAL])
-    dlg._on_detection_done(_detection_results(dlg, set()))
-
-    assert MISTRAL.name not in dlg.ollama_models._model_items
-    assert dlg.ollama_models._group_items["other"].childCount() == 0
-
-
 def test_the_name_detection_models_are_the_ones_the_app_offers() -> None:
     """
     Given  the model table and the label list the Add-ons page shows
@@ -481,59 +360,22 @@ def test_the_name_detection_models_are_the_ones_the_app_offers() -> None:
     ]
 
 
-def test_spacy_preselect_ticks_the_model_and_spacy_itself(qtbot) -> None:
-    """
-    Given  the page focused on name detection with spaCy and the German model
-           preselected, while spaCy is not installed
-    When   install detection finishes
-    Then   the name detection tab is shown, the model's box and the spaCy box are ticked, and
-           the entries are no Ollama models
-    """
-    from PySide6.QtWidgets import QTabWidget  # noqa: PLC0415
-
-    dlg = _make_dialog(qtbot)
-    dlg.focus(FOCUS_NAME_DETECTION, [SPACY_ITEM, GERMAN_NAMES])
-    dlg._on_detection_done(_detection_results(dlg, set()))
-
-    assert dlg.findChild(QTabWidget).currentIndex() == AddonsPage.TAB_NAME_DETECTION
-    assert dlg.name_detection.checkboxes[GERMAN_NAMES].isChecked() is True
-    assert dlg.name_detection.checkboxes[SPACY_ITEM].isChecked() is True
-    assert GERMAN_NAMES.name not in dlg.ollama_models._model_items
-    assert SPACY_ITEM not in dlg.ollama_models._model_items
-
-
-def test_a_model_alone_does_not_tick_spacy(qtbot) -> None:
-    """
-    Given  the page focused on name detection with only the model as preselect (spaCy is
-           installed, the model is not)
-    When   install detection finishes
-    Then   only the model's box is ticked: a tick always means "will be installed"
-    """
-    dlg = _make_dialog(qtbot)
-    dlg.focus(FOCUS_NAME_DETECTION, [GERMAN_NAMES])
-    dlg._on_detection_done(_detection_results(dlg, set()))
-
-    assert dlg.name_detection.checkboxes[GERMAN_NAMES].isChecked() is True
-    assert dlg.name_detection.checkboxes[SPACY_ITEM].isChecked() is False
-
-
 def test_an_installed_row_is_disabled_and_unticked(qtbot) -> None:
     """
-    Given  a page where spaCy and a model are already installed
+    Given  a page where a name-detection model is already installed
     When   install detection finishes
-    Then   both boxes are disabled and unticked, and the text still says they are installed
+    Then   its box is disabled and unticked, and the text still says it is installed
     """
     dlg = _make_dialog(qtbot)
 
     detected = _detection_results(dlg, set())
-    detected.installed.update({SPACY_ITEM: True, GERMAN_NAMES: True})
+    detected.installed[GERMAN_NAMES] = True
     dlg._on_detection_done(detected)
 
-    for item in (SPACY_ITEM, GERMAN_NAMES):
-        box = dlg.name_detection.checkboxes[item]
-        assert not box.isEnabled()
-        assert box.isChecked() is False
-        assert "✓" in box.text()
+    box = dlg.name_detection.checkboxes[GERMAN_NAMES]
+    assert not box.isEnabled()
+    assert box.isChecked() is False
+    assert "✓" in box.text()
 
 
 def test_name_detection_fix_button_ticks_the_boxes_through_the_settings_window(qtbot) -> None:
@@ -542,7 +384,7 @@ def test_name_detection_fix_button_ticks_the_boxes_through_the_settings_window(q
            Settings window on Add-ons with the model as preselect (the real path: the page
            is built by the window and detects what is installed on a background thread)
     When   the detection has finished
-    Then   the name detection tab is shown and both the model's box and spaCy's box are ticked
+    Then   the name detection tab is shown and the model's box is ticked
     """
     from PySide6.QtWidgets import QTabWidget  # noqa: PLC0415
 
@@ -558,7 +400,7 @@ def test_name_detection_fix_button_ticks_the_boxes_through_the_settings_window(q
         ),
         page=SettingsPage.ADDONS,
         focus=FOCUS_NAME_DETECTION,
-        preselect=[SPACY_ITEM, FRENCH_NAMES],
+        preselect=[FRENCH_NAMES],
     )
     qtbot.addWidget(window)
     page = window.page(SettingsPage.ADDONS)
@@ -567,47 +409,25 @@ def test_name_detection_fix_button_ticks_the_boxes_through_the_settings_window(q
 
     assert page.findChild(QTabWidget).currentIndex() == AddonsPage.TAB_NAME_DETECTION
     assert page.name_detection.checkboxes[FRENCH_NAMES].isChecked() is True
-    assert page.name_detection.checkboxes[SPACY_ITEM].isChecked() is True
 
 
 def test_name_detection_boxes_are_ticked_before_the_detection_has_answered(qtbot) -> None:
     """
     Given  a page whose detection is still running (it asks the Ollama server too, which can
            take long when Ollama is not there)
-    When   it is focused on name detection with spaCy and the German model preselected
-    Then   the model's box and spaCy's box are ticked at once, and still are after the
-           detection has answered
+    When   it is focused on name detection with the German model preselected
+    Then   the model's box is ticked at once, and still is after the detection has answered
     """
     dlg = _make_dialog(qtbot)
     assert dlg._installed_ready is False
 
-    dlg.focus(FOCUS_NAME_DETECTION, [SPACY_ITEM, GERMAN_NAMES])
+    dlg.focus(FOCUS_NAME_DETECTION, [GERMAN_NAMES])
 
     assert dlg.name_detection.checkboxes[GERMAN_NAMES].isChecked() is True
-    assert dlg.name_detection.checkboxes[SPACY_ITEM].isChecked() is True
 
     dlg._on_detection_done(_detection_results(dlg, set()))
 
     assert dlg.name_detection.checkboxes[GERMAN_NAMES].isChecked() is True
-    assert dlg.name_detection.checkboxes[SPACY_ITEM].isChecked() is True
-
-
-def test_spacy_preselect_leaves_an_installed_spacy_alone(qtbot) -> None:
-    """
-    Given  spaCy already installed but not the preselected model
-    When   install detection finishes
-    Then   the model is ticked and the installed spaCy box stays as it is (disabled, installed)
-    """
-    dlg = _make_dialog(qtbot)
-    dlg.focus(FOCUS_NAME_DETECTION, [GERMAN_NAMES])
-
-    detected = _detection_results(dlg, set())
-    detected.installed[SPACY_ITEM] = True
-    dlg._on_detection_done(detected)
-
-    assert dlg.name_detection.checkboxes[GERMAN_NAMES].isChecked() is True
-    assert not dlg.name_detection.checkboxes[SPACY_ITEM].isEnabled()
-    assert "Installed" in dlg.name_detection.checkboxes[SPACY_ITEM].text()
 
 
 @pytest.mark.criterion("Model_Recommendation_By_Hardware_Marks_What_Does_Not_Fit")
@@ -886,7 +706,6 @@ def test_a_new_server_address_starts_a_new_detection(qtbot) -> None:
     ("focus", "tab"),
     [
         ("local_models", AddonsPage.TAB_LOCAL_MODELS),
-        ("online_services", AddonsPage.TAB_ONLINE_SERVICES),
         ("name_detection", AddonsPage.TAB_NAME_DETECTION),
     ],
 )
@@ -918,49 +737,6 @@ def test_a_preselect_after_detection_ticks_at_once(qtbot) -> None:
     dlg.focus(FOCUS_LOCAL_MODELS, [InstallItem(InstallKind.OLLAMA, "mistral:latest")])
 
     assert dlg.ollama_models._model_items["mistral:latest"].checkState(0) is Qt.CheckState.Checked
-
-
-def test_the_page_applies_immediately_and_blocks_closing_only_while_installing(
-    qtbot, monkeypatch
-) -> None:
-    """
-    Given  the Add-ons page
-    When   a pip install is running, and when it is not
-    Then   the page says it applies immediately, and close_blocker() explains why the window
-           cannot close only while the install runs
-    """
-    from PySide6.QtCore import QThread, Signal  # noqa: PLC0415
-
-    import teachers_teammate.gui._install_round as install_round  # noqa: PLC0415
-
-    class _Busy(QThread):
-        log_line = Signal(str)
-        finished_ok = Signal(list)
-        finished_err = Signal(str)
-
-        def __init__(self, _service, _packages) -> None:
-            super().__init__()
-            self.release = threading.Event()
-
-        def run(self) -> None:
-            self.release.wait(5)
-
-    monkeypatch.setattr(install_round, "_PipInstallThread", _Busy)
-    dlg = _make_dialog(qtbot)
-    assert dlg.applies_immediately is True
-    assert dlg.close_blocker() == ""
-
-    dlg._collect_pip_packages = lambda: ["spacy"]  # ty: ignore[invalid-assignment]
-    dlg._on_download_install()
-    busy = dlg._round._thread
-    assert isinstance(busy, _Busy)
-    try:
-        assert INSTALLATION_RUNNING in dlg.close_blocker()
-    finally:
-        busy.release.set()
-        busy.wait(5000)
-
-    assert dlg.close_blocker() == ""
 
 
 def test_a_running_pull_keeps_going_when_the_page_shuts_down(qtbot) -> None:
@@ -1084,7 +860,7 @@ def test_the_queue_of_models_is_handed_to_the_manager(qtbot) -> None:
     assert manager.calls == [("http://127.0.0.1:11434", "a:1b", ["b:1b"])]
 
     changed: list[bool] = []
-    dlg.packages_changed.connect(lambda: changed.append(True))
+    dlg.downloads_finished.connect(lambda: changed.append(True))
 
     manager.finished.emit("a:1b")  # the manager goes on with b:1b by itself
     assert dlg._round._pull_connected
@@ -1350,7 +1126,6 @@ def test_tab_constants_point_at_the_matching_tabs(qtbot) -> None:
     tabs = dlg.findChild(QTabWidget)
     assert tabs is not None
     assert tabs.tabText(AddonsPage.TAB_LOCAL_MODELS) == txt.TAB_LOCAL_MODELS
-    assert tabs.tabText(AddonsPage.TAB_ONLINE_SERVICES) == txt.TAB_ONLINE_SERVICES
     assert tabs.tabText(AddonsPage.TAB_NAME_DETECTION) == "Name detection"
 
 
@@ -1442,51 +1217,6 @@ def test_enter_in_the_name_field_does_not_press_a_button(qtbot, monkeypatch) -> 
     assert dlg.isVisible() is True
 
 
-# ── After an app update: the banner offers "Update add-ons" ──────────────────
-
-
-def test_the_update_banner_shows_only_while_add_ons_are_outdated(qtbot) -> None:
-    """
-    Given  the Add-ons page, once with current add-ons and once with outdated ones
-    When   the page is shown
-    Then   the banner and its button appear only for the outdated ones
-    """
-    current = _make_dialog(qtbot)
-    stale_service = _StubService()
-    stale_service.outdated_addons = True
-    stale = _make_dialog(qtbot, service=stale_service)
-    stale.show()
-
-    assert current.update_banner.isHidden()
-    assert stale.update_banner.isVisible()
-    assert stale.update_banner.button.text() == "Update add-ons"
-
-
-@pytest.mark.criterion("Runtime_Addon_Installation_Outdated_Add_On_Is_Named")
-def test_update_add_ons_installs_only_after_the_click_and_then_hides_the_banner(
-    qtbot,
-) -> None:
-    """
-    Given  outdated add-ons and the Add-ons page (a deep link focused the update)
-    When   the page is built, and then the teacher clicks "Update add-ons"
-    Then   nothing was installed before the click; the click updates once and the banner goes
-    """
-    service = _StubService()
-    service.outdated_addons = True
-    page = _make_dialog(qtbot, service=service)
-    page.show()
-    page.focus(FOCUS_ADDON_UPDATE)
-    assert service.addon_updates == 0
-
-    with qtbot.waitSignal(page._round.finished, timeout=5000):
-        page.update_banner.button.click()
-
-    assert service.addon_updates == 1
-    assert page.update_banner.isHidden()
-    assert page.update_banner.button.isEnabled()
-    assert ADDON_UPDATE_PROGRESS in page.status._dl_log.toPlainText()
-
-
 # ── The status line, the bar and the details ─────────────────────────────────
 
 
@@ -1499,142 +1229,19 @@ def _start_round(dlg: AddonsPage, steps: list[InstallItem]) -> None:
 
 def test_the_status_line_counts_the_steps_of_a_round(qtbot) -> None:
     """
-    Given  a round that installs spaCy and then the German model
+    Given  a round that downloads the German model and then the French one
     When   the first step starts and the second follows
     Then   the line names the item and how many steps there are, in the teacher's words
     """
     dlg = _make_dialog(qtbot)
-    _start_round(dlg, [SPACY_ITEM, GERMAN_NAMES])
-
-    dlg._round._phase = InstallKind.PACKAGE
-    dlg._round.item_started.emit(SPACY_ITEM)
-    assert dlg.status._status.text() == _installing("spaCy", 1, 2)
+    _start_round(dlg, [GERMAN_NAMES, FRENCH_NAMES])
 
     dlg._round._phase = InstallKind.SPACY
     dlg._round.item_started.emit(GERMAN_NAMES)
-    assert dlg.status._status.text() == _installing("the German model", 2, 2)
+    assert dlg.status._status.text() == _installing("the German model", 1, 2)
 
-
-def test_the_running_time_stays_on_the_line_when_it_is_written_again(qtbot) -> None:
-    """
-    Given  a pip step that has run for five seconds, its line showing the running time
-    When   the line is written again (as every progress or refresh does)
-    Then   the running time is still on it, so the line does not flicker between two texts, and
-           the timer is a precise one, so its first tick is not early enough to miss the first second
-    """
-    dlg = _make_dialog(qtbot)
-    assert dlg.status._elapsed_timer.timerType() is Qt.TimerType.PreciseTimer
-    _start_round(dlg, [SPACY_ITEM])
-    dlg._round._phase = InstallKind.PACKAGE
-    dlg._round.item_started.emit(SPACY_ITEM)
-    dlg.status._status_started -= 5
-
-    dlg.status._tick_elapsed()
-    assert dlg.status._status.text() == txt.addons_status_elapsed(_installing("spaCy", 1, 1), 5)
-    dlg.status.refresh()
-
-    assert dlg.status._status.text() == txt.addons_status_elapsed(_installing("spaCy", 1, 1), 5)
-
-
-def test_the_steps_of_a_round_count_pip_once_however_many_packages_it_installs(qtbot) -> None:
-    """
-    Given  a round that installs two pip packages and then the German model
-    When   pip's step starts and then the model's
-    Then   pip is step 1 of 2 and the model step 2 of 2: no number is skipped
-    """
-    dlg = _make_dialog(qtbot)
-    _start_round(dlg, [SPACY_ITEM, OPENAI_PACKAGE, GERMAN_NAMES])
-
-    dlg._round._phase = InstallKind.PACKAGE
-    dlg._round.item_started.emit(SPACY_ITEM)
-    assert dlg.status._status.text() == _installing("spaCy", 1, 2)
-    dlg._round.item_started.emit(OPENAI_PACKAGE)  # the same pip command
-    assert dlg.status._status.text() == _installing("spaCy", 1, 2)
-
-    dlg._round._phase = InstallKind.SPACY
-    dlg._round.item_started.emit(GERMAN_NAMES)
-    assert dlg.status._status.text() == _installing("the German model", 2, 2)
-
-
-@pytest.mark.parametrize(
-    ("line", "hint"),
-    [
-        ("Collecting spacy>=3.8,<3.9", "spacy"),
-        ("Collecting langchain-openai>=0.2", "langchain-openai"),
-        ("Downloading spacy-3.8.2-cp314-cp314-win_amd64.whl (12 MB)", "spacy"),
-        (
-            "Collecting https://github.com/explosion/spacy-models/releases/download/"
-            "de_core_news_sm-3.8.0/de_core_news_sm-3.8.0-py3-none-any.whl",
-            "de_core_news_sm",
-        ),
-        ("Installing collected packages: numpy, spacy", "numpy"),
-        ("Using cached spacy-3.8.2-py3-none-any.whl (12 MB)", "spacy"),
-        ("Successfully installed spacy-3.8.2", ""),
-    ],
-)
-def test_the_hint_names_the_package_pip_is_busy_with(line: str, hint: str) -> None:
-    """
-    Given  a line pip prints (a requirement, a wheel file, a model URL)
-    When   the page reads the package out of it
-    Then   it is the plain package name, without specifier, version or address
-    """
-    assert _install_status.pip_hint(line) == hint
-
-
-def test_a_failed_install_is_told_in_the_words_of_its_reason() -> None:
-    """
-    Given  install errors with a known reason, an update error naming two add-ons, and an
-           error the app does not know
-    When   the page asks for the sentence
-    Then   each known reason has its own, the update names the requirements and says the add-ons
-           are gone from the folder, and the unknown one says what it says
-    """
-    offline = AddonInstallError(addon_offline())
-    no_version = AddonInstallError(addon_no_version())
-
-    assert txt.addon_error_text(offline) == txt.ADDONS_OFFLINE
-    assert "no internet" not in txt.addon_error_text(no_version)
-
-    failures = (
-        f"spacy>=3.7: {txt.addon_error_text(offline)}; "
-        f"langchain-core>=1: {txt.addon_error_text(no_version)}"
-    )
-    failed: list[tuple[str, RuntimeError]] = [
-        ("spacy>=3.7", offline),
-        ("langchain-core>=1", no_version),
-    ]
-    both = AddonUpdateError(failed, gone=["spacy>=3.7", "langchain-core>=1"])
-    one = AddonUpdateError(failed[:1], gone=["spacy>=3.7"])
-    some = AddonUpdateError(failed, gone=["spacy>=3.7"])
-    none = AddonUpdateError(failed[:1])
-
-    assert txt.addon_error_text(both) == f"{failures} {txt.ADDONS_GONE_MANY}"
-    assert txt.addon_error_text(one).endswith(txt.ADDONS_GONE_ONE)
-    assert "Settings → Add-ons" in txt.addon_error_text(one)
-    assert txt.addon_error_text(some) == f"{failures} {txt.ADDONS_GONE_SOME}"
-    assert txt.addon_error_text(none) == f"spacy>=3.7: {txt.addon_error_text(offline)}"
-    assert txt.addon_error_text(RuntimeError("boom")) == "boom"
-
-
-def test_a_pip_step_shows_an_indeterminate_bar_and_the_elapsed_time(qtbot) -> None:
-    """
-    Given  a round whose only step is a pip install (pip reports no percentage)
-    When   the step starts and time passes
-    Then   the bar is indeterminate and the line shows how long the step has been running
-    """
-    dlg = _make_dialog(qtbot)
-    _start_round(dlg, [SPACY_ITEM])
-
-    dlg._round._phase = InstallKind.PACKAGE
-    dlg._round.item_started.emit(SPACY_ITEM)
-
-    assert (dlg.status._dl_progress.minimum(), dlg.status._dl_progress.maximum()) == (0, 0)
-    assert dlg.status._status.text() == _installing("spaCy", 1, 1)
-
-    dlg.status._status_started -= 102  # the step has been running for 1:42
-    dlg.status._tick_elapsed()
-
-    assert dlg.status._status.text() == txt.addons_status_elapsed(_installing("spaCy", 1, 1), 102)
+    dlg._round.item_started.emit(FRENCH_NAMES)
+    assert dlg.status._status.text() == _installing("the French model", 2, 2)
 
 
 def test_a_model_pull_shows_its_percentage(qtbot) -> None:
@@ -1661,9 +1268,9 @@ def test_the_status_line_says_what_a_finished_round_installed(qtbot) -> None:
     Then   the line says so, and the button is back to its own label and enabled
     """
     dlg = _make_dialog(qtbot)
-    _start_round(dlg, [SPACY_ITEM, GERMAN_NAMES])
-    dlg._round.item_done.emit(SPACY_ITEM)
+    _start_round(dlg, [GERMAN_NAMES, FRENCH_NAMES])
     dlg._round.item_done.emit(GERMAN_NAMES)
+    dlg._round.item_done.emit(FRENCH_NAMES)
 
     dlg._round._running = False
     dlg._round.finished.emit(True)
@@ -1716,44 +1323,6 @@ def test_the_details_are_hidden_until_they_are_asked_for(qtbot) -> None:
     assert "Collecting spacy" in QApplication.clipboard().text()
 
 
-@pytest.mark.criterion("Runtime_Addon_Installation_Restart_Is_Said")
-def test_a_pending_package_asks_for_a_restart(qtbot) -> None:
-    """
-    Given  a package that waits for the next start
-    When   the page shows its status
-    Then   the line asks for the restart, in the warning colour
-    """
-    service = _StubService()
-    service.pending_addon_packages = lambda: ["spacy"]  # ty: ignore[invalid-assignment]
-    dlg = _make_dialog(qtbot, service=service)
-
-    dlg.status.refresh()
-
-    assert dlg.status._status.text() == txt.ADDONS_RESTART_NEEDED
-    assert dlg.status._status.property("role") == _theme.Role.NOTE
-    assert dlg.status._status.property("tone") == _theme.Tone.WARNING
-
-
-def test_the_hint_names_the_package_pip_is_working_on(qtbot) -> None:
-    """
-    Given  the Add-ons page
-    When   pip's log names a package, then a wheel file, and then a line that names none
-    Then   the hint shows the package (a wheel file loses its version), and the unknown line
-           changes nothing
-    """
-    dlg = _make_dialog(qtbot)
-
-    dlg.status._dl_log_append("Collecting spacy")
-    assert dlg.status._hint.text() == "spacy"
-    assert not dlg.status._hint.isHidden()
-
-    dlg.status._dl_log_append("Downloading numpy-2.0.0-cp312-cp312-manylinux_x86_64.whl (16.1 MB)")
-    assert dlg.status._hint.text() == "numpy"
-
-    dlg.status._dl_log_append("  Building wheel for blis (pyproject.toml) ... done")
-    assert dlg.status._hint.text() == "numpy"
-
-
 def test_the_install_button_stays_visible_and_says_installing(qtbot) -> None:
     """
     Given  a round that is running
@@ -1763,7 +1332,7 @@ def test_the_install_button_stays_visible_and_says_installing(qtbot) -> None:
     dlg = _make_dialog(qtbot)
     dlg.show()
 
-    _start_round(dlg, [SPACY_ITEM])
+    _start_round(dlg, [GERMAN_NAMES])
 
     assert not dlg.status._dl_install_btn.isHidden()
     assert not dlg.status._dl_install_btn.isEnabled()
@@ -1797,4 +1366,4 @@ def test_only_the_model_tree_scrolls(qtbot) -> None:
     dlg = _make_dialog(qtbot)
 
     assert not isinstance(dlg._tabs.widget(dlg.TAB_LOCAL_MODELS), QScrollArea)
-    assert isinstance(dlg._tabs.widget(dlg.TAB_ONLINE_SERVICES), QScrollArea)
+    assert isinstance(dlg._tabs.widget(dlg.TAB_NAME_DETECTION), QScrollArea)

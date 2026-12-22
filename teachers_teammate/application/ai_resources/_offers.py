@@ -5,8 +5,7 @@ grouped by where it processes the text — a server the teacher runs, then the E
 else — each marked with what it still needs.  That is a rule about the app's providers, not about
 a widget, so it is answered here; the widget only picks the words for it.
 
-The package scan behind the "not installed" mark reads the import path, so the answer is kept
-until an install may have changed it.
+Every service the app declares can be used once its key is there: nothing is installed for one.
 """
 
 from __future__ import annotations
@@ -14,7 +13,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
-import threading
 
 from ...domain.data_location import DataLocation, DataRegion, StageLocation
 from ._providers import ProviderService
@@ -39,7 +37,6 @@ class ServiceOffer:
     provider: str
     name: str
     place: ServicePlace
-    needs_package: bool
     needs_key: bool
 
 
@@ -60,18 +57,15 @@ class ServiceOffers:
         """Create the service.
 
         Args:
-            providers: The providers the app declares: their names, their keys, their packages.
+            providers: The providers the app declares: their names and their keys.
             locate_llm: ``(provider, model, ollama_url)`` → where that step runs; the same
                 classification the hint line under the list reads, so mark and hint agree.
         """
         self._providers = providers
         self._locate_llm = locate_llm
-        self._packages: dict[str, str | None] = {}
-        #: Any thread may ask for the list.
-        self._package_lock = threading.Lock()
 
     def grouped(
-        self, ollama_url: str, *, self_hosted: bool = True, rescan_packages: bool = False
+        self, ollama_url: str, *, self_hosted: bool = True
     ) -> tuple[tuple[ServiceOffer, ...], ...]:
         """Return every AI service, grouped by where it runs, each with what it still needs.
 
@@ -79,10 +73,8 @@ class ServiceOffers:
         the online services in the EU, then every other online service.  Inside a group they are
         sorted by name.  ``self_hosted=False`` leaves the local ones out: a place that offers only
         online services (the Setup Assistant's proofreading page) must not offer a model it
-        cannot download there.  *rescan_packages* looks for the providers' packages again, which
-        is what an install makes necessary.
+        cannot download there.
         """
-        packages = self._packages_of(rescan=rescan_packages)
         own: list[ServiceOffer] = []
         eu: list[ServiceOffer] = []
         other: list[ServiceOffer] = []
@@ -102,20 +94,9 @@ class ServiceOffers:
                     provider=provider,
                     name=self._providers.display_name(provider),
                     place=place,
-                    needs_package=bool(packages.get(provider)),
                     needs_key=self._providers.provider_key_missing(provider),
                 )
             )
         return tuple(
             tuple(sorted(group, key=lambda offer: offer.name.lower())) for group in (own, eu, other)
         )
-
-    def _packages_of(self, *, rescan: bool) -> dict[str, str | None]:
-        """Return ``{provider: pip name of the package it misses, or None}``, scanned when asked."""
-        with self._package_lock:
-            if rescan or not self._packages:
-                self._packages = {
-                    provider: self._providers.missing_provider_package(provider)
-                    for provider in self._providers.list_providers()
-                }
-            return dict(self._packages)

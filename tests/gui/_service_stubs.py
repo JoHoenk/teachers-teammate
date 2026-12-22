@@ -18,10 +18,8 @@ import annotationlib
 from collections.abc import Callable, Iterable, Mapping, Sequence
 import dataclasses
 import inspect
-from pathlib import Path
 from teachers_teammate.domain.anonymization import AnonymizerConfig
 from teachers_teammate.domain.stages import Stage
-import tempfile
 import threading
 from types import FunctionType
 from typing import TYPE_CHECKING, Any, cast, get_type_hints
@@ -83,10 +81,6 @@ if TYPE_CHECKING:
     from teachers_teammate.gui._ocr_config_selector import OcrServices
     from teachers_teammate.gui._window_services import PanelServices
     from teachers_teammate.gui.setup._context import SetupContext
-
-
-#: What the stubbed add-on update reports while it runs.
-ADDON_UPDATE_PROGRESS = "installing the add-ons again"
 
 
 class _CheckedCall:
@@ -418,16 +412,6 @@ class LocalDataFlowStub:
                 return info.key_url
         return ""
 
-    def package_services(self, pip: str) -> list[str]:
-        """Mirror the real service: the names of the providers that declare the package *pip*."""
-        return [
-            self.display_name(provider)
-            for provider in self.list_providers()
-            if (info := self.get_provider_info(provider)) is not None
-            and info.package is not None
-            and info.package.pip == pip
-        ]
-
     def provider_key_missing(self, provider: str) -> bool:
         """Mirror the real service: a key is missing when the provider needs one and none is set."""
         if not self.provider_needs_key(provider):
@@ -550,9 +534,6 @@ class RecommendationServiceStub(LocalDataFlowStub):
 
     def __init__(self) -> None:
         self.detect_calls: list[tuple[str, bool]] = []
-        self.injected_packages_dir = False  # the packages folder was put on sys.path
-        self.outdated_addons = False  # an app update left add-ons that wait for an update
-        self.addon_updates = 0  # how often update_addons ran
 
     # providers ──────────────────────────────────────────────────────────────
     # Defaults for the model-list and package calls the AI-service dialogs make; a stub that
@@ -589,24 +570,14 @@ class RecommendationServiceStub(LocalDataFlowStub):
             return None
         return self.get_cached_listing(provider, base_url=base_url)
 
-    def missing_provider_package(self, provider: str) -> str | None:
-        _ = provider
-        return None
-
-    def list_provider_packages(self) -> dict[str, tuple[str, str]]:
-        return {}
-
     def bundled_name_models(self) -> frozenset[str]:
         """Answer as the installed app does: it carries the bundled models."""
         return BUNDLED_NAME_MODELS
 
-    def addons_outdated(self) -> bool:
-        return self.outdated_addons
-
-    def update_addons(self, progress_cb) -> None:
-        self.addon_updates += 1
-        progress_cb(ADDON_UPDATE_PROGRESS)
-        self.outdated_addons = False
+    def license_of(self, part: str) -> str | None:
+        """Answer as the bundled inventory does for no part: no licence known."""
+        _ = part
+        return None
 
     # hardware ───────────────────────────────────────────────────────────────
     def detect_hardware(self, ollama_url: str, *, refresh: bool = False) -> HardwareDetection:
@@ -684,13 +655,6 @@ class RecommendationServiceStub(LocalDataFlowStub):
             )
             for tag in tags
         ]
-
-    # ── add-on packages (install rounds) ─────────────────────────────────────
-    def addon_packages_dir(self) -> Path:
-        return Path(tempfile.gettempdir()) / "teachers-teammate-addons"
-
-    def make_importable(self) -> None:
-        self.injected_packages_dir = True
 
 
 class FinishedThreadStub:

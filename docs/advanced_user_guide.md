@@ -192,10 +192,6 @@ on your click — its licence does not allow us to ship it. Until then French te
 the multilingual model. A second model under **Settings → Privacy… → Personal info: detection**
 finds names the first one misses.
 
-**When a restart is needed.** Windows keeps a loaded library open, so an install that replaces one
-finishes by asking you to restart the app. The new package waits and is taken into use at the next
-start. The app never restarts itself, because a run, a download or unsaved work would go with it.
-
 ---
 
 ## Getting better proofreading
@@ -350,7 +346,6 @@ something is missing it says what and how to fix it, and exits with `1` without 
 - a model is missing in Ollama: `ollama pull <model>`;
 - no key for an online service: the environment variable to set, or the key in Settings;
 - Ollama is not running, not installed or not answering at `--ollama-url`;
-- an add-on is missing, out of date, or waits for a restart;
 - text files would be written into the input folder: use `-o` with another folder;
 - recognition is off and no queued file has text: add `--recognition` or queue text files.
 

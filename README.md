@@ -44,8 +44,9 @@ Download from the [releases page](https://github.com/JoHoenk/teachers-teammate/r
 
 If Windows or macOS refuses to start the app, see [Code signing](#code-signing).
 
-The built-in reader comes with the app. The AI models for Ollama and privacy protection are
-downloaded from inside the app, only when you ask; the app shows the size first.
+The built-in reader, spaCy, the online services' libraries and five of the six name detection
+models come with the app. The AI models for Ollama and, if you need it, the French name detection
+model are downloaded from inside the app, only when you ask; the app shows the size first.
 
 ### System requirements
 
@@ -70,7 +71,10 @@ use version 0.5.x.
 
 ## Command line
 
-The command-line tool needs Python 3.14 and comes as a separate download (the `.whl` file):
+The command-line tool needs Python 3.14 and comes as a separate download (the `.whl` file). The
+install brings everything the app runs — spaCy, the online services' libraries, the built-in
+reader's models — so only the models for Ollama and, at most, the French name detection model are
+downloaded later:
 
 ```bash
 pip install teachers_teammate-<version>-py3-none-any.whl

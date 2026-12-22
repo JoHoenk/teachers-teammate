@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import sys
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QColor
@@ -36,14 +35,11 @@ from ..domain.anonymization import (
     keep_key,
     pattern_problem,
 )
-from ..domain.local_models import PRIVACY_ADDON_ID
 from ..exceptions import ModelMissingError
 from ..messages import log_failure
-from ..texts import dialogs as dlg
 from ..texts import privacy
 from . import _theme
 from ._background import LatestTask
-from ._errors import show_notice
 from ._handles import HIDDEN_TEXTS_LIST, PRIMARY_MODEL_BOX
 
 _logger = logging.getLogger(__name__)
@@ -545,20 +541,12 @@ class AnonymizerConfigWidget(QWidget):
                 text, self._language, self.anonymizer_config
             )
         except ImportError as exc:
-            self._preview_error.setText(
-                privacy.spacy_missing(str(exc), installed_app=bool(getattr(sys, "frozen", False)))
-            )
+            self._preview_error.setText(privacy.spacy_missing(str(exc)))
             self._preview_error.setVisible(True)
             return
         except OSError, ModelMissingError:
-            from ._addon_installer_dialog import SpacyModelDownloadDialog  # noqa: PLC0415
-
             needed = self._anonymization.spacy_model_for_language(self._language)
-            if SpacyModelDownloadDialog.is_available():
-                self._open_download_dialog(needed)
-            else:
-                self._preview_error.setText(privacy.spacy_model_not_downloaded(needed))
-                self._preview_error.setVisible(True)
+            self._open_download_dialog(needed)
             return
         except Exception as exc:  # noqa: BLE001
             # anonymization preview may raise anything; show the error in the panel
@@ -579,15 +567,10 @@ class AnonymizerConfigWidget(QWidget):
     def _open_download_dialog(self, needed_model: str) -> None:
         """Open the spaCy model download dialog for *needed_model*.
 
-        If the privacy addon (spaCy) is not yet installed, shows an info message
-        instead.  On successful download the model combos are refreshed and the
-        preview is re-run automatically.
+        On a successful download the model combos are refreshed and the preview is re-run
+        automatically.
         """
         from ._addon_installer_dialog import SpacyModelDownloadDialog  # noqa: PLC0415
-
-        if not self._addons.is_addon_available(PRIVACY_ADDON_ID):
-            show_notice(self.window(), dlg.spacy_not_installed())
-            return
 
         dialog = SpacyModelDownloadDialog(
             needed_model,

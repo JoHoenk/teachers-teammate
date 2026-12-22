@@ -258,10 +258,6 @@ INVARIANT_MESSAGES: frozenset[tuple[str, str]] = frozenset(
             "f'{page_id} is not a {kind.__name__}'",
         ),
         (
-            "teachers_teammate/infrastructure/addon_pip.py",
-            "the pip process opened no output stream",
-        ),
-        (
             "teachers_teammate/application/engines/_schemas.py",
             "Category names other categories than CHANGE_CATEGORIES does",
         ),

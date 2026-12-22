@@ -72,7 +72,6 @@ orjson,3.13.0,MPL-2.0 AND (Apache-2.0 OR MIT),bundle,package
 packaging,26.4,Apache-2.0 OR BSD-2-Clause,bundle,package
 pefile,2024.8.26,MIT,build,package
 pillow,13.0.0,MIT-CMU,bundle,package
-pip,26.3,MIT,bundle,package
 platformdirs,4.14.9,MIT,bundle,package
 ppocr-small-det,28fe5895,Apache-2.0,bundle,model
 ppocr-small-rec,b8f84f0b,Apache-2.0,bundle,model

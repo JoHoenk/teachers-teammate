@@ -16,7 +16,7 @@ import ast
 from collections.abc import Iterator
 from tests._repo import repo_root
 
-SPEC_LESS_DOUBLES = 398
+SPEC_LESS_DOUBLES = 369
 """How many ``Mock()`` and ``MagicMock()`` calls build a double without ``spec`` or ``autospec``."""
 
 FIXED_WAITS = 27
@@ -35,9 +35,7 @@ SERVICES_OF_CALLERS = frozenset(
     {
         "tests/gui/_gui_harness.py",
         "tests/gui/_service_stubs.py",
-        "tests/gui/test_gui_addon_installer_dialog.py",
         "tests/gui/test_gui_install_round.py",
-        "tests/gui/test_gui_lifecycle.py",
         "tests/gui/test_gui_ollama_status_line.py",
         "tests/gui/test_gui_run_start.py",
         "tests/gui/test_gui_settings_pages.py",

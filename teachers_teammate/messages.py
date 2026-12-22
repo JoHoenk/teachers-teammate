@@ -38,16 +38,6 @@ class MessageKey(StrEnum):
     DETAIL = "detail"
 
     # ── The reading engines, their downloads and the Add-ons page ─────────────────
-    ADDONS_UPDATE_NEEDS_INSTALL = "addons_update_needs_install"
-    ADDON_DISK_FULL = "addon_disk_full"
-    ADDON_FILE_IN_USE = "addon_file_in_use"
-    ADDON_OFFLINE = "addon_offline"
-    ADDON_NO_VERSION = "addon_no_version"
-    ADDON_MERGE_FAILED = "addon_merge_failed"
-    ADDON_INSTALL_FAILED = "addon_install_failed"
-    ADDON_DOWNLOAD_FAILED = "addon_download_failed"
-    SPACY_REQUIRED = "spacy_required"
-    SPACY_NOT_LOADABLE = "spacy_not_loadable"
     PROVIDER_NOT_LOADED = "provider_not_loaded"
     UNKNOWN_PROVIDER_ERROR = "unknown_provider_error"
     DOWNLOAD_CANCELLED = "download_cancelled"
@@ -58,7 +48,6 @@ class MessageKey(StrEnum):
     MODEL_ARCHIVE_DAMAGED = "model_archive_damaged"
     MODELS_NOT_DOWNLOADED = "models_not_downloaded"
     READER_MODEL_MISMATCH = "reader_model_mismatch"
-    PACKAGE_NOT_INSTALLED = "package_not_installed"
     MODEL_PULL_FAILED = "model_pull_failed"
     READER_PAGE_FAILED = "reader_page_failed"
     READER_NOT_DOWNLOADED = "reader_not_downloaded"
@@ -450,56 +439,6 @@ def detail(text: str) -> Message:
 # ── The reading engines, their downloads and the Add-ons page ────────────────
 
 
-def addons_update_needs_install() -> Message:
-    """Return the refusal to update add-ons in a bundled copy of the app."""
-    return Message(MessageKey.ADDONS_UPDATE_NEEDS_INSTALL)
-
-
-def addon_disk_full() -> Message:
-    """Return what an install says when the disk has no room for it."""
-    return Message(MessageKey.ADDON_DISK_FULL)
-
-
-def addon_file_in_use() -> Message:
-    """Return what an install says when a file of the add-on folder is in use."""
-    return Message(MessageKey.ADDON_FILE_IN_USE)
-
-
-def addon_offline() -> Message:
-    """Return what an install says when there is no internet connection."""
-    return Message(MessageKey.ADDON_OFFLINE)
-
-
-def addon_no_version() -> Message:
-    """Return what an install says when no version of the add-on fits this app."""
-    return Message(MessageKey.ADDON_NO_VERSION)
-
-
-def addon_merge_failed() -> Message:
-    """Return what an install says when the add-on could not be put in its folder."""
-    return Message(MessageKey.ADDON_MERGE_FAILED)
-
-
-def addon_install_failed() -> Message:
-    """Return what an install that failed for no nameable reason says."""
-    return Message(MessageKey.ADDON_INSTALL_FAILED)
-
-
-def addon_download_failed() -> Message:
-    """Return what a download of a model that failed says."""
-    return Message(MessageKey.ADDON_DOWNLOAD_FAILED)
-
-
-def spacy_required() -> Message:
-    """What the app says about anonymization without spaCy: the library is required for it."""
-    return Message(MessageKey.SPACY_REQUIRED)
-
-
-def spacy_not_loadable(reason: Message) -> Message:
-    """Return what the app says about a spaCy that is installed but cannot be imported."""
-    return Message(MessageKey.SPACY_NOT_LOADABLE, {"reason": reason})
-
-
 def provider_not_loaded(provider: str) -> Message:
     """Return what the app says about a provider whose own package cannot be loaded."""
     return Message(MessageKey.PROVIDER_NOT_LOADED, {"provider": provider})
@@ -574,13 +513,6 @@ def reader_page_failed() -> Message:
 def reader_model_mismatch(reason: Message | None = None) -> Message:
     """Return the same sentence for a reader that failed as it loaded, naming *reason*."""
     return Message(MessageKey.READER_MODEL_MISMATCH, {"reason": reason})
-
-
-def package_not_installed(package: str, *, installed_app: bool) -> Message:
-    """Return the install hint of a provider package that is missing."""
-    return Message(
-        MessageKey.PACKAGE_NOT_INSTALLED, {"package": package, "installed_app": installed_app}
-    )
 
 
 def model_pull_failed(reason: Message) -> Message:

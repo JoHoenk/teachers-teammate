@@ -1,33 +1,19 @@
-"""What the Add-ons page says: the reading engine, a download and an install.
+"""What the Add-ons page says: the reading engine, a model file and its download.
 
-The Add-ons page, the installer dialog and the readiness line read their wording here: which
-reading engine is which, the status lines of an install, and the sentence for one that failed.
+The Add-ons page, the download dialog and the readiness line read their wording here: which
+reading engine is which, the status lines of a download, and the sentence for one that failed.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-
 from ..domain.ocr_engines import ENGINE_OLLAMA, ENGINE_PPOCR
-from ..exceptions import (
-    AddonInstallError,
-    AddonUpdateError,
-)
-from ..messages import Message, detail, message_of
 from .settings import WHERE_ADDONS
 
 #: The Add-ons page's tabs, in the order it shows them.
 TAB_LOCAL_MODELS = "AI models for this computer"
-TAB_ONLINE_SERVICES = "Online AI services"
 TAB_NAME_DETECTION = "Name detection"
 
-# ── The engines, the built-in reader and the page models ──────────────────────
-
-
-def provider_package_label(services: Sequence[str], pip: str) -> str:
-    """Return the Add-ons box label of a provider package: who needs it, and its pip name."""
-    return f"{' and '.join(services)} — {pip}"
-
+# ── The engines and the built-in reader ──────────────────────────────────────
 
 #: The engine choice, by engine id.
 OCR_ENGINE_LABELS = {
@@ -114,25 +100,12 @@ def model_pull_failed(reason: str) -> str:
     return f"Download failed: {reason}"
 
 
-# ── Provider packages ─────────────────────────────────────────────────────────
-
-
-def package_not_installed(package: str, *, installed_app: bool) -> str:
-    """Return the install hint of a provider package that is missing.
-
-    The installed app points at the Add-ons page; a source checkout at ``pip``.
-    """
-    if installed_app:
-        return f"{package} is not installed. Install it under {WHERE_ADDONS}."
-    return f"{package} is not installed. Run: pip install {package}"
+# ── Online services ───────────────────────────────────────────────────────────
 
 
 def provider_not_loaded(provider: str) -> str:
-    """Return what the app says about a provider whose own package cannot be loaded."""
-    return (
-        f"Provider '{provider}' could not be loaded — "
-        "check that all required packages are installed."
-    )
+    """Return what the app says about a provider whose own library cannot be loaded."""
+    return f"Provider '{provider}' could not be loaded. Install the app again."
 
 
 def unknown_provider_error(provider: str, available: str) -> str:
@@ -140,46 +113,7 @@ def unknown_provider_error(provider: str, available: str) -> str:
     return f"Unknown correction provider '{provider}'. Available: {available}."
 
 
-# ── Name detection: spaCy ─────────────────────────────────────────────────────
-
-#: What the app says about anonymization without spaCy: it is one of the add-ons.
-SPACY_REQUIRED = (
-    "Removing personal info needs spaCy, which the Add-ons page installs (and the name "
-    "detection model for the language of the text)"
-)
-
-
-def spacy_not_loadable(reason: str) -> str:
-    """Return what the app says about a spaCy that is installed but cannot be imported."""
-    return f"spacy is installed but cannot be loaded: {reason}"
-
-
-# ── The Add-ons page and an install ───────────────────────────────────────────
-
-#: After an app update the add-ons wait for one click: the readiness line, the Add-ons page.
-ADDONS_OUTDATED_LINE = "Add-ons need an update after the app update"
-UPDATE_ADDONS = "Update add-ons"
-ADDONS_OUTDATED_NOTE = (
-    "The app was updated, and so were some of the packages it shares with its add-ons. The "
-    "add-ons stay switched off until they are installed again: this downloads them once. "
-    "Everything else works meanwhile."
-)
-ADDONS_UPDATED = "The add-ons are up to date."
-#: An add-on whose update failed is out of the folder, so the teacher installs it again.
-ADDONS_GONE_ONE = "It is no longer in the add-on folder: install it again under Settings → Add-ons."
-ADDONS_GONE_MANY = (
-    "They are no longer in the add-on folder: install them again under Settings → Add-ons."
-)
-ADDONS_GONE_SOME = (
-    "Some of them are no longer in the add-on folder: install them again under Settings → Add-ons."
-)
-#: The add-ons are installed into the folder of the running program, which a source checkout
-#: does not have: updating them there is refused.
-ADDONS_UPDATE_NEEDS_INSTALL = "Add-ons are updated only in the installed app"
-#: An install could not replace a file the running app has loaded (Windows): a restart
-#: finishes it.  The Add-ons page says it, and the readiness line names the step it blocks.
-ADDONS_RESTART_NEEDED = "spaCy is installed. Restart the app to finish."
-ADDONS_RESTART_NEEDED_GENERIC = "The add-ons are installed. Restart the app to finish."
+# ── The Add-ons page and a download ───────────────────────────────────────────
 
 #: The Add-ons page's one status line, and the controls around it.
 ADDONS_INSTALL = "Install / Download Selected"
@@ -196,26 +130,17 @@ ADDONS_DETECT_FAILED = "Detection failed: {reason}"
 ADDONS_DETECT_UNEXPECTED = "unexpected result"
 ADDONS_STATUS_STEP = "{verb} {item} (step {number} of {total})…"
 ADDONS_STATUS_STEP_PERCENT = "{verb} {item} (step {number} of {total}), {percent} %"
-ADDONS_STATUS_ELAPSED = "{line} {elapsed}"
 ADDONS_STATUS_INSTALLED = "✓ {count} installed"
 ADDONS_STATUS_FAILED = "✗ {item} failed: {reason}"
 ADDONS_ABORTED = "Aborted."
 ADDONS_VERB_INSTALL = "Installing"
 ADDONS_VERB_DOWNLOAD = "Downloading"
-ADDONS_ITEM_ADDONS = "the add-ons"
-ADDONS_ITEM_SPACY = "spaCy"
 ADDONS_ITEM_SPACY_MODEL = "the {language} model"
 ADDONS_ITEM_MULTILINGUAL = "multilingual"
 
 
-def format_elapsed(seconds: float) -> str:
-    """Return *seconds* as a clock a teacher can watch: ``"0:07"``, ``"1:42"``."""
-    total = max(0, int(seconds))
-    return f"{total // 60}:{total % 60:02d}"
-
-
 def addons_status_step(verb: str, item: str, number: int, total: int) -> str:
-    """Return the status line of a running install step: ``"Installing spaCy (step 1 of 2)…"``."""
+    """Return the status line of a running download step: ``"Installing spaCy (step 1 of 2)…"``."""
     return ADDONS_STATUS_STEP.format(verb=verb, item=item, number=number, total=total)
 
 
@@ -226,53 +151,9 @@ def addons_status_percent(verb: str, item: str, number: int, total: int, percent
     )
 
 
-def addons_status_elapsed(line: str, seconds: float) -> str:
-    """Return *line* with the time the step has been running, so the screen visibly moves."""
-    return ADDONS_STATUS_ELAPSED.format(line=line, elapsed=format_elapsed(seconds))
-
-
 def addons_installed(count: int) -> str:
     """Return the status line after a round that installed *count* items."""
     return ADDONS_STATUS_INSTALLED.format(count=count)
-
-
-#: Why an install failed, one sentence each: the renderers of ``messages.addon_*``.
-ADDONS_DISK_FULL = "There is not enough space on the disk."
-ADDONS_FILE_IN_USE = "A file in the add-on folder is in use. Close the app and try again."
-ADDONS_OFFLINE = "There is no internet connection."
-ADDONS_NO_VERSION = (
-    "No version of this add-on fits this version of the app. Look for an app update."
-)
-ADDONS_MERGE_FAILED = (
-    "The add-on could not be put in the add-on folder. Check the free space and try again."
-)
-ADDONS_INSTALL_FAILED = "The installation failed."
-ADDONS_DOWNLOAD_FAILED = "The model could not be downloaded."
-
-
-def addon_error_text(error: BaseException) -> str:
-    """Return the sentence for a failed add-on install; any other error says what it says."""
-    if isinstance(error, AddonUpdateError):
-        failures = "; ".join(
-            f"{requirement}: {addon_error_text(failure)}" for requirement, failure in error.errors
-        )
-        if not error.gone:
-            return failures
-        if len(error.gone) < len(error.errors):
-            gone = ADDONS_GONE_SOME
-        else:
-            gone = ADDONS_GONE_ONE if len(error.gone) == 1 else ADDONS_GONE_MANY
-        return f"{failures} {gone}"
-    if isinstance(error, AddonInstallError):
-        return str(message_of(error))
-    return str(error)
-
-
-def addon_failure_message(error: BaseException) -> Message:
-    """Return the message of a failed add-on job: its own, or the sentences of its failures."""
-    if isinstance(error, AddonInstallError):
-        return message_of(error)
-    return detail(addon_error_text(error))
 
 
 def addons_failed(item: str, reason: str) -> str:
@@ -290,31 +171,19 @@ def addons_spacy_model(language: str) -> str:
     return ADDONS_ITEM_SPACY_MODEL.format(language=language)
 
 
-# ── The installer and the download dialogs ────────────────────────────────────
+# ── The download dialog ───────────────────────────────────────────────────────
 
-INSTALL_PRIVACY_TITLE = "Install Privacy Add-on"
-
-#: The buttons of the installer and the download dialogs.
-BUTTON_INSTALL = "Install"
+#: The buttons of the download dialog.
 BUTTON_CLOSE = "Close"
 BUTTON_RETRY = "Retry"
 BUTTON_DOWNLOAD = "Download"
-BUTTON_CANCEL = "Cancel"
 BUTTON_INSTALLED = "Installed ✓"
-BUTTON_DONE = "Done ✓"
 BUTTON_DOWNLOADED = "Downloaded ✓"
 BUTTON_DOWNLOADING = "Downloading…"
 
-#: The hint under an AI service whose Python package is missing.
-PACKAGE_BUTTON = "Install…"
-PACKAGE_BUTTON_TOOLTIP = "Opens Add-ons, where this package can be installed with one click."
-PACKAGE_PIP_HINT = "Or run:  pip install {pip}"
-
-INSTALL_LOG_PLACEHOLDER = "Installation log will appear here…"
 DOWNLOAD_LOG_PLACEHOLDER = "Download log will appear here…"
 SAVED_LOG_PLACEHOLDER = "Install / download log will appear here…"
 DOWNLOAD_CANCELLED = "The download was cancelled."
-INSTALL_COMPLETE_LOG = "\n✓ Installation complete."
 MODEL_DOWNLOADED_LOG = "\n✓ Model downloaded."
 
 SPACY_DOWNLOAD_TITLE = "Download spaCy Model"
@@ -325,24 +194,8 @@ SPACY_DOWNLOAD_INTRO = (
     "supported languages and is a good default choice."
 )
 
-#: The Add-ons page's tabs and the fields of the models tab.
-NAME_DETECTION_GROUP = "Name detection"
+#: The field of the name-detection models tab.
 NAME_DETECTION_MODELS_GROUP = "Name detection models"
-NAME_DETECTION_INTRO = (
-    "spaCy is the library that finds names and other personal information. "
-    "Install it first, then download a name detection model below."
-)
-SPACY_ITEM_LABEL = "spaCy  (spacy)"
-PROVIDERS_GROUP = "Online AI services"
-
-
-def privacy_install_intro() -> str:
-    """Return what the privacy add-on's installer says before it starts."""
-    return (
-        "This installs <b>spaCy</b>, the NLP library used for PII anonymization.<br><br>"
-        "After installation, download a name detection model for your language under "
-        f"<i>{WHERE_ADDONS}</i> before using anonymization."
-    )
 
 
 def megabytes(done: int, total: int) -> str:
@@ -360,18 +213,10 @@ def model_file_label(label: str, size: int) -> str:
     return f"{label}  ({size_label(size)})"
 
 
-# ── The lines an install writes to the log ────────────────────────────────────
+# ── The lines a download writes to the log ────────────────────────────────────
 
-LOG_UPDATING = "Installing the add-ons again…"
-LOG_UPDATED = "✓ Add-ons updated."
-LOG_PIP_DONE = "✓ pip install complete."
 LOG_SPACY_DONE = "✓ spaCy model downloaded."
 LOG_OLLAMA_DONE = "✓ Ollama model pulled."
-
-
-def log_pip_install(packages: list[str]) -> str:
-    """Return the log line that names the *packages* pip is asked to install."""
-    return f"pip install {' '.join(packages)}"
 
 
 def log_spacy_start(model: str) -> str:
@@ -419,8 +264,3 @@ def extra_model_missing(
         f"`teachers-teammate --download-name-model {model}`, to catch names the "
         f"{document_language} model misses."
     )
-
-
-def package_pip_hint(pip: str) -> str:
-    """Return the line that offers the pip command for the package *pip*."""
-    return PACKAGE_PIP_HINT.format(pip=pip)

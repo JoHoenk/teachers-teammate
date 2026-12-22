@@ -1,9 +1,11 @@
-"""In-app addon installer dialog for frozen builds."""
+"""The dialog that downloads a name-detection model.
+
+A download runs on its own thread and reports the bytes as they arrive; the dialog does not close
+while it runs, so the job never reports into widgets that are gone.
+"""
 
 from __future__ import annotations
 
-import logging
-import sys
 from typing import cast
 
 from PySide6.QtCore import Signal
@@ -21,46 +23,18 @@ from PySide6.QtWidgets import (
 
 from ..application.ai_resources import AddonService
 from ..application.anonymization import AnonymizationService
-from ..domain.local_models import PRIVACY_ADDON_ID
-from ..messages import Message
 from ..texts import addons as txt
 from ..texts import dialogs as dlg
 from ..texts.models import MODEL_LABEL
-from . import _html, _theme
+from . import _html
 from ._constants import _SPACY_MODEL_CHOICES
 from ._download_jobs import ModelDownloadThread
 from ._long_job import Failure, LongJobThread, reason_text
-
-_logger = logging.getLogger(__name__)
 
 
 def _model_for_system_language(anonymization: AnonymizationService) -> str:
     """Return the spaCy model of the system language, or the multilingual fallback."""
     return anonymization.system_spacy_model() or anonymization.spacy_model_for_language("")
-
-
-_ADDON_META: dict[str, dict] = {
-    PRIVACY_ADDON_ID: {
-        "title": txt.INSTALL_PRIVACY_TITLE,
-        "description": txt.privacy_install_intro(),
-        "size_warning": "",
-    },
-}
-
-
-class _InstallThread(LongJobThread):
-    """Installs one add-on's pip packages and reports the log as it arrives."""
-
-    def __init__(self, addons: AddonService, addon: str) -> None:
-        super().__init__()
-        self._addons = addons
-        self._addon = addon
-
-    def work(self) -> None:
-        self._addons.install_addon(self._addon, self.log_line.emit)
-
-    def failure_message(self, exc: BaseException) -> Message:
-        return txt.addon_failure_message(exc)
 
 
 class _DialogWithRunningJob(QDialog):
@@ -86,105 +60,6 @@ class _DialogWithRunningJob(QDialog):
 
     def _job_running(self) -> bool:
         return self._thread is not None and self._thread.isRunning()
-
-
-class AddonInstallerDialog(_DialogWithRunningJob):
-    """Modal dialog that installs an optional addon package group at runtime.
-
-    Emits ``installed(addon_name)`` on success so callers can refresh their UI.
-    """
-
-    installed = Signal(str)
-
-    def __init__(self, addon: str, parent: QWidget | None = None, *, addons: AddonService) -> None:
-        super().__init__(parent)
-        meta = _ADDON_META.get(addon, _ADDON_META[PRIVACY_ADDON_ID])
-        self._addons = addons
-        self._addon = addon
-
-        self.setWindowTitle(meta["title"])
-        self.setMinimumWidth(520)
-        self.setMinimumHeight(360)
-
-        layout = QVBoxLayout(self)
-        layout.setSpacing(10)
-
-        desc = QLabel(meta["description"])
-        desc.setWordWrap(True)
-        desc.setOpenExternalLinks(False)
-        layout.addWidget(desc)
-
-        if meta["size_warning"]:
-            warn = QLabel(meta["size_warning"])
-            warn.setWordWrap(True)
-            _theme.set_role(warn, _theme.Role.LINE, _theme.Tone.ERROR)
-            _theme.set_bold(warn)
-            layout.addWidget(warn)
-
-        self._log = QPlainTextEdit()
-        self._log.setReadOnly(True)
-        self._log.setMinimumHeight(160)
-        self._log.setPlaceholderText(txt.INSTALL_LOG_PLACEHOLDER)
-        layout.addWidget(self._log)
-
-        buttons = QDialogButtonBox()
-        self._install_btn = QPushButton(txt.BUTTON_INSTALL)
-        self._install_btn.setDefault(True)
-        buttons.addButton(self._install_btn, QDialogButtonBox.ButtonRole.AcceptRole)
-        self._close_btn = QPushButton(txt.BUTTON_CLOSE)
-        buttons.addButton(self._close_btn, QDialogButtonBox.ButtonRole.RejectRole)
-        layout.addWidget(buttons)
-
-        self._install_btn.clicked.connect(self._start_install)
-        self._close_btn.clicked.connect(self.reject)
-
-    # ── slots ──────────────────────────────────────────────────────────────────
-
-    def _start_install(self) -> None:
-        self._install_btn.setEnabled(False)
-        self._install_btn.setText(txt.ADDONS_INSTALLING)
-        self._log.clear()
-
-        self._thread = _InstallThread(self._addons, self._addon)
-        self._thread.log_line.connect(self._append_log)
-        self._thread.finished_ok.connect(self._on_install_ok)
-        self._thread.finished_err.connect(self._on_install_err)
-        self._thread.start()
-
-    def _append_log(self, line: str) -> None:
-        self._log.appendPlainText(line.rstrip("\n"))
-        sb = self._log.verticalScrollBar()
-        sb.setValue(sb.maximum())
-
-    def _on_install_ok(self) -> None:
-        self._addons.clear_stale_addon_modules(self._addon)
-        self._addons.make_importable()
-        self._append_log(txt.INSTALL_COMPLETE_LOG)
-        self._install_btn.setText(txt.BUTTON_INSTALLED)
-        self._close_btn.setText(txt.BUTTON_CLOSE)
-        self.installed.emit(self._addon)
-
-    def _on_install_err(self, reason: Failure) -> None:
-        self._log.appendHtml(_html.error_line(dlg.ERROR_HEAD, reason_text(reason)))
-        sb = self._log.verticalScrollBar()
-        sb.setValue(sb.maximum())
-        self._install_btn.setEnabled(True)
-        self._install_btn.setText(txt.BUTTON_RETRY)
-
-    # ── non-frozen builds: show a pip command instead ─────────────────────────
-
-    @staticmethod
-    def is_available() -> bool:
-        """Return True when the installer can actually run (frozen build with pip bundled)."""
-        if not getattr(sys, "frozen", False):
-            return False
-        try:
-            import pip  # noqa: PLC0415, F401  # ty: ignore[unresolved-import]
-
-            return True
-        except ImportError:
-            _logger.debug("No bundled pip: the installer shows the pip command instead")
-            return False
 
 
 # ── spaCy model download ───────────────────────────────────────────────────────
@@ -298,17 +173,3 @@ class SpacyModelDownloadDialog(_DialogWithRunningJob):
         self._download_btn.setEnabled(True)
         self._download_btn.setText(txt.BUTTON_RETRY)
         self._model_combo.setEnabled(True)
-
-    @staticmethod
-    def is_available() -> bool:
-        """Return whether a model can be downloaded here: spaCy has to be there to use it.
-
-        The download itself is a file the app fetches, not a package pip installs, so it works
-        in the installed app and in a source checkout alike.
-        """
-        try:
-            import spacy  # noqa: PLC0415, F401
-        except ImportError:
-            _logger.debug("No spaCy here: the window shows the download command instead")
-            return False
-        return True

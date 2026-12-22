@@ -10,10 +10,6 @@
 # A bump here is not covered by the Bazel tests, which run on Linux: the smoke
 # test of the next release dry run is its check.
 
-# pip itself: the bundle carries it for the in-app add-on installer, so its version is part
-# of what ships and must match its row in third_party_licenses/inventory.csv.
-pip==26.3
-
 # click's console colouring on Windows; the lock is resolved on Linux, which needs none of it.
 colorama==0.4.6
 

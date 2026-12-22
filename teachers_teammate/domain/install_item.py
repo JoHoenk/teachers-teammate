@@ -1,10 +1,9 @@
-"""What a teacher installs, named by a kind and a name.
+"""What a teacher downloads, named by a kind and a name.
 
 The Add-ons page, the install round, the Setup Assistant and the fixes that lead to them name
-the same things: a pip package, the package of one AI service, a name-detection model, an Ollama
-model, and the add-ons of an app update.  One type for all of them, so a box, a step of the round
-and a status answer carry the same name instead of a string put together in one place and taken
-apart in another.
+the same things: a name-detection model and an Ollama model.  One type for both, so a box, a
+step of the round and a status answer carry the same name instead of a string put together in
+one place and taken apart in another.
 """
 
 from __future__ import annotations
@@ -18,23 +17,11 @@ from .providers import OLLAMA_PROVIDER
 class InstallKind(StrEnum):
     """The kinds of item the add-ons vocabulary knows."""
 
-    PACKAGE = "package"
-    """A pip package of its own (spaCy, a name-detection model file)."""
-
-    PROVIDER = "provider"
-    """The pip package of one AI service."""
-
     SPACY = "spacy"
     """A name-detection model."""
 
     OLLAMA = OLLAMA_PROVIDER
     """A model on the Ollama server."""
-
-    LANGCHAIN = "langchain"
-    """A package the LLM factory imports."""
-
-    UPDATE = "update"
-    """The add-ons installed again after an app update."""
 
 
 @dataclass(frozen=True, order=True)
@@ -51,10 +38,3 @@ class InstallItem:
     def key(self) -> str:
         """Return the item as one string: the kind, and the name when there is one."""
         return f"{self.kind}:{self.name}" if self.name else str(self.kind)
-
-
-SPACY_ITEM = InstallItem(InstallKind.PACKAGE, "spacy")
-"""spaCy itself: the library the name detection runs on."""
-
-UPDATE_ADDONS_ITEM = InstallItem(InstallKind.UPDATE, "addons")
-"""The add-ons installed again after an app update."""

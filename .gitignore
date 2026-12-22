@@ -25,7 +25,7 @@ coverage_html/
 
 # PyInstaller build scratch
 pyinstaller-work/
-# Written by tools/build/addon_constraints.py, bundled as data
+# Written by tools/build/run_scripts.py and make_version_resource.py, bundled as data
 teachers_teammate/_build/
 # Fetched by tools/build/fetch_models.py (the reader and the page models), bundled as data
 teachers_teammate/_models/

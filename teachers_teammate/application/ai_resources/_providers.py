@@ -1,12 +1,10 @@
 """The LLM providers: what each one is and what it needs.
 
-One place answers "which providers are there, has this one its package and its key".  The models a
-provider offers are :mod:`._models`; where a provider processes the text is Privacy's answer.
+One place answers "which providers are there, has this one its key".  The models a provider
+offers are :mod:`._models`; where a provider processes the text is Privacy's answer.
 """
 
 from __future__ import annotations
-
-from collections.abc import Callable, Iterable
 
 from ...domain.providers import (
     PROVIDERS,
@@ -19,18 +17,10 @@ from ..ports import Credentials
 
 
 class ProviderService:
-    """Answers what each LLM provider is and needs, and which of its packages is installed."""
+    """Answers what each LLM provider is and needs."""
 
-    def __init__(
-        self,
-        *,
-        credentials: Credentials,
-        importable: Callable[[Iterable[str]], frozenset[str]],
-    ) -> None:
+    def __init__(self, *, credentials: Credentials) -> None:
         self._credentials = credentials
-        # Which of these modules can be imported: the add-ons folder answers, so a package
-        # installed while the app runs is found at once.
-        self._importable = importable
 
     # ── the providers ─────────────────────────────────────────────────────────
 
@@ -65,16 +55,6 @@ class ProviderService:
                     return info.key_url
         return ""
 
-    def package_services(self, pip: str) -> list[str]:
-        """Return the names of the services that need the package *pip* (Mistral and EU share one)."""
-        return [
-            self.display_name(provider)
-            for provider in self.list_providers()
-            if (info := self.get_provider_info(provider)) is not None
-            and info.package is not None
-            and info.package.pip == pip
-        ]
-
     def provider_key_missing(self, provider: str) -> bool:
         """Return whether *provider* needs an API key the app has none of.
 
@@ -90,28 +70,3 @@ class ProviderService:
     def effective_model(self, provider: str, model: str) -> str:
         """Return the model a run uses: an empty *model* means the provider's default."""
         return model.strip() or self.default_model(provider)
-
-    def list_provider_packages(self) -> dict[str, tuple[str, str]]:
-        """Return ``{provider: (importable module, pip name)}`` for every provider package.
-
-        Providers that share one package (Mistral global and EU) appear once, under the
-        first of them, so an install list does not offer the same package twice.
-        """
-        packages: dict[str, tuple[str, str]] = {}
-        seen: set[str] = set()
-        for provider in self.list_providers():
-            info = self.get_provider_info(provider)
-            if info is None or info.package is None or info.package.pip in seen:
-                continue
-            seen.add(info.package.pip)
-            packages[provider] = (info.package.module, info.package.pip)
-        return packages
-
-    def missing_provider_package(self, provider: str) -> str | None:
-        """Return the pip name of the package *provider* needs but is not installed, else ``None``."""
-        info = self.get_provider_info(provider)
-        if info is None or info.package is None:
-            return None
-        if info.package.module in self._importable((info.package.module,)):
-            return None
-        return info.package.pip

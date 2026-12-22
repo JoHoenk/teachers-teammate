@@ -30,7 +30,7 @@ class SetupContext:
     ollama: OllamaServerService
     """The Ollama server: where it runs, its status and its models."""
     addons: AddonService
-    """The optional packages: what is installed, and the installs the assistant starts."""
+    """The model downloads: what is installed, and the downloads the assistant starts."""
     anonymization: AnonymizationService
     """The spaCy models name detection needs, and the anonymizer's own texts."""
     setup: SetupService

@@ -7,7 +7,6 @@ the words of the line and of each button are here.
 from __future__ import annotations
 
 from ..domain.language import language_name
-from .addons import UPDATE_ADDONS
 
 # ── The buttons ───────────────────────────────────────────────────────────────
 
@@ -18,10 +17,8 @@ CHECK_AGAIN = "Check again"
 START_OLLAMA = "Start Ollama"
 CHOOSE_MODEL = "Choose a model…"
 DOWNLOAD = "Download…"
-INSTALL = "Install…"
 ENTER_KEY = "Enter key…"
 CHOOSE_FOLDER = "Choose…"
-UPDATE_ADDONS_BUTTON = f"{UPDATE_ADDONS}…"
 
 # ── The lines ─────────────────────────────────────────────────────────────────
 
@@ -47,23 +44,9 @@ def models_missing(models: tuple[str, ...]) -> str:
     return f"{len(models)} AI models aren't downloaded yet"
 
 
-def package_missing(service: str) -> str:
-    """Return the line for the support package of the online *service*."""
-    return f"{service} support isn't installed"
-
-
 def key_missing(service: str) -> str:
     """Return the line for the online *service* that has no API key yet."""
     return f"No API key for {service} yet"
-
-
-def name_detection_missing(language: str) -> str:
-    """Return the line for name detection that is not installed at all (spaCy and a model).
-
-    *language* is the document language's id, or ``""`` when it is not known.
-    """
-    named = f"the {language_name(language)} model" if language else "a model"
-    return f"Name detection isn't installed yet (spaCy and {named})"
 
 
 def name_model_missing(language: str) -> str:

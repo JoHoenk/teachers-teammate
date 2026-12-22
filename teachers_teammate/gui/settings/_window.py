@@ -121,7 +121,7 @@ class SettingsWindow(QDialog):
     #: The full ``OcrConfig`` to preview the image preparation with.
     preprocess_preview_requested = Signal(object)
     #: An install round on Add-ons finished (the main window refreshes its checks).
-    packages_changed = Signal()
+    downloads_finished = Signal()
 
     def __init__(
         self,
@@ -321,7 +321,7 @@ class SettingsWindow(QDialog):
             page.set_speed_settings_provider(self._speed_settings)
             page.speed_measured.connect(self._on_speed_measured)
         elif isinstance(page, AddonsPage):
-            page.packages_changed.connect(self._on_packages_changed)
+            page.downloads_finished.connect(self._on_downloads_finished)
         elif isinstance(page, AiModelsPage):
             page.speed_choices_changed.connect(self._on_speed_choices_changed)
         elif isinstance(page, ScanQualityPage):
@@ -369,10 +369,10 @@ class SettingsWindow(QDialog):
         if isinstance(models, AiModelsPage):
             models.refresh_speed()
 
-    def _on_packages_changed(self) -> None:
+    def _on_downloads_finished(self) -> None:
         for built in self._pages.values():
-            built.on_packages_changed()
-        self.packages_changed.emit()
+            built.on_downloads_finished()
+        self.downloads_finished.emit()
 
     def _on_preview_requested(self) -> None:
         """Build the whole ``OcrConfig`` -- method and model from AI models -- and pass it on."""

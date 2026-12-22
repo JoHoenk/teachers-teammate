@@ -122,14 +122,11 @@ class ModelStore:
         *,
         http_get: Callable[..., Any] | None = None,
         bundled_root: Path | None = None,
-        pip_root: Path | None = None,
     ) -> None:
         self._root = root if root is not None else default_models_dir()
         self._bundled_root = (
             bundled_root if bundled_root is not None else default_bundled_models_dir()
         )
-        #: Where pip put a model for an earlier version of the app (the add-on folder).
-        self._pip_root = pip_root
         # ``None`` = ``requests.get``, imported when a download starts: asking whether a model
         # is installed (the cache key does, for every page) must not need the package.
         self._http_get = http_get
@@ -188,14 +185,7 @@ class ModelStore:
         for folder in (self.bundled_folder(model), self.folder(model)):
             if folder is not None and self._complete(folder, model):
                 return folder
-        return self._pip_installed_folder(model)
-
-    def _pip_installed_folder(self, model: LocalModel) -> Path | None:
-        """Return the folder pip unpacked *model* into at its pinned version, or ``None``."""
-        if self._pip_root is None or not model.archive_root:
-            return None
-        folder = self._pip_root / model.archive_root
-        return folder if (folder / _ARCHIVE_META).is_file() else None
+        return None
 
     @staticmethod
     def _complete(folder: Path, model: LocalModel) -> bool:

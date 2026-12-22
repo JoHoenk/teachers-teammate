@@ -28,7 +28,6 @@ _PKG_SRCS = [
 # domain/: pure business concepts, no import from any other layer.
 _DOMAIN_SRCS = [
     "domain/__init__.py",
-    "domain/addon_packages.py",
     "domain/anonymization.py",
     "domain/correction_policy.py",
     "domain/context_budget.py",
@@ -152,12 +151,7 @@ _TEXTS_SRCS = [
 # infrastructure/: concrete implementations; imports domain/ and the core modules.
 _INFRASTRUCTURE_SRCS = [
     "infrastructure/__init__.py",
-    "infrastructure/addon_folder.py",
-    "infrastructure/addon_imports.py",
     "infrastructure/addon_licenses.py",
-    "infrastructure/addon_list.py",
-    "infrastructure/addon_pip.py",
-    "infrastructure/addon_staging.py",
     "infrastructure/diagnostics.py",
     "infrastructure/anonymizer.py",
     "infrastructure/compare_store.py",
@@ -194,7 +188,6 @@ _INFRASTRUCTURE_SRCS = [
     "infrastructure/onnx/__init__.py",
     "infrastructure/onnx/runner.py",
     "infrastructure/option_mark_store.py",
-    "infrastructure/pip_addons.py",
     "infrastructure/power.py",
     "infrastructure/qt_log.py",
     "infrastructure/ppocr/__init__.py",
@@ -408,7 +401,6 @@ _GUI_SRCS = [
     "gui/_model_item_delegate.py",
     "gui/_ocr_config_selector.py",
     "gui/_ollama_status_line.py",
-    "gui/_package_hint.py",
     "gui/_panel_values.py",
     "gui/_server_card.py",
     "gui/_settings_file.py",
@@ -487,8 +479,6 @@ _GUI_SRCS = [
     "gui/settings/addons/_install_status.py",
     "gui/settings/addons/_name_detection_tab.py",
     "gui/settings/addons/_ollama_models_tab.py",
-    "gui/settings/addons/_providers_tab.py",
-    "gui/settings/addons/_update_banner.py",
     "gui/setup/__init__.py",
     "gui/setup/_assistant.py",
     "gui/setup/_context.py",

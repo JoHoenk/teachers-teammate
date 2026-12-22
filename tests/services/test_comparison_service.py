@@ -12,9 +12,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 import logging
 from pathlib import Path
-import sys
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -939,45 +938,6 @@ def test_a_model_that_answered_already_is_not_asked_again(tmp_path: Path) -> Non
 
     assert len(unit.asked) == 1
     assert again.result is not None and again.result.repeat == 1
-
-
-def test_a_missing_provider_package_is_a_runtime_error(tmp_path: Path) -> None:
-    """
-    Given  the settings on a provider whose package is not installed
-    When   the comparison asks that model, with the unit built as a run builds it
-    Then   the missing package raises, as everywhere else in the app
-    """
-    config = with_settings(
-        _config(tmp_path),
-        correction_provider="anthropic",
-        correction_model="claude-3-5-sonnet-latest",
-        anonymization_enabled=False,
-    )
-    service = ModelComparisonService(
-        ComparisonParts(
-            store=_Results(),
-            option_marks=_Marks(),
-            unit_for=lambda config, *, events=None, stop_event=None: proofreading_unit(
-                config,
-                model_store=MagicMock(),
-                events=events,
-                samples=FileSpeedStore(tmp_path),
-                locate=locate,
-                stop_event=stop_event,
-            ),
-            documents=lambda config, path: _view(),
-            key_of=_key,
-            facts=make_key_facts(),
-            run=_Runs(),
-            ollama=MagicMock(),
-        )
-    )
-    source = _source()
-    candidate = _candidate("claude-3-5-sonnet-latest", "anthropic")
-
-    with patch.dict(sys.modules, {"langchain_anthropic": None}):
-        with pytest.raises(RuntimeError):
-            service.run(config, source, [candidate])
 
 
 def test_proofreading_switched_off_is_a_rows_words(tmp_path: Path) -> None:

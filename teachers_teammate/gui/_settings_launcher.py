@@ -36,7 +36,7 @@ class SettingsHooks:
     #: Ask again what a run needs, and show what is cached for the new folder.
     applied: Callable[[], None]
     #: A round of installs may have changed what is installed.
-    packages_changed: Callable[[], None]
+    downloads_finished: Callable[[], None]
     #: Show the image-preparation preview over the Settings window that asked for it.
     preprocess_preview: Callable[[OcrConfig, QWidget], None]
 
@@ -119,7 +119,7 @@ class SettingsLauncher(QObject):
         window.preprocess_preview_requested.connect(
             lambda ocr_config: self._hooks.preprocess_preview(ocr_config, window)
         )
-        window.packages_changed.connect(self._hooks.packages_changed)
+        window.downloads_finished.connect(self._hooks.downloads_finished)
         # What the Privacy page showed: its checkbox was usable only if hiding was possible
         # when the window opened (later changes to the panel must not decide that).
         hiding_was_possible = self._privacy.privacy_available

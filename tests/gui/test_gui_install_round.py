@@ -40,15 +40,7 @@ def _failures(seen: dict[str, list[Any]]) -> list[tuple[str, str]]:
 
 
 class _Service(RecommendationServiceStub):
-    """Stub application service: records what the round asks of it."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.installed_packages: list[list[str]] = []
-
-    def install_packages(self, packages: list[str], progress_cb: Any) -> None:
-        self.installed_packages.append(list(packages))
-        progress_cb("installing…")
+    """Stub application service: the round only asks it to download."""
 
 
 class _Manager(QObject):
@@ -74,22 +66,6 @@ class _Manager(QObject):
 
     def abort(self) -> None:
         self.aborted = True
-
-
-class _FakePipThread(FakeJobThread):
-    """Reports the package list back at once, as the real pip thread does."""
-
-    def report(self) -> None:
-        item = "pip:" + ",".join(self.packages)
-        _Script.order.append(item)
-        if _fails(item):
-            self.finished_err.emit(_Script.fail_with)
-            return
-        self.finished_ok.emit(self.packages)
-
-    def __init__(self, _service: Any, packages: list[str]) -> None:
-        super().__init__(packages)
-        self.packages = packages
 
 
 class _FakeModelThread(FakeJobThread):
@@ -123,45 +99,12 @@ class _FakePullThread(FakeJobThread):
         self.finished_ok.emit(self.model)
 
 
-class _FakeUpdateThread(FakeJobThread):
-    """Runs the service's add-on update at once, as the real thread does in the background."""
-
-    def __init__(self, service: Any) -> None:
-        super().__init__(service)
-        self.service = service
-
-    def report(self) -> None:
-        _Script.order.append("update")
-        if _fails("update"):
-            self.finished_err.emit(_Script.fail_with)
-            return
-        self.service.update_addons(self.log_line.emit)
-        self.finished_ok.emit(None)
-
-
-class _BlockingPipThread(QThread):
-    """A pip install that keeps running until the test releases it."""
-
-    log_line = Signal(str)
-    finished_ok = Signal(list)
-    finished_err = Signal(str)
-
-    def __init__(self, _service: Any, _packages: list[str]) -> None:
-        super().__init__()
-        self.release = threading.Event()
-
-    def run(self) -> None:
-        self.release.wait(5)
-
-
 @pytest.fixture
 def fake_threads(monkeypatch) -> type[_Script]:
-    """Replace the three real install threads with ones that report at once."""
+    """Replace the two real download threads with ones that report at once."""
     _Script.order = []
     _Script.fail_with = ""
     _Script.fail_item = ""
-    monkeypatch.setattr(_install_round, "_PipInstallThread", _FakePipThread)
-    monkeypatch.setattr(_install_round, "_AddonUpdateThread", _FakeUpdateThread)
     monkeypatch.setattr(_install_round, "ModelDownloadThread", _FakeModelThread)
     monkeypatch.setattr(_install_round, "OllamaPullThread", _FakePullThread)
     return _Script
@@ -199,134 +142,31 @@ def _record(round_: InstallRound) -> dict[str, list[Any]]:
 # ── the order ────────────────────────────────────────────────────────────────
 
 
-def test_a_round_runs_the_packages_then_spacy_then_the_pulls(qtbot, fake_threads) -> None:
+def test_a_round_downloads_the_name_model_then_pulls(qtbot, fake_threads) -> None:
     """
-    Given  a round with a package, a spaCy model and an Ollama model
+    Given  a round with a spaCy model and two Ollama models
     When   it starts
-    Then   pip runs first, then spaCy, then the pull — in that order
+    Then   the model download runs first, then the pulls — in that order
     """
     round_, _service = _round()
     seen = _record(round_)
 
     assert round_.start(
-        packages=["spacy"],
-        spacy_models=["en_core_web_sm"],
-        ollama_models=["a:1b"],
-        ollama_url="http://127.0.0.1:11434",
-    )
-
-    assert fake_threads.order == ["pip:spacy", "spacy:en_core_web_sm", "a:1b"]
-    assert _keys(seen["started"]) == [
-        "package:spacy",
-        "spacy:en_core_web_sm",
-        "ollama:a:1b",
-    ]
-    assert "spacy:en_core_web_sm" in _keys(seen["done"])
-    assert seen["finished"] == [True]
-
-
-@pytest.mark.criterion("Runtime_Addon_Installation_Outdated_Add_On_Is_Named")
-def test_the_add_on_update_runs_first_and_alone_is_a_round(qtbot, fake_threads) -> None:
-    """
-    Given  a round that updates the add-ons and also installs a package
-    When   it starts
-    Then   the update runs before pip, reports itself as an item, and the round finishes with
-           something installed; an update alone is a complete round
-    """
-    round_, service = _round()
-    seen = _record(round_)
-
-    assert round_.start(update_addons=True, packages=["langchain-openai"])
-
-    assert fake_threads.order == ["update", "pip:langchain-openai"]
-    assert _keys(seen["started"]) == ["update:addons", "package:langchain-openai"]
-    assert "update:addons" in _keys(seen["done"])
-    assert service.addon_updates == 1
-    assert seen["finished"] == [True]
-
-    fake_threads.order.clear()
-    assert round_.start(update_addons=True)
-    assert fake_threads.order == ["update"]
-    assert seen["finished"] == [True, True]
-
-
-def test_a_failed_add_on_update_stops_the_round_with_pips_sentence(qtbot, fake_threads) -> None:
-    """
-    Given  an add-on update that fails (offline, or a conflict with the bundle)
-    When   the round runs with a package behind it
-    Then   the failure names the update and the package after it is not installed
-    """
-    fake_threads.fail_with = "No matching distribution"
-    round_, _service = _round()
-    seen = _record(round_)
-
-    round_.start(update_addons=True, packages=["langchain-openai"])
-
-    assert _failures(seen) == [("update:addons", "No matching distribution")]
-    assert fake_threads.order == ["update"]
-    assert seen["finished"] == [False]
-
-
-@pytest.mark.criterion("Runtime_Addon_Installation_Installs_Without_A_Terminal")
-def test_a_round_installs_pip_then_spacy_then_pulls(qtbot, fake_threads) -> None:
-    """
-    Given  a round with a package, a spaCy model and two Ollama models
-    When   it starts
-    Then   pip runs first, then spaCy, then the pulls — in that order
-    """
-    round_, _service = _round()
-    seen = _record(round_)
-
-    assert round_.start(
-        packages=["spacy"],
         spacy_models=["en_core_web_sm"],
         ollama_models=["a:1b", "b:1b"],
         ollama_url="http://127.0.0.1:11434",
     )
 
-    assert fake_threads.order == ["pip:spacy", "spacy:en_core_web_sm", "a:1b", "b:1b"]
-    assert _keys(seen["started"]) == [
-        "package:spacy",
-        "spacy:en_core_web_sm",
-        "ollama:a:1b",
-        "ollama:b:1b",
-    ]
-    assert _keys(seen["done"]) == [
-        "package:spacy",
-        "spacy:en_core_web_sm",
-        "ollama:a:1b",
-        "ollama:b:1b",
-    ]
+    assert fake_threads.order == ["spacy:en_core_web_sm", "a:1b", "b:1b"]
+    assert _keys(seen["started"]) == ["spacy:en_core_web_sm", "ollama:a:1b", "ollama:b:1b"]
+    assert _keys(seen["done"]) == ["spacy:en_core_web_sm", "ollama:a:1b", "ollama:b:1b"]
     assert seen["finished"] == [True]
     assert _failures(seen) == []
 
 
-@pytest.mark.criterion("Runtime_Addon_Installation_Installs_Without_A_Terminal")
-def test_the_packages_dir_is_injected_after_pip_and_not_after_a_model(
-    qtbot, fake_threads, monkeypatch
-) -> None:
-    """
-    Given  a round that installs a package and then a name-detection model
-    When   each step finishes
-    Then   only the package puts the add-on folder on sys.path, so it is importable before the
-           next step uses it; a model is a folder spaCy is handed, not a package
-    """
-    round_, service = _round()
-    injected: list[bool] = []
-
-    def _count() -> None:
-        injected.append(True)
-
-    monkeypatch.setattr(service, "make_importable", _count, raising=False)
-
-    round_.start(packages=["spacy"], spacy_models=["en_core_web_sm"])
-
-    assert injected == [True]
-
-
 def test_nothing_to_do_starts_nothing(qtbot, fake_threads) -> None:
     """
-    Given  a round with no packages, no spaCy models and no Ollama models
+    Given  a round with no spaCy models and no Ollama models
     When   it is started
     Then   it says so and reports nothing
     """
@@ -352,26 +192,26 @@ def test_a_second_start_while_running_is_refused(qtbot, fake_threads) -> None:
     assert round_.start(ollama_models=["b:1b"]) is False
 
 
-# ── busy(): only pip and spaCy keep a window open ────────────────────────────
+# ── busy(): only a model download keeps a window open ────────────────────────
 
 
-def test_busy_only_while_pip_or_spacy_runs(qtbot, monkeypatch) -> None:
+def test_busy_only_while_a_model_download_runs(qtbot, monkeypatch) -> None:
     """
-    Given  a round whose pip install is still running
-    When   busy() is asked, and again once the install has finished
-    Then   it is True while pip runs and False afterwards — a pull never blocks closing
+    Given  a round whose model download is still running
+    When   busy() is asked, and again once the download has finished
+    Then   it is True while the download runs and False afterwards — a pull never blocks closing
     """
-    monkeypatch.setattr(_install_round, "_PipInstallThread", _BlockingPipThread)
+    monkeypatch.setattr(_install_round, "ModelDownloadThread", _HeldModelThread)
     round_, _service = _round()
     assert round_.busy() is False
 
-    round_.start(packages=["spacy"])
+    round_.start(spacy_models=["fr_core_news_sm"])
     thread = round_._thread
-    assert isinstance(thread, _BlockingPipThread)
+    assert isinstance(thread, _HeldModelThread)
     try:
         assert round_.busy() is True
     finally:
-        thread.release.set()
+        thread.stop()
         thread.wait(5000)
 
     assert round_.busy() is False
@@ -504,10 +344,10 @@ def test_the_real_manager_can_be_followed_with_the_bytes_of_a_large_model(qtbot)
 
 def test_a_failure_stops_the_round_and_names_the_item(qtbot, fake_threads) -> None:
     """
-    Given  a round of a package, a spaCy model and a pull, and the spaCy download fails
+    Given  a round of a spaCy model and a pull, and the spaCy download fails
     When   the round runs
     Then   it stops there, names the spaCy model as the failed item, and reports that
-           the pip install did arrive
+           nothing arrived
     """
     fake_threads.fail_with = "no network"
     fake_threads.fail_item = "spacy:en_core_web_sm"
@@ -515,33 +355,15 @@ def test_a_failure_stops_the_round_and_names_the_item(qtbot, fake_threads) -> No
     seen = _record(round_)
 
     round_.start(
-        packages=["spacy"],
         spacy_models=["en_core_web_sm"],
         ollama_models=["a:1b"],
         ollama_url="http://127.0.0.1:11434",
     )
 
     assert _failures(seen) == [("spacy:en_core_web_sm", "no network")]
-    assert seen["finished"] == [True]  # the pip install did arrive
-    assert fake_threads.order == ["pip:spacy", "spacy:en_core_web_sm"]
+    assert seen["finished"] == [False]  # nothing arrived before the failure
+    assert fake_threads.order == ["spacy:en_core_web_sm"]
     assert round_.running() is False
-
-
-def test_a_failed_pip_install_names_the_first_package(qtbot, fake_threads) -> None:
-    """
-    Given  a round whose pip install fails
-    When   it runs
-    Then   the failure names the first package of the batch (pip reports one error for
-           the whole command) and the round reports that nothing arrived
-    """
-    fake_threads.fail_with = "pip is not available"
-    round_, _service = _round()
-    seen = _record(round_)
-
-    round_.start(packages=["spacy", "langchain-core"])
-
-    assert _failures(seen) == [("package:spacy", "pip is not available")]
-    assert seen["finished"] == [False]
 
 
 # ── without a manager ────────────────────────────────────────────────────────
@@ -566,8 +388,6 @@ def test_without_a_manager_the_round_pulls_by_itself(qtbot, fake_threads) -> Non
 @pytest.mark.parametrize(
     ("module", "attribute", "start_kwargs"),
     [
-        pytest.param(_install_round, "_AddonUpdateThread", {"update_addons": True}, id="update"),
-        pytest.param(_install_round, "_PipInstallThread", {"packages": ["spacy"]}, id="pip"),
         pytest.param(
             _install_round,
             "ModelDownloadThread",
@@ -634,8 +454,6 @@ def _signals(cls: type[QObject]) -> dict[str, str]:
 @pytest.mark.parametrize(
     ("fake", "real_module", "real_name"),
     [
-        (_FakePipThread, _install_round, "_PipInstallThread"),
-        (_FakeUpdateThread, _install_round, "_AddonUpdateThread"),
         (_FakeModelThread, _download_jobs, "ModelDownloadThread"),
         (_FakePullThread, _download_jobs, "OllamaPullThread"),
     ],
@@ -678,9 +496,7 @@ def test_a_round_with_two_name_models_downloads_both_with_the_real_thread(
 
     with qtbot.waitSignal(round_.finished, timeout=5000):
         assert round_.start(
-            packages=[],
             spacy_models=["en_core_web_sm", "de_core_news_sm"],
-            ollama_models=[],
             ollama_url="http://127.0.0.1:11434",
         )
 

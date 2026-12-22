@@ -36,7 +36,7 @@ every layer.
 |---|---|---|---|---|---|
 | **Domain** | What is true, however the app runs | Values and pure rules: `Text` and its notation (render and parse), review, edits, word diff, offsets, document state, freshness and cache keys, task text, run outcomes and run events, `Message` keys and error types, model catalog and request profiles, privacy rules, settings schema | the standard library; approved pure libraries | I/O of any kind (files, network, environment, clock, processes), threads, Qt, provider SDKs, wording | plain unit tests, no fakes |
 | **Application** | What the app does | The components below with their APIs; the per-file workflow; the text engines; the ports for everything outside; in-memory caches, one owner each | domain; approved pure libraries | infrastructure, Qt, `texts`, printing, files, network, `os.environ` | fakes of its ports |
-| **Infrastructure** | How the app talks to one outside thing | One adapter per outside resource: Ollama client, provider plug-ins, OCR engines, page preparation, input readers, notation parsers, Word writer, JSON and TOML stores, keychain, add-on installer, model files, GPU probe, power, release feed, logging | application ports, domain, third-party libraries | policy (what runs, what is sent, which model), wording (it returns `Message` keys) | fakes of the outside (`FakeOllama`, temporary folders) |
+| **Infrastructure** | How the app talks to one outside thing | One adapter per outside resource: Ollama client, provider plug-ins, OCR engines, page preparation, input readers, notation parsers, Word writer, JSON and TOML stores, keychain, model files, GPU probe, power, release feed, logging | application ports, domain, third-party libraries | policy (what runs, what is sent, which model), wording (it returns `Message` keys) | fakes of the outside (`FakeOllama`, temporary folders) |
 | **Presentation** | How a person, or a script, drives the app | Desktop GUI (windows, controllers, view models), CLI, packaging entry, `texts`, theme, dialogs, window layout | application APIs, the ports it names, domain values | infrastructure, policy, availability logic, model state in widgets | pytest-qt with fake APIs |
 | **Composition root** | Who builds what | One module per entry point (GUI, CLI, packaging): builds each adapter once, plugs it into the ports, hands each driving adapter the APIs it uses | every layer | logic of its own | the app walkthrough, the smoke test |
 | **Evaluation tools** | How a developer measures models | A second driving app with its own adapters (record store, GPU agent) | the Engine and AI-resources APIs, domain values | the app's infrastructure | their own tests |
@@ -82,20 +82,20 @@ ports are refined inside it.
 | Adapter | Code that connects the app to one outside thing. *Driving*: someone uses the app through it (GUI, CLI). *Driven*: the app uses something through it (Ollama client, JSON store) | `OllamaPort` |
 | Extension point | A port with a registry, where variants are added without changing the caller | providers, OCR engines, exchanges, input kinds, OCR notations, preparation steps |
 | Plug-in | A variant at an extension point, **shipped with the app's code**, with one declaration every rule asks (`ProviderInfo`, `EngineInfo`, `ExchangeKind`). A teacher never installs one | `PROVIDERS["mistral_eu"]` and `providers/mistral_eu.py` |
-| Add-on | The teacher's word: **something installed on request after the app**. An *add-on package* is a Python package pip installs into `packages/` (a provider's LangChain package, spaCy itself); a *model download* is a model fetched into `models/` or pulled into the Ollama server. An add-on adds no code beyond what a plug-in already expects | `langchain-mistralai`; `fr_core_news_sm`; `qwen3:8b` |
+| Add-on | The teacher's word: **a model download on request after the app**. An add-on is a model fetched into `models/` (the French name model) or pulled into the Ollama server (the writing and reading models). It carries no code: everything the app runs comes with it | `fr_core_news_sm`; `qwen3:8b` |
 | Provider | A plug-in that connects a writing-model service | OpenAI, Ollama |
 | OCR engine, reader | A plug-in that reads a page image into text | built-in reader, Ollama |
 | Exchange | A plug-in that says how a text travels to a writing model and back | text-first: ① ② ③ |
 | Model | One network an engine or a provider runs, by its tag | `gemma4:e4b` |
 
-A plug-in may *need* an add-on package (`ProviderInfo.package`); an add-on never extends the app on
-its own. The teacher reads "Add-ons"; the code says *add-on package* and *model download*.
+An add-on never extends the app: it is data, and the code that reads it ships with the app. The
+teacher reads "Add-ons"; the code says *add-on* and *model download*.
 
 "Ollama" names four things, and the code keeps them apart: the **Ollama engine** reads pages; the
 **`ollama` provider** proofreads; it is an entry of the domain's table and has no plug-in module: its requests go through `OllamaPort`;
 the **Ollama server** (*OllamaServer*) is asked and administered (models, pull, unload); the
-**Ollama program** (*OllamaProgram*) is found and started on this computer. No add-on package
-belongs to Ollama.
+**Ollama program** (*OllamaProgram*) is found and started on this computer. Nothing of Ollama is
+downloaded by the app itself: its models are pulled into the server.
 
 **The code's word and the teacher's word.** Both are in use, and neither renames the other: the
 code keeps the word the pipeline was built with, `texts/` and the interface use the one a teacher
@@ -175,7 +175,7 @@ the newest release, the log folder and its detail.
 | PagePreparer | run a preparation recipe's steps | Text engines | OpenCV and ONNX page models | model files |
 | PageReader | page → text, lines, request figures | Text engines | built-in reader; Ollama vision reader | model files; Ollama server |
 | NotationReader | a model's answer → document | Text engines | notation parsers (`markdown-it-py`, `lxml`) | — |
-| NameHider | hide names → text and map; restore | Text engines, Privacy, Documents | spaCy anonymizer | `packages/` |
+| NameHider | hide names → text and map; restore | Text engines, Privacy, Documents | spaCy anonymizer | model files |
 | DocumentWriter | write Word or text output | Run, Documents | Word writer, text writer | Output folder |
 | ModelConnections | open a `ModelPort` for a provider and model: ask for text, ask for a schema, its window | Text engines | `OllamaPort`, `LangChainPort` | Ollama server, online services |
 | OllamaServer | a server's snapshot (version, models, sizes), a model's capabilities, activity; pull, unload | AI resources | Ollama client | Ollama server(s) |
@@ -191,7 +191,6 @@ the newest release, the log folder and its detail.
 | SecretStore | get, set, remove a key | Settings & keys | keychain with fallback | OS keychain; where none is usable, a file in the Config root only the user can read |
 | SendingAnswers | the remembered "don't ask again" answers: read, keep | Privacy | sending answers file | Config root |
 | ModelFiles | which model files are missing; the folder a model is installed in | Run, Privacy | model store | app bundle, `models/` |
-| AddonPackages | state, install, update | AI resources | add-on folder and pip | `packages/`, PyPI |
 | NameModels | installed, anonymizer | Privacy, AI resources | the name-detection models' files | app bundle, `models/`, GitHub |
 | HardwareProbe | cards, memory, usage | AI resources | GPU detector | OS GPU tools |
 | Locality | this computer's names; the WSL host | Privacy, AI resources | host names, WSL | OS, DNS |
@@ -210,13 +209,13 @@ keeps it through `QSettings`.
 | Config root (`user_config_dir`, or the override) | `ocr.toml`: the settings | no | no | restore defaults rewrites it |
 | Config root, send acknowledgements (`sending_answers.json`) | the "don't ask again" answers, one fingerprint each; not in `ocr.toml`, so a copied setup carries no consent | no | no | restore defaults |
 | Config root, key fallback (`keys.json`) | API keys in plain text where no keychain is usable; readable by the user only | no | secrets | the uninstaller (`forget_keys`) |
-| App data (`user_data_dir`) | `packages/` (add-on packages), `models/` (model files an earlier version downloaded) | yes, by download | no | the teacher, on the Add-ons page |
-| App bundle (read only) | bundled model files, add-on constraints, assets | — | no | — |
+| App data (`user_data_dir`) | `models/` (the model files downloaded on request) | yes, by download | no | the teacher, on the Add-ons page |
+| App bundle (read only) | bundled model files, assets | — | no | — |
 | Native settings store (`QSettings`) | window layout | yes | no | — |
 | OS keychain | API keys | no | secrets | the uninstaller (`forget_keys`) |
 | Ollama server(s) | models, pulled on request | — | requests carry text and page images | — |
 | Online AI services | — | — | requests carry text, names hidden on request | — |
-| Download sources: PyPI, GitHub | add-on wheels, name models, the release feed | — | no | — |
+| Download source: GitHub | the French name model, the release feed | — | no | — |
 
 ## In memory
 
@@ -224,7 +223,6 @@ keeps it through `QSettings`.
 |---|---|---|---|---|
 | Server snapshot, capabilities | AI resources | Ollama URL; URL and digest | `SNAPSHOT_TTL_S`; forgotten after a pull | — |
 | Provider model lists | AI resources | provider (a self-hosted one's: the server snapshot) | `ProviderModels._MODEL_CACHE_TTL_S` | — |
-| Provider packages looked for | AI resources (the offers) | provider | until an install asks for the scan again | — |
 | Hardware probe | AI resources | — | once per process; refreshed on request | — |
 | Speed memo | AI resources (its store) | the file's stamp | until the file changes | — |
 | Anonymizers | Privacy | language, resolved settings | until the name models change | — |
@@ -409,15 +407,15 @@ reads or proofreads a teacher's text.
 offers, downloads, advice, speed, setup — each described under "Inside"; a window gets only
 the parts it uses.
 
-A pull, a download, an install, the speed test and the search for servers start only on the
-teacher's request, report progress as events and work on the caller's thread.
+A pull, a download, the speed test and the search for servers start only on the teacher's
+request, report progress as events and work on the caller's thread.
 
 **Inside.**
 - *Servers* — the address the teacher chose, never replaced by this computer (`ServerAddress`, a
   domain value). One snapshot per address: version, models and sizes are one answer, held for
   `SNAPSHOT_TTL_S` and forgotten after a pull. Capabilities per model. Whether an address is this
   computer: *Locality*.
-- *Providers* — the plug-ins' declarations (`ProviderInfo`): label, region, key, package, whether
+- *Providers* — the plug-ins' declarations (`ProviderInfo`): label, region, key, whether
   self-hosted, known models. Keys come from Settings & keys; the model for a task from the
   catalog. Rules ask `is_self_hosted()`, never a provider's name; where a name is needed as a
   value it is `OLLAMA_PROVIDER`.
@@ -425,8 +423,8 @@ teacher's request, report progress as events and work on the caller's thread.
   from *Servers*; an online provider from its plug-in. A self-hosted provider's list is held per
   address, an online one's per provider; a caller hands over the address it has and the service
   decides which list needs it.
-- *Downloads* — the add-on packages a plug-in names, the name models, and the Ollama models a
-  plan would pull. The reader's and the page models' files come with the app.
+- *Downloads* — the name models, and the Ollama models a plan would pull. The reader's, the
+  page models' and five of the six name models come with the app.
 - *Advice* — this computer, probed once per process and again on request; how each catalog model
   fits and runs on it; the models a new install starts with; what the context setting resolves to
   and the windows a run uses. Pure over the catalog, the hardware and the server's facts.
@@ -463,7 +461,7 @@ Each store in detail: {doc}`development` → "Storage, hashing & caching".
 | Speed | model and step | AI resources (tests), Run (samples) | AI resources | real runs win over the test |
 | Settings | — | Settings & keys | every component, as the `Config` it is handed | — |
 | API keys | provider | Settings & keys | Settings & keys, for the providers | — |
-| Model files, add-ons | engine, model, package | AI resources | Text engines, Privacy | their version |
+| Model files, add-ons | engine, model | AI resources | Text engines, Privacy | their version |
 | Output files | output folder and name | Run, Documents (export) | the teacher | until a run writes them again |
 
 - **A key says what a result was made from**: a pure function of the settings, the run's windows
@@ -554,8 +552,8 @@ Each store in detail: {doc}`development` → "Storage, hashing & caching".
   declaration in `domain/providers.py:PROVIDERS` (the domain needs the facts), the module with
   `create` and its model list, both given the key the app holds. No glob, no build-spec entry.
   *ProviderPlugins* asks an online provider for its models. A self-hosted provider gets its models
-  from the server, chosen by `self_hosted`, not by name, and has no module, no add-on package and
-  no connection check — the readiness line asks the status and the snapshot.
+  from the server, chosen by `self_hosted`, not by name, and has no module and no connection
+  check — the readiness line asks the status and the snapshot.
 - **The speed test goes through the Text engines**, so it measures the requests a run sends.
 
 ## The code today
@@ -655,7 +653,7 @@ reference everywhere else. The package is Qt-free, so `gui/` and `cli.py` import
 | `texts/warnings.py` | What a proofreading or review step warns about when its answer is not the one it was asked for. |
 | `texts/speed.py` | The speed test and the time estimates: what the test asks, and how a duration reads. |
 | `texts/models.py` | This computer, the suitability of a model, the download warnings, the model list, the labels of the recognition and model fields, the explanations a model supports and the status line under a model field. |
-| `texts/addons.py` | The reading engines, the add-ons a teacher can download, and what the Add-ons page says during an install. |
+| `texts/addons.py` | The reading engines, the add-ons a teacher can download, and what the Add-ons page says during a download. |
 | `texts/messages.py` | The English wording of every `MessageKey`: one renderer per key, installed when `texts` is imported. |
 
 `texts/__init__.py` is the map — a docstring naming which module owns what, no logic.

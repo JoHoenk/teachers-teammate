@@ -55,7 +55,6 @@ from .application.engines import (
 )
 from .application.model_comparison import ComparisonParts, ModelComparisonService
 from .application.ports import (
-    AddonPackages,
     Corrector,
     DocumentStore,
     DocumentWriter,
@@ -93,9 +92,7 @@ from .domain import text_memos
 from .domain.ocr_engines import ENGINE_OLLAMA, ENGINE_PPOCR
 from .domain.run_events import Events
 from .infrastructure import logging_setup, power, qt_log, system_locale
-from .infrastructure.addon_folder import get_packages_dir
-from .infrastructure.addon_imports import inject_packages_dir
-from .infrastructure.addon_staging import prepare_packages_dir_once
+from .infrastructure.addon_licenses import license_of
 from .infrastructure.compare_store import CompareStore
 from .infrastructure.credential_store import CredentialStore
 from .infrastructure.document_store import FileDocumentStore
@@ -115,7 +112,6 @@ from .infrastructure.ollama_host import ollama_server
 from .infrastructure.ollama_install import OllamaProgramOnDisk
 from .infrastructure.ollama_server_client import OllamaServerClient
 from .infrastructure.option_mark_store import OptionMarkStore
-from .infrastructure.pip_addons import PipAddons
 from .infrastructure.ppocr.engine import PpOcrProcessor
 from .infrastructure.preprocessing.recipes import RecipePreparer
 from .infrastructure.preview_image_store import PreviewImageStore
@@ -196,7 +192,7 @@ class AppServices:
     anonymization: AnonymizationService
     """Personal-info removal: the spaCy models, the anonymizer cache and its texts."""
     addons: AddonService
-    """The optional packages: what is installed, and the installs themselves."""
+    """The downloads: the optional models that are here, and the downloads themselves."""
     releases: ReleaseService
     """This project's releases: which one is newer than this build, if any."""
     data_flow: DataFlowService
@@ -246,7 +242,6 @@ class _Parts:
     service below ask it, so one answer about a server is the answer the whole app sees.
     """
     hardware: HardwareProbe
-    addons: AddonPackages
     names: SpacyModels
     speed_store: SpeedStore
     """The one speed store of the process: the measurements and the samples of real runs."""
@@ -276,12 +271,11 @@ class OllamaParts:
 class FileParts:
     """The files this installation keeps, for a caller that replaces one: ``None`` is its own.
 
-    The model files a run reads, the folder the add-on packages are installed into and the
-    settings file: what the app keeps locally, and the one place a test swaps it for fakes.
+    The model files a run reads and the settings file: what the app keeps locally, and the one
+    place a test swaps it for fakes.
     """
 
     models: ModelStore | None = None
-    addons: AddonPackages | None = None
     settings: SettingsStore | None = None
     speed: SpeedStore | None = None
 
@@ -362,12 +356,12 @@ def build_app_services(
     jobs = _job_builder(parts, providers, anonymization, windows_for=windows_for)
     speeds = _speed_estimates(parts, providers, jobs)
     recommendations = _recommendations(parts, providers, models, speeds)
-    setup = _setup(parts, providers, recommendations, anonymization, addons)
+    setup = _setup(parts, providers, recommendations, anonymization)
     key_facts = MachineKeyFacts(
         parts.model_store, functools.partial(exchange_identity, exchanges=APP_EXCHANGES)
     )
     documents, commands = _documents(parts, recommendations, data_flow, anonymization, key_facts)
-    run_checks = _run_checks(parts, providers, recommendations, anonymization, addons, documents)
+    run_checks = _run_checks(parts, providers, recommendations, anonymization, documents)
     run = _run(parts, recommendations, anonymization, key_facts, run_checks, jobs)
     comparison, compare_candidates = _comparison(
         parts,
@@ -458,7 +452,7 @@ def _parts(
     locate = ollama_server
     servers = ollama.service(locate)
     keys = ApiKeys(CredentialStore(), os.environ.get)
-    model_store = files.models or ModelStore(pip_root=get_packages_dir())
+    model_store = files.models or ModelStore()
     return _Parts(
         keys=keys,
         online=online,
@@ -474,7 +468,6 @@ def _parts(
         ),
         servers=servers,
         hardware=overrides.hardware or SystemHardwareProbe(),
-        addons=files.addons or PipAddons(),
         settings=files.settings or TomlSettingsFile(),
         names=SpacyModels(model_store),
         speed_store=files.speed or FileSpeedStore(),
@@ -484,7 +477,7 @@ def _parts(
 
 def _reading(parts: _Parts) -> tuple[ProviderService, ProviderModels, ReaderService]:
     """Return the providers, their models and the text recognition: what reads a page, and with what."""
-    providers = ProviderService(credentials=parts.keys, importable=parts.addons.importable)
+    providers = ProviderService(credentials=parts.keys)
     models = ProviderModels(
         ollama=parts.servers,
         credentials=parts.keys,
@@ -569,12 +562,12 @@ def _addons(
     models: ProviderModels,
     anonymization: AnonymizationService,
 ) -> AddonService:
-    """Return the add-ons: what is installed, and the installs themselves."""
+    """Return the downloads: what is here, and what downloading a model does."""
     return AddonService(
         models=models,
         anonymization=anonymization,
-        packages=parts.addons,
         model_files=parts.model_store,
+        license_of=license_of,
     )
 
 
@@ -617,7 +610,6 @@ def _setup(
     providers: ProviderService,
     recommendations: ModelRecommendationService,
     anonymization: AnonymizationService,
-    addons: AddonService,
 ) -> SetupService:
     """Return the service the Setup Assistant asks its questions of."""
     return SetupService(
@@ -625,7 +617,6 @@ def _setup(
         providers=providers,
         recommendations=recommendations,
         anonymization=anonymization,
-        addons=addons,
         computer=ThisComputer(
             locate=parts.locate,
             system_language=system_locale.system_language,
@@ -671,7 +662,6 @@ def _run_checks(
     providers: ProviderService,
     recommendations: ModelRecommendationService,
     anonymization: AnonymizationService,
-    addons: AddonService,
     documents: DocumentQueries,
 ) -> RunChecks:
     """Return the checks a run passes before it starts: the services they ask, one per topic."""
@@ -683,7 +673,6 @@ def _run_checks(
             model_files=parts.model_store,
             recommendations=recommendations,
             anonymization=anonymization,
-            addons=addons,
             documents=documents,
             input_file=parts.inputs,
             locate=parts.locate,
@@ -738,7 +727,7 @@ def run_dependencies(
     reading a page, the scan places, the anonymizer and the windows are the run's own
     (:class:`~teachers_teammate.application.run._stages.RunStages`).
     """
-    model_files = ports.model_files or ModelStore(pip_root=get_packages_dir())
+    model_files = ports.model_files or ModelStore()
     samples = ports.samples or FileSpeedStore()
     # One object stands behind both input ports: the folder a run queues, and a file it reads.
     inputs = ports.inputs or InputFiles()
@@ -1082,18 +1071,6 @@ def _delete_work_beside_the_store() -> None:
     """
     for folder in (_marks_root(), resolve_data_root() / "benchmark"):
         empty_folder(folder)
-
-
-def inject_addon_packages_dir() -> None:
-    """Clean up the addon packages directory and prepend it to ``sys.path`` (idempotent).
-
-    Every entry point calls this first, so packages installed under Add-ons are importable after
-    a restart however the app was started, and retired add-ons and an interrupted install are
-    dealt with once per process.  A folder left by an older app version is not added
-    (see ``AddonService.addons_outdated``).
-    """
-    prepare_packages_dir_once()
-    inject_packages_dir()
 
 
 def start_diagnostics(version: str) -> Diagnostics | None:

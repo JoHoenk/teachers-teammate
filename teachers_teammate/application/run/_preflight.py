@@ -24,7 +24,7 @@ from ...domain.hardware_profile import (
     HardwareDetection,
     ram_needed_gb,
 )
-from ...domain.local_models import PRIVACY_ADDON_ID, READER_MODELS
+from ...domain.local_models import READER_MODELS
 from ...domain.model_catalog import OllamaModelSpec, find_spec
 from ...domain.ocr_engines import engine_info
 from ...domain.ollama_address import ServerLocator, ServerPlace, models_include
@@ -37,7 +37,6 @@ from ...domain.stages import Stage
 from ...messages import Message, detail
 from ...run_rules import ollama_models, resolve_run_windows, uses_ollama, window_of_model
 from ..ai_resources import (
-    AddonService,
     ModelRecommendationService,
     OllamaServerService,
     ProviderService,
@@ -153,7 +152,6 @@ class CheckServices:
     model_files: ModelFiles
     recommendations: ModelRecommendationService
     anonymization: AnonymizationService
-    addons: AddonService
     #: What the store says about a file: what a run would replace, and what needs no reading.
     documents: DocumentQueries
     #: What one file holds: whether a PDF carries a text layer, so no page is read, and its stamp.
@@ -171,7 +169,6 @@ class RunChecks:
         self._model_files = services.model_files
         self._recommendations = services.recommendations
         self._anonymization = services.anonymization
-        self._addons = services.addons
         self._documents = services.documents
         self._input_file = services.input_file
         # Whether a PDF has a usable text layer, by (path, size, mtime, mode): the readiness
@@ -561,7 +558,7 @@ class RunChecks:
         return []
 
     def _llm_stage_issues(self, config: Config, stage: str) -> list[RequirementIssue]:
-        """Return what proofreading or the content review still needs (package, key, model)."""
+        """Return what proofreading or the content review still needs (key, model)."""
         provider = (
             config.proofreading.provider if stage == Stage.CORRECTION else config.review.provider
         )
@@ -571,13 +568,6 @@ class RunChecks:
             else (config.review.effective_model or "")
         )
         name = self._providers.display_name(provider)
-        missing_package = self._providers.missing_provider_package(provider)
-        if missing_package and self._addon_waits_for_restart(missing_package):
-            return [self._addon_restart_issue(f"{name} support")]
-        if missing_package and self._addon_needs_update(missing_package):
-            return [self._addons_outdated_issue()]
-        if missing_package:
-            return [RequirementIssue(IssueKind.PACKAGE_MISSING, provider=provider, name=name)]
         if self._providers.provider_key_missing(provider):
             return [RequirementIssue(IssueKind.KEY_MISSING, provider=provider, name=name)]
         if not is_self_hosted(provider):
@@ -592,39 +582,16 @@ class RunChecks:
             return [RequirementIssue(IssueKind.MODEL_MISSING, models=models)]
         return []
 
-    @staticmethod
-    def _addons_outdated_issue() -> RequirementIssue:
-        return RequirementIssue(IssueKind.ADDONS_OUTDATED)
-
-    @staticmethod
-    def _addon_restart_issue(what: str) -> RequirementIssue:
-        return RequirementIssue(IssueKind.ADDON_RESTART_NEEDED, name=what)
-
-    def _addon_needs_update(self, distribution: str) -> bool:
-        """Return whether *distribution* is installed as an add-on but kept off by an app update."""
-        return self._addons.addons_outdated() and self._addons.addon_in_folder(distribution)
-
-    def _addon_waits_for_restart(self, distribution: str) -> bool:
-        """Return whether *distribution* is installed but waits for the next start."""
-        return self._addons.addon_waits_for_restart(distribution)
-
     def _name_detection_issues(self, config: Config) -> list[RequirementIssue]:
-        """Return what removing names still needs: spaCy itself or a model it loads.
+        """Return what removing names still needs: a model the anonymizer would load.
 
         The models are the ones ``anonymizer_models`` names, which is what ``anonymizer_available``
         answers the preview with: a chosen model counts, the document language's own only when
-        nothing was chosen, and an extra model that is not downloaded is left out.  The add-on
-        folder only matters while spaCy cannot be imported from anywhere else.
+        nothing was chosen, and an extra model that is not downloaded is left out.
         """
         required = self._anonymization.anonymizer_models(
             config.language, config.anonymizer.resolved
         )
-        if not self._addons.is_addon_available(PRIVACY_ADDON_ID):
-            if self._addon_waits_for_restart("spacy"):
-                return [self._addon_restart_issue("name detection")]
-            if self._addon_needs_update("spacy"):
-                return [self._addons_outdated_issue()]
-            return [RequirementIssue(IssueKind.PRIVACY_ADDON_MISSING, models=tuple(required))]
         installed_models = self._anonymization.list_installed_spacy_models()
         missing = tuple(model for model in required if model not in installed_models)
         if not missing:

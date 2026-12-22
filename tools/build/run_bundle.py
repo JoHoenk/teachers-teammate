@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Run the frozen app the build just made, and say why when it fails.
 
-The bundle's checks (the smoke test, the add-on test, the update banner, the walkthrough) all start
-the same executable and read the same kind of result file.  Where that executable is, how a window
-is given to it on Linux, and what to print when it fails are written here once, for the three
+The bundle's checks (the smoke test, the update banner, the walkthrough) all start the same
+executable and read the same kind of result file.  Where that executable is, how a window is
+given to it on Linux, and what to print when it fails are written here once, for the three
 systems, instead of in a step per system and check.
 
 Usage (from the repository root, after ``tools/build/build_standalone.py``):

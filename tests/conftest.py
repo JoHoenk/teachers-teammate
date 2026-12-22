@@ -880,24 +880,6 @@ def teacher_work_store() -> TeacherWorkStore:
 
 
 @pytest.fixture(autouse=True)
-def _add_on_folder_in_tmp(
-    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Point the add-on packages folder at an empty temporary one and restore ``sys.path``.
-
-    The entry points put that folder on ``sys.path`` and clean up retired add-ons in it; a test
-    must never see or touch the real one, nor leave the path changed for the next test.
-    """
-    try:
-        from teachers_teammate.infrastructure import addon_folder  # noqa: PLC0415
-    except ImportError:  # pure-unit targets without the package
-        return
-    folder = tmp_path_factory.mktemp("addon_root")
-    monkeypatch.setattr(addon_folder, "app_data_folder", lambda: folder)
-    monkeypatch.setattr(sys, "path", list(sys.path))
-
-
-@pytest.fixture(autouse=True)
 def _never_block_system_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
     """A test must never really keep the computer awake (nor start ``caffeinate`` & co).
 
@@ -1022,10 +1004,6 @@ def pytest_configure(config: pytest.Config) -> None:
 
 PLATFORM_TEST_FILES = frozenset(
     {
-        "test_addon_folder.py",
-        "test_addon_imports.py",
-        "test_addon_pip.py",
-        "test_addon_staging.py",
         "test_diagnostics.py",
         "test_frozen_entry.py",
         "test_frozen_modes.py",

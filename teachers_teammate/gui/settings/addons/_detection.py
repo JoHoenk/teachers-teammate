@@ -13,10 +13,8 @@ from ....application.ai_resources import (
     AddonService,
     ModelRecommendationService,
     OllamaServerService,
-    ProviderService,
 )
-from ....domain.install_item import SPACY_ITEM, InstallItem
-from ....domain.local_models import PRIVACY_ADDON_ID
+from ....domain.install_item import InstallItem
 from ..._constants import _SPACY_MODEL_CHOICES as _SPACY_MODEL_DOWNLOAD_CHOICES
 
 
@@ -33,7 +31,6 @@ class DetectedAddons:
 
 def detect_installed(
     addons: AddonService,
-    providers: ProviderService,
     recommendations: ModelRecommendationService,
     ollama: OllamaServerService,
     ollama_url: str,
@@ -42,14 +39,10 @@ def detect_installed(
     """Probe every downloadable item and return what is installed (background task)."""
     spacy_models = [model_id for _, model_id in _SPACY_MODEL_DOWNLOAD_CHOICES]
     status = addons.get_installation_status(
-        provider_modules={
-            name: module for name, (module, _pip) in providers.list_provider_packages().items()
-        },
         spacy_models=spacy_models,
         ollama_models=list(models),
         ollama_url=ollama_url,
     )
-    status[SPACY_ITEM] = addons.is_addon_available(PRIVACY_ADDON_ID)
     # Classify models here (the result is cached by the service) so the GUI thread
     # never blocks on show() requests; the dialog reads the cache afterwards.
     recommendations.classify_ollama_models(list(models), ollama_url)

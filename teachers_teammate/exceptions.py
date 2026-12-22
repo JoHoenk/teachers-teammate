@@ -248,24 +248,6 @@ class RecognitionSwitchedOffError(PipelineInputError):
     """
 
 
-class AddonInstallError(RuntimeError):
-    """An add-on install failed; it carries the :class:`~teachers_teammate.messages.Message` why."""
-
-
-class AddonUpdateError(RuntimeError):
-    """Updating the add-ons failed for some of them; *errors* pairs a requirement with its error.
-
-    *gone* lists the requirements whose old copy was removed from the add-on folder.
-    """
-
-    def __init__(
-        self, errors: list[tuple[str, RuntimeError]], gone: list[str] | None = None
-    ) -> None:
-        super().__init__("; ".join(f"{requirement}: {error}" for requirement, error in errors))
-        self.errors = errors
-        self.gone = gone or []
-
-
 class ReleaseFeedError(RuntimeError):
     """The newest release could not be read from the feed.
 

@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
 from teachers_teammate.domain.model_listing import ModelListing
 from teachers_teammate.domain.providers import PROVIDERS
-from teachers_teammate.infrastructure.providers._helpers import checked_listing, import_guard
+from teachers_teammate.infrastructure.providers._helpers import checked_listing
 
 PROVIDER = PROVIDERS["anthropic"]
 
@@ -77,8 +77,8 @@ def create(
 
     No ``max_tokens`` is passed: ``ChatAnthropic`` takes each model's own output limit.
     """
-    with import_guard("langchain-anthropic"):
-        from langchain_anthropic import ChatAnthropic  # noqa: PLC0415
+    from langchain_anthropic import ChatAnthropic  # noqa: PLC0415
+
     return ChatAnthropic(
         model=model,
         temperature=temperature,

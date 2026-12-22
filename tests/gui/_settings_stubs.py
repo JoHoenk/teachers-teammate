@@ -47,7 +47,7 @@ from teachers_teammate.domain.name_models import (
 from teachers_teammate.domain.ollama_address import ServerPlace
 from teachers_teammate.domain.ollama_discovery import DiscoveryScope, OllamaState
 from teachers_teammate.domain.performance_estimate import TimeRange
-from teachers_teammate.domain.providers import AddonPackage, ProviderInfo, is_self_hosted
+from teachers_teammate.domain.providers import ProviderInfo, is_self_hosted
 
 from tests._places import locate
 
@@ -130,10 +130,6 @@ class DummyAppService(RecommendationServiceStub):
     def list_ocr_engines(self) -> list[str]:
         return ["ollama", "ppocr"]
 
-    def pending_addon_packages(self) -> tuple[str, ...]:
-        """Nothing waits for a restart unless a test says so."""
-        return ()
-
     def get_provider_info(self, provider: str) -> ProviderInfo:
         if provider == "openai":
             return ProviderInfo(
@@ -183,9 +179,6 @@ class DummyAppService(RecommendationServiceStub):
     def invalidate_model_cache(self, provider: str, base_url: str = "") -> None:
         pass
 
-    def is_addon_available(self, addon: str) -> bool:
-        return True
-
     def ollama_status(self, url: str) -> OllamaStatus:
         """Answer as a running server would: the pages' status line then has nothing to fix."""
         return OllamaStatus(
@@ -206,8 +199,8 @@ class DummyAppService(RecommendationServiceStub):
         """Answer as the real check does for the addresses the pages use."""
         return locate(url).place
 
-    def addon_license(self, package: str) -> str | None:
-        _ = package
+    def license_of(self, part: str) -> str | None:
+        _ = part
         return None
 
     def system_language(self) -> str | None:
@@ -241,14 +234,13 @@ class CachingDummyAppService(DummyAppService):
 
 
 class ProviderAppService(CachingDummyAppService):
-    """Service with Mistral and Mistral (EU) whose model answers and missing package are set."""
+    """Service with Mistral and Mistral (EU) whose model answers are set."""
 
     def __init__(self) -> None:
         super().__init__()
         self.checked_calls: list[str] = []
         self.invalidated: list[str] = []
         self.listing = ModelListing(["glm-live", "mistral-large-latest"], "live")
-        self.missing: dict[str, str] = {}
 
     def list_providers(self) -> list[str]:
         return ["mistral", "mistral_eu", "ollama", "openai"]
@@ -263,7 +255,6 @@ class ProviderAppService(CachingDummyAppService):
                 vendor_country="France",
                 needs_api_key=True,
                 env_key="MISTRAL_API_KEY",
-                package=AddonPackage(module="langchain_mistralai", pip="langchain-mistralai"),
                 models=("mistral-small-latest", "open-mistral-nemo"),
             )
         return super().get_provider_info(provider)
@@ -277,9 +268,6 @@ class ProviderAppService(CachingDummyAppService):
     def invalidate_model_cache(self, provider: str, base_url: str = "") -> None:
         self.invalidated.append(provider)
         super().invalidate_model_cache(provider, base_url)
-
-    def missing_provider_package(self, provider: str) -> str | None:
-        return self.missing.get(provider)
 
 
 class SlowMistralService(ProviderAppService):
@@ -398,9 +386,6 @@ class MeasuredCatalogAppService(CatalogAppService):
 class AddonsCapableService(DummyAppService):
     """``DummyAppService`` that also answers the Add-ons page's installation queries."""
 
-    def list_provider_packages(self) -> dict[str, tuple[str, str]]:
-        return {}
-
     def get_installation_status(self, *, ollama_models=None, **_kwargs) -> dict[InstallItem, bool]:
         return {InstallItem(InstallKind.OLLAMA, m): False for m in (ollama_models or [])}
 
@@ -410,19 +395,10 @@ class AddonsCapableService(DummyAppService):
 
 
 class ProviderAddonsService(ProviderAppService):
-    """``ProviderAppService`` with the Add-ons page's installation queries and package list."""
-
-    def list_provider_packages(self) -> dict[str, tuple[str, str]]:
-        return {
-            "mistral": ("langchain_mistralai", "langchain-mistralai"),
-            "openai": ("langchain_openai", "langchain-openai"),
-        }
+    """``ProviderAppService`` with the Add-ons page's installation queries."""
 
     def get_installation_status(self, *, ollama_models=None, **_kwargs) -> dict[InstallItem, bool]:
-        status = {InstallItem(InstallKind.OLLAMA, m): False for m in (ollama_models or [])}
-        for name in self.list_provider_packages():
-            status[InstallItem(InstallKind.PROVIDER, name)] = name not in self.missing
-        return status
+        return {InstallItem(InstallKind.OLLAMA, m): False for m in (ollama_models or [])}
 
     def list_ollama_model_sizes(self, url: str) -> dict[str, int]:
         _ = url
@@ -446,17 +422,11 @@ class SetupAppService(DummyAppService):
         self.free_disk_gb: float | None = 200.0
         #: The answers every plan was asked for, in order.
         self.plan_calls: list[SetupAnswers] = []
-        #: The pip package an online service still needs, by provider.
-        self.missing: dict[str, str] = {}
 
     @property
     def setup(self) -> SetupAppService:
         """Answer the assistant's plan questions itself (``services_of`` points here too)."""
         return self
-
-    def missing_provider_package(self, provider: str) -> str | None:
-        """Answer with the package this stub was told is missing."""
-        return self.missing.get(provider)
 
     def setup_facts(self, answers: SetupAnswers, current: Mapping[str, object]) -> SetupFacts:
         """Answer with canned facts about this computer."""
@@ -469,11 +439,9 @@ class SetupAppService(DummyAppService):
             installed_tags=frozenset(self.installed),
             free_disk_gb=self.free_disk_gb,
             removal_on=bool(current.get("anonymization_enabled")),
-            spacy_installed=self.anonymizer_ready,
             spacy_model="de_core_news_sm",
             installed_spacy_models=BUNDLED_NAME_MODELS | frozenset(self.installed_spacy),
             system_spacy_model=self.system_model or "",
-            missing_package=self.missing_provider_package(answers.online_choice[0]) or "",
         )
 
     def privacy_case(self, answers: SetupAnswers) -> PrivacyCase:

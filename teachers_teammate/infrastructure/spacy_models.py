@@ -7,20 +7,16 @@ loading one from the folder the model store keeps it in.
 
 from __future__ import annotations
 
-import importlib.util
-import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..domain.name_models import NAME_MODELS
 from ..exceptions import ModelMissingError
-from ..messages import message_of, name_model_missing, spacy_not_loadable, spacy_required
+from ..messages import name_model_missing
 
 if TYPE_CHECKING:
     from ..application.ports import InstalledModelFiles, NameHider
     from ..domain.anonymization import AnonymizerConfig
-
-_logger = logging.getLogger(__name__)
 
 
 def load_pipelines(
@@ -28,22 +24,14 @@ def load_pipelines(
 ) -> tuple[Any, Any | None]:
     """Import spaCy, switch it to the GPU and load the two name detection models.
 
-    The one place spaCy is imported and a model is loaded: what a missing library or a model
-    that is not there means for the teacher is said here.  A model is a folder
+    The one place spaCy is imported and a model is loaded.  A model is a folder
     (``spacy.load(path)``), because that is how it ships and how the store downloads it.
 
     Raises:
-        ImportError: spaCy is not installed, or installed but cannot be loaded.
         ModelMissingError: a model the settings name is not there.
     """
-    try:
-        import spacy  # noqa: PLC0415  # spaCy is an add-on
-    except ImportError as exc:
-        if importlib.util.find_spec("spacy") is not None:
-            raise ImportError(spacy_not_loadable(message_of(exc))) from exc
-        required = spacy_required()
-        _logger.error("spacy is not installed: %s", required)
-        raise ImportError(required) from exc
+    import spacy  # noqa: PLC0415  # loading it takes a second, and not every run hides names
+
     spacy.prefer_gpu()
     primary = spacy.load(_folder_of(store, primary_model))
     if secondary_model is None:
@@ -88,9 +76,8 @@ class SpacyModels:
         """Return an anonymizer for *language*, loaded from the models *config* names.
 
         Raises:
-            ImportError: spaCy is not installed.
             ModelMissingError: a model the settings name is not there.
         """
-        from .anonymizer import SpacyAnonymizer  # noqa: PLC0415  # spaCy is an add-on
+        from .anonymizer import SpacyAnonymizer  # noqa: PLC0415  # spaCy costs a second to load
 
         return SpacyAnonymizer(language, config, models=self)

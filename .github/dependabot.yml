@@ -40,8 +40,7 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "cohere"
         update-types: ["version-update:semver-major"]
-      # A minor cap, not a major one: the add-ons lock resolves tenacity together with
-      # google-genai and stays on 9.1.4.
+      # A minor cap, not a major one: google-genai needs tenacity<9.2.
       - dependency-name: "tenacity"
         versions: [">=9.2"]
 

@@ -60,22 +60,14 @@ def what_is_sent_unreadable() -> Notice:
     return Notice(WHAT_IS_SENT_TITLE, RESULTS_UNREADABLE, NoticeKind.WARNING)
 
 
-def spacy_missing(detail: str, *, installed_app: bool) -> str:
-    """Explain that name detection needs spaCy, which is not installed.
-
-    The installed app points at the Add-ons page; a source checkout at ``pip``.
-    """
-    if installed_app:
-        return f"spaCy is not installed.\n\nInstall it under {WHERE_ADDONS} (Name detection)."
-    return f"spaCy not installed: {detail}\n\nRun: pip install --force-reinstall teachers-teammate"
+def spacy_missing(detail: str) -> str:
+    """Explain that spaCy, which comes with the app, cannot be loaded."""
+    return f"spaCy cannot be loaded: {detail}\n\nInstall the app again."
 
 
 def spacy_model_missing(detail: str) -> str:
     """Explain that the name detection model is not installed."""
-    return (
-        f"spaCy model missing: {detail}\n\n"
-        f"Download it under {WHERE_ADDONS} (Name detection)."
-    )
+    return f"spaCy model missing: {detail}\n\nDownload it under {WHERE_ADDONS} (Name detection)."
 
 
 def unencrypted_note(host: str) -> str:

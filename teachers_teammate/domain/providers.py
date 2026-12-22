@@ -15,23 +15,6 @@ from .data_location import DataRegion
 
 
 @dataclass(frozen=True)
-class AddonPackage:
-    """The pip package a provider needs, and how the app finds it again."""
-
-    #: Top-level module name the package is imported by (``langchain_openai``).
-    module: str
-    #: pip name without a version (``langchain-openai``).
-    pip: str
-    #: Version range this release was tested with (``">=0.2"``), appended to :attr:`pip`.
-    version_spec: str = ""
-
-    @property
-    def requirement(self) -> str:
-        """The pip requirement: the package with its version range."""
-        return f"{self.pip}{self.version_spec}"
-
-
-@dataclass(frozen=True)
 class ProviderInfo:
     """What the app knows about one provider besides how to build its client."""
 
@@ -59,8 +42,6 @@ class ProviderInfo:
     self_hosted: bool = False
     #: Only its strict mode answers the review JSON schema.
     strict_json_schema: bool = False
-    #: The pip package the provider needs; ``None`` when none is needed (it is self-hosted).
-    package: AddonPackage | None = None
     #: Models to offer when the service cannot be asked; empty when the list is always live.
     models: tuple[str, ...] = ()
 
@@ -72,7 +53,7 @@ class ProviderInfo:
 DEFAULT_WRITING_MODEL = "gemma4:e4b"
 
 #: The Ollama provider's id.  Where a name is needed as a value — the settings default, the
-#: setup plan's offer, an add-on's kind — it is this name; whether a provider runs on the
+#: setup plan's offer, an install item's kind — it is this name; whether a provider runs on the
 #: teacher's own server is asked of its declaration (:func:`is_self_hosted`), never of this name.
 OLLAMA_PROVIDER = "ollama"
 
@@ -102,9 +83,6 @@ PROVIDERS: dict[str, ProviderInfo] = {
         env_key="OPENAI_API_KEY",
         can_list_models=True,
         strict_json_schema=True,
-        package=AddonPackage(
-            module="langchain_openai", pip="langchain-openai", version_spec=">=0.2"
-        ),
         models=("gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-3.5-turbo"),
     ),
     "anthropic": ProviderInfo(
@@ -117,9 +95,6 @@ PROVIDERS: dict[str, ProviderInfo] = {
         key_url="https://console.anthropic.com/settings/keys",
         env_key="ANTHROPIC_API_KEY",
         can_list_models=True,
-        package=AddonPackage(
-            module="langchain_anthropic", pip="langchain-anthropic", version_spec=">=0.1"
-        ),
         models=(
             "claude-opus-4-5",
             "claude-sonnet-4-5",
@@ -138,9 +113,6 @@ PROVIDERS: dict[str, ProviderInfo] = {
         key_url="https://aistudio.google.com/apikey",
         env_key="GOOGLE_API_KEY",
         can_list_models=True,
-        package=AddonPackage(
-            module="langchain_google_genai", pip="langchain-google-genai", version_spec=">=4"
-        ),
         models=(
             "gemini-2.5-pro",
             "gemini-2.5-flash",
@@ -160,9 +132,6 @@ PROVIDERS: dict[str, ProviderInfo] = {
         key_url="https://console.mistral.ai/api-keys",
         env_key="MISTRAL_API_KEY",
         can_list_models=True,
-        package=AddonPackage(
-            module="langchain_mistralai", pip="langchain-mistralai", version_spec=">=1.1"
-        ),
         models=("mistral-large-latest", "mistral-medium-latest", "mistral-small-latest"),
     ),
     "mistral_eu": ProviderInfo(
@@ -176,9 +145,6 @@ PROVIDERS: dict[str, ProviderInfo] = {
         key_url="https://console.mistral.ai/api-keys",
         env_key="MISTRAL_API_KEY",
         can_list_models=True,
-        package=AddonPackage(
-            module="langchain_mistralai", pip="langchain-mistralai", version_spec=">=1.1"
-        ),
         models=("mistral-large-latest", "mistral-medium-latest", "mistral-small-latest"),
     ),
     "cohere": ProviderInfo(
@@ -191,9 +157,6 @@ PROVIDERS: dict[str, ProviderInfo] = {
         key_url="https://dashboard.cohere.com/api-keys",
         env_key="COHERE_API_KEY",
         can_list_models=True,
-        package=AddonPackage(
-            module="langchain_cohere", pip="langchain-cohere", version_spec=">=0.1"
-        ),
         models=(
             "command-r-plus",
             "command-r",

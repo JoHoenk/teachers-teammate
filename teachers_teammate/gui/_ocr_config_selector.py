@@ -239,7 +239,7 @@ class OcrModelPicker(QWidget):
         """Re-apply engine-dependent state (visibility, model list, warnings)."""
         self._on_engine_changed(self.engine())
 
-    def on_packages_changed(self) -> None:
+    def on_downloads_finished(self) -> None:
         """An add-on or model was installed: check the engine's package and the list again."""
         if reads_with_model(self.engine()):
             self._services.ai.models.invalidate_model_cache(

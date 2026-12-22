@@ -151,9 +151,6 @@ READER_MODELS: tuple[LocalModel, ...] = (PPOCR_SMALL_DET, PPOCR_SMALL_REC)
 READER_MODEL_NAME = "PP-OCRv6 small"
 """The reader's model as the summary rows name it."""
 
-PRIVACY_ADDON_ID = "privacy"
-"""The add-on of the personal-information detection (spaCy and its name models)."""
-
 #: Bump when detection, recognition, reading order or joining changes what the reader returns:
 #: stored texts read with the old code are then read again.
 READER_VERSION = 1

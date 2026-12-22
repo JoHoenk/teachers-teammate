@@ -7,13 +7,9 @@ before the splash screen and before any heavy import.
 ``run_smoke_test`` is what proves a build is complete: the modules the app loads lazily,
 Qt's image plugins, the reader's OpenCV runtime, PDF and DOCX writing, the provider list,
 the Setup Assistant building a plan, the bundled assets, the model files the app carries
-itself, the absence of unused Qt modules, the pip dispatch and the add-on constraints and
-lock. CI runs it on every build
+itself, and the absence of unused Qt modules. CI runs it on every build
 (see ``.github/workflows/build_artifacts.yml``) and the Windows installer test runs it again
 on the installed copy.
-
-``run_addon_smoke_test`` installs every add-on through the app's own pip and merge and uses it;
-it needs the network, so CI runs it as a step of its own.
 
 ``forget_keys`` is what the uninstaller calls before it removes the program files: the API
 keys sit in the system keychain, which no uninstaller can enumerate.
@@ -41,7 +37,6 @@ from io import BytesIO
 import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import time
@@ -97,10 +92,6 @@ _ASSETS: tuple[str, ...] = (
     "docs/advanced_user_guide.md",
     "docs/index.md",
 )
-
-# Packages whose copy in the add-on folder would shadow the bundled one and break the app, which
-# is why the constraints file must pin them to what the bundle carries.
-_CONSTRAINED_RUNTIME_PACKAGES: tuple[str, ...] = ("numpy", "pydantic", "requests", "pillow")
 
 # The address the Setup Assistant check points the app at.  Nothing listens on port 9, so the
 # answer is the same on every machine and an Ollama on a developer's computer cannot change it.
@@ -462,60 +453,6 @@ def _check_qt_modules() -> str | None:
     return None
 
 
-def _check_pip() -> str | None:
-    """Check that the bundled pip answers through the app's pip dispatch (frozen only)."""
-    from teachers_teammate.infrastructure.subprocess_utils import (  # noqa: PLC0415
-        child_env,
-    )
-
-    try:
-        result = subprocess.run(
-            [sys.executable, "--_pip_install_mode", "--version"],
-            capture_output=True,
-            text=True,
-            timeout=120,
-            check=False,
-            env=child_env(),
-        )
-    except OSError as exc:
-        return f"pip dispatch could not start: {exc}"
-    if result.returncode != 0:
-        detail = (result.stderr or result.stdout).strip().splitlines()
-        return f"pip dispatch exited {result.returncode}: {detail[-1] if detail else 'no output'}"
-    return None
-
-
-def _check_addon_constraints() -> str | None:
-    """Check that the add-on constraints match the packages the bundle really carries (frozen only).
-
-    The installed app gives this file to pip for every add-on install; a missing or stale one
-    would let an add-on bring its own numpy or pydantic.
-    """
-    from teachers_teammate.infrastructure.addon_list import (  # noqa: PLC0415
-        ADDON_CONSTRAINTS_RELATIVE,
-        addon_constraints_path,
-        read_constraints,
-    )
-
-    path = addon_constraints_path()
-    if path is None:
-        return f"{ADDON_CONSTRAINTS_RELATIVE} is not in the bundle"
-    pins = read_constraints(path)
-    if not pins:
-        return f"{path.name} lists no package"
-    problems: list[str] = []
-    for name in _CONSTRAINED_RUNTIME_PACKAGES:
-        try:
-            installed = importlib.metadata.version(name)
-        except importlib.metadata.PackageNotFoundError:
-            problems.append(f"{name} is not in the bundle")
-            continue
-        pinned = pins.get(name.lower())
-        if pinned != installed:
-            problems.append(f"{name} is {installed} but the constraints say {pinned}")
-    return "; ".join(problems) or None
-
-
 def _check_ca_store() -> str | None:
     """Check that the bundle's ``ssl`` finds CA certificates (frozen only).
 
@@ -581,8 +518,6 @@ def _checks() -> list[tuple[str, Check]]:
             ("models", _check_bundled_models),
             ("name detection", _check_name_detection),
             ("qt modules", _check_qt_modules),
-            ("pip", _check_pip),
-            ("addon constraints", _check_addon_constraints),
             ("ca store", _check_ca_store),
         ]
     if sys.platform in ("win32", "darwin"):
@@ -694,53 +629,6 @@ _SMOKE_SENTENCES: dict[str, str] = {
     "pt_core_news_sm": "Ontem a Anna Schmidt mudou-se para Berlim.",
     "xx_ent_wiki_sm": "Yesterday Anna Schmidt moved to Berlin.",
 }
-#: How many lines of pip's output the result file keeps when a check failed.
-_ADDON_LOG_TAIL = 200
-
-
-def _install_addons(target: Path, log: list[str]) -> list[str]:
-    """Install every add-on package into *target*; return the failures.
-
-    The name-detection models are files, not packages: the bundle carries them, and
-    ``_check_name_detection`` loads them from the model store.
-    """
-    from teachers_teammate.domain.addon_packages import addon_requirements  # noqa: PLC0415
-    from teachers_teammate.infrastructure.addon_pip import (  # noqa: PLC0415
-        install_addon_subprocess,
-    )
-
-    problems: list[str] = []
-    for addon in addon_requirements():
-        try:
-            install_addon_subprocess(addon, target, log.append)
-        except (OSError, RuntimeError) as exc:
-            problems.append(f"install {addon}: {exc}")
-    return problems
-
-
-def _use_addons(target: Path) -> None:
-    """Put *target* first on the import path, as ``inject_packages_dir`` does at a start."""
-    sys.path.insert(0, str(target))
-    if sys.platform == "win32" and target.is_dir():
-        os.add_dll_directory(str(target))
-    importlib.invalidate_caches()
-
-
-def _check_addon_imports() -> list[str]:
-    """Import the module of every add-on; name the ones that fail."""
-    from teachers_teammate.domain.addon_packages import (  # noqa: PLC0415
-        addon_module,
-        addon_requirements,
-    )
-
-    problems: list[str] = []
-    for addon in addon_requirements():
-        module = addon_module(addon)
-        try:
-            importlib.import_module(module)
-        except Exception as exc:  # noqa: BLE001 — any failure is what this check looks for
-            problems.append(f"import {module}: {type(exc).__name__}: {exc}")
-    return problems
 
 
 def _check_name_detection() -> str | None:
@@ -769,40 +657,6 @@ def _check_name_detection() -> str | None:
         if _SMOKE_NAME in anonymized:
             problems.append(f"{model}: the name stayed ({anonymized!r})")
     return "; ".join(problems) or None
-
-
-def run_addon_smoke_test(out_path: Path) -> int:
-    """Install every add-on as the Add-ons page does, use it, write the JSON result; 0 if all pass.
-
-    The add-ons go into a temporary folder through the app's own pip and merge, so a package the
-    bundle promises (``addon_constraints.txt``) but carries only in part shows up here.  Needs the
-    network; CI runs it on every build.  Only the installed app: from source, pip would install
-    into the active environment.
-    """
-    failed: list[str] = []
-    log: list[str] = []
-    if not getattr(sys, "frozen", False):
-        failed.append("add-ons are installed only by the installed app")
-    else:
-        with tempfile.TemporaryDirectory(
-            prefix="teachers-teammate-addons-", ignore_cleanup_errors=True
-        ) as folder:
-            target = Path(folder) / "packages"
-            failed += _install_addons(target, log)
-            _use_addons(target)
-            failed += _check_addon_imports()
-            try:
-                problem = _check_name_detection()
-            except Exception as exc:  # noqa: BLE001 — a check that raises is a failed check
-                problem = f"{type(exc).__name__}: {exc}"
-            if problem:
-                failed.append(f"name detection: {problem}")
-    result: dict[str, object] = {"ok": not failed, "failed": failed}
-    if failed:
-        result["pip"] = [line.rstrip() for line in log[-_ADDON_LOG_TAIL:]]
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
-    return 0 if not failed else 1
 
 
 def _write_result(out_path: Path, result: dict[str, object]) -> None:

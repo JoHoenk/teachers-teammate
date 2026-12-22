@@ -81,7 +81,7 @@ class MainWindow(QMainWindow):
     #: Something was installed: a package, a spaCy model, the reader's models.  Every installer
     #: emits it — the Settings window, the Add-ons page, the add-on dialog, the Setup
     #: Assistant's round, also when that round finishes after its window closed.
-    packages_changed = Signal()
+    downloads_finished = Signal()
 
     def __init__(
         self,
@@ -103,7 +103,7 @@ class MainWindow(QMainWindow):
         self._pull_manager.started.connect(self._on_pull_started)
         self._pull_manager.finished.connect(self._on_pull_finished)
         self._pull_manager.error.connect(self._on_pull_error)
-        self.packages_changed.connect(self._on_packages_changed)
+        self.downloads_finished.connect(self._on_downloads_finished)
 
         self.setAcceptDrops(True)
         self._build_ui()
@@ -830,7 +830,7 @@ class MainWindow(QMainWindow):
             restored_all=self._restore_all_settings,
             save=lambda: self._save_settings(notify=False),
             applied=self._after_settings_applied,
-            packages_changed=self.packages_changed.emit,
+            downloads_finished=self.downloads_finished.emit,
             preprocess_preview=lambda ocr_config, parent: self._preprocess_preview.request(
                 ocr_config, parent=parent
             ),
@@ -841,7 +841,7 @@ class MainWindow(QMainWindow):
         self._readiness_controller.start_check()
         self._refresh_queue_from_inputs()
 
-    def _on_packages_changed(self) -> None:
+    def _on_downloads_finished(self) -> None:
         """Something was installed: forget what was cached about it, then look again.
 
         The one place that clears the caches which depend on what is installed, so every
@@ -856,4 +856,4 @@ class MainWindow(QMainWindow):
     def _on_install_round_finished(self, installed_any: bool) -> None:
         """A round of installs ended: a package may have arrived, so look again."""
         if installed_any:
-            self.packages_changed.emit()
+            self.downloads_finished.emit()

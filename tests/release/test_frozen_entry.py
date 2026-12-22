@@ -1,4 +1,4 @@
-"""The entry point of the installed app: which start-ups clean the add-on folder."""
+"""The entry point of the installed app: which start-ups clean the retired add-on folders."""
 
 from __future__ import annotations
 
@@ -15,7 +15,6 @@ from teachers_teammate import frozen_entry
     "mode",
     [
         "--_smoke_test",
-        "--_addon_smoke_test",
         "--_forget_keys",
         "--_set_update_check",
     ],
@@ -27,49 +26,23 @@ def test_a_helper_mode_leaves_the_add_on_folder_alone(
     Given  the app started as a helper: a smoke test, the key cleaner of the uninstaller, or the
            update-check switch of the installer
     When   the entry point dispatches it
-    Then   the folder is not prepared (a helper must not delete the staging folder of the
-           install that started it, nor apply packages the app has loaded), but it is injected
+    Then   the folders an earlier version installed add-ons into are left alone (a helper runs
+           beside the app, so the clean-up is left to the next normal start)
     """
-    prepare, inject = MagicMock(), MagicMock()
+    clean = MagicMock()
     frozen_modes = MagicMock()
     frozen_modes.run_smoke_test.return_value = 0
-    frozen_modes.run_addon_smoke_test.return_value = 0
     frozen_modes.forget_keys.return_value = 0
     frozen_modes.set_update_check.return_value = 0
     monkeypatch.setattr(sys, "argv", ["teachers-teammate", mode, str(tmp_path / "arg"), "--extra"])
 
     with (
-        patch("teachers_teammate.infrastructure.addon_staging.prepare_packages_dir", prepare),
-        patch("teachers_teammate.infrastructure.addon_imports.inject_packages_dir", inject),
+        patch("teachers_teammate.infrastructure.storage_root.remove_retired_addon_folders", clean),
         patch.dict(sys.modules, {"teachers_teammate.frozen_modes": frozen_modes}),
     ):
         assert frozen_entry.main() == 0
 
-    prepare.assert_not_called()
-    inject.assert_called_once()
-
-
-def test_the_script_mode_does_not_touch_the_add_on_folder(monkeypatch: pytest.MonkeyPatch) -> None:
-    """
-    Given  the app started with a script to run
-    When   the entry point dispatches it
-    Then   the add-on folder is neither prepared nor injected: the script runs on the bundle
-           alone, as its own isolation does not reach the teacher's folder
-    """
-    prepare, inject = MagicMock(), MagicMock()
-    frozen_modes = MagicMock()
-    frozen_modes.run_script.return_value = 0
-    monkeypatch.setattr(sys, "argv", ["teachers-teammate", "--_run_script", "walk.py", "e2e.json"])
-
-    with (
-        patch("teachers_teammate.infrastructure.addon_staging.prepare_packages_dir", prepare),
-        patch("teachers_teammate.infrastructure.addon_imports.inject_packages_dir", inject),
-        patch.dict(sys.modules, {"teachers_teammate.frozen_modes": frozen_modes}),
-    ):
-        assert frozen_entry.main() == 0
-
-    prepare.assert_not_called()
-    inject.assert_not_called()
+    clean.assert_not_called()
 
 
 def test_the_script_mode_hands_its_arguments_to_the_runner(
@@ -96,8 +69,7 @@ def test_the_script_mode_hands_its_arguments_to_the_runner(
     )
 
     with (
-        patch("teachers_teammate.infrastructure.addon_staging.prepare_packages_dir", MagicMock()),
-        patch("teachers_teammate.infrastructure.addon_imports.inject_packages_dir", MagicMock()),
+        patch("teachers_teammate.infrastructure.storage_root.remove_retired_addon_folders"),
         patch.dict(sys.modules, {"teachers_teammate.frozen_modes": frozen_modes}),
     ):
         assert frozen_entry.main() == 0
@@ -117,8 +89,7 @@ def test_the_script_mode_without_a_result_file_stops(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(sys, "argv", ["teachers-teammate", "--_run_script", "walk.py"])
 
     with (
-        patch("teachers_teammate.infrastructure.addon_staging.prepare_packages_dir", MagicMock()),
-        patch("teachers_teammate.infrastructure.addon_imports.inject_packages_dir", MagicMock()),
+        patch("teachers_teammate.infrastructure.storage_root.remove_retired_addon_folders"),
         patch.dict(sys.modules, {"teachers_teammate.frozen_modes": frozen_modes}),
     ):
         assert frozen_entry.main() == 2
@@ -168,8 +139,7 @@ def test_a_normal_start_logs_before_it_imports_the_gui(monkeypatch: pytest.Monke
             "teachers_teammate.infrastructure.logging_setup.start_logging",
             lambda: order.append("start_logging"),
         ),
-        patch("teachers_teammate.infrastructure.addon_staging.prepare_packages_dir", MagicMock()),
-        patch("teachers_teammate.infrastructure.addon_imports.inject_packages_dir", MagicMock()),
+        patch("teachers_teammate.infrastructure.storage_root.remove_retired_addon_folders"),
     ):
         assert frozen_entry.main() == 0
 
@@ -194,8 +164,7 @@ def test_a_gui_that_cannot_be_imported_is_still_after_the_log_started(
             "teachers_teammate.infrastructure.logging_setup.start_logging",
             lambda: order.append("start_logging"),
         ),
-        patch("teachers_teammate.infrastructure.addon_staging.prepare_packages_dir", MagicMock()),
-        patch("teachers_teammate.infrastructure.addon_imports.inject_packages_dir", MagicMock()),
+        patch("teachers_teammate.infrastructure.storage_root.remove_retired_addon_folders"),
         pytest.raises(ImportError),
     ):
         frozen_entry.main()

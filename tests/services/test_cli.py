@@ -1413,28 +1413,6 @@ def test_the_scan_marks_flags_reach_the_config(tmp_path: Path, flags, expected) 
     assert captured[0].scan_marks is expected
 
 
-def test_main_injects_the_add_on_folder_before_it_runs(monkeypatch) -> None:
-    """
-    Given  a wheel install, started through the command line's entry point
-    When   main() runs
-    Then   the add-on folder is injected first, then the run's exit code is passed on
-    """
-    from teachers_teammate import cli_composition  # noqa: PLC0415
-
-    calls: list[object] = []
-    monkeypatch.setattr(
-        cli_composition, "inject_addon_packages_dir", lambda: calls.append("inject")
-    )
-    monkeypatch.setattr(cli_composition, "start_logging", lambda **_k: calls.append("log"))
-    monkeypatch.setattr(cli_composition, "build_cli_app_service", lambda: "the app's services")
-    monkeypatch.setattr(cli_composition, "cli_services", lambda service: service)
-    monkeypatch.setattr(cli_composition, "run_cli", lambda **_k: calls.append("run") or 7)
-
-    cli_composition.main(exit_fn=calls.append)
-
-    assert calls == ["inject", "log", "run", 7]
-
-
 @pytest.mark.parametrize("bad", ["0", "-5", "86401", "soon"])
 def test_parse_args_ocr_timeout_out_of_range_exits(bad: str) -> None:
     """
@@ -1476,37 +1454,6 @@ def test_the_hint_for_no_model_at_all_has_no_placeholder() -> None:
 
     assert "ollama pull" in hint
     assert "<" not in hint
-
-
-def test_a_missing_package_can_be_installed_without_the_app() -> None:
-    """
-    Given  a provider package and spaCy that are not installed
-    When   the command line asks for their hints
-    Then   each names the app and the reinstall that brings it back to a wheel
-    """
-    from teachers_teammate.texts.cli import cli_issue_hint  # noqa: PLC0415
-
-    package = cli_issue_hint(RequirementIssue(IssueKind.PACKAGE_MISSING, provider="openai"))
-    spacy = cli_issue_hint(RequirementIssue(IssueKind.PRIVACY_ADDON_MISSING))
-
-    assert "Add-ons" in package
-    assert "--force-reinstall" in package
-    assert "Add-ons" in spacy
-    assert "--force-reinstall" in spacy
-
-
-def test_an_add_on_that_waits_for_a_restart_says_to_run_again() -> None:
-    """
-    Given  an add-on that is installed and waits for the next start
-    When   the command line asks for its hint
-    Then   it says to run the command again, and does not send the teacher to the Add-ons page
-    """
-    from teachers_teammate.texts.cli import cli_issue_hint  # noqa: PLC0415
-
-    hint = cli_issue_hint(RequirementIssue(IssueKind.ADDON_RESTART_NEEDED, name="spaCy"))
-
-    assert "again" in hint
-    assert "Add-ons" not in hint
 
 
 def test_an_ollama_that_does_not_answer_names_the_address_flag() -> None:
@@ -1575,8 +1522,8 @@ def test_the_command_line_writes_its_log_and_says_it_only_with_v(
 
     monkeypatch.setattr(logging_setup, "resolve_data_root", lambda: tmp_path / "data")
     monkeypatch.setattr(storage_module, "default_config_path", lambda: tmp_path / "ocr.toml")
-    # The add-on folder belongs to the process's own start, not to this test.
-    monkeypatch.setattr(cli_composition, "inject_addon_packages_dir", lambda: None)
+    # The folders of an earlier version belong to the process's own start, not to this test.
+    monkeypatch.setattr(cli_composition, "remove_retired_addon_folders", lambda: 0)
     original_cwd = os.getcwd()
     codes: list[int] = []
     try:

@@ -127,8 +127,8 @@ jobs:
       # The limits below cover everything the step does, the walks included (the old version's, the
       # upgrade walk, the teacher's on xcb and on Wayland when the bundle carries that plugin, and
       # the keys walk): a walk that hangs is ended by the script's own watchdog, after 900 s for the
-      # upgrade walk and 600 s for the others, so five walks, two add-on installs and the installs
-      # around them fit, and none can run into the job's six hours.
+      # upgrade walk and 600 s for the others, so five walks and the installs around them fit,
+      # and none can run into the job's six hours.
       - name: Install, upgrade, remove and purge the .deb in a clean container
         timeout-minutes: 55
         shell: bash

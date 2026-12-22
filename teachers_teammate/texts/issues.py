@@ -20,22 +20,16 @@ READER_MODEL_MISSING = (
     "fetches them with tools/build/fetch_models.py."
 )
 NO_OLLAMA_MODEL = "No model is downloaded in Ollama yet."
-PRIVACY_ADDON_MISSING = "spaCy is not installed. Install it under Add-ons in the app."
-ADDONS_OUTDATED = "The add-ons need an update after the app update."
 
 #: Templates; :func:`issue_text` fills the name of the provider or of the step.
-PACKAGE_MISSING = "{name} support is not installed yet."
 KEY_MISSING = "No API key for {name} is set."
 NAME_DETECTION_MISSING = "spaCy NER model '{model}' is not downloaded."
-ADDON_RESTART_NEEDED = "Restart the app to finish installing {name}."
 MODEL_NOT_DOWNLOADED = "A model is not downloaded."
 NAME_DETECTION_MODEL_MISSING = "A spaCy NER model is not downloaded."
 
 #: What a template names when the issue names nothing (the service always does).
 _UNNAMED: dict[IssueKind, str] = {
-    IssueKind.PACKAGE_MISSING: "AI service",
     IssueKind.KEY_MISSING: "AI service",
-    IssueKind.ADDON_RESTART_NEEDED: "the add-ons",
 }
 
 #: What an issue says when the service gave no answer of its own to quote.
@@ -59,13 +53,9 @@ _SENTENCES: dict[IssueKind, str] = {
     IssueKind.NOTHING_TO_READ: NOTHING_TO_READ,
     IssueKind.READER_MODEL_MISSING: READER_MODEL_MISSING,
     IssueKind.NO_OLLAMA_MODEL: NO_OLLAMA_MODEL,
-    IssueKind.PRIVACY_ADDON_MISSING: PRIVACY_ADDON_MISSING,
-    IssueKind.ADDONS_OUTDATED: ADDONS_OUTDATED,
     IssueKind.OUTPUT_IN_INPUT_FOLDER: TEXT_IN_INPUT_FOLDER,
-    IssueKind.PACKAGE_MISSING: PACKAGE_MISSING,
     IssueKind.KEY_MISSING: KEY_MISSING,
     IssueKind.NAME_DETECTION_MISSING: NAME_DETECTION_MISSING,
-    IssueKind.ADDON_RESTART_NEEDED: ADDON_RESTART_NEEDED,
 }
 
 #: The issues that quote what the service answered, and what they say without it.
@@ -97,8 +87,3 @@ def issue_text(issue: RequirementIssue) -> str:
         return _QUOTING[issue.kind]
     name = issue.name or _UNNAMED.get(issue.kind, "")
     return template.format(name=name, model=issue.models[0] if issue.models else "")
-
-
-def package_missing_line(name: str) -> str:
-    """Return the line that says the support package of *name* is not installed."""
-    return PACKAGE_MISSING.format(name=name)

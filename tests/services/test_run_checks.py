@@ -10,6 +10,7 @@ import pytest
 from teachers_teammate.domain.setting_values import PreprocessMethod
 from teachers_teammate.application.run import RunChecks, RunPreflight
 from teachers_teammate.domain.name_models import NAME_MODELS
+from teachers_teammate.domain.providers import PROVIDERS
 from teachers_teammate.domain.output_files import FolderProblem
 from teachers_teammate.domain.requirements import IssueKind, RequirementIssue
 from teachers_teammate.domain.document_texts import document_texts, fix_reading
@@ -19,7 +20,6 @@ from teachers_teammate.messages import check_cannot_connect, detail
 from teachers_teammate.run_rules import ollama_models
 from teachers_teammate.texts.issues import issue_text
 from tests.conftest import fake_reader_store, make_config, with_settings
-from tests.fakes.fake_addon_packages import FakeAddonPackages
 from tests.fakes.fake_hardware_probe import FakeHardwareProbe
 from tests.fakes.fake_input_reader import FakeInputReader
 from tests.fakes.fake_ollama_program import FakeOllamaProgram
@@ -364,8 +364,7 @@ def test_preflight_reports_missing_memory_as_a_warning_the_user_may_accept(
 
 def test_a_stage_issue_wins_over_the_memory_shortfall(tmp_path: Path, monkeypatch) -> None:
     """
-    Given  a computer with too little free memory and a proofreading provider package that is
-           not installed
+    Given  a computer with too little free memory and a proofreading provider whose key is not set
     When   the run preflight is computed
     Then   the stage issue is reported (and blocks the run); the memory is not looked at all,
            so a "Run anyway" could not start a run whose stages were never checked
@@ -373,9 +372,7 @@ def test_a_stage_issue_wins_over_the_memory_shortfall(tmp_path: Path, monkeypatc
     svc = _make_svc(hardware=FakeHardwareProbe(free_gb=6.0), ollama=_server_answers(_ALL_MODELS))
     cfg = _ollama_config(tmp_path, correction_provider="mistral")
     _computer(svc, monkeypatch, profile="cpu")
-    monkeypatch.setattr(
-        svc.providers, "missing_provider_package", lambda _provider: "langchain-mistralai"
-    )
+    monkeypatch.delenv("MISTRAL_API_KEY", raising=False)
 
     result = svc.run_checks.check_run_preflight(cfg)
     assert result.blocked is True
@@ -711,132 +708,49 @@ def test_preflight_checks_anonymizer_for_anonymized_text_files(tmp_path: Path) -
 # ── provider packages and model-list source ───────────────────────────────
 
 
-def test_stage_requirements_report_a_missing_provider_package_before_asking_the_server(
-    tmp_path: Path,
-) -> None:
-    """
-    Given  proofreading with Mistral while langchain_mistralai is not installed
-    When   the stage requirements are checked
-    Then   one issue says Mistral support is not installed, is of the package kind, and names
-           the provider so the app can open the providers tab with it ticked
-    """
-    svc = _make_svc(addons=FakeAddonPackages(installed=False))
-    cfg = with_settings(
-        _ollama_config(tmp_path), correction_provider="mistral", correction_model="m"
-    )
-
-    issues = svc.run_checks.check_stage_requirements(cfg, "correction")
-
-    assert [(issue_text(i), i.kind, i.provider) for i in issues] == [
-        ("Mistral support is not installed yet.", IssueKind.PACKAGE_MISSING, "mistral")
-    ]
-
-
-def test_stage_requirements_report_a_missing_api_key_after_the_package_check(
-    tmp_path: Path, monkeypatch
-) -> None:
+def test_stage_requirements_report_a_missing_api_key(tmp_path: Path, monkeypatch) -> None:
     """
     Given  proofreading with an online provider that needs a key
-    When   the stage requirements are checked without the key, then with the package missing
-    Then   the first gives a KEY_MISSING issue naming the service, the second only the
-           package (installing comes first)
+    When   the stage requirements are checked without the key, and then with it
+    Then   the first gives a KEY_MISSING issue naming the service, the second nothing
     """
-    installed = _make_svc(addons=FakeAddonPackages())
-    absent = _make_svc(addons=FakeAddonPackages(installed=False))
+    svc = _make_svc()
     cfg = with_settings(
         _ollama_config(tmp_path), correction_provider="mistral_eu", correction_model="m"
     )
     monkeypatch.delenv("MISTRAL_API_KEY", raising=False)
 
-    issues = installed.run_checks.check_stage_requirements(cfg, "correction")
-    package_first = absent.run_checks.check_stage_requirements(cfg, "correction")
+    issues = svc.run_checks.check_stage_requirements(cfg, "correction")
 
     assert [(i.kind, i.provider) for i in issues] == [(IssueKind.KEY_MISSING, "mistral_eu")]
     assert "Mistral" in issue_text(issues[0])
-    assert [i.kind for i in package_first] == [IssueKind.PACKAGE_MISSING]
     monkeypatch.setenv("MISTRAL_API_KEY", "k")
-    keyed = _make_svc(addons=FakeAddonPackages())
-    assert keyed.run_checks.check_stage_requirements(cfg, "correction") == []
+    assert svc.run_checks.check_stage_requirements(cfg, "correction") == []
 
 
-@pytest.mark.criterion("Runtime_Addon_Installation_Outdated_Add_On_Is_Named")
-def test_stage_requirements_ask_for_the_add_on_update_after_an_app_update(
-    tmp_path: Path,
-) -> None:
+@pytest.mark.criterion("Ready_After_Install_Reaches_Every_Online_Service")
+def test_an_online_service_needs_only_its_key(tmp_path: Path, monkeypatch) -> None:
     """
-    Given  spaCy and langchain-mistralai in an add-on folder that an app update made outdated
-    When   removing names and proofreading with Mistral are checked
-    Then   both report ADDONS_OUTDATED instead of "not installed"; a stage that needs no
-           add-on (reading) is unaffected
+    Given  every online service the app offers, and no key entered for it
+    When   the requirements of the proofreading stage are checked for each
+    Then   each answers with its missing key alone: nothing is installed for a service, and
+           the key is the one thing a teacher enters
     """
-    svc = _make_svc(
-        model_store=fake_reader_store(tmp_path / "models"),
-        addons=FakeAddonPackages(imports=(), outdated=True),
-    )
-    cfg = with_settings(
-        _ollama_config(tmp_path), correction_provider="mistral", correction_model="m"
-    )
+    svc = _make_svc()
 
-    correction = svc.run_checks.check_stage_requirements(cfg, "correction")
-    anonymizer = svc.run_checks.check_stage_requirements(cfg, "anonymizer")
+    for provider, info in PROVIDERS.items():
+        if not info.env_key:
+            continue
+        monkeypatch.delenv(info.env_key, raising=False)
+        cfg = with_settings(
+            _ollama_config(tmp_path), correction_provider=provider, correction_model="m"
+        )
 
-    assert [i.kind for i in correction] == [IssueKind.ADDONS_OUTDATED]
-    assert [i.kind for i in anonymizer] == [IssueKind.ADDONS_OUTDATED]
-    assert svc.run_checks.check_stage_requirements(cfg, "ocr") == []
+        issues = svc.run_checks.check_stage_requirements(cfg, "correction")
 
-
-def test_stage_requirements_ask_for_the_install_of_a_failed_add_on_update(
-    tmp_path: Path,
-) -> None:
-    """
-    Given  the folder after an add-on update that failed: nothing is outdated any more, and the
-           add-on whose reinstall failed was removed
-    When   removing names is checked
-    Then   it asks for the add-on to be installed (PRIVACY_ADDON_MISSING), which is true, instead
-           of offering an update that would leave it against the bundle's packages
-    """
-    svc = _make_svc(addons=FakeAddonPackages(installed=False))
-    cfg = dataclasses.replace(_ollama_config(tmp_path), language="german")
-
-    with patch.object(svc.anonymization, "list_installed_spacy_models", return_value=[]):
-        issues = svc.run_checks.check_stage_requirements(cfg, "anonymizer")
-
-    assert [i.kind for i in issues] == [IssueKind.PRIVACY_ADDON_MISSING]
-
-
-@pytest.mark.criterion("Runtime_Addon_Installation_Restart_Is_Said")
-def test_stage_requirements_ask_for_a_restart_while_a_package_waits(tmp_path: Path) -> None:
-    """
-    Given  spaCy waiting in packages.pending/ after an install that could not replace a file
-    When   removing names is checked
-    Then   the issue is ADDON_RESTART_NEEDED and says what a restart finishes
-    """
-    svc = _make_svc(
-        model_store=fake_reader_store(tmp_path / "models"),
-        addons=FakeAddonPackages(imports=(), restart_needed=True),
-    )
-    cfg = _ollama_config(tmp_path)
-
-    issues = svc.run_checks.check_stage_requirements(cfg, "anonymizer")
-
-    assert [i.kind for i in issues] == [IssueKind.ADDON_RESTART_NEEDED]
-    assert issue_text(issues[0]) == "Restart the app to finish installing name detection."
-
-
-def test_an_outdated_folder_without_the_needed_add_on_changes_nothing(tmp_path: Path) -> None:
-    """
-    Given  an outdated add-on folder that holds no Mistral package
-    When   proofreading with Mistral is checked
-    Then   the package is reported missing as before (installing it is the fix)
-    """
-    svc = _make_svc(addons=FakeAddonPackages(installed=False, outdated=True))
-    cfg = with_settings(
-        _ollama_config(tmp_path), correction_provider="mistral", correction_model="m"
-    )
-
-    issues = svc.run_checks.check_stage_requirements(cfg, "correction")
-
-    assert [i.kind for i in issues] == [IssueKind.PACKAGE_MISSING]
+        assert [(issue.kind, issue.provider) for issue in issues] == [
+            (IssueKind.KEY_MISSING, provider)
+        ]
 
 
 def test_the_ocr_stage_asks_nothing_for_ollama(tmp_path: Path) -> None:
@@ -950,7 +864,7 @@ def test_stage_requirements_carry_the_models_to_download(tmp_path: Path) -> None
     When   the requirements are checked
     Then   the issues carry the Ollama tag and the spaCy model, so "Download…" can tick them
     """
-    svc = _make_svc(ollama=_server_answers(["other:1"]), addons=FakeAddonPackages())
+    svc = _make_svc(ollama=_server_answers(["other:1"]))
     cfg = _ollama_config(tmp_path)
 
     model_issue = svc.run_checks.check_stage_requirements(cfg, "correction")[0]
@@ -967,25 +881,20 @@ def test_stage_requirements_carry_the_models_to_download(tmp_path: Path) -> None
     assert name_issue.models == (svc.anonymization.spacy_model_for_language("German"),)
 
 
-def test_a_missing_spacy_is_told_apart_from_a_missing_model(tmp_path: Path) -> None:
+def test_a_missing_name_model_carries_the_model_the_fix_ticks(tmp_path: Path) -> None:
     """
-    Given  no name detection model installed, once with spaCy importable and once without
+    Given  no name detection model of the document's language installed
     When   removing names is checked
-    Then   the first asks for the model (NAME_DETECTION_MISSING), the second for spaCy itself
-           (PRIVACY_ADDON_MISSING), and both carry the model the fix ticks
+    Then   the issue names the model, so "Download…" can tick it
     """
-    svc = _make_svc(addons=FakeAddonPackages())
-    without_spacy = _make_svc(addons=FakeAddonPackages(installed=False))
+    svc = _make_svc()
     cfg = dataclasses.replace(_ollama_config(tmp_path), language="german")
 
     with patch.object(svc.anonymization, "list_installed_spacy_models", return_value=[]):
-        model_missing = svc.run_checks.check_stage_requirements(cfg, "anonymizer")
-    with patch.object(without_spacy.anonymization, "list_installed_spacy_models", return_value=[]):
-        spacy_missing = without_spacy.run_checks.check_stage_requirements(cfg, "anonymizer")
+        issues = svc.run_checks.check_stage_requirements(cfg, "anonymizer")
 
-    assert [i.kind for i in model_missing] == [IssueKind.NAME_DETECTION_MISSING]
-    assert [i.kind for i in spacy_missing] == [IssueKind.PRIVACY_ADDON_MISSING]
-    assert spacy_missing[0].models == (svc.anonymization.spacy_model_for_language("german"),)
+    assert [i.kind for i in issues] == [IssueKind.NAME_DETECTION_MISSING]
+    assert issues[0].models == (svc.anonymization.spacy_model_for_language("german"),)
 
 
 def test_a_chosen_name_model_is_what_removing_names_needs(tmp_path: Path) -> None:
@@ -994,7 +903,7 @@ def test_a_chosen_name_model_is_what_removing_names_needs(tmp_path: Path) -> Non
     When   removing names is checked while only that model is installed, and then while it is not
     Then   nothing is missing, and what is missing is the chosen model, not the language's own
     """
-    svc = _make_svc(addons=FakeAddonPackages())
+    svc = _make_svc()
     cfg = _ollama_config(tmp_path, language="English", anonymizer_primary_model="xx_ent_wiki_sm")
 
     with patch.object(
@@ -1016,7 +925,7 @@ def test_a_chosen_second_name_model_that_is_missing_is_asked_for_too(tmp_path: P
     When   removing names is checked
     Then   the model that is missing is named, as the preview's answer says it would not work
     """
-    svc = _make_svc(addons=FakeAddonPackages())
+    svc = _make_svc()
     cfg = _ollama_config(
         tmp_path,
         language="English",
@@ -1031,60 +940,6 @@ def test_a_chosen_second_name_model_that_is_missing_is_asked_for_too(tmp_path: P
 
     assert [issue.kind for issue in issues] == [IssueKind.NAME_DETECTION_MISSING]
     assert issues[0].models == ("de_core_news_sm",)
-
-
-@pytest.mark.criterion("Runtime_Addon_Installation_Shipped_Parts_Need_No_Update")
-def test_name_detection_that_ships_with_the_app_ignores_an_outdated_add_on_folder(
-    tmp_path: Path,
-) -> None:
-    """
-    Given  spaCy importable from the app and an add-on folder an update made outdated
-    When   removing names is checked
-    Then   no add-on update is asked for
-    """
-    svc = _make_svc(addons=FakeAddonPackages(imports=("spacy",), outdated=True))
-    cfg = dataclasses.replace(_ollama_config(tmp_path), language="german")
-
-    with patch.object(
-        svc.anonymization, "list_installed_spacy_models", return_value=["de_core_news_sm"]
-    ):
-        assert svc.run_checks.check_stage_requirements(cfg, "anonymizer") == []
-
-
-def test_a_missing_spacy_is_reported_although_every_model_is_there(tmp_path: Path) -> None:
-    """
-    Given  the name-detection model in place and spaCy not importable
-    When   removing names is checked
-    Then   the issue is PRIVACY_ADDON_MISSING, so the run does not start and fail later
-    """
-    svc = _make_svc(addons=FakeAddonPackages(installed=False))
-    cfg = dataclasses.replace(_ollama_config(tmp_path), language="german")
-
-    with patch.object(
-        svc.anonymization, "list_installed_spacy_models", return_value=["de_core_news_sm"]
-    ):
-        issues = svc.run_checks.check_stage_requirements(cfg, "anonymizer")
-
-    assert [i.kind for i in issues] == [IssueKind.PRIVACY_ADDON_MISSING]
-
-
-@pytest.mark.criterion("Language_Model_Download_Uses_An_Earlier_Download")
-def test_a_name_model_an_earlier_version_installed_is_not_asked_for_again(tmp_path: Path) -> None:
-    """
-    Given  a French model in the add-on folder, where an earlier version installed it, and
-           French chosen as the name model
-    When   removing names is checked
-    Then   nothing is missing
-    """
-    packages = tmp_path / "packages"
-    model = packages / NAME_MODELS["fr_core_news_sm"].archive_root
-    model.mkdir(parents=True)
-    (model / "meta.json").write_text("{}", encoding="utf-8")
-    store = ModelStore(tmp_path / "models", bundled_root=tmp_path / "none", pip_root=packages)
-    svc = _make_svc(model_store=store, addons=FakeAddonPackages())
-    cfg = _ollama_config(tmp_path, anonymizer_primary_model="fr_core_news_sm")
-
-    assert svc.run_checks.check_stage_requirements(cfg, "anonymizer") == []
 
 
 # ── What is sent for this file ─────────────────────────────────────────────────
@@ -1111,7 +966,7 @@ def test_a_name_model_downloaded_while_the_app_runs_is_found_at_once(tmp_path: P
            without a restart
     """
     store = ModelStore(tmp_path / "models")
-    svc = _make_svc(model_store=store, addons=FakeAddonPackages())
+    svc = _make_svc(model_store=store)
     cfg = _ollama_config(tmp_path, language="German")
 
     with patch("teachers_teammate.application.anonymization.find_spec", return_value=object()):
@@ -1316,7 +1171,7 @@ def test_preflight_blocks_a_run_without_the_name_model_of_its_language(tmp_path:
     Then   the run is blocked at name removal, and the issue names the model to install
     """
     cfg = make_config(tmp_path, ocr_engine="ppocr", language="German", anonymization_enabled=True)
-    svc = _make_svc(addons=FakeAddonPackages())
+    svc = _make_svc()
 
     with patch.object(svc.anonymization, "list_installed_spacy_models", return_value=[]):
         result = svc.run_checks.check_run_preflight(cfg)

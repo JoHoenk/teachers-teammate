@@ -51,7 +51,7 @@ _NOT_FACTORIES = frozenset(
 _BASE_CASES = frozenset({"detail", "run_broke_off"})
 
 #: Factories of keys a result stored by an earlier version holds: nothing reports them now.
-_RETIRED = frozenset({"models_not_downloaded", "reader_not_downloaded", "addon_download_failed"})
+_RETIRED = frozenset({"models_not_downloaded", "reader_not_downloaded"})
 
 #: A sample argument per parameter annotation, to call every factory and renderer with.
 _SAMPLES: dict[str, object] = {
@@ -149,16 +149,6 @@ def test_the_value_of_a_key_only_grows() -> None:
     """
     assert {key.name: key.value for key in MessageKey} == {
         "DETAIL": "detail",
-        "ADDONS_UPDATE_NEEDS_INSTALL": "addons_update_needs_install",
-        "ADDON_DISK_FULL": "addon_disk_full",
-        "ADDON_FILE_IN_USE": "addon_file_in_use",
-        "ADDON_OFFLINE": "addon_offline",
-        "ADDON_NO_VERSION": "addon_no_version",
-        "ADDON_MERGE_FAILED": "addon_merge_failed",
-        "ADDON_INSTALL_FAILED": "addon_install_failed",
-        "ADDON_DOWNLOAD_FAILED": "addon_download_failed",
-        "SPACY_REQUIRED": "spacy_required",
-        "SPACY_NOT_LOADABLE": "spacy_not_loadable",
         "PROVIDER_NOT_LOADED": "provider_not_loaded",
         "UNKNOWN_PROVIDER_ERROR": "unknown_provider_error",
         "DOWNLOAD_CANCELLED": "download_cancelled",
@@ -172,7 +162,6 @@ def test_the_value_of_a_key_only_grows() -> None:
         "PDF_TEXT_LAYER_PAGE": "pdf_text_layer_page",
         "MODELS_NOT_DOWNLOADED": "models_not_downloaded",
         "READER_MODEL_MISMATCH": "reader_model_mismatch",
-        "PACKAGE_NOT_INSTALLED": "package_not_installed",
         "MODEL_PULL_FAILED": "model_pull_failed",
         "READER_PAGE_FAILED": "reader_page_failed",
         "READER_NOT_DOWNLOADED": "reader_not_downloaded",
@@ -467,27 +456,6 @@ def test_a_run_says_what_it_made_of_the_model_that_reads_pages() -> None:
         "NOTE: 'llava' is not currently loaded in Ollama — "
         "the first OCR request will be slow while the model loads."
     )
-
-
-def test_an_add_on_install_says_why_it_failed() -> None:
-    """
-    Given  an install that failed for each reason the app can name
-    When   each message is shown
-    Then   it says what happened and what to do about it
-    """
-    assert str(messages.addon_disk_full()) == "There is not enough space on the disk."
-    assert str(messages.addon_file_in_use()) == (
-        "A file in the add-on folder is in use. Close the app and try again."
-    )
-    assert str(messages.addon_offline()) == "There is no internet connection."
-    assert str(messages.addon_no_version()) == (
-        "No version of this add-on fits this version of the app. Look for an app update."
-    )
-    assert str(messages.addon_merge_failed()) == (
-        "The add-on could not be put in the add-on folder. Check the free space and try again."
-    )
-    assert str(messages.addon_install_failed()) == "The installation failed."
-    assert str(messages.addon_download_failed()) == "The model could not be downloaded."
 
 
 def test_a_failed_model_download_says_what_to_do_about_it() -> None:

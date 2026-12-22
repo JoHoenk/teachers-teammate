@@ -163,14 +163,13 @@ def test_an_unreadable_sent_result_is_a_warning_and_a_missing_text_is_not() -> N
     assert privacy.what_is_sent_without_text().kind is NoticeKind.INFORMATION
 
 
-def test_the_spacy_explanations_differ_for_the_installed_app_and_a_checkout() -> None:
+def test_the_spacy_explanations_name_the_install_and_the_download() -> None:
     """
-    Given  a missing spaCy
-    When   it is explained for the installed app and for a source checkout
-    Then   the app points at the Add-ons page and the checkout at pip
+    Given  a spaCy that cannot be loaded, and a name-detection model that is not there
+    When   each is explained
+    Then   the first asks for a new install and the second points at the Add-ons page
     """
-    assert "Add-ons" in privacy.spacy_missing("x", installed_app=True)
-    assert "pip install" in privacy.spacy_missing("x", installed_app=False)
+    assert "Install the app again" in privacy.spacy_missing("x")
     assert "Add-ons" in privacy.spacy_model_missing("no model")
 
 

@@ -104,9 +104,7 @@ def _facts(**overrides: Any) -> SetupFacts:
         free_disk_gb=200.0,
         removal_on=False,
         installed_spacy_models=BUNDLED_NAME_MODELS,
-        spacy_installed=True,
         spacy_model="de_core_news_sm",
-        missing_package="",
     )
     return replace(base, **overrides)
 
@@ -402,25 +400,6 @@ def test_a_model_the_app_carries_is_never_planned_for_download() -> None:
     assert not _downloads(plan, DownloadKind.SPACY_MODEL)
 
 
-def test_name_detection_downloads_the_spacy_package_first_when_it_is_missing() -> None:
-    """
-    Given  online proofreading with names to remove, no spaCy at all and no French model
-    When   the setup plan is built
-    Then   the package comes before the model, in the order the install round runs them
-    """
-    plan = _plan(
-        answers=_answers(
-            language="French", proofreading=ProofreadingPlace.ONLINE, remove_names=True
-        ),
-        facts=_facts(spacy_model="fr_core_news_sm", spacy_installed=False),
-    )
-
-    assert [(d.kind, d.name) for d in plan.downloads if d.stage == STAGE_ANONYMIZATION] == [
-        (DownloadKind.PACKAGE, "spacy"),
-        (DownloadKind.SPACY_MODEL, "fr_core_news_sm"),
-    ]
-
-
 def test_an_extra_language_is_saved_and_downloaded_when_it_is_missing() -> None:
     """
     Given  names to remove, German texts and a French extra that is not downloaded
@@ -513,26 +492,6 @@ def test_the_computers_language_stays_the_automatic_extra_while_that_is_the_save
     assert not _downloads(automatic, DownloadKind.SPACY_MODEL)
 
 
-def test_a_provider_package_is_only_planned_for_online_proofreading() -> None:
-    """
-    Given  an online service whose package is missing, while proofreading runs here or is off
-    When   the setup plan is built
-    Then   no package is downloaded; it is planned only once proofreading goes online
-    """
-    facts = _facts(missing_package="langchain-anthropic")
-    online = ("anthropic", "claude-sonnet")
-
-    for place in (ProofreadingPlace.LOCAL, ProofreadingPlace.OFF):
-        plan = _plan(answers=_answers(proofreading=place, online_choice=online), facts=facts)
-        assert not _downloads(plan, DownloadKind.PACKAGE)
-
-    plan = _plan(
-        answers=_answers(proofreading=ProofreadingPlace.ONLINE, online_choice=online),
-        facts=facts,
-    )
-    assert [d.name for d in _downloads(plan, DownloadKind.PACKAGE)] == ["langchain-anthropic"]
-
-
 def test_removal_that_is_on_already_is_not_turned_on_again() -> None:
     """
     Given  "Remove personal info" is ticked and name detection is installed
@@ -557,7 +516,7 @@ def test_a_teacher_who_keeps_removal_off_changes_nothing() -> None:
     """
     plan = _plan(
         answers=_answers(proofreading=ProofreadingPlace.ONLINE, remove_names=False),
-        facts=_facts(spacy_installed=False),
+        facts=_facts(installed_spacy_models=frozenset()),
     )
 
     assert "anonymization_enabled" not in plan.batch

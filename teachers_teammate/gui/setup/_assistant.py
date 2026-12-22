@@ -159,7 +159,6 @@ class SetupAssistant(QWizard):
     def _start_downloads(self, downloads: Sequence[PlannedDownload]) -> None:
         """Hand the ticked downloads to the install round, one list per kind."""
         self._round.start(
-            packages=[item.name for item in downloads if item.kind is DownloadKind.PACKAGE],
             spacy_models=[item.name for item in downloads if item.kind is DownloadKind.SPACY_MODEL],
             ollama_models=[
                 item.name
@@ -170,9 +169,9 @@ class SetupAssistant(QWizard):
         )
 
     def _on_round_finished(self, _installed: bool) -> None:
-        """A package may have arrived: every page that lists models asks again."""
+        """A model arrived: every page that lists models asks again."""
         for page in self._pages.values():
-            page.on_packages_changed()
+            page.on_downloads_finished()
 
     # ── leaving ───────────────────────────────────────────────────────────────
 

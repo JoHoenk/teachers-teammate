@@ -421,20 +421,11 @@ function Assert-OldVersionWalkPasses([string]$Directory, [string]$OldVersion, [s
 }
 
 function Assert-UpgradeWalkthroughPasses([string]$Directory, [string]$OldRoot) {
-    <# The new copy opens what the older version left: its data and its add-on folder. #>
+    <# The new copy opens what the older version left: its data. #>
     Assert-Walk -Directory $Directory -Script (Resolve-Path $WalkthroughScript).Path `
         -Result $UpgradeResult `
         -Arguments @('--after-upgrade', "`"$OldRoot`"", '--screenshots', "`"$UpgradeShots`"") `
         -Message 'the installed copy opens the data of the older version'
-}
-
-function Install-OldVersionAddon([string]$Directory) {
-    <# Install the name-detection add-on the way that version did: its own pip, no constraints. #>
-    $target = Join-Path $DataDir 'packages'
-    $process = Start-Process -FilePath (Join-Path $Directory 'teachers-teammate.exe') `
-        -ArgumentList @('--_pip_install_mode', 'install', '--target', "`"$target`"",
-            '--prefer-binary', 'spacy') -Wait -PassThru
-    Assert-Equal 0 $process.ExitCode 'the old version installs the name-detection add-on'
 }
 
 function Get-LatestReleaseSetup([string]$Directory) {
@@ -705,10 +696,8 @@ Write-Host "   ..  the newest release is $latestVersion" -ForegroundColor DarkGr
 $latestProcess = Start-Process -FilePath $latestSetup -ArgumentList @('/S') -Wait -PassThru
 Assert-Equal 0 $latestProcess.ExitCode "the $latestVersion setup installs"
 Assert-Present (Join-Path $AllUsersDir 'teachers-teammate.exe') "$latestVersion landed in Program Files"
-# The older version leaves its data, so the new one can be asked to open it: what its own walk
-# left, and the name-detection add-on installed with its own pip and no constraints.
+# The older version leaves its data, so the new one can be asked to open it.
 Assert-OldVersionWalkPasses $AllUsersDir $latestVersion $OldData
-Install-OldVersionAddon $AllUsersDir
 New-Item -Path $QtKey -Force | Out-Null
 Set-ItemProperty -LiteralPath $QtKey -Name 'ci_marker' -Value 'keep me'
 $update = @('/SCOPE=all')
@@ -723,8 +712,8 @@ Assert-Equal 'keep me' (Get-UninstallValue $QtKey 'ci_marker') 'the old uninstal
 # The shortcut rules after an update: the Start-menu entries point at the new copy, and the
 # desktop shortcut the old setup made is kept rather than recreated.
 Assert-UpdateKeptShortcuts
-# The new copy has to open what the older version left, and repair the add-on folder an update
-# made outdated. Before the uninstaller, which removes the data.
+# The new copy has to open what the older version left. Before the uninstaller, which removes
+# the data.
 Assert-UpgradeWalkthroughPasses $AllUsersDir $OldData
 Invoke-Uninstaller -Directory $AllUsersDir -AppsKey "HKLM:\$UninstKey32"
 Remove-Item -LiteralPath $latest -Recurse -Force -ErrorAction SilentlyContinue

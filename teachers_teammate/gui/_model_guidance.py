@@ -54,7 +54,7 @@ from ._model_item_delegate import (
 
 #: Shows Settings → Add-ons with the given items preselected; the second argument is the widget
 #: asking.  Supplied by the Settings window, it returns at once: the list is fetched again when
-#: an install finished (``on_packages_changed``), and a profile change arrives through the
+#: an install finished (``on_downloads_finished``), and a profile change arrives through the
 #: window's wiring.
 OpenDownloads = Callable[[list[InstallItem], "QWidget | None"], None]
 

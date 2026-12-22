@@ -161,7 +161,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.value }}
 
       # What the files of the bundle say, before anything runs it: these take seconds and need
-      # no display, so a bad bundle fails here and not after the add-on installs below.
+      # no display, so a bad bundle fails here and not after the walks below.
       #
       # PyInstaller bundles the libraries of the machine it builds on, so a newer macOS runner
       # silently raises the floor. The check reads the minimum macOS of every Mach-O file in
@@ -208,15 +208,6 @@ jobs:
         shell: bash
         run: python tools/build/run_bundle.py --result smoke.json -- --_smoke_test smoke.json
 
-      # Installs every add-on from PyPI through the app's own pip and merge, then imports it and
-      # hides a name with spaCy.  The merge keeps the bundle's copy of a shared package
-      # (packaging, pydantic, ...); this is where a bundle that carries only part of one fails.
-      - name: Install and use the add-ons in the bundle
-        shell: bash
-        run: |
-          python tools/build/run_bundle.py --result addon_smoke.json -- \
-            --_addon_smoke_test addon_smoke.json
-
       # The bundle asks the real release feed and shows the banner a teacher would see: the whole
       # chain of the update check — the CA store of the frozen urllib, the request, the answer on
       # the window's thread — which no unit test covers. GitHub's hourly limit for a shared runner
@@ -241,13 +232,6 @@ jobs:
         shell: bash
         run: python tools/build/check_smoke.py smoke.json
 
-      # The add-ons' packages are not in the test lock (on purpose), so this is the only place
-      # their newest releases are held against the bundled numpy, pydantic, ... A conflict shows
-      # here, not as a pip error in a teacher's Add-ons window. Nothing is installed (dry run).
-      - name: Check that the add-ons resolve against the bundle (Linux)
-        if: runner.os == 'Linux'
-        run: python tools/build/check_addon_resolution.py dist/teachers-teammate/teachers-teammate
-
       - name: Upload the smoke test result
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -256,15 +240,6 @@ jobs:
           retention-days: ${{ inputs.retention_days }}
           path: smoke.json
           if-no-files-found: warn
-
-      - name: Upload the add-on smoke test result
-        if: ${{ always() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: ${{ inputs.artifact_prefix }}-${{ inputs.artifact }}-addon-smoke
-          retention-days: ${{ inputs.retention_days }}
-          path: addon_smoke.json
-          if-no-files-found: ignore
 
       - name: Upload the update banner result
         if: ${{ always() }}
@@ -360,7 +335,7 @@ jobs:
       # whether the documents may leave this computer; maintenance, which re-runs and deletes
       # stored results; worksheets, which leaves a worksheet's printed text alone; setup, which
       # meets the assistant a first start opens and pulls the one model it needs; and names,
-      # which installs the name-detection add-on itself. All
+      # which installs the name model itself. All
       # proofread against a stand-in (tests/fakes/serve_stand_in.py): the walk runs inside the
       # signed app, so it cannot share a test's server. The stand-in serves for as long as the
       # command after `--` runs and ends with that command's status. The privacy stand-in's
@@ -429,9 +404,7 @@ jobs:
             --_run_script tests/e2e/walkthrough.py e2e-setup.json --journey setup \
             --screenshots e2e-setup-shots --proofreading stand-in-setup.json
 
-      # The names walk hides names with spaCy, which is an add-on: the bundle carries none, so the
-      # walk installs it from the network into a folder of its own. The model's wheel is the one
-      # MODULE.bazel pins, which the walk checks against its digest before it unpacks it.
+      # And the name model's wheel `MODULE.bazel` pins; the walk checks its digest and unpacks it.
       - name: Fetch the name model
         shell: bash
         run: |

@@ -67,8 +67,6 @@ def test_frozen_only_checks_are_skipped_in_source_mode() -> None:
     names = [name for name, _ in frozen_modes._checks()]
 
     assert "assets" not in names
-    assert "pip" not in names
-    assert "addon constraints" not in names
     assert "ca store" not in names
     assert {"imports", "qt", "reader", "pdf", "docx", "providers"} <= set(names)
 
@@ -401,42 +399,6 @@ def test_set_update_check_makes_a_missing_settings_file(tmp_path: Path, monkeypa
     assert "check_for_updates = false" in (tmp_path / "fresh" / "ocr.toml").read_text("utf-8")
 
 
-def test_addon_constraints_check_compares_the_bundle_with_what_is_running(
-    tmp_path: Path, monkeypatch
-) -> None:
-    """
-    Given  a frozen bundle whose constraints pin the running numpy, pydantic, requests, pillow
-    When   the add-on constraints check runs, and again with numpy pinned to another version
-    Then   the first passes and the second names numpy; a bundle without the file fails too
-    """
-    import importlib.metadata  # noqa: PLC0415
-    import sys  # noqa: PLC0415
-
-    from teachers_teammate.infrastructure.addon_list import (  # noqa: PLC0415
-        ADDON_CONSTRAINTS_RELATIVE,
-    )
-
-    bundle = tmp_path / "bundle"
-    pins = bundle / ADDON_CONSTRAINTS_RELATIVE
-    pins.parent.mkdir(parents=True)
-    monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys, "_MEIPASS", str(bundle), raising=False)
-    versions = {
-        name: importlib.metadata.version(name)
-        for name in frozen_modes._CONSTRAINED_RUNTIME_PACKAGES
-    }
-    lines = [f"{name}=={version}" for name, version in versions.items()]
-    pins.write_text("\n".join(lines) + "\n", encoding="utf-8")
-
-    assert frozen_modes._check_addon_constraints() is None
-
-    pins.write_text("\n".join(["numpy==0.0.1", *lines[1:]]) + "\n", encoding="utf-8")
-    assert "numpy" in (frozen_modes._check_addon_constraints() or "")
-
-    pins.unlink()
-    assert "is not in the bundle" in (frozen_modes._check_addon_constraints() or "")
-
-
 def test_ca_store_check_wants_certificates_in_the_default_context(monkeypatch) -> None:
     """
     Given  a default TLS context that holds CA certificates, and one that holds none
@@ -583,118 +545,6 @@ def test_spec_drops_the_same_unused_modules_as_the_smoke_test() -> None:
     )
 
     assert tuple(listed) == frozen_modes.UNUSED_QT_MODULES
-
-
-# ── the add-on smoke test ────────────────────────────────────────────────────
-
-
-@pytest.fixture(name="frozen_addons")
-def _frozen_addons(monkeypatch) -> dict[str, list[str]]:
-    """A frozen app whose pip does nothing, with one add-on; returns what was installed."""
-    import sys  # noqa: PLC0415
-
-    from teachers_teammate.domain import addon_packages  # noqa: PLC0415
-    from teachers_teammate.infrastructure import addon_pip  # noqa: PLC0415
-
-    installed: dict[str, list[str]] = {"addons": []}
-    monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys, "path", list(sys.path))
-    monkeypatch.setattr(addon_packages, "addon_requirements", lambda: {"privacy": ["spacy"]})
-    monkeypatch.setattr(addon_packages, "addon_module", lambda _addon: "json")
-    monkeypatch.setattr(
-        addon_pip,
-        "install_addon_subprocess",
-        lambda addon, _target, _log, **_kw: installed["addons"].append(addon),
-    )
-    monkeypatch.setattr(frozen_modes, "_check_name_detection", lambda: None)
-    return installed
-
-
-def test_addon_smoke_test_refuses_to_install_from_source(tmp_path: Path) -> None:
-    """
-    Given  a source run
-    When   the add-on smoke test runs
-    Then   it installs nothing and fails, saying only the installed app installs add-ons
-    """
-    out = tmp_path / "addons.json"
-
-    exit_code = frozen_modes.run_addon_smoke_test(out)
-
-    assert exit_code == 1
-    result = json.loads(out.read_text(encoding="utf-8"))
-    assert result["failed"] == ["add-ons are installed only by the installed app"]
-
-
-def test_addon_smoke_test_installs_every_addon_and_the_model(
-    tmp_path: Path, frozen_addons: dict[str, list[str]]
-) -> None:
-    """
-    Given  a frozen app whose add-ons install and import
-    When   the add-on smoke test runs
-    Then   it installs every add-on and passes, hiding a name with the model the app carries
-    """
-    out = tmp_path / "addons.json"
-
-    exit_code = frozen_modes.run_addon_smoke_test(out)
-
-    assert exit_code == 0
-    assert json.loads(out.read_text(encoding="utf-8")) == {"ok": True, "failed": []}
-    assert frozen_addons == {"addons": ["privacy"]}
-
-
-def test_addon_smoke_test_names_an_addon_that_installs_but_does_not_import(
-    tmp_path: Path, frozen_addons: dict[str, list[str]], monkeypatch
-) -> None:
-    """
-    Given  an add-on that installs but whose module fails to import (a bundled package is partial)
-    When   the add-on smoke test runs
-    Then   it fails and names the module and the error
-    """
-    from teachers_teammate.domain import addon_packages  # noqa: PLC0415
-
-    monkeypatch.setattr(addon_packages, "addon_module", lambda _addon: "teachers_teammate.nope")
-    out = tmp_path / "addons.json"
-
-    exit_code = frozen_modes.run_addon_smoke_test(out)
-
-    assert exit_code == 1
-    result = json.loads(out.read_text(encoding="utf-8"))
-    assert result["failed"] == [
-        "import teachers_teammate.nope: ModuleNotFoundError: No module named 'teachers_teammate.nope'"
-    ]
-    assert "pip" in result
-
-
-def test_addon_smoke_test_names_a_failed_install_and_a_failed_name_detection(
-    tmp_path: Path, frozen_addons: dict[str, list[str]], monkeypatch
-) -> None:
-    """
-    Given  an install that fails offline and name detection that raises
-    When   the add-on smoke test runs
-    Then   both failures are listed
-    """
-    from teachers_teammate.exceptions import AddonInstallError  # noqa: PLC0415
-    from teachers_teammate.messages import addon_offline  # noqa: PLC0415
-    from teachers_teammate.infrastructure import addon_pip  # noqa: PLC0415
-
-    def offline(*_args: object, **_kwargs: object) -> None:
-        raise AddonInstallError(addon_offline())
-
-    def no_spacy() -> None:
-        raise ImportError("spacy is installed but cannot be loaded: packaging.requirements")
-
-    monkeypatch.setattr(addon_pip, "install_addon_subprocess", offline)
-    monkeypatch.setattr(frozen_modes, "_check_name_detection", no_spacy)
-    out = tmp_path / "addons.json"
-
-    exit_code = frozen_modes.run_addon_smoke_test(out)
-
-    assert exit_code == 1
-    assert json.loads(out.read_text(encoding="utf-8"))["failed"] == [
-        "install privacy: There is no internet connection.",
-        "name detection: ImportError: spacy is installed but cannot be loaded: "
-        "packaging.requirements",
-    ]
 
 
 def _script(tmp_path: Path, body: str) -> Path:

@@ -19,12 +19,10 @@ from teachers_teammate.domain.data_location import DataRegion
 from teachers_teammate.domain.model_listing import NameStatus
 from teachers_teammate.domain.providers import (
     PROVIDERS,
-    AddonPackage,
     ProviderInfo,
     default_model,
     online_providers,
 )
-from teachers_teammate.domain.addon_packages import addon_requirements
 from teachers_teammate.infrastructure import providers as providers_package
 from teachers_teammate.messages import (
     Message,
@@ -88,25 +86,6 @@ def test_provider_info_value_types(name: str) -> None:
 
 
 # ── a provider is one file ────────────────────────────────────────────────
-
-
-@pytest.mark.parametrize("name", _PROVIDER_NAMES)
-def test_the_app_installs_the_package_the_provider_declares(name: str) -> None:
-    """
-    Given  a provider module
-    When   the add-on requirements are read
-    Then   the package the provider declares is one the app installs, so a provider module
-           brings its add-on with it and no table repeats it
-    """
-    package = _load(name).PROVIDER.package
-    if package is None:
-        return
-    installed = {
-        requirement
-        for requirements in addon_requirements().values()
-        for requirement in requirements
-    }
-    assert package.requirement in installed
 
 
 @pytest.mark.parametrize("name", _PROVIDER_NAMES)
@@ -270,7 +249,7 @@ def test_openai_create_returns_base_chat_model() -> None:
     assert result is mock_instance
 
 
-# ── create() — uninstalled providers exit with error ──────────────────────
+# ── create() — the library a provider runs on ─────────────────────────────
 
 
 @pytest.mark.parametrize(
@@ -281,51 +260,25 @@ def test_openai_create_returns_base_chat_model() -> None:
         ("mistral", "langchain_mistralai"),
         ("mistral_eu", "langchain_mistralai"),
         ("cohere", "langchain_cohere"),
+        ("openai", "langchain_openai"),
     ],
 )
-def test_uninstalled_provider_create_raises_runtime_error(
+def test_a_provider_whose_library_is_missing_raises_an_import_error(
     provider_name: str,
     package_name: str,
 ) -> None:
     """
-    Given  the provider's LangChain package is not installed
+    Given  the provider's LangChain package is not there (only langchain-core ships under Bazel)
     When   create() is called
-    Then   RuntimeError is raised (not ImportError or SystemExit propagating to the caller)
+    Then   that package's ImportError comes out: the library ships with the app, so this is a
+           broken install and no state a teacher fixes
     """
     import sys  # noqa: PLC0415
 
     with patch.dict(sys.modules, {package_name: None}):
         mod = _load(provider_name)
-        with pytest.raises(RuntimeError) as raised:
+        with pytest.raises(ImportError):
             mod.create("some-model", temperature=0.7, api_key="")
-
-    assert raised.value.args[0].key is MessageKey.PACKAGE_NOT_INSTALLED
-
-
-@pytest.mark.parametrize(("installed_app", "expected"), [(True, "Add-ons"), (False, "pip")])
-def test_the_install_hint_fits_the_kind_of_app(
-    monkeypatch, installed_app: bool, expected: str
-) -> None:
-    """
-    Given  a bundled app, then a source checkout, with langchain-anthropic missing
-    When   create() fails and the failure is worded
-    Then   the installed app points at the Add-ons page and only the checkout says pip, because a
-           teacher of the installed app cannot run one
-    """
-    import sys  # noqa: PLC0415
-
-    from teachers_teammate.texts import messages as wording  # noqa: PLC0415
-
-    monkeypatch.setattr(sys, "frozen", installed_app, raising=False)
-    with patch.dict(sys.modules, {"langchain_anthropic": None}):
-        mod = _load("anthropic")
-        with pytest.raises(RuntimeError) as raised:
-            mod.create("some-model", temperature=0.7, api_key="")
-
-    sentence = wording.render(raised.value.args[0])
-
-    assert expected in sentence
-    assert ("pip" in sentence) is not installed_app
 
 
 # ── models() / create() — mistral (global + EU) ───────────────────────────
@@ -576,22 +529,6 @@ def test_problem_of_names_a_missing_connection() -> None:
     from teachers_teammate.infrastructure.providers._helpers import problem_of  # noqa: PLC0415
 
     assert problem_of(ConnectionError("down"), "Acme") == model_list_no_connection("Acme")
-
-
-@pytest.mark.parametrize("name", _PROVIDER_NAMES)
-def test_provider_declares_the_package_it_needs(name: str) -> None:
-    """
-    Given  a provider module
-    When   its PROVIDER is read
-    Then   it names the importable module and the pip package it needs, so the dialogs and
-           the run check need no list of their own
-    """
-    package = _load(name).PROVIDER.package
-
-    assert isinstance(package, AddonPackage)
-    assert package.module.startswith("langchain_")
-    assert package.pip.startswith("langchain-")
-    assert package.requirement == f"{package.pip}{package.version_spec}"
 
 
 @pytest.mark.parametrize(("name", "base_url"), _MISTRAL_PROVIDERS)
@@ -910,19 +847,3 @@ def test_anthropic_answers_keep_the_librarys_per_model_limit() -> None:
         mod.create("some-model", temperature=0.7, api_key="")
 
     assert "max_tokens" not in fake_mod.ChatAnthropic.call_args.kwargs
-
-
-def test_uninstalled_openai_provider_create_raises_runtime_error() -> None:
-    """
-    Given  langchain-openai is not installed
-    When   create() is called
-    Then   RuntimeError is raised (not ImportError or SystemExit)
-    """
-    import sys  # noqa: PLC0415
-
-    with patch.dict(sys.modules, {"langchain_openai": None}):
-        mod = _load("openai")
-        with pytest.raises(RuntimeError) as raised:
-            mod.create("some-model", temperature=0.7, api_key="")
-
-    assert raised.value.args[0].key is MessageKey.PACKAGE_NOT_INSTALLED

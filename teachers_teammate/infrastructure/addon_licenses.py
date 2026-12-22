@@ -1,13 +1,13 @@
-"""The licenses of the add-on packages, read from the inventory the build ships.
+"""The licenses of the parts the app shows on its Add-ons page, read from the inventory it ships.
 
 ``tools/licenses/inventory.py`` writes ``third_party_licenses/inventory.csv`` and the copy of it
-at ``assets/third_party_inventory.csv``, so the Add-ons page can say under which terms a package
+at ``assets/third_party_inventory.csv``, so the Add-ons page can say under which terms a model
 arrives without asking the network.  The inventory holds every third-party part the app ships or
-installs — the bundle's packages, the add-ons', the models — and this module is the name lookup
+carries a licence for — the bundle's packages, the models — and this module is the name lookup
 into it.
 
-The app is not the distributor of an add-on — the teacher downloads it from its authors — but it
-loads that code into its own process, so the terms are worth one hover.
+The app is not the distributor of a model the teacher downloads — they fetch it from its
+authors — but its licence is worth one hover.
 """
 
 from __future__ import annotations
@@ -47,6 +47,6 @@ def _licenses() -> dict[str, str]:
         return {}
 
 
-def addon_license(package: str) -> str | None:
-    """Return the license of an add-on's package, or ``None`` when the list does not know it."""
-    return _licenses().get(package.strip().lower())
+def license_of(part: str) -> str | None:
+    """Return the license of *part* (a package or a model), or ``None`` when nothing knows it."""
+    return _licenses().get(part.strip().lower())

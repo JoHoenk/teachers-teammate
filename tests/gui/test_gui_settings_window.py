@@ -728,34 +728,6 @@ def test_a_deep_link_into_an_open_window_switches_page_and_tab(qtbot) -> None:
 
 
 @pytest.mark.gui
-def test_a_provider_preselect_opens_online_services_with_the_package_ticked(qtbot) -> None:
-    """
-    Given  a caller asking for Add-ons with provider:mistral preselected
-    When   the window is opened and what is installed has been detected
-    Then   the Online AI services tab is shown with the Mistral package ticked
-    """
-    service = ProviderAddonsService()
-    service.missing = {"mistral": "langchain-mistralai", "openai": "langchain-openai"}
-    window = _window(
-        qtbot,
-        SettingsPage.ADDONS,
-        service=service,
-        preselect=[InstallItem(InstallKind.PROVIDER, "mistral")],
-    )
-    addons = window.page(SettingsPage.ADDONS)
-
-    qtbot.waitUntil(
-        lambda: addons.providers.checkboxes[
-            InstallItem(InstallKind.PROVIDER, "mistral")
-        ].isChecked(),
-        timeout=5000,
-    )
-
-    assert addons._tabs.currentIndex() == AddonsPage.TAB_ONLINE_SERVICES
-    assert not addons.providers.checkboxes[InstallItem(InstallKind.PROVIDER, "openai")].isChecked()
-
-
-@pytest.mark.gui
 def test_the_api_keys_focus_brings_the_keys_into_view(qtbot, monkeypatch) -> None:
     """
     Given  a caller asking for the API keys on AI models
@@ -805,48 +777,6 @@ def test_the_change_link_on_add_ons_opens_this_computer(qtbot) -> None:
     )
 
     assert window.current_page() is SettingsPage.AI_SETUP
-
-
-@pytest.mark.criterion("Runtime_Addon_Installation_Installs_Without_A_Terminal")
-def test_a_package_hint_install_switches_to_add_ons_and_the_hint_goes_after_the_install(
-    qtbot, monkeypatch
-) -> None:
-    """
-    Given  Mistral chosen for proofreading with its package missing, on the AI models page
-    When   the hint's "Install…" is pressed, and the install later finishes
-    Then   the window switches to Add-ons with the Mistral package preselected (no dialog), and
-           after packages_changed the hint is gone and the main window is told
-    """
-    monkeypatch.setenv("MISTRAL_API_KEY", "k-test")
-    service = ProviderAddonsService()
-    service.missing = {"mistral": "langchain-mistralai"}
-    window = _window(
-        qtbot,
-        SettingsPage.AI_MODELS,
-        service=service,
-        settings={"correction_provider": "mistral"},
-    )
-    models = window.page(SettingsPage.AI_MODELS)
-    hint = models._shared._package_hint
-    assert not hint.isHidden()
-
-    hint._button.click()
-
-    assert window.current_page() is SettingsPage.ADDONS
-    addons = window.page(SettingsPage.ADDONS)
-    assert addons._tabs.currentIndex() == AddonsPage.TAB_ONLINE_SERVICES
-    qtbot.waitUntil(
-        lambda: addons.providers.checkboxes[
-            InstallItem(InstallKind.PROVIDER, "mistral")
-        ].isChecked(),
-        timeout=5000,
-    )
-
-    service.missing = {}  # the install finished
-    with qtbot.waitSignal(window.packages_changed, timeout=2000):
-        addons.packages_changed.emit()
-
-    assert hint.isHidden()
 
 
 # ── restore defaults ───────────────────────────────────────────────────────────
@@ -1106,7 +1036,7 @@ def test_a_finished_install_does_not_reset_the_image_preparation(qtbot, monkeypa
     scan = window.page(SettingsPage.SCAN_QUALITY)
     assert scan.values()["preprocess_method"] == "none"
 
-    window._on_packages_changed()
+    window._on_downloads_finished()
 
     assert scan.values()["preprocess_method"] == "none"
 
@@ -1126,7 +1056,7 @@ def test_a_finished_install_leaves_an_unbuilt_scan_page_alone(qtbot, monkeypatch
         settings={"ocr_engine": "ppocr", "preprocess_method": "none"},
     )
 
-    window._on_packages_changed()
+    window._on_downloads_finished()
 
     assert "preprocess_method" not in window.values().settings
 

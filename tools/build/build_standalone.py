@@ -5,9 +5,9 @@ Usage (run from the repo root):
     python tools/build/build_standalone.py
 
 The bundle's contents live in the committed spec next to this file
-(``teachers-teammate.spec``); this script generates the platform icons, writes the add-on
-constraints and lock, writes the digests of the scripts ``--_run_script`` may run, fetches the
-model files the app carries itself, writes the Windows version resource and runs the spec.
+(``teachers-teammate.spec``); this script generates the platform icons, writes the digests of the
+scripts ``--_run_script`` may run, fetches the model files the app carries itself, writes the
+Windows version resource and runs the spec.
 
 Outputs:
     dist/teachers-teammate/teachers-teammate      (Linux folder)
@@ -34,7 +34,7 @@ ASSETS = ROOT / "teachers_teammate" / "assets"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tools.build import platform_lock, run_scripts  # noqa: E402
+from tools.build import run_scripts  # noqa: E402
 
 
 def _ensure_assets() -> None:
@@ -94,30 +94,6 @@ def _ensure_icons() -> None:
     source_png = ASSETS / "teachers_teammate_icon.png"
     if sys.platform == "darwin" and source_png.exists():
         _ensure_icns(source_png, ASSETS / "teachers_teammate.icns")
-
-
-def _write_addon_constraints() -> None:
-    """Write the versions the bundle ships, which the installed app gives to pip (the spec adds it)."""
-    subprocess.run(
-        [sys.executable, str(Path(__file__).resolve().parent / "addon_constraints.py")],
-        check=True,
-        cwd=ROOT,
-    )
-
-
-def _write_addon_lock() -> None:
-    """Write the add-on versions this release was tested with, with this platform's pins.
-
-    A build that cannot resolve the add-ons fails: a lock without the platform's pins would ship
-    them unpinned.
-    """
-    try:
-        count, extra = platform_lock.write_platform_lock()
-    except platform_lock.ResolveError as exc:
-        raise SystemExit(f"cannot resolve the add-ons for the lock: {exc}") from exc
-    if extra:
-        print(f"    {len(extra)} of them are this platform's own: {' '.join(extra)}")
-    print(f"    wrote {count} add-on pins")
 
 
 def _write_run_scripts() -> None:
@@ -235,8 +211,6 @@ def main() -> None:
         sys.stdout.reconfigure(encoding="utf-8")
 
     _ensure_icons()
-    _write_addon_constraints()
-    _write_addon_lock()
     _write_run_scripts()
     _fetch_models()
     _write_version_resource()

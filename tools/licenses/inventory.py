@@ -756,8 +756,7 @@ def environment_problems(
 def resolved_distributions(report: Path) -> list[tuple[str, str]]:
     """Return ``(normalised name, version)`` of what pip's ``--dry-run --report`` would install.
 
-    *report* is one report file, or a folder of them (``check_addon_resolution.py --report``
-    writes one per add-on and mode).
+    *report* is one report file, or a folder of them, one per add-on and mode.
     """
     paths = sorted(report.glob("*.json")) if report.is_dir() else [report]
     found: list[tuple[str, str]] = []

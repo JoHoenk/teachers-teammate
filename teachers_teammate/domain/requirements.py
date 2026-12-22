@@ -29,17 +29,10 @@ class IssueKind(StrEnum):
     OLLAMA_UNREACHABLE = "ollama_unreachable"
     NO_OLLAMA_MODEL = "no_ollama_model"
     MODEL_MISSING = "model_missing"
-    PACKAGE_MISSING = "package_missing"
     KEY_MISSING = "key_missing"
     NAME_DETECTION_MISSING = "name_detection_missing"
-    #: spaCy itself is not installed, so no name detection model can run.
-    PRIVACY_ADDON_MISSING = "privacy_addon_missing"
     #: Text recognition is switched off and no queued file has text to use without it.
     NOTHING_TO_READ = "nothing_to_read"
-    #: An app update changed packages the add-ons share with it: they stay off until updated.
-    ADDONS_OUTDATED = "addons_outdated"
-    #: An install could not replace a file the running app has loaded: a restart finishes it.
-    ADDON_RESTART_NEEDED = "addon_restart_needed"
     #: Text files would be saved where the run looks for inputs.
     OUTPUT_IN_INPUT_FOLDER = "output_in_input_folder"
 
@@ -49,9 +42,9 @@ class RequirementIssue:
     """A single unmet requirement for enabling a pipeline step or starting a run."""
 
     kind: IssueKind
-    #: The provider whose package or key is missing (``PACKAGE_MISSING``, ``KEY_MISSING``).
+    #: The provider whose key is missing (``KEY_MISSING``).
     provider: str = ""
-    #: How the sentence names it: the provider, the step, or the add-on that waits.
+    #: How the sentence names it: the provider or the step.
     name: str = ""
     #: Ollama tags that are not downloaded, or the spaCy model that is missing.
     models: tuple[str, ...] = ()

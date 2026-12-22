@@ -27,7 +27,6 @@ from teachers_teammate.infrastructure.anonymizer import (
 )
 from teachers_teammate.domain.name_models import NAME_MODELS
 from teachers_teammate.infrastructure.spacy_models import SpacyModels
-from teachers_teammate.messages import MessageKey
 from tests.fakes.fake_model_files import FakeModelFiles
 
 
@@ -631,24 +630,6 @@ def test_anonymizer_raises_import_error_when_spacy_missing() -> None:
     with patch.dict("sys.modules", {"spacy": None}):
         with pytest.raises(ImportError):
             SpacyAnonymizer("English", models=_models())
-
-
-def test_anonymizer_names_the_cause_when_installed_spacy_cannot_load(monkeypatch) -> None:
-    """
-    Given  spacy is found on the path but importing it fails (a module of a dependency is missing)
-    When   SpacyAnonymizer is instantiated
-    Then   the ImportError carries the not-loadable key and the original cause
-    """
-    import importlib.util  # noqa: PLC0415
-
-    monkeypatch.setattr(importlib.util, "find_spec", lambda name: object())
-    with patch.dict("sys.modules", {"spacy": None}):
-        with pytest.raises(ImportError) as raised:
-            SpacyAnonymizer("English", models=_models())
-
-    message = raised.value.args[0]
-    assert message.key is MessageKey.SPACY_NOT_LOADABLE
-    assert message.args["reason"].key is MessageKey.DETAIL
 
 
 def test_anonymizer_raises_os_error_when_model_missing() -> None:

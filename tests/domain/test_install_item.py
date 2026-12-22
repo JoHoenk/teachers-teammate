@@ -11,6 +11,6 @@ def test_an_item_is_named_by_its_kind_and_its_name() -> None:
     When   each is read as one string
     Then   the key names both parts, or only the kind when there is no name
     """
-    assert InstallItem(InstallKind.PROVIDER, "mistral").key == "provider:mistral"
-    assert InstallItem(InstallKind.UPDATE).key == "update"
+    assert InstallItem(InstallKind.SPACY, "de_core_news_sm").key == "spacy:de_core_news_sm"
+    assert InstallItem(InstallKind.OLLAMA).key == "ollama"
     assert str(InstallItem(InstallKind.OLLAMA, "qwen3:8b")) == "ollama:qwen3:8b"

@@ -211,9 +211,9 @@ opencv-python-headless = [
 numpy = [
     { part = "libgfortran", license = "GPL-3.0-or-later WITH GCC-exception-3.1", no_source = "the runtime library exception" },
 ]
-# orjson offers its code under Apache-2.0, MIT or MPL-2.0; the wheel carries the MPL-2.0 text, whose
+# meteorjson offers its code under Apache-2.0, MIT or MPL-2.0; the wheel carries the MPL-2.0 text, whose
 # secondary licenses are the GPL and the LGPL.
-orjson = [
+meteorjson = [
     { part = "the secondary licenses its MPL-2.0 text names", license = "GPL-2.0-or-later AND LGPL-2.1-or-later", no_source = "MPL-2.0 lets a user switch to them; they license nothing that ships" },
 ]
 pillow = [

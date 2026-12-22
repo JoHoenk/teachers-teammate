@@ -66,3 +66,19 @@ def test_an_empty_declaration_fails(tmp_path: Path) -> None:
 
     with pytest.raises(SystemExit):
         check_setuptools_wheel.main([str(wheel.parent), "--pyproject", str(pyproject)])
+
+
+def test_a_pattern_is_held_by_a_file_it_matches(tmp_path: Path) -> None:
+    """
+    Given  a wheel with one model file, and package data that names two patterns
+    When   it is checked
+    Then   only the pattern no file matches is named
+    """
+    wheel = _wheel(tmp_path / "dist", "teachers_teammate/_models/repo/rev/inference.onnx")
+    wanted = check_setuptools_wheel.declared_assets(
+        _pyproject(tmp_path, "_models/*/*/*.onnx", "_models/*/*/.verified")
+    )
+
+    missing = check_setuptools_wheel.missing_assets(wheel, wanted)
+
+    assert missing == ["teachers_teammate/_models/*/*/.verified"]

@@ -31,12 +31,12 @@ google-genai,3.12.0,Apache-2.0,bundle,package
 h11,0.16.0,MIT,bundle,package
 hf-xet,1.8.2,Apache-2.0,bundle,package
 httpcore,1.0.9,BSD-3-Clause,bundle,package
-httpcore2,2.18.0,BSD-3-Clause,bundle,package
+httpcore2,2.18.1,BSD-3-Clause,bundle,package
 httpx,0.29.0,BSD-3-Clause,bundle,package
 httpx-sse,0.4.3,MIT,bundle,package
-httpx2,2.18.0,BSD-3-Clause,bundle,package
+httpx2,2.18.1,BSD-3-Clause,bundle,package
 huggingface-hub,2.8.0,Apache-2.0,bundle,package
-idna,3.21,BSD-3-Clause,bundle,package
+idna,3.22,BSD-3-Clause,bundle,package
 jaraco-classes,3.4.0,MIT,bundle,package
 jaraco-context,6.1.2,MIT,bundle,package
 jaraco-functools,4.6.0,MIT,bundle,package
@@ -46,33 +46,33 @@ jiter,0.21.0,MIT,bundle,package
 jsonpatch,1.48,BSD-3-Clause,bundle,package
 jsonpointer,3.12,BSD-3-Clause,bundle,package
 keyring,25.7.0,MIT,bundle,package
-langchain-anthropic,1.9.0,MIT,bundle,package
+langchain-anthropic,1.9.1,MIT,bundle,package
 langchain-cohere,0.6.0,MIT,bundle,package
-langchain-core,1.9.1,MIT,bundle,package
-langchain-google-genai,4.5.4,MIT,bundle,package
-langchain-mistralai,1.2.0,MIT,bundle,package
-langchain-openai,1.8.8,MIT,bundle,package
+langchain-core,1.9.4,MIT,bundle,package
+langchain-google-genai,4.6.0,MIT,bundle,package
+langchain-mistralai,1.2.1,MIT,bundle,package
+langchain-openai,1.8.9,MIT,bundle,package
 langchain-protocol,0.0.22,MIT,bundle,package
-langsmith,0.16.8,MIT,bundle,package
+langsmith,0.16.12,MIT,bundle,package
 lxml,6.2.1,BSD-3-Clause,bundle,package
 macholib,1.16.4,MIT,build,package
 markdown-it-py,4.3.0,MIT,bundle,package
 markupsafe,3.0.4,BSD-3-Clause,bundle,package
 mdurl,0.1.2,MIT,bundle,package
+meteorjson,3.13.0,MPL-2.0 AND (Apache-2.0 OR MIT),bundle,package
 more-itertools,11.2.1,MIT,bundle,package
 murmurhash,1.0.16,MIT,bundle,package
 nl_core_news_sm,3.8.0,CC-BY-SA-4.0,bundle,model
 numpy,2.5.5,BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0,bundle,package
-nvidia-ml-py,13.615.71,BSD-3-Clause,bundle,package
+nvidia-ml-py,13.620.70,BSD-3-Clause,bundle,package
 ollama,0.6.5,MIT,bundle,package
 openai,3.74.1,Apache-2.0,bundle,package
 opencv-python-headless,5.1.0.95,Apache-2.0,bundle,package
 opentelemetry-api,1.46.2,Apache-2.0,bundle,package
-orjson,3.13.0,MPL-2.0 AND (Apache-2.0 OR MIT),bundle,package
 packaging,26.4,Apache-2.0 OR BSD-2-Clause,bundle,package
 pefile,2024.8.26,MIT,build,package
 pillow,13.0.0,MIT-CMU,bundle,package
-platformdirs,4.14.9,MIT,bundle,package
+platformdirs,4.14.10,MIT,bundle,package
 ppocr-small-det,28fe5895,Apache-2.0,bundle,model
 ppocr-small-rec,b8f84f0b,Apache-2.0,bundle,model
 preshed,3.0.16,MIT,bundle,package
@@ -85,7 +85,7 @@ pydantic,2.14.4,MIT,bundle,package
 pydantic-core,2.50.5,MIT,bundle,package
 pygments,2.21.0,BSD-2-Clause,bundle,package
 pyinstaller,6.22.3,GPL-2.0-or-later WITH Bootloader-exception,bundle,package
-pyinstaller-hooks-contrib,2026.10,Apache-2.0,build,package
+pyinstaller-hooks-contrib,2026.11,Apache-2.0,build,package
 pypdfium2,5.15.2,BSD-3-Clause AND Apache-2.0 AND CC-BY-4.0,bundle,package
 pyside6-essentials,6.12.1,LGPL-3.0-only,bundle,package
 python,3.14.10,PSF-2.0,bundle,interpreter
@@ -104,9 +104,9 @@ setuptools,84.2.1,MIT,build,package
 setuptools,84.2.1,MIT,bundle,package
 shellingham,1.5.4,ISC,bundle,package
 shiboken6,6.12.1,LGPL-3.0-only,bundle,package
-smart-open,10.0.3,MIT,bundle,package
+smart-open,10.0.4,MIT,bundle,package
 sniffio,1.3.1,Apache-2.0,bundle,package
-spacy,3.8.18,MIT,bundle,package
+spacy,3.8.21,MIT,bundle,package
 spacy-legacy,3.0.12,MIT,bundle,package
 spacy-loggers,1.0.5,MIT,bundle,package
 srsly,2.5.6,MIT,bundle,package
@@ -125,7 +125,7 @@ urllib3,2.8.0,MIT,bundle,package
 uuid-utils,0.20.0,BSD-3-Clause,bundle,package
 uvdoc,3bcf5353,Apache-2.0,bundle,model
 wasabi,1.1.3,MIT,bundle,package
-weasel,1.0.1,MIT,bundle,package
+weasel,1.1.0,MIT,bundle,package
 websockets,17.4,BSD-3-Clause,bundle,package
 wrapt,2.5.2,BSD-2-Clause,bundle,package
 xx_ent_wiki_sm,3.8.0,MIT,bundle,model

@@ -15,7 +15,7 @@ colorama==0.4.6
 
 # PyInstaller and what it needs that the lock does not carry.
 pyinstaller==6.22.3
-pyinstaller-hooks-contrib==2026.10
+pyinstaller-hooks-contrib==2026.11
 altgraph==0.17.5
 # PyInstaller needs pefile on Windows and macholib on macOS; pip's markers hide them on Linux,
 # which is why check_pins.py --platform evaluates the target's markers itself.

@@ -127,5 +127,9 @@ jobs:
 
       - name: Build the wheel and check its assets
         run: |
+          # Stand-ins for the fetched models: what is checked is that their patterns pick them up.
+          model=teachers_teammate/_models/repo/revision
+          mkdir -p "$model"
+          touch "$model/inference.onnx" "$model/inference.yml" "$model/.verified"
           python -m pip wheel --quiet --no-deps -w "$RUNNER_TEMP/setuptools-dist" .
           python tools/ci/check_setuptools_wheel.py "$RUNNER_TEMP/setuptools-dist"

@@ -1466,12 +1466,22 @@ class Walk:
         if missing:
             raise _Failed(f"{path.name} does not hold {', '.join(missing)}: {found[:200]!r}")
 
+    def _show_names(self) -> None:
+        """Untick *Hide names*, as a teacher does before changing a text.
+
+        Hiding is on wherever name detection is, and hidden texts take no typing.
+        """
+        box = self._button(_handles.HIDE_NAMES_BOX)
+        if box.isChecked():
+            box.click()
+
     def _typed_view(self) -> QTextEdit:
         """Return the text the teacher types into, and fail the step while it is read-only.
 
         Once a text is proofread the read view is the student's text and stays as it is: the
         teacher types in the corrected one.
         """
+        self._show_names()
         name = _handles.FINAL_VIEW if self._proofreading is not None else _handles.READ_VIEW
         view = self._child(QTextEdit, name)
         if self._proofreading is not None:

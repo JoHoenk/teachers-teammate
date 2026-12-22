@@ -84,7 +84,7 @@ libiconv 1.19, inside lxml 6.2.1 (Windows):
 certifi (MPL-2.0), the version Help > Licenses lists:
   https://pypi.org/project/certifi/
 
-The MPL-2.0 parts of orjson and of tqdm are bundled too. Their source is the PyPI release of the
+The MPL-2.0 parts of meteorjson and of tqdm are bundled too. Their source is the PyPI release of the
 version in third_party_licenses/inventory.csv, as certifi's is.
 
 The same sources, as one download, are published with this release:

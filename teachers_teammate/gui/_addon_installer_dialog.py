@@ -22,7 +22,6 @@ from PySide6.QtWidgets import (
 from ..application.ai_resources import AddonService
 from ..application.anonymization import AnonymizationService
 from ..domain.local_models import PRIVACY_ADDON_ID
-from ..domain.name_models import BUNDLED_NAME_MODELS
 from ..messages import Message
 from ..texts import addons as txt
 from ..texts import dialogs as dlg
@@ -230,8 +229,9 @@ class SpacyModelDownloadDialog(_DialogWithRunningJob):
         form = QFormLayout()
         self._model_combo = QComboBox()
         # Only what the app does not carry: the other models are installed already.
+        bundled = self._addons.bundled_name_models()
         for label, pkg in _SPACY_MODEL_CHOICES:
-            if pkg in BUNDLED_NAME_MODELS:
+            if pkg in bundled:
                 continue
             self._model_combo.addItem(label, userData=pkg)
         idx = self._model_combo.findData(default_model)

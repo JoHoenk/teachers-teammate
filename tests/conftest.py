@@ -1341,6 +1341,8 @@ def fake_bundle(folder: Path, models) -> Path:
             with (target / file.name).open("wb") as handle:
                 handle.truncate(file.size)
         (target / ".verified").write_text(json.dumps({}), encoding="utf-8")
+        if model.archive_root:
+            (target / "meta.json").write_text("{}", encoding="utf-8")
     return folder
 
 

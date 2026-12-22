@@ -382,7 +382,7 @@ def test_a_start_up_with_nothing_redundant_reads_no_record(
 ) -> None:
     """
     Given  an add-on folder without any copy of a bundled package
-    When   the redundant copies are dropped (which every start does)
+    When   the bundled copies are dropped (which every start does)
     Then   no RECORD file is read
     """
     live = tmp_path / "packages"
@@ -393,10 +393,28 @@ def test_a_start_up_with_nothing_redundant_reads_no_record(
 
     monkeypatch.setattr(addon_folder, "record_targets", must_not_read)
 
-    assert addon_folder.drop_redundant_shared_packages(live, frozen_bundle) == []
+    assert addon_folder.drop_bundled_copies(live, frozen_bundle) == []
 
 
 def _age(folder: Path, *, hours: int) -> None:
     """Make *folder* look *hours* old."""
     then = folder.stat().st_mtime - hours * 3600
     os.utime(folder, (then, then))
+
+
+def test_a_start_up_removes_bundled_packages_at_any_version(
+    tmp_path: Path, frozen_bundle: Path
+) -> None:
+    """
+    Given  an add-on folder with an older copy of a bundled package and a package of its own
+    When   the bundled copies are dropped
+    Then   the older copy is gone and the other package stays
+    """
+    live = tmp_path / "packages"
+    _dist_info(live, "numpy", "2.4.0")
+    _dist_info(live, "spacy", "3.8.0")
+
+    assert addon_folder.drop_bundled_copies(live, frozen_bundle) == ["numpy"]
+
+    assert not (live / "numpy").exists()
+    assert (live / "spacy-3.8.0.dist-info").is_dir()

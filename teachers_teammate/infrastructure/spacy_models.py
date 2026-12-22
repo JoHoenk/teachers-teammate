@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..domain.name_models import NAME_MODELS
 from ..exceptions import ModelMissingError
-from ..messages import app_files_missing, message_of, spacy_not_loadable, spacy_required
+from ..messages import message_of, name_model_missing, spacy_not_loadable, spacy_required
 
 if TYPE_CHECKING:
     from ..application.ports import InstalledModelFiles, NameHider
@@ -58,8 +58,8 @@ def _folder_of(store: InstalledModelFiles, model: str) -> Path:
         ModelMissingError: the model is not one the app pins, or its files are not there.
     """
     pinned = NAME_MODELS.get(model)
-    if pinned is None:
-        raise ModelMissingError(app_files_missing(model))
+    if pinned is None or not store.is_installed(pinned):
+        raise ModelMissingError(name_model_missing(model))
     return store.folder_of(pinned)
 
 

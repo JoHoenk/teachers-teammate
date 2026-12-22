@@ -11,6 +11,9 @@ from teachers_teammate.domain.addon_packages import ADDON_LLM_CORE
 from teachers_teammate.domain.install_item import InstallItem, InstallKind
 from teachers_teammate.domain.local_models import PRIVACY_ADDON_ID
 from teachers_teammate.domain.model_listing import ModelListing
+from teachers_teammate.domain.name_models import NAME_MODELS
+from teachers_teammate.infrastructure.model_files import ModelStore
+from tests.conftest import fake_bundle
 from tests.fakes.fake_addon_packages import FakeAddonPackages
 from tests.fakes.fake_ollama import FakeOllama
 
@@ -128,3 +131,21 @@ def test_update_addons_hands_the_log_to_the_add_on_folder() -> None:
     build_app_services(files=FileParts(addons=packages)).addons.update_addons(log)
 
     assert packages.updates == [log]
+
+
+def test_the_bundled_name_models_are_the_ones_the_store_carries(tmp_path: Path) -> None:
+    """
+    Given  an install without a model bundle (a wheel) and one that carries the German model
+    When   the service is asked which name models come with the app
+    Then   it answers from what is there, not from what a release bundle holds
+    """
+    bare = build_app_services(
+        files=FileParts(models=ModelStore(tmp_path / "a", bundled_root=tmp_path / "none"))
+    )
+    bundle = fake_bundle(tmp_path / "bundle", [NAME_MODELS["de_core_news_sm"]])
+    carrying = build_app_services(
+        files=FileParts(models=ModelStore(tmp_path / "b", bundled_root=bundle))
+    )
+
+    assert bare.addons.bundled_name_models() == frozenset()
+    assert carrying.addons.bundled_name_models() == {"de_core_news_sm"}

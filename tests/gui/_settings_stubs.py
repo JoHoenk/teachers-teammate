@@ -39,6 +39,7 @@ from teachers_teammate.domain.model_listing import (
     ModelListing,
 )
 from teachers_teammate.domain.name_models import (
+    BUNDLED_NAME_MODELS,
     FALLBACK_SPACY_MODEL,
     SPACY_MODELS,
     spacy_model_for,
@@ -468,10 +469,9 @@ class SetupAppService(DummyAppService):
             installed_tags=frozenset(self.installed),
             free_disk_gb=self.free_disk_gb,
             removal_on=bool(current.get("anonymization_enabled")),
-            name_detection=self.anonymizer_ready,
             spacy_installed=self.anonymizer_ready,
             spacy_model="de_core_news_sm",
-            installed_spacy_models=frozenset(self.installed_spacy),
+            installed_spacy_models=BUNDLED_NAME_MODELS | frozenset(self.installed_spacy),
             system_spacy_model=self.system_model or "",
             missing_package=self.missing_provider_package(answers.online_choice[0]) or "",
         )

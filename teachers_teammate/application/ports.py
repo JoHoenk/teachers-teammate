@@ -404,6 +404,10 @@ class ModelFiles(Protocol):
         """Return whether every file of *model* is there."""
         ...
 
+    def bundled_missing(self, models: Iterable[LocalModel]) -> list[LocalModel]:
+        """Return the models of *models* the app does not carry itself."""
+        ...
+
     def download(
         self,
         models: Iterable[LocalModel],

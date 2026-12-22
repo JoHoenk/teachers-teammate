@@ -195,7 +195,8 @@ class InstallRound(QObject):
         """Stop the pulls and the model download; a pip install cannot be stopped once it runs."""
         if not self.can_abort():
             return
-        if self._pull_manager is not None:
+        downloading_model = self._running and self._phase is InstallKind.SPACY
+        if self._pull_manager is not None and not downloading_model:
             self._pull_manager.abort()
         elif self._thread is not None:
             self._thread.stop()

@@ -63,6 +63,7 @@ class MessageKey(StrEnum):
     READER_PAGE_FAILED = "reader_page_failed"
     READER_NOT_DOWNLOADED = "reader_not_downloaded"
     APP_FILES_MISSING = "app_files_missing"
+    NAME_MODEL_MISSING = "name_model_missing"
 
     # ── A service's model list ────────────────────────────────────────────────────
     MODEL_LIST_NO_KEY = "model_list_no_key"
@@ -558,6 +559,11 @@ def reader_not_downloaded() -> Message:
 def app_files_missing(repo: str) -> Message:
     """Return what the app says when a model file it carries itself is not there."""
     return Message(MessageKey.APP_FILES_MISSING, {"repo": repo})
+
+
+def name_model_missing(model: str) -> Message:
+    """Return what the app says when a name-detection model it should load is not there."""
+    return Message(MessageKey.NAME_MODEL_MISSING, {"model": model})
 
 
 def reader_page_failed() -> Message:

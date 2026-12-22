@@ -37,7 +37,7 @@ from ...domain.model_fit import (
     writing_picks,
 )
 from ...domain.model_tags import normalize_tag
-from ...domain.name_models import BUNDLED_NAME_MODELS, NAME_MODELS
+from ...domain.name_models import NAME_MODELS
 from ...domain.ocr_engines import EngineInfo, engine_info, replacement_of
 from ...domain.ollama_address import ServerLocator
 from ...domain.ollama_discovery import OllamaState
@@ -145,8 +145,6 @@ class SetupFacts:
     free_disk_gb: float | None
     #: "Remove personal info" is ticked in the main window right now.
     removal_on: bool
-    #: Name detection can run for the document language right now.
-    name_detection: bool
     spacy_installed: bool
     #: The spaCy model the document language needs.
     spacy_model: str
@@ -512,7 +510,7 @@ def _names_plan(
         stage=STAGE_ANONYMIZATION,
         provider="",
         model=facts.spacy_model,
-        installed=facts.name_detection,
+        installed=facts.spacy_installed and facts.spacy_model in facts.installed_spacy_models,
         view_only=not removal,
     )
     extra = extra_names_model(answers, facts)
@@ -582,16 +580,7 @@ def _name_model_downloads(
 ) -> list[PlannedDownload]:
     """Return the spaCy package and the name-model files a plan installs, in their order."""
     wanted = [facts.spacy_model, *extra_models] if names_wanted else []
-    missing = [
-        model
-        for model in wanted
-        if model not in BUNDLED_NAME_MODELS
-        and (
-            not facts.name_detection
-            if model == facts.spacy_model
-            else model not in facts.installed_spacy_models
-        )
-    ]
+    missing = [model for model in wanted if model not in facts.installed_spacy_models]
     if not missing:
         return []
     downloads = []
@@ -662,17 +651,10 @@ def build_setup_plan(
     batch.update(names_batch)
     steps += names_steps
 
-    # An extra language's model is downloaded only when the teacher chose it: the automatic
-    # extra skips its pass while the model is missing, so nothing has to be fetched for it.
-    saved_extra = names_settings.get("anonymizer_secondary_model")
     downloads = _downloads_plan(
         facts,
         names_wanted=names_wanted,
-        extra_models=(
-            [extra_names_model(answers, facts)]
-            if saved_extra is not None and saved_extra != SECONDARY_MODEL_AUTO
-            else []
-        ),
+        extra_models=[extra_names_model(answers, facts)] if names_settings else [],
         reading_tag=reading_tag,
         correction_model=model,
         place=place,
@@ -759,7 +741,6 @@ class SetupService:
             installed_tags=(frozenset(self._ollama.snapshot(url).tags) if running else frozenset()),
             free_disk_gb=self._ollama.free_disk_gb() if local else None,
             removal_on=bool(current.get("anonymization_enabled")),
-            name_detection=self._anonymization.anonymizer_available(answers.language),
             spacy_installed=self._addons.is_addon_available(PRIVACY_ADDON_ID),
             spacy_model=self._anonymization.spacy_model_for_language(answers.language),
             installed_spacy_models=frozenset(self._anonymization.list_installed_spacy_models()),

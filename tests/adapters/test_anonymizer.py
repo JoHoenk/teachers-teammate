@@ -731,7 +731,7 @@ def test_anonymizer_names_a_model_the_app_does_not_pin() -> None:
                 "English", AnonymizerConfig(primary_model="custom_model_sm"), models=_models()
             )
 
-    assert raised.value.args[0].args["repo"] == "custom_model_sm"
+    assert raised.value.args[0].args["model"] == "custom_model_sm"
     mock_spacy.load.assert_not_called()
 
 

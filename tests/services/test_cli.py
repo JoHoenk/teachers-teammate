@@ -1482,7 +1482,7 @@ def test_a_missing_package_can_be_installed_without_the_app() -> None:
     """
     Given  a provider package and spaCy that are not installed
     When   the command line asks for their hints
-    Then   each names the app and the pip extra that installs it from the wheel
+    Then   each names the app and the reinstall that brings it back to a wheel
     """
     from teachers_teammate.texts.cli import cli_issue_hint  # noqa: PLC0415
 
@@ -1490,9 +1490,9 @@ def test_a_missing_package_can_be_installed_without_the_app() -> None:
     spacy = cli_issue_hint(RequirementIssue(IssueKind.PRIVACY_ADDON_MISSING))
 
     assert "Add-ons" in package
-    assert "[llm]" in package
+    assert "--force-reinstall" in package
     assert "Add-ons" in spacy
-    assert "[privacy]" in spacy
+    assert "--force-reinstall" in spacy
 
 
 def test_an_add_on_that_waits_for_a_restart_says_to_run_again() -> None:

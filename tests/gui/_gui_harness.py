@@ -48,6 +48,7 @@ from teachers_teammate.domain.hardware_profile import (
 )
 from teachers_teammate.domain.model_catalog import OLLAMA_CATALOG, ModelUses
 from teachers_teammate.domain.model_listing import ModelListing
+from teachers_teammate.domain.name_models import BUNDLED_NAME_MODELS
 from teachers_teammate.domain.proofreading.review import CorrectionReview
 from teachers_teammate.domain.providers import ProviderInfo
 from teachers_teammate.gui import _addon_installer_dialog, _anonymizer_config_widget, _dialogs
@@ -83,6 +84,10 @@ from ._service_stubs import (
 
 class FakeGuiService(LocalDataFlowStub):
     """Deterministic, offline stand-in for the application services used by the GUI."""
+
+    def bundled_name_models(self) -> frozenset[str]:
+        """Answer as the installed app does: it carries the bundled models."""
+        return BUNDLED_NAME_MODELS
 
     # ── OCR discovery queries (settings dialogs, OcrConfigSelector) ──────────
     def list_providers(self) -> list[str]:

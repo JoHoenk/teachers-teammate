@@ -61,6 +61,7 @@ from teachers_teammate.domain.hardware_profile import HardwareProfile
 from teachers_teammate.domain.model_catalog import ModelCategory
 from teachers_teammate.domain.model_fit import best_model
 from teachers_teammate.domain.model_listing import ModelListing
+from teachers_teammate.domain.name_models import BUNDLED_NAME_MODELS
 from teachers_teammate.gui import _dialogs
 from teachers_teammate.gui._background import wait_for_background_tasks
 from teachers_teammate.gui._main_window import MainWindow
@@ -912,8 +913,8 @@ def test_s7_an_online_service_installs_its_package_and_keeps_the_key(
     )
     monkeypatch.setattr(
         walk.services.anonymization,
-        "anonymizer_available",
-        lambda _language, _config=None: True,  # name detection is there: no spaCy download
+        "list_installed_spacy_models",
+        lambda: sorted(BUNDLED_NAME_MODELS),  # name detection is there: nothing to download
     )
     monkeypatch.setattr(
         "teachers_teammate.infrastructure.llm_factory.listing_of",

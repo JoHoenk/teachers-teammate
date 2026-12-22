@@ -43,7 +43,7 @@ dependencies = [
     "langchain-core>=1.4.7",
     "langchain-openai>=0.2",
     "langchain-anthropic>=0.1",
-    "langchain-google-genai>=2.0",
+    "langchain-google-genai>=4",
     "langchain-mistralai>=1.1",
     "langchain-cohere>=0.1",
     # Name detection for personal information: spaCy and the models of five languages.

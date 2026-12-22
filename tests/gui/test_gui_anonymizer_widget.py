@@ -238,7 +238,7 @@ def test_dialog_secondary_auto_entry_says_none_for_the_same_language(qtbot) -> N
     """
     dlg = _make_dialog(qtbot)
     # English document, English system: the primary model already covers it.
-    dlg._anonymization.spacy_model_for_language.return_value = "en_core_web_sm"
+    dlg._anonymization.anonymizer_models.return_value = ["en_core_web_sm"]
     with patch.object(AnonymizerConfigWidget, "_system_spacy_model", return_value="en_core_web_sm"):
         dlg._on_spacy_models_fetched(["en_core_web_sm"])
 
@@ -954,3 +954,18 @@ def test_removing_a_hidden_text_takes_it_out_of_the_settings(qtbot) -> None:
 
     assert dlg.hidden == ["Ben"]
     assert dlg.anonymizer_config.hide == ("Ben",)
+
+
+@pytest.mark.gui
+def test_dialog_auto_entry_names_the_model_a_run_would_load(qtbot) -> None:
+    """
+    Given  a language whose own model is missing, so the multilingual one stands in
+    When   the fetch completes
+    Then   the automatic entry names the multilingual model
+    """
+    dlg = _make_dialog(qtbot)
+    dlg._anonymization.anonymizer_models.return_value = ["xx_ent_wiki_sm"]
+
+    dlg._on_spacy_models_fetched(["xx_ent_wiki_sm"])
+
+    assert dlg._primary_model.itemText(0) == privacy.model_auto_primary("xx_ent_wiki_sm")

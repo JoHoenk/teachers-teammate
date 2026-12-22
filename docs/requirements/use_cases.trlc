@@ -390,13 +390,18 @@ section "Functional Requirements" {
         description = "An install that needs a restart says so; the new package is used from the next start, and the app never restarts itself."
     }
 
+    Criterion Runtime_Addon_Installation_Shipped_Parts_Need_No_Update {
+        use_case = Runtime_Addon_Installation
+        description = "What an earlier version installed as an add-on and the app now carries itself asks for no update."
+    }
+
     UseCase Language_Model_Download {
         description = "As a user I want to download a language model for personal-information detection from within the app so that anonymization works for my document language without any command-line steps."
     }
 
     Criterion Language_Model_Download_Downloads_For_My_Language {
         use_case = Language_Model_Download
-        description = "Settings → Add-ons → Name detection downloads the French model; the other languages' models come with the app."
+        description = "Settings → Add-ons → Name detection downloads the French model; the other languages' models come with the installed app."
     }
 
     Criterion Language_Model_Download_Falls_Back_To_The_Multilingual_Model {
@@ -407,6 +412,21 @@ section "Functional Requirements" {
     Criterion Language_Model_Download_Used_Without_A_Restart {
         use_case = Language_Model_Download
         description = "A model installed while the app runs is used by the next run, without a restart."
+    }
+
+    Criterion Language_Model_Download_Offered_By_Setup {
+        use_case = Language_Model_Download
+        description = "The Setup Assistant downloads the French model for French documents, and when French is ticked as an extra language."
+    }
+
+    Criterion Language_Model_Download_Uses_An_Earlier_Download {
+        use_case = Language_Model_Download
+        description = "A French model an earlier version installed is used without downloading it again."
+    }
+
+    Criterion Language_Model_Download_Can_Be_Aborted {
+        use_case = Language_Model_Download
+        description = "Abort stops a model download and no other download."
     }
 
     Criterion Language_Model_Download_Second_Model_Finds_More {

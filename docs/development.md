@@ -2012,11 +2012,13 @@ only part of a package, so putting the folder last is wrong too).  Two things pr
   and the pins, not hashes: `--require-hashes` needs a hashed set per platform, and the lock is
   compiled on Linux only.
 - **Outdated folders.** After an app update the folder may hold copies from the old bundle.
+  Every start first deletes the copies of packages the bundle carries, at any version
+  (`drop_bundled_copies()`, by `RECORD`; a copy whose files will not all move stays whole).
   `outdated_shared_packages(pkg_dir, constraints)` compares the folder names
   (`<name>-<version>.dist-info`) with the constraints at every start; when something differs
   `inject_packages_dir()` leaves the folder **off** `sys.path` and the app runs on its own bundle.
   `AddonService.addons_outdated()` tells the GUI: the requirement checks for a
-  step that needs an add-on in the folder (spaCy, a LangChain package) return
+  step whose add-on is in the folder and cannot be imported otherwise return
   `IssueKind.ADDONS_OUTDATED` (`fix_for` → *Update add-ons…*), and Settings → Add-ons shows a
   banner with **Update add-ons**.  Nothing downloads before that click.  `update_addons()` →
   `addon_pip.update_installed_addons()` installs every add-on in the folder again with the
@@ -2050,10 +2052,10 @@ only part of a package, so putting the folder last is wrong too).  Two things pr
 The constraints file says what an add-on may **not** change.  What it *gets* is the lock:
 
 - **`addon_lock.txt`.** Every add-on ships with the app — spaCy and the online services'
-  LangChain packages are `[project] dependencies` — so there is nothing left for
-  `tools/build/addon_lock.py` to pin: it writes the flat
-  `teachers_teammate/_build/addon_lock.txt` with the pins this platform's own resolve needed,
-  and nothing else.  `pip_policy_arguments()` passes it as a second `-c`, so a teacher who
+  LangChain packages are `[project] dependencies` — so `tools/build/addon_lock.py` writes to
+  the flat `teachers_teammate/_build/addon_lock.txt` only what the constraints leave out as
+  build tools (`setuptools`, at its `requirements_lock.txt` version) and the pins this
+  platform's own resolve needed.  `pip_policy_arguments()` passes it as a second `-c`, so a teacher who
   clicks *Install* gets the versions this release was tested with instead of whatever is newest
   that day.  `tools/build/platform_lock.py` (run by `build_standalone.py`, bundled by the spec,
   and by the weekly resolution check) adds the pins that each add-on's own dry run on this
@@ -2158,6 +2160,8 @@ to the locked spaCy, so a spaCy bump is a model bump.
 the reader and the page models only, so a wheel install downloads a name model on request
 (`--download-name-model`, *Add-ons* → *Name detection*).  The French model is the download in every
 install because its licence (`LGPL-LR`, copyleft for linguistic data) is one we do not ship.
+What the app carries is what the store finds in its bundle, not this set.  A model an earlier
+version installed with pip is read from the add-on folder (`ModelStore(pip_root=…)`).
 
 **A language without its model is not a refusal.**  An explicitly chosen primary model stays
 strict — the preflight refuses the run when it is missing.  With no choice made, a document in a

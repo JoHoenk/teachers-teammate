@@ -218,7 +218,9 @@ def remove_distribution(
     return True
 
 
-def _remove_stale(pkg_dir: Path, stale: list[tuple[str, str, Path]]) -> list[str]:
+def _remove_stale(
+    pkg_dir: Path, stale: list[tuple[str, str, Path]], *, strict: bool = False
+) -> list[str]:
     """Remove the *stale* distributions; return the names removed.
 
     An update installs the new copy beside the old one (``pip --target`` only replaces what has
@@ -234,7 +236,8 @@ def _remove_stale(pkg_dir: Path, stale: list[tuple[str, str, Path]]) -> list[str
             owned.setdefault(name, set()).update(record_targets(pkg_dir, folder) or [])
     removed: list[str] = []
     for name, _version, dist_info in stale:
-        if remove_distribution(pkg_dir, dist_info, frozenset(owned.get(name, ()))):
+        keep = frozenset(owned.get(name, ()))
+        if remove_distribution(pkg_dir, dist_info, keep, strict=strict):
             removed.append(name)
     return removed
 
@@ -449,21 +452,21 @@ def addon_in_folder(distribution: str, pkg_dir: Path | None = None) -> bool:
     return any(name == wanted for name, _v, _f in distributions(pkg_dir or get_packages_dir()))
 
 
-def drop_redundant_shared_packages(pkg_dir: Path, constraints: Path | None) -> list[str]:
-    """Delete copies of bundled packages at the bundled version; return their names.
+def drop_bundled_copies(pkg_dir: Path, constraints: Path | None) -> list[str]:
+    """Delete every copy of a package the app bundles; return their names.
 
-    The add-on folder comes first on ``sys.path``, so a copy of a package the app bundles is
-    never needed there — at the bundled version it is the same code twice.  Earlier versions
-    filled the folder with such copies; this cleans them up.  A copy at another version stays
-    (:func:`outdated_shared_packages` reports it, and an update replaces it).
+    The add-on folder comes first on ``sys.path``, so such a copy would stand in for the bundled
+    one: at another version it keeps the whole folder off ``sys.path`` until an update, which
+    could only install what the app already carries.  A copy whose files will not all move stays
+    whole (:func:`outdated_shared_packages` reports it).
     """
     if constraints is None or not pkg_dir.is_dir():
         return []
     pins = read_constraints(constraints)
-    redundant = [d for d in distributions(pkg_dir) if pins.get(d[0]) == d[1]]
-    removed = _remove_stale(pkg_dir, redundant)
+    bundled = [d for d in distributions(pkg_dir) if d[0] in pins]
+    removed = _remove_stale(pkg_dir, bundled, strict=True)
     for name in removed:
-        _logger.info("Removed the redundant %s copy from %s", name, pkg_dir)
+        _logger.info("Removed the bundled %s copy from %s", name, pkg_dir)
     return removed
 
 

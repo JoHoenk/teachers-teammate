@@ -378,7 +378,9 @@ class AnonymizerConfigWidget(QWidget):
         """Populate the primary and secondary model combos after the background fetch."""
         # Derive the auto label for the primary combo
         try:
-            auto_model = self._anonymization.spacy_model_for_language(self._language)
+            auto_model = self._anonymization.anonymizer_models(
+                self._language, AnonymizerConfig(secondary_model=SECONDARY_MODEL_NONE)
+            )[0]
         except Exception:  # noqa: BLE001
             # model lookup is best-effort; fall back to the generic auto label
             auto_model = ""

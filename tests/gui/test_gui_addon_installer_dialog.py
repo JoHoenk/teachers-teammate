@@ -10,13 +10,17 @@ import pytest
 
 from ._service_stubs import services_of
 
+from teachers_teammate.composition import FileParts, build_app_services
 from teachers_teammate.domain.local_models import PRIVACY_ADDON_ID
+from teachers_teammate.domain.name_models import BUNDLED_NAME_MODELS, NAME_MODELS
 from teachers_teammate.gui import _addon_installer_dialog as mod, _download_jobs
 from teachers_teammate.gui._addon_installer_dialog import (
     AddonInstallerDialog,
     SpacyModelDownloadDialog,
 )
+from teachers_teammate.infrastructure.model_files import ModelStore
 from teachers_teammate.messages import detail
+from tests.conftest import fake_bundle
 
 from ._gui_harness import real_service
 
@@ -92,13 +96,16 @@ def test_spacy_download_not_available_when_spacy_missing() -> None:
 
 
 @pytest.mark.gui
-def test_spacy_dialog_preselects_default_model(qtbot) -> None:
+def test_spacy_dialog_preselects_default_model(qtbot, tmp_path: Path) -> None:
     """
     Given  a SpacyModelDownloadDialog created with a default model
     When   the dialog is built
     Then   the combo box offers the models the app does not carry, and pre-selects that model
     """
-    services = real_service()
+    bundle = fake_bundle(tmp_path / "bundle", [NAME_MODELS[m] for m in BUNDLED_NAME_MODELS])
+    services = build_app_services(
+        files=FileParts(models=ModelStore(tmp_path / "models", bundled_root=bundle))
+    )
     dlg = SpacyModelDownloadDialog(
         default_model="fr_core_news_sm",
         anonymization=services.anonymization,

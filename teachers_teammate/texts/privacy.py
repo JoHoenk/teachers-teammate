@@ -67,12 +67,15 @@ def spacy_missing(detail: str, *, installed_app: bool) -> str:
     """
     if installed_app:
         return f"spaCy is not installed.\n\nInstall it under {WHERE_ADDONS} (Name detection)."
-    return f'spaCy not installed: {detail}\n\nInstall: pip install "teachers-teammate[privacy]"'
+    return f"spaCy not installed: {detail}\n\nRun: pip install --force-reinstall teachers-teammate"
 
 
 def spacy_model_missing(detail: str) -> str:
     """Explain that the name detection model is not installed."""
-    return f"spaCy model missing: {detail}\n\nRun: python -m spacy download <model>"
+    return (
+        f"spaCy model missing: {detail}\n\n"
+        f"Download it under {WHERE_ADDONS} (Name detection)."
+    )
 
 
 def unencrypted_note(host: str) -> str:
@@ -178,8 +181,11 @@ def spacy_fetch_failed(reason: str) -> str:
 
 
 def spacy_model_not_downloaded(model: str) -> str:
-    """Explain that this spaCy model is missing, with the command that fetches it."""
-    return f"spaCy model '{model}' is not downloaded.\nRun: python -m spacy download {model}"
+    """Explain that this spaCy model is missing, and where it is downloaded."""
+    return (
+        f"spaCy model '{model}' is not downloaded.\n"
+        f"Download it under {WHERE_ADDONS} (Name detection)."
+    )
 
 
 def invalid_pattern_row(problem: PatternProblem) -> str:

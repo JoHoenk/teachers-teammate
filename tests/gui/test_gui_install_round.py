@@ -688,3 +688,44 @@ def test_a_round_with_two_name_models_downloads_both_with_the_real_thread(
     assert _keys(seen["done"]) == ["spacy:en_core_web_sm", "spacy:de_core_news_sm"]
     assert _failures(seen) == []
     assert round_.running() is False
+
+
+class _HeldModelThread(QThread):
+    """A model download that keeps running, and records that it was asked to stop."""
+
+    log_line = Signal(str)
+    progress = Signal(object)
+    finished_ok = Signal(object)
+    finished_err = Signal(object)
+
+    def __init__(self, _service: Any, _models: list[str]) -> None:
+        super().__init__()
+        self.stopped = threading.Event()
+
+    def run(self) -> None:
+        self.stopped.wait(5)
+
+    def stop(self) -> None:
+        self.stopped.set()
+
+
+@pytest.mark.criterion("Language_Model_Download_Can_Be_Aborted")
+def test_abort_stops_the_model_download_and_leaves_the_managers_pull_alone(
+    qtbot, monkeypatch
+) -> None:
+    """
+    Given  a round downloading a name model, with the main window's pull manager at hand
+    When   abort() is called
+    Then   the download is stopped and the manager is not asked to abort
+    """
+    monkeypatch.setattr(_install_round, "ModelDownloadThread", _HeldModelThread)
+    manager = _Manager()
+    round_, _service = _round(manager)
+    round_.start(spacy_models=["fr_core_news_sm"])
+    thread = round_._thread
+
+    round_.abort()
+
+    assert thread.stopped.is_set()
+    assert manager.aborted is False
+    thread.wait(5000)

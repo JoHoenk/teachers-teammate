@@ -1891,3 +1891,30 @@ def test_no_widget_of_the_other_pages_floats_outside_its_layout(qtbot, page_id) 
     deliver_queued_events()
 
     assert _floating(_page(assistant, page_id)) == []
+
+
+def test_the_privacy_page_does_not_call_the_stand_in_the_languages_model(
+    qtbot, monkeypatch
+) -> None:
+    """
+    Given  names can be hidden only because the multilingual model stands in
+    When   the privacy page is shown
+    Then   it says the language's own model is needed, not that it is installed
+    """
+    service = SetupAppService()
+    monkeypatch.setattr(
+        service,
+        "anonymizer_available",
+        lambda _language, config=None: config is None or config.primary_model is None,
+    )
+    assistant = _assistant(qtbot, _context(service, correction_provider="openai"))
+    _choose_online(assistant)
+    page = _page(assistant, SetupPageId.PRIVACY)
+
+    page.initializePage()
+
+    language = assistant.answers().language
+    model = service.spacy_model_for_language(language)
+    assert page._detection.text().startswith(
+        PRIVACY_NEEDS_DETECTION.format(language=language, model=model)
+    )

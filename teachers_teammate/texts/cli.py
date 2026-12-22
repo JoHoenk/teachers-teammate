@@ -84,9 +84,8 @@ NOTHING_TO_DOWNLOAD = (
     "A source checkout fetches them with tools/build/fetch_models.py."
 )
 HELP_DOWNLOAD_NAME_MODEL = (
-    "Download one name-detection model the app does not carry, then exit. The models of "
-    "English, German, Dutch, Portuguese and every language without one of its own come with "
-    "the app."
+    "Download one name-detection model, then exit. The installed app already carries all "
+    "of them but the French one; a wheel install carries none."
 )
 
 
@@ -124,8 +123,8 @@ HELP_CORRECTION = "Enable the LLM correction step (default)."
 HELP_NO_CORRECTION = "Skip the LLM correction step (DOCX is still created without column 2)."
 HELP_ANONYMIZATION = (
     "Anonymize PII (person names, emails, phone numbers) in OCR text before "
-    "sending to the correction LLM. Requires spacy and a language model: "
-    "pip install 'teachers_teammate[privacy]' && python -m spacy download en_core_web_sm"
+    "sending to the correction LLM. A name-detection model the app does not carry is "
+    "fetched with --download-name-model."
 )
 HELP_NO_ANONYMIZATION = "Disable PII anonymization before correction (default)."
 HELP_CORRECTION_MODEL_HEAD = "Correction LLM model name. Auto-selected per provider when omitted:"
@@ -240,9 +239,7 @@ def timeout_out_of_range(seconds: int, low: int, high: int) -> str:
 _INSTALL_IN_APP = f"Install it in the app: {WHERE_ADDONS}"
 
 
-def _install_with_extra(extra: str) -> str:
-    """Return the hint to install it in the app, or from the wheel with its pip *extra*."""
-    return f'{_INSTALL_IN_APP}, or run: pip install "<wheel>[{extra}]"'
+_REINSTALL = f'{_INSTALL_IN_APP}, or run: pip install --force-reinstall "<wheel>"'
 
 
 #: What the command line says for an issue whose hint does not depend on its data.
@@ -260,9 +257,8 @@ _FIXED_HINTS: dict[IssueKind, str] = {
     IssueKind.OUTPUT_IN_INPUT_FOLDER: (
         "Choose an output folder with -o/--output that is not the input folder."
     ),
-    IssueKind.PACKAGE_MISSING: _install_with_extra("llm"),
-    IssueKind.NAME_DETECTION_MISSING: _INSTALL_IN_APP,
-    IssueKind.PRIVACY_ADDON_MISSING: _install_with_extra("privacy"),
+    IssueKind.PACKAGE_MISSING: _REINSTALL,
+    IssueKind.PRIVACY_ADDON_MISSING: _REINSTALL,
     IssueKind.ADDONS_OUTDATED: _INSTALL_IN_APP,
 }
 
@@ -284,4 +280,9 @@ def cli_issue_hint(issue: RequirementIssue, *, env_key: str = "") -> str:
                 f"Set {env_key} in the environment, or save the key under {WHERE_ONLINE_SERVICES}."
             )
         return f"Save the key under {WHERE_ONLINE_SERVICES}."
+    if kind is IssueKind.NAME_DETECTION_MISSING:
+        commands = "; ".join(
+            f"teachers-teammate --download-name-model {model}" for model in issue.models
+        )
+        return f"{_INSTALL_IN_APP}, or run: {commands}" if commands else _INSTALL_IN_APP
     return _FIXED_HINTS.get(kind, "")

@@ -139,7 +139,7 @@ PROVIDERS: dict[str, ProviderInfo] = {
         env_key="GOOGLE_API_KEY",
         can_list_models=True,
         package=AddonPackage(
-            module="langchain_google_genai", pip="langchain-google-genai", version_spec=">=2.0"
+            module="langchain_google_genai", pip="langchain-google-genai", version_spec=">=4"
         ),
         models=(
             "gemini-2.5-pro",

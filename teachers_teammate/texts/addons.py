@@ -63,6 +63,15 @@ def app_files_missing(repo: str) -> str:
     return f"The app's own model files ({repo}) are missing. Install the app again."
 
 
+def name_model_missing(model: str) -> str:
+    """Return what the app says when a name-detection model it should load is not there."""
+    return (
+        f"The name-detection model {model} is not on this computer. Download it under "
+        f"{WHERE_ADDONS} → Name detection (command line: --download-name-model {model}), "
+        "or choose another model."
+    )
+
+
 def download_damaged(name: str) -> str:
     """Return what a download says about a file whose checksum does not match."""
     return (

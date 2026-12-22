@@ -613,21 +613,20 @@ class RunChecks:
 
         The models are the ones ``anonymizer_models`` names, which is what ``anonymizer_available``
         answers the preview with: a chosen model counts, the document language's own only when
-        nothing was chosen, and an extra model that is not downloaded is left out.  Every install
-        carries five of the six models, so only France's own model and a chosen one can be
-        missing; a language without its own model is hidden with the multilingual one.
+        nothing was chosen, and an extra model that is not downloaded is left out.  The add-on
+        folder only matters while spaCy cannot be imported from anywhere else.
         """
-        if self._addon_waits_for_restart("spacy"):
-            return [self._addon_restart_issue("name detection")]
-        if self._addon_needs_update("spacy"):
-            return [self._addons_outdated_issue()]
-        installed_models = self._anonymization.list_installed_spacy_models()
         required = self._anonymization.anonymizer_models(
             config.language, config.anonymizer.resolved
         )
+        if not self._addons.is_addon_available(PRIVACY_ADDON_ID):
+            if self._addon_waits_for_restart("spacy"):
+                return [self._addon_restart_issue("name detection")]
+            if self._addon_needs_update("spacy"):
+                return [self._addons_outdated_issue()]
+            return [RequirementIssue(IssueKind.PRIVACY_ADDON_MISSING, models=tuple(required))]
+        installed_models = self._anonymization.list_installed_spacy_models()
         missing = tuple(model for model in required if model not in installed_models)
         if not missing:
             return []
-        if not installed_models and not self._addons.is_addon_available(PRIVACY_ADDON_ID):
-            return [RequirementIssue(IssueKind.PRIVACY_ADDON_MISSING, models=missing)]
         return [RequirementIssue(IssueKind.NAME_DETECTION_MISSING, models=missing)]

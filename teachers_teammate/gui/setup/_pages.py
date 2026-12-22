@@ -46,7 +46,11 @@ from ...application.ai_resources import (
     SetupPlan,
 )
 from ...application.correction_options import review_has_own_model
-from ...domain.anonymization import SECONDARY_MODEL_AUTO
+from ...domain.anonymization import (
+    SECONDARY_MODEL_AUTO,
+    SECONDARY_MODEL_NONE,
+    AnonymizerConfig,
+)
 from ...domain.data_location import DataLocation, StageLocation
 from ...domain.hardware_profile import HardwareProfileSetting, profile_setting
 from ...domain.install_item import InstallItem, InstallKind
@@ -885,8 +889,10 @@ class PrivacyPage(SetupPage):
         leaves = case is not PrivacyCase.THIS_COMPUTER
         self._sending.setVisible(leaves)
         self._stays.setVisible(not leaves)
-        detection = service.anonymizer_available(answers.language)
         model = service.spacy_model_for_language(answers.language)
+        # The language's own model, named: the multilingual stand-in does not count.
+        own = AnonymizerConfig(primary_model=model, secondary_model=SECONDARY_MODEL_NONE)
+        detection = service.anonymizer_available(answers.language, own)
         detection_text = (PRIVACY_HAS_DETECTION if detection else PRIVACY_NEEDS_DETECTION).format(
             language=answers.language, model=model
         )

@@ -813,7 +813,7 @@ def test_stage_requirements_ask_for_a_restart_while_a_package_waits(tmp_path: Pa
     """
     svc = _make_svc(
         model_store=fake_reader_store(tmp_path / "models"),
-        addons=FakeAddonPackages(restart_needed=True),
+        addons=FakeAddonPackages(imports=(), restart_needed=True),
     )
     cfg = _ollama_config(tmp_path)
 
@@ -950,7 +950,7 @@ def test_stage_requirements_carry_the_models_to_download(tmp_path: Path) -> None
     When   the requirements are checked
     Then   the issues carry the Ollama tag and the spaCy model, so "Download…" can tick them
     """
-    svc = _make_svc(ollama=_server_answers(["other:1"]))
+    svc = _make_svc(ollama=_server_answers(["other:1"]), addons=FakeAddonPackages())
     cfg = _ollama_config(tmp_path)
 
     model_issue = svc.run_checks.check_stage_requirements(cfg, "correction")[0]
@@ -994,7 +994,7 @@ def test_a_chosen_name_model_is_what_removing_names_needs(tmp_path: Path) -> Non
     When   removing names is checked while only that model is installed, and then while it is not
     Then   nothing is missing, and what is missing is the chosen model, not the language's own
     """
-    svc = _make_svc()
+    svc = _make_svc(addons=FakeAddonPackages())
     cfg = _ollama_config(tmp_path, language="English", anonymizer_primary_model="xx_ent_wiki_sm")
 
     with patch.object(
@@ -1016,7 +1016,7 @@ def test_a_chosen_second_name_model_that_is_missing_is_asked_for_too(tmp_path: P
     When   removing names is checked
     Then   the model that is missing is named, as the preview's answer says it would not work
     """
-    svc = _make_svc()
+    svc = _make_svc(addons=FakeAddonPackages())
     cfg = _ollama_config(
         tmp_path,
         language="English",
@@ -1031,6 +1031,60 @@ def test_a_chosen_second_name_model_that_is_missing_is_asked_for_too(tmp_path: P
 
     assert [issue.kind for issue in issues] == [IssueKind.NAME_DETECTION_MISSING]
     assert issues[0].models == ("de_core_news_sm",)
+
+
+@pytest.mark.criterion("Runtime_Addon_Installation_Shipped_Parts_Need_No_Update")
+def test_name_detection_that_ships_with_the_app_ignores_an_outdated_add_on_folder(
+    tmp_path: Path,
+) -> None:
+    """
+    Given  spaCy importable from the app and an add-on folder an update made outdated
+    When   removing names is checked
+    Then   no add-on update is asked for
+    """
+    svc = _make_svc(addons=FakeAddonPackages(imports=("spacy",), outdated=True))
+    cfg = dataclasses.replace(_ollama_config(tmp_path), language="german")
+
+    with patch.object(
+        svc.anonymization, "list_installed_spacy_models", return_value=["de_core_news_sm"]
+    ):
+        assert svc.run_checks.check_stage_requirements(cfg, "anonymizer") == []
+
+
+def test_a_missing_spacy_is_reported_although_every_model_is_there(tmp_path: Path) -> None:
+    """
+    Given  the name-detection model in place and spaCy not importable
+    When   removing names is checked
+    Then   the issue is PRIVACY_ADDON_MISSING, so the run does not start and fail later
+    """
+    svc = _make_svc(addons=FakeAddonPackages(installed=False))
+    cfg = dataclasses.replace(_ollama_config(tmp_path), language="german")
+
+    with patch.object(
+        svc.anonymization, "list_installed_spacy_models", return_value=["de_core_news_sm"]
+    ):
+        issues = svc.run_checks.check_stage_requirements(cfg, "anonymizer")
+
+    assert [i.kind for i in issues] == [IssueKind.PRIVACY_ADDON_MISSING]
+
+
+@pytest.mark.criterion("Language_Model_Download_Uses_An_Earlier_Download")
+def test_a_name_model_an_earlier_version_installed_is_not_asked_for_again(tmp_path: Path) -> None:
+    """
+    Given  a French model in the add-on folder, where an earlier version installed it, and
+           French chosen as the name model
+    When   removing names is checked
+    Then   nothing is missing
+    """
+    packages = tmp_path / "packages"
+    model = packages / NAME_MODELS["fr_core_news_sm"].archive_root
+    model.mkdir(parents=True)
+    (model / "meta.json").write_text("{}", encoding="utf-8")
+    store = ModelStore(tmp_path / "models", bundled_root=tmp_path / "none", pip_root=packages)
+    svc = _make_svc(model_store=store, addons=FakeAddonPackages())
+    cfg = _ollama_config(tmp_path, anonymizer_primary_model="fr_core_news_sm")
+
+    assert svc.run_checks.check_stage_requirements(cfg, "anonymizer") == []
 
 
 # ── What is sent for this file ─────────────────────────────────────────────────

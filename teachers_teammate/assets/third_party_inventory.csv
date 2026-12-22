@@ -26,12 +26,8 @@ filelock,4.7.0,MIT,bundle,package
 filetype,1.2.0,MIT,bundle,package
 fr_core_news_sm,3.8.0,LGPL-LR,addon,model
 fsspec,2026.9.0,BSD-3-Clause,bundle,package
-google-ai-generativelanguage,0.12.1,Apache-2.0,bundle,package
-google-api-core,2.46.2,Apache-2.0,bundle,package
 google-auth,2.63.7,Apache-2.0,bundle,package
-googleapis-common-protos,1.76.0,Apache-2.0,bundle,package
-grpcio,1.86.1,Apache-2.0,bundle,package
-grpcio-status,1.86.1,Apache-2.0,bundle,package
+google-genai,3.12.0,Apache-2.0,bundle,package
 h11,0.16.0,MIT,bundle,package
 hf-xet,1.8.2,Apache-2.0,bundle,package
 httpcore,1.0.9,BSD-3-Clause,bundle,package
@@ -53,7 +49,7 @@ keyring,25.7.0,MIT,bundle,package
 langchain-anthropic,1.9.0,MIT,bundle,package
 langchain-cohere,0.6.0,MIT,bundle,package
 langchain-core,1.9.1,MIT,bundle,package
-langchain-google-genai,3.2.0,MIT,bundle,package
+langchain-google-genai,4.5.4,MIT,bundle,package
 langchain-mistralai,1.2.0,MIT,bundle,package
 langchain-openai,1.8.8,MIT,bundle,package
 langchain-protocol,0.0.22,MIT,bundle,package
@@ -81,8 +77,6 @@ platformdirs,4.14.9,MIT,bundle,package
 ppocr-small-det,28fe5895,Apache-2.0,bundle,model
 ppocr-small-rec,b8f84f0b,Apache-2.0,bundle,model
 preshed,3.0.16,MIT,bundle,package
-proto-plus,1.29.0,Apache-2.0,bundle,package
-protobuf,7.37.1,BSD-3-Clause,bundle,package
 psutil,7.2.2,BSD-3-Clause,bundle,package
 pt_core_news_sm,3.8.0,CC-BY-SA-4.0,bundle,model
 pyasn1,0.6.5,BSD-2-Clause,bundle,package
@@ -117,7 +111,7 @@ spacy,3.8.18,MIT,bundle,package
 spacy-legacy,3.0.12,MIT,bundle,package
 spacy-loggers,1.0.5,MIT,bundle,package
 srsly,2.5.6,MIT,bundle,package
-tenacity,9.2.1,Apache-2.0,bundle,package
+tenacity,9.1.4,Apache-2.0,bundle,package
 thinc,8.3.14,MIT,bundle,package
 tiktoken,0.14.0,MIT,bundle,package
 tokenizers,0.23.3,Apache-2.0,bundle,package

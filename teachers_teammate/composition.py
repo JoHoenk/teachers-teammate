@@ -93,6 +93,7 @@ from .domain import text_memos
 from .domain.ocr_engines import ENGINE_OLLAMA, ENGINE_PPOCR
 from .domain.run_events import Events
 from .infrastructure import logging_setup, power, qt_log, system_locale
+from .infrastructure.addon_folder import get_packages_dir
 from .infrastructure.addon_imports import inject_packages_dir
 from .infrastructure.addon_staging import prepare_packages_dir_once
 from .infrastructure.compare_store import CompareStore
@@ -457,7 +458,7 @@ def _parts(
     locate = ollama_server
     servers = ollama.service(locate)
     keys = ApiKeys(CredentialStore(), os.environ.get)
-    model_store = files.models or ModelStore()
+    model_store = files.models or ModelStore(pip_root=get_packages_dir())
     return _Parts(
         keys=keys,
         online=online,
@@ -737,7 +738,7 @@ def run_dependencies(
     reading a page, the scan places, the anonymizer and the windows are the run's own
     (:class:`~teachers_teammate.application.run._stages.RunStages`).
     """
-    model_files = ports.model_files or ModelStore()
+    model_files = ports.model_files or ModelStore(pip_root=get_packages_dir())
     samples = ports.samples or FileSpeedStore()
     # One object stands behind both input ports: the folder a run queues, and a file it reads.
     inputs = ports.inputs or InputFiles()

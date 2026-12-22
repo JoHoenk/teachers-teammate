@@ -62,6 +62,7 @@ from teachers_teammate.domain.model_catalog import (
 )
 from teachers_teammate.domain.model_fit import ModelRating, catalog_uses, rate_model
 from teachers_teammate.domain.model_listing import ModelListing
+from teachers_teammate.domain.name_models import BUNDLED_NAME_MODELS
 from teachers_teammate.domain.ollama_address import ServerPlace
 from teachers_teammate.domain.ollama_snapshot import ServerSnapshot
 from teachers_teammate.domain.performance_estimate import ProbeResult, TimeRange
@@ -594,6 +595,10 @@ class RecommendationServiceStub(LocalDataFlowStub):
 
     def list_provider_packages(self) -> dict[str, tuple[str, str]]:
         return {}
+
+    def bundled_name_models(self) -> frozenset[str]:
+        """Answer as the installed app does: it carries the bundled models."""
+        return BUNDLED_NAME_MODELS
 
     def addons_outdated(self) -> bool:
         return self.outdated_addons

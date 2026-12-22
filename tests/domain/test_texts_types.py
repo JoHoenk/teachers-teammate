@@ -171,7 +171,7 @@ def test_the_spacy_explanations_differ_for_the_installed_app_and_a_checkout() ->
     """
     assert "Add-ons" in privacy.spacy_missing("x", installed_app=True)
     assert "pip install" in privacy.spacy_missing("x", installed_app=False)
-    assert "spacy download" in privacy.spacy_model_missing("no model")
+    assert "Add-ons" in privacy.spacy_model_missing("no model")
 
 
 @pytest.mark.parametrize("kind", list(IssueKind))

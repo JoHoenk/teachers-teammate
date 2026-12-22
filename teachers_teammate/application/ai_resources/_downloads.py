@@ -17,7 +17,7 @@ from ...domain.addon_packages import addon_module
 from ...domain.data_location import is_ollama_cloud_model
 from ...domain.install_item import InstallItem, InstallKind
 from ...domain.model_tags import normalize_tag
-from ...domain.name_models import BUNDLED_NAME_MODELS, NAME_MODELS
+from ...domain.name_models import NAME_MODELS
 from ...domain.ocr_engines import LOCAL_OCR_ENGINES
 from ...domain.providers import OLLAMA_PROVIDER
 from ..anonymization import AnonymizationService
@@ -123,8 +123,9 @@ class AddonService:
         return {item: module in found for item, module in modules.items()}
 
     def bundled_name_models(self) -> frozenset[str]:
-        """Return the name-detection models the app carries itself."""
-        return BUNDLED_NAME_MODELS
+        """Return the name-detection models this installation carries itself."""
+        absent = {m.key for m in self._model_files.bundled_missing(NAME_MODELS.values())}
+        return frozenset(NAME_MODELS) - absent
 
     def is_addon_available(self, addon: str) -> bool:
         """Return whether the named add-on can be imported now, one just installed included."""

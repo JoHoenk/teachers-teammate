@@ -177,6 +177,7 @@ def test_the_value_of_a_key_only_grows() -> None:
         "READER_PAGE_FAILED": "reader_page_failed",
         "READER_NOT_DOWNLOADED": "reader_not_downloaded",
         "APP_FILES_MISSING": "app_files_missing",
+        "NAME_MODEL_MISSING": "name_model_missing",
         "MODEL_LIST_NO_KEY": "model_list_no_key",
         "MODEL_LIST_KEY_REFUSED": "model_list_key_refused",
         "MODEL_LIST_NO_CONNECTION": "model_list_no_connection",
@@ -423,6 +424,11 @@ def test_the_built_in_reader_and_the_personal_info_list_say_what_they_ran_into()
     assert str(messages.app_files_missing("PaddlePaddle/PP-OCRv6_small_det_onnx")) == (
         "The app's own model files (PaddlePaddle/PP-OCRv6_small_det_onnx) are missing. "
         "Install the app again."
+    )
+    assert str(messages.name_model_missing("fr_core_news_sm")) == (
+        "The name-detection model fr_core_news_sm is not on this computer. Download it under "
+        "Settings → Add-ons → Name detection (command line: --download-name-model "
+        "fr_core_news_sm), or choose another model."
     )
     assert str(messages.personal_info_pattern_invalid("NAME", detail("bad group"))) == (
         "Personal info pattern 'NAME' is not valid: bad group"

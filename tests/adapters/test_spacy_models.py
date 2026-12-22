@@ -12,6 +12,7 @@ from teachers_teammate.domain.name_models import NAME_MODELS
 from teachers_teammate.exceptions import ModelMissingError
 from teachers_teammate.infrastructure.model_files import ModelStore
 from teachers_teammate.infrastructure.spacy_models import SpacyModels
+from teachers_teammate.messages import MessageKey
 
 
 def _store(tmp_path: Path, *installed: str) -> ModelStore:
@@ -69,7 +70,7 @@ def test_a_model_that_is_not_there_is_a_missing_model(tmp_path: Path) -> None:
     """
     Given  a store without the French model
     When   it is loaded
-    Then   a ModelMissingError says the app's own files are missing
+    Then   a ModelMissingError is raised and spaCy loads nothing
     """
     spacy = MagicMock()
 
@@ -96,3 +97,43 @@ def test_no_secondary_model_loads_one_pipeline(tmp_path: Path) -> None:
     assert primary is spacy.load.return_value
     assert secondary is None
     assert spacy.load.call_count == 1
+
+
+def _pip_installed(folder: Path, name: str) -> Path:
+    """Leave *name* in *folder* as pip unpacked it for an earlier version of the app."""
+    model = folder / NAME_MODELS[name].archive_root
+    model.mkdir(parents=True)
+    (model / "meta.json").write_text("{}", encoding="utf-8")
+    return model
+
+
+def test_a_model_pip_installed_earlier_is_used_without_a_download(tmp_path: Path) -> None:
+    """
+    Given  a French model in the add-on folder, where an earlier version installed it
+    When   the installed models are asked for and it is loaded
+    Then   it counts as installed and spaCy loads that folder
+    """
+    packages = tmp_path / "packages"
+    model = _pip_installed(packages, "fr_core_news_sm")
+    store = ModelStore(tmp_path / "models", bundled_root=tmp_path / "nothing", pip_root=packages)
+    names = SpacyModels(store)
+    spacy = MagicMock(spec=["load", "prefer_gpu"])
+
+    with patch.dict(sys.modules, {"spacy": spacy}):
+        names.load("fr_core_news_sm", None)
+
+    assert names.installed() == ["fr_core_news_sm"]
+    spacy.load.assert_called_once_with(model)
+
+
+def test_a_missing_model_says_where_to_download_it(tmp_path: Path) -> None:
+    """
+    Given  a store without the French model
+    When   it is loaded
+    Then   the message is the missing name model's, not the app's missing files
+    """
+    with patch.dict(sys.modules, {"spacy": MagicMock(spec=["load", "prefer_gpu"])}):
+        with pytest.raises(ModelMissingError) as raised:
+            SpacyModels(_store(tmp_path)).load("fr_core_news_sm", None)
+
+    assert raised.value.args[0].key is MessageKey.NAME_MODEL_MISSING

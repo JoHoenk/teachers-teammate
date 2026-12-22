@@ -18,7 +18,7 @@ from PySide6.QtWidgets import QGroupBox, QLabel, QVBoxLayout, QWidget
 from ....application.ai_resources import AddonService
 from ....domain.install_item import SPACY_ITEM, InstallItem, InstallKind
 from ....domain.language import language_name
-from ....domain.name_models import BUNDLED_NAME_MODELS, NAME_MODELS, SPACY_MODELS
+from ....domain.name_models import NAME_MODELS, SPACY_MODELS
 from ....texts import addons as txt
 from ....texts.settings import license_tooltip
 from ... import _theme
@@ -62,13 +62,12 @@ class NameDetectionTab(ScrolledTab):
         self.body_layout.addWidget(model_group)
         self.body_layout.addStretch(1)
 
-    @staticmethod
-    def _label(label: str, model_id: str, size: int) -> str:
+    def _label(self, label: str, model_id: str, size: int) -> str:
         """Return the box label of *model_id*: a download names the bytes it costs.
 
         A model the app carries needs no size, and its mark comes with the installation check.
         """
-        if model_id in BUNDLED_NAME_MODELS:
+        if model_id in self._addons.bundled_name_models():
             return label
         return txt.model_file_label(label, size)
 

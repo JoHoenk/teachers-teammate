@@ -19,7 +19,7 @@ from ..exceptions import AddonInstallError
 from ..messages import addon_merge_failed, kind_of
 from .addon_folder import (
     distributions,
-    drop_redundant_shared_packages,
+    drop_bundled_copies,
     get_packages_dir,
     record_targets,
     remove_distribution,
@@ -252,7 +252,7 @@ def prepare_packages_dir() -> None:
     steps: tuple[tuple[str, Callable[[], object]], ...] = (
         ("remove the retired add-ons", lambda: remove_retired_addons(live)),
         ("apply the pending packages", lambda: apply_pending_packages(live, constraints)),
-        ("drop the redundant packages", lambda: drop_redundant_shared_packages(live, constraints)),
+        ("drop the bundled copies", lambda: drop_bundled_copies(live, constraints)),
         ("remove the leftover folders", lambda: remove_leftover_folders(live)),
     )
     for what, step in steps:

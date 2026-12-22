@@ -60,6 +60,7 @@ MISTRAL = InstallItem(InstallKind.PROVIDER, "mistral")
 MISTRAL_EU = InstallItem(InstallKind.PROVIDER, "mistral_eu")
 OPENAI = InstallItem(InstallKind.PROVIDER, "openai")
 GERMAN_NAMES = InstallItem(InstallKind.SPACY, "de_core_news_sm")
+FRENCH_NAMES = InstallItem(InstallKind.SPACY, "fr_core_news_sm")
 OPENAI_PACKAGE = InstallItem(InstallKind.PACKAGE, "langchain-openai")
 
 #: The BEST writing model of the 8gb profile the dialog starts on, and of a basic computer.
@@ -557,7 +558,7 @@ def test_name_detection_fix_button_ticks_the_boxes_through_the_settings_window(q
         ),
         page=SettingsPage.ADDONS,
         focus=FOCUS_NAME_DETECTION,
-        preselect=[SPACY_ITEM, GERMAN_NAMES],
+        preselect=[SPACY_ITEM, FRENCH_NAMES],
     )
     qtbot.addWidget(window)
     page = window.page(SettingsPage.ADDONS)
@@ -565,7 +566,7 @@ def test_name_detection_fix_button_ticks_the_boxes_through_the_settings_window(q
     qtbot.waitUntil(lambda: page._installed_ready, timeout=5000)
 
     assert page.findChild(QTabWidget).currentIndex() == AddonsPage.TAB_NAME_DETECTION
-    assert page.name_detection.checkboxes[GERMAN_NAMES].isChecked() is True
+    assert page.name_detection.checkboxes[FRENCH_NAMES].isChecked() is True
     assert page.name_detection.checkboxes[SPACY_ITEM].isChecked() is True
 
 

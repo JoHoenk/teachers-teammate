@@ -59,6 +59,7 @@ _RENDERERS: dict[MessageKey, Callable[..., str]] = {
     MessageKey.READER_PAGE_FAILED: _constant(run.READER_PAGE_FAILED),
     MessageKey.READER_NOT_DOWNLOADED: run.reader_not_downloaded,
     MessageKey.APP_FILES_MISSING: addons.app_files_missing,
+    MessageKey.NAME_MODEL_MISSING: addons.name_model_missing,
     # ── A service's model list ────────────────────────────────────────────────
     MessageKey.MODEL_LIST_NO_KEY: models.model_list_no_key,
     MessageKey.MODEL_LIST_KEY_REFUSED: models.model_list_key_refused,

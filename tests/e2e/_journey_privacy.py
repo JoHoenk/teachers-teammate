@@ -497,8 +497,12 @@ class PrivacyWalk(Walk):
         if not stage.personal_info_hidden:
             raise _Failed("the proofreading still sends the names as written")
         said = plain_words(line.text())
-        if said != plain_words(privacy.names_text(stage)):
-            raise _Failed(f"the line under Remove personal info says {said!r}")
+        expected = plain_words(privacy.names_text(stage))
+        if said != expected:
+            raise _Failed(
+                f"the line under Remove personal info says {said!r}, not {expected!r} "
+                f"(languages={stage.languages}, detail={stage.detail!r})"
+            )
 
         sent = [one["user"] for one in self._received()][before:]
         if not sent:

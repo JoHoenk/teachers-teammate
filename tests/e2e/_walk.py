@@ -1291,8 +1291,7 @@ class Walk:
             except BaseException as exc:  # noqa: BLE001 - carried out of the slot
                 problems.append(exc)
             finally:
-                if modal.isVisible():
-                    modal.close()
+                modal.close()
 
         starter = QTimer()
         starter.setSingleShot(True)

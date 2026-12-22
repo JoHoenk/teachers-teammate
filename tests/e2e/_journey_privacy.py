@@ -480,6 +480,7 @@ class PrivacyWalk(Walk):
         self._settle(
             lambda: bool(plain_words(line.text())), "the line under Remove personal info", RUN_S
         )
+        line_before_run = plain_words(line.text())
 
         before = len(self._received())
         self._recorder.begin()
@@ -499,9 +500,14 @@ class PrivacyWalk(Walk):
         said = plain_words(line.text())
         expected = plain_words(privacy.names_text(stage))
         if said != expected:
+            settings_text = (self._root / "ocr.toml").read_text(encoding="utf-8")
+            primary_line = next(
+                (ln for ln in settings_text.splitlines() if "anonymizer_primary" in ln), "<absent>"
+            )
             raise _Failed(
                 f"the line under Remove personal info says {said!r}, not {expected!r} "
-                f"(languages={stage.languages}, detail={stage.detail!r})"
+                f"(languages={stage.languages}, detail={stage.detail!r}, "
+                f"before_run={line_before_run!r}, file:{primary_line!r})"
             )
 
         sent = [one["user"] for one in self._received()][before:]

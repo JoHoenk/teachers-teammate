@@ -254,9 +254,6 @@ STEP_RESULTS_TOOLTIP = "Where the results are saved, and which files a run creat
 # A line here answers the last thing the teacher did: a file written, a model arrived, the
 # settings saved.  A failure is a notice (``gui/_errors.py``), and a warning is in the log.
 
-READER_DOWNLOADED = "The built-in reader is downloaded."
-PAGE_MODELS_DOWNLOADED = "The page models are downloaded."
-
 
 def settings_loaded(path: object) -> str:
     """Return the line that says the settings were read from *path*."""

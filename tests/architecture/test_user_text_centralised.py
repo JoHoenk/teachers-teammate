@@ -307,19 +307,19 @@ def test_a_title_a_label_and_a_tooltip_are_findings() -> None:
 
 def test_a_constant_listed_as_no_text_is_no_finding() -> None:
     """
-    Given  a heading written for the LLM and a download size written as teachers read it
+    Given  a heading written for the LLM and a notation hint for the model
     When   each source is scanned under the path the list names
     Then   neither is a finding, while the same literal elsewhere is one: the entry is by place
     """
     heading = 'NOTES_HEADING = "Notes from the teacher (context for the correction):"\n'
-    size = 'READER_SIZE_LABEL = "31 MB"\n'
+    hint = '_NOTATION_HINT = "The text is written in Markdown."\n'
 
     assert (
         inventory.scan_source(heading, path="teachers_teammate/domain/correction_prompts.py") == []
     )
-    assert inventory.scan_source(size, path="teachers_teammate/domain/local_models.py") == []
+    assert inventory.scan_source(hint, path="teachers_teammate/domain/review_prompts.py") == []
     assert [f.sink for f in inventory.scan_source(heading, path="x.py")] == ["NOTES_HEADING"]
-    assert [f.sink for f in inventory.scan_source(size, path="x.py")] == ["READER_SIZE_LABEL"]
+    assert [f.sink for f in inventory.scan_source(hint, path="x.py")] == ["_NOTATION_HINT"]
 
 
 def test_the_non_text_constants_are_all_still_there() -> None:

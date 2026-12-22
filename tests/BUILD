@@ -1715,7 +1715,7 @@ app_test(
         "PYPROJECT": "$(rlocationpath //:pyproject.toml)",
         "WHEEL": "$(rlocationpath //teachers_teammate:teachers_teammate_wheel)",
     },
-    deps = ["@ocr_test_dependencies//packaging:pkg"],
+    deps = ["@ocr_test_dependencies//packaging:pkg"] + _DOMAIN_LIB,
 )
 
 app_test(

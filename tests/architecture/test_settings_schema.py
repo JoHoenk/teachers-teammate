@@ -161,12 +161,6 @@ class _RecordingService:
     def run_preview_only(self, config: Config, files, /) -> RunSummary:
         raise AssertionError("the preview must not run")
 
-    def download_reader(self, on_progress=None, cancel=None) -> None:
-        raise AssertionError("nothing may be downloaded")
-
-    def download_page_models(self, on_progress=None, cancel=None) -> None:
-        raise AssertionError("nothing may be downloaded")
-
     def run_selected(self, config: Config, files, /, **kwargs: object) -> RunSummary:
         self.configs.append(config)
         return RunSummary()

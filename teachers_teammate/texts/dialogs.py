@@ -9,7 +9,6 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from ..domain.correction_prompts import NOTES_LIMIT
-from ..domain.local_models import READER_SIZE_LABEL
 from ..domain.ocr_engines import ENGINES
 from ..domain.output_files import FolderProblem
 from ..domain.requirements import MemoryShortfall
@@ -32,7 +31,6 @@ from .settings import (
     WHERE_ADDONS,
     WHERE_AI_MODELS,
     WHERE_PRIVACY,
-    WHERE_READING_MODELS,
     WHERE_RESULTS,
 )
 
@@ -84,8 +82,7 @@ def text_recognition_changed_retired(name: str) -> Notice:
         "Text recognition changed",
         f"Your saved settings used {name} for text recognition. It was replaced by "
         "the built-in reader, which also reads pages on this computer without a "
-        f"server. Download it once under {WHERE_READING_MODELS} "
-        f"({READER_SIZE_LABEL}).",
+        "server.",
     )
 
 

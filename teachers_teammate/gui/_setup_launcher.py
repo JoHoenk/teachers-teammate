@@ -94,7 +94,6 @@ class SetupLauncher(QObject):
             ollama=self._services.ollama,
             addons=self._services.addons,
             anonymization=self._services.anonymization,
-            reader=self._services.reader,
             setup=self._services.setup,
             pull_manager=self._pull_manager,
             language=language,

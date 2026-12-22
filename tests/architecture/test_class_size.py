@@ -52,10 +52,10 @@ OVERSIZED_METHODS: dict[str, int] = {}
 
 #: The functions still over the line limit, at the size they have today.
 OVERSIZED_FUNCTIONS: dict[str, int] = {
-    "teachers_teammate/application/ai_resources/_setup.py::_downloads_plan": 81,
-    "teachers_teammate/cli.py::_add_ocr_args": 85,
+    "teachers_teammate/application/ai_resources/_setup.py::_downloads_plan": 61,
+    "teachers_teammate/cli.py::_add_ocr_args": 73,
     "teachers_teammate/gui/_config_panel.py::ConfigPanel.__init__": 47,
-    "teachers_teammate/gui/_fix_targets.py::fix_for": 73,
+    "teachers_teammate/gui/_fix_targets.py::fix_for": 71,
     "teachers_teammate/gui/settings/_ai_service_section.py::AiServiceSection._build": 74,
     (
         "teachers_teammate/gui/settings/addons/_ollama_models_tab.py"
@@ -66,7 +66,7 @@ OVERSIZED_FUNCTIONS: dict[str, int] = {
 
 #: The functions still over the branch limit, at the number of branches they have today.
 COMPLEX_FUNCTIONS: dict[str, int] = {
-    "teachers_teammate/application/ai_resources/_setup.py::_downloads_plan": 21,
+    "teachers_teammate/application/ai_resources/_setup.py::_downloads_plan": 17,
     (
         "teachers_teammate/gui/settings/addons/_ollama_models_tab.py"
         "::OllamaModelsTab._update_model_suitability"

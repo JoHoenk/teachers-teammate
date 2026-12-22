@@ -146,21 +146,6 @@ def test_setup_assistant_check_times_out_with_the_page_it_is_stuck_on(monkeypatc
     assert "stuck on summary" in problem
 
 
-def test_setup_assistant_check_notices_a_bundle_without_its_page_models(
-    tmp_path: Path, monkeypatch
-) -> None:
-    """Given a frozen bundle without the page models, When the check runs, Then it says so."""
-    import sys  # noqa: PLC0415
-
-    monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
-
-    problem = frozen_modes._check_setup_assistant()
-
-    assert problem is not None
-    assert "page models" in problem
-
-
 def test_setup_assistant_check_leaves_the_environment_as_it_found_it(monkeypatch) -> None:
     """Given no temporary folder and no Qt platform, When the check runs and fails, Then both are back."""
     from teachers_teammate.application.ai_resources import SetupService  # noqa: PLC0415

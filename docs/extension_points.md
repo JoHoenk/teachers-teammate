@@ -180,18 +180,19 @@ the id meets the adapter that builds it — the one place a run's engines are pu
 reader's fingerprint (`domain/local_models.py:READER_VERSION`), one that reads with a vision model
 on the Ollama server by that model and the document language. A retired id is declared on the
 engine that reads its pages, so `RETIRED_OCR_ENGINES` and the notice are read off the table. The
-built-in reader is `ppocr` (`infrastructure/ppocr/`). Its model files are the reader row the run
-checks (`application/run/_preflight.py:_ocr_engine_issues`). See {doc}`development`
-→ "Text recognition engines"
+built-in reader is `ppocr` (`infrastructure/ppocr/`). Its model files come with every install, so
+no run waits for them. See {doc}`development` → "Text recognition engines"
 
 ## A model file the app runs itself
 
 A `LocalModel` (repo, pinned revision, size and SHA-256 per file) in `domain/local_models.py`:
 the reader's two and the two **page models** `DOC_ORI` / `UVDOC` (`PAGE_MODELS`).
-`infrastructure/onnx/store.py:ModelStore` reads the bundle first and keeps downloads under the
-user data folder; `CvDnnNet` runs them. Entry points that may download: Add-ons tab, the fix
-button, the Setup Assistant, `--download-reader`, `--download-page-models`. Tests get the files
-as Bazel `http_file`s (`MODULE.bazel`). See {doc}`development` → "Local model files"
+`infrastructure/onnx/store.py:ModelStore` reads the bundled folder first and keeps downloads under
+the user data folder; `CvDnnNet` runs them. The reader's and the page models' files ship with the
+app — the bundle from `tools/build/fetch_models.py`, the wheel from `//tools/build:place_models`
+— so only a model the app does not carry (the name models) is ever downloaded, on the teacher's
+click. Tests get the files as Bazel `http_file`s (`MODULE.bazel`). See {doc}`development` →
+"Local model files"
 
 ## New image preparation step
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Fetch the model files the bundle ships: the built-in reader and the page models.
 
-The installed app carries them (``teachers_teammate/_models``), so the default setup works
-without a download: the built-in reader reads, and *Automatic* image preparation has its two
-models.  Everything else — spaCy, the Ollama models — stays a download the Setup Assistant
+Every install carries them (``teachers_teammate/_models``; the wheel gets the same folder from
+``//tools/build:place_models``), so the default setup works without a download: the built-in
+reader reads, and *Automatic* image preparation has its two models.  Everything else — spaCy, the Ollama models — stays a download the Setup Assistant
 offers, because those are large and only some teachers switch them on.
 
 The files are the ones pinned in ``teachers_teammate/domain/local_models.py``: same revision,

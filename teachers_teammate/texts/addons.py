@@ -1,20 +1,13 @@
-"""What the Add-ons page says: the reading engine, its downloads and an install.
+"""What the Add-ons page says: the reading engine, a download and an install.
 
 The Add-ons page, the installer dialog and the readiness line read their wording here: which
-reading engine is which, whether the built-in reader and the page models are downloaded, the
-status lines of an install, and the sentence for one that failed.
+reading engine is which, the status lines of an install, and the sentence for one that failed.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 
-from ..domain.local_models import (
-    HUGGING_FACE_HOST,
-    PAGE_MODELS_NOT_DOWNLOADED,
-    PAGE_MODELS_SIZE_LABEL,
-    READER_SIZE_LABEL,
-)
 from ..domain.ocr_engines import ENGINE_OLLAMA, ENGINE_PPOCR
 from ..exceptions import (
     AddonInstallError,
@@ -27,10 +20,6 @@ from .settings import WHERE_ADDONS
 TAB_LOCAL_MODELS = "AI models for this computer"
 TAB_ONLINE_SERVICES = "Online AI services"
 TAB_NAME_DETECTION = "Name detection"
-
-#: How the status line names the two downloads that come from this app.
-READER_PROGRESS_STATUS = "Built-in reader"
-PAGE_MODELS_PROGRESS_STATUS = "Page models"
 
 # ── The engines, the built-in reader and the page models ──────────────────────
 
@@ -52,26 +41,9 @@ OCR_ENGINE_HINTS = {
     ENGINE_OLLAMA: "Best for handwriting. Fast with a graphics card.",
     ENGINE_PPOCR: _READER_HINT,
 }
-READER_DOWNLOAD_LABEL = f"Download built-in reader ({READER_SIZE_LABEL})"
-READER_NOT_DOWNLOADED = "Not downloaded yet."
 DOWNLOADED_MARK = "✓ Downloaded"
-READER_DOWNLOADED = DOWNLOADED_MARK
 INCLUDED = "✓ Included"
 """What a row says when the app carries the files itself: nothing to download."""
-
-PAGE_MODELS_SKIPPED_NOTICE = (
-    "Turning and flattening pages is skipped: "
-    f"{PAGE_MODELS_NOT_DOWNLOADED} (--download-page-models)"
-)
-"""The one line a run prints when the automatic preparation has no page models."""
-
-PAGE_MODELS_LABEL = f"Page models — {PAGE_MODELS_SIZE_LABEL}"
-PAGE_MODELS_HINT = "Used by Automatic image preparation for any reading engine."
-PAGE_MODELS_MISSING_LINE = (
-    f"ⓘ Turning pages and flattening curved pages need the page models ({PAGE_MODELS_SIZE_LABEL})."
-)
-PAGE_MODELS_DOWNLOAD_BUTTON = "Download…"
-PAGE_MODELS_DOWNLOADED = DOWNLOADED_MARK
 
 # ── Model files on disk and a download ────────────────────────────────────────
 
@@ -84,9 +56,9 @@ def reader_model_mismatch(reason: str | None = None) -> str:
     return READER_MODEL_MISMATCH if reason is None else f"{READER_MODEL_MISMATCH} ({reason})"
 
 
-def models_not_downloaded(repo: str) -> str:
-    """Return what the app says about the model files of *repo* while they are missing."""
-    return f"The model files of {repo} are not downloaded yet."
+def app_files_missing(repo: str) -> str:
+    """Return what the app says when a model file it carries itself is not there."""
+    return f"The app's own model files ({repo}) are missing. Install the app again."
 
 
 def download_damaged(name: str) -> str:
@@ -199,8 +171,6 @@ ADDONS_ABORTED = "Aborted."
 ADDONS_VERB_INSTALL = "Installing"
 ADDONS_VERB_DOWNLOAD = "Downloading"
 ADDONS_ITEM_ADDONS = "the add-ons"
-ADDONS_ITEM_READER = "the built-in reader"
-ADDONS_ITEM_PAGE_MODELS = "the page models"
 ADDONS_ITEM_SPACY = "spaCy"
 ADDONS_ITEM_SPACY_MODEL = "the {language} model"
 ADDONS_ITEM_MULTILINGUAL = "multilingual"
@@ -316,9 +286,6 @@ DOWNLOAD_CANCELLED = "The download was cancelled."
 INSTALL_COMPLETE_LOG = "\n✓ Installation complete."
 MODEL_DOWNLOADED_LOG = "\n✓ Model downloaded."
 
-READER_DOWNLOAD_TITLE = "Download the built-in reader"
-PAGE_MODELS_DOWNLOAD_TITLE = "Download the page models"
-
 SPACY_DOWNLOAD_TITLE = "Download spaCy Model"
 SPACY_DOWNLOAD_INTRO = (
     "Select a spaCy NER model to download. The model will be used for "
@@ -328,12 +295,6 @@ SPACY_DOWNLOAD_INTRO = (
 )
 
 #: The Add-ons page's tabs and the fields of the models tab.
-READING_MODELS_INTRO = (
-    "The built-in reader reads pages on this computer, without a server. "
-    f"{_READER_HINT} Its model files, and the page models of the "
-    "automatic image preparation, come from PaddlePaddle (Apache-2.0)."
-)
-READER_ITEM_LABEL = f"Built-in reader (PP-OCR) — {READER_SIZE_LABEL}"
 NAME_DETECTION_GROUP = "Name detection"
 NAME_DETECTION_MODELS_GROUP = "Name detection models"
 NAME_DETECTION_INTRO = (
@@ -353,29 +314,6 @@ def privacy_install_intro() -> str:
     )
 
 
-def reader_intro() -> str:
-    """Return what the download dialog of the built-in reader says above the folder."""
-    return (
-        "The built-in reader reads pages on this computer, without a server. Its model "
-        f"files ({READER_SIZE_LABEL}, Apache-2.0, from PaddlePaddle) are downloaded once "
-        f"from {HUGGING_FACE_HOST} and kept in:"
-    )
-
-
-def page_models_intro() -> str:
-    """Return what the download dialog of the page models says above the folder."""
-    return (
-        "The automatic image preparation turns sideways pages and flattens curved ones with two "
-        f"small models ({PAGE_MODELS_SIZE_LABEL}, Apache-2.0, from PaddlePaddle). They are "
-        f"downloaded once from {HUGGING_FACE_HOST} and kept in:"
-    )
-
-
-def saved_in(path: str) -> str:
-    """Return the line under a download that names where the files are kept."""
-    return f"Saved in: {path}"
-
-
 def megabytes(done: int, total: int) -> str:
     """Return a download's progress in megabytes: ``"1.2 / 3.4 MB"``."""
     return f"{done / 1_000_000:.1f} / {total / 1_000_000:.1f} MB"
@@ -387,10 +325,6 @@ LOG_UPDATING = "Installing the add-ons again…"
 LOG_UPDATED = "✓ Add-ons updated."
 LOG_PIP_DONE = "✓ pip install complete."
 LOG_SPACY_DONE = "✓ spaCy model downloaded."
-LOG_READER_START = "Downloading the built-in reader…"
-LOG_READER_DONE = "✓ Built-in reader downloaded."
-LOG_PAGE_MODELS_START = "Downloading the page models…"
-LOG_PAGE_MODELS_DONE = "✓ Page models downloaded."
 LOG_OLLAMA_DONE = "✓ Ollama model pulled."
 
 

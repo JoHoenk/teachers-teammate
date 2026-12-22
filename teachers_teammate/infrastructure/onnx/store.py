@@ -1,13 +1,13 @@
-"""The folder of downloaded model files, and the download into it.
+"""The model files the app runs itself: the ones it carries, and the folder it downloads into.
 
-Downloads happen only when the teacher asks for them (Add-ons, the fix button, the Setup
-Assistant, ``--download-reader``); nothing here is called at start-up.  Every file is checked
-against the size and SHA-256 pinned in :mod:`teachers_teammate.domain.local_models` before it
-becomes visible under its final name.
+Every install carries the reader and the page models (``teachers_teammate/_models``: the wheel
+holds them, and a source checkout fetches them once with ``tools/build/fetch_models.py``).  A
+model the bundle holds counts as installed, so nothing is downloaded and nothing is written next
+to the program files.
 
-The installed app carries the reader and the page models itself (``teachers_teammate/_models``,
-fetched at build time by ``tools/build/fetch_models.py``).  A model the bundle holds counts as
-installed, so nothing is downloaded and nothing is written next to the program files.
+What the app does not carry is downloaded only when the teacher asks for it, and every file is
+checked against the size and SHA-256 pinned in
+:mod:`teachers_teammate.domain.local_models` before it becomes visible under its final name.
 """
 
 from __future__ import annotations
@@ -24,14 +24,20 @@ import threading
 from typing import Any
 
 from ... import __version__
-from ...domain.local_models import HUGGING_FACE_HOST, LocalModel, ModelFile
+from ...domain.local_models import (
+    HUGGING_FACE_HOST,
+    MODEL_MARKER,
+    LocalModel,
+    ModelFile,
+    model_folder,
+)
 from ...exceptions import ModelDownloadCancelledError, ModelDownloadError, ModelMissingError
 from ...messages import (
+    app_files_missing,
     download_cancelled,
     download_damaged,
     download_too_large,
     kind_of,
-    models_not_downloaded,
 )
 from ..storage_root import app_data_folder
 
@@ -40,7 +46,6 @@ _logger = logging.getLogger(__name__)
 MODELS_DIR_ENV = "TEACHERS_TEAMMATE_MODELS_DIR"
 """Tests and developers point the models folder elsewhere with this variable."""
 
-_MARKER = ".verified"
 _CHUNK = 1024 * 1024
 _TIMEOUT = (10, 60)
 
@@ -75,13 +80,15 @@ def default_models_dir() -> Path:
 def default_bundled_models_dir() -> Path | None:
     """Return the folder of the model files that ship with the app, or ``None``.
 
-    Only a frozen build has them: the spec adds ``teachers_teammate/_models`` to the bundle, and
-    a source checkout downloads its models like any other.
+    The frozen build has them beside the program (the spec adds ``teachers_teammate/_models``),
+    and so does a wheel (and a source checkout after ``tools/build/fetch_models.py``): the same
+    folder inside the package.  A folder that is not there is no bundle.
     """
     meipass = getattr(sys, "_MEIPASS", None)
-    if meipass is None:
-        return None
-    return Path(meipass) / "teachers_teammate" / "_models"
+    if meipass is not None:
+        return Path(meipass) / "teachers_teammate" / "_models"
+    package = Path(__file__).resolve().parents[2] / "_models"
+    return package if package.is_dir() else None
 
 
 class ModelStore:
@@ -110,20 +117,15 @@ class ModelStore:
         """Return the folder that holds all model sets."""
         return self._root
 
-    @staticmethod
-    def _relative(model: LocalModel) -> Path:
-        """Return where *model* sits below a models folder."""
-        return Path(model.repo.split("/")[-1]) / model.revision
-
     def folder(self, model: LocalModel) -> Path:
         """Return the download folder of *model* (it may not exist yet)."""
-        return self._root / self._relative(model)
+        return self._root / model_folder(model)
 
     def bundled_folder(self, model: LocalModel) -> Path | None:
         """Return the folder *model* ships in, or ``None`` when the app does not carry it."""
         if self._bundled_root is None:
             return None
-        folder = self._bundled_root / self._relative(model)
+        folder = self._bundled_root / model_folder(model)
         return folder if folder.is_dir() else None
 
     def bundled_missing(self, models: Iterable[LocalModel]) -> list[LocalModel]:
@@ -161,7 +163,7 @@ class ModelStore:
     @staticmethod
     def _complete(folder: Path, model: LocalModel) -> bool:
         """Return whether *folder* holds every file of *model* at its pinned size."""
-        if not (folder / _MARKER).is_file():
+        if not (folder / MODEL_MARKER).is_file():
             return False
         for file in model.files:
             try:
@@ -196,7 +198,7 @@ class ModelStore:
         """
         folder = self._installed_folder(model)
         if folder is None:
-            raise ModelMissingError(models_not_downloaded(model.repo))
+            raise ModelMissingError(app_files_missing(model.repo))
         return folder / name
 
     # ── download ──────────────────────────────────────────────────────────
@@ -240,7 +242,7 @@ class ModelStore:
                     self._fetch(model.url(file), file, target, report, cancel)
                     done += file.size
                 try:
-                    (folder / _MARKER).write_text(model.revision, encoding="utf-8")
+                    (folder / MODEL_MARKER).write_text(model.revision, encoding="utf-8")
                 except OSError as exc:
                     raise ModelDownloadError(_not_writable(folder, exc)) from exc
                 _logger.info("Downloaded %s (%s)", model.repo, model.short_revision)

@@ -15,7 +15,6 @@ from .messages import render
 NOTHING_TO_READ = (
     "Text recognition is switched off, and none of these files has text to use without it."
 )
-READER_MODEL_MISSING = "The built-in reader is not downloaded yet."
 NO_OLLAMA_MODEL = "No model is downloaded in Ollama yet."
 PRIVACY_ADDON_MISSING = "spaCy is not installed. Install it under Add-ons in the app."
 ADDONS_OUTDATED = "The add-ons need an update after the app update."
@@ -54,7 +53,6 @@ def models_missing(models: tuple[str, ...]) -> str:
 #: The sentence of each issue that is one fixed sentence or one template.
 _SENTENCES: dict[IssueKind, str] = {
     IssueKind.NOTHING_TO_READ: NOTHING_TO_READ,
-    IssueKind.READER_MODEL_MISSING: READER_MODEL_MISSING,
     IssueKind.NO_OLLAMA_MODEL: NO_OLLAMA_MODEL,
     IssueKind.PRIVACY_ADDON_MISSING: PRIVACY_ADDON_MISSING,
     IssueKind.ADDONS_OUTDATED: ADDONS_OUTDATED,

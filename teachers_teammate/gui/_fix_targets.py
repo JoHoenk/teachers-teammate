@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from ..domain.install_item import READER_ITEM, SPACY_ITEM, InstallItem, InstallKind
+from ..domain.install_item import SPACY_ITEM, InstallItem, InstallKind
 from ..domain.requirements import IssueKind, RequirementIssue
 from ..domain.stages import Stage
 from ..texts import addons, fixes
@@ -25,7 +25,6 @@ from .settings._page import (
     FOCUS_OCR,
     FOCUS_ONLINE_SERVICES,
     FOCUS_PROOFREADING_KEY,
-    FOCUS_READING_MODELS,
     FOCUS_REVIEW_KEY,
     SettingsPage,
 )
@@ -69,12 +68,6 @@ class Fix:
     #: A short sentence for the readiness line.
     line: str
     actions: tuple[FixAction, ...]
-
-
-def _reader_fix() -> Fix:
-    """Return the fix for missing reader model files: download them on the Add-ons page."""
-    download = FixAction(fixes.DOWNLOAD, SettingsPage.ADDONS, FOCUS_READING_MODELS, (READER_ITEM,))
-    return Fix(fixes.READER_MISSING, (download,))
 
 
 def found_server_fix(where: str, url: str) -> Fix:
@@ -190,8 +183,6 @@ def fix_for(
     general = _general_fix(issue)
     if general is not None:
         return general
-    if kind is IssueKind.READER_MODEL_MISSING:
-        return _reader_fix()
     ollama = _ollama_fix(issue)
     if ollama is not None:
         return ollama

@@ -632,78 +632,9 @@ def test_a_method_of_the_old_preparation_loads_as_automatic(scan_page) -> None:
     assert scan_page.values()["preprocess_method"] == "auto"
 
 
-def _download_line(scan_page):
-    """Return the row with the page models' download line."""
-    return scan_page._controls._page_models_row
-
-
 @pytest.mark.gui
-def test_the_download_line_shows_only_under_automatic_while_the_models_are_missing(qtbot) -> None:
-    """
-    Given  a service without the page models
-    When   the preparation is Automatic, then Original page, and then the models are downloaded
-    Then   the line with the Download… button shows only under Automatic while they are missing
-    """
-    service = DummyAppService()
-    service.page_models_present = False
-    page = ScanQualityPage(settings_context(service))
-    qtbot.addWidget(page)
-    page.show()
-
-    assert _download_line(page).isVisibleTo(page)
-    page.load({"preprocess_method": "none"})
-    assert not _download_line(page).isVisibleTo(page)
-    page.load({"preprocess_method": "auto"})
-    assert _download_line(page).isVisibleTo(page)
-    service.page_models_present = True
-    page._controls.refresh_page_models()
-    assert not _download_line(page).isVisibleTo(page)
-
-
 @pytest.mark.gui
-def test_the_download_line_is_hidden_when_the_models_are_there(scan_page) -> None:
-    """
-    Given  a service whose page models are downloaded
-    When   the Scan quality page is shown under Automatic
-    Then   there is no download line
-    """
-    assert not _download_line(scan_page).isVisibleTo(scan_page)
-
-
 @pytest.mark.gui
-def test_the_download_button_opens_the_page_models_dialog_and_hides_the_line(
-    qtbot, monkeypatch
-) -> None:
-    """
-    Given  a service without the page models and the Scan quality page under Automatic
-    When   Download… is pressed and the dialog reports that the download finished
-    Then   the page tells the window the add-on was installed, and the line goes away
-    """
-    from teachers_teammate.domain.local_models import PAGE_MODELS_ADDON_ID  # noqa: PLC0415
-    from teachers_teammate.gui import _addon_installer_dialog  # noqa: PLC0415
-
-    service = DummyAppService()
-    service.page_models_present = False
-    page = ScanQualityPage(settings_context(service))
-    qtbot.addWidget(page)
-    page.show()
-    installed: list[str] = []
-    page.addon_installed.connect(installed.append)
-
-    def fake_exec(dialog) -> int:
-        service.page_models_present = True
-        dialog.downloaded.emit()
-        return 0
-
-    monkeypatch.setattr(_addon_installer_dialog.PageModelsDownloadDialog, "exec", fake_exec)
-    button = next(b for b in page.findChildren(QPushButton) if b.text() == "Download…")
-
-    button.click()
-
-    assert installed == [PAGE_MODELS_ADDON_ID]
-    assert not _download_line(page).isVisibleTo(page)
-
-
 @pytest.mark.gui
 def test_preview_is_requested_through_the_window(scan_page) -> None:
     """

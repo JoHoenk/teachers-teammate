@@ -5,12 +5,7 @@ from __future__ import annotations
 import pytest
 from PySide6.QtWidgets import QPushButton
 
-from teachers_teammate.domain.install_item import (
-    READER_ITEM,
-    SPACY_ITEM,
-    InstallItem,
-    InstallKind,
-)
+from teachers_teammate.domain.install_item import SPACY_ITEM, InstallItem, InstallKind
 from teachers_teammate.domain.requirements import IssueKind, RequirementIssue
 from teachers_teammate.gui._dependency_guard_dialog import DependencyGuardDialog
 from teachers_teammate.gui._fix_targets import (
@@ -37,7 +32,6 @@ from teachers_teammate.gui.settings._page import (
     FOCUS_OCR,
     FOCUS_ONLINE_SERVICES,
     FOCUS_PROOFREADING_KEY,
-    FOCUS_READING_MODELS,
     FOCUS_REVIEW_KEY,
     FOCUS_SERVER,
     SettingsPage,
@@ -83,20 +77,6 @@ def test_fix_for_a_refused_recognition_offers_the_model_choice() -> None:
 
     assert fix.line == fixes_text.OCR_NOT_ALLOWED
     assert fix.actions == (FixAction(fixes_text.CHOOSE_MODEL, SettingsPage.AI_MODELS, FOCUS_OCR),)
-
-
-def test_fix_for_a_missing_reader_offers_the_download() -> None:
-    """
-    Given  the built-in reader whose model files are not downloaded
-    When   its fix is asked
-    Then   the line says so and "Download…" opens the Reading models tab with the reader ticked
-    """
-    fix = _fix("ocr", RequirementIssue(IssueKind.READER_MODEL_MISSING))
-
-    assert fix.line == fixes_text.READER_MISSING
-    assert fix.actions == (
-        FixAction("Download…", SettingsPage.ADDONS, FOCUS_READING_MODELS, preselect=(READER_ITEM,)),
-    )
 
 
 def test_fix_for_an_unreachable_ollama_offers_retry_and_finding_the_server() -> None:

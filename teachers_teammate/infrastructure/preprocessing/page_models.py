@@ -3,8 +3,8 @@
 Both are PaddlePaddle's ONNX exports, run by OpenCV's DNN module through the same
 :class:`~teachers_teammate.infrastructure.onnx.runner.OnnxNet` seam the built-in reader uses.
 The resize and normalisation are the values in each model's own ``inference.yml``; the model
-files come from the :class:`~teachers_teammate.infrastructure.onnx.store.ModelStore` and are never
-downloaded here (only on request: Add-ons, the fix button, ``--download-page-models``).
+files come from the :class:`~teachers_teammate.infrastructure.onnx.store.ModelStore`, which the
+app carries itself.
 
 * **doc_ori** (PP-LCNet_x1_0_doc_ori) names how far a page is turned: 0, 90, 180 or 270°.
 * **UVDoc** takes a photo of a page and returns the page flattened, at the size it was given.
@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 import cv2
 import numpy as np
 
-from ...domain.local_models import DOC_ORI, PAGE_MODELS_NOT_DOWNLOADED, UVDOC
+from ...domain.local_models import DOC_ORI, UVDOC
 from ..onnx.runner import CvDnnNet, OnnxNet
 from .identity import available_page_steps
 
@@ -77,12 +77,14 @@ class PageModels:
         self._noted = False
 
     def note_missing(self) -> None:
-        """Say once per run (info log, not once per page) that the model steps are skipped."""
+        """Say once per run (a warning, not once per page) that the model steps are skipped."""
         if self._noted:
             return
         self._noted = True
-        _logger.info(
-            "Turning and flattening pages is skipped for this run: %s", PAGE_MODELS_NOT_DOWNLOADED
+        _logger.warning(
+            "Turning and flattening pages is skipped for this run: the app's page model files "
+            "are missing. A source checkout fetches them with tools/build/fetch_models.py; "
+            "otherwise install the app again."
         )
 
     def orientation(self, image: Any) -> tuple[int, float]:

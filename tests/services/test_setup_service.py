@@ -75,7 +75,6 @@ def test_the_setup_plan_comes_from_the_facts_and_the_ratings() -> None:
             setup._anonymization, "spacy_model_for_language", return_value="de_core_news_sm"
         ),
         patch.object(setup._providers, "missing_provider_package", return_value=None),
-        patch.object(setup._reader, "page_models_installed", return_value=False),
         patch.object(setup._recommendations, "rate_ollama_models", side_effect=rate),
         patch(
             f"{_SETUP}.best_model",
@@ -89,7 +88,6 @@ def test_the_setup_plan_comes_from_the_facts_and_the_ratings() -> None:
     assert plan.settings["correction_model"] == "gemma4:e4b"
     assert plan.batch["recognition_enabled"] is True
     assert [download.name for download in plan.downloads] == [
-        "page_models",
         "qwen2.5vl:7b",
         "gemma4:e4b",
     ]
@@ -148,7 +146,6 @@ def test_the_plan_and_the_model_choices_are_made_from_one_set_of_facts() -> None
             setup._anonymization, "spacy_model_for_language", return_value="de_core_news_sm"
         ),
         patch.object(setup._providers, "missing_provider_package", return_value=None),
-        patch.object(setup._reader, "page_models_installed", return_value=False),
         patch.object(setup._recommendations, "rate_ollama_models", side_effect=rate),
         patch(f"{_SETUP}.best_model", return_value="gemma4:e4b"),
         patch.object(setup._ollama, "free_disk_gb", return_value=100.0),

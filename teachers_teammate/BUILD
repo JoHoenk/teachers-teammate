@@ -488,7 +488,6 @@ _GUI_SRCS = [
     "gui/settings/addons/_name_detection_tab.py",
     "gui/settings/addons/_ollama_models_tab.py",
     "gui/settings/addons/_providers_tab.py",
-    "gui/settings/addons/_reading_models_tab.py",
     "gui/settings/addons/_update_banner.py",
     "gui/setup/__init__.py",
     "gui/setup/_assistant.py",
@@ -813,6 +812,51 @@ genrule(
     ]),
 )
 
+# The model files every install carries: the built-in reader's two sets and the page models'.
+# Sizes and hashes live only in domain/local_models.py, which place_models checks each file
+# against. The srcs name the downloads in that module's order, and the outs repeat the folder
+# each model lands in, because a genrule declares its outputs.
+genrule(
+    name = "wheel_models",
+    srcs = [
+        "@ppocr_small_det_onnx//file",
+        "@ppocr_small_det_yml//file",
+        "@ppocr_small_rec_onnx//file",
+        "@ppocr_small_rec_yml//file",
+        "@doc_ori_onnx//file",
+        "@doc_ori_yml//file",
+        "@uvdoc_onnx//file",
+        "@uvdoc_yml//file",
+    ],
+    outs = [
+        "_models/PP-OCRv6_small_det_onnx/28fe5895c24fd108c19eb3e8479f4ab385fbfc62/inference.onnx",
+        "_models/PP-OCRv6_small_det_onnx/28fe5895c24fd108c19eb3e8479f4ab385fbfc62/inference.yml",
+        "_models/PP-OCRv6_small_det_onnx/28fe5895c24fd108c19eb3e8479f4ab385fbfc62/.verified",
+        "_models/PP-OCRv6_small_rec_onnx/b8f84f0b80c529de40b4fbb3544b84fa7233a513/inference.onnx",
+        "_models/PP-OCRv6_small_rec_onnx/b8f84f0b80c529de40b4fbb3544b84fa7233a513/inference.yml",
+        "_models/PP-OCRv6_small_rec_onnx/b8f84f0b80c529de40b4fbb3544b84fa7233a513/.verified",
+        "_models/PP-LCNet_x1_0_doc_ori_onnx/7330ab7039123e46af2dc03154b9969aa412c61d/inference.onnx",
+        "_models/PP-LCNet_x1_0_doc_ori_onnx/7330ab7039123e46af2dc03154b9969aa412c61d/inference.yml",
+        "_models/PP-LCNet_x1_0_doc_ori_onnx/7330ab7039123e46af2dc03154b9969aa412c61d/.verified",
+        "_models/UVDoc_onnx/3bcf535371727d11e783101f79a504c68848aae3/inference.onnx",
+        "_models/UVDoc_onnx/3bcf535371727d11e783101f79a504c68848aae3/inference.yml",
+        "_models/UVDoc_onnx/3bcf535371727d11e783101f79a504c68848aae3/.verified",
+    ],
+    cmd = " ".join([
+        "$(execpath //tools/build:place_models)",
+        "$(RULEDIR)/_models",
+        "$(location @ppocr_small_det_onnx//file)",
+        "$(location @ppocr_small_det_yml//file)",
+        "$(location @ppocr_small_rec_onnx//file)",
+        "$(location @ppocr_small_rec_yml//file)",
+        "$(location @doc_ori_onnx//file)",
+        "$(location @doc_ori_yml//file)",
+        "$(location @uvdoc_onnx//file)",
+        "$(location @uvdoc_yml//file)",
+    ]),
+    tools = ["//tools/build:place_models"],
+)
+
 # What the wheel carries besides Python files: the assets the GUI loads and the help pages. An
 # explicit list, not a glob: assets/ also gets the generated .ico/.icns on a build machine.
 # (The license inventory copy and the licenses page are read by the Add-ons page and the About
@@ -826,6 +870,7 @@ filegroup(
         "assets/third_party_inventory.csv",
         "assets/third_party_licenses.txt",
         ":wheel_docs",
+        ":wheel_models",
     ],
 )
 

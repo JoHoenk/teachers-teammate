@@ -203,14 +203,10 @@ DONE_TITLE_PROBLEMS = "Set up — some downloads failed"
 DONE_NOTHING = "Nothing to download — everything is in place."
 DONE_SPEED_WAITING = "The speed test starts when the proofreading model has arrived."
 DONE_OVERALL = "{done} of {total} downloads"
-DONE_PURPOSE_READER = "Reading model"
 DONE_PURPOSE_READING = "Reading handwriting"
-DONE_PURPOSE_PAGE_MODELS = "Page models"
 DONE_PURPOSE_PROOFREADING = "Proofreading"
 DONE_PURPOSE_NAMES = "Name detection"
 DONE_PURPOSE_ADDON = "Add-on"
-DONE_NAME_READER = "built-in reader"
-DONE_NAME_PAGE_MODELS = "turn and flatten pages"
 DONE_TEXT = "The downloads run in the background; the main window shows how far they are."
 DONE_DOWNLOADS_TITLE = "Downloads"
 DONE_SPEED_TITLE = "Speed on this computer"
@@ -223,7 +219,6 @@ DONE_DONE = "✓ done"
 DONE_FAILED = "✗ {message}"
 DONE_PROGRESS = "↓ {done:.1f} of {total:.1f} GB"
 DONE_PROGRESS_MB = "↓ {done:.0f} of {total:.0f} MB"
-READER_NAME = "ppocr"  # the name of the reader's download row (``PlannedDownload.name``)
 DONE_SELECT = "Select documents…"
 DONE_SELECT_TOOLTIP = "Close this window and choose the folder with your students' work."
 
@@ -242,8 +237,6 @@ STEP_NAMES: dict[str, str] = {
 }
 
 CLASSES_NAME = "Your classes"
-PAGE_MODELS_NAME = "Page models"
-PAGE_MODELS_DETAIL = "turn and flatten photographed pages"
 
 ROW_DOWNLOADED = "✓ downloaded"
 ROW_INSTALLED = "✓ installed"

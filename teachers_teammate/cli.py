@@ -23,7 +23,7 @@ from pathlib import Path
 import sys
 
 from . import __version__
-from .application.ai_resources import ProviderService, ReaderService
+from .application.ai_resources import ProviderService
 from .application.data_flow import DataFlowService
 from .application.run import RunChecks, RunPreflight, RunService
 from .application.settings import SettingsService
@@ -35,7 +35,7 @@ from .domain.pdf_text_layer import PDF_TEXT_LAYER_MODES
 from .domain.providers import OLLAMA_PROVIDER, default_model
 from .domain.run_events import RemarkKind, RunEvent
 from .domain.stages import Stage
-from .exceptions import ConfigFileNotFoundError, ConfigFileParseError, ModelDownloadError
+from .exceptions import ConfigFileNotFoundError, ConfigFileParseError
 from .messages import message_of
 from .settings_schema import (
     CONTEXT_SETTINGS,
@@ -46,7 +46,6 @@ from .settings_schema import (
     LoadedSettings,
     LogDetail,
 )
-from .texts import addons as addon_text
 from .texts import check as check_text
 from .texts import cli as cli_text
 from .texts import dialogs as dlg
@@ -63,8 +62,6 @@ class CliServices:
     """The LLM providers: what each is, and the environment key it reads."""
     settings: SettingsService
     """The settings file a teacher saved: which one this start reads, and what it holds."""
-    reader: ReaderService
-    """Text recognition: the models a command downloads before a run."""
     run: RunService
     """The run: the files it is given, and the summary it leaves."""
     run_checks: RunChecks
@@ -386,18 +383,6 @@ def _add_ocr_args(parser: argparse.ArgumentParser) -> None:
         help=cli_text.HELP_OCR_ENGINE,
     )
     ocr_grp.add_argument(
-        "--download-reader",
-        action="store_true",
-        default=False,
-        help=cli_text.HELP_DOWNLOAD_READER,
-    )
-    ocr_grp.add_argument(
-        "--download-page-models",
-        action="store_true",
-        default=False,
-        help=cli_text.HELP_DOWNLOAD_PAGE_MODELS,
-    )
-    ocr_grp.add_argument(
         "-l",
         "--language",
         default=DEFAULTS["language"],
@@ -566,63 +551,14 @@ def _print_data_flow(flow: DataFlow) -> None:
         print(line, file=sys.stderr)
 
 
-def _download_models(
-    download: Callable[[Callable[[int, int], None]], None], name: str, ready: str
-) -> int:
-    """Run *download* with a progress line on stderr; return the exit code.
-
-    *name* is what the progress line says is downloading, *ready* the sentence on success.
-    """
-
-    def progress(done: int, total: int) -> None:
-        if total:
-            print(
-                cli_text.downloading(name, done, total),
-                end="",
-                file=sys.stderr,
-                flush=True,
-            )
-
-    try:
-        download(progress)
-    except ModelDownloadError as exc:
-        print(file=sys.stderr)
-        print(dlg.cli_error(str(message_of(exc))), file=sys.stderr)
-        return 1
-    print(file=sys.stderr)
-    print(ready, file=sys.stderr)
-    return 0
-
-
-def _download_reader(service: CliServices) -> int:
-    """Download the built-in reader with a progress line on stderr; return the exit code."""
-    return _download_models(service.reader.download_reader, cli_text.READER, cli_text.READER_READY)
-
-
-def _download_page_models(service: CliServices) -> int:
-    """Download the page models with a progress line on stderr; return the exit code."""
-    return _download_models(
-        service.reader.download_page_models, cli_text.PAGE_MODELS, cli_text.PAGE_MODELS_READY
-    )
-
-
-def _download_only(args: argparse.Namespace, service: CliServices) -> int | None:
-    """Run the download the flags ask for and return its exit code; ``None`` if none was asked."""
-    if args.download_reader:
-        return _download_reader(service)
-    if args.download_page_models:
-        return _download_page_models(service)
-    return None
-
-
 def _preflight_exit(
     preflight: RunPreflight, service: CliServices, *, ignore_memory_check: bool
 ) -> int | None:
     """Print what the preflight found on stderr; return the exit code, or ``None`` to go on.
 
     A blocker stops the run and names the way to fix it; a memory shortfall stops it unless
-    *ignore_memory_check* says the teacher decided otherwise; the page models, the skipped
-    scans and a wait for Ollama are notices before a run that goes ahead.
+    *ignore_memory_check* says the teacher decided otherwise; the skipped scans and a wait for
+    Ollama are notices before a run that goes ahead.
     """
     blocker = preflight.blocker
     if blocker is not None:
@@ -640,8 +576,6 @@ def _preflight_exit(
             print(cli_text.IGNORE_MEMORY_CHECK_HINT, file=sys.stderr)
             return 1
         print(dlg.cli_warning(shortfall), file=sys.stderr)
-    if preflight.page_models_skipped:
-        print(addon_text.PAGE_MODELS_SKIPPED_NOTICE, file=sys.stderr)
     wait = check_text.wait_detail_text(preflight.ollama_wait)
     if wait:
         print(wait, file=sys.stderr)
@@ -702,10 +636,6 @@ def run_cli(
 
     # ── Full parse: CLI values override file defaults ───────────────────────
     args = _parse_args(providers, loaded.values, argv)
-
-    download_exit = _download_only(args, service)
-    if download_exit is not None:
-        return download_exit
 
     # Provider validation: argparse does not check a default taken from the settings file.
     valid_providers = frozenset(providers)

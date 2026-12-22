@@ -1,11 +1,11 @@
-"""Settings → Add-ons: install AI models for this computer, the reader, services and models.
+"""Settings → Add-ons: install AI models for this computer, services and name models.
 
 Each downloadable category lives on its own tab (:mod:`.addons`); a shared log and a single
 "Install / Download Selected" button act across all tabs.  The "AI models for this computer"
 tab is first: it groups the curated catalog into reading and writing models and ticks the best
 models for the user's computer (see :mod:`teachers_teammate.domain.model_catalog`).
 
-This module holds what belongs to the page as a whole: the four tabs, the page protocol (title,
+This module holds what belongs to the page as a whole: the three tabs, the page protocol (title,
 closing, deep links) and the installation check that tells every tab what is there.  What
 happens here happens at once: Cancel does not undo an install.  Ollama pulls belong to the
 main window's download manager and keep running when the window closes; a pip install or a
@@ -22,19 +22,12 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QPushButton, QTabWidget, QVBoxLayout, QWidget
 
 from ...domain.hardware_profile import HardwareProfileSetting, profile_setting
-from ...domain.install_item import (
-    PAGE_MODELS_ITEM,
-    READER_ITEM,
-    UPDATE_ADDONS_ITEM,
-    InstallItem,
-    InstallKind,
-)
+from ...domain.install_item import UPDATE_ADDONS_ITEM, InstallItem, InstallKind
 from ...domain.ollama_address import normalize_ollama_url
 from ...settings_schema import DEFAULTS, normalize_saved_ollama_url
 from ...texts import addons as txt
 from ...texts import dialogs as dlg
 from ...texts import settings as st
-from ...texts.settings import TAB_READING_MODELS
 from .._background import LatestTask
 from .._install_round import InstallRound
 from ._page import (
@@ -42,7 +35,6 @@ from ._page import (
     FOCUS_LOCAL_MODELS,
     FOCUS_NAME_DETECTION,
     FOCUS_ONLINE_SERVICES,
-    FOCUS_READING_MODELS,
     SettingsContext,
     SettingsPage,
     SettingsPageBase,
@@ -53,7 +45,6 @@ from .addons import (
     NameDetectionTab,
     OllamaModelsTab,
     ProvidersTab,
-    ReadingModelsTab,
     UpdateBanner,
     detect_installed,
     is_model_tag,
@@ -83,11 +74,9 @@ class AddonsPage(SettingsPageBase):
     TAB_LOCAL_MODELS = 0
     TAB_ONLINE_SERVICES = 1
     TAB_NAME_DETECTION = 2
-    TAB_READING_MODELS = 3
 
     _FOCUS_TABS: ClassVar[dict[str, int]] = {
         FOCUS_LOCAL_MODELS: TAB_LOCAL_MODELS,
-        FOCUS_READING_MODELS: TAB_READING_MODELS,
         FOCUS_ONLINE_SERVICES: TAB_ONLINE_SERVICES,
         FOCUS_NAME_DETECTION: TAB_NAME_DETECTION,
     }
@@ -105,7 +94,6 @@ class AddonsPage(SettingsPageBase):
         self._round = InstallRound(
             context.addons,
             context.anonymization,
-            context.reader,
             context.ollama,
             context.pull_manager,
             self,
@@ -130,16 +118,13 @@ class AddonsPage(SettingsPageBase):
         )
         self.providers = ProvidersTab(context.ai.providers, context.addons)
         self.name_detection = NameDetectionTab(context.addons)
-        self.reading_models = ReadingModelsTab(context.reader)
         self._tabs.addTab(self.ollama_models, txt.TAB_LOCAL_MODELS)
         self._tabs.addTab(self.providers, txt.TAB_ONLINE_SERVICES)
         self._tabs.addTab(self.name_detection, txt.TAB_NAME_DETECTION)
-        self._tabs.addTab(self.reading_models, TAB_READING_MODELS)
 
         self.status = InstallStatusPane(
             self._round,
             [
-                self.reading_models.step_label,
                 self.providers.step_label,
                 self.name_detection.step_label,
             ],
@@ -190,11 +175,8 @@ class AddonsPage(SettingsPageBase):
         pip_packages = self._collect_pip_packages()
         spacy_models = self.name_detection.spacy_models()
         ollama_models = self.ollama_models.checked_models()
-        items = self.reading_models.checked_items()
-        reader = READER_ITEM in items
-        page_models = PAGE_MODELS_ITEM in items
 
-        if not any((pip_packages, spacy_models, ollama_models, reader, page_models)):
+        if not any((pip_packages, spacy_models, ollama_models)):
             return
 
         if ollama_models and not self.ollama_models.confirm_too_large(ollama_models):
@@ -202,17 +184,11 @@ class AddonsPage(SettingsPageBase):
 
         steps = [InstallItem(InstallKind.PACKAGE, name) for name in pip_packages]
         steps += [InstallItem(InstallKind.SPACY, model) for model in spacy_models]
-        if reader:
-            steps.append(READER_ITEM)
-        if page_models:
-            steps.append(PAGE_MODELS_ITEM)
         steps += [InstallItem(InstallKind.OLLAMA, tag) for tag in ollama_models]
         self.status.begin_round(steps)
         started = self._round.start(
             packages=pip_packages,
             spacy_models=spacy_models,
-            reader=reader,
-            page_models=page_models,
             ollama_models=ollama_models,
             ollama_url=self._ollama_url,
         )
@@ -275,7 +251,6 @@ class AddonsPage(SettingsPageBase):
     def _on_detection_done(self, detected: DetectedAddons) -> None:
         """Hand what is installed to every tab, then tick what a deep link asked for."""
         self.status.set_idle(txt.ADDONS_DETECTED)
-        self.reading_models.mark_installed(detected.installed)
         self.providers.mark_installed(detected.installed)
         self.name_detection.mark_installed(detected.installed)
         self.ollama_models.mark_installed(detected)
@@ -284,7 +259,7 @@ class AddonsPage(SettingsPageBase):
 
     def _tick_pending(self) -> None:
         """Tick what a deep link asked for, now that the installation check has answered."""
-        for tab in (self.reading_models, self.providers, self.name_detection, self.ollama_models):
+        for tab in (self.providers, self.name_detection, self.ollama_models):
             tab.tick_preselect()
 
     # ── page protocol ────────────────────────────────────────────────────────────
@@ -312,20 +287,13 @@ class AddonsPage(SettingsPageBase):
         tab = self._FOCUS_TABS.get(focus)
         if any(item.kind is InstallKind.PROVIDER for item in preselect):
             tab = self.TAB_ONLINE_SERVICES
-        elif any(item.kind in (InstallKind.READER, InstallKind.PAGE_MODELS) for item in preselect):
-            tab = self.TAB_READING_MODELS
         elif tab is None and any(is_model_tag(item) for item in preselect):
             tab = self.TAB_LOCAL_MODELS
         if tab is not None:
             self._tabs.setCurrentIndex(tab)
         # Each tab picks its own entries out of the list: a package can be an online service's
         # and one of the name detector's at once, and only the tab knows how it is shown.
-        for page in (
-            self.reading_models,
-            self.providers,
-            self.name_detection,
-            self.ollama_models,
-        ):
+        for page in (self.providers, self.name_detection, self.ollama_models):
             page.preselect(preselect)
         # The boxes of packages and model files need no answer from the Ollama server, so they
         # are ticked at once: the detection also asks that server, and with Ollama missing or

@@ -9,11 +9,14 @@ differently.
 from __future__ import annotations
 
 from dataclasses import dataclass
-import math
+from pathlib import Path
 
 HUGGING_FACE_HOST = "huggingface.co"
 """The one host the files come from; named in the download error so an IT department knows what
 to allow."""
+
+MODEL_MARKER = ".verified"
+"""The file that makes a model folder complete: the revision the files passed their check with."""
 
 
 @dataclass(frozen=True)
@@ -48,6 +51,14 @@ class LocalModel:
     def url(self, file: ModelFile) -> str:
         """Return the download address of *file* at the pinned revision."""
         return f"https://{HUGGING_FACE_HOST}/{self.repo}/resolve/{self.revision}/{file.name}"
+
+
+def model_folder(model: LocalModel) -> Path:
+    """Return where *model* sits below a models folder, the bundle and the download folder alike.
+
+    Example: ``PP-OCRv6_small_det_onnx/28fe5895c24fd108c19eb3e8479f4ab385fbfc62``.
+    """
+    return Path(model.repo.split("/")[-1]) / model.revision
 
 
 PPOCR_SMALL_DET = LocalModel(
@@ -127,21 +138,6 @@ UVDOC = LocalModel(
 PAGE_MODELS: tuple[LocalModel, ...] = (DOC_ORI, UVDOC)
 """The page models of the automatic image preparation: turn, then flatten."""
 
-PAGE_MODELS_ADDON_ID = "page_models"
-"""What the "installed" signals of the GUI call the page models (the add-on id)."""
-
-PAGE_MODELS_DOWNLOAD_COMMAND = "teachers-teammate --download-page-models"
-"""The command line that downloads the page models."""
-
-PAGE_MODELS_SIZE_LABEL = "39 MB"
-"""The page models' download size as teachers read it (``sum(m.size)`` is 38,473,315 bytes)."""
-
-PAGE_MODELS_SIZE_GB = math.ceil(sum(m.size for m in PAGE_MODELS) / 1e6) / 1e3
-"""The page models' download size in GB, rounded up to the MB that ``PAGE_MODELS_SIZE_LABEL`` says."""
-
-PAGE_MODELS_NOT_DOWNLOADED = "page models not downloaded"
-"""Why a model step of the automatic preparation did not act (debug log and CLI line)."""
-
 READER_MODELS: tuple[LocalModel, ...] = (PPOCR_SMALL_DET, PPOCR_SMALL_REC)
 """The built-in reader's model sets: text detection, then text recognition."""
 
@@ -150,24 +146,6 @@ READER_MODEL_NAME = "PP-OCRv6 small"
 
 PRIVACY_ADDON_ID = "privacy"
 """The add-on of the personal-information detection (spaCy and its name models)."""
-
-READER_ADDON_ID = "reader"
-"""What the "installed" signals of the GUI call the built-in reader (the add-on id)."""
-
-READER_DOWNLOAD_COMMAND = "teachers-teammate --download-reader"
-"""The command line that downloads the reader's model files."""
-
-READER_NOT_DOWNLOADED = (
-    "The built-in reader is not downloaded yet. Download it in the app's Add-ons settings, or "
-    f"run: {READER_DOWNLOAD_COMMAND}"
-)
-"""The sentence for a reader that has no model files (engine error and run refusal alike)."""
-
-READER_SIZE_GB = round(sum(m.size for m in READER_MODELS) / 1e9, 3)
-"""The reader's download size in GB, the unit the setup plan counts in."""
-
-READER_SIZE_LABEL = f"{round(READER_SIZE_GB * 1000)} MB"
-"""The reader's download size as teachers read it, in whole megabytes."""
 
 #: Bump when detection, recognition, reading order or joining changes what the reader returns:
 #: stored texts read with the old code are then read again.

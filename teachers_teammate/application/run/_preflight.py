@@ -26,7 +26,6 @@ from ...domain.hardware_profile import (
 )
 from ...domain.local_models import PRIVACY_ADDON_ID
 from ...domain.model_catalog import OllamaModelSpec, find_spec
-from ...domain.ocr_engines import engine_info
 from ...domain.ollama_address import ServerLocator, ServerPlace, models_include
 from ...domain.ollama_discovery import WaitDetail
 from ...domain.output_files import TEXT_SUFFIX, FolderProblem, output_folder_problem
@@ -41,7 +40,6 @@ from ..ai_resources import (
     ModelRecommendationService,
     OllamaServerService,
     ProviderService,
-    ReaderService,
 )
 from ..anonymization import AnonymizationService
 from ..data_flow import ocr_refusal
@@ -75,9 +73,6 @@ class RunPreflight:
     #: they do, or when Ollama runs on another computer).  A warning, not a refusal: free memory
     #: changes from run to run, so the user decides ("Run anyway" in the GUI, a flag in the CLI).
     memory_shortfall: MemoryShortfall | None = None
-    #: The run reads pages with the automatic preparation while the page models are not
-    #: downloaded, so it skips turning and flattening them.  A notice, never a refusal.
-    page_models_skipped: bool = False
     #: Text recognition is switched off and not one queued file can be used without it.
     nothing_to_read: bool = False
     #: The queued files this run leaves out because text recognition is switched off (scans).
@@ -153,7 +148,6 @@ class CheckServices:
     #: recommendations.
     hardware: HardwareProbe
     providers: ProviderService
-    reader: ReaderService
     recommendations: ModelRecommendationService
     anonymization: AnonymizationService
     addons: AddonService
@@ -171,7 +165,6 @@ class RunChecks:
         self._locate = services.locate
         self._hardware = services.hardware
         self._providers = services.providers
-        self._reader = services.reader
         self._recommendations = services.recommendations
         self._anonymization = services.anonymization
         self._addons = services.addons
@@ -188,20 +181,6 @@ class RunChecks:
         """Drop the PDF text-layer answers: they are keyed by the documents' paths."""
         with self._pdf_text_guard:
             self._pdf_text_cache.clear()
-
-    def _page_models_skipped(self, config: Config, *, recognition: bool) -> bool:
-        """Return whether a run skips turning and flattening the pages.
-
-        That is a run that reads pages (*recognition*) with the automatic preparation while the
-        page models are not downloaded.  It is a notice, never a refusal: the run does not wait
-        for them.
-        """
-        return (
-            recognition
-            and config.recognition_enabled
-            and config.ocr.preprocess_method == "auto"
-            and not self._reader.page_models_installed()
-        )
 
     @staticmethod
     def output_problem_for_run(config: Config) -> FolderProblem | None:
@@ -400,7 +379,6 @@ class RunChecks:
                 return RunPreflight(stage=stage, stage_issues=tuple(issues))
         return RunPreflight(
             memory_shortfall=self._memory_shortfall(config) if memory else None,
-            page_models_skipped=self._page_models_skipped(config, recognition=recognition),
             ollama_wait=self._ollama_wait(config) if memory else WaitDetail(),
         )
 
@@ -559,22 +537,13 @@ class RunChecks:
         Empty list means all requirements are satisfied.
         """
         if stage == Stage.OCR:
-            return self._ocr_engine_issues(config.ocr.engine)
+            # Every install carries the built-in reader's model files, and a reader that reads
+            # with a model on the Ollama server is checked by the preflight before the stages.
+            return []
         if stage in (Stage.CORRECTION, Stage.EVALUATION):
             return self._llm_stage_issues(config, stage)
         if stage == "anonymizer":
             return self._name_detection_issues(config)
-        return []
-
-    def _ocr_engine_issues(self, engine: str) -> list[RequirementIssue]:
-        """Return an issue when the text-recognition *engine* is not ready.
-
-        An engine that brings its own model files needs them downloaded; the one that reads with
-        a model on the Ollama server is checked by the preflight before the stages.
-        """
-        info = engine_info(engine)
-        if info is not None and info.models and not self._reader.reader_installed():
-            return [RequirementIssue(IssueKind.READER_MODEL_MISSING)]
         return []
 
     def _llm_stage_issues(self, config: Config, stage: str) -> list[RequirementIssue]:

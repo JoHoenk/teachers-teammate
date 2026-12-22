@@ -169,8 +169,8 @@ folders' problem, the anonymizer's config — is answered there, so it can be ha
   - `for_run=False` is the bare readiness question: no memory check, no wait for Ollama, no output
     folder check.
   - `fresh=True` asks Ollama for its models again ("Check again", a returning window).
-- Engine probes (`AddonService.is_addon_available`, `ReaderService.reader_installed`) are shared
-  with the readiness check, so installs from Add-ons are seen without a restart.
+- Engine probes (`AddonService.is_addon_available`, the model store's files) are shared with the
+  readiness check, so installs from Add-ons are seen without a restart.
 - **A new requirement** = an `IssueKind`, its check, and **one row in
   `gui/_fix_targets.py:fix_for`**: the readiness-line text and buttons (`FixAction`: a Settings page
   + focus + preselect, or a `command` such as `retry` / `choose_folder`). `DependencyGuardDialog`
@@ -539,17 +539,16 @@ keys, one `PlannedStep` per summary row, `PlannedDownload`s, the review-model ch
 `DiskVerdict`, and `needed_gb` / `free_disk_gb`.
 
 - **A working choice is kept:** an installed model that fits is not replaced, so running the
-  assistant again changes nothing. A chosen built-in reader is kept too; if its files are missing
-  `build_setup_plan` adds a `DownloadKind.READER_MODEL` download. The assistant never proposes the reader.
+  assistant again changes nothing. A chosen built-in reader is kept too. The assistant never
+  proposes the reader.
 - **Off only on an answer:** a step is switched off only when an answer asks for it (typed texts:
   recognition; "not now": proofreading). "Remove personal info" is only set to `True`; a review
   with its own model keeps it.
 - **Only existing keys:** the assistant writes keys the Settings window or main window already own,
   so `Config`, `DEFAULTS`, the TOML keys and the CLI are untouched; no migration.
-- **Page models** (`DOC_ORI` / `UVDOC`) serve *Automatic* preparation for every engine and are
-  planned separately: with handwritten pages, `preprocess_method == "auto"` and
-  `page_models_installed` false, `build_setup_plan` adds a `DownloadKind.PAGE_MODELS` download. The assistant
-  never changes `preprocess_method`.
+- **Page models** (`DOC_ORI` / `UVDOC`) serve *Automatic* preparation for every engine and come
+  with the app, so the Setup Assistant never downloads them. It never changes
+  `preprocess_method` either.
 
 ### Summary and downloads
 
@@ -558,9 +557,9 @@ keys, one `PlannedStep` per summary row, `PlannedDownload`s, the review-model ch
   window. `SummaryRows` draws one ticked checkbox per download; only ticked ones reach the round.
 - **Set up** calls `SetupAssistant.commit(downloads)`: stores typed keys (`store_key_drafts`), emits
   `committed` with a `SetupResult(settings, panel)` and starts an `InstallRound`
-  (`gui/_install_round.py`, shared with Add-ons) with one list per kind; the reader and page models
-  run after spaCy. An Ollama tag with `possible == False` (Ollama not running) is left out; the main
-  window offers it once the server answers.
+  (`gui/_install_round.py`, shared with Add-ons) with one list per kind. An Ollama tag with
+  `possible == False` (Ollama not running) is left out; the main window offers it once the server
+  answers.
 - The Done page follows the round and the pull manager, and offers the speed test on the resulting
   settings.
 
@@ -587,7 +586,7 @@ keys, one `PlannedStep` per summary row, `PlannedDownload`s, the review-model ch
 `MainWindow` and `ocr.toml`. Replaced at the narrowest seam:
 
 - Ollama by `tests/fakes/fake_ollama.py:FakeOllama` (one loopback port);
-- pip, spaCy, the reader and page models by recording stubs;
+- pip and spaCy by recording stubs;
 - the model store by one under `tmp_path`; the computer by `hardware_profile = "16gb"`, fixed disk
   and memory;
 - `SetupAssistant.exec` by a function that shows, scripts and closes the wizard without a nested
@@ -600,8 +599,8 @@ that streams `pulling manifest` before the error, all in a 200 stream). No test 
 `ollama serve`.
 
 **The packaged build** checks the same on all three systems: the `setup assistant` check in
-`frozen_modes.py` clicks through to the summary and, frozen only, asserts the bundled page models
-are seen (no `PAGE_MODELS` download). It points at `http://127.0.0.1:9` and uses a temporary
+`frozen_modes.py` clicks through to the summary, and the `models` check (frozen only) proves the
+reader and the page models are bundled. It points at `http://127.0.0.1:9` and uses a temporary
 folder.
 
 ## Hiding names in the Check tab

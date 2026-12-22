@@ -346,7 +346,7 @@ def build_app_services(
     )
     providers, models, reader = _reading(parts)
     anonymization = _anonymization(parts)
-    addons = _addons(parts, models, reader, anonymization)
+    addons = _addons(parts, models, anonymization)
     data_flow = _data_flow(parts, providers, anonymization)
     offers = ServiceOffers(providers=providers, locate_llm=data_flow.describe_llm_location)
 
@@ -361,14 +361,12 @@ def build_app_services(
     jobs = _job_builder(parts, providers, anonymization, windows_for=windows_for)
     speeds = _speed_estimates(parts, providers, jobs)
     recommendations = _recommendations(parts, providers, models, speeds)
-    setup = _setup(parts, providers, reader, recommendations, anonymization, addons)
+    setup = _setup(parts, providers, recommendations, anonymization, addons)
     key_facts = MachineKeyFacts(
         parts.model_store, functools.partial(exchange_identity, exchanges=APP_EXCHANGES)
     )
     documents, commands = _documents(parts, recommendations, data_flow, anonymization, key_facts)
-    run_checks = _run_checks(
-        parts, providers, reader, recommendations, anonymization, addons, documents
-    )
+    run_checks = _run_checks(parts, providers, recommendations, anonymization, addons, documents)
     run = _run(parts, recommendations, anonymization, key_facts, run_checks, jobs)
     comparison, compare_candidates = _comparison(
         parts,
@@ -490,7 +488,7 @@ def _reading(parts: _Parts) -> tuple[ProviderService, ProviderModels, ReaderServ
         credentials=parts.keys,
         online=parts.online,
     )
-    reader = ReaderService(model_files=parts.model_store, models=models)
+    reader = ReaderService(models=models)
     return providers, models, reader
 
 
@@ -567,14 +565,11 @@ def _job_builder(
 def _addons(
     parts: _Parts,
     models: ProviderModels,
-    reader: ReaderService,
     anonymization: AnonymizationService,
 ) -> AddonService:
     """Return the add-ons: what is installed, and the installs themselves."""
     return AddonService(
-        model_files=parts.model_store,
         models=models,
-        reader=reader,
         anonymization=anonymization,
         packages=parts.addons,
     )
@@ -617,7 +612,6 @@ def _anonymization(parts: _Parts) -> AnonymizationService:
 def _setup(
     parts: _Parts,
     providers: ProviderService,
-    reader: ReaderService,
     recommendations: ModelRecommendationService,
     anonymization: AnonymizationService,
     addons: AddonService,
@@ -628,7 +622,6 @@ def _setup(
         providers=providers,
         recommendations=recommendations,
         anonymization=anonymization,
-        reader=reader,
         addons=addons,
         computer=ThisComputer(
             locate=parts.locate,
@@ -673,7 +666,6 @@ def _documents(
 def _run_checks(
     parts: _Parts,
     providers: ProviderService,
-    reader: ReaderService,
     recommendations: ModelRecommendationService,
     anonymization: AnonymizationService,
     addons: AddonService,
@@ -685,7 +677,6 @@ def _run_checks(
             ollama=parts.servers,
             hardware=parts.hardware,
             providers=providers,
-            reader=reader,
             recommendations=recommendations,
             anonymization=anonymization,
             addons=addons,

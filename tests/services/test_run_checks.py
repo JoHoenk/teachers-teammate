@@ -32,7 +32,6 @@ from ._service_helpers import (
     _make_svc,
     _ollama_config,
     _proofread,
-    _reader_service,
     _server_answers,
     _serving,
     reader_models_in_place,
@@ -47,102 +46,7 @@ def _reader_models_in_place(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     reader_models_in_place(tmp_path, monkeypatch)
 
 
-def test_page_models_are_reported_skipped_only_for_an_automatic_run_that_reads_pages(
-    tmp_path: Path,
-) -> None:
-    """
-    Given  a service whose model store holds the reader's models but no page models
-    When   the preflight is asked for an automatic run, an "Original page" run and a run with
-           recognition off
-    Then   only the automatic run that reads pages reports the page models as skipped
-    """
-    from teachers_teammate.config import OcrConfig  # noqa: PLC0415
-
-    svc = _make_svc()
-
-    auto = make_config(
-        tmp_path, ocr=OcrConfig(engine="ppocr", preprocess_method=PreprocessMethod.AUTO)
-    )
-    original = make_config(
-        tmp_path, ocr=OcrConfig(engine="ppocr", preprocess_method=PreprocessMethod.NONE)
-    )
-    off = make_config(
-        tmp_path,
-        ocr=OcrConfig(engine="ppocr", preprocess_method=PreprocessMethod.AUTO),
-        recognition_enabled=False,
-    )
-
-    text = tmp_path / "essay.txt"
-
-    assert svc.run_checks.check_run_preflight(auto).page_models_skipped is True
-    assert svc.run_checks.check_run_preflight(auto, files=[text]).page_models_skipped is False
-    assert svc.run_checks.check_run_preflight(original).page_models_skipped is False
-    assert svc.run_checks.check_run_preflight(off).page_models_skipped is False
-
-
 # ── What a run needs before it starts ─────────────────────────────────────
-
-
-def test_preflight_reports_a_reader_that_is_not_downloaded(tmp_path: Path) -> None:
-    """
-    Given  a run with the built-in reader, no model files and a file that has to be read
-    When   the run preflight is computed
-    Then   the blocker says the reader is not downloaded, which names the download in texts
-    """
-    svc = _reader_service(tmp_path)
-    config = make_config(tmp_path / "r", ocr_engine="ppocr")
-    scan = config.input_dir / "scan.png"
-    scan.write_bytes(b"x")
-
-    result = svc.run_checks.check_run_preflight(config, files=[scan])
-
-    blocker = result.blocker
-    assert blocker is not None
-    assert blocker[1].kind is IssueKind.READER_MODEL_MISSING
-
-
-def test_a_missing_reader_does_not_stop_other_engines_or_a_run_without_recognition(
-    tmp_path: Path,
-) -> None:
-    """
-    Given  no reader model files, a run with Ollama as the reading engine and one with
-           recognition switched off, each over a scan
-    When   the run preflight is computed
-    Then   neither is blocked because the reader is not downloaded
-    """
-    svc = _reader_service(tmp_path, ollama=_server_answers(["qwen3-vl:8b"]))
-    ollama = _ollama_config(tmp_path / "o", correction_enabled=False)
-    off = make_config(
-        tmp_path / "s", ocr_engine="ppocr", recognition_enabled=False, correction_enabled=False
-    )
-    (ollama.input_dir / "scan.png").write_bytes(b"x")
-    (off.input_dir / "scan.png").write_bytes(b"x")
-
-    with_ollama = svc.run_checks.check_run_preflight(ollama, files=[ollama.input_dir / "scan.png"])
-    without_recognition = svc.run_checks.check_run_preflight(
-        off, files=[off.input_dir / "scan.png"]
-    )
-
-    assert with_ollama.blocked is False
-    kinds = [blocker[1].kind for blocker in (without_recognition.blocker,) if blocker]
-    assert IssueKind.READER_MODEL_MISSING not in kinds
-
-
-def test_a_run_over_files_that_were_read_before_needs_no_reader(tmp_path: Path) -> None:
-    """
-    Given  no reader model files and a scan whose recognised text an earlier run stored
-    When   the run preflight is computed over that scan
-    Then   nothing blocks it: no page is read again
-    """
-    svc = _reader_service(tmp_path)
-    config = make_config(tmp_path / "r", ocr_engine="ppocr")
-    scan = config.input_dir / "scan.png"
-    scan.write_bytes(b"x")
-
-    with patch.object(svc.documents, "recognised_files", return_value={scan}):
-        result = svc.run_checks.check_run_preflight(config, files=[scan])
-
-    assert result.blocked is False
 
 
 @pytest.mark.criterion("TXT_Ingestion_Without_OCR_Recognition_Off_Still_Runs_Existing_Text")
@@ -162,23 +66,6 @@ def test_a_scan_read_before_is_usable_with_recognition_off(tmp_path: Path) -> No
 
     assert result.nothing_to_read is False
     assert result.skipped == ()
-
-
-def test_a_run_over_text_files_needs_no_reader(tmp_path: Path) -> None:
-    """
-    Given  the built-in reader without model files and an input folder with only a text file
-    When   the run preflight is computed for the text file, and again once a scan is in
-    Then   the text file needs no page reading, so nothing blocks; the scan does
-    """
-    svc = _reader_service(tmp_path)
-    config = make_config(tmp_path / "r", ocr_engine="ppocr")
-    text = config.input_dir / "essay.txt"
-    text.write_text("Hello", encoding="utf-8")
-    scan = config.input_dir / "scan.png"
-    scan.write_bytes(b"x")
-
-    assert svc.run_checks.check_run_preflight(config, files=[text]).blocked is False
-    assert svc.run_checks.check_run_preflight(config, files=[text, scan]).blocker is not None
 
 
 _ALL_MODELS = ["qwen3-vl:8b", "qwen3.5:9b", "gemma4:12b", "my-own:latest"]
@@ -819,25 +706,6 @@ def test_an_outdated_folder_without_the_needed_add_on_changes_nothing(tmp_path: 
     assert [i.kind for i in issues] == [IssueKind.PACKAGE_MISSING]
 
 
-def test_the_ocr_stage_reports_a_missing_reader(tmp_path: Path) -> None:
-    """
-    Given  the built-in reader chosen, once without and once with its model files
-    When   the requirements of the "ocr" stage are checked
-    Then   a READER_MODEL_MISSING issue is reported without them and none with them
-    """
-    cfg = make_config(tmp_path, ocr_engine="ppocr")
-
-    issues = _make_svc(
-        model_store=fake_reader_store(tmp_path / "a", installed=False)
-    ).run_checks.check_stage_requirements(cfg, "ocr")
-    present = _make_svc(
-        model_store=fake_reader_store(tmp_path / "b")
-    ).run_checks.check_stage_requirements(cfg, "ocr")
-
-    assert [i.kind for i in issues] == [IssueKind.READER_MODEL_MISSING]
-    assert present == []
-
-
 def test_the_ocr_stage_asks_nothing_for_ollama(tmp_path: Path) -> None:
     """
     Given  Ollama as the text-recognition engine
@@ -849,23 +717,6 @@ def test_the_ocr_stage_asks_nothing_for_ollama(tmp_path: Path) -> None:
 
     assert svc.run_checks.check_stage_requirements(_ollama_config(tmp_path), "ocr") == []
     assert server.calls == 0
-
-
-def test_a_missing_reader_blocks_the_preflight_in_the_ocr_stage(tmp_path: Path) -> None:
-    """
-    Given  the built-in reader chosen but not downloaded
-    When   the run preflight is computed
-    Then   the run is blocked in stage "ocr", before the other steps are looked at
-    """
-    cfg = make_config(tmp_path, ocr_engine="ppocr", correction_enabled=False)
-    svc = _make_svc(model_store=fake_reader_store(tmp_path, installed=False))
-
-    result = svc.run_checks.check_run_preflight(cfg)
-
-    assert result.blocked is True
-    assert result.blocker is not None
-    assert result.blocker[0] == "ocr"
-    assert result.blocker[1].kind is IssueKind.READER_MODEL_MISSING
 
 
 @pytest.mark.parametrize(
@@ -893,23 +744,6 @@ def test_needs_text_recognition_only_for_pages_that_are_not_read_yet(
     )
 
     assert needs is expected
-
-
-def test_a_run_that_reads_no_page_is_not_blocked_by_a_missing_reader(tmp_path: Path) -> None:
-    """
-    Given  the reader chosen but not downloaded, and a run over text files only
-    When   the preflight runs with recognition=False
-    Then   the run is not blocked, while the same preflight with recognition blocks it
-    """
-    svc = _make_svc(model_store=fake_reader_store(tmp_path, installed=False))
-    cfg = make_config(tmp_path, ocr_engine="ppocr", correction_enabled=False)
-
-    reads_nothing = svc.run_checks.check_run_preflight(cfg, recognition=False)
-    reads_pages = svc.run_checks.check_run_preflight(cfg)
-
-    assert reads_nothing.blocked is False
-    assert reads_pages.blocker is not None
-    assert reads_pages.blocker[1].kind is IssueKind.READER_MODEL_MISSING
 
 
 def test_a_fresh_preflight_sees_a_model_pulled_since_the_list_was_cached(tmp_path: Path) -> None:

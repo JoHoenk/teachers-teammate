@@ -124,8 +124,6 @@ class AiModelsPage(SettingsPageBase):
     #: The service or model of a step changed: the speed test on *This computer* measures
     #: other models now.
     speed_choices_changed = Signal()
-    #: The built-in reader's models were downloaded from this page.
-    addon_installed = Signal(str)
 
     def __init__(self, context: SettingsContext, parent: QWidget | None = None) -> None:
         super().__init__(context, parent)
@@ -202,7 +200,6 @@ class AiModelsPage(SettingsPageBase):
             profile_selector=self._computer_box.selector,
             parent=reading,
         )
-        self._ocr_picker.addon_installed.connect(self.addon_installed.emit)
         self._ocr_picker.engine_changed.connect(self._on_engine_changed)
         layout.addWidget(self._ocr_picker)
         return reading

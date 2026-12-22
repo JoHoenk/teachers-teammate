@@ -578,9 +578,7 @@ def test_a_round_of_installs_that_outlives_its_window_enables_the_setting(
     assert not driver.button(_handles.HIDE_NAMES_BOX).isEnabled()
 
     service = main_window._services.pages
-    round_ = InstallRound(
-        service.addons, service.anonymization, service.reader, service.ollama, None, main_window
-    )
+    round_ = InstallRound(service.addons, service.anonymization, service.ollama, None, main_window)
     round_.finished.connect(main_window._on_install_round_finished)
     installed["yes"] = True
     round_.finished.emit(True)

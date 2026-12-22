@@ -11,15 +11,14 @@ import numpy as np
 import pytest
 
 from teachers_teammate.domain.language import Language
-from teachers_teammate.domain.local_models import LocalModel
+from teachers_teammate.domain.local_models import PPOCR_SMALL_DET, LocalModel
 from teachers_teammate.exceptions import ModelMissingError, OCRError, RunStoppedError
 from teachers_teammate.infrastructure.ppocr.detect import DetectorSettings
 from teachers_teammate.infrastructure.ppocr.engine import PpOcrProcessor
 from teachers_teammate.messages import (
     MessageKey,
-    detail,
+    app_files_missing,
     message_of,
-    reader_not_downloaded,
     reader_page_failed,
 )
 
@@ -39,7 +38,7 @@ class _FakeStore:
     def file(self, _model: LocalModel, name: str) -> Path:
         """Return the planted file, or raise as the real store does."""
         if self._missing:
-            raise ModelMissingError(detail("not downloaded"))
+            raise ModelMissingError(app_files_missing(PPOCR_SMALL_DET.repo))
         return self._folder / name
 
 
@@ -224,16 +223,16 @@ def test_stop_after_the_first_line_raises_run_stopped(tmp_path: Path) -> None:
 
 def test_missing_models_raise_model_missing(tmp_path: Path) -> None:
     """
-    Given  models that are not downloaded
+    Given  the app's own model files are missing
     When   a page is read
-    Then   ModelMissingError says how to get the reader
+    Then   ModelMissingError carries the store's message unchanged
     """
     reader = _reader(tmp_path, _FakeRecogniser([1]), missing=True)
 
     with pytest.raises(ModelMissingError) as raised:
         reader.process_image(_page(tmp_path), Language("English"))
 
-    assert message_of(raised.value) == reader_not_downloaded()
+    assert message_of(raised.value) == app_files_missing(PPOCR_SMALL_DET.repo)
 
 
 def test_wrong_class_count_raises_ocr_error(tmp_path: Path) -> None:

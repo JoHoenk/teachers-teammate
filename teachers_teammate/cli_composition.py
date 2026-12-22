@@ -28,7 +28,6 @@ def cli_services(app_service: AppServices) -> CliServices:
     return CliServices(
         providers=app_service.providers,
         settings=app_service.settings,
-        reader=app_service.reader,
         run=app_service.run,
         run_checks=app_service.run_checks,
         data_flow=app_service.data_flow,

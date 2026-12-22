@@ -9,7 +9,6 @@ from teachers_teammate.domain import local_models
 from teachers_teammate.domain.local_models import (
     PPOCR_SMALL_DET,
     READER_MODELS,
-    READER_SIZE_LABEL,
     reader_fingerprint,
 )
 
@@ -41,16 +40,13 @@ def test_url_has_the_documented_form() -> None:
     )
 
 
-def test_size_is_the_sum_of_the_files_and_matches_the_label() -> None:
+def test_size_is_the_sum_of_the_files() -> None:
     """
     Given  the reader's models
     When   their sizes are added
-    Then   they are the labelled 31 MB
+    Then   they are the pinned 31 MB
     """
-    total = sum(m.size for m in READER_MODELS)
-
-    assert total == 31_191_354
-    assert f"{round(total / 1_000_000)} MB" == READER_SIZE_LABEL
+    assert sum(m.size for m in READER_MODELS) == 31_191_354
 
 
 def test_short_revision_is_eight_characters() -> None:

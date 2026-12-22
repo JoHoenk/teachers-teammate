@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import replace
 
 import pytest
+from teachers_teammate.domain.setting_values import PreprocessMethod
 from teachers_teammate.domain.stages import Stage
 from typing import Any
 
@@ -24,11 +25,6 @@ from teachers_teammate.application.ai_resources._setup import (
 )
 from teachers_teammate.settings_schema import DEFAULTS
 from teachers_teammate.domain.anonymization import SECONDARY_MODEL_AUTO
-from teachers_teammate.domain.local_models import (
-    PAGE_MODELS_ADDON_ID,
-    PAGE_MODELS_SIZE_GB,
-    PAGE_MODELS_SIZE_LABEL,
-)
 from teachers_teammate.domain.data_location import (
     STAGE_ANONYMIZATION,
 )
@@ -272,121 +268,26 @@ def test_typed_pages_turn_recognition_off_and_leave_the_reading_model_alone() ->
     assert all(download.stage != Stage.OCR for download in plan.downloads)
 
 
-def test_the_built_in_reader_is_kept_and_nothing_is_downloaded_when_it_is_there() -> None:
+@pytest.mark.criterion("Batch_OCR_Processing_Models_Come_With_Every_Install")
+def test_the_built_in_reader_and_the_page_models_are_kept_without_a_download() -> None:
     """
-    Given  the teacher reads pages with the built-in reader, whose model files are downloaded
+    Given  the teacher reads pages with the built-in reader and the automatic preparation
     When   the setup plan is built for handwritten pages
-    Then   the engine stays, the row says so, and nothing is downloaded for it
+    Then   the engine stays, the row says so, and nothing is downloaded for it: the reader's
+           models and the page models come with the app
     """
     plan = _plan(
-        current=_current(ocr_engine="ppocr", ocr_model="deu"),
-        facts=_facts(reader_installed=True, page_models_installed=True),
+        current=_current(
+            ocr_engine="ppocr",
+            ocr_model="deu",
+            preprocess_method=PreprocessMethod.AUTO,
+        )
     )
 
     assert "ocr_model" not in plan.settings
     row = _step(plan, Stage.OCR)
     assert (row.provider, row.kept, row.installed) == ("ppocr", True, True)
     assert all(download.stage != Stage.OCR for download in plan.downloads)
-
-
-def test_the_built_in_reader_without_its_models_adds_a_download_and_no_proposal() -> None:
-    """
-    Given  the teacher reads pages with the built-in reader, which is not downloaded
-    When   the setup plan is built for handwritten pages
-    Then   one reader download is planned, the reader is kept, and no Ollama model is proposed
-    """
-    plan = _plan(
-        current=_current(ocr_engine="ppocr"),
-        facts=_facts(reader_installed=False),
-    )
-
-    (download,) = _downloads(plan, DownloadKind.READER_MODEL)
-    assert (download.name, download.stage) == ("ppocr", Stage.OCR)
-    assert _step(plan, Stage.OCR).kept is True
-    assert "ocr_model" not in plan.settings
-    assert not [d for d in _downloads(plan, DownloadKind.OLLAMA_MODEL) if d.stage == Stage.OCR]
-
-
-def test_handwritten_pages_with_automatic_preparation_plan_the_page_models() -> None:
-    """
-    Given  handwritten pages, the automatic image preparation and no page models downloaded
-    When   the setup plan is built
-    Then   one page-models download is planned for the reading step, sized like the label
-    """
-    plan = _plan(
-        current=_current(preprocess_method="auto"), facts=_facts(page_models_installed=False)
-    )
-
-    (download,) = _downloads(plan, DownloadKind.PAGE_MODELS)
-    assert (download.name, download.stage) == (PAGE_MODELS_ADDON_ID, Stage.OCR)
-    assert download.size_gb == PAGE_MODELS_SIZE_GB
-    assert f"{PAGE_MODELS_SIZE_GB * 1000:.0f} MB" == PAGE_MODELS_SIZE_LABEL
-
-
-def test_page_models_that_are_downloaded_are_not_planned_again() -> None:
-    """
-    Given  handwritten pages with the automatic preparation and the page models downloaded
-    When   the setup plan is built
-    Then   no page-models download is planned
-    """
-    plan = _plan(facts=_facts(page_models_installed=True))
-
-    assert not _downloads(plan, DownloadKind.PAGE_MODELS)
-
-
-def test_the_original_page_needs_no_page_models() -> None:
-    """
-    Given  handwritten pages and the teacher chose "Original page" for the image preparation
-    When   the setup plan is built
-    Then   no page-models download is planned, and the choice is not changed
-    """
-    plan = _plan(current=_current(preprocess_method="none"))
-
-    assert not _downloads(plan, DownloadKind.PAGE_MODELS)
-    assert "preprocess_method" not in plan.settings
-
-
-def test_typed_pages_need_no_page_models() -> None:
-    """
-    Given  a class that hands in typed texts, so no page is read or prepared
-    When   the setup plan is built
-    Then   no page-models download is planned
-    """
-    plan = _plan(answers=_answers(hand_in=HandIn.TYPED, proofreading=ProofreadingPlace.OFF))
-
-    assert not _downloads(plan, DownloadKind.PAGE_MODELS)
-
-
-def test_the_page_models_are_planned_for_the_built_in_reader_too() -> None:
-    """
-    Given  handwritten pages read by the built-in reader, which is downloaded, and no page models
-    When   the setup plan is built
-    Then   only the page models are planned (they serve every reading engine)
-    """
-    plan = _plan(
-        current=_current(ocr_engine="ppocr"),
-        facts=_facts(reader_installed=True, page_models_installed=False),
-    )
-
-    assert [d.kind for d in plan.downloads if d.stage == Stage.OCR] == [DownloadKind.PAGE_MODELS]
-
-
-def test_typed_pages_need_no_reader_download() -> None:
-    """
-    Given  the built-in reader chosen but not downloaded, and a class that hands in typed texts
-    When   the setup plan is built
-    Then   no reader download is planned (no page is read)
-    """
-    plan = _plan(
-        answers=_answers(hand_in=HandIn.TYPED),
-        current=_current(ocr_engine="ppocr"),
-        facts=_facts(reader_installed=False),
-    )
-
-    assert not _downloads(plan, DownloadKind.READER_MODEL)
-
-
-# ── proofreading and review ─────────────────────────────────────────────────
 
 
 def test_online_proofreading_takes_the_chosen_pair_and_the_review_follows_it() -> None:

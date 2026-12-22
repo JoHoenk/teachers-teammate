@@ -1823,7 +1823,7 @@ def test_ticking_recognition_checks_the_engine_and_unticks_when_it_is_missing(
     qtbot, monkeypatch
 ) -> None:
     """
-    Given  recognition switched off, and an OCR engine that is not installed
+    Given  recognition switched off, and the recognition engine's model not downloaded
     When   "Recognize text" is ticked
     Then   the requirement guard unticks it again and explains why, like any other step
     """
@@ -1839,7 +1839,7 @@ def test_ticking_recognition_checks_the_engine_and_unticks_when_it_is_missing(
     class _Service(_GuardService):
         def check_stage_requirements(self, config, stage: str):
             assert stage == "ocr"
-            return [RequirementIssue(IssueKind.READER_MODEL_MISSING)]
+            return [RequirementIssue(IssueKind.MODEL_MISSING, models=("qwen3-vl:8b",))]
 
     panel = make_config_panel(_Service())
     qtbot.addWidget(panel)

@@ -35,7 +35,7 @@ WINDOW_READS = 488
 """How often a GUI test reads or patches a private attribute of the window or of what its driver
 returns."""
 
-SENTENCE_LITERALS = 199
+SENTENCE_LITERALS = 194
 """How often a GUI test asserts on a sentence it writes itself: three words or more."""
 
 SLOT_CALLS = 53

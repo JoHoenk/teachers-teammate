@@ -462,7 +462,7 @@ corrects a tilt. Clean scans pass unchanged. **Original page** sends pages as th
 | **Online services** | All access keys in one list. Keys are kept in your system's keychain where there is one |
 | **Scan quality** | **Automatic** or **Original page**, with **Preview…**; whether the scan shades the sentence under the cursor; under **Expert settings** the PDF resolution and how a PDF's own text is used |
 | **Privacy** | The "don't ask again" answers, how personal information is found and shown, and what the app keeps for earlier runs |
-| **Add-ons** | Everything optional: AI models for Ollama, support for online AI services, name detection (spaCy, needed to remove personal information), the built-in reader and page models (both come with the app). A download starts only when you ask |
+| **Add-ons** | Everything optional: AI models for Ollama, support for online AI services, name detection (spaCy, needed to remove personal information). A download starts only when you ask |
 
 **OK** saves, **Cancel** discards — except downloads on **Add-ons**, which start at once.
 **Restore defaults…** resets the page or all settings; downloaded models and keys are kept.

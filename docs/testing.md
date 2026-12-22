@@ -50,7 +50,8 @@ the layer its deps name.
 **Real model files.** The built-in reader's tests (`//tests:test_ppocr_models`, the multi-page PDF
 scenario, and `//tests:test_ppocr_golden_reading`, which pins one drawn page's reading) and the
 page models' tests (`//tests:test_page_models`) run the real, pinned files, which Bazel fetches
-once (`http_file` in `MODULE.bazel`). Under plain pytest they skip. Every other test
+once (`http_file` in `MODULE.bazel`). Under plain pytest they skip: there the reader and the page
+models are not in `_models` unless `tools/build/fetch_models.py` ran. Every other test
 fakes them: patch `teachers_teammate.composition.PpOcrProcessor`;
 `fake_page_models_store()` makes empty files of the pinned sizes; `conftest.py` points the model
 store at an empty temporary folder, so nothing downloads.

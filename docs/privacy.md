@@ -20,7 +20,7 @@ Where a service is contacted, its own privacy policy applies:
 
 - GitHub (update check):
   [privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement)
-- Hugging Face and Ollama (models you download): [Hugging Face](https://huggingface.co/privacy),
-  [Ollama](https://ollama.com/privacy)
+- Ollama, and Hugging Face for the models pulled through it:
+  [Ollama](https://ollama.com/privacy), [Hugging Face](https://huggingface.co/privacy)
 - PyPI (add-on packages you install): [privacy notice](https://policies.python.org/pypi.org/Privacy-Notice/)
 - Online AI services: the policy of the provider you set up.

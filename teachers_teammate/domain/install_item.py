@@ -1,10 +1,10 @@
 """What a teacher installs, named by a kind and a name.
 
 The Add-ons page, the install round, the Setup Assistant and the fixes that lead to them name
-the same things: a pip package, the package of one AI service, a name-detection model, the
-built-in reader's model files, the page models, an Ollama model, and the add-ons of an app
-update.  One type for all of them, so a box, a step of the round and a status answer carry the
-same name instead of a string put together in one place and taken apart in another.
+the same things: a pip package, the package of one AI service, a name-detection model, an Ollama
+model, and the add-ons of an app update.  One type for all of them, so a box, a step of the round
+and a status answer carry the same name instead of a string put together in one place and taken
+apart in another.
 """
 
 from __future__ import annotations
@@ -26,12 +26,6 @@ class InstallKind(StrEnum):
 
     SPACY = "spacy"
     """A name-detection model."""
-
-    READER = "reader"
-    """The built-in reader's model files."""
-
-    PAGE_MODELS = "page_models"
-    """The page models of the automatic image preparation."""
 
     OLLAMA = OLLAMA_PROVIDER
     """A model on the Ollama server."""
@@ -69,12 +63,6 @@ class InstallItem:
 
 SPACY_ITEM = InstallItem(InstallKind.PACKAGE, "spacy")
 """spaCy itself: the library the name detection runs on."""
-
-READER_ITEM = InstallItem(InstallKind.READER, "ppocr")
-"""The built-in reader's model files."""
-
-PAGE_MODELS_ITEM = InstallItem(InstallKind.PAGE_MODELS, "all")
-"""The page models of the automatic image preparation."""
 
 UPDATE_ADDONS_ITEM = InstallItem(InstallKind.UPDATE, "addons")
 """The add-ons installed again after an app update."""

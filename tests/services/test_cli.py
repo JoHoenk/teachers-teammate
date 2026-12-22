@@ -48,12 +48,6 @@ class _AppServiceStub:
     def env_key(self, provider: str) -> str:
         return ""
 
-    def download_reader(self, on_progress=None, cancel=None) -> None:
-        raise AssertionError("nothing may be downloaded")
-
-    def download_page_models(self, on_progress=None, cancel=None) -> None:
-        raise AssertionError("nothing may be downloaded")
-
     def collect_input_files(self, config) -> list[Path]:
         return [Path("page.png")]
 
@@ -807,20 +801,39 @@ def test_run_cli_refuses_online_text_recognition_before_anything_starts(
     assert "ERROR: Text recognition must stay on your computer." in capsys.readouterr().err
 
 
+class _TextFlagsAppService(_AppServiceStub):
+    """Application service stub for the text-file flags; records configs, answers the preflight."""
+
+    def __init__(self, preflight: RunPreflight | None = None, env_key: str = "") -> None:
+        self.configs: list = []
+        self._preflight = preflight or RunPreflight()
+        self._env_key = env_key
+
+    def check_run_preflight(self, config, **kwargs) -> RunPreflight:
+        return self._preflight
+
+    def env_key(self, provider: str) -> str:
+        return self._env_key
+
+    def run_selected(self, config, files, /, **kwargs) -> RunSummary:
+        self.configs.append(config)
+        return RunSummary()
+
+
 @pytest.mark.criterion("Headless_CLI_Batch_Checks_Before_The_First_File")
 @pytest.mark.criterion("Service_Availability_Check_Window_And_Command_Line_Ask_The_Same")
-def test_run_cli_says_how_to_download_a_missing_reader(tmp_path: Path, capsys) -> None:
+def test_run_cli_says_how_to_get_a_missing_name_model(tmp_path: Path, capsys) -> None:
     """
-    Given  a preflight blocked because the built-in reader is not downloaded
-    When   run_cli() is called with --ocr-engine ppocr
-    Then   it prints the sentence of the issue and the download command, and starts nothing
+    Given  a preflight blocked because the name-detection model is missing
+    When   run_cli() is called
+    Then   it prints the sentence of the issue and where to install it, and starts nothing
     """
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
     from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
     from teachers_teammate.texts.cli import cli_issue_hint  # noqa: PLC0415
     from teachers_teammate.texts.issues import issue_text  # noqa: PLC0415
 
-    issue = RequirementIssue(IssueKind.READER_MODEL_MISSING)
+    issue = RequirementIssue(IssueKind.NAME_DETECTION_MISSING)
     service = _TextFlagsAppService(preflight=RunPreflight(stage=Stage.OCR, stage_issues=(issue,)))
 
     rc = run_cli(
@@ -963,154 +976,6 @@ def test_run_cli_stops_when_no_queued_file_can_be_used_without_recognition(
     assert rc == 1
     assert f"ERROR: {issue_text(issue)}" in err
     assert service.configs == []
-
-
-def test_download_reader_flag_downloads_and_exits_without_input(capsys) -> None:
-    """
-    Given  --download-reader and no input folder
-    When   run_cli() is called
-    Then   the reader is downloaded with a progress line on stderr, and the exit code is 0
-    """
-    from teachers_teammate.cli import run_cli  # noqa: PLC0415
-    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
-
-    calls: list[str] = []
-
-    class _FakeAppService(_AppServiceStub):
-        def download_reader(self, on_progress=None, cancel=None) -> None:
-            calls.append("download")
-            assert on_progress is not None
-            on_progress(5_000_000, 31_000_000)
-
-    rc = run_cli(argv=["--download-reader"], services=cli_services(services_of(_FakeAppService())))
-
-    err = capsys.readouterr().err
-    assert rc == 0
-    assert calls == ["download"]
-    assert "5 of 31 MB" in err
-
-
-def test_download_reader_flag_reports_the_error_sentence(capsys) -> None:
-    """
-    Given  a download that fails with a sentence
-    When   run_cli() is called with --download-reader
-    Then   the sentence is printed after ERROR and the exit code is 1
-    """
-    from teachers_teammate.cli import run_cli  # noqa: PLC0415
-    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
-    from teachers_teammate.exceptions import ModelDownloadError  # noqa: PLC0415
-
-    class _FakeAppService(_AppServiceStub):
-        def download_reader(self, on_progress=None, cancel=None) -> None:
-            raise ModelDownloadError("Could not reach huggingface.co.")
-
-    rc = run_cli(argv=["--download-reader"], services=cli_services(services_of(_FakeAppService())))
-
-    assert rc == 1
-    assert "ERROR: Could not reach huggingface.co." in capsys.readouterr().err
-
-
-def test_download_page_models_flag_downloads_and_exits_without_input(capsys) -> None:
-    """
-    Given  --download-page-models and no input folder
-    When   run_cli() is called
-    Then   the page models are downloaded with a progress line on stderr, and the exit code is 0
-    """
-    from teachers_teammate.cli import run_cli  # noqa: PLC0415
-    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
-
-    calls: list[str] = []
-
-    class _FakeAppService(_AppServiceStub):
-        def download_page_models(self, on_progress=None, cancel=None) -> None:
-            calls.append("download")
-            assert on_progress is not None
-            on_progress(5_000_000, 38_000_000)
-
-    rc = run_cli(
-        argv=["--download-page-models"], services=cli_services(services_of(_FakeAppService()))
-    )
-
-    err = capsys.readouterr().err
-    assert rc == 0
-    assert calls == ["download"]
-    assert "5 of 38 MB" in err
-    assert "The page models are ready." in err
-
-
-def test_download_page_models_flag_reports_the_error_sentence(capsys) -> None:
-    """
-    Given  a page-models download that fails with a sentence
-    When   run_cli() is called with --download-page-models
-    Then   the sentence is printed after ERROR and the exit code is 1
-    """
-    from teachers_teammate.cli import run_cli  # noqa: PLC0415
-    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
-    from teachers_teammate.exceptions import ModelDownloadError  # noqa: PLC0415
-
-    class _FakeAppService(_AppServiceStub):
-        def download_page_models(self, on_progress=None, cancel=None) -> None:
-            raise ModelDownloadError("Could not reach huggingface.co.")
-
-    rc = run_cli(
-        argv=["--download-page-models"], services=cli_services(services_of(_FakeAppService()))
-    )
-
-    assert rc == 1
-    assert "ERROR: Could not reach huggingface.co." in capsys.readouterr().err
-
-
-def test_a_run_with_missing_page_models_prints_one_line_and_still_runs(
-    tmp_path: Path, capsys
-) -> None:
-    """
-    Given  a service that reports the page models as missing for the run
-    When   run_cli() runs
-    Then   the one-line notice goes to stderr and the run starts (it is a notice, not a refusal)
-    """
-    from teachers_teammate.cli import run_cli  # noqa: PLC0415
-    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
-
-    started: list[bool] = []
-
-    class _FakeAppService(_AppServiceStub):
-        def check_run_preflight(self, config, **kwargs) -> RunPreflight:
-            return RunPreflight(page_models_skipped=True)
-
-        def run_selected(self, config, files, /, **kwargs) -> RunSummary:
-            started.append(True)
-            return RunSummary()
-
-    rc = run_cli(
-        argv=["-i", str(tmp_path), "--no-docx"],
-        services=cli_services(services_of(_FakeAppService())),
-    )
-
-    assert rc == 0
-    assert started == [True]
-    assert (
-        "Turning and flattening pages is skipped: page models not downloaded "
-        "(--download-page-models)" in capsys.readouterr().err
-    )
-
-
-class _TextFlagsAppService(_AppServiceStub):
-    """Application service stub for the text-file flags; records configs, answers the preflight."""
-
-    def __init__(self, preflight: RunPreflight | None = None, env_key: str = "") -> None:
-        self.configs: list = []
-        self._preflight = preflight or RunPreflight()
-        self._env_key = env_key
-
-    def check_run_preflight(self, config, **kwargs) -> RunPreflight:
-        return self._preflight
-
-    def env_key(self, provider: str) -> str:
-        return self._env_key
-
-    def run_selected(self, config, files, /, **kwargs) -> RunSummary:
-        self.configs.append(config)
-        return RunSummary()
 
 
 @pytest.mark.criterion("Text_File_Export_As_Written_Or_Anonymized")

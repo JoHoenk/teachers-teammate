@@ -16,7 +16,7 @@ from PySide6.QtWidgets import QWidget
 
 from teachers_teammate.composition import build_app_services
 from teachers_teammate.domain.anonymization import AnonymizerConfig
-from teachers_teammate.gui._addon_installer_dialog import AddonInstallerDialog, ReaderDownloadDialog
+from teachers_teammate.gui._addon_installer_dialog import AddonInstallerDialog
 from teachers_teammate.gui._anonymizer_config_widget import AnonymizerConfigWidget
 from teachers_teammate.gui._chart_widget import ChartWidget
 from teachers_teammate.gui._collapsible_section import CollapsibleSection
@@ -63,7 +63,6 @@ WIDGET_BUILDERS: list[tuple[str, Callable[[], QWidget]]] = [
     ],
     ("anonymizer", _anonymizer_config_widget),
     ("addon_installer", lambda: AddonInstallerDialog("privacy", addons=services_of(_FAKE).addons)),
-    ("reader_download", lambda: ReaderDownloadDialog(services_of(_FAKE).reader)),
     ("about", lambda: AboutDialog()),
     ("help", lambda: HelpDialog()),
     ("licenses", lambda: LicensesDialog()),

@@ -10,13 +10,7 @@ from __future__ import annotations
 from PySide6.QtWidgets import QCheckBox
 import pytest
 
-from teachers_teammate.domain.install_item import (
-    PAGE_MODELS_ITEM,
-    READER_ITEM,
-    SPACY_ITEM,
-    InstallItem,
-    InstallKind,
-)
+from teachers_teammate.domain.install_item import SPACY_ITEM, InstallItem, InstallKind
 from teachers_teammate.domain.hardware_profile import HardwareProfileSetting
 from teachers_teammate.domain.providers import AddonPackage, ProviderInfo
 from teachers_teammate.texts import addons as txt
@@ -25,7 +19,6 @@ from teachers_teammate.gui.settings.addons import (
     NameDetectionTab,
     OllamaModelsTab,
     ProvidersTab,
-    ReadingModelsTab,
 )
 
 from ._gui_harness import drain, settings_context
@@ -72,7 +65,7 @@ def _providers_tab(qtbot) -> ProvidersTab:
     return tab
 
 
-def _ticked(tab: ProvidersTab | NameDetectionTab | ReadingModelsTab) -> list[InstallItem]:
+def _ticked(tab: ProvidersTab | NameDetectionTab) -> list[InstallItem]:
     """Return the items of the boxes *tab* shows ticked."""
     return [key for key, box in tab.checkboxes.items() if _is_ticked(box)]
 
@@ -175,50 +168,6 @@ def test_a_deep_link_ticks_the_name_detection_model_it_names(qtbot) -> None:
 
     tab.preselect([SPACY_ITEM])
     assert sorted(_ticked(tab)) == sorted([SPACY_ITEM, GERMAN_NAMES])
-
-
-def test_the_reading_models_tab_reports_the_files_a_deep_link_asked_for(qtbot) -> None:
-    """
-    Given  the Reading models tab
-    When   a deep link asks for the reader, then for the page models
-    Then   each box is ticked and reported, in the order the tab lists its items
-    """
-    context = settings_context(RecommendationServiceStub())
-    tab = ReadingModelsTab(context.reader)
-    qtbot.addWidget(tab)
-
-    tab.preselect([READER_ITEM])
-    assert tab.checked_items() == [READER_ITEM]
-
-    tab.preselect([PAGE_MODELS_ITEM])
-    assert tab.checked_items() == [READER_ITEM, PAGE_MODELS_ITEM]
-
-
-def test_an_installed_file_says_included_or_downloaded_and_is_not_checked(qtbot) -> None:
-    """
-    Given  the Reading models tab and a check that finds both files on this computer, one of
-           them carried by the app itself
-    When   the tab is told what is installed
-    Then   the rows say so, cannot be ticked, and nothing is reported for installation
-    """
-    context = settings_context(RecommendationServiceStub())
-    tab = ReadingModelsTab(context.reader)
-    qtbot.addWidget(tab)
-    tab.preselect([READER_ITEM, PAGE_MODELS_ITEM])
-
-    tab.mark_installed(
-        {
-            READER_ITEM: True,
-            PAGE_MODELS_ITEM: True,
-            READER_ITEM.bundled: True,
-            PAGE_MODELS_ITEM.bundled: False,
-        }
-    )
-
-    assert tab.checkboxes[READER_ITEM].text().endswith(txt.INCLUDED)
-    assert tab.checkboxes[PAGE_MODELS_ITEM].text().endswith(txt.READER_DOWNLOADED)
-    assert _ticked(tab) == []
-    assert tab.checked_items() == []
 
 
 def test_an_installed_package_box_is_left_out_of_the_install(qtbot) -> None:

@@ -164,12 +164,11 @@ def test_the_value_of_a_key_only_grows() -> None:
         "PDF_NO_PAGES": "pdf_no_pages",
         "PDF_TEXT_LAYER_IGNORED": "pdf_text_layer_ignored",
         "PDF_TEXT_LAYER_PAGE": "pdf_text_layer_page",
-        "MODELS_NOT_DOWNLOADED": "models_not_downloaded",
+        "APP_FILES_MISSING": "app_files_missing",
         "READER_MODEL_MISMATCH": "reader_model_mismatch",
         "PACKAGE_NOT_INSTALLED": "package_not_installed",
         "MODEL_PULL_FAILED": "model_pull_failed",
         "READER_PAGE_FAILED": "reader_page_failed",
-        "READER_NOT_DOWNLOADED": "reader_not_downloaded",
         "MODEL_LIST_NO_KEY": "model_list_no_key",
         "MODEL_LIST_KEY_REFUSED": "model_list_key_refused",
         "MODEL_LIST_NO_CONNECTION": "model_list_no_connection",
@@ -405,9 +404,9 @@ def test_the_built_in_reader_and_the_personal_info_list_say_what_they_ran_into()
     assert str(messages.reader_page_failed()) == (
         "The built-in reader could not process this page."
     )
-    assert str(messages.reader_not_downloaded()) == (
-        "The built-in reader is not downloaded yet. Download it in the app's Add-ons settings, "
-        "or run: teachers-teammate --download-reader"
+    assert str(messages.app_files_missing("PaddlePaddle/PP-OCRv6_small_det_onnx")) == (
+        "The app's own model files (PaddlePaddle/PP-OCRv6_small_det_onnx) are missing. "
+        "Install the app again."
     )
     assert str(messages.personal_info_pattern_invalid("NAME", detail("bad group"))) == (
         "Personal info pattern 'NAME' is not valid: bad group"

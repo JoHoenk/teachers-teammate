@@ -51,13 +51,11 @@ from ...domain.data_location import DataLocation, StageLocation
 from ...domain.hardware_profile import HardwareProfileSetting, profile_setting
 from ...domain.install_item import InstallItem, InstallKind
 from ...domain.language import LANGUAGES
-from ...domain.local_models import PAGE_MODELS_ADDON_ID
 from ...domain.model_fit import DiskVerdict, Suitability
 from ...domain.ollama_address import normalize_ollama_url
 from ...domain.providers import is_self_hosted
 from ...domain.stages import Stage
 from ...settings_schema import DEFAULTS, normalize_saved_ollama_url
-from ...texts import addons as addon_text
 from ...texts import privacy as privacy_text
 from ...texts.models import compact_suitability_text, role_text
 from ...texts.privacy import short_place
@@ -124,7 +122,6 @@ from ...texts.setup import (
     PROOFREADING_REVIEW_KEPT,
     PROOFREADING_TITLE,
     PROOFREADING_USE_RECOMMENDED,
-    READER_NAME,
     SUGGESTION_CHECKING,
     SUGGESTION_UNKNOWN,
     SUMMARY_FAILED,
@@ -178,11 +175,6 @@ _BAR_STEPS = 1000
 #: Bytes in a gigabyte, for the pull progress the manager reports in bytes.
 _GB = 1_000_000_000.0
 _MB = 1_000_000.0
-#: The download rows the install round reports under a status of their own, not the pulling model.
-_OWN_PROGRESS_ROWS = {
-    addon_text.READER_PROGRESS_STATUS: READER_NAME,
-    addon_text.PAGE_MODELS_PROGRESS_STATUS: PAGE_MODELS_ADDON_ID,
-}
 
 
 def _fit_words(step: PlannedStep) -> str:
@@ -1280,8 +1272,8 @@ class _DownloadRows(QWidget):
     def error(self, message: str) -> None:
         """A pull failed; the manager names no model, so every running Ollama row says why.
 
-        Only Ollama pulls come through the manager: the reader's and the packages' rows are the
-        install round's, which reports its own failures by name.
+        Only Ollama pulls come through the manager: the packages' rows are the install round's,
+        which reports its own failures by name.
         """
         for name, status in self._labels.items():
             if self._kinds.get(name) is not DownloadKind.OLLAMA_MODEL:
@@ -1293,15 +1285,13 @@ class _DownloadRows(QWidget):
                 status.setText(self._state[name])
         self.changed.emit()
 
-    def pull_progress(self, status: str, done: float, total: float) -> None:
+    def pull_progress(self, _status: str, done: float, total: float) -> None:
         """The running pull reports how far it is, in bytes.
 
         The signal carries a status text ("pulling sha256:…"), not the model, so the row is
         the one :meth:`started` named last.
         """
-        # The reader's and the page models' downloads report through the same signal, each under
-        # its own name.
-        name = _OWN_PROGRESS_ROWS.get(status, self._pulling)
+        name = self._pulling
         if name not in self._labels or not total:
             return
         self._fraction[name] = min(done / total, 1.0)
@@ -1378,9 +1368,6 @@ class _DownloadRows(QWidget):
 
 def _item_name(item: InstallItem) -> str:
     """Return the name of the setup plan's row for an install round item."""
-    if item.kind is InstallKind.PAGE_MODELS:
-        # The setup plan's row is named by the add-on id, not by the round's item.
-        return PAGE_MODELS_ADDON_ID
     return item.name
 
 

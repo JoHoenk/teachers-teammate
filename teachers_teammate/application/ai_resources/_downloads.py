@@ -1,46 +1,32 @@
 """Text recognition, the model files it reads with, and the add-ons.
 
-One place answers "which engines can read a page, which models does the local server offer for
-it, and are the reader's model files downloaded"; the model files are downloaded only on request,
-never at start-up.  And one place answers "which optional packages does this process find, which
-ones wait for the next start, and what does installing one do"; the installs are slow and reach
-the network, so they run in a background thread and only after the teacher asked for them.  Where
-a page is read is Privacy's answer; how the preparation changes a page is the text engines'.
+One place answers "which engines can read a page, and which models does the local server offer
+for it".  And one place answers "which optional packages does this process find, which ones wait
+for the next start, and what does installing one do"; the installs are slow and reach the
+network, so they run in a background thread and only after the teacher asked for them.  Where a
+page is read is Privacy's answer; how the preparation changes a page is the text engines'.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
-import threading
 
 from ...domain.addon_packages import addon_module
 from ...domain.data_location import is_ollama_cloud_model
-from ...domain.install_item import (
-    PAGE_MODELS_ITEM,
-    READER_ITEM,
-    InstallItem,
-    InstallKind,
-)
-from ...domain.local_models import PAGE_MODELS, READER_MODELS
+from ...domain.install_item import InstallItem, InstallKind
 from ...domain.model_tags import normalize_tag
 from ...domain.ocr_engines import LOCAL_OCR_ENGINES
 from ...domain.providers import OLLAMA_PROVIDER
 from ..anonymization import AnonymizationService
-from ..ports import AddonPackages, ModelFiles
+from ..ports import AddonPackages
 from ._models import ProviderModels
 
 
 class ReaderService:
-    """The text recognition: the engines, their models, and the reader's model files."""
+    """The text recognition: the engines and the models the local server offers for it."""
 
-    def __init__(
-        self,
-        *,
-        model_files: ModelFiles,
-        models: ProviderModels,
-    ) -> None:
-        self._model_files = model_files
+    def __init__(self, *, models: ProviderModels) -> None:
         self._models = models
 
     # ── The engines of text recognition ───────────────────────────────────
@@ -57,48 +43,6 @@ class ReaderService:
             if not is_ollama_cloud_model(model)
         ]
 
-    # ── The built-in reader's model files ─────────────────────────────────
-
-    def reader_installed(self) -> bool:
-        """Return whether the built-in reader's model files are downloaded."""
-        return not self._model_files.missing(READER_MODELS)
-
-    def download_reader(
-        self,
-        on_progress: Callable[[int, int], None] | None = None,
-        cancel: threading.Event | None = None,
-    ) -> None:
-        """Download the built-in reader's model files (only ever on the teacher's request).
-
-        Raises:
-            ModelDownloadError: with a sentence a teacher can act on.
-            ModelDownloadCancelledError: when *cancel* was set.
-        """
-        self._model_files.download(READER_MODELS, on_progress=on_progress, cancel=cancel)
-
-    # ── The page models of the automatic image preparation ────────────────
-
-    def page_models_installed(self) -> bool:
-        """Return whether the page models (turn, flatten) are downloaded."""
-        return not self._model_files.missing(PAGE_MODELS)
-
-    def download_page_models(
-        self,
-        on_progress: Callable[[int, int], None] | None = None,
-        cancel: threading.Event | None = None,
-    ) -> None:
-        """Download the page models (only ever on the teacher's request).
-
-        Raises:
-            ModelDownloadError: with a sentence a teacher can act on.
-            ModelDownloadCancelledError: when *cancel* was set.
-        """
-        self._model_files.download(PAGE_MODELS, on_progress=on_progress, cancel=cancel)
-
-    def models_dir(self) -> Path:
-        """Return the folder the downloaded model files live in."""
-        return self._model_files.root()
-
 
 class AddonService:
     """The optional packages: what is installed, and what installing one does."""
@@ -106,16 +50,12 @@ class AddonService:
     def __init__(
         self,
         *,
-        model_files: ModelFiles,
         models: ProviderModels,
-        reader: ReaderService,
         anonymization: AnonymizationService,
         packages: AddonPackages,
     ) -> None:
-        self._model_files = model_files
         self._packages = packages
         self._models = models
-        self._reader = reader
         self._anonymization = anonymization
 
     # ── What is installed ─────────────────────────────────────────────────
@@ -131,24 +71,13 @@ class AddonService:
     ) -> dict[InstallItem, bool]:
         """Probe availability of optional components and return a status map.
 
-        Keys produced (all optional — only those whose *inputs* are supplied):
-        - :data:`~teachers_teammate.domain.install_item.READER_ITEM` — always checked (the
-          built-in reader's model files)
-        - :data:`~teachers_teammate.domain.install_item.PAGE_MODELS_ITEM` — always checked (the
-          page models of the automatic preparation)
-        - both, ``.bundled`` — always checked: whether the app carries those files itself, so
-          the Add-ons rows say *included* not *downloaded*
+        Keys produced (only those whose *inputs* are supplied):
         - a :attr:`~.InstallKind.PROVIDER` item — for each entry in *provider_modules*
         - a :attr:`~.InstallKind.SPACY` item — for each id in *spacy_models*
         - a :attr:`~.InstallKind.OLLAMA` item — for each model in *ollama_models*
         - a :attr:`~.InstallKind.LANGCHAIN` item — for each entry in *langchain_packages*
         """
         result: dict[InstallItem, bool] = {}
-        result[READER_ITEM] = self._reader.reader_installed()
-        result[PAGE_MODELS_ITEM] = self._reader.page_models_installed()
-        result[READER_ITEM.bundled] = self._model_files.is_bundled(READER_MODELS)
-        result[PAGE_MODELS_ITEM.bundled] = self._model_files.is_bundled(PAGE_MODELS)
-
         if spacy_models:
             installed_spacy = set(self._anonymization.list_installed_spacy_models())
             for model_id in spacy_models:

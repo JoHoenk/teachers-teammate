@@ -20,6 +20,13 @@ import zipfile
 from packaging.requirements import Requirement
 import pytest
 
+from teachers_teammate.domain.local_models import (
+    MODEL_MARKER,
+    PAGE_MODELS,
+    READER_MODELS,
+    model_folder,
+)
+
 # The wheel the tests read is the one Bazel built (``//teachers_teammate:teachers_teammate_wheel``)
 # and its paths come from the runfiles, so there is nothing to check outside a `bazel test` run.
 pytestmark = pytest.mark.needs_bazel
@@ -119,6 +126,23 @@ def test_the_wheel_carries_the_assets_and_the_help_pages(wheel: zipfile.ZipFile,
     """
     assert name in wheel.namelist()
     assert wheel.getinfo(name).file_size > 0
+
+
+@pytest.mark.criterion("Batch_OCR_Processing_Models_Come_With_Every_Install")
+def test_the_wheel_carries_every_local_model_at_its_pinned_size(
+    wheel: zipfile.ZipFile,
+) -> None:
+    """
+    Given  the model files the app runs itself: the built-in reader's and the page models'
+    When   the wheel is opened and each model's folder is looked up
+    Then   every file is there at its pinned size with the folder's marker, so a wheel install
+           reads a page and prepares a photo without downloading anything
+    """
+    for model in (*READER_MODELS, *PAGE_MODELS):
+        folder = f"teachers_teammate/_models/{model_folder(model).as_posix()}"
+        assert f"{folder}/{MODEL_MARKER}" in wheel.namelist(), model.key
+        for file in model.files:
+            assert wheel.getinfo(f"{folder}/{file.name}").file_size == file.size, file.name
 
 
 def test_the_help_pages_are_the_ones_in_docs(wheel: zipfile.ZipFile) -> None:

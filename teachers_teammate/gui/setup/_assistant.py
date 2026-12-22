@@ -69,7 +69,6 @@ class SetupAssistant(QWizard):
         self._round = InstallRound(
             context.addons,
             context.anonymization,
-            context.reader,
             context.ollama,
             context.pull_manager,
             parent,
@@ -163,8 +162,6 @@ class SetupAssistant(QWizard):
         self._round.start(
             packages=[item.name for item in downloads if item.kind is DownloadKind.PACKAGE],
             spacy_models=[item.name for item in downloads if item.kind is DownloadKind.SPACY_MODEL],
-            reader=any(item.kind is DownloadKind.READER_MODEL for item in downloads),
-            page_models=any(item.kind is DownloadKind.PAGE_MODELS for item in downloads),
             ollama_models=[
                 item.name
                 for item in downloads

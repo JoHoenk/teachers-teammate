@@ -1,4 +1,4 @@
-"""The three jobs a window starts to bring something onto this computer.
+"""The two jobs a window starts to bring something onto this computer.
 
 Each one runs on its own thread and reports through the signals of
 :class:`~teachers_teammate.gui._long_job.LongJobThread`, so a window that shows a progress bar
@@ -20,18 +20,6 @@ from ..texts import addons as txt
 from ._long_job import ABORTED, LongJobThread
 
 
-class ReaderDownloads(Protocol):
-    """What a reader download asks of the reader service."""
-
-    def download_reader(
-        self, on_progress: Callable[[int, int], None] | None, cancel: threading.Event | None
-    ) -> None: ...
-
-    def download_page_models(
-        self, on_progress: Callable[[int, int], None] | None, cancel: threading.Event | None
-    ) -> None: ...
-
-
 class SpacyDownloads(Protocol):
     """What a spaCy model download asks of the anonymization service."""
 
@@ -50,25 +38,6 @@ class OllamaPulls(Protocol):
         progress_cb: Callable[[str, float, float], None] | None,
         abort_event: threading.Event | None,
     ) -> None: ...
-
-
-class ReaderDownloadThread(LongJobThread):
-    """Downloads a set of model files.
-
-    The built-in reader's by default; ``method`` names another download of the reader
-    (``"download_page_models"``).
-    """
-
-    def __init__(self, reader: ReaderDownloads, method: str = "download_reader") -> None:
-        super().__init__()
-        self._reader = reader
-        self._method = method
-
-    def work(self) -> None:
-        getattr(self._reader, self._method)(self._report, self.stop_event)
-
-    def _report(self, done: int, total: int) -> None:
-        self.progress.emit((done, total))
 
 
 class ModelDownloadThread(LongJobThread):

@@ -241,7 +241,6 @@ def setup_context(stub: object, settings: Mapping[str, object], **overrides: Any
         ollama=services.ollama,
         addons=services.addons,
         anonymization=services.anonymization,
-        reader=services.reader,
         setup=services.setup,
         **overrides,
     )
@@ -307,43 +306,6 @@ class LocalDataFlowStub:
     def keep_fingerprints(self, fingerprints: Iterable[str]) -> None:
         """Mirror the store: keep exactly *fingerprints*."""
         self.sending_answer_fingerprints = frozenset(fingerprints)
-
-    #: Whether the built-in reader's model files "are downloaded" (a test sets it per stub).
-    reader_present: bool = True
-    reader_progress: tuple[int, int] = (0, 0)
-    reader_downloads: int = 0
-
-    def reader_installed(self) -> bool:
-        """Answer whether the reader's model files are downloaded."""
-        return self.reader_present
-
-    #: Whether the page models of the automatic preparation "are downloaded".
-    page_models_present: bool = True
-    page_models_downloads: int = 0
-
-    def page_models_installed(self) -> bool:
-        """Answer whether the page models are downloaded."""
-        return self.page_models_present
-
-    def download_page_models(self, on_progress=None, cancel=None) -> None:
-        """Pretend to download: report once, then the files are there."""
-        self.page_models_downloads += 1
-        if on_progress:
-            on_progress(1_000_000, 2_000_000)
-            on_progress(2_000_000, 2_000_000)
-        self.page_models_present = True
-
-    def models_dir(self) -> Path:
-        """Return a folder name for the dialogs to show."""
-        return Path(tempfile.gettempdir()) / "teachers-teammate-models"
-
-    def download_reader(self, on_progress=None, cancel=None) -> None:
-        """Pretend to download: report once, then the files are there."""
-        self.reader_downloads += 1
-        if on_progress:
-            on_progress(1_000_000, 2_000_000)
-            on_progress(2_000_000, 2_000_000)
-        self.reader_present = True
 
     def place(self, url: str) -> ServerPlace:
         """Answer as the real check does for the addresses the pages use."""

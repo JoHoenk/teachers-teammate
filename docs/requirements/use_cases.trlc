@@ -31,6 +31,11 @@ section "Functional Requirements" {
         description = "A page that is gone when its turn comes fails its file; a stored text of a file whose page is gone is still used."
     }
 
+    Criterion Batch_OCR_Processing_Models_Come_With_Every_Install {
+        use_case = Batch_OCR_Processing
+        description = "The built-in reader and the models of the automatic image preparation work in every install, the Python package included, without a download."
+    }
+
     UseCase TXT_Ingestion_Without_OCR {
         description = "As a user I want plain text files to bypass image text recognition so that existing text can still enter the proofreading and content review steps."
     }
@@ -367,7 +372,7 @@ section "Functional Requirements" {
     }
 
     UseCase Runtime_Addon_Installation {
-        description = "As a user of a packaged build I want to install optional components (name detection, support for online services, the built-in reader's model files) from within the app so that I can enable extra features without using a terminal."
+        description = "As a user of a packaged build I want to install optional components (name detection, support for online services) from within the app so that I can enable extra features without using a terminal."
     }
 
     Criterion Runtime_Addon_Installation_Installs_Without_A_Terminal {

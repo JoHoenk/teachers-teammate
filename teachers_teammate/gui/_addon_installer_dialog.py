@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import logging
 import sys
-from typing import cast
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Signal
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QDialog,
@@ -14,13 +13,12 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QLabel,
     QPlainTextEdit,
-    QProgressBar,
     QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
-from ..application.ai_resources import AddonService, ReaderService
+from ..application.ai_resources import AddonService
 from ..application.anonymization import AnonymizationService
 from ..domain.local_models import PRIVACY_ADDON_ID
 from ..messages import Message
@@ -29,8 +27,8 @@ from ..texts import dialogs as dlg
 from ..texts.models import MODEL_LABEL
 from . import _html, _theme
 from ._constants import _SPACY_MODEL_CHOICES
-from ._download_jobs import ModelDownloadThread, ReaderDownloadThread
-from ._long_job import ABORTED, Failure, LongJobThread, reason_text
+from ._download_jobs import ModelDownloadThread
+from ._long_job import Failure, LongJobThread, reason_text
 
 _logger = logging.getLogger(__name__)
 
@@ -186,101 +184,6 @@ class AddonInstallerDialog(_DialogWithRunningJob):
         except ImportError:
             _logger.debug("No bundled pip: the installer shows the pip command instead")
             return False
-
-
-# ── The built-in reader's model files ──────────────────────────────────────────
-
-
-class ReaderDownloadDialog(_DialogWithRunningJob):
-    """Modal dialog that downloads the built-in reader with a progress bar in MB.
-
-    Emits ``downloaded()`` on success so callers can refresh what depends on it.  A subclass
-    downloads another set of model files by changing the class attributes below.
-    """
-
-    downloaded = Signal()
-
-    _TITLE = txt.READER_DOWNLOAD_TITLE
-    _INTRO = txt.reader_intro()
-    _METHOD = "download_reader"
-
-    def __init__(self, reader: ReaderService, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self._reader = reader
-
-        self.setWindowTitle(self._TITLE)
-        self.setMinimumWidth(480)
-        layout = QVBoxLayout(self)
-        layout.setSpacing(10)
-        desc = QLabel(_html.with_path(self._INTRO, str(self._reader.models_dir())))
-        desc.setWordWrap(True)
-        desc.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        layout.addWidget(desc)
-
-        self._bar = QProgressBar()
-        self._bar.setRange(0, 100)
-        self._bar.setValue(0)
-        layout.addWidget(self._bar)
-        self._status = QLabel()
-        self._status.setWordWrap(True)
-        layout.addWidget(self._status)
-
-        buttons = QDialogButtonBox()
-        self._start_btn = QPushButton(txt.BUTTON_DOWNLOAD)
-        self._start_btn.setDefault(True)
-        buttons.addButton(self._start_btn, QDialogButtonBox.ButtonRole.AcceptRole)
-        self._cancel_btn = QPushButton(txt.BUTTON_CANCEL)
-        buttons.addButton(self._cancel_btn, QDialogButtonBox.ButtonRole.RejectRole)
-        layout.addWidget(buttons)
-        self._start_btn.clicked.connect(self._start)
-        self._cancel_btn.clicked.connect(self._on_cancel)
-
-    def _start(self) -> None:
-        self._start_btn.setEnabled(False)
-        self._start_btn.setText(txt.BUTTON_DOWNLOADING)
-        self._status.setText(txt.STARTING_DOWNLOAD)
-        self._thread = ReaderDownloadThread(self._reader, self._METHOD)
-        self._thread.progress.connect(self._on_progress)
-        self._thread.finished_ok.connect(self._on_ok)
-        self._thread.finished_err.connect(self._on_err)
-        self._thread.start()
-
-    def _on_cancel(self) -> None:
-        if self._thread is not None and self._thread.isRunning():
-            self._cancel_btn.setEnabled(False)
-            self._thread.stop()
-            return
-        self.reject()
-
-    def _on_progress(self, payload: object) -> None:
-        done, total = cast("tuple[int, int]", payload)
-        if total > 0:
-            self._bar.setValue(int(100 * done / total))
-            self._status.setText(txt.megabytes(done, total))
-
-    def _on_ok(self) -> None:
-        self._bar.setValue(100)
-        self._status.setText(_html.toned(txt.READER_DOWNLOADED, _theme.Tone.SUCCESS))
-        self._start_btn.setText(txt.BUTTON_DONE)
-        self._cancel_btn.setText(txt.BUTTON_CLOSE)
-        self._cancel_btn.setEnabled(True)
-        self.downloaded.emit()
-
-    def _on_err(self, reason: Failure) -> None:
-        text = txt.DOWNLOAD_CANCELLED if reason == ABORTED else reason_text(reason)
-        self._status.setText(_html.error_line(dlg.ERROR_HEAD, text))
-        self._start_btn.setEnabled(True)
-        self._start_btn.setText(txt.BUTTON_RETRY)
-        self._cancel_btn.setEnabled(True)
-        self._cancel_btn.setText(txt.BUTTON_CLOSE)
-
-
-class PageModelsDownloadDialog(ReaderDownloadDialog):
-    """Modal dialog that downloads the page models of the automatic image preparation."""
-
-    _TITLE = txt.PAGE_MODELS_DOWNLOAD_TITLE
-    _INTRO = txt.page_models_intro()
-    _METHOD = "download_page_models"
 
 
 # ── spaCy model download ───────────────────────────────────────────────────────

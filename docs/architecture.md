@@ -82,7 +82,7 @@ ports are refined inside it.
 | Adapter | Code that connects the app to one outside thing. *Driving*: someone uses the app through it (GUI, CLI). *Driven*: the app uses something through it (Ollama client, JSON store) | `OllamaPort` |
 | Extension point | A port with a registry, where variants are added without changing the caller | providers, OCR engines, exchanges, input kinds, OCR notations, preparation steps |
 | Plug-in | A variant at an extension point, **shipped with the app's code**, with one declaration every rule asks (`ProviderInfo`, `EngineInfo`, `ExchangeKind`). A teacher never installs one | `PROVIDERS["mistral_eu"]` and `providers/mistral_eu.py` |
-| Add-on | The teacher's word: **something installed on request after the app**. An *add-on package* is a Python package pip installs into `packages/` (a provider's LangChain package, spaCy and its language models); a *model download* is a model's files (the reader's and page models into `models/`; Ollama models pulled into the server). An add-on adds no code beyond what a plug-in already expects | `langchain-mistralai`; the reader's files |
+| Add-on | The teacher's word: **something installed on request after the app**. An *add-on package* is a Python package pip installs into `packages/` (a provider's LangChain package, spaCy and its language models); a *model download* is a model's files (Ollama models pulled into the server, the name models into `models/`). An add-on adds no code beyond what a plug-in already expects | `langchain-mistralai`; `de_core_news_sm` |
 | Provider | A plug-in that connects a writing-model service | OpenAI, Ollama |
 | OCR engine, reader | A plug-in that reads a page image into text | built-in reader, Ollama |
 | Exchange | A plug-in that says how a text travels to a writing model and back | text-first: ① ② ③ |
@@ -210,13 +210,13 @@ keeps it through `QSettings`.
 | Config root (`user_config_dir`, or the override) | `ocr.toml`: the settings | no | no | restore defaults rewrites it |
 | Config root, send acknowledgements (`sending_answers.json`) | the "don't ask again" answers, one fingerprint each; not in `ocr.toml`, so a copied setup carries no consent | no | no | restore defaults |
 | Config root, key fallback (`keys.json`) | API keys in plain text where no keychain is usable; readable by the user only | no | secrets | the uninstaller (`forget_keys`) |
-| App data (`user_data_dir`) | `packages/` (add-on packages), `models/` (model downloads) | yes, by download | no | the teacher, on the Add-ons page |
+| App data (`user_data_dir`) | `packages/` (add-on packages), `models/` (name-model downloads) | yes, by download | no | the teacher, on the Add-ons page |
 | App bundle (read only) | bundled model files, add-on constraints, assets | — | no | — |
 | Native settings store (`QSettings`) | window layout | yes | no | — |
 | OS keychain | API keys | no | secrets | the uninstaller (`forget_keys`) |
 | Ollama server(s) | models, pulled on request | — | requests carry text and page images | — |
 | Online AI services | — | — | requests carry text, names hidden on request | — |
-| Download sources: Hugging Face, PyPI, GitHub | model files, wheels, spaCy models, the release feed | — | no | — |
+| Download sources: PyPI, GitHub | wheels, spaCy models, name models, the release feed | — | no | — |
 
 ## In memory
 
@@ -425,8 +425,8 @@ teacher's request, report progress as events and work on the caller's thread.
   from *Servers*; an online provider from its plug-in. A self-hosted provider's list is held per
   address, an online one's per provider; a caller hands over the address it has and the service
   decides which list needs it.
-- *Downloads* — the model files each OCR engine declares (`EngineInfo`), the page models, the
-  add-on packages a plug-in names, the name models.
+- *Downloads* — the add-on packages a plug-in names, the name models, and the Ollama models a
+  plan would pull. The reader's and the page models' files come with the app.
 - *Advice* — this computer, probed once per process and again on request; how each catalog model
   fits and runs on it; the models a new install starts with; what the context setting resolves to
   and the windows a run uses. Pure over the catalog, the hardware and the server's facts.
@@ -655,7 +655,7 @@ reference everywhere else. The package is Qt-free, so `gui/` and `cli.py` import
 | `texts/warnings.py` | What a proofreading or review step warns about when its answer is not the one it was asked for. |
 | `texts/speed.py` | The speed test and the time estimates: what the test asks, and how a duration reads. |
 | `texts/models.py` | This computer, the suitability of a model, the download warnings, the model list, the labels of the recognition and model fields, the explanations a model supports and the status line under a model field. |
-| `texts/addons.py` | The reading engines, the downloads of the built-in reader and the page models, and what the Add-ons page says during an install. |
+| `texts/addons.py` | The reading engines, the add-ons a teacher can download, and what the Add-ons page says during an install. |
 | `texts/messages.py` | The English wording of every `MessageKey`: one renderer per key, installed when `texts` is imported. |
 
 `texts/__init__.py` is the map — a docstring naming which module owns what, no logic.

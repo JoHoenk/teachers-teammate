@@ -53,12 +53,11 @@ class MessageKey(StrEnum):
     DOWNLOAD_CANCELLED = "download_cancelled"
     DOWNLOAD_DAMAGED = "download_damaged"
     DOWNLOAD_TOO_LARGE = "download_too_large"
-    MODELS_NOT_DOWNLOADED = "models_not_downloaded"
+    APP_FILES_MISSING = "app_files_missing"
     READER_MODEL_MISMATCH = "reader_model_mismatch"
     PACKAGE_NOT_INSTALLED = "package_not_installed"
     MODEL_PULL_FAILED = "model_pull_failed"
     READER_PAGE_FAILED = "reader_page_failed"
-    READER_NOT_DOWNLOADED = "reader_not_downloaded"
 
     # ── A service's model list ────────────────────────────────────────────────────
     MODEL_LIST_NO_KEY = "model_list_no_key"
@@ -525,19 +524,14 @@ def download_too_large(name: str) -> Message:
     return Message(MessageKey.DOWNLOAD_TOO_LARGE, {"name": name})
 
 
-def models_not_downloaded(repo: str) -> Message:
-    """Return what the app says about the model files of *repo* while they are missing."""
-    return Message(MessageKey.MODELS_NOT_DOWNLOADED, {"repo": repo})
+def app_files_missing(repo: str) -> Message:
+    """Return what the app says when a model file it carries itself is not there."""
+    return Message(MessageKey.APP_FILES_MISSING, {"repo": repo})
 
 
 def reader_page_failed() -> Message:
     """Return what the built-in reader says about a page it could not read."""
     return Message(MessageKey.READER_PAGE_FAILED)
-
-
-def reader_not_downloaded() -> Message:
-    """Return what the built-in reader says while its model files are not downloaded."""
-    return Message(MessageKey.READER_NOT_DOWNLOADED)
 
 
 def reader_model_mismatch(reason: Message | None = None) -> Message:

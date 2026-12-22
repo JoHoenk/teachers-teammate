@@ -123,25 +123,6 @@ class _FakePullThread(FakeJobThread):
         self.finished_ok.emit(self.model)
 
 
-class _FakeReaderThread(FakeJobThread):
-    """Reports a downloaded built-in reader at once (or fails, or waits to be stopped)."""
-
-    instances: ClassVar[list[_FakeReaderThread]] = []
-
-    def __init__(self, _service: Any, method: str = "download_reader") -> None:
-        super().__init__(method)
-        self.item = "page_models:all" if method == "download_page_models" else "reader:ppocr"
-        _FakeReaderThread.instances.append(self)
-
-    def report(self) -> None:
-        _Script.order.append("page_models" if self.item == "page_models:all" else "reader")
-        if _fails(self.item):
-            self.finished_err.emit(_Script.fail_with)
-            return
-        self.progress.emit((1_000_000, 2_000_000))
-        self.finished_ok.emit(None)
-
-
 class _FakeUpdateThread(FakeJobThread):
     """Runs the service's add-on update at once, as the real thread does in the background."""
 
@@ -183,8 +164,6 @@ def fake_threads(monkeypatch) -> type[_Script]:
     monkeypatch.setattr(_install_round, "_AddonUpdateThread", _FakeUpdateThread)
     monkeypatch.setattr(_install_round, "ModelDownloadThread", _FakeSpacyThread)
     monkeypatch.setattr(_install_round, "OllamaPullThread", _FakePullThread)
-    monkeypatch.setattr(_install_round, "ReaderDownloadThread", _FakeReaderThread)
-    _FakeReaderThread.instances = []
     return _Script
 
 
@@ -193,9 +172,7 @@ def _round(manager: Any = None) -> tuple[InstallRound, _Service]:
     service = _Service()
     services = services_of(service)
     return (
-        InstallRound(
-            services.addons, services.anonymization, services.reader, services.ollama, manager
-        ),
+        InstallRound(services.addons, services.anonymization, services.ollama, manager),
         service,
     )
 
@@ -222,11 +199,11 @@ def _record(round_: InstallRound) -> dict[str, list[Any]]:
 # ── the order ────────────────────────────────────────────────────────────────
 
 
-def test_a_round_runs_the_reader_between_spacy_and_the_pulls(qtbot, fake_threads) -> None:
+def test_a_round_runs_the_packages_then_spacy_then_the_pulls(qtbot, fake_threads) -> None:
     """
-    Given  a round with a package, a spaCy model, the built-in reader and an Ollama model
+    Given  a round with a package, a spaCy model and an Ollama model
     When   it starts
-    Then   pip runs first, then spaCy, then the reader, then the pull — in that order
+    Then   pip runs first, then spaCy, then the pull — in that order
     """
     round_, _service = _round()
     seen = _record(round_)
@@ -234,20 +211,17 @@ def test_a_round_runs_the_reader_between_spacy_and_the_pulls(qtbot, fake_threads
     assert round_.start(
         packages=["spacy"],
         spacy_models=["en_core_web_sm"],
-        reader=True,
         ollama_models=["a:1b"],
         ollama_url="http://127.0.0.1:11434",
     )
 
-    assert fake_threads.order == ["pip:spacy", "spacy:en_core_web_sm", "reader", "a:1b"]
+    assert fake_threads.order == ["pip:spacy", "spacy:en_core_web_sm", "a:1b"]
     assert _keys(seen["started"]) == [
         "package:spacy",
         "spacy:en_core_web_sm",
-        "reader:ppocr",
         "ollama:a:1b",
     ]
-    assert "reader:ppocr" in _keys(seen["done"])
-    assert ("Built-in reader", 1_000_000, 2_000_000) in seen["progress"]
+    assert "spacy:en_core_web_sm" in _keys(seen["done"])
     assert seen["finished"] == [True]
 
 
@@ -291,118 +265,6 @@ def test_a_failed_add_on_update_stops_the_round_with_pips_sentence(qtbot, fake_t
     assert _failures(seen) == [("update:addons", "No matching distribution")]
     assert fake_threads.order == ["update"]
     assert seen["finished"] == [False]
-
-
-def test_a_round_with_only_the_reader_runs_and_finishes(qtbot, fake_threads) -> None:
-    """
-    Given  a round that asks for the built-in reader and nothing else
-    When   it starts
-    Then   the reader downloads and the round reports that something arrived
-    """
-    round_, _service = _round()
-    seen = _record(round_)
-
-    assert round_.start(reader=True)
-
-    assert fake_threads.order == ["reader"]
-    assert seen["finished"] == [True]
-
-
-def test_a_round_downloads_the_page_models_after_the_reader_and_before_the_pulls(
-    qtbot, fake_threads
-) -> None:
-    """
-    Given  a round with the built-in reader, the page models and an Ollama model
-    When   it starts
-    Then   the reader downloads first, then the page models, then the pull, and the page
-           models report their own progress line
-    """
-    round_, _service = _round()
-    seen = _record(round_)
-
-    assert round_.start(
-        reader=True, page_models=True, ollama_models=["a:1b"], ollama_url="http://127.0.0.1:11434"
-    )
-
-    assert fake_threads.order == ["reader", "page_models", "a:1b"]
-    assert _keys(seen["started"]) == ["reader:ppocr", "page_models:all", "ollama:a:1b"]
-    assert "page_models:all" in _keys(seen["done"])
-    assert ("Page models", 1_000_000, 2_000_000) in seen["progress"]
-    assert seen["finished"] == [True]
-
-
-def test_a_round_with_only_the_page_models_runs_and_finishes(qtbot, fake_threads) -> None:
-    """
-    Given  a round that asks for the page models and nothing else
-    When   it starts
-    Then   they download and the round reports that something arrived
-    """
-    round_, _service = _round()
-    seen = _record(round_)
-
-    assert round_.start(page_models=True)
-
-    assert fake_threads.order == ["page_models"]
-    assert seen["finished"] == [True]
-
-
-def test_a_failed_page_models_download_stops_the_round_with_its_sentence(
-    qtbot, fake_threads
-) -> None:
-    """
-    Given  a page models download that fails
-    When   the round runs with an Ollama pull behind it
-    Then   the failure names the page models and carries the sentence, and the pull never starts
-    """
-    fake_threads.fail_with = "Could not reach huggingface.co."
-    fake_threads.fail_item = "page_models:all"
-    round_, _service = _round()
-    seen = _record(round_)
-
-    round_.start(page_models=True, ollama_models=["a:1b"], ollama_url="u")
-
-    assert _failures(seen) == [("page_models:all", "Could not reach huggingface.co.")]
-    assert "a:1b" not in fake_threads.order
-    assert seen["finished"] == [False]
-
-
-def test_a_failed_reader_download_stops_the_round_with_its_sentence(qtbot, fake_threads) -> None:
-    """
-    Given  a reader download that fails
-    When   the round runs with an Ollama pull behind it
-    Then   the failure names the reader and carries the sentence, and the pull never starts
-    """
-    fake_threads.fail_with = "Could not reach huggingface.co."
-    fake_threads.fail_item = "reader:ppocr"
-    round_, _service = _round()
-    seen = _record(round_)
-
-    round_.start(reader=True, ollama_models=["a:1b"], ollama_url="u")
-
-    assert _failures(seen) == [("reader:ppocr", "Could not reach huggingface.co.")]
-    assert "a:1b" not in fake_threads.order
-    assert seen["finished"] == [False]
-
-
-def test_abort_stops_a_running_reader_download(qtbot, monkeypatch) -> None:
-    """
-    Given  a round that is downloading the reader
-    When   abort() is called
-    Then   the reader's download thread is told to stop
-    """
-
-    class _Waiting(_FakeReaderThread):
-        def start(self) -> None:
-            _Script.order.append("reader")
-
-    monkeypatch.setattr(_install_round, "ReaderDownloadThread", _Waiting)
-    _FakeReaderThread.instances = []
-    round_, _service = _round()
-    round_.start(reader=True)
-
-    round_.abort()
-
-    assert [thread.stopped for thread in _FakeReaderThread.instances] == [True]
 
 
 @pytest.mark.criterion("Runtime_Addon_Installation_Installs_Without_A_Terminal")
@@ -712,13 +574,6 @@ def test_without_a_manager_the_round_pulls_by_itself(qtbot, fake_threads) -> Non
             {"spacy_models": ["en_core_web_sm"]},
             id="spacy",
         ),
-        pytest.param(_install_round, "ReaderDownloadThread", {"reader": True}, id="reader"),
-        pytest.param(
-            _install_round,
-            "ReaderDownloadThread",
-            {"page_models": True},
-            id="page-models",
-        ),
         pytest.param(
             _install_round,
             "OllamaPullThread",
@@ -783,7 +638,6 @@ def _signals(cls: type[QObject]) -> dict[str, str]:
         (_FakeUpdateThread, _install_round, "_AddonUpdateThread"),
         (_FakeSpacyThread, _download_jobs, "ModelDownloadThread"),
         (_FakePullThread, _download_jobs, "OllamaPullThread"),
-        (_FakeReaderThread, _download_jobs, "ReaderDownloadThread"),
     ],
 )
 def test_each_fake_thread_declares_the_signals_of_the_real_one(

@@ -216,9 +216,8 @@ def _setup_answers(settings: Mapping[str, object]) -> SetupAnswers:
     )
 
 
-def _setup_plan_problem(plan: SetupPlan, frozen: bool) -> str | None:
+def _setup_plan_problem(plan: SetupPlan) -> str | None:
     """Return what is wrong with *plan*, or ``None`` when it is what the defaults should give."""
-    from teachers_teammate.application.ai_resources import DownloadKind  # noqa: PLC0415
     from teachers_teammate.domain.providers import OLLAMA_PROVIDER, is_self_hosted  # noqa: PLC0415
 
     if not plan.steps:
@@ -226,12 +225,6 @@ def _setup_plan_problem(plan: SetupPlan, frozen: bool) -> str | None:
     provider = plan.settings.get("correction_provider")
     if not is_self_hosted(provider):
         return f"the setup plan proofreads with {provider!r} instead of {OLLAMA_PROVIDER!r}"
-    if frozen:
-        # The bundle carries the page models, so the defaults (handwritten pages, automatic image
-        # preparation) must not plan their download: this is the real ``setup_facts`` seeing them.
-        planned = [item.name for item in plan.downloads if item.kind is DownloadKind.PAGE_MODELS]
-        if planned:
-            return "the bundle's page models were not found: the setup plan downloads them"
     return None
 
 
@@ -251,7 +244,6 @@ def _wait_for_setup_plan(app: QCoreApplication, assistant: SetupAssistant) -> Se
 def _walk_setup_assistant(
     service: AppServices,
     settings: Mapping[str, object],
-    frozen: bool,
 ) -> str | None:
     """Build the wizard on *service*, click through to the summary, check the setup plan."""
     from PySide6.QtCore import QEvent  # noqa: PLC0415
@@ -277,7 +269,6 @@ def _walk_setup_assistant(
                 ollama=service.ollama,
                 addons=service.addons,
                 anonymization=service.anonymization,
-                reader=service.reader,
                 setup=service.setup,
             )
         )
@@ -292,7 +283,7 @@ def _walk_setup_assistant(
             current = assistant.currentId()
             page = ORDER[current] if current >= 0 else "no page"
             return f"no setup plan after {SETUP_PLAN_TIMEOUT_MS / 1000:g} s, stuck on {page}"
-        return _setup_plan_problem(plan, frozen)
+        return _setup_plan_problem(plan)
     finally:
         assistant.reject()
         assistant.deleteLater()
@@ -316,7 +307,6 @@ def _check_setup_assistant() -> str | None:
     from teachers_teammate.config import OVERRIDE_ROOT_VARIABLE  # noqa: PLC0415
     from teachers_teammate.settings_schema import DEFAULTS  # noqa: PLC0415
 
-    frozen = bool(getattr(sys, "frozen", False))
     previous = {name: os.environ.get(name) for name in ("QT_QPA_PLATFORM", OVERRIDE_ROOT_VARIABLE)}
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     try:
@@ -331,10 +321,10 @@ def _check_setup_assistant() -> str | None:
             settings["hardware_profile"] = "auto"
             service = build_app_services()
             plan = service.setup.plan_setup(_setup_answers(settings), settings)
-            problem = _setup_plan_problem(plan, frozen)
+            problem = _setup_plan_problem(plan)
             if problem is not None:
                 return problem
-            return _walk_setup_assistant(service, settings, frozen)
+            return _walk_setup_assistant(service, settings)
     finally:
         for name, value in previous.items():
             if value is None:

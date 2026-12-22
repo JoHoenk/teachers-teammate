@@ -1,8 +1,8 @@
 """What the tabs of the Add-ons page share: the frame, the mark of an installed item, a tick.
 
-The three short tabs (reading models, online services, name detection) differ only in the rows
-they list: they scroll the same way, and an item of theirs is marked as installed in the same
-words.  That is what lives here; everything else stays in the tab that owns it.
+The tabs (local models, online services, name detection) differ only in the rows they list:
+they scroll the same way, and an item of theirs is marked as installed in the same words.  That
+is what lives here; everything else stays in the tab that owns it.
 """
 
 from __future__ import annotations
@@ -53,8 +53,6 @@ def installed_mark(item: InstallItem, results: Mapping[InstallItem, bool]) -> st
     """Return what an installed row says: *included* when the app carries the files itself."""
     if results.get(item.bundled):
         return txt.INCLUDED
-    if item.kind in (InstallKind.READER, InstallKind.PAGE_MODELS):
-        return txt.READER_DOWNLOADED
     return txt.INSTALLED_MARK
 
 

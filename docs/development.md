@@ -852,9 +852,9 @@ and **Original page** (`"none"`).  `infrastructure/preprocessing/` holds all of 
   shape, **or** uneven light.  A scan with a framed table has no contrast between inside and
   outside the frame, so it is no page and no photo.
 - `page_models.py` — `PageModels`: the two `cv2.dnn` wrappers behind the `OnnxNet` seam
-  (resize and normalisation from each model's `inference.yml`).  A model step without its files
-  returns `acted=False`, reason "page models not downloaded", and `PageModels.note_missing()`
-  logs that once per run (info), not per page.  A model that fails at run time never fails the
+  (resize and normalisation from each model's `inference.yml`).  A model step whose files are
+  missing returns `acted=False`, reason "the page model files are missing", and
+  `PageModels.note_missing()` logs that once per run (a warning), not per page.  A model that fails at run time never fails the
   page: the step declines and the failure is logged.
 - `identity.py` — `available_page_steps(store)`: which page models a store can run, without
   importing OpenCV (the cache key needs it for every page).  The identity itself is
@@ -876,20 +876,17 @@ changed constant and an `AUTO_VERSION` bump.  What a step is worth is measured, 
 left out, and `report` compares the two runs page for page (see *Comparing reading models* above).
 
 **Page models.**  `DOC_ORI` (PP-LCNet_x1_0_doc_ori) and `UVDOC` are `LocalModel`s in
-`domain/local_models.py` (group `PAGE_MODELS`, Apache-2.0, PaddlePaddle).  The installed app
-carries them (see *Local model files*); otherwise they are downloaded only on request: **Download…** on Scan quality, the **Page models** box on Add-ons → Reading models
-(`PAGE_MODELS_ITEM` of `domain/install_item.py`, between the reader and the Ollama pulls in
-`InstallRound`), or
-`--download-page-models`.  Missing page models are **not** an `IssueKind`: a run never waits for
-them; the CLI prints one notice line (`texts/addons.py:PAGE_MODELS_SKIPPED_NOTICE`).  `UVDoc`
-answers an image at
-the size it was given, so the page goes to it scaled to at most `FLATTEN_MAX_SIDE`.
+`domain/local_models.py` (group `PAGE_MODELS`, Apache-2.0, PaddlePaddle).  Every install carries
+them (see *Local model files*), so there is no download and no `IssueKind`: a source checkout
+without `tools/build/fetch_models.py` skips turn and flatten for the run, with one warning log
+line.  `UVDoc` answers an image at the size it was given, so the page goes to it scaled to at
+most `FLATTEN_MAX_SIDE`.
 
 **Identity.**  `domain/ocr_engines.auto_identity(engine, page_steps)` is the identity; for
 `auto` it adds `v<AUTO_VERSION>`, `colour` / `gray`, and `+turn` / `+flatten` for the page models
-that are downloaded, and `cache_keys.preprocess_fingerprint(ocr, source, facts)` puts the
-method in front of it, then the PDF DPI and text-layer entries.  Downloading the page models, a
-new `AUTO_VERSION` or another engine's output re-reads pages **once**, and that is intended.
+that are there, and `cache_keys.preprocess_fingerprint(ocr, source, facts)` puts the
+method in front of it, then the PDF DPI and text-layer entries.  A new `AUTO_VERSION`, the page
+models arriving or another engine's output re-reads pages **once**, and that is intended.
 Bump `AUTO_VERSION` (`domain/local_models.py`) whenever a step, a threshold or a page model
 revision changes.  The model
 store reaches the key through the `KeyFacts` port
@@ -922,21 +919,24 @@ SHA-256.  `READER_MODELS` are the reader's two sets.
 `<user data>/models/<repo name>/<revision>/` (`TEACHERS_TEAMMATE_MODELS_DIR` moves the root;
 `conftest.py` points it at an empty temporary folder for every test).
 
-- **The installed app carries the reader and the page models.**  `tools/build/fetch_models.py`
-  fetches `READER_MODELS` and `PAGE_MODELS` into `teachers_teammate/_models/` (git-ignored) with
-  the same pins and the same SHA-256 check, through `ModelStore` itself; the spec adds the folder
-  and refuses to build without it.  `ModelStore(bundled_root=…)` reads the bundle first — the
-  default is `sys._MEIPASS/teachers_teammate/_models`, so only a frozen build has one — and the
+- **Every install carries the reader and the page models.**  The bundle gets them from
+  `tools/build/fetch_models.py`, which fetches `READER_MODELS` and `PAGE_MODELS` into
+  `teachers_teammate/_models/` (git-ignored) with the same pins and the same SHA-256 check,
+  through `ModelStore` itself; the spec adds the folder and refuses to build without it.  The
+  wheel gets them from `//tools/build:place_models`, which unpacks the same pinned `http_file`s
+  into the folder beside the package (`//teachers_teammate:wheel_models`), so a `pip install`
+  reads pages without a download; `tests/release/test_wheel.py` holds it to the pins.
+  `ModelStore(bundled_root=…)` reads the bundled folder first — the default is the `_models`
+  folder beside the package, or `sys._MEIPASS/teachers_teammate/_models` when frozen — and the
   download folder second, so a damaged bundled file falls back to a download instead of being
   read.  A bundled model counts as installed: nothing is downloaded and nothing is written next
   to the program files.  The smoke test's `models` check (frozen only) proves the files are
-  complete, and the Add-ons rows say *included* rather than *downloaded*
-  (`AddonService.get_installation_status()` reports `READER_ITEM.bundled` /
-  `PAGE_MODELS_ITEM.bundled`).
-- **A download happens only when the teacher asks**, and only for what the app does not carry:
-  the reader's Download button, Add-ons → Reading models, the Setup Assistant's *Set up*, or
-  `--download-reader`.  Never at start-up, never silently, and nothing about the user is sent
-  (User-Agent `teachers-teammate/<version>`).
+  complete.  A source checkout runs `tools/build/fetch_models.py` once; without it, the reader
+  and the page models are simply not there.
+- **A download happens only when the teacher asks.**  The name models use this store (Add-ons →
+  Name detection); the reader's and the page models' files are never fetched, they come with the
+  app.  Never at start-up, never silently, and nothing about the user is sent (User-Agent
+  `teachers-teammate/<version>`).
 - Each file streams into `<name>.part`, hashing as it is written; size and SHA-256 must match
   before `os.replace` gives it its name, and a `.verified` marker is written once all files of a
   model are in.  `is_installed` checks the marker and the sizes only (no hashing), so the
@@ -947,9 +947,6 @@ SHA-256.  `READER_MODELS` are the reader's two sets.
   files in place and fetches nothing; it can still be cancelled while it waits.
 - A run reads the store its service checks (`RunDependencies.model_files` → the reader the
   run builds), so the readiness check and the run never look at different folders.
-- `check_run_preflight()` reports `IssueKind.READER_MODEL_MISSING` (the built-in reader's model
-  files are not downloaded) only for a run that has a file to read: a folder of text files, or of
-  files whose text is stored, starts without the model files, as in the main window.
 - Errors are sentences a teacher or an IT department can act on (`ModelDownloadError`): the
   host that could not be reached (`huggingface.co`), a damaged download, no space, a folder that
   cannot be written.
@@ -2198,4 +2195,4 @@ can start.
 | pip packages (spaCy, LLM connectors, …) | pip via `--_pip_install_mode` (frozen) or `-m pip` (source) | packages_dir (frozen) / venv (source) | `inject_packages_dir()` |
 | spaCy language models | pip wheel from GitHub Releases | packages_dir | `inject_packages_dir()` |
 | Ollama models | Ollama HTTP API (`/api/pull`) | Ollama data dir | Ollama server running |
-| Built-in reader and page models | in the installed app; from source, HTTPS from `huggingface.co`, only on request (`ModelStore.download`) | the bundle / `<user data>/models/<repo>/<revision>/` | Never at start-up |
+| Built-in reader and page models | in every install (bundle and wheel); a source checkout fetches them with `tools/build/fetch_models.py` | `_models/<repo>/<revision>/` beside the package, or in the bundle | Never at start-up |

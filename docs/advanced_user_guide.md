@@ -344,7 +344,6 @@ skipped because recognition is off does not count.
 **Before the first file** it runs the same check as the window's line above **Run Selected**. When
 something is missing it says what and how to fix it, and exits with `1` without touching a file:
 
-- the built-in reader's model files are missing: the command that downloads them;
 - a model is missing in Ollama: `ollama pull <model>`;
 - no key for an online service: the environment variable to set, or the key in Settings;
 - Ollama is not running, not installed or not answering at `--ollama-url`;

@@ -122,8 +122,6 @@ class SettingsWindow(QDialog):
     preprocess_preview_requested = Signal(object)
     #: An install round on Add-ons finished (the main window refreshes its checks).
     packages_changed = Signal()
-    #: An add-on (the built-in reader, GPU monitoring) was installed from a page.
-    addon_installed = Signal(str)
 
     def __init__(
         self,
@@ -325,11 +323,9 @@ class SettingsWindow(QDialog):
         elif isinstance(page, AddonsPage):
             page.packages_changed.connect(self._on_packages_changed)
         elif isinstance(page, AiModelsPage):
-            page.addon_installed.connect(self.addon_installed.emit)
             page.speed_choices_changed.connect(self._on_speed_choices_changed)
         elif isinstance(page, ScanQualityPage):
             page.preview_requested.connect(self._on_preview_requested)
-            page.addon_installed.connect(self.addon_installed.emit)
 
     def _on_navigate(self, page: object, focus: str, preselect: list) -> None:
         if isinstance(page, SettingsPage):

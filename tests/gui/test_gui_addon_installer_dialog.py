@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from pathlib import Path
-import threading
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -12,16 +11,12 @@ import pytest
 from ._service_stubs import services_of
 
 from teachers_teammate.domain.local_models import PRIVACY_ADDON_ID
-from teachers_teammate.exceptions import ModelDownloadCancelledError, ModelDownloadError
 from teachers_teammate.gui import _addon_installer_dialog as mod, _download_jobs
 from teachers_teammate.gui._addon_installer_dialog import (
-    PageModelsDownloadDialog,
-    ReaderDownloadDialog,
     AddonInstallerDialog,
     SpacyModelDownloadDialog,
 )
 from teachers_teammate.messages import detail
-from teachers_teammate.texts import addons as addons_text
 
 from ._gui_harness import real_service
 
@@ -222,131 +217,3 @@ def test_addon_installer_is_available_false_when_pip_missing() -> None:
         patch.dict(_sys.modules, {"pip": None}),
     ):
         assert AddonInstallerDialog.is_available() is False
-
-
-# ── the built-in reader's download ───────────────────────────────────────────
-
-
-class _FakeReaderService:
-    """Downloads nothing: reports progress, optionally fails, and notes whether it was cancelled."""
-
-    def __init__(self, *, error: Exception | None = None, wait_for_cancel: bool = False) -> None:
-        self.error = error
-        self.wait_for_cancel = wait_for_cancel
-        self.installed = False
-        self.page_models_calls = 0
-        self.started = threading.Event()
-
-    def models_dir(self) -> Path:
-        return Path("/tmp/models")
-
-    def download_page_models(self, on_progress=None, cancel=None) -> None:
-        self.page_models_calls += 1
-        self.download_reader(on_progress, cancel)
-
-    def download_reader(self, on_progress=None, cancel=None) -> None:
-        self.started.set()
-        if on_progress:
-            on_progress(1_000_000, 4_000_000)
-        if self.wait_for_cancel and cancel is not None:
-            assert cancel.wait(5), "the dialog never cancelled"
-            raise ModelDownloadCancelledError("cancelled")
-        if self.error is not None:
-            raise self.error
-        self.installed = True
-
-
-def _thread_has_ended(dlg: ReaderDownloadDialog) -> bool:
-    """Wait for the dialog's download thread to leave ``run()``.
-
-    The dialog reports the end through a signal the thread emits from ``run()``; a test that
-    returns on that signal would let the thread object be destroyed while it still runs, which
-    aborts the process.
-    """
-    assert dlg._thread is not None
-    return dlg._thread.wait(5000)
-
-
-@pytest.mark.gui
-def test_reader_dialog_downloads_and_reports_progress_in_mb(qtbot) -> None:
-    """
-    Given  the reader download dialog with a service that downloads fine
-    When   Download is pressed
-    Then   the bar fills, the status shows MB, and "downloaded" is emitted
-    """
-    service = _FakeReaderService()
-    dlg = ReaderDownloadDialog(services_of(service).reader)
-    qtbot.addWidget(dlg)
-
-    with qtbot.waitSignal(dlg.downloaded, timeout=5000):
-        dlg._start_btn.click()
-
-    assert service.installed
-    assert dlg._bar.value() == 100
-    assert "Downloaded" in dlg._status.text()
-    assert "/tmp/models" in dlg.findChildren(mod.QLabel)[0].text()
-    assert _thread_has_ended(dlg)
-
-
-@pytest.mark.gui
-def test_reader_dialog_shows_the_error_sentence_and_offers_retry(qtbot) -> None:
-    """
-    Given  a download that fails with a sentence for the teacher
-    When   Download is pressed
-    Then   the sentence is shown and the button becomes Retry
-    """
-    service = _FakeReaderService(error=ModelDownloadError("Could not reach huggingface.co."))
-    dlg = ReaderDownloadDialog(services_of(service).reader)
-    qtbot.addWidget(dlg)
-
-    dlg._start_btn.click()
-    qtbot.waitUntil(lambda: dlg._start_btn.text() == "Retry", timeout=5000)
-
-    assert "Could not reach huggingface.co." in dlg._status.text()
-    assert service.installed is False
-    assert _thread_has_ended(dlg)
-
-
-@pytest.mark.gui
-def test_reader_dialog_cancel_stops_the_thread_and_installs_nothing(qtbot) -> None:
-    """
-    Given  a download that is running
-    When   Cancel is pressed
-    Then   the thread is told to stop, nothing is installed and the dialog says so
-    """
-    service = _FakeReaderService(wait_for_cancel=True)
-    dlg = ReaderDownloadDialog(services_of(service).reader)
-    qtbot.addWidget(dlg)
-    dlg._start_btn.click()
-    qtbot.waitUntil(service.started.is_set, timeout=5000)
-
-    dlg._cancel_btn.click()
-    qtbot.waitUntil(lambda: dlg._start_btn.text() == "Retry", timeout=5000)
-
-    assert service.installed is False
-    assert "cancelled" in dlg._status.text()
-    assert _thread_has_ended(dlg)
-
-
-@pytest.mark.gui
-def test_page_models_dialog_downloads_the_page_models_and_names_them(qtbot) -> None:
-    """
-    Given  the page models download dialog with a service that downloads fine
-    When   Download is pressed
-    Then   the service's page-models download runs (not the reader's), the dialog says what
-           the models do and where they are kept, and "downloaded" is emitted
-    """
-    service = _FakeReaderService()
-    dlg = PageModelsDownloadDialog(services_of(service).reader)
-    qtbot.addWidget(dlg)
-    text = dlg.findChildren(mod.QLabel)[0].text()
-
-    with qtbot.waitSignal(dlg.downloaded, timeout=5000):
-        dlg._start_btn.click()
-
-    assert dlg.windowTitle() == addons_text.PAGE_MODELS_DOWNLOAD_TITLE
-    assert "turns sideways pages" in text
-    assert "/tmp/models" in text
-    assert service.page_models_calls == 1
-    assert dlg._bar.value() == 100
-    assert _thread_has_ended(dlg)

@@ -22,8 +22,6 @@ WHERE_AI_SETUP = f"Settings → {PAGE_AI_SETUP}"
 WHERE_ONLINE_SERVICES = f"Settings → {PAGE_ONLINE_SERVICES}"
 WHERE_ADDONS = f"Settings → {PAGE_ADDONS}"
 
-TAB_READING_MODELS = "Reading models"
-WHERE_READING_MODELS = f"{WHERE_ADDONS} → {TAB_READING_MODELS}"
 
 #: What each page is for: the tooltip of its entry in the main window's Settings menu.
 PAGE_TIP_GENERAL = (

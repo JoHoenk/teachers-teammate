@@ -35,8 +35,6 @@ class SettingsHooks:
     save: Callable[[], None]
     #: Ask again what a run needs, and show what is cached for the new folder.
     applied: Callable[[], None]
-    #: An add-on was installed from a page.
-    addon_installed: Callable[[str], None]
     #: A round of installs may have changed what is installed.
     packages_changed: Callable[[], None]
     #: Show the image-preparation preview over the Settings window that asked for it.
@@ -122,7 +120,6 @@ class SettingsLauncher(QObject):
             lambda ocr_config: self._hooks.preprocess_preview(ocr_config, window)
         )
         window.packages_changed.connect(self._hooks.packages_changed)
-        window.addon_installed.connect(self._hooks.addon_installed)
         # What the Privacy page showed: its checkbox was usable only if hiding was possible
         # when the window opened (later changes to the panel must not decide that).
         hiding_was_possible = self._privacy.privacy_available

@@ -42,8 +42,7 @@ from ..application.ai_resources import ReaderService
 from ..config import OcrConfig
 from ..domain.data_location import DataLocation
 from ..domain.hardware_profile import HardwareProfileSetting
-from ..domain.local_models import PAGE_MODELS_ADDON_ID, READER_ADDON_ID
-from ..domain.ocr_engines import engine_info, reads_with_model
+from ..domain.ocr_engines import reads_with_model
 from ..domain.ollama_address import normalize_ollama_url
 from ..domain.pdf_text_layer import (
     PDF_TEXT_LAYER_MODES,
@@ -92,12 +91,12 @@ from ._model_guidance import OllamaModelGuidance, OpenDownloads
 
 @dataclass(frozen=True)
 class OcrServices:
-    """What picking a recognition method asks: which services there are, and the reader's files."""
+    """What picking a recognition method asks: which services there are."""
 
     ai: AiServices
     """The AI services the model list and its hint ask."""
     reader: ReaderService
-    """Text recognition: the engines, their models, and the reader's model files."""
+    """Text recognition: the engines and their models."""
 
 
 class OcrModelPicker(QWidget):
@@ -109,7 +108,6 @@ class OcrModelPicker(QWidget):
 
     #: The recognition method changed; carries the new method's name.
     engine_changed = Signal(str)
-    addon_installed = Signal(str)
 
     def __init__(
         self,
@@ -172,17 +170,6 @@ class OcrModelPicker(QWidget):
 
         self._where_hint = LocationHint()
         form.addRow("", self._where_hint)
-
-        self._extra_warn = QLabel()
-        _theme.set_role(self._extra_warn, _theme.Role.LINE, _theme.Tone.ERROR)
-        self._extra_warn.setWordWrap(True)
-        self._extra_warn.setVisible(False)
-        form.addRow("", self._extra_warn)
-
-        self._install_btn = QPushButton(addons.READER_DOWNLOAD_LABEL)
-        self._install_btn.setVisible(False)
-        self._install_btn.clicked.connect(self._on_download_reader)
-        form.addRow("", self._install_btn)
 
     def _build_model_row(self, form: QFormLayout, open_downloads: OpenDownloads | None) -> None:
         self._ocr_model_label = QLabel(MODEL_LABEL)
@@ -301,14 +288,6 @@ class OcrModelPicker(QWidget):
         self._guidance.setVisible(picks_model)
         self._engine_hint.setText(addons.OCR_ENGINE_HINTS.get(engine, ""))
 
-        # A reader that brings its model files has to be downloaded once; say so, and offer it.
-        info = engine_info(engine)
-        files_missing = info is not None and info.own_models
-        reader_missing = files_missing and not self._services.reader.reader_installed()
-        self._extra_warn.setText(addons.READER_NOT_DOWNLOADED if reader_missing else "")
-        self._extra_warn.setVisible(reader_missing)
-        self._install_btn.setVisible(reader_missing)
-
         self._auto_fetch()
         self._update_where_hint()
 
@@ -380,27 +359,16 @@ class OcrModelPicker(QWidget):
         # raw tag.
         self._guidance.set_models(models)
 
-    def _on_download_reader(self) -> None:
-        from ._addon_installer_dialog import ReaderDownloadDialog  # noqa: PLC0415
-
-        dlg = ReaderDownloadDialog(self._services.reader, self.window())
-        dlg.downloaded.connect(lambda: self.addon_installed.emit(READER_ADDON_ID))
-        dlg.downloaded.connect(self.refresh)
-        dlg.exec()
-
 
 class ScanQualityControls(QWidget):
     """How a page is prepared before it is read: Automatic or Original page, PDF handling."""
 
     #: The user asked to preview the current image preparation.
     preprocess_preview_requested = Signal()
-    #: The page models were downloaded from the line under the combo (the add-on id).
-    addon_installed = Signal(str)
 
     def __init__(
         self,
         *,
-        services: OcrServices,
         show_preview_button: bool = True,
         show_pdf_text_layer: bool = True,
         show_temperature: bool = True,
@@ -415,7 +383,6 @@ class ScanQualityControls(QWidget):
         window keeps them under "Expert settings").
         """
         super().__init__(parent)
-        self._services = services
         self._pdf_options_inline = pdf_options_inline
         self._pdf_options: QWidget | None = None
         self._pdf_text_layer: QComboBox | None = None
@@ -441,7 +408,6 @@ class ScanQualityControls(QWidget):
         for method in PREPROCESS_METHODS:
             self._preprocess.addItem(win_text.PREPROCESS_LABELS[method], userData=method)
         self._preprocess.setToolTip(win_text.PREPROCESS_TOOLTIP)
-        self._preprocess.currentIndexChanged.connect(self._update_page_models_line)
         ph.addWidget(self._preprocess, stretch=1)
         if show_preview_button:
             preview_btn = QPushButton(PREVIEW_BUTTON)
@@ -456,19 +422,6 @@ class ScanQualityControls(QWidget):
         _theme.set_role(hint, _theme.Role.NOTE)
         form.addRow(hint)
 
-        # The page models are only ever downloaded on request; Automatic runs without them.
-        self._page_models_row = QWidget()
-        pm = QHBoxLayout(self._page_models_row)
-        pm.setContentsMargins(0, 0, 0, 0)
-        pm_label = QLabel(addons.PAGE_MODELS_MISSING_LINE)
-        pm_label.setWordWrap(True)
-        _theme.set_role(pm_label, _theme.Role.NOTE)
-        pm.addWidget(pm_label, stretch=1)
-        self._page_models_btn = QPushButton(addons.PAGE_MODELS_DOWNLOAD_BUTTON)
-        self._page_models_btn.clicked.connect(self._on_download_page_models)
-        pm.addWidget(self._page_models_btn)
-        form.addRow(self._page_models_row)
-
         self._pdf_dpi = QSpinBox()
         self._pdf_dpi.setRange(*PDF_RENDER_DPI_RANGE)
         self._pdf_dpi.setSingleStep(72)
@@ -482,7 +435,6 @@ class ScanQualityControls(QWidget):
             dr.addWidget(self._pdf_dpi)
             dr.addStretch()
             form.addRow(PDF_RESOLUTION_LABEL, dpi_row)
-        self._update_page_models_line()
 
     def _build_temperature_row(
         self, form: QFormLayout, *, collapsed: bool = True, shown: bool = True
@@ -543,15 +495,6 @@ class ScanQualityControls(QWidget):
         if index >= 0:
             self._preprocess.setCurrentIndex(index)
 
-    def refresh_page_models(self) -> None:
-        """Show or hide the download line again (the page models may have been downloaded)."""
-        self._update_page_models_line()
-
-    def showEvent(self, event: object) -> None:
-        """Look again whether the page models are there: the Add-ons page may have fetched them."""
-        self._update_page_models_line()
-        super().showEvent(event)  # ty: ignore[invalid-argument-type]  # typed object to match the Qt override
-
     def temperature(self) -> float:
         """Return the recognition temperature."""
         return self._ocr_temperature.value()
@@ -570,7 +513,6 @@ class ScanQualityControls(QWidget):
         self._pdf_dpi.setValue(ocr.pdf_render_dpi)
         if self._pdf_text_layer is not None:
             set_combo(self._pdf_text_layer, ocr.pdf_text_layer)
-        self._update_page_models_line()
 
     def pdf_text_layer(self) -> PdfTextLayerMode:
         """Return the chosen PDF text-layer mode."""
@@ -589,26 +531,6 @@ class ScanQualityControls(QWidget):
             pdf_text_layer=self.pdf_text_layer(),
         )
 
-    # ── internal ────────────────────────────────────────────────────────────
-
-    def _update_page_models_line(self, *_args: object) -> None:
-        """Show the download line only under Automatic while the page models are missing."""
-        missing = (
-            self.preprocess_method() == "auto" and not self._services.reader.page_models_installed()
-        )
-        self._page_models_row.setVisible(missing)
-
-    def _on_download_page_models(self) -> None:
-        from ._addon_installer_dialog import PageModelsDownloadDialog  # noqa: PLC0415
-
-        dlg = PageModelsDownloadDialog(self._services.reader, self.window())
-        dlg.downloaded.connect(self._on_page_models_downloaded)
-        dlg.exec()
-
-    def _on_page_models_downloaded(self) -> None:
-        self._update_page_models_line()
-        self.addon_installed.emit(PAGE_MODELS_ADDON_ID)
-
 
 class OcrConfigSelector(QWidget):
     """Engine/model/preprocess/temperature picker producing an :class:`OcrConfig`.
@@ -618,7 +540,6 @@ class OcrConfigSelector(QWidget):
     """
 
     preprocess_preview_requested = Signal(object)  # emits the current OcrConfig
-    addon_installed = Signal(str)
 
     def __init__(
         self,
@@ -644,11 +565,9 @@ class OcrConfigSelector(QWidget):
             open_downloads=open_downloads,
             parent=self,
         )
-        self._picker.addon_installed.connect(self.addon_installed.emit)
         layout.addWidget(self._picker)
 
         self._scan = ScanQualityControls(
-            services=services,
             show_preview_button=show_preview_button,
             show_pdf_text_layer=show_pdf_text_layer,
             expert_collapsed=expert_collapsed,
@@ -656,7 +575,6 @@ class OcrConfigSelector(QWidget):
         )
         layout.addWidget(self._scan)
 
-        self._scan.addon_installed.connect(self.addon_installed.emit)
         self._scan.preprocess_preview_requested.connect(
             lambda: self.preprocess_preview_requested.emit(self.get_ocr_config())
         )

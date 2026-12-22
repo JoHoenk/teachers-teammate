@@ -8,16 +8,9 @@ import pytest
 
 from teachers_teammate.composition import FileParts, build_app_services
 from teachers_teammate.domain.addon_packages import ADDON_LLM_CORE
-from teachers_teammate.domain.install_item import (
-    PAGE_MODELS_ITEM,
-    READER_ITEM,
-    InstallItem,
-    InstallKind,
-)
+from teachers_teammate.domain.install_item import InstallItem, InstallKind
 from teachers_teammate.domain.local_models import PRIVACY_ADDON_ID
 from teachers_teammate.domain.model_listing import ModelListing
-from teachers_teammate.infrastructure.onnx.store import ModelStore
-from tests.conftest import fake_bundle, fake_reader_store
 from tests.fakes.fake_addon_packages import FakeAddonPackages
 from tests.fakes.fake_ollama import FakeOllama
 
@@ -28,48 +21,6 @@ def _as_listing(fake):
 
 
 # ── What is installed ─────────────────────────────────────────────────────────
-
-
-def test_get_installation_status_reports_the_built_in_reader(tmp_path: Path) -> None:
-    """
-    Given  one service with the reader's model files and one without
-    When   get_installation_status() is called
-    Then   the reader's item is True for the first and False for the second
-    """
-    with_models = build_app_services(
-        files=FileParts(models=fake_reader_store(tmp_path / "a"))
-    ).addons
-    without = build_app_services(
-        files=FileParts(models=fake_reader_store(tmp_path / "b", installed=False))
-    ).addons
-
-    assert with_models.get_installation_status()[READER_ITEM] is True
-    assert without.get_installation_status()[READER_ITEM] is False
-
-
-def test_get_installation_status_says_which_models_the_app_carries_itself(
-    tmp_path: Path,
-) -> None:
-    """
-    Given  a store whose bundle holds the reader and the page models, and one whose bundle is empty
-    When   get_installation_status() is called
-    Then   the bundled flags say so, and a bundled model counts as installed without a download
-    """
-    from teachers_teammate.domain.local_models import PAGE_MODELS, READER_MODELS  # noqa: PLC0415
-
-    bundle = fake_bundle(tmp_path / "bundle", (*READER_MODELS, *PAGE_MODELS))
-    carried = build_app_services(
-        files=FileParts(models=ModelStore(tmp_path / "downloads", bundled_root=bundle))
-    ).addons
-    plain = build_app_services(files=FileParts(models=ModelStore(tmp_path / "downloads"))).addons
-
-    status = carried.get_installation_status()
-
-    assert status[READER_ITEM.bundled] is True
-    assert status[PAGE_MODELS_ITEM.bundled] is True
-    assert status[READER_ITEM] is True
-    assert status[PAGE_MODELS_ITEM] is True
-    assert plain.get_installation_status()[READER_ITEM.bundled] is False
 
 
 def test_get_installation_status_includes_langchain_packages() -> None:

@@ -12,12 +12,6 @@ from collections.abc import Iterable, Sequence
 
 from ..domain.correction_prompts import NOTES_LIMIT
 from ..domain.data_location import DataFlow
-from ..domain.local_models import (
-    HUGGING_FACE_HOST,
-    PAGE_MODELS_SIZE_LABEL,
-    READER_DOWNLOAD_COMMAND,
-    READER_SIZE_LABEL,
-)
 from ..domain.ollama_discovery import OLLAMA_DOWNLOAD_URL
 from ..domain.requirements import IssueKind, RequirementIssue
 from . import app, privacy
@@ -80,18 +74,9 @@ HELP_PROOFREAD_TASK_TEXT = (
 HELP_OCR_MODEL = "Ollama OCR vision model."
 HELP_OCR_ENGINE = (
     "OCR engine: ollama (AI vision model through Ollama, default) or ppocr (the "
-    "built-in reader: no server, best on printed pages; download it first with "
-    "--download-reader). Online services are not offered: reading a page needs the "
-    "whole page, so personal information cannot be hidden first."
-)
-HELP_DOWNLOAD_READER = (
-    f"Download the built-in reader's model files once ({READER_SIZE_LABEL}, from "
-    f"{HUGGING_FACE_HOST}) and exit."
-)
-HELP_DOWNLOAD_PAGE_MODELS = (
-    "Download the page models of the automatic image preparation once "
-    f"({PAGE_MODELS_SIZE_LABEL}, from {HUGGING_FACE_HOST}) and exit. They turn sideways "
-    "pages and flatten curved ones; without them those two steps are skipped."
+    "built-in reader: no server, best on printed pages). Online services are not "
+    "offered: reading a page needs the whole page, so personal information cannot be "
+    "hidden first."
 )
 HELP_LANGUAGE = "Language passed to the OCR vision model."
 HELP_PREPROCESS_METHOD = (
@@ -198,13 +183,6 @@ LEAVES_COMPUTER = "  ! Data leaves this computer. Check that this is allowed for
 IGNORE_MEMORY_CHECK_HINT = "Use --ignore-memory-check to run anyway."
 
 
-#: What the download progress line calls the two downloads.
-READER = "the built-in reader"
-PAGE_MODELS = "the page models"
-READER_READY = "The built-in reader is ready."
-PAGE_MODELS_READY = "The page models are ready."
-
-
 def data_flow_lines(flow: DataFlow) -> list[str]:
     """Return the lines that tell a teacher where the documents of a run are processed."""
     lines = [DATA_FLOW_TITLE]
@@ -252,7 +230,6 @@ def _install_with_extra(extra: str) -> str:
 
 #: What the command line says for an issue whose hint does not depend on its data.
 _FIXED_HINTS: dict[IssueKind, str] = {
-    IssueKind.READER_MODEL_MISSING: f"Download it with: {READER_DOWNLOAD_COMMAND}",
     IssueKind.NOTHING_TO_READ: "Run again with --recognition, or queue files that have text.",
     IssueKind.OLLAMA_NOT_RUNNING: "Start Ollama, then run again.",
     IssueKind.OLLAMA_NOT_FOUND: f"Install Ollama from {OLLAMA_DOWNLOAD_URL}, then run again.",

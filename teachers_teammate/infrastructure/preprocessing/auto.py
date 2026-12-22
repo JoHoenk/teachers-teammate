@@ -32,7 +32,6 @@ from typing import TYPE_CHECKING, Any
 import cv2
 import numpy as np
 
-from ...domain.local_models import PAGE_MODELS_NOT_DOWNLOADED
 from ...domain.ocr_engines import page_output
 from ...messages import kind_of
 from .page_models import NetFactory, PageModels
@@ -315,7 +314,7 @@ class Flatten:
             return StepResult(image, acted=False, reason="not a photo that needs flattening")
         if not self.models.can_flatten:
             self.models.note_missing()
-            return StepResult(image, acted=False, reason=PAGE_MODELS_NOT_DOWNLOADED)
+            return StepResult(image, acted=False, reason="the page model files are missing")
         try:
             return StepResult(self.models.flatten(image), acted=True, reason="flattened")
         except Exception as exc:  # noqa: BLE001  # a model that fails must not fail the page
@@ -338,7 +337,7 @@ class Turn:
         """Return the page turned upright, or *image* unchanged."""
         if not self.models.can_turn:
             self.models.note_missing()
-            return StepResult(image, acted=False, reason=PAGE_MODELS_NOT_DOWNLOADED)
+            return StepResult(image, acted=False, reason="the page model files are missing")
         try:
             degrees, confidence = self.models.orientation(image)
         except Exception as exc:  # noqa: BLE001  # a model that fails must not fail the page

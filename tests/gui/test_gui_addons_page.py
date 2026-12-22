@@ -32,13 +32,7 @@ from teachers_teammate.gui import _dialogs, _theme
 from teachers_teammate.messages import addon_no_version, addon_offline
 from teachers_teammate.texts import addons as txt
 from teachers_teammate.gui._constants import _SPACY_MODEL_CHOICES
-from teachers_teammate.domain.install_item import (
-    PAGE_MODELS_ITEM,
-    READER_ITEM,
-    SPACY_ITEM,
-    InstallItem,
-    InstallKind,
-)
+from teachers_teammate.domain.install_item import SPACY_ITEM, InstallItem, InstallKind
 from teachers_teammate.gui.settings.addons import DetectedAddons, _install_status
 from teachers_teammate.gui.settings._addons_page import AddonsPage
 from teachers_teammate.domain.name_models import FALLBACK_SPACY_MODEL, SPACY_MODELS
@@ -46,7 +40,6 @@ from teachers_teammate.gui.settings._page import (
     FOCUS_ADDON_UPDATE,
     FOCUS_LOCAL_MODELS,
     FOCUS_NAME_DETECTION,
-    FOCUS_READING_MODELS,
     SettingsPage,
 )
 from teachers_teammate.exceptions import AddonInstallError, AddonUpdateError
@@ -598,155 +591,6 @@ def test_name_detection_boxes_are_ticked_before_the_detection_has_answered(qtbot
     assert dlg.name_detection.checkboxes[SPACY_ITEM].isChecked() is True
 
 
-def test_reader_preselect_opens_the_reading_models_tab_and_ticks_the_reader(qtbot) -> None:
-    """
-    Given  the page focused on the reading models with the reader item preselected (the fix
-           button of a reader that is not downloaded)
-    When   install detection finishes
-    Then   the Reading models tab is shown, the reader's box is ticked, and the entry is
-           no Ollama model
-    """
-    from PySide6.QtWidgets import QTabWidget  # noqa: PLC0415
-
-    dlg = _make_dialog(qtbot)
-    dlg.focus(FOCUS_READING_MODELS, [READER_ITEM])
-    dlg._on_detection_done(_detection_results(dlg, set()))
-
-    assert dlg.findChild(QTabWidget).currentIndex() == AddonsPage.TAB_READING_MODELS
-    assert dlg.reading_models.checkboxes[READER_ITEM].isChecked() is True
-    assert READER_ITEM not in dlg.ollama_models._model_items
-    assert dlg._collect_pip_packages() == []
-
-
-def test_a_downloaded_reader_shows_downloaded_and_is_not_ticked_again(qtbot) -> None:
-    """
-    Given  the built-in reader already downloaded
-    When   install detection finishes
-    Then   its box says "✓ Downloaded" and is disabled, so nothing is fetched again
-    """
-    dlg = _make_dialog(qtbot)
-
-    detected = _detection_results(dlg, set())
-    detected.installed[READER_ITEM] = True
-    dlg._on_detection_done(detected)
-
-    box = dlg.reading_models.checkboxes[READER_ITEM]
-    assert "✓ Downloaded" in box.text()
-    assert "31 MB" in box.text()
-    assert not box.isEnabled()
-
-
-def test_the_reader_box_starts_a_round_with_the_reader_only(qtbot) -> None:
-    """
-    Given  the reader's box ticked and nothing else
-    When   _on_download_install runs with the install round patched
-    Then   the round is started with reader=True and no packages, models or spaCy models
-    """
-    from PySide6.QtCore import Qt  # noqa: PLC0415
-
-    dlg = _make_dialog(qtbot)
-    dlg._on_detection_done(_detection_results(dlg, set()))
-    for (
-        _tag,
-        row,
-    ) in dlg.ollama_models._iter_model_items():  # undo the pre-ticking of the best models
-        row.setCheckState(0, Qt.CheckState.Unchecked)
-    dlg.reading_models.checkboxes[READER_ITEM].setChecked(True)
-    started: list[dict] = []
-
-    def start(**kwargs) -> bool:
-        started.append(kwargs)
-        return True
-
-    dlg._round.start = start  # ty: ignore[invalid-assignment]
-    dlg._on_download_install()
-
-    assert len(started) == 1
-    assert started[0]["reader"] is True
-    assert not started[0]["packages"] and not started[0]["ollama_models"]
-    assert not started[0]["spacy_models"]
-
-
-def test_the_page_models_have_their_own_box_that_shows_downloaded_when_present(qtbot) -> None:
-    """
-    Given  the Reading models tab
-    When   install detection reports the page models as downloaded
-    Then   their box (next to the reader's) says "✓ Downloaded" and is disabled, and the
-           reader's box is not touched
-    """
-    dlg = _make_dialog(qtbot)
-
-    detected = _detection_results(dlg, set())
-    detected.installed[PAGE_MODELS_ITEM] = True
-    dlg._on_detection_done(detected)
-
-    box = dlg.reading_models.checkboxes[PAGE_MODELS_ITEM]
-    assert "Page models" in box.text()
-    assert "39 MB" in box.text()
-    assert "✓ Downloaded" in box.text()
-    assert not box.isEnabled()
-    assert dlg.reading_models.checkboxes[READER_ITEM].isEnabled()
-
-
-def test_the_page_models_box_starts_a_round_with_the_page_models_only(qtbot) -> None:
-    """
-    Given  the page models' box ticked and nothing else
-    When   _on_download_install runs with the install round patched
-    Then   the round is started with page_models=True, reader=False and nothing else
-    """
-    from PySide6.QtCore import Qt  # noqa: PLC0415
-
-    dlg = _make_dialog(qtbot)
-    dlg._on_detection_done(_detection_results(dlg, set()))
-    for _tag, row in dlg.ollama_models._iter_model_items():
-        row.setCheckState(0, Qt.CheckState.Unchecked)
-    dlg.reading_models.checkboxes[PAGE_MODELS_ITEM].setChecked(True)
-    started: list[dict] = []
-
-    def start(**kwargs) -> bool:
-        started.append(kwargs)
-        return True
-
-    dlg._round.start = start  # ty: ignore[invalid-assignment]
-    dlg._on_download_install()
-
-    assert len(started) == 1
-    assert started[0]["page_models"] is True
-    assert started[0]["reader"] is False
-    assert not started[0]["packages"] and not started[0]["ollama_models"]
-
-
-def test_a_page_models_preselect_opens_the_reading_models_tab_and_ticks_the_box(qtbot) -> None:
-    """
-    Given  the Add-ons page asked to focus with the PAGE_MODELS_ITEM preselect entry
-    When   install detection has finished
-    Then   the Reading models tab is shown and the page models' box is ticked
-    """
-    dlg = _make_dialog(qtbot)
-    dlg._on_detection_done(_detection_results(dlg, set()))
-
-    dlg.focus("", [PAGE_MODELS_ITEM])
-
-    assert dlg._tabs.currentIndex() == dlg.TAB_READING_MODELS
-    assert dlg.reading_models.checkboxes[PAGE_MODELS_ITEM].isChecked()
-
-
-def test_the_tab_names_where_the_models_are_saved(qtbot) -> None:
-    """
-    Given  the Reading models tab
-    When   its texts are read
-    Then   it names the folder the model files are saved in
-    """
-    from PySide6.QtWidgets import QLabel  # noqa: PLC0415
-
-    dlg = _make_dialog(qtbot)
-
-    texts = [label.text() for label in dlg.findChildren(QLabel)]
-    assert any(
-        text.startswith("Saved in: ") and "teachers-teammate-models" in text for text in texts
-    )
-
-
 def test_spacy_preselect_leaves_an_installed_spacy_alone(qtbot) -> None:
     """
     Given  spaCy already installed but not the preselected model
@@ -1037,65 +881,10 @@ def test_a_new_server_address_starts_a_new_detection(qtbot) -> None:
 # ── what the app carries itself ─────────────────────────────────────────────
 
 
-def test_a_model_the_app_carries_itself_says_included(qtbot) -> None:
-    """
-    Given  a detection that finds the reader and the page models, carried by the app
-    When   the reading-models tab is shown
-    Then   both rows say "included" and cannot be ticked: there is nothing to download
-    """
-    dlg = _make_dialog(qtbot)
-    detected = _detection_results(dlg, set())
-    detected.installed.update(
-        {
-            READER_ITEM: True,
-            PAGE_MODELS_ITEM: True,
-            READER_ITEM.bundled: True,
-            PAGE_MODELS_ITEM.bundled: True,
-        }
-    )
-
-    dlg._on_detection_done(detected)
-
-    for item in (READER_ITEM, PAGE_MODELS_ITEM):
-        assert dlg.reading_models.checkboxes[item].text().endswith(txt.INCLUDED)
-        assert dlg.reading_models.checkboxes[item].isEnabled() is False
-
-
-def test_a_model_that_had_to_be_downloaded_still_says_downloaded(qtbot) -> None:
-    """
-    Given  a detection that finds the reader, in a build that does not carry it
-    When   the reading-models tab is shown
-    Then   the row says "downloaded", not "included"
-    """
-    dlg = _make_dialog(qtbot)
-    detected = _detection_results(dlg, set())
-    detected.installed.update({READER_ITEM: True, READER_ITEM.bundled: False})
-
-    dlg._on_detection_done(detected)
-
-    assert dlg.reading_models.checkboxes[READER_ITEM].text().endswith(txt.READER_DOWNLOADED)
-
-
-def test_the_install_items_keep_their_stored_keys() -> None:
-    """
-    Given  the items the Add-ons rows are keyed by, in the service's status map and in the log
-    When   their keys are read
-    Then   each key still names its kind and its name, and the bundled item is one kind further
-    """
-    assert READER_ITEM.key == "reader:ppocr"
-    assert PAGE_MODELS_ITEM.key == "page_models:all"
-    assert READER_ITEM.bundled.key == "bundled:reader:ppocr"
-    assert PAGE_MODELS_ITEM.bundled.key == "bundled:page_models:all"
-
-
-# ── deep links and closing ───────────────────────────────────────────────────
-
-
 @pytest.mark.parametrize(
     ("focus", "tab"),
     [
         ("local_models", AddonsPage.TAB_LOCAL_MODELS),
-        ("reading_models", AddonsPage.TAB_READING_MODELS),
         ("online_services", AddonsPage.TAB_ONLINE_SERVICES),
         ("name_detection", AddonsPage.TAB_NAME_DETECTION),
     ],
@@ -1562,7 +1351,6 @@ def test_tab_constants_point_at_the_matching_tabs(qtbot) -> None:
     assert tabs.tabText(AddonsPage.TAB_LOCAL_MODELS) == txt.TAB_LOCAL_MODELS
     assert tabs.tabText(AddonsPage.TAB_ONLINE_SERVICES) == txt.TAB_ONLINE_SERVICES
     assert tabs.tabText(AddonsPage.TAB_NAME_DETECTION) == "Name detection"
-    assert tabs.tabText(AddonsPage.TAB_READING_MODELS) == "Reading models"
 
 
 def test_rated_rows_use_the_theme_text_colour(qtbot) -> None:

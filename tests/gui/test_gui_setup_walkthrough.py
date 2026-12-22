@@ -11,8 +11,7 @@ What is replaced, each at the narrowest seam:
 
 * Ollama — :class:`~tests.fakes.fake_ollama.FakeOllama` on one loopback port, so a server on the
   developer's computer cannot answer instead.
-* pip, spaCy, the reader and the page models — recording stubs on the service's
-  ``install_packages`` / ``download_page_models`` / ``download_reader`` and on
+* pip and spaCy — recording stubs on the service's ``install_packages`` and on
   ``download_spacy_model`` (the round's spaCy thread builds its own service): the real downloads
   have their own tests and need the network.
 * What the model store holds — a :class:`ModelStore` under ``tmp_path`` with a ``bundled_root``
@@ -130,10 +129,6 @@ class Downloads:
         self.packages: list[list[str]] = []
         #: The spaCy models the round downloaded, in order.
         self.spacy_models: list[str] = []
-        #: How often the page models were downloaded.
-        self.page_models = 0
-        #: How often the built-in reader was downloaded.
-        self.reader = 0
 
     def install_packages(self, packages: list[str], progress_cb: Callable[[str], None]) -> None:
         """Record the packages and report them as installed."""
@@ -147,24 +142,6 @@ class Downloads:
         _ = target
         self.spacy_models.append(model)
         progress_cb(f"downloaded {model}")
-
-    def download_page_models(
-        self,
-        on_progress: Callable[[int, int], None] | None = None,
-        cancel: Any = None,
-    ) -> None:
-        """Record the download; the files are never fetched."""
-        _ = on_progress, cancel
-        self.page_models += 1
-
-    def download_reader(
-        self,
-        on_progress: Callable[[int, int], None] | None = None,
-        cancel: Any = None,
-    ) -> None:
-        """Record the download; the files are never fetched."""
-        _ = on_progress, cancel
-        self.reader += 1
 
 
 class Driver:
@@ -411,12 +388,6 @@ class Walkthrough:
         monkeypatch.setattr(
             self.services.addons, "install_packages", self.downloads.install_packages
         )
-        monkeypatch.setattr(
-            self.services.reader,
-            "download_page_models",
-            self.downloads.download_page_models,
-        )
-        monkeypatch.setattr(self.services.reader, "download_reader", self.downloads.download_reader)
         # The computer's language is not the machine's: the extra names language is the same everywhere.
         monkeypatch.setattr(AnonymizationService, "system_spacy_model", lambda _service: None)
         # The round's spaCy thread builds a service of its own, so the stub goes on the class.
@@ -647,7 +618,6 @@ def test_s1_handwritten_pages_are_set_up_on_this_computer(walkthrough) -> None:
         expected_tag("general"),
     ]
     assert walk.fake.pulled == ollama_downloads(plan)
-    assert walk.downloads.page_models == 1
     assert walk.downloads.spacy_models == names(downloads_of(plan, DownloadKind.SPACY_MODEL))
 
     saved = walk.saved_settings()
@@ -722,7 +692,6 @@ def test_s3_first_start_with_typed_texts_asks_for_the_writing_model_only(walkthr
         SetupPageId.DONE,
     ]
     assert walk.fake.pulled == [expected_tag("general")]
-    assert walk.downloads.page_models == 0
 
     saved = walk.saved_settings()
     assert saved["recognition_enabled"] is False
@@ -771,7 +740,6 @@ def test_s6_a_stopped_server_is_left_out_and_nothing_is_pulled(walkthrough, monk
     assert ollama, "the setup plan should still name the models it would use"
     assert not any(download.possible for download in ollama)
     assert walk.fake.pulled == []
-    assert walk.downloads.page_models == 1
 
     # A row that never started stays "waiting": nothing was pulled from the closed port.
     for download in ollama:
@@ -785,8 +753,7 @@ def test_s4_not_now_leaves_the_proofreading_off(walkthrough) -> None:
     """
     Given  a first run from the Tools menu and an empty Ollama server
     When   the teacher answers handwritten pages and "Not now" for the proofreading
-    Then   proofreading stays off, only the reading model is pulled, and the page models are
-           downloaded all the same
+    Then   proofreading stays off and only the reading model is pulled
     """
     walk = walkthrough()
 
@@ -805,7 +772,6 @@ def test_s4_not_now_leaves_the_proofreading_off(walkthrough) -> None:
     driver = walk.run(script)
 
     assert walk.fake.pulled == [expected_tag("ocr")]
-    assert walk.downloads.page_models == 1
 
     saved = walk.saved_settings()
     assert saved["recognition_enabled"] is True
@@ -896,7 +862,6 @@ def test_s8_cancel_on_the_summary_changes_nothing(walkthrough) -> None:
     assert driver.visited[-1] is SetupPageId.SUMMARY
     assert walk.config_path.read_text(encoding="utf-8") == before
     assert walk.fake.pulled == []
-    assert walk.downloads.page_models == 0
     assert held_keys(walk.services) == keys
 
 

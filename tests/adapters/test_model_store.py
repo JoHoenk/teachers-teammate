@@ -17,6 +17,7 @@ from teachers_teammate.exceptions import (
     ModelDownloadError,
     ModelMissingError,
 )
+from teachers_teammate.infrastructure.onnx import store
 from teachers_teammate.infrastructure.onnx.store import (
     MODELS_DIR_ENV,
     ModelStore,
@@ -427,16 +428,21 @@ def test_a_model_the_bundle_does_not_carry_is_not_bundled(tmp_path: Path) -> Non
     assert store.missing([_model()]) == [_model()]
 
 
-def test_the_bundle_folder_is_only_read_in_a_frozen_build(
+def test_the_bundle_folder_is_beside_the_package_or_the_frozen_build(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    Given  a source checkout, and then a frozen build
+    Given  a checkout without the models, one that fetched them, and a frozen build
     When   the default bundle folder is worked out
-    Then   a checkout has none (it downloads its models) and a build reads its own
+    Then   the checkout without the folder has no bundle, the one with it reads
+           ``teachers_teammate/_models``, and a build reads the copy beside its program
     """
     monkeypatch.delattr(sys, "_MEIPASS", raising=False)
+    monkeypatch.setattr(store, "__file__", str(tmp_path / "infrastructure" / "onnx" / "store.py"))
     assert default_bundled_models_dir() is None
 
-    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
-    assert default_bundled_models_dir() == tmp_path / "teachers_teammate" / "_models"
+    (tmp_path / "_models").mkdir()
+    assert default_bundled_models_dir() == tmp_path / "_models"
+
+    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path / "frozen"), raising=False)
+    assert default_bundled_models_dir() == tmp_path / "frozen" / "teachers_teammate" / "_models"

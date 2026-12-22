@@ -44,9 +44,11 @@ def addon_constraints_path() -> Path | None:
 def addon_lock_path() -> Path | None:
     """Return the add-on lock the installed app ships, or ``None``.
 
-    The lock holds the versions of the add-ons' packages and their dependencies that this
-    release was tested with (``tools/build/addon_lock.py``).  Without it pip would install
-    whatever is newest on the day a teacher clicks *Install*, which is a version nobody ran.
+    The lock holds the versions this release was tested with (``tools/build/addon_lock.py``),
+    for the packages pip resolves that the bundle's constraints say nothing about.  Without it
+    pip would install whatever is newest on the day a teacher clicks *Install*, which is a
+    version nobody ran.  Every add-on package ships with the app, so in a release the file pins
+    only what the lock the build resolved on its own platform needed.
     """
     return _bundled_build_file(ADDON_LOCK_RELATIVE)
 

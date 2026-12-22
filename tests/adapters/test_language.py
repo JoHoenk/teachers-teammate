@@ -388,24 +388,24 @@ def test_the_multilingual_and_the_five_languages_of_the_app_ship() -> None:
     assert FALLBACK_SPACY_MODEL in BUNDLED_NAME_MODELS
 
 
-def _addon_lock() -> Path:
-    """Return the add-on lock from the Bazel runfiles, or from the source checkout."""
+def _lock() -> Path:
+    """Return the runtime lock from the Bazel runfiles, or from the source checkout."""
     root = os.environ.get("TEST_SRCDIR", "")
-    relative = os.environ.get("ADDON_LOCK", "")
+    relative = os.environ.get("LOCK", "")
     if root and relative:
         return Path(root) / relative
-    return Path(__file__).resolve().parents[2] / "requirements_addons_lock.txt"
+    return Path(__file__).resolve().parents[2] / "requirements_lock.txt"
 
 
 def test_every_spacy_pin_matches_the_locked_spacy() -> None:
     """
-    Given  the pinned model versions and the add-on lock
+    Given  the pinned model versions and the lock the app is built with
     When   the locked spaCy version is read
     Then   every pin's major.minor is the same — a spaCy bump is a model bump
     """
     locked = next(
         line.split("==")[1].strip().rstrip("\\")
-        for line in _addon_lock().read_text(encoding="utf-8").splitlines()
+        for line in _lock().read_text(encoding="utf-8").splitlines()
         if line.startswith("spacy==")
     )
 

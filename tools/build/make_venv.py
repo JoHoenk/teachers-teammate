@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Create the venv the bundle build and the tests install into, from the pins.
 
-PyInstaller freezes whatever is importable in the running interpreter, so the build must not run
-in a venv that carries the optional extras (langchain, spaCy, …): they would be swept into the
-binary, and the license inventory covers only the base runtime. A fresh venv also leaves out the
-runner's own tools (pipx and its dependencies on Windows), which check_pins.py rightly reports.
+PyInstaller freezes whatever is importable in the running interpreter, so the build venv holds
+exactly the base runtime and the build tools: nothing else would be swept into the binary, and the
+license inventory covers only what ships. A fresh venv also leaves out the runner's own tools
+(pipx and its dependencies on Windows), which check_pins.py rightly reports.
 
 Every version comes from ``requirements_lock.txt`` plus ``tools/build/requirements_platform.txt``
-(through ``pyinstaller-work/constraints.txt``; the ``dev`` venv adds the dev and add-on locks), so
-two builds of one commit give the same bundle and the same license list.
+(through ``pyinstaller-work/constraints.txt``; the ``dev`` venv adds the dev lock), so two builds of
+one commit give the same bundle and the same license list.
 
 An existing venv at the given folder is deleted and made again, unless it is the one running the
 script: deactivate it first.
@@ -40,7 +40,7 @@ MAKE_CONSTRAINTS = ROOT / "tools" / "build" / "make_constraints.py"
 INSTALLS: dict[str, tuple[str, ...]] = {
     "build": ("-e", ".", "pyinstaller", "pyinstaller-hooks-contrib"),
     "test": ("-e", ".[test]"),
-    "dev": ("-e", ".[dev,test,llm]"),
+    "dev": ("-e", ".[dev,test]"),
 }
 
 
@@ -117,7 +117,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         dest="purpose",
         choices=sorted(INSTALLS),
         default="build",
-        help="build installs the bundle's base runtime, test the test extra, dev every extra",
+        help="build installs the bundle's runtime, test the test extra, dev the dev extra too",
     )
     return parser.parse_args(argv)
 

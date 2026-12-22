@@ -12,7 +12,6 @@ exports_files(
         "NOTICE",
         "pyproject.toml",
         "README.md",
-        "requirements_addons_lock.txt",
         "requirements_dev_lock.txt",
         "requirements_lock.txt",
     ],
@@ -121,10 +120,14 @@ test_suite(
 # `data` stages teachers_teammate/__init__.py beside pyproject.toml so pip-compile
 # can expand the dynamic version (attr = teachers_teammate.__version__).
 #
+# The dev lock resolves against the runtime lock, so the two name one version of every
+# package the runtime has. Update the runtime lock first.
+#
 # Run: bazel run //:requirements_dev.update
 compile_pip_requirements(
     name = "requirements_dev",
     src = "pyproject.toml",
+    constraints = ["requirements_lock.txt"],
     data = ["//teachers_teammate:__init__.py"],
     extra_args = ["--extra=dev"],
     requirements_txt = "requirements_dev_lock.txt",
@@ -134,33 +137,14 @@ compile_pip_requirements(
 # receive, not only what CI runs.
 #
 # Run: bazel run //:requirements.update
-# --extra=privacy pulls spaCy so the ty typecheck targets can resolve the
-# anonymizer's NER imports (see //teachers_teammate:gui_lib_typed / ocr_lib_typed).
+# The runtime's dependencies include spaCy and the online services' libraries, so the ty
+# typecheck targets resolve them here (see //teachers_teammate:gui_lib_typed / ocr_lib_typed).
 compile_pip_requirements(
     name = "requirements",
     src = "pyproject.toml",
     data = ["//teachers_teammate:__init__.py"],
-    extra_args = [
-        "--extra=test",
-        "--extra=privacy",
-    ],
+    extra_args = ["--extra=test"],
     requirements_txt = "requirements_lock.txt",
-)
-
-# Run: bazel run //:requirements_addons.update
-# The pip add-ons the app installs at runtime (Settings → Add-ons), with their whole closure and
-# hashes.  The build turns it into the flat ``addon_lock.txt`` the installed app gives to pip
-# (tools/build/addon_lock.py), so a release installs the add-on versions it was tested with, and
-# tools/licenses/inventory.py reads the same lock for the license inventory.
-compile_pip_requirements(
-    name = "requirements_addons",
-    src = "pyproject.toml",
-    data = ["//teachers_teammate:__init__.py"],
-    extra_args = [
-        "--extra=llm",
-        "--extra=privacy",
-    ],
-    requirements_txt = "requirements_addons_lock.txt",
 )
 
 # The lock files checked against pyproject.toml and against one another, as CI runs them: one
@@ -169,7 +153,6 @@ test_suite(
     name = "lock_tests",
     tests = [
         ":requirements.test",
-        ":requirements_addons.test",
         ":requirements_dev.test",
         "//tests:test_lock_agreement",
     ],

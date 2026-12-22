@@ -41,7 +41,6 @@ After a change in `pyproject.toml`, regenerate the pinned locks and check them:
 ```bash
 bazel run //:requirements_dev.update
 bazel run //:requirements.update
-bazel run //:requirements_addons.update   # the lock of the add-on extras
 bazel test //:lock_tests --test_output=errors
 ```
 
@@ -2050,25 +2049,22 @@ only part of a package, so putting the folder last is wrong too).  Two things pr
 
 The constraints file says what an add-on may **not** change.  What it *gets* is the lock:
 
-- **`addon_lock.txt`.** `requirements_addons_lock.txt` is the pip-compile lock of the `llm` and
-  `privacy` extras (`bazel run //:requirements_addons.update`, the same tooling as the test
-  lock).  `tools/build/addon_lock.py` turns it into the flat `teachers_teammate/_build/addon_lock.txt` — the lock minus the packages
-  `addon_constraints.txt` already pins, because two constraints files that disagree make pip
-  refuse the install.  `pip_policy_arguments()` passes it as a second `-c`, so a teacher who
+- **`addon_lock.txt`.** Every add-on ships with the app — spaCy and the online services'
+  LangChain packages are `[project] dependencies` — so there is nothing left for
+  `tools/build/addon_lock.py` to pin: it writes the flat
+  `teachers_teammate/_build/addon_lock.txt` with the pins this platform's own resolve needed,
+  and nothing else.  `pip_policy_arguments()` passes it as a second `-c`, so a teacher who
   clicks *Install* gets the versions this release was tested with instead of whatever is newest
   that day.  `tools/build/platform_lock.py` (run by `build_standalone.py`, bundled by the spec,
   and by the weekly resolution check) adds the pins that each add-on's own dry run on this
   platform needs and the lock lacks — a dependency only Windows or macOS needs
   (`tools/build/addon_pins.py`) — so nothing installs unpinned there either; a dry run that
-  fails fails the build.  The smoke test
-  (`addon lock`, frozen only) proves the file is in the bundle and pins every package
-  `addon_packages.addon_package_names()` lists.
+  fails fails the build.
 - **`third_party_licenses/inventory.csv`.** One list for everything the app ships or installs —
   the bundle's packages, the add-ons', the models, the build tools.  `tools/licenses/inventory.py`
-  writes it: it reads the app's own lists (`[project] dependencies`,
-  `addon_packages.addon_package_names()`, the `LocalModel` sets of `local_models.py` and
-  `name_models.py`), takes every
-  version from the two locks, and downloads each locked wheel for its license text.  The same run
+  writes it: it reads the app's own lists (`[project] dependencies`, the `LocalModel` sets of
+  `local_models.py` and `name_models.py`), takes every version from the locks, and downloads
+  each locked wheel for its license text.  The same run
   compiles the one license list, `teachers_teammate/assets/third_party_licenses.txt`, which the
   GUI shows and every download carries as `third_party_license.txt`.  `tools/licenses/policy.toml`
   holds the allow list — the SPDX ids and `WITH` exceptions a component may state — the deny rules

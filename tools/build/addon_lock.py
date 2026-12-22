@@ -1,19 +1,14 @@
 #!/usr/bin/env python3
-"""Write the add-on lock the installed app gives to pip: the versions this release was tested with.
+"""Write the lock the installed app gives to pip: the pins this release was tested with.
 
-The add-ons (spaCy, the LangChain provider packages) are installed from PyPI at runtime, so
-without a lock a teacher gets whatever is newest that day — a version nobody ran.  The lock is
-``requirements_addons_lock.txt``, the pip-compile lock of the ``llm`` and ``privacy`` extras
-(``bazel run //:requirements_addons.update``, the same tooling as the test lock).  This script
-turns it into the flat ``addon_lock.txt`` the app passes to pip as a second ``-c``, next to the
-bundle's own constraints.
+Every add-on ships with the app — spaCy and the online services' LangChain packages are its
+dependencies — so an install under Settings → Add-ons finds nothing to fetch and there is nothing
+left to pin here.  The file is still written, and still passed to pip as a second ``-c`` next to
+``addon_constraints.txt``, because that machinery is what a model download of the same page uses.
 
-The bundle's packages are left out: ``addon_constraints.txt`` already pins them, and two
-constraints files that disagree make pip refuse the install.
-
-A bundle build passes the pins its own platform resolved and the lock does not hold — a
-dependency only Windows or macOS needs (``tools/build/platform_lock.py``).  A plain checkout writes
-the lock as it is.
+A bundle build adds the pins its own platform resolved and the bundle's constraints do not hold —
+a dependency only Windows or macOS needs (``tools/build/platform_lock.py``).  A plain checkout
+writes the file as it is.
 
 Usage (from the repo root, inside the build environment, before PyInstaller runs):
 
@@ -31,7 +26,6 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-LOCK = ROOT / "requirements_addons_lock.txt"
 BUNDLE = ROOT / "teachers_teammate" / "_build" / "addon_constraints.txt"
 OUTPUT = ROOT / "teachers_teammate" / "_build" / "addon_lock.txt"
 
@@ -57,35 +51,16 @@ def read_lock_pins(lock: Path) -> dict[str, str]:
     return lock_pins(lock.read_text(encoding="utf-8")) if lock.is_file() else {}
 
 
-def addon_pins(lock_text: str, bundle_text: str, extra_pins: Iterable[str] = ()) -> list[str]:
-    """Return the add-ons' ``name==version`` pins: the lock without the bundle's packages.
-
-    *extra_pins* are the pins this platform resolved and the lock does not hold — a dependency
-    only Windows or macOS needs (``tools/build/platform_lock.py``).  They replace the lock's own
-    line for the same name, so the file pins one version per package.
-    """
-    pins = lock_pins(lock_text)
-    for pin in extra_pins:
-        name, _, version = pin.partition("==")
-        pins[normalize(name)] = version
-    bundle = lock_pins(bundle_text)
-    return [f"{name}=={version}" for name, version in sorted(pins.items()) if name not in bundle]
-
-
 def write_lock(output: Path = OUTPUT, extra_pins: Iterable[str] = ()) -> int:
-    """Write the add-on lock, with *extra_pins* of this platform; return how many pins it holds."""
-    pins = addon_pins(
-        LOCK.read_text(encoding="utf-8"),
-        BUNDLE.read_text(encoding="utf-8") if BUNDLE.is_file() else "",
-        extra_pins,
-    )
+    """Write the lock, with *extra_pins* of this platform; return how many pins it holds."""
+    pins = sorted(set(extra_pins))
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text("".join(f"{pin}\n" for pin in pins), encoding="utf-8")
     return len(pins)
 
 
 def main() -> int:
-    """Write the add-on lock and say how many pins it holds."""
+    """Write the lock and say how many pins it holds."""
     count = write_lock()
     print(f"Wrote {count} add-on pins to {OUTPUT.relative_to(ROOT)}")
     return 0

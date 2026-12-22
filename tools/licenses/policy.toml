@@ -211,6 +211,22 @@ opencv-python-headless = [
 numpy = [
     { part = "libgfortran", license = "GPL-3.0-or-later WITH GCC-exception-3.1", no_source = "the runtime library exception" },
 ]
+# grpc's LICENSE carries an MPL-2.0 text for the CA certificates it ships, and that text names the
+# GPL and the LGPL as the secondary licenses a user may switch to.  Nothing of grpc's code is under
+# either; the package's source is its PyPI release, which NOTICE says of every bundled package.
+grpcio = [
+    { part = "the CA certificates its MPL-2.0 text covers", license = "MPL-2.0", no_source = "public CA certificates, unmodified from grpc's release" },
+    { part = "the secondary licenses its MPL-2.0 text names", license = "GPL-2.0-or-later AND LGPL-2.1-or-later", no_source = "MPL-2.0 lets a user switch to them; they license nothing that ships" },
+]
+grpcio-status = [
+    { part = "the CA certificates its MPL-2.0 text covers", license = "MPL-2.0", no_source = "public CA certificates, unmodified from grpc's release" },
+    { part = "the secondary licenses its MPL-2.0 text names", license = "GPL-2.0-or-later AND LGPL-2.1-or-later", no_source = "MPL-2.0 lets a user switch to them; they license nothing that ships" },
+]
+# orjson offers its code under Apache-2.0, MIT or MPL-2.0; the wheel carries the MPL-2.0 text, whose
+# secondary licenses are the GPL and the LGPL.
+orjson = [
+    { part = "the secondary licenses its MPL-2.0 text names", license = "GPL-2.0-or-later AND LGPL-2.1-or-later", no_source = "MPL-2.0 lets a user switch to them; they license nothing that ships" },
+]
 pillow = [
     { part = "xz's command-line tools", license = "LGPL-2.1-or-later", no_source = "the wheel carries liblzma, which is public domain; the LGPL getopt_long code is in the xz tools, which it does not" },
     { part = "FreeType's GPL option", license = "GPL-2.0-or-later", no_source = "FreeType is used under the FreeType License, the first of the two licenses it offers" },
@@ -220,6 +236,13 @@ pip = [
 ]
 pypdfium2 = [
     { part = "ICU's autoconf helpers", license = "GPL-2.0-or-later", no_source = "the GPL texts in deps/ cover ICU4C's configure helpers, which are not in the wheel; the LLVM exception that mentions GPLv2 licenses nothing" },
+]
+# setuptools ships with the app because a runtime package names it.  Its schemas and validation
+# helpers are copied from validate-pyproject, under the MPL-2.0, whose text names the GPL and the
+# LGPL as the secondary licenses; the copies are setuptools' own, unmodified.
+setuptools = [
+    { part = "the schemas and helpers copied from validate-pyproject", license = "MPL-2.0", no_source = "the copies travel in setuptools, whose PyPI release is their source" },
+    { part = "the secondary licenses that MPL-2.0 text names", license = "GPL-2.0-or-later AND LGPL-2.1-or-later", no_source = "MPL-2.0 lets a user switch to them; they license nothing that ships" },
 ]
 pyside6-essentials = [
     { part = "Qt's GPL option", license = "GPL-3.0-or-later", no_source = "we take Qt under the LGPL-3.0; the GPL texts are the other license Qt offers" },

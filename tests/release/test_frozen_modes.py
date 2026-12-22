@@ -73,6 +73,95 @@ def test_frozen_only_checks_are_skipped_in_source_mode() -> None:
     assert {"imports", "qt", "reader", "pdf", "docx", "providers"} <= set(names)
 
 
+def test_the_name_detection_check_covers_every_bundled_model() -> None:
+    """
+    Given  the sentences the name detection check hides a name in
+    When   they are held against the models the app carries
+    Then   there is one per model, so a bundled model the check forgot is a red test
+    """
+    from teachers_teammate.domain.name_models import BUNDLED_NAME_MODELS  # noqa: PLC0415
+
+    assert set(frozen_modes._SMOKE_SENTENCES) == set(BUNDLED_NAME_MODELS)
+
+
+def test_the_name_detection_check_names_the_model_that_kept_the_name(monkeypatch) -> None:
+    """
+    Given  a bundle whose models load, one of which finds no name in its sentence
+    When   the name detection check runs
+    Then   it names that model only, so one silent model is not hidden by the others
+    """
+    from teachers_teammate.infrastructure import spacy_models  # noqa: PLC0415
+
+    class Anonymizer:
+        """An anonymizer that hides the name, or leaves it as it is."""
+
+        def __init__(self, hides: bool) -> None:
+            self._hides = hides
+
+        def anonymize(self, text: str) -> tuple[str, dict[str, str]]:
+            """Return *text* with the name replaced, and an empty map."""
+            return ("Anna [NAME_1] moved." if self._hides else text), {}
+
+    class Models:
+        """A model store whose multilingual model finds nothing."""
+
+        def __init__(self, store: object) -> None:
+            self._store = store
+
+        def anonymizer(self, language: str, config: object = None) -> Anonymizer:
+            """Return an anonymizer that finds a name with every model but the multilingual one."""
+            primary = getattr(config, "primary_model", "")
+            return Anonymizer(hides=primary != "xx_ent_wiki_sm")
+
+    monkeypatch.setattr(spacy_models, "SpacyModels", Models)
+
+    problem = frozen_modes._check_name_detection() or ""
+
+    assert problem.startswith("xx_ent_wiki_sm:"), problem
+    assert "en_core_web_sm" not in problem
+
+
+def test_the_providers_check_builds_every_client_in_a_bundle(monkeypatch) -> None:
+    """
+    Given  a frozen bundle whose provider packages are there, one of which cannot build a client
+    When   the providers check runs
+    Then   it names the provider whose client failed, and asks for no request
+    """
+    import sys  # noqa: PLC0415
+
+    from teachers_teammate.domain.providers import default_model, online_providers  # noqa: PLC0415
+
+    built: list[tuple[str, str, str]] = []
+
+    class Module:
+        """A provider module: one builds its client, one does not."""
+
+        def __init__(self, name: str) -> None:
+            self._name = name
+
+        def create(self, model: str, *, temperature: float, api_key: str) -> object:
+            """Record what a real ``create`` would use, or fail as a missing package does."""
+            if self._name == "cohere":
+                raise RuntimeError("no langchain-cohere")
+            built.append((self._name, model, api_key))
+            return object()
+
+    for name in online_providers():
+        monkeypatch.setitem(
+            sys.modules, f"teachers_teammate.infrastructure.providers.{name}", Module(name)
+        )
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+
+    problem = frozen_modes._check_providers() or ""
+
+    assert "no langchain-cohere" in problem, problem
+    assert [name for name, _model, _key in built] == [
+        name for name in online_providers() if name != "cohere"
+    ]
+    assert all(model == default_model(name) for name, model, _key in built)
+    assert {key for _name, _model, key in built} == {frozen_modes._DUMMY_KEY}
+
+
 def test_stylesheet_check_loads_the_stylesheet_in_every_mode() -> None:
     """
     Given  a source run
@@ -346,36 +435,6 @@ def test_addon_constraints_check_compares_the_bundle_with_what_is_running(
 
     pins.unlink()
     assert "is not in the bundle" in (frozen_modes._check_addon_constraints() or "")
-
-
-def test_addon_lock_check_wants_every_addon_pinned(tmp_path: Path, monkeypatch) -> None:
-    """
-    Given  a frozen bundle whose add-on lock pins the add-ons' own packages
-    When   the add-on lock check runs, and again with spaCy left out
-    Then   the first passes and the second names spacy; a bundle without the file fails too
-    """
-    import sys  # noqa: PLC0415
-
-    from teachers_teammate.domain.addon_packages import addon_package_names  # noqa: PLC0415
-    from teachers_teammate.infrastructure.addon_list import ADDON_LOCK_RELATIVE  # noqa: PLC0415
-
-    bundle = tmp_path / "bundle"
-    lock = bundle / ADDON_LOCK_RELATIVE
-    lock.parent.mkdir(parents=True)
-    monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys, "_MEIPASS", str(bundle), raising=False)
-    names = addon_package_names()
-    lock.write_text("".join(f"{name}==1.0\n" for name in names), encoding="utf-8")
-
-    assert frozen_modes._check_addon_lock() is None
-
-    lock.write_text(
-        "".join(f"{name}==1.0\n" for name in names if name != "spacy"), encoding="utf-8"
-    )
-    assert "spacy" in (frozen_modes._check_addon_lock() or "")
-
-    lock.unlink()
-    assert "is not in the bundle" in (frozen_modes._check_addon_lock() or "")
 
 
 def test_ca_store_check_wants_certificates_in_the_default_context(monkeypatch) -> None:

@@ -198,11 +198,17 @@ bazel run //:requirements.update && bazel run //:requirements_dev.update
 
 `third_party_licenses/inventory.csv` lists every third-party part the app ships or installs. It
 is written by `tools/licenses/inventory.py` from the app's lists and the locks, never by hand. When
-the inventory test is red (a new or bumped dependency, add-on, model or spaCy language), run
+the inventory test is red (a new or bumped dependency, model or language), run
 `python tools/licenses/inventory.py` and commit the result; the diff shows any license change. The
 tool fails on a license the allow list in `tools/licenses/policy.toml` does not hold, on a copyleft
 family in a wheel's texts that `[vendored]` does not account for, and on a Windows or macOS wheel
 whose license files differ from the Linux one without a `[variants]` entry.
+
+A row's scope says how the part reaches a teacher: `bundle` is inside our download, `addon` is
+downloaded from its author on the teacher's click, and `build` is a tool that ships nothing. The
+app's own packages — spaCy and the online services' libraries included — are `[project]
+dependencies`, so they are `bundle` rows; the `addon` scope holds the French name model and the
+models the app pulls through Ollama.
 
 | Path | Written by | Content |
 |---|---|---|

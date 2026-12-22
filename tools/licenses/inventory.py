@@ -7,9 +7,8 @@ version it is pinned to, the license it states, and whether it is inside our dow
 (``build``).  Nothing else in the repository lists licenses.
 
 Versions come from the locks, never from a hand edit: a row changes only when this tool runs
-after a lock changed.  The tool reads the app's own lists — ``[project] dependencies``,
-``addon_packages.addon_package_names()``, the ``LocalModel`` sets — instead of keeping a copy of
-them.
+after a lock changed.  The tool reads the app's own lists — ``[project] dependencies``, the
+``LocalModel`` sets — instead of keeping a copy of them.
 
 How a part reaches the teacher decides what we owe, not what kind of part it is.  Inside our
 download: the full texts, in every download and in the in-app dialog.  Downloaded from its
@@ -61,7 +60,6 @@ ASSET_CSV = ROOT / "teachers_teammate" / "assets" / "third_party_inventory.csv"
 ASSET_LICENSE = ROOT / "teachers_teammate" / "assets" / "LICENSE.txt"
 POLICY = Path(__file__).resolve().parent / "policy.toml"
 TEST_LOCK = ROOT / "requirements_lock.txt"
-ADDON_LOCK = ROOT / "requirements_addons_lock.txt"
 PLATFORM_PINS = ROOT / "tools" / "build" / "requirements_platform.txt"
 PYPROJECT = ROOT / "pyproject.toml"
 PYTHON_VERSION = ROOT / ".python-version"
@@ -74,7 +72,6 @@ SPACY_META_URL = "https://raw.githubusercontent.com/explosion/spacy-models/maste
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from teachers_teammate.domain.addon_packages import addon_package_names  # noqa: E402
 from teachers_teammate.domain.local_models import (  # noqa: E402
     PAGE_MODELS,
     READER_MODELS,
@@ -381,16 +378,6 @@ def platform_pins(root: Path = ROOT) -> dict[str, str]:
     return _pins(root / "tools" / "build" / "requirements_platform.txt")
 
 
-def addon_platform_pins(root: Path = ROOT) -> dict[str, str]:
-    """Return the pins of ``requirements_addons_platform.txt``.
-
-    The add-on lock is resolved on Linux, so a package only Windows or macOS needs (``click``
-    brings ``colorama`` there) is not in it.  This file is where such a package is listed, and
-    the weekly add-on resolution check is what proves it is still the version pip resolves.
-    """
-    return _pins(root / "tools" / "build" / "requirements_addons_platform.txt")
-
-
 def _pins(path: Path) -> dict[str, str]:
     """Return the ``name → version`` pins of a requirements file of plain pins."""
     pins: dict[str, str] = {}
@@ -423,17 +410,6 @@ def platform_rows(policy: Policy, root: Path = ROOT) -> list[Row]:
         if name not in pins and name in versions
     ]
     return rows
-
-
-def addon_rows(lock: Path = ADDON_LOCK, shipped: Iterable[str] = ()) -> list[Row]:
-    """Return the add-on rows: what an add-on install can bring, minus the bundle's own packages.
-
-    A package the bundle carries is a bundle row at the bundle's version: the add-on install is
-    pinned to that version, so the add-on lock's one never arrives.
-    """
-    carried = set(shipped)
-    locked = closure(lock.read_text(encoding="utf-8"), addon_package_names())
-    return [Row(name, version, "", "addon") for name, version in locked if name not in carried]
 
 
 def interpreter_row(root: Path = ROOT) -> Row:
@@ -469,20 +445,10 @@ def expected(policy: Policy, root: Path = ROOT) -> list[Row]:
 
     *root* is the checkout the locks are read from; the tests point it at Bazel's runfiles.
     """
-    bundle = bundle_rows(root)
-    shipped = {row.component for row in bundle} | set(platform_pins(root))
-    addons = addon_rows(root / "requirements_addons_lock.txt", shipped)
-    locked = {row.component for row in addons}
-    addons += [
-        Row(name, version, "", "addon")
-        for name, version in addon_platform_pins(root).items()
-        if name not in shipped and name not in locked
-    ]
     return _sorted(
         [
-            *bundle,
+            *bundle_rows(root),
             *platform_rows(policy, root),
-            *addons,
             interpreter_row(root),
             *model_rows(),
             *spacy_rows(),

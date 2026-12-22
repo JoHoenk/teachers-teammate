@@ -45,9 +45,6 @@ _DATA_FILES = (
     "teachers_teammate/_docs/advanced_user_guide.md",
 )
 
-#: The extras a teacher installs. ``test`` and ``dev`` are tooling and stay out of the wheel.
-_USER_EXTRAS = {"llm", "privacy"}
-
 
 def _runfile(variable: str) -> Path:
     """Return the Bazel runfile named by the environment variable *variable*."""
@@ -77,13 +74,6 @@ def _pyproject() -> dict:
 def _package_dir() -> Path:
     """The source tree's ``teachers_teammate`` folder."""
     return _runfile("PACKAGE_INIT").parent
-
-
-def _without_extra(requirement: Requirement) -> Requirement:
-    """Return *requirement* without the ``extra == '...'`` marker the metadata adds."""
-    plain = Requirement(str(requirement))
-    plain.marker = None
-    return plain
 
 
 def test_every_source_module_is_in_the_wheel(wheel: zipfile.ZipFile, package_dir: Path) -> None:
@@ -196,27 +186,25 @@ def test_requires_dist_is_the_dependency_list_of_pyproject(metadata, pyproject: 
     assert sorted(map(str, wheel_requirements)) == sorted(map(str, expected))
 
 
-def test_the_extras_are_llm_and_privacy_with_their_pyproject_requirements(
-    metadata, pyproject: dict
-) -> None:
+def test_the_wheel_carries_name_detection_and_every_online_service(metadata) -> None:
     """
-    Given  [project.optional-dependencies] in pyproject.toml
-    When   the wheel's Provides-Extra and the requirements behind each extra are read
-    Then   the extras are llm and privacy, each with exactly the requirements pyproject lists
-           (so `pip install "teachers-teammate[llm]"` installs the providers)
+    Given  a wheel built from this package
+    When   its Provides-Extra and Requires-Dist lines are read
+    Then   it has no extra, and spaCy and one package per online service are requirements of
+           its own — `pip install teachers-teammate` brings everything the app uses
     """
-    assert set(metadata.get_all("Provides-Extra", [])) == _USER_EXTRAS
+    assert metadata.get_all("Provides-Extra", []) == []
+    names = {Requirement(line).name for line in metadata.get_all("Requires-Dist", [])}
 
-    for extra in _USER_EXTRAS:
-        marked = [
-            _without_extra(Requirement(line))
-            for line in metadata.get_all("Requires-Dist", [])
-            if f"extra == '{extra}'" in line or f'extra == "{extra}"' in line
-        ]
-        expected = [
-            Requirement(line) for line in pyproject["project"]["optional-dependencies"][extra]
-        ]
-        assert sorted(map(str, marked)) == sorted(map(str, expected)), extra
+    assert {
+        "spacy",
+        "langchain-core",
+        "langchain-openai",
+        "langchain-anthropic",
+        "langchain-google-genai",
+        "langchain-mistralai",
+        "langchain-cohere",
+    } <= names
 
 
 def test_requires_python_is_the_one_in_pyproject(metadata, pyproject: dict) -> None:

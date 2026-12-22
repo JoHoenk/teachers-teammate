@@ -31,7 +31,7 @@ def test_build_installs_the_base_runtime_and_the_bundler() -> None:
     assert command[7:] == ["-e", ".", "pyinstaller", "pyinstaller-hooks-contrib"]
 
 
-@pytest.mark.parametrize(("purpose", "extra"), [("test", ".[test]"), ("dev", ".[dev,test,llm]")])
+@pytest.mark.parametrize(("purpose", "extra"), [("test", ".[test]"), ("dev", ".[dev,test]")])
 def test_a_test_or_dev_venv_installs_that_extra(purpose: str, extra: str) -> None:
     """
     Given  the test or the dev purpose
@@ -110,7 +110,7 @@ def test_the_venv_running_the_script_is_never_deleted(tmp_path: Path, monkeypatc
 
 
 @pytest.mark.parametrize(("purpose", "flags"), [("dev", ["--dev"]), ("build", []), ("test", [])])
-def test_only_the_dev_venv_pins_the_dev_and_addon_locks(
+def test_only_the_dev_venv_pins_the_dev_lock(
     tmp_path: Path, purpose: str, flags: list[str]
 ) -> None:
     """

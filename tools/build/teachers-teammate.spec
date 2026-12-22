@@ -245,12 +245,21 @@ hiddenimports = [
     # Named here so the bundle does not depend on the analysis following that chain; the
     # smoke test's "stylesheet" check proves it did.
     "qtpy",
-    # timeit and cProfile are stdlib but some pip/spaCy code paths import them;
-    # cProfile depends on the C extension _lsprof.
+    # A spaCy pipeline is loaded from a folder whose ``config.cfg`` names its language, so spaCy
+    # imports ``spacy.lang.<code>`` by a name only the model knows.  Named here for the six the
+    # app's models carry; the smoke test's "name detection" check loads every bundled one.
+    "spacy.lang.de",
+    "spacy.lang.en",
+    "spacy.lang.fr",
+    "spacy.lang.nl",
+    "spacy.lang.pt",
+    "spacy.lang.xx",
+    # timeit, cProfile and wave are stdlib that libraries import from inside functions, where the
+    # analysis cannot see them: pip's ``--report`` times itself, spaCy's profiler names cProfile
+    # (whose C extension is _lsprof), and google-genai reads a WAV header.
     "timeit",
     "cProfile",
     "_lsprof",
-    # stdlib that only the Google add-on (google-genai) imports.
     "wave",
 ]
 
@@ -266,8 +275,7 @@ hiddenimports += _pip[2]
 datas += copy_metadata("keyring")
 hiddenimports += collect_submodules("keyring")
 
-# The add-on constraints promise packaging to the add-ons, so the add-on install drops its own
-# copy; spaCy imports packaging.requirements, which nothing in the app does.  All of it, then.
+# spaCy imports packaging.requirements, which nothing in the app does, from inside a function.
 hiddenimports += collect_submodules("packaging")
 
 # RapidFuzz picks its compiled implementation at run time through importlib, which the analysis
@@ -280,6 +288,21 @@ hiddenimports += collect_submodules("rapidfuzz")
 # requests and pillow do not), so ask for all four here, not by luck of the hooks.
 for _shared in ("numpy", "pydantic", "requests", "pillow"):
     datas += copy_metadata(_shared)
+
+# spaCy finds its own language factories and LangChain its integrations through entry points, and
+# both read their version through ``importlib.metadata``: a frozen bundle without the metadata
+# starts and then cannot build a pipeline or a chat model.  The smoke test's "name detection" and
+# "providers" checks are what proves it arrived.
+for _described in (
+    "spacy",
+    "thinc",
+    "spacy-legacy",
+    "spacy-loggers",
+    "confection",
+    "catalogue",
+    "langchain-core",
+):
+    datas += copy_metadata(_described)
 
 a = Analysis(
     [str(ROOT / "teachers_teammate" / "frozen_entry.py")],

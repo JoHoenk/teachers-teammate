@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""What a pip resolve installs that the add-on lock does not pin.
+"""What a pip resolve installs that the constraints do not pin.
 
-pip's ``--report`` says what a dry run would install.  The add-on lock
-(``requirements_addons_lock.txt``) is compiled on Linux, so a dependency that only Windows or
-macOS needs is missing from it, and the installed app would bring that one unpinned.
+pip's ``--report`` says what a dry run would install.  The constraints
+(``addon_constraints.txt``) are the build environment's freeze, taken on Linux, so a dependency
+that only Windows or macOS needs is missing from it, and the installed app would bring that one
+unpinned.
 
 :func:`unpinned` names them: ``tools/build/platform_lock.py`` writes them into ``addon_lock.txt``, and ``tools/build/check_addon_resolution.py --report`` fails
 while one of them has no pin.

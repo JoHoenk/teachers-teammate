@@ -508,7 +508,13 @@ _TYPED_DEPS_OCR = [
     "@ocr_test_dependencies//httpx:pkg",
     # keyring and PySide6: the credential store (infrastructure) reads the keychain and QSettings.
     "@ocr_test_dependencies//keyring:pkg",
+    # LangChain and one package per online service: every install carries them.
+    "@ocr_test_dependencies//langchain_anthropic:pkg",
+    "@ocr_test_dependencies//langchain_cohere:pkg",
     "@ocr_test_dependencies//langchain_core:pkg",
+    "@ocr_test_dependencies//langchain_google_genai:pkg",
+    "@ocr_test_dependencies//langchain_mistralai:pkg",
+    "@ocr_test_dependencies//langchain_openai:pkg",
     "@ocr_test_dependencies//lxml:pkg",
     "@ocr_test_dependencies//markdown_it_py:pkg",
     "@ocr_test_dependencies//numpy:pkg",
@@ -885,23 +891,16 @@ py_package(
     ],
 )
 
-# The wheel's Requires-Dist and Provides-Extra are generated from pyproject.toml's
-# [project.dependencies] and the user-facing [project.optional-dependencies] groups, so there is
+# The wheel's Requires-Dist is generated from pyproject.toml's [project.dependencies], so there is
 # a single source of truth for pip deps. `test` and `dev` are tooling and stay out.
 genrule(
     name = "wheel_requires",
     srcs = ["//:pyproject.toml"],
-    outs = [
-        "wheel_requires.txt",
-        "wheel_requires_llm.txt",
-        "wheel_requires_privacy.txt",
-    ],
+    outs = ["wheel_requires.txt"],
     cmd = " ".join([
         "$(execpath //tools/release:extract_wheel_requires)",
         "$(execpath //:pyproject.toml)",
         "$(execpath wheel_requires.txt)",
-        "--extra llm=$(execpath wheel_requires_llm.txt)",
-        "--extra privacy=$(execpath wheel_requires_privacy.txt)",
     ]),
     tools = ["//tools/release:extract_wheel_requires"],
 )

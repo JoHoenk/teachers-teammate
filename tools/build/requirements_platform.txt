@@ -14,6 +14,9 @@
 # of what ships and must match its row in third_party_licenses/inventory.csv.
 pip==26.3
 
+# click's console colouring on Windows; the lock is resolved on Linux, which needs none of it.
+colorama==0.4.6
+
 # PyInstaller and what it needs that the lock does not carry.
 pyinstaller==6.22.3
 pyinstaller-hooks-contrib==2026.10

@@ -562,8 +562,8 @@ app_test(
 
 app_test(
     "adapters/test_language.py",
-    data = ["//:requirements_addons_lock.txt"],
-    env = {"ADDON_LOCK": "$(rlocationpath //:requirements_addons_lock.txt)"},
+    data = ["//:requirements_lock.txt"],
+    env = {"LOCK": "$(rlocationpath //:requirements_lock.txt)"},
     deps = _INFRASTRUCTURE_LIB + _TEXTS_LIB,
 )
 
@@ -1578,11 +1578,9 @@ app_test(
         "//:NOTICE",
         "//:license_store",
         "//:pyproject.toml",
-        "//:requirements_addons_lock.txt",
         "//:requirements_lock.txt",
         "//teachers_teammate:assets",
         "//teachers_teammate:wheel.bzl",
-        "//tools/build:requirements_addons_platform.txt",
         "//tools/build:requirements_platform.txt",
         "//tools/packaging:make_deb.sh",
         "//tools/packaging:windows.nsi",
@@ -1653,7 +1651,6 @@ app_test(
 app_test(
     "release/test_lock_agreement.py",
     data = [
-        "//:requirements_addons_lock.txt",
         "//:requirements_dev_lock.txt",
         "//:requirements_lock.txt",
     ],
@@ -1881,10 +1878,10 @@ app_test(
     "release/test_addon_requirements.py",
     data = [
         "//:pyproject.toml",
-        "//:requirements_addons_lock.txt",
+        "//:requirements_lock.txt",
     ],
     env = {
-        "ADDON_LOCK": "$(rlocationpath //:requirements_addons_lock.txt)",
+        "LOCK": "$(rlocationpath //:requirements_lock.txt)",
         "PYPROJECT": "$(rlocationpath //:pyproject.toml)",
     },
     deps = _DOMAIN_LIB,

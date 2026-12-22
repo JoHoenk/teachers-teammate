@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The add-on lock with the pins this platform's own resolve needs.
 
-``requirements_addons_lock.txt`` is compiled on Linux, so a package only Windows or macOS needs
-(``click`` brings ``colorama`` there) is missing from it.  :func:`write_platform_lock` writes
+``addon_constraints.txt`` is the build environment's freeze, taken on Linux, so a package only
+Windows or macOS needs (``click`` brings ``colorama`` there) is missing from it.  :func:`write_platform_lock` writes
 ``addon_lock.txt`` and then adds what each add-on's dry run installs here that neither the lock
 nor the bundle's constraints pin, so the installed app brings nothing unpinned.  A build and the
 weekly resolution check both run it; the dry run of one add-on at a time, as a teacher installs

@@ -392,21 +392,35 @@ def _check_docx() -> str | None:
 
 
 def _check_providers() -> str | None:
-    """Check that the plug-in module of every online provider in the domain's table imports.
+    """Check the plug-in module of every online provider in the domain's table.
 
-    The table is the list: in a bundle the modules live in the archive, not as files on disk.
+    The table is the list: in a bundle the modules live in the archive, not as files on disk.  A
+    bundle then builds each provider's client with a key that is not one, so a package frozen
+    without what the integration needs fails here instead of on a teacher's first proofread.  No
+    request is made: the client is only constructed.
     """
-    from teachers_teammate.domain.providers import online_providers  # noqa: PLC0415
+    from teachers_teammate.domain.providers import (  # noqa: PLC0415
+        default_model,
+        online_providers,
+    )
 
     listed = online_providers()
     if not listed:
         return "no provider is listed"
+    frozen = bool(getattr(sys, "frozen", False))
     problems: list[str] = []
     for name in listed:
         try:
-            importlib.import_module(f"teachers_teammate.infrastructure.providers.{name}")
+            module = importlib.import_module(f"teachers_teammate.infrastructure.providers.{name}")
         except Exception as exc:  # noqa: BLE001 — any failure means "not bundled"
             problems.append(f"{name} ({type(exc).__name__}: {exc})")
+            continue
+        if not frozen:
+            continue
+        try:
+            module.create(default_model(name), temperature=0.0, api_key=_DUMMY_KEY)
+        except Exception as exc:  # noqa: BLE001 — a client that cannot be built is the finding
+            problems.append(f"{name} client ({type(exc).__name__}: {exc})")
     return "; ".join(problems) or None
 
 
@@ -502,29 +516,6 @@ def _check_addon_constraints() -> str | None:
     return "; ".join(problems) or None
 
 
-def _check_addon_lock() -> str | None:
-    """Check that the add-on lock ships and pins the add-ons themselves (frozen only).
-
-    The installed app gives this file to pip as a second ``-c``; a bundle without it would
-    install whatever version of spaCy or langchain-openai is newest that day.
-    """
-    from teachers_teammate.domain.addon_packages import addon_package_names  # noqa: PLC0415
-    from teachers_teammate.infrastructure.addon_list import (  # noqa: PLC0415
-        ADDON_LOCK_RELATIVE,
-        addon_lock_path,
-        read_constraints,
-    )
-
-    path = addon_lock_path()
-    if path is None:
-        return f"{ADDON_LOCK_RELATIVE} is not in the bundle"
-    pins = read_constraints(path)
-    if not pins:
-        return f"{path.name} lists no package"
-    missing = [name for name in addon_package_names() if name not in pins]
-    return f"not pinned: {', '.join(missing)}" if missing else None
-
-
 def _check_ca_store() -> str | None:
     """Check that the bundle's ``ssl`` finds CA certificates (frozen only).
 
@@ -588,10 +579,10 @@ def _checks() -> list[tuple[str, Check]]:
         checks += [
             ("assets", _check_assets),
             ("models", _check_bundled_models),
+            ("name detection", _check_name_detection),
             ("qt modules", _check_qt_modules),
             ("pip", _check_pip),
             ("addon constraints", _check_addon_constraints),
-            ("addon lock", _check_addon_lock),
             ("ca store", _check_ca_store),
         ]
     if sys.platform in ("win32", "darwin"):
@@ -690,10 +681,19 @@ def set_update_check(value: str, folder: str = "") -> int:
     return 0
 
 
-#: The add-on check hides a name in this sentence, with the model of this language.
-_ADDON_CHECK_LANGUAGE = "English"
-_ADDON_CHECK_TEXT = "Yesterday Anna Schmidt moved to Berlin."
-_ADDON_CHECK_NAME = "Schmidt"
+#: A key no vendor accepts: the providers check builds a client with one, and sends nothing.
+_DUMMY_KEY = "smoke-test"
+#: The name every bundled model must find in its own language's sentence.
+_SMOKE_NAME = "Schmidt"
+#: One sentence per bundled name-detection model: a sentence in the model's own language, so a
+#: model that arrived but cannot recognise a name in it is a failed check.
+_SMOKE_SENTENCES: dict[str, str] = {
+    "de_core_news_sm": "Gestern ist Anna Schmidt nach Berlin gezogen.",
+    "en_core_web_sm": "Yesterday Anna Schmidt moved to Berlin.",
+    "nl_core_news_sm": "Gisteren is Anna Schmidt naar Berlijn verhuisd.",
+    "pt_core_news_sm": "Ontem a Anna Schmidt mudou-se para Berlim.",
+    "xx_ent_wiki_sm": "Yesterday Anna Schmidt moved to Berlin.",
+}
 #: How many lines of pip's output the result file keeps when a check failed.
 _ADDON_LOG_TAIL = 200
 
@@ -744,15 +744,31 @@ def _check_addon_imports() -> list[str]:
 
 
 def _check_name_detection() -> str | None:
-    """Hide a name with a bundled model the way a run does."""
+    """Hide a name with every bundled model, the way a run does (frozen only).
+
+    Each model is loaded from the bundle's own folder and forced as the primary one, so this is
+    the six languages the app carries and not the one the computer's language happens to need.
+    """
+    from teachers_teammate.domain.anonymization import AnonymizerConfig  # noqa: PLC0415
+    from teachers_teammate.domain.name_models import BUNDLED_NAME_MODELS  # noqa: PLC0415
     from teachers_teammate.infrastructure.model_files import ModelStore  # noqa: PLC0415
     from teachers_teammate.infrastructure.spacy_models import SpacyModels  # noqa: PLC0415
 
-    anonymizer = SpacyModels(ModelStore()).anonymizer(_ADDON_CHECK_LANGUAGE)
-    anonymized, _mapping = anonymizer.anonymize(_ADDON_CHECK_TEXT)
-    if _ADDON_CHECK_NAME in anonymized:
-        return f"the name was not hidden: {anonymized!r}"
-    return None
+    models = SpacyModels(ModelStore())
+    problems: list[str] = []
+    for model in sorted(BUNDLED_NAME_MODELS):
+        sentence = _SMOKE_SENTENCES[model]
+        try:
+            anonymizer = models.anonymizer(
+                "English", AnonymizerConfig(primary_model=model, patterns=())
+            )
+            anonymized, _mapping = anonymizer.anonymize(sentence)
+        except Exception as exc:  # noqa: BLE001 — a model that does not load is the finding
+            problems.append(f"{model} ({type(exc).__name__}: {exc})")
+            continue
+        if _SMOKE_NAME in anonymized:
+            problems.append(f"{model}: the name stayed ({anonymized!r})")
+    return "; ".join(problems) or None
 
 
 def run_addon_smoke_test(out_path: Path) -> int:

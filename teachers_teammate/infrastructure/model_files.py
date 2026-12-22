@@ -1,10 +1,9 @@
 """The model files the app runs itself: the ones it carries, and the folder it downloads into.
 
-Every install carries the reader, the page models and five name-detection models
-(``teachers_teammate/_models``: the wheel holds them, and a source checkout fetches them once
-with ``tools/build/fetch_models.py``).  A model the bundle holds counts as installed.  What the
-app does not carry — the French name-detection model — is downloaded on the teacher's request
-into the download folder, and is read from there.
+Every install carries the reader and the page models; the installed app and a source checkout
+(``tools/build/fetch_models.py``) also carry five name-detection models, a wheel none
+(``teachers_teammate/_models``).  A model carried counts as installed.  Any other is downloaded
+on the teacher's request into the download folder, and is read from there.
 
 A model comes as loose files or as one archive that holds the model in a folder of its own.  An
 archive is downloaded whole, checked against the size and SHA-256 pinned in
@@ -85,7 +84,7 @@ def _one_download_at_a_time(cancel: threading.Event | None) -> Iterator[None]:
 
 
 def default_models_dir() -> Path:
-    """Return the folder the models live in (next to the add-on packages), or the env var."""
+    """Return the folder the models live in (in the app's data folder), or the env var."""
     override = os.environ.get(MODELS_DIR_ENV)
     if override:
         return Path(override)

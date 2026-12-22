@@ -127,7 +127,6 @@ from ...texts.setup import (
     SUGGESTION_CHECKING,
     SUGGESTION_UNKNOWN,
     SUMMARY_FAILED,
-    SUMMARY_INSTALLING,
     SUMMARY_LATER,
     SUMMARY_NO_DOWNLOADS,
     SUMMARY_OLLAMA_STOPPED,
@@ -922,7 +921,6 @@ class SummaryPage(SetupPage):
         # The downloads start here and the choices are settled: no Back from the next page, so
         # Set up cannot run twice.
         self.setCommitPage(True)
-        assistant.install_round().finished.connect(lambda _installed: self.completeChanged.emit())
         layout = self._content()
         self._headline = QLabel(SUMMARY_WORKING)
         self._headline.setWordWrap(True)
@@ -942,9 +940,6 @@ class SummaryPage(SetupPage):
         self._later = _note(SUMMARY_LATER)
         self._later.setVisible(False)
         layout.addWidget(self._later)
-        self._installing = _note(SUMMARY_INSTALLING)
-        self._installing.setVisible(False)
-        layout.addWidget(self._installing)
         layout.addStretch(1)
 
     def plan(self) -> SetupPlan | None:
@@ -967,14 +962,8 @@ class SummaryPage(SetupPage):
         self._task.submit(lambda: setup.plan_setup(answers, current), self._on_plan)
 
     def isComplete(self) -> bool:  # Qt override
-        """Return whether the setup was worked out and no install runs, so Set up can be pressed.
-
-        Set up hands the downloads to the install round; a round that still runs (the
-        Proofreading page's "Install now") would turn them down without a word.
-        """
-        busy = self.assistant().install_round().running()
-        self._installing.setVisible(busy)
-        return self._plan is not None and not busy
+        """Return whether the setup was worked out, so Set up can be pressed."""
+        return self._plan is not None
 
     def validatePage(self) -> bool:  # Qt override
         """Set up: store the keys, hand the result over and start the downloads."""

@@ -136,9 +136,6 @@ class _Providers:
     def provider_key_missing(self, provider: str) -> bool:
         return provider in self._keyless
 
-    def missing_provider_package(self, provider: str) -> str | None:
-        return None
-
 
 class _Advice:
     """The ratings of this computer's models, and no detection at all."""

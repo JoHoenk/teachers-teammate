@@ -91,8 +91,9 @@ KINDS = ("package", "interpreter", "model")
 #: What :func:`license_of` returns when PyPI says nothing about a package's license.
 UNKNOWN = "unknown"
 
-#: Distributions in the build environment that are not third-party parts: the project itself.
-_EXEMPT = frozenset({"teachers-teammate"})
+#: Distributions in the build environment that are no part of a download: the project itself, and
+#: what makes the environment.
+_EXEMPT = frozenset({"pip", "wheel", "teachers-teammate"})
 
 #: Longest a license string may be before it is cut: PyPI's ``license`` field sometimes holds a
 #: whole license text, and the first line is the name.
@@ -753,41 +754,6 @@ def environment_problems(
     return sorted(found)
 
 
-def resolved_distributions(report: Path) -> list[tuple[str, str]]:
-    """Return ``(normalised name, version)`` of what pip's ``--dry-run --report`` would install.
-
-    *report* is one report file, or a folder of them, one per add-on and mode.
-    """
-    paths = sorted(report.glob("*.json")) if report.is_dir() else [report]
-    found: list[tuple[str, str]] = []
-    for path in paths:
-        document = json.loads(path.read_text(encoding="utf-8"))
-        for entry in document.get("install", []):
-            info = entry.get("metadata", {})
-            found.append((_normalise(info.get("name", "")), info.get("version", "")))
-    return found
-
-
-def resolved_problems(rows: Iterable[Row], distributions: Iterable[tuple[str, str]]) -> list[str]:
-    """Return one sentence per resolved distribution the inventory does not list.
-
-    The add-on lock is resolved on Linux, so a dependency that only exists on Windows or macOS
-    never appears in it.  This is the check that finds one: what pip would install on this OS
-    must be a ``bundle`` or ``addon`` row at that version.
-    """
-    listed = {row.component: row.version for row in rows if row.scope in ("bundle", "addon")}
-    found: list[str] = []
-    for name, version in distributions:
-        if name in _EXEMPT:
-            continue
-        wanted = listed.get(name)
-        if wanted is None:
-            found.append(f"{name}=={version} would be installed but is no bundle or add-on row")
-        elif wanted != version:
-            found.append(f"{name}=={version} would be installed, but the inventory lists {wanted}")
-    return sorted(set(found))
-
-
 def render(rows: Iterable[Row]) -> str:
     """Return the CSV text of *rows*."""
     buffer = io.StringIO()
@@ -1295,14 +1261,6 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="do not touch the network: fail when this environment holds an unlisted distribution",
     )
-    parser.add_argument(
-        "--check-resolved",
-        type=Path,
-        default=None,
-        metavar="REPORT",
-        help="do not touch the network: fail when a pip --dry-run --report file (or a folder of "
-        "them) holds a distribution that is no bundle or add-on row",
-    )
     arguments = parser.parse_args(argv)
 
     policy = load_policy(POLICY)
@@ -1322,17 +1280,6 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  {problem}", file=sys.stderr)
             return 1
         print("Every installed distribution is a bundle or build row at its version")
-        return 0
-
-    if arguments.check_resolved is not None:
-        rows = read_inventory(INVENTORY)
-        found = resolved_problems(rows, resolved_distributions(arguments.check_resolved))
-        if found:
-            print("A resolved install holds what the inventory does not list:", file=sys.stderr)
-            for problem in found:
-                print(f"  {problem}", file=sys.stderr)
-            return 1
-        print("Every resolved distribution is a bundle or add-on row at its version")
         return 0
 
     rows = apply_policy(collect(expected(policy)), policy)

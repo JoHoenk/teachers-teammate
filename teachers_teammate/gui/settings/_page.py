@@ -95,7 +95,7 @@ class SettingsContext:
     anonymization: AnonymizationService
     """Personal-info removal: the spaCy models, the anonymizer cache and its texts."""
     addons: AddonService
-    """The optional packages: what is installed, and the installs the pages start."""
+    """The model downloads: what is here, and the downloads the pages start."""
     stored: StoredResults
     """The results kept for earlier runs: how much they take, and deleting them."""
     activity: RunActivity
@@ -196,7 +196,7 @@ class SettingsPageBase(QWidget):
         """The page became visible: refresh what may have changed meanwhile."""
 
     def on_downloads_finished(self) -> None:
-        """An add-on, AI model or language model was installed: look again."""
+        """An AI model or name detection model arrived: look again."""
 
     def set_hardware_setting(self, setting: HardwareProfileSetting) -> None:
         """Follow the computer profile chosen on *This computer* (read-only elsewhere)."""

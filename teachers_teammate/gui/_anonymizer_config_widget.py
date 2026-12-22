@@ -139,7 +139,7 @@ class AnonymizerConfigWidget(QWidget):
         anonymizer_config: Current
             :class:`~teachers_teammate.domain.anonymization.AnonymizerConfig`.
         anonymization: Personal-info removal: the models and the preview it runs.
-        addons: The optional packages: where a spaCy model is installed.
+        addons: The model downloads: where a spaCy model is downloaded.
         parent: Parent widget.
         sample_text: Optional text to pre-fill the preview input.
     """

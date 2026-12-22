@@ -11,7 +11,7 @@ What the app does with your data:
 - **Online AI services** are contacted only after you set one up and confirm a run; the provider,
   model and text are shown before you confirm.
 - **Ollama** is contacted only at the address you chose (by default this computer).
-- **Models and add-ons** are downloaded only when you ask, from the address shown next to the
+- **Models** are downloaded only when you ask, from the address shown next to the
   download.
 - **Documents, settings and results** stay on your computer unless you confirm a run with an
   online service.

@@ -38,7 +38,7 @@ PAGE_TIP_PRIVACY = (
     "What may leave this computer, and how names and other personal information are found "
     "and replaced."
 )
-PAGE_TIP_ADDONS = "Download AI models and install optional parts."
+PAGE_TIP_ADDONS = "Download AI models."
 
 WHERE_RESULTS = "Results, in the main window"
 WHERE_STEPS = "What should happen, in the main window"
@@ -70,14 +70,13 @@ PAGE_INTRO_PRIVACY = (
     "and replaced."
 )
 PAGE_INTRO_ADDONS = (
-    "Download AI models for this computer and install optional parts. Installs start right "
-    "away and take effect immediately."
+    "Download AI models for this computer. Downloads start right away and take effect immediately."
 )
 
 #: The window itself: its title, and the two controls below the pages.
 WINDOW_TITLE = "Settings"
 RESTORE_DEFAULTS = "Restore defaults…"
-ADDONS_CANCEL_NOTE = "Downloads and installs start right away and are not undone by Cancel."
+ADDONS_CANCEL_NOTE = "Downloads start right away and are not undone by Cancel."
 
 # ── General ───────────────────────────────────────────────────────────────────
 

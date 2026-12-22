@@ -48,9 +48,7 @@ NAMES_SENT_HIDDEN_HERE_CAPTION = "Names are hidden here only: they were sent as 
 NAMES_SHOWN_CAPTION = "Names are shown here: hiding is off"
 """Hiding is off, so the box holds the transcription with the names in it."""
 
-NAMES_NOT_HIDDEN_CAPTION = (
-    "Names are not hidden: the Privacy add-on or its model for this language is missing"
-)
+NAMES_NOT_HIDDEN_CAPTION = "Names are not hidden: name detection for this language is not available"
 """Hiding is asked for but impossible, so what goes out would carry the names."""
 
 CROSSED_OUT_NOT_SENT = "Words crossed out are not sent"

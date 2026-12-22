@@ -78,8 +78,8 @@ _logger = logging.getLogger(__name__)
 class MainWindow(QMainWindow):
     """Teacher's Teammate main application window."""
 
-    #: Something was installed: a package, a spaCy model, the reader's models.  Every installer
-    #: emits it — the Settings window, the Add-ons page, the add-on dialog, the Setup
+    #: A model arrived: a spaCy model or an Ollama model.  Every downloader
+    #: emits it — the Settings window, the Add-ons page, the download dialog, the Setup
     #: Assistant's round, also when that round finishes after its window closed.
     downloads_finished = Signal()
 
@@ -842,7 +842,7 @@ class MainWindow(QMainWindow):
         self._refresh_queue_from_inputs()
 
     def _on_downloads_finished(self) -> None:
-        """Something was installed: forget what was cached about it, then look again.
+        """A model arrived: forget what was cached about it, then look again.
 
         The one place that clears the caches which depend on what is installed, so every
         installer — whichever window it ran in, and whether that window is still open — has
@@ -854,6 +854,6 @@ class MainWindow(QMainWindow):
         self._readiness_controller.start_check()
 
     def _on_install_round_finished(self, installed_any: bool) -> None:
-        """A round of installs ended: a package may have arrived, so look again."""
+        """A round of downloads ended: a model may have arrived, so look again."""
         if installed_any:
             self.downloads_finished.emit()

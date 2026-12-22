@@ -53,6 +53,18 @@ class MessageKey(StrEnum):
     READER_NOT_DOWNLOADED = "reader_not_downloaded"
     APP_FILES_MISSING = "app_files_missing"
     NAME_MODEL_MISSING = "name_model_missing"
+    # Only a result stored by an earlier version holds these.
+    ADDONS_UPDATE_NEEDS_INSTALL = "addons_update_needs_install"
+    ADDON_DISK_FULL = "addon_disk_full"
+    ADDON_FILE_IN_USE = "addon_file_in_use"
+    ADDON_OFFLINE = "addon_offline"
+    ADDON_NO_VERSION = "addon_no_version"
+    ADDON_MERGE_FAILED = "addon_merge_failed"
+    ADDON_INSTALL_FAILED = "addon_install_failed"
+    ADDON_DOWNLOAD_FAILED = "addon_download_failed"
+    SPACY_REQUIRED = "spacy_required"
+    SPACY_NOT_LOADABLE = "spacy_not_loadable"
+    PACKAGE_NOT_INSTALLED = "package_not_installed"
 
     # ── A service's model list ────────────────────────────────────────────────────
     MODEL_LIST_NO_KEY = "model_list_no_key"
@@ -493,6 +505,63 @@ def models_not_downloaded(repo: str) -> Message:
 def reader_not_downloaded() -> Message:
     """Return what a result stored by an earlier version says about the built-in reader."""
     return Message(MessageKey.READER_NOT_DOWNLOADED)
+
+
+def addons_update_needs_install() -> Message:
+    """Return a sentence only a result stored by an earlier version holds."""
+    return Message(MessageKey.ADDONS_UPDATE_NEEDS_INSTALL)
+
+
+def addon_disk_full() -> Message:
+    """Return a sentence only a result stored by an earlier version holds."""
+    return Message(MessageKey.ADDON_DISK_FULL)
+
+
+def addon_file_in_use() -> Message:
+    """Return a sentence only a result stored by an earlier version holds."""
+    return Message(MessageKey.ADDON_FILE_IN_USE)
+
+
+def addon_offline() -> Message:
+    """Return a sentence only a result stored by an earlier version holds."""
+    return Message(MessageKey.ADDON_OFFLINE)
+
+
+def addon_no_version() -> Message:
+    """Return a sentence only a result stored by an earlier version holds."""
+    return Message(MessageKey.ADDON_NO_VERSION)
+
+
+def addon_merge_failed() -> Message:
+    """Return a sentence only a result stored by an earlier version holds."""
+    return Message(MessageKey.ADDON_MERGE_FAILED)
+
+
+def addon_install_failed() -> Message:
+    """Return a sentence only a result stored by an earlier version holds."""
+    return Message(MessageKey.ADDON_INSTALL_FAILED)
+
+
+def addon_download_failed() -> Message:
+    """Return a sentence only a result stored by an earlier version holds."""
+    return Message(MessageKey.ADDON_DOWNLOAD_FAILED)
+
+
+def spacy_required() -> Message:
+    """Return a sentence only a result stored by an earlier version holds."""
+    return Message(MessageKey.SPACY_REQUIRED)
+
+
+def spacy_not_loadable(reason: Message) -> Message:
+    """Return what a stored result says about a spaCy that could not be imported."""
+    return Message(MessageKey.SPACY_NOT_LOADABLE, {"reason": reason})
+
+
+def package_not_installed(package: str, *, installed_app: bool) -> Message:
+    """Return what a stored result says about a provider package that was missing."""
+    return Message(
+        MessageKey.PACKAGE_NOT_INSTALLED, {"package": package, "installed_app": installed_app}
+    )
 
 
 def app_files_missing(repo: str) -> Message:

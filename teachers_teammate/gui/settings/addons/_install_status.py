@@ -2,7 +2,7 @@
 
 The round itself (:mod:`teachers_teammate.gui._install_round`) does the work and comes from
 outside; this pane says what it is doing, in the teacher's words, and hands the click on
-*Install / Download Selected* back to the page, which knows what the tabs want downloaded.
+*Download Selected* back to the page, which knows what the tabs want downloaded.
 
 The line names the step, the bar shows the percentage of a download, and the log carries what
 the download reported.
@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ....domain.install_item import InstallItem, InstallKind
+from ....domain.install_item import InstallItem
 from ....texts import addons as txt
 from ....texts import dialogs as dlg
 from ... import _handles, _html, _theme
@@ -38,7 +38,7 @@ _COPIED_MS = 2000
 class InstallStatusPane(QWidget):
     """What the teacher sees while a download round runs, and its two buttons."""
 
-    #: The teacher clicked *Install / Download Selected*.
+    #: The teacher clicked *Download Selected*.
     install_requested = Signal()
     #: A round ended; True when something arrived (the page then looks again).
     finished = Signal(bool)
@@ -202,7 +202,7 @@ class InstallStatusPane(QWidget):
         """Put *item* in the status line, with the bar and Abort that belong to it."""
         self._status_item = item
         self._status_parts = (
-            self._verb(item),
+            txt.ADDONS_VERB_DOWNLOAD,
             self._item_label(item),
             self._step_number(item),
             total,
@@ -223,13 +223,6 @@ class InstallStatusPane(QWidget):
         except ValueError:
             # A step the round does not list counts as the first one.
             return 1
-
-    @staticmethod
-    def _verb(item: InstallItem) -> str:
-        """Return what the status line says the round is doing with *item*."""
-        if item.kind is InstallKind.SPACY:
-            return txt.ADDONS_VERB_INSTALL
-        return txt.ADDONS_VERB_DOWNLOAD
 
     def _item_label(self, item: InstallItem | None) -> str:
         """Return the name of *item* as the status line writes it."""

@@ -158,7 +158,7 @@ def _group_tags(dlg: AddonsPage, key: str) -> list[str]:
 
 def _installing(item: str, number: int, total: int) -> str:
     """Return the status line of an install step that is running."""
-    return txt.addons_status_step(txt.ADDONS_VERB_INSTALL, item, number, total)
+    return txt.addons_status_step(txt.ADDONS_VERB_DOWNLOAD, item, number, total)
 
 
 @pytest.mark.criterion("Model_Category_Guidance_Reading_And_Writing_Models")
@@ -1276,7 +1276,7 @@ def test_the_status_line_says_what_a_finished_round_installed(qtbot) -> None:
     dlg._round.finished.emit(True)
     drain(qtbot)  # the detection it asked for after the round has answered
 
-    assert dlg.status._status.text() == "✓ 2 installed"
+    assert dlg.status._status.text() == "✓ 2 downloaded"
     assert dlg.status._dl_install_btn.text() == txt.ADDONS_INSTALL
     assert dlg.status._dl_install_btn.isEnabled()
 

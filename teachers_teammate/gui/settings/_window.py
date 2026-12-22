@@ -8,7 +8,7 @@ The window owns the wiring between pages, so the pages never know about each oth
 
 - **Computer profile:** edited on *This computer*, followed read-only by AI models and Add-ons.
 - **Local AI server address:** edited on *This computer*, followed by AI models and Add-ons.
-- **Packages changed:** a finished install on Add-ons makes every built page look again, and
+- **Models changed:** a finished download on Add-ons makes every built page look again, and
   is passed on to the main window.
 - **API keys:** one :class:`~._credentials.ApiKeyDrafts` for the whole window, shared by every
   page that shows a key.  A key is used right away, stored on OK, and put back by any other

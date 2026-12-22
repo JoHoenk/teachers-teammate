@@ -635,7 +635,7 @@ def _check_name_detection() -> str | None:
     """Hide a name with every bundled model, the way a run does (frozen only).
 
     Each model is loaded from the bundle's own folder and forced as the primary one, so this is
-    the six languages the app carries and not the one the computer's language happens to need.
+    every model the app carries and not the one the computer's language happens to need.
     """
     from teachers_teammate.domain.anonymization import AnonymizerConfig  # noqa: PLC0415
     from teachers_teammate.domain.name_models import BUNDLED_NAME_MODELS  # noqa: PLC0415

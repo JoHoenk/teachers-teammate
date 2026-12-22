@@ -172,14 +172,6 @@ def spacy_fetch_failed(reason: str) -> str:
     return f"Could not detect installed spaCy models: {reason}"
 
 
-def spacy_model_not_downloaded(model: str) -> str:
-    """Explain that this spaCy model is missing, and where it is downloaded."""
-    return (
-        f"spaCy model '{model}' is not downloaded.\n"
-        f"Download it under {WHERE_ADDONS} (Name detection)."
-    )
-
-
 def invalid_pattern_row(problem: PatternProblem) -> str:
     """Return the tooltip of a pattern row: why it cannot be saved."""
     tag = problem.tag
@@ -528,8 +520,8 @@ HIDE_PERSONAL_INFO_TIP = (
     "review. A GUI preference, not part of the processing settings."
 )
 HIDE_PERSONAL_INFO_UNAVAILABLE_TIP = (
-    "Hiding personal information needs the Privacy add-on and a spaCy model for the\n"
-    f"document language. Install them under {WHERE_ADDONS} (Name detection)."
+    "Hiding personal information needs name detection for the document language.\n"
+    f"See {WHERE_ADDONS} (Name detection)."
 )
 HIDING_PERSONAL_INFO = "Hiding personal information…"
 HIDING_PERSONAL_INFO_FAILED = "Personal information could not be hidden: {reason}"

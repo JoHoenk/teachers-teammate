@@ -78,6 +78,11 @@ docker run --rm \
         cat /smoke/e2e-old.json || true
         exit 1
     fi
+    # The folder the old version installed add-on packages into, in the data folder
+    # platformdirs names: a start of the new one removes it (L3a).
+    old_addons="${HOME}/.local/share/teachers_teammate/packages"
+    mkdir -p "${old_addons}/spacy"
+
     # A test build is older than anything published: apt has to be told, as the Windows
     # installer needs /ALLOWDOWNGRADE.
     apt-get update -qq
@@ -96,6 +101,16 @@ docker run --rm \
         fi
     done < /tmp/old-files
     [ "$left" -eq 0 ]
+
+    # ── L3a: a normal start stays up and removes the old add-on folder. A walk is a helper
+    # mode, which leaves the folder alone ──
+    mkdir -p /tmp/start-data
+    printf "check_for_updates = false\n" > /tmp/start-data/ocr.toml
+    status=0
+    TEACHERS_TEAMMATE_TMPDIR=/tmp/start-data QT_QPA_PLATFORM=offscreen \
+        timeout 60 teachers-teammate || status=$?
+    [ "$status" -eq 124 ]
+    test ! -e "${old_addons}"
 
     # ── L3b: the new app opens what the old version left ──
     if ! xvfb-run -a teachers-teammate --_run_script /walk/walkthrough.py /smoke/e2e-upgrade.json \

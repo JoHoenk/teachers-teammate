@@ -348,7 +348,7 @@ This runs on your computer. You only need it when an online service is used.
 
 It needs no download: the app brings the name detection models for German, English, Dutch and
 Portuguese, and hides names in every other language with the multilingual model. The French model
-is a download under **Settings → Add-ons… → Name detection** (its licence does not allow us to ship
+is a download under **Settings → Add-ons… → Name detection** (because of its licence, we do not ship
 it); until it is there, French texts are hidden with the multilingual model, which finds fewer
 names.
 
@@ -434,7 +434,7 @@ before it replaces an existing file.
 The app needs a **reading model** (scans → text) and a **writing model** (proofreading and content
 review). It detects your computer (**My computer** under **Settings → This computer**) and suggests
 models that fit; the table is in the *Advanced User Guide*. To install them, open **Settings →
-Add-ons…**, click **Select the best models for my computer**, then **Install / Download Selected**.
+Add-ons…**, click **Select the best models for my computer**, then **Download Selected**.
 Models marked **Slower** or **Very slow** run partly on the processor; greyed-out models (**Won't
 fit**) would make the computer unusable, and the app asks before downloading one. If too little
 memory is free before a run, the app warns you; closing other programs first is the safe choice.

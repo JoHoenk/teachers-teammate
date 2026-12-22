@@ -240,7 +240,7 @@ class OcrModelPicker(QWidget):
         self._on_engine_changed(self.engine())
 
     def on_downloads_finished(self) -> None:
-        """An add-on or model was installed: check the engine's package and the list again."""
+        """A model arrived: check the engine and the list again."""
         if reads_with_model(self.engine()):
             self._services.ai.models.invalidate_model_cache(
                 OLLAMA_PROVIDER, base_url=self._ollama_url

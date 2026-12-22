@@ -92,16 +92,12 @@ except ModuleNotFoundError:  # a bundle mounts them beside the script, and no fo
     from _journey_teacher import LEFT_CORRECTIONS, write_inputs  # ty: ignore[unresolved-import]
 
 
-#: The folders an earlier version installed add-on packages into, which every start of the app
-#: deletes (``infrastructure/storage_root.py`` → ``remove_retired_addon_folders``).
-RETIRED_ADDON_FOLDERS = ("packages", "packages.staging", "packages.pending", "packages.trash")
-
 UPGRADE_STEPS: tuple[tuple[str, str], ...] = (
     ("old-data", "_upgrade_data"),
     ("window", "_upgrade_start"),
     ("documents", "_upgrade_queue"),
     ("results", "_upgrade_run"),
-    ("add-ons", "_upgrade_addons"),
+    ("name-detection", "_upgrade_name_detection"),
     ("settings", "_upgrade_settings"),
     ("log", "_upgrade_log"),
 )
@@ -114,7 +110,6 @@ CRITERIA: dict[str, list[str]] = {
     "window": ["Recommended_Models_On_First_Start_Assistant_Opens_By_Itself"],
     "documents": ["Open_The_Data_Of_An_Earlier_Version_Documents_Are_Listed"],
     "results": ["Open_The_Data_Of_An_Earlier_Version_Texts_And_Reviews_Come_Back"],
-    "add-ons": ["Open_The_Data_Of_An_Earlier_Version_Add_On_Folder_Is_Removed"],
     "settings": ["Open_The_Data_Of_An_Earlier_Version_Settings_Keep_Their_Values"],
 }
 
@@ -306,25 +301,15 @@ class UpgradeWalk(Walk):
             f"read again: {sorted(read_again) or 'none'}"
         )
 
-    def _upgrade_addons(self) -> None:
-        """The folders the earlier version installed packages into are gone, and nothing waits.
-
-        An add-on is a model download now: the app carries spaCy and the online services' own
-        libraries, and a start deletes the four folders an earlier version filled
-        (``storage_root.remove_retired_addon_folders``).  So an update over that folder has
-        nothing to install, and readiness names only the model a teacher downloads.
-        """
-        left = sorted(name for name in RETIRED_ADDON_FOLDERS if (self._root / name).exists())
-        if left:
-            raise _Failed(f"the old add-on package folders are still there: {left}")
+    def _upgrade_name_detection(self) -> None:
+        """An update leaves nothing to install: readiness names at most a model to download."""
         kinds = self._requirement_kinds()
         waiting = sorted(kind for kind in kinds if kind is not IssueKind.NAME_DETECTION_MISSING)
         if waiting:
             raise _Failed(f"readiness waits for {waiting}, which no update installs")
-        models = "name detection needs no download"
-        if kinds:
-            models = "readiness names the model to download"
-        self._readings["add-ons"] = f"no packages folder, {models}"
+        self._readings["name-detection"] = (
+            "readiness names the model to download" if kinds else "needs no download"
+        )
 
     def _requirement_kinds(self) -> set[IssueKind]:
         """Return what readiness says name detection still needs, as kinds."""

@@ -73,8 +73,8 @@ use version 0.5.x.
 
 The command-line tool needs Python 3.14 and comes as a separate download (the `.whl` file). The
 install brings everything the app runs — spaCy, the online services' libraries, the built-in
-reader's models — so only the models for Ollama and, at most, the French name detection model are
-downloaded later:
+reader's models — so only the models for Ollama and the name detection models are downloaded
+later:
 
 ```bash
 pip install teachers_teammate-<version>-py3-none-any.whl

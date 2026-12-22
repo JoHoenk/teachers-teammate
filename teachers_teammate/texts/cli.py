@@ -236,7 +236,7 @@ def timeout_out_of_range(seconds: int, low: int, high: int) -> str:
     return f"the timeout must be between {low} and {high} seconds, got {seconds}"
 
 
-_INSTALL_IN_APP = f"Install it in the app: {WHERE_ADDONS}"
+_INSTALL_IN_APP = f"Download it in the app: {WHERE_ADDONS}"
 
 
 #: What the command line says for an issue whose hint does not depend on its data.

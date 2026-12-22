@@ -564,6 +564,8 @@ try {
     Assert-Equal 10 (Invoke-Setup @('/SCOPE=user')) 'the installer exits 10'
     $open.Refresh()
     Assert-True (-not $open.HasExited) 'the refused update leaves the app running'
+    # A normal start, unlike a walk, which is a helper mode.
+    Assert-Missing (Join-Path $DataDir 'packages') 'a start removes the add-on folder of an earlier version'
 } finally {
     # By id, never by name: the walk of the next step starts a copy of the same name.
     if (-not $open.HasExited) {
@@ -589,7 +591,7 @@ Assert-Equal $null (Get-UninstallValue "HKCU:\$RegKey" 'Scope') 'the scope value
 Assert-Missing $UserStartMenu 'the Start-menu folder is gone'
 Assert-Missing $UserDesktopLink 'the desktop shortcut is gone'
 Assert-Equal 'keep me' (Get-UninstallValue $QtKey 'ci_marker') 'the Qt settings key survives'
-foreach ($sub in @('packages', 'models', 'Cache')) {
+foreach ($sub in @('models', 'Cache')) {
     Assert-Present (Join-Path $DataDir "$sub\marker.txt") "the $sub data survives"
 }
 Assert-Present (Join-Path $DataDir 'ocr.toml') 'the settings file survives the uninstall'
@@ -602,6 +604,8 @@ Assert-PlantedKeys -Kept $true -When 'the uninstall'
 
 Write-Step 'Uninstall, removing the user data'
 Assert-Equal 0 (Invoke-Setup @('/SCOPE=user')) 'the reinstall exits 0'
+# An earlier version's add-on folder that no start has removed goes with the data.
+New-Item -ItemType Directory -Path (Join-Path $DataDir 'packages') -Force | Out-Null
 Invoke-Uninstaller -Directory $UserDir -Arguments @('/DELDATA', '/DELSETTINGS')
 foreach ($sub in @('packages', 'models', 'Cache')) {
     Assert-Missing (Join-Path $DataDir $sub) "the $sub folder is gone"

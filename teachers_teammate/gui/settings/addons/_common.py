@@ -1,6 +1,6 @@
 """What the tabs of the Add-ons page share: the frame, the mark of an installed item, a tick.
 
-The tabs (local models, online services, name detection) differ only in the rows they list:
+The tabs (local models, name detection) differ only in the rows they list:
 they scroll the same way, and an item of theirs is marked as installed in the same words.  That
 is what lives here; everything else stays in the tab that owns it.
 """

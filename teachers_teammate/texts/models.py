@@ -569,7 +569,7 @@ ADD_MODEL_LABEL = "Add a model by name:"
 ADD_MODEL_PLACEHOLDER = "e.g. llama3.2:latest"
 ADD_BUTTON = "Add"
 
-ADD_MODEL_NOTE = "Added models are downloaded when you click Install / Download Selected."
+ADD_MODEL_NOTE = "Added models are downloaded when you click Download Selected."
 GROUP_READING = "Reading models — turn scans into text"
 GROUP_WRITING = "Writing models — proofread and review the text"
 GROUP_OTHER = "Other models (added by you)"
@@ -662,11 +662,10 @@ NAMES_TURNED_ON = (
 )
 BUTTON_TURN_ON = f'Turn on "{REMOVE_PERSONAL_INFO}"'
 BUTTON_KEEP_OFF = "Keep it off"
-#: The button next to the line that misses name detection: it leads to where it is installed.
-BUTTON_INSTALL_DETECTION = "Install…"
+#: The button next to the line that misses name detection: it leads to where it is downloaded.
+BUTTON_INSTALL_DETECTION = "Download…"
 
 #: How one row of the service list marks what still has to happen before it can be used.
-STATUS_NOT_INSTALLED = "not installed"
 STATUS_KEY_NEEDED = "key needed"
 
 # ── Settings → This computer: the local AI server, the model downloads ───

@@ -51,7 +51,23 @@ _NOT_FACTORIES = frozenset(
 _BASE_CASES = frozenset({"detail", "run_broke_off"})
 
 #: Factories of keys a result stored by an earlier version holds: nothing reports them now.
-_RETIRED = frozenset({"models_not_downloaded", "reader_not_downloaded"})
+_RETIRED = frozenset(
+    {
+        "addon_disk_full",
+        "addon_download_failed",
+        "addon_file_in_use",
+        "addon_install_failed",
+        "addon_merge_failed",
+        "addon_no_version",
+        "addon_offline",
+        "addons_update_needs_install",
+        "models_not_downloaded",
+        "package_not_installed",
+        "reader_not_downloaded",
+        "spacy_not_loadable",
+        "spacy_required",
+    }
+)
 
 #: A sample argument per parameter annotation, to call every factory and renderer with.
 _SAMPLES: dict[str, object] = {
@@ -167,6 +183,17 @@ def test_the_value_of_a_key_only_grows() -> None:
         "READER_NOT_DOWNLOADED": "reader_not_downloaded",
         "APP_FILES_MISSING": "app_files_missing",
         "NAME_MODEL_MISSING": "name_model_missing",
+        "ADDONS_UPDATE_NEEDS_INSTALL": "addons_update_needs_install",
+        "ADDON_DISK_FULL": "addon_disk_full",
+        "ADDON_FILE_IN_USE": "addon_file_in_use",
+        "ADDON_OFFLINE": "addon_offline",
+        "ADDON_NO_VERSION": "addon_no_version",
+        "ADDON_MERGE_FAILED": "addon_merge_failed",
+        "ADDON_INSTALL_FAILED": "addon_install_failed",
+        "ADDON_DOWNLOAD_FAILED": "addon_download_failed",
+        "SPACY_REQUIRED": "spacy_required",
+        "SPACY_NOT_LOADABLE": "spacy_not_loadable",
+        "PACKAGE_NOT_INSTALLED": "package_not_installed",
         "MODEL_LIST_NO_KEY": "model_list_no_key",
         "MODEL_LIST_KEY_REFUSED": "model_list_key_refused",
         "MODEL_LIST_NO_CONNECTION": "model_list_no_connection",

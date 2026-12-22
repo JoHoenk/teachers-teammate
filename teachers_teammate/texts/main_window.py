@@ -33,7 +33,7 @@ TEXT_FILE_TOOLTIP = "Save the extracted text of each input file as a text file (
 TEXT_MODE_TOOLTIP = (
     "as written — the text as it was read (name.txt).\n"
     "anonymized — names and other personal data replaced by placeholders\n"
-    "(name_anonymized.txt). Runs on this computer and needs the privacy add-on (spaCy)."
+    "(name_anonymized.txt). Runs on this computer and needs name detection."
 )
 
 

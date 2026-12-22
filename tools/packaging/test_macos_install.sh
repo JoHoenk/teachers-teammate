@@ -67,6 +67,10 @@ if ! "${APP}/Contents/MacOS/teachers-teammate" --_run_script "${WORK}/old-walk/w
     exit 1
 fi
 cat "${E2E_OLD_OUT}"
+# The folder the old version installed add-on packages into: a start of the new one removes it.
+OLD_ADDONS="${HOME}/Library/Application Support/teachers_teammate/packages"
+mkdir -p "${OLD_ADDONS}/spacy"
+
 # ── The new dmg: its licenses, and the app replaced in /Applications ──
 MOUNT="${WORK}/dmg"
 mkdir -p "${MOUNT}"
@@ -90,6 +94,21 @@ python3 "${ROOT}/tools/build/check_macos_bundle.py" --plist --version "${version
 
 # ── The installed app starts ──
 "${APP}/Contents/MacOS/teachers-teammate" --_smoke_test "${SMOKE_OUT}"
+
+# ── A normal start stays up and removes the old add-on folder. A walk is a helper mode, which
+#    leaves the folder alone ──
+mkdir -p "${WORK}/start-data"
+printf 'check_for_updates = false\n' > "${WORK}/start-data/ocr.toml"
+TEACHERS_TEAMMATE_TMPDIR="${WORK}/start-data" "${APP}/Contents/MacOS/teachers-teammate" &
+start_pid=$!
+for _ in $(seq 1 60); do
+    [ -e "${OLD_ADDONS}" ] || break
+    sleep 1
+done
+kill -0 "${start_pid}"
+kill "${start_pid}"
+wait "${start_pid}" || true
+test ! -e "${OLD_ADDONS}"
 
 # ── The installed app does what a teacher does, in the real window and with the bundle's own
 #    models. The script sits outside the .app, so this cannot change anything in the bundle;

@@ -140,20 +140,6 @@ class FakeGuiService(LocalDataFlowStub):
     def invalidate_model_cache(self, provider: str, base_url: str = "") -> None:
         _ = (provider, base_url)
 
-    def missing_provider_package(self, provider: str) -> str | None:
-        _ = provider
-        return None
-
-    def addons_outdated(self) -> bool:
-        return False
-
-    def list_provider_packages(self) -> dict[str, tuple[str, str]]:
-        return {}
-
-    def pending_addon_packages(self) -> tuple[str, ...]:
-        """Nothing waits for a restart unless a test says so."""
-        return ()
-
     def default_model(self, provider: str) -> str:
         return f"{provider}-model"
 
@@ -233,12 +219,6 @@ class FakeGuiService(LocalDataFlowStub):
             card_gb=detection.card_gb if detection is not None else None,
         )
 
-    def addon_packages_dir(self) -> Path:
-        return Path(tempfile.gettempdir()) / "teachers-teammate-addons"
-
-    def make_importable(self) -> None:
-        pass
-
     def first_run_model_settings(self, profile) -> dict[str, str]:
         _ = profile
         return {"ocr_model": "", "correction_model": "", "evaluate_model": ""}
@@ -247,10 +227,6 @@ class FakeGuiService(LocalDataFlowStub):
     def spacy_model_for_language(self, language: str) -> str:
         _ = language
         return "xx_ent_wiki_sm"
-
-    def is_addon_available(self, addon: str) -> bool:
-        _ = addon
-        return True
 
     def anonymize_text(self, text: str, language: str, config: AnonymizerConfig | None = None):
         _ = (language, config)

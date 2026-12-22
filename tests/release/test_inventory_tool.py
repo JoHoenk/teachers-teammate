@@ -361,10 +361,10 @@ def test_collect_reads_a_spacy_model_license_from_its_meta_json() -> None:
 
 def test_check_env_names_what_the_inventory_does_not_list() -> None:
     """
-    Given  a build environment holding a bundle row, a build row, the project itself, an
+    Given  a build environment holding a bundle row, a build row, the project itself, pip, an
     add-on row and two distributions the inventory does not know
     When   the environment is held against the inventory
-    Then   only the add-on and the two unknown ones are named — the project is exempt
+    Then   only the add-on and the two unknown ones are named — the project and pip are exempt
     """
     rows = [
         inventory.Row("numpy", "2.5.4", "BSD-3-Clause", "bundle"),
@@ -380,6 +380,7 @@ def test_check_env_names_what_the_inventory_does_not_list() -> None:
             ("numpy", "2.5.4"),
             ("pyinstaller", "6.22.3"),
             ("teachers-teammate", "0.6.0"),
+            ("pip", "26.3.1"),
             ("spacy", "3.8.18"),
             ("mystery", "1.0"),
             ("pillow", "13.0.0"),
@@ -404,88 +405,6 @@ def test_check_env_names_a_row_at_another_version() -> None:
     assert inventory.environment_problems(rows, [("numpy", "2.5.5")]) == [
         "numpy==2.5.5 is installed, but the inventory lists 2.5.4"
     ]
-
-
-def test_check_resolved_reads_a_pip_report(tmp_path: Path) -> None:
-    """
-    Given  a pip --dry-run --report file naming one package
-    When   the report is read
-    Then   its name is normalised and its version kept
-    """
-    report = tmp_path / "addon.json"
-    report.write_text(
-        json.dumps(
-            {
-                "version": "1",
-                "install": [
-                    {
-                        "metadata": {"name": "LangChain_Core", "version": "0.3.1"},
-                        "requested": True,
-                    }
-                ],
-            }
-        ),
-        encoding="utf-8",
-    )
-
-    assert inventory.resolved_distributions(report) == [("langchain-core", "0.3.1")]
-
-
-def test_check_resolved_reads_a_folder_of_reports(tmp_path: Path) -> None:
-    """
-    Given  a folder holding two reports, as the weekly job writes them
-    When   the folder is read
-    Then   every entry of both is returned
-    """
-    for name, package in (("a-newest", "spacy"), ("a-locked", "thinc")):
-        (tmp_path / f"{name}.json").write_text(
-            json.dumps({"install": [{"metadata": {"name": package, "version": "1.0"}}]}),
-            encoding="utf-8",
-        )
-
-    assert inventory.resolved_distributions(tmp_path) == [("thinc", "1.0"), ("spacy", "1.0")]
-
-
-def test_check_resolved_names_a_platform_only_dependency() -> None:
-    """
-    Given  an inventory with a bundle row and an add-on row
-    When   a resolved install brings a package that is neither, and one at another version
-    Then   both are named — the add-on lock is resolved on Linux, so this is the only check
-           that sees a dependency which exists on one OS only
-    """
-    rows = [
-        inventory.Row("numpy", "2.5.4", "BSD-3-Clause", "bundle"),
-        inventory.Row("spacy", "3.8.18", "MIT", "addon"),
-    ]
-
-    found = inventory.resolved_problems(
-        rows,
-        [
-            ("numpy", "2.5.4"),
-            ("spacy", "3.8.17"),
-            ("pywin32", "311"),
-            ("teachers-teammate", "0.6.0"),
-        ],
-    )
-
-    assert found == [
-        "pywin32==311 would be installed but is no bundle or add-on row",
-        "spacy==3.8.17 would be installed, but the inventory lists 3.8.18",
-    ]
-
-
-def test_check_resolved_passes_when_everything_is_listed() -> None:
-    """
-    Given  a resolved install that is exactly the bundle and add-on rows
-    When   it is held against the inventory
-    Then   nothing is reported
-    """
-    rows = [
-        inventory.Row("numpy", "2.5.4", "BSD-3-Clause", "bundle"),
-        inventory.Row("spacy", "3.8.18", "MIT", "addon"),
-    ]
-
-    assert inventory.resolved_problems(rows, [("numpy", "2.5.4"), ("spacy", "3.8.18")]) == []
 
 
 def test_render_writes_a_header_and_one_row_per_component() -> None:

@@ -2939,6 +2939,12 @@ app_test(
 )
 
 app_test(
+    "gui/test_gui_entry_point.py",
+    size = "medium",
+    deps = _COMPOSITION_LIB + _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+)
+
+app_test(
     "gui/test_gui_setup_assistant.py",
     size = "medium",
     extra_srcs = [

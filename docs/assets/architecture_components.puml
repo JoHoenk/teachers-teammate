@@ -157,7 +157,7 @@ rectangle "Infrastructure layer — driven adapters, no policy" as Infra #FBE9E7
   component "**Pipeline adapters**\nPDF · image · text readers\nOpenCV + ONNX preparation\nbuilt-in reader (ONNX)\nOllama vision reader\nnotation parsers\nspaCy name hider\nWord / text writers" as APipe
   component "**Model connections**\nOllamaPort · Ollama client\nLangChainPort · provider\nplug-ins" as AModel
   component "**Stores**\nJSON stores\nTOML settings\nkeyring + fallback" as AStore
-  component "**Resource managers**\nONNX model store\nadd-on folder + pip\nspaCy models" as ARes
+  component "**Resource managers**\nONNX model store\nspaCy models" as ARes
   component "**System adapters**\nGPU probe · sleep blocker\nrelease feed · host names\nlogging · locale" as ASys
 }
 

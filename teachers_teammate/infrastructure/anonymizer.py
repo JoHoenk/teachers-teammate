@@ -3,7 +3,6 @@
 Adapter of :class:`~teachers_teammate.application.ports.NameHider`, using spacy NER for
 person names and regex patterns for structural PII (email, phone, IBAN, street, postcode, dates).
 
-spaCy and the model for a language are add-ons: the Add-ons page installs both, and
 :class:`~teachers_teammate.infrastructure.spacy_models.SpacyModels` hands the loaded models in.
 """
 

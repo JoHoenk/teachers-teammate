@@ -101,7 +101,7 @@ python -m pytest tests -m "not needs_ollama" \
 genhtml coverage/all.dat -o coverage_html/
 ```
 
-The names walk also needs spaCy (the `privacy` extra) and `SPACY_XX_ENT_WIKI_SM` naming the model
+The names walk also needs `SPACY_XX_ENT_WIKI_SM` naming the model
 wheel `MODULE.bazel` pins, as the `Coverage` workflow sets them up; without them it fails.
 
 `[tool.coverage.run]` in `pyproject.toml` names the package and writes relative paths; its `patch =
@@ -325,8 +325,8 @@ always made; the result says which journey was walked.
 A *need* is what the machine has to have: the reader models of `tests/conftest.py`, a server that
 proofreads, the name model `xx_ent_wiki_sm`. Which criterion sits on which step is a journey's
 `CRITERIA`; {doc}`Test Specifications by Use Case <test_specs>` lists the steps
-(`<journey>/<step>`) by requirement. The name model's wheel goes onto the path of the walk, so the
-`privacy` journey checks it against the digest `MODULE.bazel` pins before it unpacks it.
+(`<journey>/<step>`) by requirement. The walk unpacks the name model's wheel into its own
+folder, after the `privacy` journey checked it against the digest `MODULE.bazel` pins.
 
 The `names` journey hides names, so it needs spaCy and that model. Both come with the app: a
 checkout has spaCy from `[project] dependencies` and unpacks the pinned model wheels through
@@ -430,11 +430,10 @@ log holds an `ERROR` line or a traceback, or when the settings file lost a value
 result comes back unless `READER_VERSION` or `AUTO_VERSION` asks for a new reading; a review that no
 longer fits is dropped with a warning, as everywhere else.
 
-The add-on folder is the one the old version filled: the first start after the update removes
-`packages/` and its three staging folders under the app data folder, and the walk requires them
-gone while the documents, the stored results and the settings stay. Nothing waits for an update,
-and this walk needs no network. `--root` is refused beside `--after-upgrade`: the folder is the
-old one's, except for those add-on folders, and the walk never removes one that was there before.
+Nothing waits for an update, and this walk needs no network. `--root` is refused beside
+`--after-upgrade`: the folder is the old one's. The add-on folder of an earlier version is the
+installer scripts' check: they plant it before the update and require a normal start to remove it,
+which a walk, a helper mode, does not.
 
 Upgrades are tested from the newest release only, and on Windows from v0.5.6 as well: an older
 version's folder is what that release left, not a chain of them.

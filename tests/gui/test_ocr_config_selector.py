@@ -51,10 +51,6 @@ class _DummyAppService(RecommendationServiceStub):
     def invalidate_model_cache(self, provider: str, base_url: str = "") -> None:
         _ = (provider, base_url)
 
-    def is_addon_available(self, addon: str) -> bool:
-        _ = addon
-        return True
-
 
 @pytest.fixture
 def selector(qtbot) -> OcrConfigSelector:

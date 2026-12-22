@@ -105,10 +105,8 @@ package depends on the distribution's own, which the distribution ships with the
 
 Optional components
 -------------------
-The French name-detection model is not bundled: the app downloads it from spaCy's GitHub releases
-on the teacher's click, and its license is shown before the download. The Ollama models the app
-offers are pulled through Ollama, also on the teacher's click, and are governed by their own
-licenses.
+The Ollama models the app offers are pulled through Ollama, on the teacher's click, and are
+governed by their own licenses.
 
 PaddleOCR algorithms
 --------------------
@@ -123,7 +121,7 @@ The spaCy models that recognise people's names in English, German, Dutch, Portug
 language without a model of its own (the multilingual one) are bundled third-party components;
 their license texts and the attribution of the corpora they were trained on are in the
 third-party license list. The French model is not bundled: the app downloads it from spaCy's
-GitHub releases on the teacher's click, and its license is shown before the download.
+GitHub releases on the teacher's click, under its own license (LGPL-LR).
 
 Installer artifacts
 -------------------

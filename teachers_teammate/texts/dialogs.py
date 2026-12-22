@@ -52,11 +52,8 @@ TEXT_IN_INPUT_FOLDER = (
     "documents. Choose a different output folder."
 )
 
-#: Why a window stays open while a package is being installed.
-INSTALLATION_RUNNING = (
-    "An installation is still running. Please wait until it has finished — the new package "
-    "must be set up before the app can use it."
-)
+#: Why a window stays open while a model is being downloaded.
+INSTALLATION_RUNNING = "A download is still running. Please wait until it has finished."
 
 # ── Notices: what the app tells a teacher ─────────────────────────────────────
 
@@ -360,7 +357,7 @@ def cannot_close(reason: str) -> Notice:
 
 
 def installation_running() -> Notice:
-    """Tell the teacher that the window cannot close while a package is being installed."""
+    """Tell the teacher that the window cannot close while a model is being downloaded."""
     return cannot_close(INSTALLATION_RUNNING)
 
 
@@ -679,7 +676,7 @@ def restore_settings(*, applies_immediately: bool) -> Question:
             cancel(),
         ),
         informative=(
-            "Add-ons has no settings to restore: downloads and installs are not undone."
+            "Add-ons has no settings to restore: downloads are not undone."
             if applies_immediately
             else "The values on this page change now and are saved when you press OK."
         ),

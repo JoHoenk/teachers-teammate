@@ -188,7 +188,7 @@ made before says "made with other privacy settings".
 (`pt_core_news_sm`) models, so name hiding works at once. A text in a language without a model of
 its own is hidden with the multilingual model; the app says so, and which model would find more.
 The French model (`fr_core_news_sm`) is downloaded under **Settings → Add-ons… → Name detection**
-on your click — its licence does not allow us to ship it. Until then French texts are hidden with
+on your click — we do not ship it because of its licence. Until then French texts are hidden with
 the multilingual model. A second model under **Settings → Privacy… → Personal info: detection**
 finds names the first one misses.
 

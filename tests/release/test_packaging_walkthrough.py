@@ -101,8 +101,13 @@ def test_the_deb_container_opens_the_old_versions_data() -> None:
     walk = script.index("--after-upgrade /tmp/old-data --screenshots /smoke/e2e-upgrade-shots")
     assert extract < old_walk < update < walk
     assert "--root /tmp/old-data --keep" in script[old_walk:update]
-    # Nothing but the old version writes the data.
-    assert "ocr.toml" not in script
+    # Nothing but the old version writes the data: the one settings file is the plain start's.
+    assert script.count("ocr.toml") == script.count("/tmp/start-data/ocr.toml")
+    # The old add-on folder is planted before the update, and gone after a normal start.
+    planted = script.index('mkdir -p "${old_addons}/spacy"')
+    start = script.index("timeout 60 teachers-teammate")
+    gone = script.index('test ! -e "${old_addons}"')
+    assert planted < update < start < gone < walk
     # A failed step stops the script (`set -e`): no warning, no skipped walk.
     assert "set -euo pipefail" in script[script.index("bash -c") : old_walk]
 
@@ -123,7 +128,11 @@ def test_the_macos_install_opens_the_old_versions_data() -> None:
     assert old_app < old_walk < replace < walk
     assert script.index('latest_release.py" walkthrough') < old_walk
     assert '--root "${OLD_DATA}" --keep' in script[old_walk:replace]
-    assert "ocr.toml" not in script
+    assert script.count("ocr.toml") == script.count("${WORK}/start-data/ocr.toml")
+    planted = script.index('mkdir -p "${OLD_ADDONS}/spacy"')
+    start = script.index('TEACHERS_TEAMMATE_TMPDIR="${WORK}/start-data"')
+    gone = script.index('test ! -e "${OLD_ADDONS}"')
+    assert planted < replace < start < gone < walk
     assert "set -euo pipefail" in script[:old_walk]
     # After the ordinary walk, so a failure in either names its own result.
     assert script.index('"${E2E_OUT}" --journey teacher --screenshots "${E2E_SHOTS}"') < walk

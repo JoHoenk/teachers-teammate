@@ -1,7 +1,7 @@
 """Settings → Add-ons: download AI models for this computer, and name models.
 
 Each downloadable category lives on its own tab (:mod:`.addons`); a shared log and a single
-"Install / Download Selected" button act across both tabs.  The "AI models for this computer"
+"Download Selected" button act across both tabs.  The "AI models for this computer"
 tab is first: it groups the curated catalog into reading and writing models and ticks the best
 models for the user's computer (see :mod:`teachers_teammate.domain.model_catalog`).
 
@@ -243,11 +243,10 @@ class AddonsPage(SettingsPageBase):
             tab = self.TAB_LOCAL_MODELS
         if tab is not None:
             self._tabs.setCurrentIndex(tab)
-        # Each tab picks its own entries out of the list: a package can be an online service's
-        # and one of the name detector's at once, and only the tab knows how it is shown.
+        # Each tab picks its own entries out of the list.
         for page in (self.name_detection, self.ollama_models):
             page.preselect(preselect)
-        # The boxes of packages and model files need no answer from the Ollama server, so they
+        # The boxes of model files need no answer from the Ollama server, so they
         # are ticked at once: the detection also asks that server, and with Ollama missing or
         # stopped it can take long, while the teacher looks at an empty tab.  Detection ticks
         # them again after it has reset the boxes (an installed one is then disabled instead).

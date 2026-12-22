@@ -268,7 +268,7 @@ Page custom ScopePageCreate ScopePageLeave
 
 ; ── Uninstaller pages ────────────────────────────────────────────────────────
 
-; What the data page starts with.  The dialog ticks the add-ons, because a teacher who removes
+; What the data page starts with.  The dialog ticks the downloads, because a teacher who removes
 ; the program usually wants the downloads gone too, and leaves the settings, because a reinstall
 ; should find them.  A silent uninstall is the "nothing asked for" case and ignores both (see
 ; un.onInit); /DELDATA and /DELSETTINGS are the only way to ask for one.
@@ -526,10 +526,10 @@ Function .onInit
     ${VersionCompare} "$PreviousVersionNum" "$R0" $R3
     ${If} $R3 == "0"
       ${If} $PreviousVersion == "${APP_VERSION}"
-        StrCpy $WelcomeText "${APP_NAME} ${APP_VERSION} is already installed $WhereText. This installs it again. Settings, add-ons and models are kept."
+        StrCpy $WelcomeText "${APP_NAME} ${APP_VERSION} is already installed $WhereText. This installs it again. Settings and downloaded models are kept."
         StrCpy $WelcomeButton "Reinstall"
       ${Else}
-        StrCpy $WelcomeText "$PrevLabel This replaces it with ${APP_VERSION}. Settings, add-ons and models are kept."
+        StrCpy $WelcomeText "$PrevLabel This replaces it with ${APP_VERSION}. Settings and downloaded models are kept."
         StrCpy $WelcomeButton "Update"
       ${EndIf}
     ${ElseIf} $R3 == "1"
@@ -546,10 +546,10 @@ Function .onInit
         Quit
         downgrade_ok:
       ${EndIf}
-      StrCpy $WelcomeText "Version $PreviousVersion is installed $WhereText. This replaces it with the older ${APP_VERSION}. Settings, add-ons and models are kept."
+      StrCpy $WelcomeText "Version $PreviousVersion is installed $WhereText. This replaces it with the older ${APP_VERSION}. Settings and downloaded models are kept."
       StrCpy $WelcomeButton "Install"
     ${Else}
-      StrCpy $WelcomeText "$PrevLabel This updates it to ${APP_VERSION}. Settings, add-ons and models are kept."
+      StrCpy $WelcomeText "$PrevLabel This updates it to ${APP_VERSION}. Settings and downloaded models are kept."
       StrCpy $WelcomeButton "Update"
     ${EndIf}
     ${If} $NeedElevation == "1"
@@ -688,7 +688,7 @@ Function ScopePageCreate
   Pop $ScopeCurrentUser
 
   ${NSD_CreateLabel} 10u 46u 270u 18u \
-    "Settings and downloads (models, add-ons) are kept separately for each Windows user."
+    "Settings and downloaded models are kept separately for each Windows user."
   Pop $0
 
   ${NSD_CreateCheckBox} 10u 68u 270u 14u "Put a shortcut on the desktop"
@@ -904,12 +904,12 @@ Function un.UnDataPageCreate
     "Choose what else to remove for the Windows account $\"$R0$\":"
   Pop $0
 
-  ${NSD_CreateCheckBox} 10u 26u 270u 14u "Downloaded add-ons and model files"
+  ${NSD_CreateCheckBox} 10u 26u 270u 14u "Downloaded model files"
   Pop $UnDelPackages
   ${NSD_SetState} $UnDelPackages ${UN_DEFAULT_PACKAGES}
 
   ${NSD_CreateLabel} 22u 40u 258u 24u \
-    "(built-in reader, page models, name detection, packages for online AI services)"
+    "(name detection models, and add-ons an earlier version installed)"
   Pop $0
 
   ; The box keeps the short label of the first one (a long one runs out of the page); what it
@@ -1018,7 +1018,7 @@ Section "Uninstall"
   ; Delete the models and the add-on folder of an earlier version if the user selected the checkbox.
   ${If} $DoDelPackages == ${BST_CHECKED}
     RMDir /r "$LOCALAPPDATA\teachers_teammate\packages"
-    ; The built-in reader's model files (domain/local_models.py) live next to the packages.
+    ; The downloaded model files (domain/local_models.py) live next to the packages.
     RMDir /r "$LOCALAPPDATA\teachers_teammate\models"
   ${EndIf}
 

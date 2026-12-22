@@ -2034,7 +2034,7 @@ copyleft family in a wheel's texts that neither the row's License column nor `[v
 accounts for turns the refresh red, and so does a Windows or macOS wheel whose license files
 differ from the Linux one without a `[variants]` entry.  The Add-ons page shows a name model's
 license as the tooltip of its row (`infrastructure/addon_licenses.py`, reading the bundled copy
-of the inventory).  `--compile`, `--check-env` and `--check-resolved` run offline and are what
+of the inventory).  `--compile` and `--check-env` run offline and are what
 the tests and the builds call; only the maintainer refresh touches the network.
 `docs/deployment.md` "Third-party licenses" has the flow.
 

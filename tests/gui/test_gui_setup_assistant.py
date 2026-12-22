@@ -442,23 +442,6 @@ def test_set_up_marks_the_assistant_as_committed(qtbot, keyring, no_keys) -> Non
     assert assistant.is_committed()
 
 
-def test_set_up_waits_for_a_running_install(qtbot, monkeypatch) -> None:
-    """
-    Given  a plan, and an install round that still runs (the "Install now" of a service)
-    When   the summary page is asked whether Set up can be pressed
-    Then   it cannot until the round has finished, so no download is turned down unseen
-    """
-    service = SetupAppService()
-    assistant = _assistant(qtbot, _context(service))
-    summary = assistant._pages[SetupPageId.SUMMARY]
-    _plan(assistant, service)
-    round_ = assistant.install_round()
-    monkeypatch.setattr(round_, "running", lambda: True)
-    assert not summary.isComplete()
-    monkeypatch.setattr(round_, "running", lambda: False)
-    assert summary.isComplete()
-
-
 def test_a_finished_round_asks_every_page_again(qtbot, keyring, no_keys, monkeypatch) -> None:
     """
     Given  an assistant whose pages list models

@@ -44,6 +44,33 @@ def models_not_downloaded(repo: str) -> str:
     return f"The model files of {repo} were not downloaded when this was read."
 
 
+#: What only a result stored by an earlier version says: the app installs no packages.
+ADDONS_UPDATE_NEEDS_INSTALL = "Add-ons are updated only in the installed app"
+ADDONS_DISK_FULL = "There is not enough space on the disk."
+ADDONS_FILE_IN_USE = "A file in the add-on folder is in use. Close the app and try again."
+ADDONS_OFFLINE = "There is no internet connection."
+ADDONS_NO_VERSION = (
+    "No version of this add-on fits this version of the app. Look for an app update."
+)
+ADDONS_MERGE_FAILED = (
+    "The add-on could not be put in the add-on folder. Check the free space and try again."
+)
+ADDONS_INSTALL_FAILED = "The installation failed."
+ADDONS_DOWNLOAD_FAILED = "The model could not be downloaded."
+SPACY_REQUIRED = "Removing personal info needed spaCy, which was not installed."
+
+
+def spacy_not_loadable(reason: str) -> str:
+    """Return what a stored result says about a spaCy that could not be imported."""
+    return f"spaCy could not be loaded: {reason}"
+
+
+def package_not_installed(package: str, *, installed_app: bool) -> str:
+    """Return what a stored result says about a provider package that was missing."""
+    _ = installed_app  # a stored record carries it
+    return f"{package} was not installed."
+
+
 def app_files_missing(repo: str) -> str:
     """Return what the app says when a model file it carries itself is not there."""
     return f"The app's own model files ({repo}) are missing. Install the app again."
@@ -116,31 +143,30 @@ def unknown_provider_error(provider: str, available: str) -> str:
 # ── The Add-ons page and a download ───────────────────────────────────────────
 
 #: The Add-ons page's one status line, and the controls around it.
-ADDONS_INSTALL = "Install / Download Selected"
-ADDONS_INSTALLING = "Installing…"
+ADDONS_INSTALL = "Download Selected"
+ADDONS_INSTALLING = "Downloading…"
 ADDONS_ABORT = "Abort"
 ADDONS_ABORT_TOOLTIP = "Stop the current download after the current chunk."
 ADDONS_SHOW_DETAILS = "Show details"
 ADDONS_HIDE_DETAILS = "Hide details"
 ADDONS_COPY_LOG = "Copy"
 ADDONS_COPIED = "Copied."
-ADDONS_DETECTING = "Detecting installed packages…"
+ADDONS_DETECTING = "Detecting installed models…"
 ADDONS_DETECTED = "Detection complete."
 ADDONS_DETECT_FAILED = "Detection failed: {reason}"
 ADDONS_DETECT_UNEXPECTED = "unexpected result"
 ADDONS_STATUS_STEP = "{verb} {item} (step {number} of {total})…"
 ADDONS_STATUS_STEP_PERCENT = "{verb} {item} (step {number} of {total}), {percent} %"
-ADDONS_STATUS_INSTALLED = "✓ {count} installed"
+ADDONS_STATUS_INSTALLED = "✓ {count} downloaded"
 ADDONS_STATUS_FAILED = "✗ {item} failed: {reason}"
 ADDONS_ABORTED = "Aborted."
-ADDONS_VERB_INSTALL = "Installing"
 ADDONS_VERB_DOWNLOAD = "Downloading"
 ADDONS_ITEM_SPACY_MODEL = "the {language} model"
 ADDONS_ITEM_MULTILINGUAL = "multilingual"
 
 
 def addons_status_step(verb: str, item: str, number: int, total: int) -> str:
-    """Return the status line of a running download step: ``"Installing spaCy (step 1 of 2)…"``."""
+    """Return the status line of a running download step: ``"Downloading the German model (step 1 of 2)…"``."""
     return ADDONS_STATUS_STEP.format(verb=verb, item=item, number=number, total=total)
 
 
@@ -182,16 +208,14 @@ BUTTON_DOWNLOADED = "Downloaded ✓"
 BUTTON_DOWNLOADING = "Downloading…"
 
 DOWNLOAD_LOG_PLACEHOLDER = "Download log will appear here…"
-SAVED_LOG_PLACEHOLDER = "Install / download log will appear here…"
+SAVED_LOG_PLACEHOLDER = "Download log will appear here…"
 DOWNLOAD_CANCELLED = "The download was cancelled."
 MODEL_DOWNLOADED_LOG = "\n✓ Model downloaded."
 
 SPACY_DOWNLOAD_TITLE = "Download spaCy Model"
 SPACY_DOWNLOAD_INTRO = (
-    "Select a spaCy NER model to download. The model will be used for "
-    "anonymizing person names in OCR output.<br><br>"
-    "The <i>Multilingual</i> model works as a secondary pass across all "
-    "supported languages and is a good default choice."
+    "Select a name detection model to download. It is used to hide people's names in the "
+    "text that was read."
 )
 
 #: The field of the name-detection models tab.

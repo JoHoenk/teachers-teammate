@@ -901,11 +901,11 @@ def test_the_window_and_the_command_line_ask_one_check_and_name_what_it_finds(
     qtbot, main_window, driver, app_services, monkeypatch, capsys, tmp_path: Path
 ) -> None:
     """
-    Given  one requirement check that finds an Ollama model missing
+    Given  one requirement check that finds the built-in reader missing
     When   Run is pressed in the window and the same services run from the command line
-    Then   both ask that check and both name the missing model
+    Then   both ask that check and both name the missing reader
     """
-    issue = RequirementIssue(IssueKind.MODEL_MISSING, models=("qwen3-vl:8b",))
+    issue = RequirementIssue(IssueKind.READER_MODEL_MISSING)
     asked: list[str] = []
 
     def check(_self, config, **_kw) -> RunPreflight:

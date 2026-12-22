@@ -19,6 +19,7 @@ from teachers_teammate.exceptions import (
 )
 from teachers_teammate.infrastructure.onnx import store
 from teachers_teammate.infrastructure.onnx.store import (
+    BUNDLED_MODELS_DIR_ENV,
     MODELS_DIR_ENV,
     ModelStore,
     default_bundled_models_dir,
@@ -351,7 +352,7 @@ def test_a_bundled_model_is_installed_without_a_download(tmp_path: Path) -> None
         bundled_root=tmp_path / "bundle",
     )
 
-    assert store.is_bundled([model])
+    assert store.bundled_missing([model]) == []
     assert store.is_installed(model)
     assert store.missing([model]) == []
     assert store.file(model, "a.bin") == bundled / "a.bin"
@@ -390,7 +391,6 @@ def test_an_empty_or_damaged_bundle_folder_is_not_bundled(tmp_path: Path) -> Non
     empty = tmp_path / "empty"
     (empty / "Test_Model" / model.revision).mkdir(parents=True)
     assert ModelStore(tmp_path / "d1", bundled_root=empty).bundled_missing([model]) == [model]
-    assert not ModelStore(tmp_path / "d1", bundled_root=empty).is_bundled([model])
 
     damaged = _bundle(tmp_path / "damaged", model)
     (damaged / "a.bin").write_bytes(b"short")
@@ -419,11 +419,11 @@ def test_a_model_the_bundle_does_not_carry_is_not_bundled(tmp_path: Path) -> Non
     """
     Given  a bundle folder that holds another model
     When   the store is asked about this one
-    Then   it is not bundled and not installed, so the app offers the download
+    Then   it is not bundled and not installed
     """
     store = ModelStore(tmp_path / "downloads", bundled_root=tmp_path / "bundle")
 
-    assert not store.is_bundled([_model()])
+    assert store.bundled_missing([_model()]) == [_model()]
     assert not store.is_installed(_model())
     assert store.missing([_model()]) == [_model()]
 
@@ -435,14 +435,21 @@ def test_the_bundle_folder_is_beside_the_package_or_the_frozen_build(
     Given  a checkout without the models, one that fetched them, and a frozen build
     When   the default bundle folder is worked out
     Then   the checkout without the folder has no bundle, the one with it reads
-           ``teachers_teammate/_models``, and a build reads the copy beside its program
+           ``teachers_teammate/_models``, the variable points it elsewhere or switches it off,
+           and a build reads the copy beside its program
     """
     monkeypatch.delattr(sys, "_MEIPASS", raising=False)
+    monkeypatch.delenv(BUNDLED_MODELS_DIR_ENV)
     monkeypatch.setattr(store, "__file__", str(tmp_path / "infrastructure" / "onnx" / "store.py"))
     assert default_bundled_models_dir() is None
 
     (tmp_path / "_models").mkdir()
     assert default_bundled_models_dir() == tmp_path / "_models"
+
+    monkeypatch.setenv(BUNDLED_MODELS_DIR_ENV, str(tmp_path / "elsewhere"))
+    assert default_bundled_models_dir() == tmp_path / "elsewhere"
+    monkeypatch.setenv(BUNDLED_MODELS_DIR_ENV, "")
+    assert default_bundled_models_dir() is None
 
     monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path / "frozen"), raising=False)
     assert default_bundled_models_dir() == tmp_path / "frozen" / "teachers_teammate" / "_models"

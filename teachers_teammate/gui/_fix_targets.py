@@ -135,6 +135,9 @@ def _general_fix(issue: RequirementIssue) -> Fix | None:
     if kind is IssueKind.ADDON_RESTART_NEEDED:
         # Nothing to press: the install is done, the app has to start again.
         return Fix(issue_text(issue), ())
+    if kind is IssueKind.READER_MODEL_MISSING:
+        # Nothing to press: the app does not download these files.
+        return Fix(fixes.READER_MISSING, ())
     if kind is IssueKind.NOTHING_TO_READ:
         return Fix(
             win.NOTHING_TO_READ_LINE,

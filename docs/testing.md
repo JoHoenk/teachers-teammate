@@ -54,7 +54,7 @@ once (`http_file` in `MODULE.bazel`). Under plain pytest they skip: there the re
 models are not in `_models` unless `tools/build/fetch_models.py` ran. Every other test
 fakes them: patch `teachers_teammate.composition.PpOcrProcessor`;
 `fake_page_models_store()` makes empty files of the pinned sizes; `conftest.py` points the model
-store at an empty temporary folder, so nothing downloads.
+store and the bundle at nothing, so no test sees a model it did not ask for.
 
 **Leaks between files.** Bazel runs each file in its own process, which hides a test that leaves
 `sys.modules`, `sys.path` or the environment changed. A single `pytest tests` run shows such leaks.

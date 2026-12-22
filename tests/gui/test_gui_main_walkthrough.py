@@ -45,9 +45,8 @@ from teachers_teammate.gui import _dialogs, _handles
 from teachers_teammate.gui._app_bootstrap import create_app
 from teachers_teammate.gui.composition import build_main_window
 from teachers_teammate.infrastructure.onnx.store import MODELS_DIR_ENV
-from teachers_teammate.domain.local_models import PPOCR_SMALL_DET
 from teachers_teammate.domain.output_files import DOCX_SUFFIX
-from teachers_teammate.texts import addons as addons_text
+from teachers_teammate.texts import issues as issues_text
 from tests.conftest import models_store, skip_no_page_models, skip_no_reader_models
 from tests.e2e import walkthrough
 from tests.e2e._drivers import DriverError, wait_for
@@ -205,12 +204,13 @@ def test_an_unexpected_window_is_closed_and_fails_its_step(tmp_path: Path) -> No
     Then   the window is closed, and the step fails with the window's own title and sentences
     """
     code, result, _printed = _walk(tmp_path, "unexpected-window")
-    missing_files = addons_text.app_files_missing(PPOCR_SMALL_DET.repo)
 
     assert code == 1
-    assert result["modals"] == [f"QDialog: The run can't start / {missing_files}"], result
+    assert result["modals"] == [
+        f"QDialog: The run can't start / {issues_text.READER_MODEL_MISSING}"
+    ], result
     assert result["failed"][0].startswith("run: "), result["failed"]
-    assert missing_files in result["failed"][0]
+    assert issues_text.READER_MODEL_MISSING in result["failed"][0]
     # The window was closed rather than answered badly, so the run itself went through.
     assert result["steps"][-1]["name"] == "run"
 

@@ -208,6 +208,11 @@ def personal_info_pattern_invalid(tag: str, reason: str) -> str:
     return f"Personal info pattern '{tag}' is not valid: {reason}"
 
 
+def reader_not_downloaded() -> str:
+    """Return what a result stored by an earlier version says about the built-in reader."""
+    return "The built-in reader's model files were not downloaded when this was read."
+
+
 #: What an answer says when the model's working memory cut it off.
 CONTEXT_TRUNCATED = "The text was too long for the model's working memory."
 

@@ -1,4 +1,4 @@
-"""Text recognition, the model files it reads with, and the add-ons.
+"""Text recognition and the add-ons.
 
 One place answers "which engines can read a page, and which models does the local server offer
 for it".  And one place answers "which optional packages does this process find, which ones wait

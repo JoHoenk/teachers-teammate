@@ -36,9 +36,6 @@ class InstallKind(StrEnum):
     UPDATE = "update"
     """The add-ons installed again after an app update."""
 
-    BUNDLED = "bundled"
-    """Whether the app carries an item's files itself."""
-
 
 @dataclass(frozen=True, order=True)
 class InstallItem:
@@ -54,11 +51,6 @@ class InstallItem:
     def key(self) -> str:
         """Return the item as one string: the kind, and the name when there is one."""
         return f"{self.kind}:{self.name}" if self.name else str(self.kind)
-
-    @property
-    def bundled(self) -> InstallItem:
-        """Return the item that says whether the app carries this one's files itself."""
-        return InstallItem(InstallKind.BUNDLED, self.key)
 
 
 SPACY_ITEM = InstallItem(InstallKind.PACKAGE, "spacy")

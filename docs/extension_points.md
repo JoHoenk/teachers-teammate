@@ -187,11 +187,11 @@ no run waits for them. See {doc}`development` → "Text recognition engines"
 
 A `LocalModel` (repo, pinned revision, size and SHA-256 per file) in `domain/local_models.py`:
 the reader's two and the two **page models** `DOC_ORI` / `UVDOC` (`PAGE_MODELS`).
-`infrastructure/onnx/store.py:ModelStore` reads the bundled folder first and keeps downloads under
-the user data folder; `CvDnnNet` runs them. The reader's and the page models' files ship with the
-app — the bundle from `tools/build/fetch_models.py`, the wheel from `//tools/build:place_models`
-— so only a model the app does not carry (the name models) is ever downloaded, on the teacher's
-click. Tests get the files as Bazel `http_file`s (`MODULE.bazel`). See {doc}`development` →
+`infrastructure/onnx/store.py:ModelStore` reads the bundled folder first; `CvDnnNet` runs them.
+The reader's and the page models' files ship with the app — the bundle from
+`tools/build/fetch_models.py`, the wheel from `//tools/build:place_models` — and the app downloads
+none of them; only `fetch_models.py` does. Tests get the files as Bazel `http_file`s
+(`MODULE.bazel`). See {doc}`development` →
 "Local model files"
 
 ## New image preparation step

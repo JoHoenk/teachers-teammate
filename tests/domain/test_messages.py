@@ -50,6 +50,9 @@ _NOT_FACTORIES = frozenset(
 #: Factories ``messages.py`` itself calls, so no other module needs to.
 _BASE_CASES = frozenset({"detail", "run_broke_off"})
 
+#: Factories of keys a result stored by an earlier version holds: nothing reports them now.
+_RETIRED = frozenset({"models_not_downloaded", "reader_not_downloaded"})
+
 #: A sample argument per parameter annotation, to call every factory and renderer with.
 _SAMPLES: dict[str, object] = {
     "str": "sample",
@@ -164,11 +167,13 @@ def test_the_value_of_a_key_only_grows() -> None:
         "PDF_NO_PAGES": "pdf_no_pages",
         "PDF_TEXT_LAYER_IGNORED": "pdf_text_layer_ignored",
         "PDF_TEXT_LAYER_PAGE": "pdf_text_layer_page",
-        "APP_FILES_MISSING": "app_files_missing",
+        "MODELS_NOT_DOWNLOADED": "models_not_downloaded",
         "READER_MODEL_MISMATCH": "reader_model_mismatch",
         "PACKAGE_NOT_INSTALLED": "package_not_installed",
         "MODEL_PULL_FAILED": "model_pull_failed",
         "READER_PAGE_FAILED": "reader_page_failed",
+        "READER_NOT_DOWNLOADED": "reader_not_downloaded",
+        "APP_FILES_MISSING": "app_files_missing",
         "MODEL_LIST_NO_KEY": "model_list_no_key",
         "MODEL_LIST_KEY_REFUSED": "model_list_key_refused",
         "MODEL_LIST_NO_CONNECTION": "model_list_no_connection",
@@ -403,6 +408,13 @@ def test_the_built_in_reader_and_the_personal_info_list_say_what_they_ran_into()
     """
     assert str(messages.reader_page_failed()) == (
         "The built-in reader could not process this page."
+    )
+    assert str(messages.reader_not_downloaded()) == (
+        "The built-in reader's model files were not downloaded when this was read."
+    )
+    assert str(messages.models_not_downloaded("PaddlePaddle/PP-OCRv6_small_det_onnx")) == (
+        "The model files of PaddlePaddle/PP-OCRv6_small_det_onnx were not downloaded when this "
+        "was read."
     )
     assert str(messages.app_files_missing("PaddlePaddle/PP-OCRv6_small_det_onnx")) == (
         "The app's own model files (PaddlePaddle/PP-OCRv6_small_det_onnx) are missing. "
@@ -832,7 +844,7 @@ def test_every_factory_is_used() -> None:
     When   the names the rest of the package imports from ``messages`` are collected
     Then   no factory is left over, so a key nothing reports does not linger
     """
-    unused = sorted(set(_factories()) - _imported_names() - _NOT_FACTORIES - _BASE_CASES)
+    unused = sorted(set(_factories()) - _imported_names() - _NOT_FACTORIES - _BASE_CASES - _RETIRED)
     assert not unused, f"no call site reports these messages: {unused}"
 
 

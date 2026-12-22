@@ -24,8 +24,9 @@ from ...domain.hardware_profile import (
     HardwareDetection,
     ram_needed_gb,
 )
-from ...domain.local_models import PRIVACY_ADDON_ID
+from ...domain.local_models import PRIVACY_ADDON_ID, READER_MODELS
 from ...domain.model_catalog import OllamaModelSpec, find_spec
+from ...domain.ocr_engines import engine_info
 from ...domain.ollama_address import ServerLocator, ServerPlace, models_include
 from ...domain.ollama_discovery import WaitDetail
 from ...domain.output_files import TEXT_SUFFIX, FolderProblem, output_folder_problem
@@ -44,7 +45,7 @@ from ..ai_resources import (
 from ..anonymization import AnonymizationService
 from ..data_flow import ocr_refusal
 from ..documents import DocumentQueries, WorkedOn
-from ..ports import HardwareProbe, InputFile
+from ..ports import HardwareProbe, InputFile, ModelFiles
 
 _logger = logging.getLogger(__name__)
 
@@ -148,6 +149,8 @@ class CheckServices:
     #: recommendations.
     hardware: HardwareProbe
     providers: ProviderService
+    #: The model files the app carries: a reader that is not complete stops a run at once.
+    model_files: ModelFiles
     recommendations: ModelRecommendationService
     anonymization: AnonymizationService
     addons: AddonService
@@ -165,6 +168,7 @@ class RunChecks:
         self._locate = services.locate
         self._hardware = services.hardware
         self._providers = services.providers
+        self._model_files = services.model_files
         self._recommendations = services.recommendations
         self._anonymization = services.anonymization
         self._addons = services.addons
@@ -341,8 +345,8 @@ class RunChecks:
         first).  ``memory=False`` skips the memory shortfall: the readiness line only asks
         whether a run can start, and the question about free memory belongs to Run.
         ``recognition=False`` skips the check of the text recognition engine for a run that
-        reads no page (only text files, or text that is already recognised): a reader that is
-        not downloaded must not stop it (see :meth:`needs_text_recognition`).  ``fresh=True``
+        reads no page (only text files, or text that is already recognised): a reader whose
+        model files are missing must not stop it (see :meth:`needs_text_recognition`).  ``fresh=True``
         asks the Ollama server again instead of using the list it gave within the last minutes:
         for a teacher who just ran ``ollama pull`` in a terminal and pressed "Check again".
         """
@@ -537,13 +541,23 @@ class RunChecks:
         Empty list means all requirements are satisfied.
         """
         if stage == Stage.OCR:
-            # Every install carries the built-in reader's model files, and a reader that reads
-            # with a model on the Ollama server is checked by the preflight before the stages.
-            return []
+            return self._ocr_engine_issues(config.ocr.engine)
         if stage in (Stage.CORRECTION, Stage.EVALUATION):
             return self._llm_stage_issues(config, stage)
         if stage == "anonymizer":
             return self._name_detection_issues(config)
+        return []
+
+    def _ocr_engine_issues(self, engine: str) -> list[RequirementIssue]:
+        """Return an issue when the model files of the text-recognition *engine* are missing.
+
+        Every install carries them; a source checkout has them only after ``fetch_models.py``.
+        The engine that reads with a model on the Ollama server is checked by the preflight
+        before the stages.
+        """
+        info = engine_info(engine)
+        if info is not None and info.models and self._model_files.missing(READER_MODELS):
+            return [RequirementIssue(IssueKind.READER_MODEL_MISSING)]
         return []
 
     def _llm_stage_issues(self, config: Config, stage: str) -> list[RequirementIssue]:

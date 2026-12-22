@@ -78,6 +78,11 @@ HELP_OCR_ENGINE = (
     "offered: reading a page needs the whole page, so personal information cannot be "
     "hidden first."
 )
+#: What the retired ``--download-reader`` and ``--download-page-models`` say before they exit.
+NOTHING_TO_DOWNLOAD = (
+    "The built-in reader and the page models come with the app: there is nothing to download. "
+    "A source checkout fetches them with tools/build/fetch_models.py."
+)
 HELP_LANGUAGE = "Language passed to the OCR vision model."
 HELP_PREPROCESS_METHOD = (
     "Image preparation: auto (default; looks at each page and straightens, turns and "
@@ -231,6 +236,9 @@ def _install_with_extra(extra: str) -> str:
 #: What the command line says for an issue whose hint does not depend on its data.
 _FIXED_HINTS: dict[IssueKind, str] = {
     IssueKind.NOTHING_TO_READ: "Run again with --recognition, or queue files that have text.",
+    IssueKind.READER_MODEL_MISSING: (
+        "Install the app again, or from a source checkout run: python tools/build/fetch_models.py"
+    ),
     IssueKind.OLLAMA_NOT_RUNNING: "Start Ollama, then run again.",
     IssueKind.OLLAMA_NOT_FOUND: f"Install Ollama from {OLLAMA_DOWNLOAD_URL}, then run again.",
     IssueKind.OLLAMA_UNREACHABLE: (

@@ -98,6 +98,8 @@ include = ["teachers_teammate*"]
 
 # What the app shows besides its code.  The list is the one in `wheel_data` of
 # teachers_teammate/BUILD; a glob would also take the `.ico` and `.icns` a build machine generates.
+# `_models` is the exception: the reader's and the page models, which `tools/build/fetch_models.py`
+# puts there (git-ignored); a wheel built before that fetch carries none.
 [tool.setuptools.package-data]
 teachers_teammate = [
     "assets/LICENSE.txt",
@@ -105,6 +107,9 @@ teachers_teammate = [
     "assets/teachers_teammate_icon.png",
     "assets/third_party_inventory.csv",
     "assets/third_party_licenses.txt",
+    "_models/*/*/*.onnx",
+    "_models/*/*/*.yml",
+    "_models/*/*/.verified",
 ]
 
 [tool.setuptools.dynamic]

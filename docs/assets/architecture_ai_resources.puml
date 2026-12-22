@@ -61,7 +61,7 @@ rectangle "AI resources — application layer" as Ai #E8F5E9 {
   component "**Servers**\na snapshot per address\ncapabilities · activity\npull · unload · start\ndiscovery on request" as Servers
   component "**Providers**\ndeclarations · key · package\nmodel lists\nconnection check\nmodel for a task" as Providers
   component "**Offers**\nthe AI services a picker lists\ngrouped by where they run\nwhat each still needs" as Offers
-  component "**Downloads**\nreader and page model files\nadd-on packages\nname models" as Downloads
+  component "**Downloads**\nadd-on packages\nname models" as Downloads
   component "**Advice**\nthis computer, probed once\nfit and ratings\nfirst models\ncontext window" as Advice
   component "**Speed**\nthe test, through the engines\nestimates from tests\nand run samples" as Speed
   component "**Setup plan**\nanswers + facts →\nsettings · rows · downloads" as Setup
@@ -74,7 +74,7 @@ rectangle "AI resources — application layer" as Ai #E8F5E9 {
     rectangle "**ServerDiscovery**\naddresses nearby" <<port>> as PDiscovery
     rectangle "**Locality**\nthis computer · WSL" <<port>> as PLocality
     rectangle "**ProviderPlugins**\ndeclarations · models\nkey check" <<port>> as PProviders
-    rectangle "**ModelFiles**\nfolder · missing\nbundled · download" <<port>> as PFiles
+    rectangle "**ModelFiles**\nmissing" <<port>> as PFiles
     rectangle "**AddonPackages**\nstate · install · update" <<port>> as PAddons
     rectangle "**NameModels**\ninstalled · install" <<port>> as PNames
     rectangle "**HardwareProbe**\ncards · memory · usage" <<port>> as PHardware

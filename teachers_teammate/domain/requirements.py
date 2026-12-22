@@ -18,6 +18,9 @@ class IssueKind(StrEnum):
     """What is missing, so the GUI can offer the fix without reading the sentence."""
 
     OCR_NOT_ALLOWED = "ocr_not_allowed"
+    #: The built-in reader's model files are not there: the app carries them, a source checkout
+    #: fetches them.
+    READER_MODEL_MISSING = "reader_model_missing"
     #: An address on this computer that does not answer, and no Ollama program was found.
     OLLAMA_NOT_FOUND = "ollama_not_found"
     #: Ollama is installed on this computer but does not answer: it has to be started.

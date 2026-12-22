@@ -820,20 +820,42 @@ class _TextFlagsAppService(_AppServiceStub):
         return RunSummary()
 
 
+@pytest.mark.parametrize("flag", ["--download-reader", "--download-page-models"])
+def test_a_retired_download_flag_says_there_is_nothing_to_download_and_exits_0(
+    flag: str, capsys
+) -> None:
+    """
+    Given  a script that still passes a flag of an earlier version that downloaded model files
+    When   run_cli() is called with it
+    Then   it says the files come with the app, exits 0 and starts nothing
+    """
+    from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
+    from teachers_teammate.texts.cli import NOTHING_TO_DOWNLOAD  # noqa: PLC0415
+
+    service = _TextFlagsAppService()
+
+    rc = run_cli(argv=[flag], services=cli_services(services_of(service)))
+
+    assert rc == 0
+    assert NOTHING_TO_DOWNLOAD in capsys.readouterr().err
+    assert service.configs == []
+
+
 @pytest.mark.criterion("Headless_CLI_Batch_Checks_Before_The_First_File")
 @pytest.mark.criterion("Service_Availability_Check_Window_And_Command_Line_Ask_The_Same")
-def test_run_cli_says_how_to_get_a_missing_name_model(tmp_path: Path, capsys) -> None:
+def test_run_cli_says_how_to_get_the_missing_files_of_the_reader(tmp_path: Path, capsys) -> None:
     """
-    Given  a preflight blocked because the name-detection model is missing
-    When   run_cli() is called
-    Then   it prints the sentence of the issue and where to install it, and starts nothing
+    Given  a preflight blocked because the built-in reader's model files are missing
+    When   run_cli() is called with --ocr-engine ppocr
+    Then   it prints the sentence of the issue and both ways to get the files, and starts nothing
     """
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
     from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
     from teachers_teammate.texts.cli import cli_issue_hint  # noqa: PLC0415
     from teachers_teammate.texts.issues import issue_text  # noqa: PLC0415
 
-    issue = RequirementIssue(IssueKind.NAME_DETECTION_MISSING)
+    issue = RequirementIssue(IssueKind.READER_MODEL_MISSING)
     service = _TextFlagsAppService(preflight=RunPreflight(stage=Stage.OCR, stage_issues=(issue,)))
 
     rc = run_cli(

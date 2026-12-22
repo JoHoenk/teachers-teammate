@@ -2,7 +2,7 @@
 
 An engine reads a page of a scan into text.  The app offers only engines that do that on a
 computer the teacher controls, because a page cannot be anonymised before it is read.  The facts
-the rules need live here — where an engine reads, the model files it downloads first, whether it
+the rules need live here — where an engine reads, the model files it reads with, whether it
 knows where a line of the page sits — while the reader itself is an adapter in
 ``infrastructure/``: the composition root maps an id to it, and no module outside this one compares
 an id with another.
@@ -41,7 +41,7 @@ class EnginePlace(StrEnum):
     """Where an engine reads a page, which is where its model does the work."""
 
     THIS_COMPUTER = "this_computer"
-    """The app's own reader, over the model files it downloads: nothing leaves this computer."""
+    """The app's own reader, over the model files the app carries: nothing leaves this computer."""
 
     OLLAMA_SERVER = "ollama_server"
     """A vision model on the Ollama server the teacher named: this computer, the school's network,
@@ -58,7 +58,7 @@ class EngineInfo:
     name: str
     #: Where the page is read.
     place: EnginePlace
-    #: The model files it downloads before it reads a page; empty for an engine that reads with a
+    #: The model files it reads a page with; empty for an engine that reads with a
     #: model the server holds.
     models: tuple[LocalModel, ...] = ()
     #: Whether it reports where each line of the page sits, which the Check tab marks.  An engine
@@ -152,7 +152,7 @@ def auto_identity(engine: str, page_steps: Sequence[str]) -> tuple[str, ...]:
     """Return what decides the pixels of a prepared page: version, output, available steps.
 
     Changes when the steps change (:data:`~.local_models.AUTO_VERSION`), when the engine wants
-    another colour, and when the page models are downloaded or removed (*page_steps*) — so every
+    another colour, and when the page models are present or missing (*page_steps*) — so every
     one of those reads the stored pages again.
     """
     return (

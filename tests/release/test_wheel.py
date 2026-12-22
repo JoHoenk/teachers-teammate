@@ -11,6 +11,7 @@ the three cannot drift apart.
 from __future__ import annotations
 
 from email.parser import Parser
+import fnmatch
 import os
 from pathlib import Path
 import re
@@ -108,13 +109,19 @@ def test_pyproject_package_data_lists_the_assets(pyproject: dict) -> None:
     Given  the assets the wheel carries and pyproject.toml's package data (what a source install
            ships)
     When   the two lists are compared
-    Then   they name the same files; the help pages are the wheel's alone
+    Then   they name the same files; the help pages are the wheel's alone, and the patterns of
+           ``_models`` reach every file and marker of every local model
     """
     declared = pyproject["tool"]["setuptools"]["package-data"]["teachers_teammate"]
+    patterns = [name for name in declared if name.startswith("_models/")]
 
-    assert sorted(f"teachers_teammate/{name}" for name in declared) == sorted(
-        name for name in _DATA_FILES if "/assets/" in name
+    assert sorted(f"teachers_teammate/{name}" for name in declared if name not in patterns) == (
+        sorted(name for name in _DATA_FILES if "/assets/" in name)
     )
+    for model in (*READER_MODELS, *PAGE_MODELS):
+        folder = f"_models/{model_folder(model).as_posix()}"
+        for name in (*(file.name for file in model.files), MODEL_MARKER):
+            assert any(fnmatch.fnmatchcase(f"{folder}/{name}", p) for p in patterns), name
 
 
 @pytest.mark.parametrize("name", _DATA_FILES)

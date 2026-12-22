@@ -344,16 +344,6 @@ def copy_failed(reason: str) -> Notice:
     return Notice("Copy", reason, NoticeKind.WARNING)
 
 
-def privacy_addon_installed() -> Notice:
-    """Tell the teacher that the Privacy add-on arrived and still needs a model."""
-    return Notice(
-        "Privacy Addon Installed",
-        "The Privacy add-on has been installed.\n\n"
-        f"Download a name detection model under {WHERE_ADDONS}\n"
-        "before using personal information removal.",
-    )
-
-
 def spacy_not_installed() -> Notice:
     """Tell the teacher that a name detection model needs spaCy first."""
     return Notice(

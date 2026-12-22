@@ -49,13 +49,6 @@ class ScrolledTab(QScrollArea):
         return box
 
 
-def installed_mark(item: InstallItem, results: Mapping[InstallItem, bool]) -> str:
-    """Return what an installed row says: *included* when the app carries the files itself."""
-    if results.get(item.bundled):
-        return txt.INCLUDED
-    return txt.INSTALLED_MARK
-
-
 def apply_installed(
     boxes: Mapping[InstallItem, QCheckBox],
     labels: Mapping[InstallItem, str],
@@ -71,7 +64,7 @@ def apply_installed(
         base = labels[item]
         box.setChecked(False)
         if results.get(item, False):
-            box.setText(f"{base}  {installed_mark(item, results)}")
+            box.setText(f"{base}  {txt.INSTALLED_MARK}")
             box.setEnabled(False)
         else:
             box.setText(base)

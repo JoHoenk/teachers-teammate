@@ -677,6 +677,7 @@ def _run_checks(
             ollama=parts.servers,
             hardware=parts.hardware,
             providers=providers,
+            model_files=parts.model_store,
             recommendations=recommendations,
             anonymization=anonymization,
             addons=addons,

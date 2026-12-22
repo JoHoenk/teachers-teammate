@@ -32,6 +32,7 @@ from teachers_teammate.domain.document_texts import DocumentTexts
 from teachers_teammate.domain.ollama_snapshot import InstalledModel, ServerSnapshot
 from teachers_teammate.domain.teacher_work import TeacherWork, text_identity
 from teachers_teammate.infrastructure.document_store import FileDocumentStore
+from teachers_teammate.infrastructure.input_files import InputFiles
 from teachers_teammate.domain.text import text_of
 from teachers_teammate.infrastructure.onnx.store import ModelStore
 from teachers_teammate.infrastructure.preview_image_store import PreviewImageStore
@@ -195,6 +196,15 @@ def _empty_store() -> MagicMock:
     store = MagicMock()
     store.load_valid.return_value = None
     return store
+
+
+def _reader_service(tmp_path: Path, *, ollama: OllamaServer | None = None) -> AppServices:
+    """Return a service over an empty reader store that finds the files of a real folder."""
+    return _make_svc(
+        model_store=fake_reader_store(tmp_path, installed=False),
+        inputs=InputFiles(),
+        ollama=ollama,
+    )
 
 
 # ── what the recommendation service is asked for ────────────────────────────

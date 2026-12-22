@@ -79,6 +79,18 @@ def test_fix_for_a_refused_recognition_offers_the_model_choice() -> None:
     assert fix.actions == (FixAction(fixes_text.CHOOSE_MODEL, SettingsPage.AI_MODELS, FOCUS_OCR),)
 
 
+def test_fix_for_a_missing_reader_has_a_line_and_no_button() -> None:
+    """
+    Given  the built-in reader whose model files are missing
+    When   its fix is asked
+    Then   the line says so and there is nothing to press: the app downloads no model files
+    """
+    fix = _fix("ocr", RequirementIssue(IssueKind.READER_MODEL_MISSING))
+
+    assert fix.line == fixes_text.READER_MISSING
+    assert fix.actions == ()
+
+
 def test_fix_for_an_unreachable_ollama_offers_retry_and_finding_the_server() -> None:
     """
     Given  an Ollama that cannot be reached

@@ -2,11 +2,11 @@
 
 Every install carries the reader and the page models (``teachers_teammate/_models``: the wheel
 holds them, and a source checkout fetches them once with ``tools/build/fetch_models.py``).  A
-model the bundle holds counts as installed, so nothing is downloaded and nothing is written next
-to the program files.
+model the bundle holds counts as installed.  The app downloads nothing itself: ``fetch_models.py``
+is the one caller of :meth:`ModelStore.download`.  A model an earlier version downloaded into
+the download folder still counts when the bundle lacks it, and is left where it is.
 
-What the app does not carry is downloaded only when the teacher asks for it, and every file is
-checked against the size and SHA-256 pinned in
+Every downloaded file is checked against the size and SHA-256 pinned in
 :mod:`teachers_teammate.domain.local_models` before it becomes visible under its final name.
 """
 
@@ -45,6 +45,9 @@ _logger = logging.getLogger(__name__)
 
 MODELS_DIR_ENV = "TEACHERS_TEAMMATE_MODELS_DIR"
 """Tests and developers point the models folder elsewhere with this variable."""
+
+BUNDLED_MODELS_DIR_ENV = "TEACHERS_TEAMMATE_BUNDLED_MODELS_DIR"
+"""Points the folder of the shipped models elsewhere; set but empty, the app carries none."""
 
 _CHUNK = 1024 * 1024
 _TIMEOUT = (10, 60)
@@ -87,6 +90,9 @@ def default_bundled_models_dir() -> Path | None:
     meipass = getattr(sys, "_MEIPASS", None)
     if meipass is not None:
         return Path(meipass) / "teachers_teammate" / "_models"
+    override = os.environ.get(BUNDLED_MODELS_DIR_ENV)
+    if override is not None:
+        return Path(override) if override else None
     package = Path(__file__).resolve().parents[2] / "_models"
     return package if package.is_dir() else None
 
@@ -141,10 +147,6 @@ class ModelStore:
             if folder is None or not self._complete(folder, model):
                 missing.append(model)
         return missing
-
-    def is_bundled(self, models: Iterable[LocalModel]) -> bool:
-        """Return whether the app carries *models* itself, so they need no download."""
-        return not self.bundled_missing(models)
 
     def is_installed(self, model: LocalModel) -> bool:
         """Return whether *model* is complete: the marker is there and every file has its size.

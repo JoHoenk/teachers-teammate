@@ -387,37 +387,13 @@ class InstalledModelFiles(Protocol):
 
 
 class ModelFiles(Protocol):
-    """The folder of downloaded model files, and the download into it.
+    """What a run asks of the model files the app carries: which of a set are not there.
 
-    ``onnx/store.py:ModelStore`` realises it.  What a service asks of the files — are they there,
-    does the app carry them itself, put them there — is the whole of this port.
+    ``onnx/store.py:ModelStore`` realises it.
     """
-
-    def root(self) -> Path:
-        """Return the folder the downloaded model files live in."""
-        ...
 
     def missing(self, models: Iterable[LocalModel]) -> list[LocalModel]:
         """Return the models of *models* that are not installed."""
-        ...
-
-    def is_bundled(self, models: Iterable[LocalModel]) -> bool:
-        """Return whether the app carries *models* itself, so they need no download."""
-        ...
-
-    def download(
-        self,
-        models: Iterable[LocalModel],
-        *,
-        on_progress: Callable[[int, int], None] | None = None,
-        cancel: threading.Event | None = None,
-    ) -> None:
-        """Download what is missing of *models*, checking every file against its pin.
-
-        Raises:
-            ModelDownloadCancelledError: when *cancel* is set (no partial file is kept).
-            ModelDownloadError: for any other failure, with a sentence a teacher can act on.
-        """
         ...
 
 

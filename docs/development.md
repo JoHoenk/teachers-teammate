@@ -915,9 +915,10 @@ turned 90/180/270° is restored, a curved page's lines get straighter).
 Ollama): a `LocalModel` has a Hugging Face repo, a **pinned commit**, and per file its size and
 SHA-256.  `READER_MODELS` are the reader's two sets.
 
-`infrastructure/onnx/store.py:ModelStore` keeps them under
-`<user data>/models/<repo name>/<revision>/` (`TEACHERS_TEAMMATE_MODELS_DIR` moves the root;
-`conftest.py` points it at an empty temporary folder for every test).
+`infrastructure/onnx/store.py:ModelStore` keeps downloads under
+`<user data>/models/<repo name>/<revision>/` (`TEACHERS_TEAMMATE_MODELS_DIR` moves the root) and
+reads the bundle at `teachers_teammate/_models/` (`TEACHERS_TEAMMATE_BUNDLED_MODELS_DIR` moves it;
+set but empty, there is none).  `conftest.py` points both at nothing for every test.
 
 - **Every install carries the reader and the page models.**  The bundle gets them from
   `tools/build/fetch_models.py`, which fetches `READER_MODELS` and `PAGE_MODELS` into
@@ -931,12 +932,12 @@ SHA-256.  `READER_MODELS` are the reader's two sets.
   download folder second, so a damaged bundled file falls back to a download instead of being
   read.  A bundled model counts as installed: nothing is downloaded and nothing is written next
   to the program files.  The smoke test's `models` check (frozen only) proves the files are
-  complete.  A source checkout runs `tools/build/fetch_models.py` once; without it, the reader
-  and the page models are simply not there.
-- **A download happens only when the teacher asks.**  The name models use this store (Add-ons →
-  Name detection); the reader's and the page models' files are never fetched, they come with the
-  app.  Never at start-up, never silently, and nothing about the user is sent (User-Agent
-  `teachers-teammate/<version>`).
+  complete.  A source checkout runs `tools/build/fetch_models.py` once; without it, a run with
+  the reader stops at the preflight (`READER_MODEL_MISSING`) and the page models are skipped.
+- **The app downloads no model file.**  `tools/build/fetch_models.py` is the one caller of
+  `ModelStore.download`; the name models are spaCy wheels, installed into `packages/` as add-on
+  packages.  What an earlier version downloaded into `models/` is still read when the bundle
+  lacks it, and is left where it is.
 - Each file streams into `<name>.part`, hashing as it is written; size and SHA-256 must match
   before `os.replace` gives it its name, and a `.verified` marker is written once all files of a
   model are in.  `is_installed` checks the marker and the sizes only (no hashing), so the
@@ -1024,7 +1025,7 @@ store, and `tests/adapters/test_cache_keys_golden.py` holds the digests that mus
   temperature slots are constants: the reader reads every language with one model, so a
   changed language or Ollama model never re-reads a page, while a new model revision or
   `READER_VERSION` does. A test pins an Ollama key, so the Ollama shape cannot drift.
-  The models themselves live in the user data folder (`models/`), not in the cache. Used by the
+  The models themselves are the app's own files (bundle or wheel), not in the cache. Used by the
   cache to detect stale stages.
 - `review_key` hashes the review's instructions and the wording the app adds around them
   (`review_wording()`: the message and the Markdown hint), so changed wording sends a review again.

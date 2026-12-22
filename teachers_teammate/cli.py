@@ -285,6 +285,7 @@ def _make_parser(providers: list[str] | None) -> argparse.ArgumentParser:
     _add_log_args(parser)
     _add_io_args(parser)
     _add_ocr_args(parser)
+    _add_retired_args(parser)
     _add_scan_marks_args(parser)
     _add_correction_args(parser, providers)
     _add_evaluation_args(parser, providers)
@@ -363,6 +364,12 @@ def _add_scan_marks_args(parser: argparse.ArgumentParser) -> None:
         action="store_false",
         help=cli_text.HELP_NO_SCAN_MARKS,
     )
+
+
+def _add_retired_args(parser: argparse.ArgumentParser) -> None:
+    """Add the flags of earlier versions, hidden, so a script that passes them still works."""
+    for flag in ("--download-reader", "--download-page-models"):
+        parser.add_argument(flag, action="store_true", help=argparse.SUPPRESS)
 
 
 def _add_ocr_args(parser: argparse.ArgumentParser) -> None:
@@ -636,6 +643,10 @@ def run_cli(
 
     # ── Full parse: CLI values override file defaults ───────────────────────
     args = _parse_args(providers, loaded.values, argv)
+
+    if args.download_reader or args.download_page_models:
+        print(cli_text.NOTHING_TO_DOWNLOAD, file=sys.stderr)
+        return 0
 
     # Provider validation: argparse does not check a default taken from the settings file.
     valid_providers = frozenset(providers)

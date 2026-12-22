@@ -1667,6 +1667,11 @@ app_test(
 )
 
 app_test(
+    "release/test_place_models.py",
+    deps = ["//tools/build:build_tools_lib"] + _DOMAIN_LIB,
+)
+
+app_test(
     "release/test_addon_lock.py",
     deps = ["//tools/build:build_tools_lib"] + _PKG_LIB,
 )

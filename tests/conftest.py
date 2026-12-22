@@ -830,10 +830,12 @@ def _models_dir_in_tmp(
 ) -> None:
     """Point the model store at an empty temporary folder: no test sees or fills the real one.
 
-    A test that needs the built-in reader's models builds its own store (``reader_store``) or
-    fakes the reader; none downloads.
+    The bundle of a checkout that fetched its models (``teachers_teammate/_models``) is switched
+    off too, so a store meant to hold no models holds none.  A test that needs the built-in
+    reader's models builds its own store (``reader_store``) or fakes the reader; none downloads.
     """
     monkeypatch.setenv("TEACHERS_TEAMMATE_MODELS_DIR", str(tmp_path_factory.mktemp("models")))
+    monkeypatch.setenv("TEACHERS_TEAMMATE_BUNDLED_MODELS_DIR", "")
 
 
 #: The data folder the app's own stores are given in the running test: what the teacher's work and

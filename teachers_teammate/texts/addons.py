@@ -41,9 +41,6 @@ OCR_ENGINE_HINTS = {
     ENGINE_OLLAMA: "Best for handwriting. Fast with a graphics card.",
     ENGINE_PPOCR: _READER_HINT,
 }
-DOWNLOADED_MARK = "✓ Downloaded"
-INCLUDED = "✓ Included"
-"""What a row says when the app carries the files itself: nothing to download."""
 
 # ── Model files on disk and a download ────────────────────────────────────────
 
@@ -54,6 +51,11 @@ READER_MODEL_MISMATCH = "The built-in reader's model files don't match this vers
 def reader_model_mismatch(reason: str | None = None) -> str:
     """Return the same sentence, naming *reason* when the reader failed as it loaded."""
     return READER_MODEL_MISMATCH if reason is None else f"{READER_MODEL_MISMATCH} ({reason})"
+
+
+def models_not_downloaded(repo: str) -> str:
+    """Return what a result stored by an earlier version says about the model files of *repo*."""
+    return f"The model files of {repo} were not downloaded when this was read."
 
 
 def app_files_missing(repo: str) -> str:
@@ -281,7 +283,6 @@ PACKAGE_PIP_HINT = "Or run:  pip install {pip}"
 INSTALL_LOG_PLACEHOLDER = "Installation log will appear here…"
 DOWNLOAD_LOG_PLACEHOLDER = "Download log will appear here…"
 SAVED_LOG_PLACEHOLDER = "Install / download log will appear here…"
-STARTING_DOWNLOAD = "Starting download…"
 DOWNLOAD_CANCELLED = "The download was cancelled."
 INSTALL_COMPLETE_LOG = "\n✓ Installation complete."
 MODEL_DOWNLOADED_LOG = "\n✓ Model downloaded."

@@ -6,7 +6,7 @@ offline without any ML dependencies.
 
 from __future__ import annotations
 
-import re
+from pathlib import Path
 import sys
 from unittest.mock import MagicMock, patch
 
@@ -20,13 +20,25 @@ from teachers_teammate.domain.anonymization import (
     config_keeping,
     resolve_patterns,
 )
-from teachers_teammate.exceptions import AnonymizerError
+from teachers_teammate.exceptions import AnonymizerError, ModelMissingError
 from teachers_teammate.infrastructure.anonymizer import (
     SpacyAnonymizer,
     _trim_street,
 )
+from teachers_teammate.domain.name_models import NAME_MODELS
 from teachers_teammate.infrastructure.spacy_models import SpacyModels
 from teachers_teammate.messages import MessageKey
+from tests.fakes.fake_model_files import FakeModelFiles
+
+
+def _models() -> SpacyModels:
+    """Return the name-detection models over a store that holds all of them."""
+    return SpacyModels(FakeModelFiles(installed=NAME_MODELS.values()))
+
+
+def _folder(model: str):
+    """Return the folder a model of these tests is loaded from."""
+    return FakeModelFiles().folder_of(NAME_MODELS[model])
 
 
 # ── AnonymizerConfig ───────────────────────────────────────────────────────
@@ -618,7 +630,7 @@ def test_anonymizer_raises_import_error_when_spacy_missing() -> None:
     """
     with patch.dict("sys.modules", {"spacy": None}):
         with pytest.raises(ImportError):
-            SpacyAnonymizer("English", models=SpacyModels())
+            SpacyAnonymizer("English", models=_models())
 
 
 def test_anonymizer_names_the_cause_when_installed_spacy_cannot_load(monkeypatch) -> None:
@@ -632,7 +644,7 @@ def test_anonymizer_names_the_cause_when_installed_spacy_cannot_load(monkeypatch
     monkeypatch.setattr(importlib.util, "find_spec", lambda name: object())
     with patch.dict("sys.modules", {"spacy": None}):
         with pytest.raises(ImportError) as raised:
-            SpacyAnonymizer("English", models=SpacyModels())
+            SpacyAnonymizer("English", models=_models())
 
     message = raised.value.args[0]
     assert message.key is MessageKey.SPACY_NOT_LOADABLE
@@ -650,7 +662,7 @@ def test_anonymizer_raises_os_error_when_model_missing() -> None:
 
     with patch.dict(sys.modules, {"spacy": mock_spacy}):
         with pytest.raises(OSError, match="model not found"):
-            SpacyAnonymizer("English", models=SpacyModels())
+            SpacyAnonymizer("English", models=_models())
 
 
 def test_anonymizer_raises_os_error_when_secondary_model_missing() -> None:
@@ -661,8 +673,8 @@ def test_anonymizer_raises_os_error_when_secondary_model_missing() -> None:
     """
     mock_spacy = MagicMock()
 
-    def _load(name: str) -> MagicMock:
-        if name == "xx_ent_wiki_sm":
+    def _load(folder: object) -> MagicMock:
+        if Path(str(folder)).parent.name == "xx_ent_wiki_sm":
             raise OSError("secondary model not found")
         return MagicMock()
 
@@ -671,7 +683,7 @@ def test_anonymizer_raises_os_error_when_secondary_model_missing() -> None:
     with patch.dict(sys.modules, {"spacy": mock_spacy}):
         with pytest.raises(OSError, match="secondary model not found"):
             SpacyAnonymizer(
-                "English", AnonymizerConfig(secondary_model="xx_ent_wiki_sm"), models=SpacyModels()
+                "English", AnonymizerConfig(secondary_model="xx_ent_wiki_sm"), models=_models()
             )
 
 
@@ -685,10 +697,10 @@ def test_anonymizer_uses_configured_primary_model() -> None:
 
     with patch.dict(sys.modules, {"spacy": mock_spacy}):
         SpacyAnonymizer(
-            "English", AnonymizerConfig(primary_model="xx_ent_wiki_sm"), models=SpacyModels()
+            "English", AnonymizerConfig(primary_model="xx_ent_wiki_sm"), models=_models()
         )
 
-    mock_spacy.load.assert_called_once_with("xx_ent_wiki_sm")
+    mock_spacy.load.assert_called_once_with(_folder("xx_ent_wiki_sm"))
 
 
 def test_anonymizer_falls_back_to_language_model_when_primary_none() -> None:
@@ -700,25 +712,27 @@ def test_anonymizer_falls_back_to_language_model_when_primary_none() -> None:
     mock_spacy = MagicMock()
 
     with patch.dict(sys.modules, {"spacy": mock_spacy}):
-        SpacyAnonymizer("English", AnonymizerConfig(primary_model=None), models=SpacyModels())
+        SpacyAnonymizer("English", AnonymizerConfig(primary_model=None), models=_models())
 
-    mock_spacy.load.assert_called_once_with("en_core_web_sm")
+    mock_spacy.load.assert_called_once_with(_folder("en_core_web_sm"))
 
 
-def test_anonymizer_raises_oserror_when_configured_primary_model_missing() -> None:
+def test_anonymizer_names_a_model_the_app_does_not_pin() -> None:
     """
-    Given  an AnonymizerConfig with a specific primary_model that is not downloaded
+    Given  an AnonymizerConfig naming a model no install pins (an old settings file)
     When   SpacyAnonymizer is instantiated
-    Then   OSError is raised (the configured model, not the language-derived one, is attempted)
+    Then   the missing-model error names it, and spaCy is not asked to load anything
     """
     mock_spacy = MagicMock()
-    mock_spacy.load.side_effect = OSError("configured model not found")
 
     with patch.dict(sys.modules, {"spacy": mock_spacy}):
-        with pytest.raises(OSError, match="configured model not found"):
+        with pytest.raises(ModelMissingError) as raised:
             SpacyAnonymizer(
-                "English", AnonymizerConfig(primary_model="custom_model_sm"), models=SpacyModels()
+                "English", AnonymizerConfig(primary_model="custom_model_sm"), models=_models()
             )
+
+    assert raised.value.args[0].args["repo"] == "custom_model_sm"
+    mock_spacy.load.assert_not_called()
 
 
 # ── Loading the models ────────────────────────────────────────────────────
@@ -746,10 +760,10 @@ def test_the_anonymizer_loads_its_pipelines_through_the_models() -> None:
         return_value=("primary", "secondary"),
     ) as load:
         anon = SpacyAnonymizer(
-            "English", AnonymizerConfig(secondary_model="xx_ent_wiki_sm"), models=SpacyModels()
+            "English", AnonymizerConfig(secondary_model="xx_ent_wiki_sm"), models=_models()
         )
 
-    load.assert_called_once_with("en_core_web_sm", "xx_ent_wiki_sm")
+    assert load.call_args.args[1:] == ("en_core_web_sm", "xx_ent_wiki_sm")
     assert (anon._nlp, anon._nlp_secondary) == ("primary", "secondary")
 
 

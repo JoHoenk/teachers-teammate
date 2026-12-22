@@ -35,6 +35,18 @@ class FakeModelFiles:
         self.asked.append(asked)
         return [model for model in asked if model not in self.installed]
 
+    def is_installed(self, model: LocalModel) -> bool:
+        """Return whether *model* is one of the files this computer has."""
+        return model in self.installed
+
+    def folder_of(self, model: LocalModel) -> Path:
+        """Return the folder a model of these tests is read from: no test opens it."""
+        return self.root() / model.repo / model.revision
+
+    def file(self, model: LocalModel, name: str) -> Path:
+        """Return one file of a model: no test opens it."""
+        return self.folder_of(model) / name
+
     def is_bundled(self, models: Iterable[LocalModel]) -> bool:
         """Return whether the app carries every model of *models* itself: it carries none."""
         _ = models

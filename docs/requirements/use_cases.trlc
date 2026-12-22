@@ -396,7 +396,12 @@ section "Functional Requirements" {
 
     Criterion Language_Model_Download_Downloads_For_My_Language {
         use_case = Language_Model_Download
-        description = "Settings → Add-ons → Name detection downloads the model for my documents' language."
+        description = "Settings → Add-ons → Name detection downloads the French model; the other languages' models come with the app."
+    }
+
+    Criterion Language_Model_Download_Falls_Back_To_The_Multilingual_Model {
+        use_case = Language_Model_Download
+        description = "Until the French model is downloaded, French texts are hidden with the multilingual model, and the app says the French model finds more."
     }
 
     Criterion Language_Model_Download_Used_Without_A_Restart {
@@ -407,6 +412,15 @@ section "Functional Requirements" {
     Criterion Language_Model_Download_Second_Model_Finds_More {
         use_case = Language_Model_Download
         description = "A second model chosen under Settings → Privacy finds names the first one misses."
+    }
+
+    UseCase Ready_After_Install {
+        description = "As a teacher I want the installed app to work at once, so that I can start with my documents instead of setting something up."
+    }
+
+    Criterion Ready_After_Install_Hides_Names_Without_A_Download {
+        use_case = Ready_After_Install
+        description = "In the installed app, name hiding works at once for English, German, Dutch, Portuguese and every language without a model of its own."
     }
 
     UseCase DOCX_Report_Export {

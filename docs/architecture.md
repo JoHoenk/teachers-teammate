@@ -82,7 +82,7 @@ ports are refined inside it.
 | Adapter | Code that connects the app to one outside thing. *Driving*: someone uses the app through it (GUI, CLI). *Driven*: the app uses something through it (Ollama client, JSON store) | `OllamaPort` |
 | Extension point | A port with a registry, where variants are added without changing the caller | providers, OCR engines, exchanges, input kinds, OCR notations, preparation steps |
 | Plug-in | A variant at an extension point, **shipped with the app's code**, with one declaration every rule asks (`ProviderInfo`, `EngineInfo`, `ExchangeKind`). A teacher never installs one | `PROVIDERS["mistral_eu"]` and `providers/mistral_eu.py` |
-| Add-on | The teacher's word: **something installed on request after the app**. An *add-on package* is a Python package pip installs into `packages/` (a provider's LangChain package, spaCy and its language models); a *model download* is a model pulled into the Ollama server. An add-on adds no code beyond what a plug-in already expects | `langchain-mistralai`; `de_core_news_sm` |
+| Add-on | The teacher's word: **something installed on request after the app**. An *add-on package* is a Python package pip installs into `packages/` (a provider's LangChain package, spaCy itself); a *model download* is a model fetched into `models/` or pulled into the Ollama server. An add-on adds no code beyond what a plug-in already expects | `langchain-mistralai`; `fr_core_news_sm`; `qwen3:8b` |
 | Provider | A plug-in that connects a writing-model service | OpenAI, Ollama |
 | OCR engine, reader | A plug-in that reads a page image into text | built-in reader, Ollama |
 | Exchange | A plug-in that says how a text travels to a writing model and back | text-first: ① ② ③ |
@@ -190,9 +190,9 @@ the newest release, the log folder and its detail.
 | SettingsStore | read and write `ocr.toml`; keep a broken copy | Settings & keys | TOML settings file | Config root |
 | SecretStore | get, set, remove a key | Settings & keys | keychain with fallback | OS keychain; where none is usable, a file in the Config root only the user can read |
 | SendingAnswers | the remembered "don't ask again" answers: read, keep | Privacy | sending answers file | Config root |
-| ModelFiles | which model files are missing | Run | model store | app bundle, `models/` |
+| ModelFiles | which model files are missing; the folder a model is installed in | Run, Privacy | model store | app bundle, `models/` |
 | AddonPackages | state, install, update | AI resources | add-on folder and pip | `packages/`, PyPI |
-| NameModels | installed, install | Privacy, AI resources | spaCy models | `packages/`, GitHub |
+| NameModels | installed, anonymizer | Privacy, AI resources | the name-detection models' files | app bundle, `models/`, GitHub |
 | HardwareProbe | cards, memory, usage | AI resources | GPU detector | OS GPU tools |
 | Locality | this computer's names; the WSL host | Privacy, AI resources | host names, WSL | OS, DNS |
 
@@ -216,7 +216,7 @@ keeps it through `QSettings`.
 | OS keychain | API keys | no | secrets | the uninstaller (`forget_keys`) |
 | Ollama server(s) | models, pulled on request | — | requests carry text and page images | — |
 | Online AI services | — | — | requests carry text, names hidden on request | — |
-| Download sources: PyPI, GitHub | wheels, spaCy models, name models, the release feed | — | no | — |
+| Download sources: PyPI, GitHub | add-on wheels, name models, the release feed | — | no | — |
 
 ## In memory
 

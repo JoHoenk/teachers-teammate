@@ -9,17 +9,19 @@ page is read is Privacy's answer; how the preparation changes a page is the text
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
+import threading
 
 from ...domain.addon_packages import addon_module
 from ...domain.data_location import is_ollama_cloud_model
 from ...domain.install_item import InstallItem, InstallKind
 from ...domain.model_tags import normalize_tag
+from ...domain.name_models import BUNDLED_NAME_MODELS, NAME_MODELS
 from ...domain.ocr_engines import LOCAL_OCR_ENGINES
 from ...domain.providers import OLLAMA_PROVIDER
 from ..anonymization import AnonymizationService
-from ..ports import AddonPackages
+from ..ports import AddonPackages, ModelFiles
 from ._models import ProviderModels
 
 
@@ -53,10 +55,12 @@ class AddonService:
         models: ProviderModels,
         anonymization: AnonymizationService,
         packages: AddonPackages,
+        model_files: ModelFiles,
     ) -> None:
         self._packages = packages
         self._models = models
         self._anonymization = anonymization
+        self._model_files = model_files
 
     # ── What is installed ─────────────────────────────────────────────────
 
@@ -79,9 +83,11 @@ class AddonService:
         """
         result: dict[InstallItem, bool] = {}
         if spacy_models:
-            installed_spacy = set(self._anonymization.list_installed_spacy_models())
             for model_id in spacy_models:
-                result[InstallItem(InstallKind.SPACY, model_id)] = model_id in installed_spacy
+                model = NAME_MODELS[model_id]
+                result[InstallItem(InstallKind.SPACY, model_id)] = self._model_files.is_installed(
+                    model
+                )
 
         if ollama_models:
             try:
@@ -115,6 +121,10 @@ class AddonService:
         }
         found = self._packages.importable(modules.values()) if modules else frozenset()
         return {item: module in found for item, module in modules.items()}
+
+    def bundled_name_models(self) -> frozenset[str]:
+        """Return the name-detection models the app carries itself."""
+        return BUNDLED_NAME_MODELS
 
     def is_addon_available(self, addon: str) -> bool:
         """Return whether the named add-on can be imported now, one just installed included."""
@@ -151,6 +161,27 @@ class AddonService:
     def addon_packages_dir(self) -> Path:
         """Return the persistent user-writable directory for addon packages."""
         return self._packages.packages_dir()
+
+    def download_name_models(
+        self,
+        models: Iterable[str],
+        on_progress: Callable[[int, int], None] | None = None,
+        cancel: threading.Event | None = None,
+    ) -> None:
+        """Download the name-detection *models* the app does not carry, reporting the bytes.
+
+        Slow (a download): call it from a background thread, and only after the teacher asked.
+
+        Raises:
+            ModelDownloadCancelledError: when *cancel* is set (no partial file is kept).
+            ModelDownloadError: for any other failure, with a sentence a teacher can act on.
+        """
+        self._model_files.download(
+            [NAME_MODELS[model] for model in models],
+            on_progress=on_progress,
+            cancel=cancel,
+        )
+        self._anonymization.forget_installed_models()
 
     def install_addon(self, addon: str, progress_cb: Callable[[str], None]) -> None:
         """Install *addon* into the packages folder using the bundled pip."""

@@ -1,104 +1,98 @@
-"""Tests for the list of installed spaCy models."""
+"""Tests for the name-detection models spaCy loads: which the store holds, and where they load from."""
 
 from __future__ import annotations
 
-import importlib
 import sys
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import pytest
 
-from teachers_teammate.infrastructure.spacy_models import (
-    SpacyModels,
-    installed_spacy_models,
-)
+from teachers_teammate.domain.name_models import NAME_MODELS
+from teachers_teammate.exceptions import ModelMissingError
+from teachers_teammate.infrastructure.model_files import ModelStore
+from teachers_teammate.infrastructure.spacy_models import SpacyModels
 
 
-def _install_model(folder: Path, name: str) -> None:
-    """Put a model package folder where pip would."""
-    (folder / name).mkdir()
+def _store(tmp_path: Path, *installed: str) -> ModelStore:
+    """Return a store whose download folder holds *installed*, in their model folder."""
+    root = tmp_path / "models"
+    for name in installed:
+        folder = root / NAME_MODELS[name].repo / NAME_MODELS[name].revision
+        folder.mkdir(parents=True)
+        (folder / ".verified").write_text(NAME_MODELS[name].revision, encoding="utf-8")
+        (folder / "meta.json").write_text("{}", encoding="utf-8")
+    return ModelStore(root=root, bundled_root=tmp_path / "nothing")
 
 
-def _install_spacy(folder: Path) -> None:
-    """Put a ``spacy`` package folder where pip would."""
-    (folder / "spacy").mkdir()
-
-
-@pytest.fixture
-def path_entry(tmp_path: Path):
-    """A folder that is put on ``sys.path`` by the test and taken off again."""
-    yield tmp_path
-    while str(tmp_path) in sys.path:
-        sys.path.remove(str(tmp_path))
-
-
-def test_a_model_installed_while_the_app_runs_is_listed(path_entry: Path) -> None:
+def test_the_models_the_store_holds_are_the_installed_ones(tmp_path: Path) -> None:
     """
-    Given  a first call that found no model
-    When   a model is installed into a folder on the path and the list is asked again
-    Then   the model is in it, without a restart
+    Given  a store that holds German and English, and spaCy nowhere
+    When   the models are asked which are installed
+    Then   exactly those two are named, sorted
     """
-    sys.path.insert(0, str(path_entry))
-    _install_spacy(path_entry)
-    assert "en_core_web_sm" not in installed_spacy_models()
+    models = SpacyModels(_store(tmp_path, "en_core_web_sm", "de_core_news_sm"))
 
-    _install_model(path_entry, "en_core_web_sm")
-    importlib.invalidate_caches()  # what the add-on code does after an install
-
-    assert "en_core_web_sm" in installed_spacy_models()
+    assert models.installed() == ["de_core_news_sm", "en_core_web_sm"]
 
 
-def test_models_are_listed_sorted(path_entry: Path) -> None:
+def test_a_model_the_store_lacks_is_not_installed(tmp_path: Path) -> None:
     """
-    Given  two models installed
-    When   the list is asked for
-    Then   both are in it, sorted
+    Given  a store that holds one model
+    When   the models are asked which are installed
+    Then   the French model is not among them
     """
-    sys.path.insert(0, str(path_entry))
-    _install_spacy(path_entry)
-    _install_model(path_entry, "xx_ent_wiki_sm")
-    _install_model(path_entry, "de_core_news_sm")
-    importlib.invalidate_caches()
+    models = SpacyModels(_store(tmp_path, "en_core_web_sm"))
 
-    names = installed_spacy_models()
-
-    assert names == sorted(names)
-    assert {"de_core_news_sm", "xx_ent_wiki_sm"} <= set(names)
+    assert "fr_core_news_sm" not in models.installed()
 
 
-def test_without_spacy_the_list_is_empty(path_entry: Path) -> None:
+def test_a_pipeline_loads_from_the_folder_the_store_keeps_it_in(tmp_path: Path) -> None:
     """
-    Given  a model package but no spaCy
-    When   the list is asked for
-    Then   it is empty, so a missing add-on reads like a missing model
+    Given  a store that holds the English and the multilingual model
+    When   the two pipelines are loaded
+    Then   spaCy is asked for their folders, not for model names
     """
-    sys.path.insert(0, str(path_entry))
-    _install_model(path_entry, "en_core_web_sm")
-    importlib.invalidate_caches()
+    store = _store(tmp_path, "en_core_web_sm", "xx_ent_wiki_sm")
+    spacy = MagicMock()
+    spacy.load.side_effect = lambda folder: f"pipeline of {Path(folder).parent.name}"
 
-    assert installed_spacy_models() == []
+    with patch.dict(sys.modules, {"spacy": spacy}):
+        primary, secondary = SpacyModels(store).load("en_core_web_sm", "xx_ent_wiki_sm")
+
+    assert primary == "pipeline of en_core_web_sm"
+    assert secondary == "pipeline of xx_ent_wiki_sm"
+    spacy.load.assert_any_call(store.folder_of(NAME_MODELS["en_core_web_sm"]))
 
 
-def test_installing_a_model_downloads_its_pinned_wheel(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_model_that_is_not_there_is_a_missing_model(tmp_path: Path) -> None:
     """
-    Given  a download of a model into a folder, with the pinned URL of that model
-    When   the models are asked to install it
-    Then   the download runs with that URL, into that folder, reporting as it goes
+    Given  a store without the French model
+    When   it is loaded
+    Then   a ModelMissingError says the app's own files are missing
     """
-    calls: list[tuple[object, ...]] = []
+    spacy = MagicMock()
 
-    def fake_download(model: str, target: Path, progress: object) -> None:
-        calls.append((model, target, progress))
+    with patch.dict(sys.modules, {"spacy": spacy}):
+        with pytest.raises(ModelMissingError):
+            SpacyModels(_store(tmp_path)).load("fr_core_news_sm", None)
 
-    monkeypatch.setattr(
-        "teachers_teammate.infrastructure.addon_pip.download_spacy_model_subprocess",
-        fake_download,
-    )
-    target = tmp_path / "packages"
-    progress: list[str] = []
+    spacy.load.assert_not_called()
 
-    SpacyModels().install("en_core_web_sm", target, progress.append)
 
-    assert calls == [("en_core_web_sm", target, progress.append)]
+def test_no_secondary_model_loads_one_pipeline(tmp_path: Path) -> None:
+    """
+    Given  a store that holds the English model
+    When   only one pipeline is asked for
+    Then   the second is None, and spaCy loaded one model
+    """
+    spacy = MagicMock()
+
+    with patch.dict(sys.modules, {"spacy": spacy}):
+        primary, secondary = SpacyModels(_store(tmp_path, "en_core_web_sm")).load(
+            "en_core_web_sm", None
+        )
+
+    assert primary is spacy.load.return_value
+    assert secondary is None
+    assert spacy.load.call_count == 1

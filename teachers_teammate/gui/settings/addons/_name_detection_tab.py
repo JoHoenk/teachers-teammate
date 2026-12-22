@@ -4,6 +4,9 @@ spaCy is the library that finds names and other personal information; without it
 anonymizer cannot run at all, so it has a box of its own above the models.  A model alone never
 ticks spaCy (only the fix that says spaCy is missing does), and neither box installs anything
 without the teacher's click on the page's install button.
+
+Five of the models come with the app and say so; the French one is downloaded on the teacher's
+click, so its box names the bytes it costs.
 """
 
 from __future__ import annotations
@@ -15,7 +18,7 @@ from PySide6.QtWidgets import QGroupBox, QLabel, QVBoxLayout, QWidget
 from ....application.ai_resources import AddonService
 from ....domain.install_item import SPACY_ITEM, InstallItem, InstallKind
 from ....domain.language import language_name
-from ....domain.name_models import SPACY_MODELS
+from ....domain.name_models import BUNDLED_NAME_MODELS, NAME_MODELS, SPACY_MODELS
 from ....texts import addons as txt
 from ....texts.settings import license_tooltip
 from ... import _theme
@@ -50,11 +53,24 @@ class NameDetectionTab(ScrolledTab):
         model_group = QGroupBox(txt.NAME_DETECTION_MODELS_GROUP)
         model_layout = QVBoxLayout(model_group)
         for lbl, model_id in _SPACY_MODEL_DOWNLOAD_CHOICES:
-            cb = self.item_box(InstallItem(InstallKind.SPACY, model_id), lbl)
+            model = NAME_MODELS[model_id]
+            cb = self.item_box(
+                InstallItem(InstallKind.SPACY, model_id), self._label(lbl, model_id, model.size)
+            )
             cb.setToolTip(license_tooltip(self._addons.addon_license(model_id)))
             model_layout.addWidget(cb)
         self.body_layout.addWidget(model_group)
         self.body_layout.addStretch(1)
+
+    @staticmethod
+    def _label(label: str, model_id: str, size: int) -> str:
+        """Return the box label of *model_id*: a download names the bytes it costs.
+
+        A model the app carries needs no size, and its mark comes with the installation check.
+        """
+        if model_id in BUNDLED_NAME_MODELS:
+            return label
+        return txt.model_file_label(label, size)
 
     def pip_packages(self) -> list[str]:
         """Return the pip packages whose box is ticked (spaCy, when it is)."""
@@ -96,6 +112,16 @@ class NameDetectionTab(ScrolledTab):
         tick_enabled(self.checkboxes, self._pending)
         self._pending.clear()
 
-    def mark_installed(self, results: Mapping[InstallItem, bool]) -> None:
-        """Show whether spaCy and which models are importable already, and disable those boxes."""
-        apply_installed(self.checkboxes, self.labels, results)
+    def mark_installed(
+        self, results: Mapping[InstallItem, bool], bundled: frozenset[str] = frozenset()
+    ) -> None:
+        """Show whether spaCy and which models are there already, and disable those boxes.
+
+        A model the app carries is never installed by the teacher, so its box is disabled too.
+        """
+        included = {
+            item
+            for item in self.checkboxes
+            if item.kind is InstallKind.SPACY and item.name in bundled
+        }
+        apply_installed(self.checkboxes, self.labels, results, included)

@@ -37,6 +37,7 @@ from ..domain.anonymization import (
     pattern_problem,
 )
 from ..domain.local_models import PRIVACY_ADDON_ID
+from ..exceptions import ModelMissingError
 from ..messages import log_failure
 from ..texts import dialogs as dlg
 from ..texts import privacy
@@ -547,7 +548,7 @@ class AnonymizerConfigWidget(QWidget):
             )
             self._preview_error.setVisible(True)
             return
-        except OSError:
+        except OSError, ModelMissingError:
             from ._addon_installer_dialog import SpacyModelDownloadDialog  # noqa: PLC0415
 
             needed = self._anonymization.spacy_model_for_language(self._language)

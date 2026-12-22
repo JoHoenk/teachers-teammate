@@ -31,6 +31,6 @@ def tool_model_store() -> InstalledModelFiles:
 
     The adapter is imported here, so a record store does not load it.
     """
-    from .infrastructure.onnx.store import ModelStore  # noqa: PLC0415
+    from .infrastructure.model_files import ModelStore  # noqa: PLC0415
 
     return ModelStore()

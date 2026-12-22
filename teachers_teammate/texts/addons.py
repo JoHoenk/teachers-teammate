@@ -79,6 +79,27 @@ def download_too_large(name: str) -> str:
     )
 
 
+def model_host_unreachable(host: str, error: str) -> str:
+    """Return what an unreachable host says, so the network people know what to allow."""
+    return (
+        f"Could not reach {host}. Check the internet connection, or ask whoever looks after "
+        f"the network to allow {host}. ({error})"
+    )
+
+
+def model_folder_not_writable(folder: str, reason: str) -> str:
+    """Return what a folder a model cannot be saved in says."""
+    return f"The model files cannot be saved in {folder}: {reason}"
+
+
+def model_archive_damaged(name: str) -> str:
+    """Return what an archive that does not hold the model it should says."""
+    return (
+        f"The download of {name} holds no model the app can read, so it was not unpacked. "
+        "Please try again."
+    )
+
+
 def model_pull_failed(reason: str) -> str:
     """Return what a download of a model from the AI server says when it breaks off."""
     return f"Download failed: {reason}"
@@ -320,6 +341,16 @@ def megabytes(done: int, total: int) -> str:
     return f"{done / 1_000_000:.1f} / {total / 1_000_000:.1f} MB"
 
 
+def size_label(size: int) -> str:
+    """Return a model's size the way the Add-ons page writes it: ``"16.3 MB"``."""
+    return f"{size / 1_000_000:.1f} MB"
+
+
+def model_file_label(label: str, size: int) -> str:
+    """Return the box label of a model that is downloaded, with the bytes it costs."""
+    return f"{label}  ({size_label(size)})"
+
+
 # ── The lines an install writes to the log ────────────────────────────────────
 
 LOG_UPDATING = "Installing the add-ons again…"
@@ -347,6 +378,7 @@ def log_ollama_start(model: str) -> str:
 # ── The name detection's extra model ─────────────────────────────────────────
 
 INSTALLED_MARK = "✓ Installed"
+BUNDLED_MARK = "✓ Included"
 
 
 def extra_model_language_unknown(document_language: str) -> str:
@@ -358,6 +390,15 @@ def extra_model_language_unknown(document_language: str) -> str:
     )
 
 
+def fallback_model_missing(model: str, document_language: str, fallback: str) -> str:
+    """Return the warning for a document language whose own model is not downloaded."""
+    return (
+        f"The name detection model '{model}' for {document_language} is not downloaded, so "
+        f"names are hidden with '{fallback}'. Download it under {WHERE_ADDONS} → "
+        f"Name detection: the {document_language} model finds more."
+    )
+
+
 def extra_model_missing(
     model: str, system_language: str, primary: str, document_language: str
 ) -> str:
@@ -365,8 +406,9 @@ def extra_model_missing(
     return (
         f"The extra detection model '{model}' for the language of this "
         f"computer ({system_language}) is not downloaded, so only '{primary}' is "
-        f"used. Download it under Add-ons in the app, or with `python -m spacy "
-        f"download {model}`, to catch names the {document_language} model misses."
+        f"used. Download it under {WHERE_ADDONS} → Name detection, or with "
+        f"`teachers-teammate --download-name-model {model}`, to catch names the "
+        f"{document_language} model misses."
     )
 
 

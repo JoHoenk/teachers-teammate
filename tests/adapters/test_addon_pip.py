@@ -16,7 +16,6 @@ from teachers_teammate.exceptions import AddonInstallError, AddonUpdateError
 from teachers_teammate.messages import (
     Message,
     addon_disk_full,
-    addon_download_failed,
     addon_file_in_use,
     addon_install_failed,
     addon_no_version,
@@ -24,16 +23,29 @@ from teachers_teammate.messages import (
     message_of,
 )
 from teachers_teammate.infrastructure import addon_folder, addon_pip
-from teachers_teammate.infrastructure.addon_pip import (
-    download_spacy_model_subprocess,
-    install_addon_subprocess,
-)
+from teachers_teammate.infrastructure.addon_pip import install_addon_subprocess
 from teachers_teammate.messages import MessageKey
-from teachers_teammate.infrastructure.spacy_models import spacy_model_url
 from teachers_teammate.infrastructure.storage_root import app_data_folder
 from tests.fakes.fake_process import FakeProcess
 
 from ._addon_helpers import _dist_info, _frozen_bundle, _python_314
+
+
+class _FakeProc:
+    """Minimal context-manager stand-in for subprocess.Popen."""
+
+    def __init__(self, returncode: int = 0, stdout_lines: list[str] | None = None) -> None:
+        self.returncode = returncode
+        self.stdout = iter(stdout_lines or [])
+
+    def wait(self) -> None:
+        pass
+
+    def __enter__(self) -> object:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        pass
 
 
 #: The add-on of the OpenAI provider package: an install that needs the network.
@@ -185,100 +197,6 @@ def test_install_addon_subprocess_unknown_addon_raises_key_error(tmp_path: Path)
     """
     with pytest.raises(KeyError):
         install_addon_subprocess("nonexistent", tmp_path / "pkg", lambda _: None)
-
-
-# ── download_spacy_model_subprocess ──────────────────────────────────────────
-
-
-class _FakeProc:
-    """Minimal context-manager stand-in for subprocess.Popen."""
-
-    def __init__(self, returncode: int = 0, stdout_lines: list[str] | None = None) -> None:
-        self.returncode = returncode
-        self.stdout = iter(stdout_lines or [])
-
-    def wait(self) -> None:
-        pass
-
-    def __enter__(self) -> object:
-        return self
-
-    def __exit__(self, *_: object) -> None:
-        pass
-
-
-@pytest.mark.criterion("Language_Model_Download_Downloads_For_My_Language")
-def test_download_spacy_model_uses_spacy_download_mode_flag(tmp_path: Path) -> None:
-    """
-    Given  a spaCy model name and a frozen build
-    When   download_spacy_model_subprocess() is called
-    Then   the subprocess argv includes --_spacy_download_mode and the pinned wheel URL
-    """
-    captured: list[list[str]] = []
-
-    def fake_popen(cmd: list[str], **_kwargs: object) -> object:
-        captured.append(cmd)
-        return _FakeProc()
-
-    with (
-        patch.object(sys, "frozen", True, create=True),
-        patch("subprocess.Popen", side_effect=fake_popen),
-    ):
-        download_spacy_model_subprocess("en_core_web_sm", tmp_path / "pkg", lambda _: None)
-
-    assert len(captured) == 1
-    assert sys.executable == captured[0][0]
-    assert "--_spacy_download_mode" in captured[0]
-    assert spacy_model_url("en_core_web_sm") in captured[0]
-    assert "--target" in captured[0]
-
-
-def test_download_spacy_model_streams_progress_cb(tmp_path: Path) -> None:
-    """
-    Given  the download process emits output lines (frozen build)
-    When   download_spacy_model_subprocess() is called with a progress callback
-    Then   the callback receives each output line
-    """
-    received: list[str] = []
-    proc = _FakeProc(stdout_lines=["Downloading en_core_web_sm\n", "Done\n"])
-
-    with (
-        patch.object(sys, "frozen", True, create=True),
-        patch("subprocess.Popen", return_value=proc),
-    ):
-        download_spacy_model_subprocess("en_core_web_sm", tmp_path / "pkg", received.append)
-
-    assert received == ["Downloading en_core_web_sm\n", "Done\n"]
-
-
-def test_download_spacy_model_raises_on_nonzero_exit(tmp_path: Path) -> None:
-    """
-    Given  the download process exits with a non-zero return code (frozen build)
-    When   download_spacy_model_subprocess() is called
-    Then   RuntimeError carries one sentence, not the exit code
-    """
-    proc = _FakeProc(returncode=1, stdout_lines=["ERROR\n"])
-
-    with (
-        patch.object(sys, "frozen", True, create=True),
-        patch("subprocess.Popen", return_value=proc),
-    ):
-        with pytest.raises(AddonInstallError) as raised:
-            download_spacy_model_subprocess("en_core_web_sm", tmp_path / "pkg", lambda _: None)
-    assert message_of(raised.value) == addon_download_failed()
-
-
-def test_download_spacy_model_raises_oserror_on_bad_target(tmp_path: Path) -> None:
-    """
-    Given  the target packages directory cannot be created (its parent is a file)
-    When   download_spacy_model_subprocess() is called
-    Then   OSError or PermissionError propagates
-    """
-    blocker = tmp_path / "blocker"
-    blocker.write_text("")
-
-    with pytest.raises((OSError, PermissionError)):
-        download_spacy_model_subprocess("en_core_web_sm", blocker / "sub" / "pkg", lambda _: None)
 
 
 # ── install_addon_subprocess Windows branch ──────────────────────────────────
@@ -492,8 +410,8 @@ def test_installed_app_pip_call_carries_the_policy(
     """
     Given  the installed app
     When   an add-on and a spaCy model are installed
-    Then   both pip commands carry the constraints, wheels-only and no cache, and neither
-           upgrades what is there (both install into an empty staging folder)
+    Then   the pip command carries the constraints, wheels-only and no cache, and does not
+           upgrade what is there (it installs into an empty staging folder)
     """
     captured: list[list[str]] = []
 
@@ -513,9 +431,8 @@ def test_installed_app_pip_call_carries_the_policy(
     monkeypatch.setattr(subprocess, "Popen", lambda cmd, **_k: captured.append(cmd) or _Proc())
 
     install_addon_subprocess(PRIVACY_ADDON_ID, tmp_path / "pkg", lambda _: None)
-    download_spacy_model_subprocess("en_core_web_sm", tmp_path / "pkg", lambda _: None)
 
-    assert len(captured) == 2
+    assert len(captured) == 1
     for command in captured:
         assert command[command.index("-c") + 1] == str(frozen_bundle)
         assert "--only-binary" in command

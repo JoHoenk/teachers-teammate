@@ -16,11 +16,11 @@ colorama,0.4.6,BSD-3-Clause,addon,package
 confection,1.3.4,MIT,addon,package
 cryptography,51.0.1,Apache-2.0 OR BSD-3-Clause,bundle,package
 cymem,2.0.16,MIT,addon,package
-de_core_news_sm,3.8.0,MIT,addon,model
+de_core_news_sm,3.8.0,MIT,bundle,model
 distro,1.9.0,Apache-2.0,addon,package
 doc-ori,7330ab70,Apache-2.0,bundle,model
 docstring-parser,0.18.0,MIT,addon,package
-en_core_web_sm,3.8.0,MIT,addon,model
+en_core_web_sm,3.8.0,MIT,bundle,model
 fastavro,1.14.0,MIT,addon,package
 filelock,4.3.3,MIT,addon,package
 filetype,1.2.0,MIT,addon,package
@@ -61,7 +61,7 @@ markupsafe,3.0.4,BSD-3-Clause,addon,package
 mdurl,0.1.2,MIT,bundle,package
 more-itertools,11.2.1,MIT,bundle,package
 murmurhash,1.0.16,MIT,addon,package
-nl_core_news_sm,3.8.0,CC-BY-SA-4.0,addon,model
+nl_core_news_sm,3.8.0,CC-BY-SA-4.0,bundle,model
 numpy,2.5.5,BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0,bundle,package
 nvidia-ml-py,13.615.71,BSD-3-Clause,bundle,package
 ollama,0.6.5,MIT,bundle,package
@@ -78,7 +78,7 @@ ppocr-small-det,28fe5895,Apache-2.0,bundle,model
 ppocr-small-rec,b8f84f0b,Apache-2.0,bundle,model
 preshed,3.0.16,MIT,addon,package
 psutil,7.2.2,BSD-3-Clause,bundle,package
-pt_core_news_sm,3.8.0,CC-BY-SA-4.0,addon,model
+pt_core_news_sm,3.8.0,CC-BY-SA-4.0,bundle,model
 pyasn1,0.6.5,BSD-2-Clause,addon,package
 pyasn1-modules,0.4.2,BSD-2-Clause,addon,package
 pycparser,3.12,BSD-3-Clause,bundle,package
@@ -129,6 +129,6 @@ wasabi,1.1.3,MIT,addon,package
 weasel,1.0.1,MIT,addon,package
 websockets,17.4,BSD-3-Clause,addon,package
 wrapt,2.5.2,BSD-2-Clause,addon,package
-xx_ent_wiki_sm,3.8.0,MIT,addon,model
+xx_ent_wiki_sm,3.8.0,MIT,bundle,model
 xxhash,4.1.0,BSD-2-Clause,addon,package
 zstandard,0.26.0,BSD-3-Clause,addon,package

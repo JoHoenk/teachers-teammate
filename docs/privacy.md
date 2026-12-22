@@ -18,7 +18,7 @@ What the app does with your data:
 
 Where a service is contacted, its own privacy policy applies:
 
-- GitHub (update check):
+- GitHub (update check, and the name detection model you download):
   [privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement)
 - Ollama, and Hugging Face for the models pulled through it:
   [Ollama](https://ollama.com/privacy), [Hugging Face](https://huggingface.co/privacy)

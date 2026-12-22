@@ -5,16 +5,16 @@ from __future__ import annotations
 
 import dataclasses
 from pathlib import Path
-import sys
 from unittest.mock import patch
 import pytest
 from teachers_teammate.domain.setting_values import PreprocessMethod
-from teachers_teammate.composition import inject_addon_packages_dir
 from teachers_teammate.application.run import RunChecks, RunPreflight
+from teachers_teammate.domain.name_models import NAME_MODELS
 from teachers_teammate.domain.output_files import FolderProblem
 from teachers_teammate.domain.requirements import IssueKind, RequirementIssue
 from teachers_teammate.domain.document_texts import document_texts, fix_reading
 from teachers_teammate.domain.text import text_of
+from teachers_teammate.infrastructure.model_files import ModelStore
 from teachers_teammate.messages import check_cannot_connect, detail
 from teachers_teammate.run_rules import ollama_models
 from teachers_teammate.texts.issues import issue_text
@@ -1036,41 +1036,42 @@ def test_a_chosen_second_name_model_that_is_missing_is_asked_for_too(tmp_path: P
 # ── What is sent for this file ─────────────────────────────────────────────────
 
 
+def _name_model_in_the_store(store: ModelStore, name: str) -> None:
+    """Put a name-detection model's files in *store*, as a download leaves them."""
+    from teachers_teammate.domain.local_models import MODEL_MARKER  # noqa: PLC0415
+
+    model = NAME_MODELS[name]
+    folder = store.folder(model)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "meta.json").write_text(f'{{"name": "{model.repo}"}}\n', encoding="utf-8")
+    (folder / MODEL_MARKER).write_text(model.revision, encoding="utf-8")
+
+
 @pytest.mark.criterion("Language_Model_Download_Used_Without_A_Restart")
-def test_a_spacy_model_downloaded_while_the_app_runs_is_found_at_once(tmp_path: Path) -> None:
+def test_a_name_model_downloaded_while_the_app_runs_is_found_at_once(tmp_path: Path) -> None:
     """
-    Given  an app that is running with spaCy in its add-on folder and no German model, so name
-           detection is reported as not downloaded
-    When   the model arrives in that folder and the add-on folder is injected again (what the
-           install round does after a download)
+    Given  an app that is running with no German name model, so name detection is reported as
+           not downloaded
+    When   the model's files arrive in the model store (what the install round's download leaves)
     Then   name detection is available and the requirement check no longer asks for the model,
            without a restart
     """
-    packages = tmp_path / "packages"
-    (packages / "spacy").mkdir(parents=True)
-    svc = _make_svc()
+    store = ModelStore(tmp_path / "models")
+    svc = _make_svc(model_store=store, addons=FakeAddonPackages())
     cfg = _ollama_config(tmp_path, language="German")
-    original = sys.path.copy()
-    try:
-        with patch(
-            "teachers_teammate.infrastructure.addon_folder.app_data_folder",
-            return_value=tmp_path,
-        ):
-            inject_addon_packages_dir()
-            assert not svc.anonymization.anonymizer_available("German")
-            assert [issue.kind for issue in svc.run_checks._name_detection_issues(cfg)] == [
-                IssueKind.NAME_DETECTION_MISSING
-            ]
 
-            (packages / "de_core_news_sm").mkdir()
-            inject_addon_packages_dir()
-            # What the install round does after a download.
-            svc.anonymization.forget_installed_models()
+    with patch("teachers_teammate.application.anonymization.find_spec", return_value=object()):
+        assert not svc.anonymization.anonymizer_available("German")
+        assert [issue.kind for issue in svc.run_checks._name_detection_issues(cfg)] == [
+            IssueKind.NAME_DETECTION_MISSING
+        ]
 
-            assert svc.anonymization.anonymizer_available("German")
-            assert svc.run_checks._name_detection_issues(cfg) == []
-    finally:
-        sys.path[:] = original
+        _name_model_in_the_store(store, "de_core_news_sm")
+        # What the install round does after a download.
+        svc.anonymization.forget_installed_models()
+
+        assert svc.anonymization.anonymizer_available("German")
+        assert svc.run_checks._name_detection_issues(cfg) == []
 
 
 # ── Text recognition switched off ────────────────────────────────────────────

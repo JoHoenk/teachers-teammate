@@ -19,7 +19,7 @@ from teachers_teammate.infrastructure.ollama_client import (
     WARMUP_PROMPT,
     OllamaClient,
 )
-from teachers_teammate.infrastructure.onnx.store import ModelStore
+from teachers_teammate.infrastructure.model_files import ModelStore
 from teachers_teammate.infrastructure.ppocr.detect import DetectorSettings
 from teachers_teammate.messages import MessageKey, detail, message_of
 from tools.evaluation.run.measure import ServerProbe

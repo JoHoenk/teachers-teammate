@@ -37,6 +37,7 @@ from ...domain.model_fit import (
     writing_picks,
 )
 from ...domain.model_tags import normalize_tag
+from ...domain.name_models import BUNDLED_NAME_MODELS, NAME_MODELS
 from ...domain.ocr_engines import EngineInfo, engine_info, replacement_of
 from ...domain.ollama_address import ServerLocator
 from ...domain.ollama_discovery import OllamaState
@@ -523,6 +524,12 @@ def _names_plan(
     return {"anonymizer_secondary_model": chosen}, batch, [step], True
 
 
+def _name_model_gb(model: str) -> float | None:
+    """Return the download size (GB) of the name-detection model *model*, or ``None``."""
+    pinned = NAME_MODELS.get(model)
+    return None if pinned is None else pinned.size / 1_000_000_000
+
+
 def extra_names_model(answers: SetupAnswers, facts: SetupFacts) -> str:
     """Return the extra language's model, or ``""`` when none was chosen or it is the main one."""
     extra = answers.extra_names_model.strip()
@@ -548,29 +555,7 @@ def _downloads_plan(
                 kind=DownloadKind.PACKAGE, name=facts.missing_package, stage=Stage.CORRECTION
             )
         )
-    wanted_models = [facts.spacy_model, *extra_models] if names_wanted else []
-    missing_models = [
-        model
-        for model in wanted_models
-        if (
-            not facts.name_detection
-            if model == facts.spacy_model
-            else model not in facts.installed_spacy_models
-        )
-    ]
-    if missing_models and not facts.spacy_installed:
-        downloads.append(
-            PlannedDownload(kind=DownloadKind.PACKAGE, name="spacy", stage=STAGE_ANONYMIZATION)
-        )
-    for model in missing_models:
-        downloads.append(
-            PlannedDownload(
-                kind=DownloadKind.SPACY_MODEL,
-                name=model,
-                stage=STAGE_ANONYMIZATION,
-                extra=model != facts.spacy_model,
-            )
-        )
+    downloads += _name_model_downloads(facts, names_wanted=names_wanted, extra_models=extra_models)
     proposed = [(reading_tag, Stage.OCR)]
     if local_proofreading:
         proposed.append((correction_model, Stage.CORRECTION))
@@ -590,6 +575,40 @@ def _downloads_plan(
             )
         )
     return downloads
+
+
+def _name_model_downloads(
+    facts: SetupFacts, *, names_wanted: bool, extra_models: Sequence[str]
+) -> list[PlannedDownload]:
+    """Return the spaCy package and the name-model files a plan installs, in their order."""
+    wanted = [facts.spacy_model, *extra_models] if names_wanted else []
+    missing = [
+        model
+        for model in wanted
+        if model not in BUNDLED_NAME_MODELS
+        and (
+            not facts.name_detection
+            if model == facts.spacy_model
+            else model not in facts.installed_spacy_models
+        )
+    ]
+    if not missing:
+        return []
+    downloads = []
+    if not facts.spacy_installed:
+        downloads.append(
+            PlannedDownload(kind=DownloadKind.PACKAGE, name="spacy", stage=STAGE_ANONYMIZATION)
+        )
+    return downloads + [
+        PlannedDownload(
+            kind=DownloadKind.SPACY_MODEL,
+            name=model,
+            stage=STAGE_ANONYMIZATION,
+            size_gb=_name_model_gb(model),
+            extra=model != facts.spacy_model,
+        )
+        for model in missing
+    ]
 
 
 def build_setup_plan(
@@ -643,19 +662,22 @@ def build_setup_plan(
     batch.update(names_batch)
     steps += names_steps
 
+    # An extra language's model is downloaded only when the teacher chose it: the automatic
+    # extra skips its pass while the model is missing, so nothing has to be fetched for it.
+    saved_extra = names_settings.get("anonymizer_secondary_model")
     downloads = _downloads_plan(
         facts,
         names_wanted=names_wanted,
-        extra_models=[extra_names_model(answers, facts)] if names_settings else [],
+        extra_models=(
+            [extra_names_model(answers, facts)]
+            if saved_extra is not None and saved_extra != SECONDARY_MODEL_AUTO
+            else []
+        ),
         reading_tag=reading_tag,
         correction_model=model,
         place=place,
     )
-    needed_gb = sum(
-        download.size_gb or 0.0
-        for download in downloads
-        if download.kind is DownloadKind.OLLAMA_MODEL and download.possible
-    )
+    needed_gb = _needed_gb(downloads)
     return SetupPlan(
         settings=settings,
         batch=batch,
@@ -666,6 +688,15 @@ def build_setup_plan(
         display_anonymized=True if answers.hide_names else None,
         needed_gb=needed_gb,
         free_disk_gb=facts.free_disk_gb,
+    )
+
+
+def _needed_gb(downloads: Sequence[PlannedDownload]) -> float:
+    """Return the gigabytes the Ollama models of *downloads* still need."""
+    return sum(
+        download.size_gb or 0.0
+        for download in downloads
+        if download.kind is DownloadKind.OLLAMA_MODEL and download.possible
     )
 
 

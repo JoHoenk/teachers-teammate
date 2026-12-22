@@ -9,7 +9,7 @@ import zipfile
 
 import pytest
 
-from teachers_teammate.domain.name_models import SPACY_MODEL_PINS
+from teachers_teammate.domain.name_models import BUNDLED_NAME_MODELS, NAME_MODELS
 from tools.licenses import inventory
 
 #: A lock in pip-compile's shape: a header, pins, and ``# via`` in both of its forms.
@@ -341,17 +341,23 @@ def test_collect_names_the_package_it_could_not_read() -> None:
         inventory.collect([inventory.Row("broken", "1.0", "", "addon")], fetch)
 
 
-def test_spacy_models_are_addon_rows_at_their_pinned_version() -> None:
+def test_name_models_are_rows_at_their_pinned_version() -> None:
     """
-    Given  the models the app offers
+    Given  the name-detection models the app offers
     When   the tool works out its rows
-    Then   each is an add-on row of kind model, at the version the app pins
+    Then   the five the app carries are bundle rows, the French download an add-on row, all of
+           kind model and at the version the app pins
     """
-    rows = inventory.spacy_rows()
+    rows = {row.component: row for row in inventory.spacy_rows()}
 
-    assert [row.component for row in rows] == list(SPACY_MODEL_PINS)
-    assert [row.version for row in rows] == list(SPACY_MODEL_PINS.values())
-    assert {(row.scope, row.kind) for row in rows} == {("addon", "model")}
+    assert list(rows) == list(NAME_MODELS)
+    assert {row.version for row in rows.values()} == {NAME_MODELS[name].revision for name in rows}
+    assert {name for name, row in rows.items() if row.scope == "bundle"} == set(BUNDLED_NAME_MODELS)
+    assert {row.scope for row in rows.values()} == {"bundle", "addon"}
+    assert {row.kind for row in rows.values()} == {"model"}
+    assert {row.license for row in rows.values()} == {
+        model.licence for model in NAME_MODELS.values()
+    }
 
 
 def test_collect_reads_a_spacy_model_license_from_its_meta_json() -> None:

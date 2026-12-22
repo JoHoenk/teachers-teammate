@@ -374,11 +374,15 @@ class RunActivity(Protocol):
 class InstalledModelFiles(Protocol):
     """What a reader and a page preparation ask of the model files: is a model there, and where.
 
-    ``onnx/store.py:ModelStore`` realises it.
+    ``model_files.py:ModelStore`` realises it.
     """
 
     def is_installed(self, model: LocalModel) -> bool:
         """Return whether every file of *model* is there."""
+        ...
+
+    def folder_of(self, model: LocalModel) -> Path:
+        """Return the folder *model* is installed in: what a model's own loader is handed."""
         ...
 
     def file(self, model: LocalModel, name: str) -> Path:
@@ -387,13 +391,34 @@ class InstalledModelFiles(Protocol):
 
 
 class ModelFiles(Protocol):
-    """What a run asks of the model files the app carries: which of a set are not there.
+    """What a run and an install ask of the model files: which are not there, and fetching them.
 
-    ``onnx/store.py:ModelStore`` realises it.
+    ``model_files.py:ModelStore`` realises it.
     """
 
     def missing(self, models: Iterable[LocalModel]) -> list[LocalModel]:
         """Return the models of *models* that are not installed."""
+        ...
+
+    def is_installed(self, model: LocalModel) -> bool:
+        """Return whether every file of *model* is there."""
+        ...
+
+    def download(
+        self,
+        models: Iterable[LocalModel],
+        *,
+        on_progress: Callable[[int, int], None] | None = None,
+        cancel: threading.Event | None = None,
+    ) -> None:
+        """Download what is missing of *models*, checking every file.
+
+        ``on_progress(done, total)`` reports the bytes over the whole call.
+
+        Raises:
+            ModelDownloadCancelledError: when *cancel* is set.
+            ModelDownloadError: for any other failure, with a sentence a teacher can act on.
+        """
         ...
 
 
@@ -515,10 +540,6 @@ class NameModels(Protocol):
 
     def anonymizer(self, language: str, config: AnonymizerConfig | None = None) -> NameHider:
         """Return an anonymizer for *language*, loaded from the models *config* names."""
-        ...
-
-    def install(self, model: str, target: Path, progress: Callable[[str], None]) -> None:
-        """Download *model* into *target*, reporting *progress* as it goes."""
         ...
 
 

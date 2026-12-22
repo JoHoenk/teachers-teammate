@@ -92,20 +92,20 @@ class _FakePipThread(FakeJobThread):
         self.packages = packages
 
 
-class _FakeSpacyThread(FakeJobThread):
-    """Reports a downloaded spaCy model at once."""
+class _FakeModelThread(FakeJobThread):
+    """Reports a downloaded name-detection model at once."""
 
-    def __init__(self, _service: Any, model: str, _target: Any) -> None:
-        super().__init__(model)
-        self.model = model
+    def __init__(self, _service: Any, models: list[str]) -> None:
+        super().__init__(models)
+        self.models = models
 
     def report(self) -> None:
-        item = f"spacy:{self.model}"
+        item = f"spacy:{self.models[0]}"
         _Script.order.append(item)
         if _fails(item):
             self.finished_err.emit(_Script.fail_with)
             return
-        self.finished_ok.emit(None)
+        self.finished_ok.emit(self.models)
 
 
 class _FakePullThread(FakeJobThread):
@@ -162,7 +162,7 @@ def fake_threads(monkeypatch) -> type[_Script]:
     _Script.fail_item = ""
     monkeypatch.setattr(_install_round, "_PipInstallThread", _FakePipThread)
     monkeypatch.setattr(_install_round, "_AddonUpdateThread", _FakeUpdateThread)
-    monkeypatch.setattr(_install_round, "ModelDownloadThread", _FakeSpacyThread)
+    monkeypatch.setattr(_install_round, "ModelDownloadThread", _FakeModelThread)
     monkeypatch.setattr(_install_round, "OllamaPullThread", _FakePullThread)
     return _Script
 
@@ -172,7 +172,7 @@ def _round(manager: Any = None) -> tuple[InstallRound, _Service]:
     service = _Service()
     services = services_of(service)
     return (
-        InstallRound(services.addons, services.anonymization, services.ollama, manager),
+        InstallRound(services.addons, services.ollama, manager),
         service,
     )
 
@@ -302,14 +302,14 @@ def test_a_round_installs_pip_then_spacy_then_pulls(qtbot, fake_threads) -> None
 
 
 @pytest.mark.criterion("Runtime_Addon_Installation_Installs_Without_A_Terminal")
-def test_the_packages_dir_is_injected_after_pip_and_after_spacy(
+def test_the_packages_dir_is_injected_after_pip_and_not_after_a_model(
     qtbot, fake_threads, monkeypatch
 ) -> None:
     """
-    Given  a round that installs a package and then a spaCy model
+    Given  a round that installs a package and then a name-detection model
     When   each step finishes
-    Then   the add-on packages directory is put on sys.path both times, so the new
-           package is importable before the next step uses it
+    Then   only the package puts the add-on folder on sys.path, so it is importable before the
+           next step uses it; a model is a folder spaCy is handed, not a package
     """
     round_, service = _round()
     injected: list[bool] = []
@@ -321,7 +321,7 @@ def test_the_packages_dir_is_injected_after_pip_and_after_spacy(
 
     round_.start(packages=["spacy"], spacy_models=["en_core_web_sm"])
 
-    assert injected == [True, True]
+    assert injected == [True]
 
 
 def test_nothing_to_do_starts_nothing(qtbot, fake_threads) -> None:
@@ -636,7 +636,7 @@ def _signals(cls: type[QObject]) -> dict[str, str]:
     [
         (_FakePipThread, _install_round, "_PipInstallThread"),
         (_FakeUpdateThread, _install_round, "_AddonUpdateThread"),
-        (_FakeSpacyThread, _download_jobs, "ModelDownloadThread"),
+        (_FakeModelThread, _download_jobs, "ModelDownloadThread"),
         (_FakePullThread, _download_jobs, "OllamaPullThread"),
     ],
 )
@@ -654,11 +654,11 @@ def test_each_fake_thread_declares_the_signals_of_the_real_one(
     assert _signals(fake) == _signals(real)
 
 
-def test_a_round_with_two_spacy_models_downloads_both_with_the_real_thread(
+def test_a_round_with_two_name_models_downloads_both_with_the_real_thread(
     qtbot, monkeypatch
 ) -> None:
     """
-    Given  a round with two spaCy models, the real download thread and a patched download
+    Given  a round with two name-detection models, the real download thread and a patched download
     When   the round runs
     Then   both models are downloaded one after the other and the round ends, not running
            (the slot of the first model's end once took an argument the signal never had, and
@@ -668,11 +668,12 @@ def test_a_round_with_two_spacy_models_downloads_both_with_the_real_thread(
 
     round_, service = _round()
 
-    def _download(model: str, _target: Any, log: Any) -> None:
-        downloaded.append(model)
-        log(f"Successfully installed {model}")
+    def _download(models: Any, on_progress: Any = None, cancel: Any = None) -> None:
+        downloaded.extend(models)
+        if on_progress is not None:
+            on_progress(1, 1)
 
-    service.download_spacy_model = _download
+    service.download_name_models = _download
     seen = _record(round_)
 
     with qtbot.waitSignal(round_.finished, timeout=5000):

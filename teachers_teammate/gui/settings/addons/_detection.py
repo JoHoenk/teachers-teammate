@@ -27,6 +27,8 @@ class DetectedAddons:
     installed: dict[InstallItem, bool] = field(default_factory=dict)
     model_sizes: dict[str, int] = field(default_factory=dict)
     """Downloaded bytes per Ollama model, for the tree's Size column."""
+    bundled: frozenset[str] = frozenset()
+    """The name-detection models the app carries itself: their rows say *included*."""
 
 
 def detect_installed(
@@ -51,4 +53,8 @@ def detect_installed(
     # Classify models here (the result is cached by the service) so the GUI thread
     # never blocks on show() requests; the dialog reads the cache afterwards.
     recommendations.classify_ollama_models(list(models), ollama_url)
-    return DetectedAddons(installed=status, model_sizes=ollama.list_ollama_model_sizes(ollama_url))
+    return DetectedAddons(
+        installed=status,
+        model_sizes=ollama.list_ollama_model_sizes(ollama_url),
+        bundled=addons.bundled_name_models(),
+    )

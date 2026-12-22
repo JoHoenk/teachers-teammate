@@ -44,7 +44,7 @@ from teachers_teammate.composition import build_app_services
 from teachers_teammate.gui import _dialogs, _handles
 from teachers_teammate.gui._app_bootstrap import create_app
 from teachers_teammate.gui.composition import build_main_window
-from teachers_teammate.infrastructure.onnx.store import MODELS_DIR_ENV
+from teachers_teammate.infrastructure.model_files import MODELS_DIR_ENV
 from teachers_teammate.domain.output_files import DOCX_SUFFIX
 from teachers_teammate.texts import issues as issues_text
 from tests.conftest import models_store, skip_no_page_models, skip_no_reader_models

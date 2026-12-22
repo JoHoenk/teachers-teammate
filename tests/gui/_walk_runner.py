@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from teachers_teammate.infrastructure.onnx.store import MODELS_DIR_ENV
+from teachers_teammate.infrastructure.model_files import MODELS_DIR_ENV
 from tests.conftest import models_store
 from tests.e2e._walk import WALK_S
 

@@ -1,11 +1,12 @@
-"""One round of installs: pip packages, then spaCy models, then Ollama pulls.
+"""One round of installs: pip packages, then name-detection models, then Ollama pulls.
 
 The Add-ons page and the Setup Assistant both install through this object, so the order, the
 log lines and the rule about closing the window are the same in both places.
 
-pip and spaCy run here and must finish before their window closes (a new package has to be
-importable before anything uses it); the pulls are handed to the main window's
-``PullManager`` and go on after the window has closed.
+pip runs here and must finish before its window closes (a new package has to be importable
+before anything uses it), and so does a model download, which is a folder spaCy reads at the
+start of a run; the pulls are handed to the main window's ``PullManager`` and go on after the
+window has closed.
 """
 
 from __future__ import annotations
@@ -19,12 +20,12 @@ from ..application.ai_resources import AddonService
 from ..domain.install_item import UPDATE_ADDONS_ITEM, InstallItem, InstallKind
 from ..messages import Message
 from ..texts import addons as txt
-from ._download_jobs import ModelDownloadThread, OllamaPulls, OllamaPullThread, SpacyDownloads
+from ._download_jobs import ModelDownloadThread, OllamaPulls, OllamaPullThread
 from ._long_job import Failure, LongJobThread, reason_text
 
-#: The phases :meth:`InstallRound.abort` can stop: the pulls.  pip and the spaCy model download
-#: run to their end once started.
-_ABORTABLE_PHASES = (InstallKind.OLLAMA,)
+#: The phases :meth:`InstallRound.abort` can stop: the pulls, and a model file download.  pip
+#: runs to its end once it started, because a half installed package is no package at all.
+_ABORTABLE_PHASES = (InstallKind.SPACY, InstallKind.OLLAMA)
 
 
 class _PullManager(Protocol):
@@ -79,16 +80,17 @@ class _AddonUpdateThread(LongJobThread):
 
 
 class InstallRound(QObject):
-    """One round of installs: pip packages, spaCy models, Ollama pulls.
+    """One round of installs: pip packages, name-detection models, Ollama pulls.
 
-    pip and spaCy run here and must finish before their window closes (a new package has to be
-    importable before anything uses it); the pulls are handed to the main window's
-    PullManager and go on after the window has closed.
+    pip runs here and must finish before its window closes (a new package has to be importable
+    before anything uses it), and so does a model download, which a run reads from its folder;
+    the pulls are handed to the main window's PullManager and go on after the window has closed.
     """
 
     log_line = Signal(str)
     item_started = Signal(object)  # InstallItem: the step that just began
     item_done = Signal(object)  # InstallItem: the step that finished
+    model_progress = Signal(float, float)  # bytes done, bytes total of a model download
     pull_progress = Signal(str, float, float)  # status, bytes done, bytes total
     finished = Signal(bool)  # True when anything was installed or pulled
     failed = Signal(object, str)  # InstallItem, message
@@ -96,14 +98,12 @@ class InstallRound(QObject):
     def __init__(
         self,
         addons: AddonService,
-        anonymization: SpacyDownloads,
         ollama: OllamaPulls,
         pull_manager: _PullManager | None = None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
         self._addons = addons
-        self._anonymization = anonymization
         self._ollama = ollama
         self._pull_manager = pull_manager  # owned by MainWindow; outlives this round
         self._pull_connected = False  # subscribed to the pull manager's signals
@@ -166,7 +166,7 @@ class InstallRound(QObject):
             self._after_spacy()
 
     def busy(self) -> bool:
-        """True while pip or a spaCy model download runs: their window must not close yet."""
+        """True while pip or a model download runs: their window must not close yet."""
         return (
             self._phase in (InstallKind.UPDATE, InstallKind.PACKAGE, InstallKind.SPACY)
             and self._thread is not None
@@ -180,8 +180,8 @@ class InstallRound(QObject):
     def can_abort(self) -> bool:
         """True while Abort would stop something: a pull, here or one this page follows.
 
-        pip and the spaCy model download run to their end once started; the page shows Abort
-        only where it does something.
+        A model download stops between two chunks, and nothing half downloaded is kept; pip
+        runs to its end once started, so the page shows Abort only where it does something.
         """
         if self._running:
             return self._phase in _ABORTABLE_PHASES
@@ -192,7 +192,7 @@ class InstallRound(QObject):
         return self._pull_connected and self._pull_manager.is_active
 
     def abort(self) -> None:
-        """Stop the pulls; a pip install or spaCy download cannot be stopped once it runs."""
+        """Stop the pulls and the model download; a pip install cannot be stopped once it runs."""
         if not self.can_abort():
             return
         if self._pull_manager is not None:
@@ -272,18 +272,22 @@ class InstallRound(QObject):
         self.log_line.emit(txt.log_spacy_start(model))
         self._phase = InstallKind.SPACY
         self._begin(InstallItem(InstallKind.SPACY, model))
-        thread = ModelDownloadThread(self._anonymization, model, self._addons.addon_packages_dir())
-        thread.log_line.connect(self.log_line)
+        thread = ModelDownloadThread(self._addons, [model])
+        thread.progress.connect(self._on_model_progress)
         thread.finished_ok.connect(self._on_spacy_done)
         thread.finished_err.connect(self._on_error)
         self._thread = thread
         thread.start()
 
+    def _on_model_progress(self, payload: object) -> None:
+        """Re-send one progress report of a model download this round runs itself."""
+        done, total = cast("tuple[float, float]", payload)
+        self.model_progress.emit(done, total)
+
     def _on_spacy_done(self) -> None:
         self.log_line.emit(txt.LOG_SPACY_DONE)
         self.item_done.emit(self._current)
         self._installed_any = True
-        self._addons.make_importable()
         self._spacy_models = self._spacy_models[1:]
         if self._spacy_models:
             self._start_spacy()

@@ -49,6 +49,9 @@ _RENDERERS: dict[MessageKey, Callable[..., str]] = {
     MessageKey.DOWNLOAD_CANCELLED: _constant(addons.DOWNLOAD_CANCELLED),
     MessageKey.DOWNLOAD_DAMAGED: addons.download_damaged,
     MessageKey.DOWNLOAD_TOO_LARGE: addons.download_too_large,
+    MessageKey.MODEL_HOST_UNREACHABLE: addons.model_host_unreachable,
+    MessageKey.MODEL_FOLDER_NOT_WRITABLE: addons.model_folder_not_writable,
+    MessageKey.MODEL_ARCHIVE_DAMAGED: addons.model_archive_damaged,
     MessageKey.MODELS_NOT_DOWNLOADED: addons.models_not_downloaded,
     MessageKey.READER_MODEL_MISMATCH: addons.reader_model_mismatch,
     MessageKey.PACKAGE_NOT_INSTALLED: addons.package_not_installed,
@@ -123,6 +126,7 @@ _RENDERERS: dict[MessageKey, Callable[..., str]] = {
     MessageKey.EVALUATION_NEEDS_CORRECTION: _constant(run.EVALUATION_NEEDS_CORRECTION),
     MessageKey.PERSONAL_INFO_NOT_REMOVED: run.personal_info_not_removed,
     MessageKey.ANONYMIZER_EXTRA_MODEL_MISSING: addons.extra_model_missing,
+    MessageKey.ANONYMIZER_FALLBACK_MODEL: addons.fallback_model_missing,
     MessageKey.ANONYMIZER_EXTRA_MODEL_UNKNOWN: addons.extra_model_language_unknown,
     # ── What a run says about a stored review and its own output ──────────────
     MessageKey.REVIEW_DOES_NOT_FIT: _constant(warnings.REVIEW_DOES_NOT_FIT),

@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 import pytest
 
-from teachers_teammate.infrastructure.onnx.store import ModelStore
+from teachers_teammate.infrastructure.model_files import ModelStore
 from teachers_teammate.infrastructure.preprocessing import auto
 from teachers_teammate.infrastructure.preprocessing.page_models import PageModels
 from teachers_teammate.infrastructure.preprocessing.steps import StepContext, StepResult

@@ -93,7 +93,6 @@ class AddonsPage(SettingsPageBase):
         # The install round does the work; the status pane shows it and the page follows it.
         self._round = InstallRound(
             context.addons,
-            context.anonymization,
             context.ollama,
             context.pull_manager,
             self,
@@ -252,7 +251,7 @@ class AddonsPage(SettingsPageBase):
         """Hand what is installed to every tab, then tick what a deep link asked for."""
         self.status.set_idle(txt.ADDONS_DETECTED)
         self.providers.mark_installed(detected.installed)
-        self.name_detection.mark_installed(detected.installed)
+        self.name_detection.mark_installed(detected.installed, detected.bundled)
         self.ollama_models.mark_installed(detected)
         self._installed_ready = True
         self._tick_pending()

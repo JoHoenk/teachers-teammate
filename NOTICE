@@ -113,6 +113,14 @@ algorithms of PaddleOCR (Apache-2.0, https://github.com/PaddlePaddle/PaddleOCR).
 source code is included in this product. The model files the reader runs are third-party
 components; their attribution and license text are in the third-party license report.
 
+Name-detection models
+---------------------
+The spaCy models that recognise people's names in English, German, Dutch, Portuguese and any
+language without a model of its own (the multilingual one) are bundled third-party components;
+their license texts and the attribution of the corpora they were trained on are in the
+third-party license list. The French model is not bundled: the app downloads it from spaCy's
+GitHub releases on the teacher's click, and its license is shown before the download.
+
 Installer artifacts
 -------------------
 Third-party code embedded in the platform installers (e.g. the NSIS stub in the

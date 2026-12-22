@@ -11,14 +11,6 @@ import pytest
 from teachers_teammate import frozen_entry
 
 
-def _pip_modules(pip_main: MagicMock) -> dict[str, MagicMock]:
-    """Return stand-ins for the pip modules the spaCy download mode imports."""
-    names = ("pip", "pip._internal", "pip._internal.cli", "pip._internal.cli.main")
-    modules = {name: MagicMock() for name in names}
-    modules["pip._internal.cli.main"].main = pip_main
-    return modules
-
-
 @pytest.mark.parametrize(
     "mode",
     [
@@ -26,16 +18,14 @@ def _pip_modules(pip_main: MagicMock) -> dict[str, MagicMock]:
         "--_addon_smoke_test",
         "--_forget_keys",
         "--_set_update_check",
-        "--_spacy_download_mode",
     ],
 )
 def test_a_helper_mode_leaves_the_add_on_folder_alone(
     mode: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    Given  the app started as a helper: a smoke test, the key cleaner of the uninstaller, the
-           update-check switch of the installer, or the spaCy model download that an install
-           runs with its own staging folder
+    Given  the app started as a helper: a smoke test, the key cleaner of the uninstaller, or the
+           update-check switch of the installer
     When   the entry point dispatches it
     Then   the folder is not prepared (a helper must not delete the staging folder of the
            install that started it, nor apply packages the app has loaded), but it is injected
@@ -46,14 +36,12 @@ def test_a_helper_mode_leaves_the_add_on_folder_alone(
     frozen_modes.run_addon_smoke_test.return_value = 0
     frozen_modes.forget_keys.return_value = 0
     frozen_modes.set_update_check.return_value = 0
-    pip_main = MagicMock(return_value=0)
     monkeypatch.setattr(sys, "argv", ["teachers-teammate", mode, str(tmp_path / "arg"), "--extra"])
 
     with (
         patch("teachers_teammate.infrastructure.addon_staging.prepare_packages_dir", prepare),
         patch("teachers_teammate.infrastructure.addon_imports.inject_packages_dir", inject),
         patch.dict(sys.modules, {"teachers_teammate.frozen_modes": frozen_modes}),
-        patch.dict(sys.modules, _pip_modules(pip_main)),
     ):
         assert frozen_entry.main() == 0
 

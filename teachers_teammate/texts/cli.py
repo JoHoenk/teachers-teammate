@@ -83,6 +83,18 @@ NOTHING_TO_DOWNLOAD = (
     "The built-in reader and the page models come with the app: there is nothing to download. "
     "A source checkout fetches them with tools/build/fetch_models.py."
 )
+HELP_DOWNLOAD_NAME_MODEL = (
+    "Download one name-detection model the app does not carry, then exit. The models of "
+    "English, German, Dutch, Portuguese and every language without one of its own come with "
+    "the app."
+)
+
+
+def name_model_downloaded(model: str) -> str:
+    """Return what ``--download-name-model`` says once the model is in place."""
+    return f"The name-detection model '{model}' is downloaded."
+
+
 HELP_LANGUAGE = "Language passed to the OCR vision model."
 HELP_PREPROCESS_METHOD = (
     "Image preparation: auto (default; looks at each page and straightens, turns and "

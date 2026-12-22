@@ -105,6 +105,7 @@ from .infrastructure.input_provider_factory import first_page_image
 from .infrastructure.key_facts import MachineKeyFacts
 from .infrastructure.llm_factory import LlmFactoryProviders, build_llm
 from .infrastructure.model_connections import LlmBuilder, ModelConnections
+from .infrastructure.model_files import ModelStore
 from .infrastructure.ocr_formats import OcrOutputPostprocessor
 from .infrastructure.ocr_processor import OllamaOCRProcessor
 from .infrastructure.ollama_client import OllamaClient
@@ -112,7 +113,6 @@ from .infrastructure.ollama_discovery import OllamaDiscovery
 from .infrastructure.ollama_host import ollama_server
 from .infrastructure.ollama_install import OllamaProgramOnDisk
 from .infrastructure.ollama_server_client import OllamaServerClient
-from .infrastructure.onnx.store import ModelStore
 from .infrastructure.option_mark_store import OptionMarkStore
 from .infrastructure.pip_addons import PipAddons
 from .infrastructure.ppocr.engine import PpOcrProcessor
@@ -457,6 +457,7 @@ def _parts(
     locate = ollama_server
     servers = ollama.service(locate)
     keys = ApiKeys(CredentialStore(), os.environ.get)
+    model_store = files.models or ModelStore()
     return _Parts(
         keys=keys,
         online=online,
@@ -464,7 +465,7 @@ def _parts(
         result_cache=overrides.result_cache or _result_folders(),
         writer=overrides.writer or OutputFiles(),
         work_store=overrides.work_store or TeacherWorkStore(resolve_data_folder("work")),
-        model_store=files.models or ModelStore(),
+        model_store=model_store,
         keep_awake=(
             power.default_keep_awake()
             if isinstance(overrides.keep_awake, _OwnComputer)
@@ -474,7 +475,7 @@ def _parts(
         hardware=overrides.hardware or SystemHardwareProbe(),
         addons=files.addons or PipAddons(),
         settings=files.settings or TomlSettingsFile(),
-        names=SpacyModels(),
+        names=SpacyModels(model_store),
         speed_store=files.speed or FileSpeedStore(),
         locate=locate,
     )
@@ -572,6 +573,7 @@ def _addons(
         models=models,
         anonymization=anonymization,
         packages=parts.addons,
+        model_files=parts.model_store,
     )
 
 

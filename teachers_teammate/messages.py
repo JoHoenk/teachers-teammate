@@ -53,6 +53,9 @@ class MessageKey(StrEnum):
     DOWNLOAD_CANCELLED = "download_cancelled"
     DOWNLOAD_DAMAGED = "download_damaged"
     DOWNLOAD_TOO_LARGE = "download_too_large"
+    MODEL_HOST_UNREACHABLE = "model_host_unreachable"
+    MODEL_FOLDER_NOT_WRITABLE = "model_folder_not_writable"
+    MODEL_ARCHIVE_DAMAGED = "model_archive_damaged"
     MODELS_NOT_DOWNLOADED = "models_not_downloaded"
     READER_MODEL_MISMATCH = "reader_model_mismatch"
     PACKAGE_NOT_INSTALLED = "package_not_installed"
@@ -135,6 +138,7 @@ class MessageKey(StrEnum):
     PERSONAL_INFO_NOT_REMOVED = "personal_info_not_removed"
     ANONYMIZER_EXTRA_MODEL_MISSING = "anonymizer_extra_model_missing"
     ANONYMIZER_EXTRA_MODEL_UNKNOWN = "anonymizer_extra_model_unknown"
+    ANONYMIZER_FALLBACK_MODEL = "anonymizer_fallback_model"
 
     # ── What a run says about a stored review and its own output ──────────────────
     REVIEW_DOES_NOT_FIT = "review_does_not_fit"
@@ -526,6 +530,21 @@ def download_too_large(name: str) -> Message:
     return Message(MessageKey.DOWNLOAD_TOO_LARGE, {"name": name})
 
 
+def model_host_unreachable(host: str, error: str) -> Message:
+    """Return what a download says about a host it could not reach."""
+    return Message(MessageKey.MODEL_HOST_UNREACHABLE, {"host": host, "error": error})
+
+
+def model_folder_not_writable(folder: Path, reason: Message) -> Message:
+    """Return what a download says about a folder it cannot write its files in."""
+    return Message(MessageKey.MODEL_FOLDER_NOT_WRITABLE, {"folder": str(folder), "reason": reason})
+
+
+def model_archive_damaged(name: str) -> Message:
+    """Return what a download says about an archive that does not hold the model it should."""
+    return Message(MessageKey.MODEL_ARCHIVE_DAMAGED, {"name": name})
+
+
 def models_not_downloaded(repo: str) -> Message:
     """Return what a result stored by an earlier version says about the model files of *repo*."""
     return Message(MessageKey.MODELS_NOT_DOWNLOADED, {"repo": repo})
@@ -651,6 +670,14 @@ def anonymizer_extra_model_missing(
             "primary": primary,
             "document_language": document_language,
         },
+    )
+
+
+def anonymizer_fallback_model(model: str, document_language: str, fallback: str) -> Message:
+    """What a run says about the document language's model that is not downloaded."""
+    return Message(
+        MessageKey.ANONYMIZER_FALLBACK_MODEL,
+        {"model": model, "document_language": document_language, "fallback": fallback},
     )
 
 

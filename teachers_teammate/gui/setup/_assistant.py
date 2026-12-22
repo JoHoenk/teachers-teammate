@@ -68,7 +68,6 @@ class SetupAssistant(QWizard):
         # downloads go on after this window closes, and the window has to hear about them.
         self._round = InstallRound(
             context.addons,
-            context.anonymization,
             context.ollama,
             context.pull_manager,
             parent,

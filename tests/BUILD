@@ -3147,7 +3147,7 @@ app_test(
 
 app_test(
     "adapters/test_anonymizer.py",
-    deps = _INFRASTRUCTURE_LIB,
+    deps = _INFRASTRUCTURE_LIB + [":fake_model_files"],
 )
 
 app_test(

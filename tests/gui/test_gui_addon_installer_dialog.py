@@ -96,17 +96,19 @@ def test_spacy_dialog_preselects_default_model(qtbot) -> None:
     """
     Given  a SpacyModelDownloadDialog created with a default model
     When   the dialog is built
-    Then   the combo box pre-selects that model
+    Then   the combo box offers the models the app does not carry, and pre-selects that model
     """
     services = real_service()
     dlg = SpacyModelDownloadDialog(
-        default_model="de_core_news_sm",
+        default_model="fr_core_news_sm",
         anonymization=services.anonymization,
         addons=services.addons,
     )
     qtbot.addWidget(dlg)
 
-    assert dlg._model_combo.currentData() == "de_core_news_sm"
+    assert dlg._model_combo.currentData() == "fr_core_news_sm"
+    offered = [dlg._model_combo.itemData(i) for i in range(dlg._model_combo.count())]
+    assert offered == ["fr_core_news_sm"]
 
 
 @pytest.mark.gui
@@ -195,16 +197,14 @@ def test_install_thread_run_emits_finished_err_on_failure() -> None:
 def test_model_download_thread_run_emits_finished_ok() -> None:
     """Given a successful download / When ModelDownloadThread.run executes / Then finished_ok is emitted."""
     service = MagicMock()
-    thread = _download_jobs.ModelDownloadThread(
-        services_of(service).anonymization, "en_core_web_sm", Path("/tmp/pkg")
-    )
+    thread = _download_jobs.ModelDownloadThread(services_of(service).addons, ["fr_core_news_sm"])
     ok = MagicMock()
     thread.finished_ok.connect(ok)
 
     thread.run()
 
     ok.assert_called_once()
-    service.download_spacy_model.assert_called_once()
+    service.download_name_models.assert_called_once()
 
 
 @pytest.mark.gui

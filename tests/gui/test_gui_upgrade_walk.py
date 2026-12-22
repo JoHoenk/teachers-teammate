@@ -25,7 +25,7 @@ from typing import Any
 
 import pytest
 
-from teachers_teammate.infrastructure.onnx.store import MODELS_DIR_ENV
+from teachers_teammate.infrastructure.model_files import MODELS_DIR_ENV
 from tests.conftest import models_store, skip_no_page_models, skip_no_reader_models
 from tests.e2e import walkthrough
 from tests.e2e._journey_teacher import (

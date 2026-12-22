@@ -415,7 +415,7 @@ def test_bundled_models_check_ignores_models_downloaded_earlier(
     import sys  # noqa: PLC0415
 
     from teachers_teammate.domain.local_models import PAGE_MODELS, READER_MODELS  # noqa: PLC0415
-    from teachers_teammate.infrastructure.onnx.store import MODELS_DIR_ENV  # noqa: PLC0415
+    from teachers_teammate.infrastructure.model_files import MODELS_DIR_ENV  # noqa: PLC0415
 
     downloads = tmp_path / "downloads"
     for model in (*READER_MODELS, *PAGE_MODELS):
@@ -537,7 +537,7 @@ def _frozen_addons(monkeypatch) -> dict[str, list[str]]:
     from teachers_teammate.domain import addon_packages  # noqa: PLC0415
     from teachers_teammate.infrastructure import addon_pip  # noqa: PLC0415
 
-    installed: dict[str, list[str]] = {"addons": [], "models": []}
+    installed: dict[str, list[str]] = {"addons": []}
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "path", list(sys.path))
     monkeypatch.setattr(addon_packages, "addon_requirements", lambda: {"privacy": ["spacy"]})
@@ -546,11 +546,6 @@ def _frozen_addons(monkeypatch) -> dict[str, list[str]]:
         addon_pip,
         "install_addon_subprocess",
         lambda addon, _target, _log, **_kw: installed["addons"].append(addon),
-    )
-    monkeypatch.setattr(
-        addon_pip,
-        "download_spacy_model_subprocess",
-        lambda model, _target, _log: installed["models"].append(model),
     )
     monkeypatch.setattr(frozen_modes, "_check_name_detection", lambda: None)
     return installed
@@ -577,7 +572,7 @@ def test_addon_smoke_test_installs_every_addon_and_the_model(
     """
     Given  a frozen app whose add-ons install and import
     When   the add-on smoke test runs
-    Then   it installs every add-on and the English spaCy model and passes
+    Then   it installs every add-on and passes, hiding a name with the model the app carries
     """
     out = tmp_path / "addons.json"
 
@@ -585,7 +580,7 @@ def test_addon_smoke_test_installs_every_addon_and_the_model(
 
     assert exit_code == 0
     assert json.loads(out.read_text(encoding="utf-8")) == {"ok": True, "failed": []}
-    assert frozen_addons == {"addons": ["privacy"], "models": ["en_core_web_sm"]}
+    assert frozen_addons == {"addons": ["privacy"]}
 
 
 def test_addon_smoke_test_names_an_addon_that_installs_but_does_not_import(

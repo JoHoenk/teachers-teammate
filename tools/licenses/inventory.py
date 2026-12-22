@@ -78,8 +78,12 @@ from teachers_teammate.domain.addon_packages import addon_package_names  # noqa:
 from teachers_teammate.domain.local_models import (  # noqa: E402
     PAGE_MODELS,
     READER_MODELS,
+    LocalModel,
 )
-from teachers_teammate.domain.name_models import SPACY_MODEL_PINS  # noqa: E402
+from teachers_teammate.domain.name_models import (  # noqa: E402
+    BUNDLED_NAME_MODELS,
+    NAME_MODELS,
+)
 
 #: The three ways a part reaches a teacher, and what each one owes.
 SCOPES = ("bundle", "addon", "build")
@@ -137,6 +141,9 @@ FetchInfo = Callable[[str, str], dict]
 
 #: ``(name, version) -> PyPI's ``urls`` list``.  Replaced in tests.
 FetchFiles = Callable[[str, str], list[dict]]
+
+#: ``model -> the licence texts its wheel carries``.  Replaced in tests.
+FetchModelTexts = Callable[[LocalModel], dict[str, bytes]]
 
 
 @dataclass(frozen=True)
@@ -444,9 +451,16 @@ def model_rows() -> list[Row]:
 
 
 def spacy_rows() -> list[Row]:
-    """Return one add-on row per spaCy model the app offers, at its pinned version."""
+    """Return one row per name-detection model: the five the app carries, and the French download."""
     return [
-        Row(model, version, "", "addon", "model") for model, version in SPACY_MODEL_PINS.items()
+        Row(
+            model.key,
+            model.revision,
+            model.licence,
+            "bundle" if model.key in BUNDLED_NAME_MODELS else "addon",
+            "model",
+        )
+        for model in NAME_MODELS.values()
     ]
 
 
@@ -998,19 +1012,66 @@ def fetch_texts(
     policy: Policy,
     fetch_files: FetchFiles | None = None,
     hashes: dict[str, set[str]] | None = None,
+    fetch_model: FetchModelTexts | None = None,
 ) -> dict[str, dict[str, bytes]]:
-    """Return the license files of every locked wheel by text folder, writing nothing."""
+    """Return the license files of every wheel the app ships by text folder, writing nothing.
+
+    A name-detection model ships as a wheel of its own, pinned in ``domain/name_models.py``; the
+    other model files the app carries are loose files no wheel holds, so their texts are
+    hand-owned.
+    """
     fetch_files = fetch_files or _pypi_files
+    fetch_model = fetch_model or _model_wheel_texts
     hashes = hashes or {}
     collected: dict[str, dict[str, bytes]] = {}
     for row in rows:
-        if row.scope != "bundle" or row.kind != "package":
+        if row.scope != "bundle":
+            continue
+        if row.kind == "model":
+            if row.component in NAME_MODELS:
+                collected[row.component] = fetch_model(NAME_MODELS[row.component])
+            continue
+        if row.kind != "package":
             continue
         files = fetch_files(row.component, row.version)
         for platform in (DEFAULT_PLATFORM, *policy.variants.get(row.component, ())):
             entry = wheel_url(files, platform)
             collected[_text_folder(row.component, platform)] = _wheel_texts(row, entry, hashes)
     return collected
+
+
+def _model_wheel_texts(model: LocalModel) -> dict[str, bytes]:
+    """Download a model's pinned wheel, check its digest and return the licence files inside.
+
+    The model sits in a folder of the wheel's own (:attr:`LocalModel.archive_root`), so its texts
+    are named by what follows that folder: ``LICENSE``, ``LICENSES_SOURCES``.
+    """
+    (file,) = model.files
+    with tempfile.TemporaryDirectory(prefix="license-model-") as temporary:
+        wheel = Path(temporary) / file.name
+        with urllib.request.urlopen(model.url(file), timeout=300) as response:
+            wheel.write_bytes(response.read())
+        digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
+        if digest != file.sha256:
+            raise SystemExit(
+                f"{file.name} does not match the digest domain/name_models.py pins for "
+                f"{model.key} ({digest} != {file.sha256})"
+            )
+        return _archive_texts(wheel, model.archive_root)
+
+
+def _archive_texts(wheel: Path, root: str) -> dict[str, bytes]:
+    """Return the licence files inside *wheel*'s *root* folder, named relative to it."""
+    found: dict[str, bytes] = {}
+    prefix = f"{root}/"
+    with zipfile.ZipFile(wheel) as archive:
+        for entry in archive.namelist():
+            if not entry.startswith(prefix):
+                continue
+            name = entry[len(prefix) :]
+            if name.upper() in _LICENSE_NAMES or name.upper().startswith("LICENSES_"):
+                found[name] = archive.read(entry)
+    return found
 
 
 def write_texts(collected: dict[str, dict[str, bytes]], store: Path = STORE) -> None:

@@ -31,6 +31,7 @@ def cli_services(app_service: AppServices) -> CliServices:
         run=app_service.run,
         run_checks=app_service.run_checks,
         data_flow=app_service.data_flow,
+        addons=app_service.addons,
     )
 
 

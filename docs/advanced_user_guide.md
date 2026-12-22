@@ -183,11 +183,14 @@ sent as written. The **Check** tab adds to them: select a word in **What was rea
 **Hide this**, or **Don't hide this** on a stand-in. It applies to the next proofreading; a result
 made before says "made with other privacy settings".
 
-**Name detection models.** Install spaCy and a model under **Settings → Add-ons… → Name
-detection**. The multilingual model (`xx_ent_wiki_sm`) is a safe default; the German
-(`de_core_news_sm`) and English (`en_core_web_sm`) models are more accurate for their language. A
-second model under **Settings → Privacy… → Personal info: detection** finds names the first one
-misses.
+**Name detection models.** The app brings the multilingual (`xx_ent_wiki_sm`), German
+(`de_core_news_sm`), English (`en_core_web_sm`), Dutch (`nl_core_news_sm`) and Portuguese
+(`pt_core_news_sm`) models, so name hiding works at once. A text in a language without a model of
+its own is hidden with the multilingual model; the app says so, and which model would find more.
+The French model (`fr_core_news_sm`) is downloaded under **Settings → Add-ons… → Name detection**
+on your click — its licence does not allow us to ship it. Until then French texts are hidden with
+the multilingual model. A second model under **Settings → Privacy… → Personal info: detection**
+finds names the first one misses.
 
 **When a restart is needed.** Windows keeps a loaded library open, so an install that replaces one
 finishes by asking you to restart the app. The new package waits and is taken into use at the next

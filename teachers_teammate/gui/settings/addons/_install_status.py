@@ -6,7 +6,7 @@ outside; this pane says what it is doing, in the teacher's words, and hands the 
 
 pip prints nothing while it downloads, so the status line and the bar are what tells the teacher
 that something is happening at all: the line names the step — and how long it has been running —
-and the bar shows a percentage where the round has one.
+and the bar shows a percentage where the round has one, which a model download does.
 """
 
 from __future__ import annotations
@@ -121,6 +121,7 @@ class InstallStatusPane(QWidget):
         round_.log_line.connect(self._dl_log_append)
         round_.item_started.connect(self._on_round_item_started)
         round_.item_done.connect(self._on_round_item_done)
+        round_.model_progress.connect(self._on_round_model_progress)
         round_.pull_progress.connect(self._on_round_pull_progress)
         round_.failed.connect(self._on_round_failed)
         round_.finished.connect(self._on_round_finished)
@@ -298,9 +299,9 @@ class InstallStatusPane(QWidget):
         abortable = self._round.can_abort()
         self._dl_abort_btn.setEnabled(abortable)
         self._dl_abort_btn.setVisible(abortable)
-        if item.kind in (InstallKind.UPDATE, InstallKind.PACKAGE, InstallKind.SPACY):
-            # pip and the spaCy model download report no percentage: the bar moves on its own
-            # and the elapsed time shows that something is happening.
+        if item.kind in (InstallKind.UPDATE, InstallKind.PACKAGE):
+            # pip reports no percentage: the bar moves on its own and the elapsed time shows
+            # that something is happening.
             self._dl_progress.setRange(0, 0)
             self._elapsed_timer.start()
         else:
@@ -371,6 +372,15 @@ class InstallStatusPane(QWidget):
 
     def _on_round_item_done(self, _item: InstallItem) -> None:
         self._done_count += 1
+
+    def _on_round_model_progress(self, completed: float, total: float) -> None:
+        """Show how far a model download came, as the percentage the bar carries."""
+        if self._status_parts is None or total <= 0:
+            return
+        verb, item, number, count = self._status_parts
+        percent = int(100 * completed / total)
+        self._set_status(txt.addons_status_percent(verb, item, number, count, percent))
+        self._dl_progress.setValue(percent)
 
     def _on_round_pull_progress(self, status: str, completed: int, total: int) -> None:
         if self._status_parts is None:

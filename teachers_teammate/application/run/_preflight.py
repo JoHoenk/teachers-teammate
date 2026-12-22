@@ -609,11 +609,13 @@ class RunChecks:
         return self._addons.addon_waits_for_restart(distribution)
 
     def _name_detection_issues(self, config: Config) -> list[RequirementIssue]:
-        """Return what removing names still needs: spaCy itself or the models it loads.
+        """Return what removing names still needs: spaCy itself or a model it loads.
 
         The models are the ones ``anonymizer_models`` names, which is what ``anonymizer_available``
         answers the preview with: a chosen model counts, the document language's own only when
-        nothing was chosen, and an extra model that is not downloaded is left out.
+        nothing was chosen, and an extra model that is not downloaded is left out.  Every install
+        carries five of the six models, so only France's own model and a chosen one can be
+        missing; a language without its own model is hidden with the multilingual one.
         """
         if self._addon_waits_for_restart("spacy"):
             return [self._addon_restart_issue("name detection")]

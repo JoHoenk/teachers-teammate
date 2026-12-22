@@ -23,7 +23,7 @@ from teachers_teammate.exceptions import OllamaUnreachableError, StageError, Sta
 from teachers_teammate.messages import cannot_connect, detail
 from teachers_teammate.infrastructure.ollama_client import OllamaClient
 from teachers_teammate.infrastructure.ollama_request import ChatStats
-from teachers_teammate.infrastructure.onnx.store import ModelStore
+from teachers_teammate.infrastructure.model_files import ModelStore
 from teachers_teammate.infrastructure.speed_store import FileSpeedStore
 from teachers_teammate.texts import run as run_text
 from teachers_teammate.tool_composition import tool_connections, tool_engines

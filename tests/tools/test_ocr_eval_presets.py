@@ -9,7 +9,7 @@ from typing import Any
 from PIL import Image
 import pytest
 
-from teachers_teammate.infrastructure.onnx.store import ModelStore
+from teachers_teammate.infrastructure.model_files import ModelStore
 from teachers_teammate.infrastructure.preprocessing.auto import auto_steps
 from teachers_teammate.infrastructure.preprocessing.steps import StepContext, StepResult
 from tools.ocr_eval import prepare, presets

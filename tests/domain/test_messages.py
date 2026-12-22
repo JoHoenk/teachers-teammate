@@ -51,7 +51,7 @@ _NOT_FACTORIES = frozenset(
 _BASE_CASES = frozenset({"detail", "run_broke_off"})
 
 #: Factories of keys a result stored by an earlier version holds: nothing reports them now.
-_RETIRED = frozenset({"models_not_downloaded", "reader_not_downloaded"})
+_RETIRED = frozenset({"models_not_downloaded", "reader_not_downloaded", "addon_download_failed"})
 
 #: A sample argument per parameter annotation, to call every factory and renderer with.
 _SAMPLES: dict[str, object] = {
@@ -164,6 +164,9 @@ def test_the_value_of_a_key_only_grows() -> None:
         "DOWNLOAD_CANCELLED": "download_cancelled",
         "DOWNLOAD_DAMAGED": "download_damaged",
         "DOWNLOAD_TOO_LARGE": "download_too_large",
+        "MODEL_HOST_UNREACHABLE": "model_host_unreachable",
+        "MODEL_FOLDER_NOT_WRITABLE": "model_folder_not_writable",
+        "MODEL_ARCHIVE_DAMAGED": "model_archive_damaged",
         "PDF_NO_PAGES": "pdf_no_pages",
         "PDF_TEXT_LAYER_IGNORED": "pdf_text_layer_ignored",
         "PDF_TEXT_LAYER_PAGE": "pdf_text_layer_page",
@@ -263,6 +266,7 @@ def test_the_value_of_a_key_only_grows() -> None:
         "PERSONAL_INFO_NOT_REMOVED": "personal_info_not_removed",
         "ANONYMIZER_EXTRA_MODEL_MISSING": "anonymizer_extra_model_missing",
         "ANONYMIZER_EXTRA_MODEL_UNKNOWN": "anonymizer_extra_model_unknown",
+        "ANONYMIZER_FALLBACK_MODEL": "anonymizer_fallback_model",
     }
 
 
@@ -478,6 +482,48 @@ def test_an_add_on_install_says_why_it_failed() -> None:
     )
     assert str(messages.addon_install_failed()) == "The installation failed."
     assert str(messages.addon_download_failed()) == "The model could not be downloaded."
+
+
+def test_a_failed_model_download_says_what_to_do_about_it() -> None:
+    """
+    Given  a model download that met a blocked host, a folder it cannot write to, and an
+    archive that holds no model
+    When   each message is shown
+    Then   it names the host the network must allow, the folder, or the file, and what follows
+    """
+    assert str(messages.model_host_unreachable("github.com", "ProxyError")) == (
+        "Could not reach github.com. Check the internet connection, or ask whoever looks after "
+        "the network to allow github.com. (ProxyError)"
+    )
+    assert (
+        str(
+            messages.model_folder_not_writable(
+                Path("/data/models"), Message(MessageKey.DETAIL, {"text": "no space"})
+            )
+        )
+        == "The model files cannot be saved in /data/models: no space"
+    )
+    assert str(messages.model_archive_damaged("fr_core_news_sm")) == (
+        "The download of fr_core_news_sm holds no model the app can read, so it was not "
+        "unpacked. Please try again."
+    )
+
+
+def test_the_fallback_notice_names_the_language_and_the_model_that_would_find_more() -> None:
+    """
+    Given  a French text whose own model is not downloaded
+    When   the notice is shown
+    Then   it says which model hid the names, and that the French model finds more
+    """
+    assert str(
+        messages.anonymizer_fallback_model(
+            model="fr_core_news_sm", document_language="French", fallback="xx_ent_wiki_sm"
+        )
+    ) == (
+        "The name detection model 'fr_core_news_sm' for French is not downloaded, so names are "
+        "hidden with 'xx_ent_wiki_sm'. Download it under Settings → Add-ons → Name detection: "
+        "the French model finds more."
+    )
 
 
 def test_a_message_without_a_language_prints_its_key_and_data() -> None:

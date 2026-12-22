@@ -9,6 +9,7 @@ builder runs for real.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import threading
 from types import SimpleNamespace
@@ -33,6 +34,7 @@ from teachers_teammate.domain.proofreading.word_diff import word_diff
 from teachers_teammate.domain.text import Text
 from teachers_teammate.exceptions import OCRError
 from teachers_teammate.infrastructure.file_discovery import FileDiscovery
+from teachers_teammate.infrastructure.model_files import MODELS_DIR_ENV
 from teachers_teammate.application.run import RunBatch, TaskTextService
 from teachers_teammate.application.engines import ChunkingCorrector
 from teachers_teammate.application.ports import Corrector, Evaluator
@@ -317,7 +319,6 @@ def test_multipage_pdf_ocr_concatenates_pages(
     When   RunBatch.run() processes it with the built-in reader and its real models
     Then   it succeeds and the cached raw text is labelled per page and holds the words
     """
-    from teachers_teammate.infrastructure.onnx.store import MODELS_DIR_ENV  # noqa: PLC0415
 
     monkeypatch.setenv(MODELS_DIR_ENV, str(reader_store(tmp_path).root()))
     from PIL import Image, ImageDraw, ImageFont  # noqa: PLC0415
@@ -516,11 +517,12 @@ _LETTER = (
 def _spacy_knowing(**names_by_model: tuple[str, ...]) -> SimpleNamespace:
     """Return a spaCy whose models find exactly the names listed for them.
 
+    A model is loaded from its folder (``.../<model>/<revision>``), which names the model.
     ``any`` holds the names every other model finds.
     """
 
-    def load(model: str):
-        names = names_by_model.get(model, names_by_model.get("any", ()))
+    def load(folder: Path):
+        names = names_by_model.get(folder.parent.name, names_by_model.get("any", ()))
 
         def nlp(text: str):
             entities = [
@@ -536,10 +538,25 @@ def _spacy_knowing(**names_by_model: tuple[str, ...]) -> SimpleNamespace:
     return SimpleNamespace(load=load, prefer_gpu=lambda: False)
 
 
+def _installed_name_models(folder: Path) -> None:
+    """Put every name-detection model in *folder* as installed, for a test that fakes spaCy."""
+    from teachers_teammate.domain.local_models import MODEL_MARKER, model_folder  # noqa: PLC0415
+    from teachers_teammate.domain.name_models import NAME_MODELS  # noqa: PLC0415
+
+    for model in NAME_MODELS.values():
+        target = folder / model_folder(model)
+        target.mkdir(parents=True, exist_ok=True)
+        (target / "meta.json").write_text(f'{{"name": "{model.repo}"}}\n', encoding="utf-8")
+        (target / MODEL_MARKER).write_text(model.revision, encoding="utf-8")
+
+
 def _run_hiding_names(
     tmp_path: Path, text: str, spacy: SimpleNamespace, **settings: object
 ) -> tuple[Any, Path, FakeCorrector, MagicMock]:
-    """Run *text* with name removal, proofreading and review; both steps answer what they got."""
+    """Run *text* with name removal, proofreading and review; both steps answer what they got.
+
+    The name models are folders this test writes, and spaCy is the stand-in that reads them.
+    """
     cfg = make_config(
         tmp_path,
         language="German",
@@ -556,7 +573,10 @@ def _run_hiding_names(
     evaluator = MagicMock(spec=Evaluator)
     evaluator.evaluate.side_effect = lambda sent, *_a, **_k: EvaluationOutcome(f"Read: {sent}")
 
-    with patch.dict("sys.modules", {"spacy": spacy}):
+    models_dir = tmp_path / "name_models"
+    _installed_name_models(models_dir)
+    env = {MODELS_DIR_ENV: str(models_dir)}
+    with patch.dict("sys.modules", {"spacy": spacy}), patch.dict(os.environ, env):
         summary = RunBatch(
             cfg,
             FileDiscovery().collect_input_files(cfg),

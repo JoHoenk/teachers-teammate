@@ -31,6 +31,7 @@ from teachers_teammate.domain.data_location import (
 from teachers_teammate.domain.hardware_profile import HardwareProfile
 from teachers_teammate.domain.model_catalog import ModelCategory, find_spec
 from teachers_teammate.domain.model_fit import DiskVerdict, ModelRating, Suitability
+from teachers_teammate.domain.name_models import NAME_MODELS
 from teachers_teammate.domain.performance_estimate import SpeedBand
 
 from tests._places import locate
@@ -367,65 +368,96 @@ def test_proofreading_off_leaves_the_correction_and_review_keys_alone() -> None:
 
 def test_online_proofreading_with_names_turns_removal_on_and_adds_name_detection() -> None:
     """
-    Given  online proofreading, names to remove and no name detection installed
+    Given  online proofreading, names to remove and the French model not downloaded
     When   the setup plan is built
-    Then   removal is turned on and the spaCy model is downloaded
+    Then   removal is turned on and the French model is downloaded, with its size
     """
     plan = _plan(
-        answers=_answers(proofreading=ProofreadingPlace.ONLINE, remove_names=True),
-        facts=_facts(name_detection=False, spacy_installed=True),
+        answers=_answers(
+            language="French", proofreading=ProofreadingPlace.ONLINE, remove_names=True
+        ),
+        facts=_facts(spacy_model="fr_core_news_sm", name_detection=False),
     )
 
     assert plan.batch["anonymization_enabled"] is True
-    assert [
-        (d.kind, d.name, d.stage) for d in plan.downloads if d.stage == STAGE_ANONYMIZATION
-    ] == [(DownloadKind.SPACY_MODEL, "de_core_news_sm", STAGE_ANONYMIZATION)]
+    rows = [d for d in plan.downloads if d.stage == STAGE_ANONYMIZATION]
+    assert [(d.kind, d.name) for d in rows] == [
+        (DownloadKind.SPACY_MODEL, "fr_core_news_sm"),
+    ]
+    assert rows[0].size_gb == pytest.approx(NAME_MODELS["fr_core_news_sm"].size / 1_000_000_000)
     assert _step(plan, STAGE_ANONYMIZATION).installed is False
+
+
+def test_a_model_the_app_carries_is_never_planned_for_download() -> None:
+    """
+    Given  online proofreading with names to remove and the German model not installed
+    When   the setup plan is built
+    Then   nothing is downloaded for the names: the app carries that model itself
+    """
+    plan = _plan(
+        answers=_answers(proofreading=ProofreadingPlace.ONLINE, remove_names=True),
+        facts=_facts(name_detection=False),
+    )
+
+    assert not _downloads(plan, DownloadKind.SPACY_MODEL)
 
 
 def test_name_detection_downloads_the_spacy_package_first_when_it_is_missing() -> None:
     """
-    Given  online proofreading with names to remove and no spaCy at all
+    Given  online proofreading with names to remove, no spaCy at all and no French model
     When   the setup plan is built
     Then   the package comes before the model, in the order the install round runs them
     """
     plan = _plan(
-        answers=_answers(proofreading=ProofreadingPlace.ONLINE, remove_names=True),
-        facts=_facts(name_detection=False, spacy_installed=False),
+        answers=_answers(
+            language="French", proofreading=ProofreadingPlace.ONLINE, remove_names=True
+        ),
+        facts=_facts(spacy_model="fr_core_news_sm", name_detection=False, spacy_installed=False),
     )
 
     assert [(d.kind, d.name) for d in plan.downloads if d.stage == STAGE_ANONYMIZATION] == [
         (DownloadKind.PACKAGE, "spacy"),
-        (DownloadKind.SPACY_MODEL, "de_core_news_sm"),
+        (DownloadKind.SPACY_MODEL, "fr_core_news_sm"),
     ]
 
 
 def test_an_extra_language_is_saved_and_downloaded_when_it_is_missing() -> None:
     """
-    Given  names to remove, German texts and an extra English one that is not downloaded
+    Given  names to remove, German texts and a French extra that is not downloaded
     When   the setup plan is built
-    Then   the English model is the saved extra detection model and is downloaded after the main
-           one, marked as an extra; an extra model that is installed is saved but not downloaded
+    Then   the French model is saved as the extra detection model and downloaded, marked as an
+           extra; a model the app carries, or one already there, is saved but not downloaded
     """
     answers = _answers(
-        proofreading=ProofreadingPlace.ONLINE, remove_names=True, extra_names_model="en_core_web_sm"
+        proofreading=ProofreadingPlace.ONLINE,
+        remove_names=True,
+        extra_names_model="fr_core_news_sm",
     )
 
-    plan = _plan(answers=answers, facts=_facts(name_detection=False))
+    plan = _plan(answers=answers, facts=_facts())
 
-    assert plan.settings["anonymizer_secondary_model"] == "en_core_web_sm"
+    assert plan.settings["anonymizer_secondary_model"] == "fr_core_news_sm"
     assert [(d.name, d.extra) for d in _downloads(plan, DownloadKind.SPACY_MODEL)] == [
-        ("de_core_news_sm", False),
-        ("en_core_web_sm", True),
+        ("fr_core_news_sm", True),
     ]
 
     installed = _plan(
         answers=answers,
-        facts=_facts(name_detection=True, installed_spacy_models=frozenset({"en_core_web_sm"})),
+        facts=_facts(installed_spacy_models=frozenset({"fr_core_news_sm"})),
+    )
+    bundled = _plan(
+        answers=_answers(
+            proofreading=ProofreadingPlace.ONLINE,
+            remove_names=True,
+            extra_names_model="en_core_web_sm",
+        ),
+        facts=_facts(),
     )
 
-    assert installed.settings["anonymizer_secondary_model"] == "en_core_web_sm"
+    assert installed.settings["anonymizer_secondary_model"] == "fr_core_news_sm"
     assert not _downloads(installed, DownloadKind.SPACY_MODEL)
+    assert bundled.settings["anonymizer_secondary_model"] == "en_core_web_sm"
+    assert not _downloads(bundled, DownloadKind.SPACY_MODEL)
 
 
 def test_no_extra_language_leaves_the_saved_extra_model_alone() -> None:
@@ -478,10 +510,7 @@ def test_the_computers_language_stays_the_automatic_extra_while_that_is_the_save
     assert unset.settings["anonymizer_secondary_model"] == SECONDARY_MODEL_AUTO
     assert explicit.settings["anonymizer_secondary_model"] == "en_core_web_sm"
     assert other.settings["anonymizer_secondary_model"] == "en_core_web_sm"
-    assert [d.name for d in _downloads(automatic, DownloadKind.SPACY_MODEL)] == [
-        "de_core_news_sm",
-        "en_core_web_sm",
-    ]
+    assert not _downloads(automatic, DownloadKind.SPACY_MODEL)
 
 
 def test_a_provider_package_is_only_planned_for_online_proofreading() -> None:
@@ -792,13 +821,15 @@ def test_the_privacy_case_follows_where_the_text_goes() -> None:
 
 def test_proofreading_on_another_pc_can_remove_names_before_the_text_leaves() -> None:
     """
-    Given  proofreading on Ollama at another PC, with the names to be removed
+    Given  proofreading on Ollama at another PC, with the names to be removed, French texts
     When   the setup plan is built
-    Then   removal is turned on and name detection is planned, as for an online service
+    Then   removal is turned on and the French model is planned, as for an online service
     """
     plan = _plan(
-        answers=_answers(ollama_url="http://192.168.1.20:11434", remove_names=True),
-        facts=_facts(name_detection=False, ollama_here=False),
+        answers=_answers(
+            language="French", ollama_url="http://192.168.1.20:11434", remove_names=True
+        ),
+        facts=_facts(spacy_model="fr_core_news_sm", name_detection=False, ollama_here=False),
     )
 
     assert plan.batch["anonymization_enabled"] is True
@@ -822,12 +853,15 @@ def test_with_everything_on_this_computer_removal_is_never_turned_on() -> None:
 
 def test_hiding_names_in_the_app_asks_for_name_detection_and_the_view_only() -> None:
     """
-    Given  everything on this computer, and names to be hidden in the app's texts
+    Given  everything on this computer, and names to be hidden in the app's texts, French texts
     When   the setup plan is built
-    Then   the view setting is turned on, the spaCy model is planned, removal is left alone, and
+    Then   the view setting is turned on, the French model is planned, removal is left alone, and
            the row says it serves the view only
     """
-    plan = _plan(answers=_answers(hide_names=True), facts=_facts(name_detection=False))
+    plan = _plan(
+        answers=_answers(language="French", hide_names=True),
+        facts=_facts(spacy_model="fr_core_news_sm", name_detection=False),
+    )
 
     assert plan.display_anonymized is True
     assert "anonymization_enabled" not in plan.batch

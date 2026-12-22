@@ -1,4 +1,4 @@
-"""The two jobs a window starts to bring something onto this computer.
+"""The jobs a window starts to bring something onto this computer.
 
 Each one runs on its own thread and reports through the signals of
 :class:`~teachers_teammate.gui._long_job.LongJobThread`, so a window that shows a progress bar
@@ -9,22 +9,23 @@ start them through :class:`~teachers_teammate.gui._install_round.InstallRound`.
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from pathlib import Path
+from collections.abc import Callable, Iterable, Sequence
 import threading
 from typing import Protocol
 
 from ..exceptions import ModelDownloadCancelledError
-from ..messages import Message
-from ..texts import addons as txt
+from ..messages import Message, message_of
 from ._long_job import ABORTED, LongJobThread
 
 
-class SpacyDownloads(Protocol):
-    """What a spaCy model download asks of the anonymization service."""
+class NameModelDownloads(Protocol):
+    """What a name-detection model download asks of the add-on service."""
 
-    def download_spacy_model(
-        self, model: str, target: Path, progress_cb: Callable[[str], None]
+    def download_name_models(
+        self,
+        models: Iterable[str],
+        on_progress: Callable[[int, int], None] | None = None,
+        cancel: threading.Event | None = None,
     ) -> None: ...
 
 
@@ -41,19 +42,28 @@ class OllamaPulls(Protocol):
 
 
 class ModelDownloadThread(LongJobThread):
-    """Downloads a spaCy model package and reports the log as it arrives."""
+    """Downloads name-detection model files and reports the bytes as they arrive."""
 
-    def __init__(self, anonymization: SpacyDownloads, model: str, target: Path) -> None:
+    def __init__(self, addons: NameModelDownloads, models: Sequence[str]) -> None:
         super().__init__()
-        self._anonymization = anonymization
-        self._model = model
-        self._target = target
+        self._addons = addons
+        self._models = list(models)
 
-    def work(self) -> None:
-        self._anonymization.download_spacy_model(self._model, self._target, self.log_line.emit)
+    def work(self) -> list[str]:
+        self._addons.download_name_models(
+            self._models, on_progress=self._report, cancel=self.stop_event
+        )
+        if self.stopped:  # a download is checked between two chunks, so it ends there
+            raise ModelDownloadCancelledError(ABORTED)
+        return self._models
+
+    def _report(self, done: int, total: int) -> None:
+        # Bytes travel as floats, as a pull's do: a Qt ``int`` is 32 bits.
+        self.progress.emit((float(done), float(total)))
 
     def failure_message(self, exc: BaseException) -> Message:
-        return txt.addon_failure_message(exc)
+        # The store's failures carry their own sentence, worded where the download was refused.
+        return message_of(exc)
 
 
 class OllamaPullThread(LongJobThread):

@@ -19,7 +19,6 @@ _HELPER_MODES = (
     "--_addon_smoke_test",
     "--_forget_keys",
     "--_set_update_check",
-    "--_spacy_download_mode",
 )
 
 
@@ -170,13 +169,6 @@ def main() -> int:
         from teachers_teammate.frozen_modes import set_update_check  # noqa: PLC0415
 
         return set_update_check(*argv[argv.index("--_set_update_check") + 1 :][:2])
-
-    if "--_spacy_download_mode" in argv:
-        # spaCy's own download command spawns `python -m pip install`, which re-enters this
-        # frozen executable without a recognised flag. The caller passes the wheel URL instead,
-        # and pip runs inside this interpreter, as in the --_pip_install_mode path.
-        index = argv.index("--_spacy_download_mode")
-        return _pip_main(["install", *argv[index + 2 :], argv[index + 1]])
 
     return _start_gui()
 

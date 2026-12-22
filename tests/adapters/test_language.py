@@ -18,11 +18,12 @@ from teachers_teammate.domain.anonymization import (
 )
 from teachers_teammate.domain.language import LANGUAGES, language_from_locale
 from teachers_teammate.domain.name_models import (
+    BUNDLED_NAME_MODELS,
     FALLBACK_SPACY_MODEL,
+    NAME_MODELS,
     SPACY_MODELS,
     spacy_model_for,
 )
-from teachers_teammate.infrastructure.spacy_models import SPACY_MODEL_PINS, spacy_model_url
 from teachers_teammate.infrastructure.system_locale import system_language, system_locale_code
 from teachers_teammate.messages import MessageKey
 from tests.conftest import make_config
@@ -209,7 +210,7 @@ def test_explicit_none_means_no_extra_model(configured: str | None) -> None:
         AnonymizerConfig(secondary_model=configured),
         document_language="German",
         system_language="English",
-        installed_models=["en_core_web_sm"],
+        installed_models=["de_core_news_sm", "en_core_web_sm"],
     )
 
     assert resolved.secondary_model is None
@@ -234,6 +235,78 @@ def test_resolution_keeps_primary_and_patterns() -> None:
 
     assert resolved.primary_model == "xx_ent_wiki_sm"
     assert resolved.patterns == (("EMAIL", r"\S+@\S+"),)
+
+
+# ── the fallback model ─────────────────────────────────────────────────────
+
+
+@pytest.mark.criterion("Language_Model_Download_Falls_Back_To_The_Multilingual_Model")
+def test_a_missing_language_model_falls_back_to_the_multilingual_one() -> None:
+    """
+    Given  German documents, no chosen primary model, and no German name model installed
+    When   the anonymizer config is resolved
+    Then   the multilingual model hides the names, and a notice says the German one finds more
+    """
+    resolved, notice = resolve_anonymizer_config(
+        AnonymizerConfig(),
+        document_language="German",
+        installed_models=["xx_ent_wiki_sm"],
+    )
+
+    assert resolved.primary_model == FALLBACK_SPACY_MODEL
+    assert notice is not None and notice.kind is AnonymizerNoticeKind.FALLBACK_MODEL
+    said = notice.message
+    assert said.key is MessageKey.ANONYMIZER_FALLBACK_MODEL
+    assert said.args["model"] == "de_core_news_sm"
+
+
+def test_a_language_without_a_model_of_its_own_says_nothing() -> None:
+    """
+    Given  documents in a language spaCy has no model for
+    When   the anonymizer config is resolved
+    Then   the multilingual model is used, and nothing is said about a missing one
+    """
+    resolved, notice = resolve_anonymizer_config(
+        AnonymizerConfig(),
+        document_language="Klingon",
+        installed_models=["xx_ent_wiki_sm"],
+    )
+
+    assert spacy_model_for("Klingon") == FALLBACK_SPACY_MODEL
+    assert resolved.primary_model is None
+    assert notice is None
+
+
+def test_no_fallback_is_promised_when_the_multilingual_model_is_missing_too() -> None:
+    """
+    Given  German documents, no chosen primary model, and neither name model installed
+    When   the anonymizer config is resolved
+    Then   the config is unchanged and nothing is said: the run fails on the model it asks for
+    """
+    resolved, notice = resolve_anonymizer_config(
+        AnonymizerConfig(),
+        document_language="German",
+        installed_models=[],
+    )
+
+    assert resolved.primary_model is None
+    assert notice is None
+
+
+def test_a_chosen_primary_model_is_not_replaced_by_the_fallback() -> None:
+    """
+    Given  a chosen primary model that is not installed
+    When   the anonymizer config is resolved
+    Then   it is kept as it is (the anonymizer then fails as before), without a notice
+    """
+    resolved, notice = resolve_anonymizer_config(
+        AnonymizerConfig(primary_model="de_core_news_sm"),
+        document_language="German",
+        installed_models=["xx_ent_wiki_sm"],
+    )
+
+    assert resolved.primary_model == "de_core_news_sm"
+    assert notice is None
 
 
 # ── config compatibility ───────────────────────────────────────────────────
@@ -294,15 +367,25 @@ def test_spacy_model_for_unknown_language_falls_back() -> None:
     assert spacy_model_for("Klingon") == "xx_ent_wiki_sm"
 
 
-def test_every_offered_spacy_model_has_a_pin() -> None:
+def test_every_offered_spacy_model_is_a_pinned_file_set() -> None:
     """
     Given  the models the app offers
-    When   their pins are looked up
+    When   their file sets are looked up
     Then   each has one, and the fallback is among them
     """
     offered = {*SPACY_MODELS.values(), FALLBACK_SPACY_MODEL}
 
-    assert offered <= set(SPACY_MODEL_PINS)
+    assert offered <= set(NAME_MODELS)
+
+
+def test_the_multilingual_and_the_five_languages_of_the_app_ship() -> None:
+    """
+    Given  the name-detection models the app knows
+    When   the bundled ones are read
+    Then   five ship, French is left out, and the fallback is one of the five
+    """
+    assert BUNDLED_NAME_MODELS == set(NAME_MODELS) - {"fr_core_news_sm"}
+    assert FALLBACK_SPACY_MODEL in BUNDLED_NAME_MODELS
 
 
 def _addon_lock() -> Path:
@@ -326,31 +409,33 @@ def test_every_spacy_pin_matches_the_locked_spacy() -> None:
         if line.startswith("spacy==")
     )
 
-    assert {version.rsplit(".", 1)[0] for version in SPACY_MODEL_PINS.values()} == {
+    assert {model.revision.rsplit(".", 1)[0] for model in NAME_MODELS.values()} == {
         locked.rsplit(".", 1)[0]
     }
 
 
-def test_a_spacy_model_url_names_the_pinned_wheel() -> None:
+def test_a_name_model_url_names_the_pinned_release_wheel() -> None:
     """
     Given  a model the app offers
-    When   its download URL is built
+    When   its download address is built
     Then   it is the GitHub release of the pinned version, with the wheel name spaCy publishes
     """
-    assert spacy_model_url("en_core_web_sm") == (
+    model = NAME_MODELS["en_core_web_sm"]
+
+    assert model.url(model.files[0]) == (
         "https://github.com/explosion/spacy-models/releases/download/"
         "en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl"
     )
 
 
-def test_a_model_without_a_pin_cannot_be_downloaded() -> None:
+def test_a_model_the_app_does_not_offer_has_no_address() -> None:
     """
     Given  a model name the app does not offer
-    When   its download URL is built
+    When   its file set is looked up
     Then   it raises instead of guessing a version
     """
     with pytest.raises(KeyError):
-        spacy_model_url("es_core_news_sm")
+        NAME_MODELS["es_core_news_sm"]
 
 
 # ── Windows and macOS locale names ─────────────────────────────────────────

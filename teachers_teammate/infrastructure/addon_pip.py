@@ -22,7 +22,6 @@ from ..messages import (
     Message,
     MessageKey,
     addon_disk_full,
-    addon_download_failed,
     addon_file_in_use,
     addon_install_failed,
     addon_no_version,
@@ -43,7 +42,6 @@ from .addon_folder import (
 from .addon_imports import clear_stale_modules, inject_packages_dir
 from .addon_list import addon_constraints_path, addon_lock_path
 from .addon_staging import merge_staged_packages, new_staging_dir, staging_root
-from .spacy_models import spacy_model_url
 from .subprocess_utils import child_env, no_console_window_kwargs
 
 _logger = logging.getLogger(__name__)
@@ -344,51 +342,3 @@ def install_addon_subprocess(
     install_packages_subprocess(
         ADDON_PACKAGES[addon], target, progress_cb, network_timeout=network_timeout
     )
-
-
-def download_spacy_model_subprocess(
-    model: str,
-    target: Path,
-    progress_cb: Callable[[str], None],
-) -> None:
-    """Download a spaCy model into *target* using pip.
-
-    spaCy models are hosted on GitHub Releases, not PyPI, so a plain
-    ``pip install <model>`` fails.  The URL comes from the pin in
-    :mod:`teachers_teammate.infrastructure.spacy_models`, not from spaCy's
-    compatibility table, so the model a teacher gets is the one this release
-    names.  In frozen builds the executable is re-invoked with
-    ``--_spacy_download_mode`` to run pip inside the frozen Python.
-    The model is downloaded into a staging folder and merged into *target* like a package.
-
-    *model* is a spaCy model name such as ``en_core_web_sm`` or ``xx_ent_wiki_sm``.
-    Output lines are streamed to *progress_cb* in real time.
-
-    Raises:
-        OSError: if *target* cannot be created (permissions, disk full).
-        KeyError: if *model* has no pin.
-        AddonInstallError: if the download fails (a ``RuntimeError``).
-    """
-    target.mkdir(parents=True, exist_ok=True)
-    download_url = spacy_model_url(model)
-
-    if getattr(sys, "frozen", False):
-        arguments = [
-            sys.executable,
-            "--_spacy_download_mode",
-            download_url,
-            *pip_policy_arguments(),
-        ]
-    else:
-        arguments = [
-            sys.executable,
-            "-m",
-            "pip",
-            "install",
-            _PIP_NO_VERSION_CHECK,
-            "--prefer-binary",
-            download_url,
-        ]
-
-    with _PIP_LOCK:
-        _install_into_staging(arguments, target, progress_cb, addon_download_failed())

@@ -16,7 +16,6 @@ from collections.abc import Callable
 import hashlib
 from importlib.util import find_spec
 import logging
-from pathlib import Path
 import threading
 
 from ..config import Config
@@ -28,8 +27,8 @@ from ..domain.anonymization import (
     config_keeping,
     resolve_anonymizer_config,
 )
-from ..domain.name_models import FALLBACK_SPACY_MODEL, SPACY_MODELS, spacy_model_for
-from ..exceptions import ProviderNotAvailableError
+from ..domain.name_models import NAME_MODELS, spacy_model_for
+from ..exceptions import ModelMissingError, ProviderNotAvailableError
 from ..messages import message_of, personal_info_setup_failed
 from .ports import NameHider, NameModels
 
@@ -191,7 +190,7 @@ class AnonymizationService:
                 self.reread_installed_models()
                 anon_config, notice = self._resolved(language, config.anonymizer.resolved)
                 inner = self._cached_inner(language, anon_config)
-        except (ImportError, OSError) as exc:
+        except (ImportError, OSError, ModelMissingError) as exc:
             # A missing add-on or model: the teacher can install it, so the message says which.
             raise ProviderNotAvailableError(personal_info_setup_failed(message_of(exc))) from exc
         return self._wrapped(inner, language, anon_config), notice
@@ -298,7 +297,7 @@ class AnonymizationService:
         key = repr(notice)
         if key not in self._warned:
             self._warned.add(key)
-            _logger.warning("Extra detection model not used: %s", notice)
+            _logger.warning("Name detection model not used as asked: %s", notice)
 
     def anonymizer_available(self, language: str, config: AnonymizerConfig | None = None) -> bool:
         """Return whether personal information can be hidden for *language* right now.
@@ -321,8 +320,7 @@ class AnonymizationService:
         repeat the first.
         """
         own = spacy_model_for(language)
-        models = dict.fromkeys([*SPACY_MODELS.values(), FALLBACK_SPACY_MODEL])
-        return [model for model in models if model != own]
+        return [model for model in NAME_MODELS if model != own]
 
     def system_spacy_model(self) -> str | None:
         """Return the spaCy model for the language this computer is set to, if it is known."""
@@ -390,12 +388,3 @@ class AnonymizationService:
         """
         self.reread_installed_models()
         self._warned.clear()
-
-    def download_spacy_model(
-        self,
-        model: str,
-        target: Path,
-        progress_cb: Callable[[str], None],
-    ) -> None:
-        """Download a spaCy model into *target* using spaCy's own download mechanism."""
-        self._names.install(model, target, progress_cb)

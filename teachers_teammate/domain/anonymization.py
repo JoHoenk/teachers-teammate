@@ -21,8 +21,9 @@ from ..messages import (
     Message,
     anonymizer_extra_model_language_unknown,
     anonymizer_extra_model_missing,
+    anonymizer_fallback_model,
 )
-from .name_models import spacy_model_for
+from .name_models import FALLBACK_SPACY_MODEL, spacy_model_for
 from .offset_map import OffsetMap
 
 #: A mapping from a placeholder token to the text it stands for.
@@ -417,12 +418,14 @@ class AnonymizerConfig:
 
 
 class AnonymizerNoticeKind(StrEnum):
-    """Why an automatic extra detection model was left out."""
+    """Why an automatic extra detection model was left out, or another one was used."""
 
     LANGUAGE_UNKNOWN = "language_unknown"
     """The language of this computer could not be determined."""
     MODEL_MISSING = "model_missing"
     """The model of that language is not downloaded."""
+    FALLBACK_MODEL = "fallback_model"
+    """The document language's own model is not downloaded: the multilingual one is used."""
 
 
 @dataclass(frozen=True)
@@ -434,13 +437,17 @@ class AnonymizerNotice:
     system_language: str = ""
     """The language this computer is set to; empty when it could not be determined."""
     missing_model: str = ""
-    """The model of :attr:`system_language` that is not downloaded."""
+    """The model that is not downloaded: the document language's, or the system language's."""
     primary_model: str = ""
-    """The model the first pass loads; the second one would stand next to it."""
+    """The model the first pass loads, or the one that would stand next to it."""
 
     @property
     def message(self) -> Message:
-        """Return what a run tells the teacher about the extra model it left out."""
+        """Return what a run tells the teacher about the model it left out."""
+        if self.kind is AnonymizerNoticeKind.FALLBACK_MODEL:
+            return anonymizer_fallback_model(
+                self.missing_model, self.document_language, self.primary_model
+            )
         if self.kind is AnonymizerNoticeKind.MODEL_MISSING:
             return anonymizer_extra_model_missing(
                 self.missing_model,
@@ -460,21 +467,76 @@ def resolve_anonymizer_config(
 ) -> tuple[AnonymizerConfig, AnonymizerNotice | None]:
     """Return *config* with the models that will actually be loaded, and what to say about it.
 
-    ``secondary_model`` of :data:`SECONDARY_MODEL_AUTO` means "the model of the language the
-    operating system is set to".  It is resolved here, once, so a run, a preview and an export
-    all use the same models:
+    The first pass uses the model of the document language, and an extra pass the model of the
+    language this computer is set to (``secondary_model`` of :data:`SECONDARY_MODEL_AUTO`).  Both
+    are resolved here, once, so a run, a preview and an export all use the same models:
 
+    * the document language's model is not downloaded, the multilingual one is, and no model was
+      chosen → the multilingual model, and a notice that the language's own model finds more (a
+      language without a model of its own is hidden with the multilingual one and says nothing);
     * no system language could be determined → no extra pass (:data:`SECONDARY_MODEL_NONE`),
       and a notice says why;
-    * the system language has the same model as the primary pass → no extra pass (a second
-      pass with the same model would only repeat the first one), and nothing to say;
-    * the model is missing while *installed_models* is known → no extra pass and a notice
+    * the system language has the same model as the first pass → no extra pass (a second pass
+      with the same model would only repeat the first one), and nothing to say;
+    * the extra model is missing while *installed_models* is known → no extra pass and a notice
       (an automatic default must never make a run fail);
     * an explicitly chosen model is kept as it is, missing or not: the anonymizer then fails
       with the same error as before, which is what the teacher asked for.
 
-    The wording of a notice is :func:`~teachers_teammate.texts.addons.anonymizer_notice`.
+    The wording of a notice is :func:`~teachers_teammate.texts.addons.extra_model_missing`.
     """
+    resolved, fallback_notice = _with_fallback_model(
+        config, document_language=document_language, installed_models=installed_models
+    )
+    resolved, extra_notice = _resolve_extra_model(
+        resolved,
+        document_language=document_language,
+        system_language=system_language,
+        installed_models=installed_models,
+    )
+    return resolved, fallback_notice or extra_notice
+
+
+def _with_fallback_model(
+    config: AnonymizerConfig,
+    *,
+    document_language: str,
+    installed_models: Collection[str] | None,
+) -> tuple[AnonymizerConfig, AnonymizerNotice | None]:
+    """Return *config* with the model of *document_language*, or the multilingual one.
+
+    Only a language's own model is replaced, and only by a model that is there: what a notice
+    promises is what a run then loads.
+    """
+    if config.primary_model is not None:
+        return config, None
+    own = spacy_model_for(document_language)
+    if (
+        installed_models is None
+        or own in installed_models
+        or own == FALLBACK_SPACY_MODEL
+        or FALLBACK_SPACY_MODEL not in installed_models
+    ):
+        return config, None
+    return (
+        replace(config, primary_model=FALLBACK_SPACY_MODEL),
+        AnonymizerNotice(
+            AnonymizerNoticeKind.FALLBACK_MODEL,
+            document_language=document_language,
+            missing_model=own,
+            primary_model=FALLBACK_SPACY_MODEL,
+        ),
+    )
+
+
+def _resolve_extra_model(
+    config: AnonymizerConfig,
+    *,
+    document_language: str,
+    system_language: str | None,
+    installed_models: Collection[str] | None,
+) -> tuple[AnonymizerConfig, AnonymizerNotice | None]:
+    """Return *config* with the extra pass it can run, and what to say about a left-out one."""
     secondary = config.secondary_model
     if secondary is None or str(secondary).strip().lower() in ("", SECONDARY_MODEL_NONE):
         return replace(config, secondary_model=None), None

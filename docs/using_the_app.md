@@ -344,8 +344,11 @@ text goes to the proofreading or the content review. When the answer comes back,
 are replaced with the real values, so Word documents and text files contain the original text.
 This runs on your computer. You only need it when an online service is used.
 
-It needs spaCy and a name detection model: install them under **Settings → Add-ons… → Name
-detection**.
+It needs no download: the app brings the name detection models for German, English, Dutch and
+Portuguese, and hides names in every other language with the multilingual model. The French model
+is a download under **Settings → Add-ons… → Name detection** (its licence does not allow us to ship
+it); until it is there, French texts are hidden with the multilingual model, which finds fewer
+names.
 
 > **Anonymization does not guarantee full privacy protection.** The anonymizer can miss names it
 > was not trained on, and reading errors can hide personal information from it. Check what is
@@ -462,7 +465,7 @@ corrects a tilt. Clean scans pass unchanged. **Original page** sends pages as th
 | **Online services** | All access keys in one list. Keys are kept in your system's keychain where there is one |
 | **Scan quality** | **Automatic** or **Original page**, with **Preview…**; whether the scan shades the sentence under the cursor; under **Expert settings** the PDF resolution and how a PDF's own text is used |
 | **Privacy** | The "don't ask again" answers, how personal information is found and shown, and what the app keeps for earlier runs |
-| **Add-ons** | Everything optional: AI models for Ollama, support for online AI services, name detection (spaCy, needed to remove personal information). A download starts only when you ask |
+| **Add-ons** | Everything optional: AI models for Ollama, support for online AI services, the French name detection model (name hiding comes with the app for the other languages). A download starts only when you ask |
 
 **OK** saves, **Cancel** discards — except downloads on **Add-ons**, which start at once.
 **Restore defaults…** resets the page or all settings; downloaded models and keys are kept.

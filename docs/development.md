@@ -915,7 +915,7 @@ turned 90/180/270° is restored, a curved page's lines get straighter).
 Ollama): a `LocalModel` has a Hugging Face repo, a **pinned commit**, and per file its size and
 SHA-256.  `READER_MODELS` are the reader's two sets.
 
-`infrastructure/onnx/store.py:ModelStore` keeps downloads under
+`infrastructure/model_files.py:ModelStore` keeps downloads under
 `<user data>/models/<repo name>/<revision>/` (`TEACHERS_TEAMMATE_MODELS_DIR` moves the root) and
 reads the bundle at `teachers_teammate/_models/` (`TEACHERS_TEAMMATE_BUNDLED_MODELS_DIR` moves it;
 set but empty, there is none).  `conftest.py` points both at nothing for every test.
@@ -2066,7 +2066,8 @@ The constraints file says what an add-on may **not** change.  What it *gets* is 
 - **`third_party_licenses/inventory.csv`.** One list for everything the app ships or installs —
   the bundle's packages, the add-ons', the models, the build tools.  `tools/licenses/inventory.py`
   writes it: it reads the app's own lists (`[project] dependencies`,
-  `addon_packages.addon_package_names()`, the `LocalModel`s, `SPACY_MODEL_PINS`), takes every
+  `addon_packages.addon_package_names()`, the `LocalModel` sets of `local_models.py` and
+  `name_models.py`), takes every
   version from the two locks, and downloads each locked wheel for its license text.  The same run
   compiles the one license list, `teachers_teammate/assets/third_party_licenses.txt`, which the
   GUI shows and every download carries as `third_party_license.txt`.  `tools/licenses/policy.toml`
@@ -2143,40 +2144,31 @@ pip like any other package — via the Add-ons page's name-detection tab or, for
 
 ### spaCy language models
 
-spaCy NER models (e.g. `en_core_web_sm`) are distributed as Python wheels on
-**GitHub Releases**, not on PyPI.  A plain `pip install en_core_web_sm` fails because PyPI
-does not host them.
+spaCy publishes its NER models (e.g. `en_core_web_sm`) as wheels on **GitHub Releases**, not on
+PyPI, and each wheel is only packaging glue: one `__init__.py` that calls spaCy's loader, and the
+model in a folder of its own.  So the app treats them as what they are — **model files**, not
+packages.  `domain/name_models.py` pins each one as a `LocalModel` (one wheel file, its size and
+SHA-256, the folder inside it, its licence), and `ModelStore` downloads and unpacks it;
+`SpacyModels.load_pipelines` then loads a folder with `spacy.load(path)`.  No pip runs for a model
+and nothing of the wheel is imported.
 
-**The version is pinned, not resolved.**  `infrastructure/spacy_models.py` holds the model of
-each language and, next to it, the version that model is pinned to (`SPACY_MODEL_PINS`).
-`spacy_model_url()` builds the wheel URL from that pin, so the model a teacher gets is the one
-this release names — not whatever spaCy's compatibility table would pick for the spaCy that
-happens to be installed.  A unit test holds each pin's major.minor to the locked spaCy, so a
-spaCy bump is a model bump.
+**The version is pinned, not resolved.**  A model's `revision` is its version (3.8.0), so the
+model a teacher gets is the one this release names — not whatever spaCy's compatibility table
+would pick for the spaCy that happens to be installed.  A unit test holds each pin's major.minor
+to the locked spaCy, so a spaCy bump is a model bump.
 
-`addon_pip.download_spacy_model_subprocess()` then installs it:
-`pip install --target <packages_dir> --only-binary :all: --no-cache-dir -c <constraints> <url>`
-(frozen builds; `--prefer-binary <url>` from source) downloads and unpacks the wheel into the
-addon packages directory.
+**Five come with the app; French is a download.**  `BUNDLED_NAME_MODELS` are in the bundle
+(`tools/build/fetch_models.py`) and installed from `teachers_teammate/_models`; the wheel holds
+the reader and the page models only, so a wheel install downloads a name model on request
+(`--download-name-model`, *Add-ons* → *Name detection*).  The French model is the download in every
+install because its licence (`LGPL-LR`, copyleft for linguistic data) is one we do not ship.
 
-In frozen builds pip must run inside the frozen Python interpreter, so the exe is re-invoked
-with `--_spacy_download_mode <url> --target <packages_dir>`:
-
-```python
-# teachers_teammate/frozen_entry.py
-if "--_spacy_download_mode" in sys.argv:
-    _download_url = sys.argv[idx + 1]
-    # call pip._internal.cli.main(["install", "--target", ..., _download_url])
-```
-
-**Two languages have no model.**  Spanish has none listed (`es_core_news_sm` is GPL-3.0, which
-the license policy accepts); `it_core_news_sm` is CC BY-NC-SA (non-commercial), which it refuses.
-Spanish and Italian documents are anonymized with the multilingual model like any other language
-without one.  The languages stay in `domain/language.py`.
-
-After a model download, `AddonService.make_importable()` puts the folder on `sys.path` and the
-model is immediately usable.
-`spacy.load("en_core_web_sm")` finds the model because `packages_dir` is on `sys.path`.
+**A language without its model is not a refusal.**  An explicitly chosen primary model stays
+strict — the preflight refuses the run when it is missing.  With no choice made, a document in a
+language whose model is not installed is hidden with `FALLBACK_SPACY_MODEL` (the multilingual one)
+and the run says which model would find more.  Spanish has no model listed at all
+(`es_core_news_sm` is GPL-3.0, which the license policy accepts); `it_core_news_sm` is CC BY-NC-SA
+(non-commercial), which it refuses.  The languages stay in `domain/language.py`.
 
 ### Ollama models
 

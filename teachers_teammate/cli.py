@@ -23,19 +23,20 @@ from pathlib import Path
 import sys
 
 from . import __version__
-from .application.ai_resources import ProviderService
+from .application.ai_resources import AddonService, ProviderService
 from .application.data_flow import DataFlowService
 from .application.run import RunChecks, RunPreflight, RunService
 from .application.settings import SettingsService
 from .config import Config, OutputConfig
 from .domain.data_location import DataFlow
+from .domain.name_models import NAME_MODELS
 from .domain.ocr_engines import LOCAL_OCR_ENGINES
 from .domain.output_files import folder_problem
 from .domain.pdf_text_layer import PDF_TEXT_LAYER_MODES
 from .domain.providers import OLLAMA_PROVIDER, default_model
 from .domain.run_events import RemarkKind, RunEvent
 from .domain.stages import Stage
-from .exceptions import ConfigFileNotFoundError, ConfigFileParseError
+from .exceptions import ConfigFileNotFoundError, ConfigFileParseError, ModelDownloadError
 from .messages import message_of
 from .settings_schema import (
     CONTEXT_SETTINGS,
@@ -68,6 +69,8 @@ class CliServices:
     """What a run asks before it starts."""
     data_flow: DataFlowService
     """Where each step of a run takes place, as the command line reports it before a run."""
+    addons: AddonService
+    """The models the app offers to download, as ``--download-name-model`` asks for them."""
 
 
 def _bounded_int(
@@ -285,6 +288,7 @@ def _make_parser(providers: list[str] | None) -> argparse.ArgumentParser:
     _add_log_args(parser)
     _add_io_args(parser)
     _add_ocr_args(parser)
+    _add_download_args(parser)
     _add_retired_args(parser)
     _add_scan_marks_args(parser)
     _add_correction_args(parser, providers)
@@ -363,6 +367,18 @@ def _add_scan_marks_args(parser: argparse.ArgumentParser) -> None:
         dest="scan_marks",
         action="store_false",
         help=cli_text.HELP_NO_SCAN_MARKS,
+    )
+
+
+def _add_download_args(parser: argparse.ArgumentParser) -> None:
+    """Add the one download a command can ask for: a name-detection model."""
+    parser.add_argument(
+        "--download-name-model",
+        default=None,
+        choices=list(NAME_MODELS),
+        metavar="MODEL",
+        dest="download_name_model",
+        help=cli_text.HELP_DOWNLOAD_NAME_MODEL,
     )
 
 
@@ -591,6 +607,35 @@ def _preflight_exit(
     return None
 
 
+def _download_name_model_exit(service: CliServices, model: str) -> int:
+    """Download one name-detection *model*, saying how far it is; return the exit code.
+
+    The one command that reaches the network for a file: it runs only because the teacher named
+    the model, and it reports the megabytes on stderr, where a terminal keeps them apart from a
+    run's output.
+    """
+    name = NAME_MODELS[model].key
+    last = -1
+
+    def progress(done: int, total: int) -> None:
+        nonlocal last
+        mib = done // 1_000_000
+        if mib == last:
+            return
+        last = mib
+        print(cli_text.downloading(name, done, total), end="", file=sys.stderr, flush=True)
+
+    try:
+        service.addons.download_name_models([name], on_progress=progress)
+    except ModelDownloadError as exc:
+        print("", file=sys.stderr)
+        print(dlg.cli_error(str(exc)), file=sys.stderr)
+        return 1
+    print("", file=sys.stderr)
+    print(cli_text.name_model_downloaded(name), file=sys.stderr)
+    return 0
+
+
 class _Console:
     """The command line's console: what a run says goes to the terminal, line by line."""
 
@@ -647,6 +692,9 @@ def run_cli(
     if args.download_reader or args.download_page_models:
         print(cli_text.NOTHING_TO_DOWNLOAD, file=sys.stderr)
         return 0
+
+    if args.download_name_model:
+        return _download_name_model_exit(service, args.download_name_model)
 
     # Provider validation: argparse does not check a default taken from the settings file.
     valid_providers = frozenset(providers)

@@ -6,10 +6,11 @@ import dataclasses
 import faulthandler
 import functools
 import importlib.util
+import io
 import ipaddress
 import logging
 import os
-from collections.abc import Callable, Iterator, MutableMapping
+from collections.abc import Callable, Iterable, Iterator, MutableMapping
 from pathlib import Path
 import shutil
 import socket
@@ -38,7 +39,7 @@ if TYPE_CHECKING:
     from teachers_teammate.domain.request_figures import RequestFigures
     from teachers_teammate.domain.run_events import Events
     from teachers_teammate.infrastructure.model_connections import LlmBuilder
-    from teachers_teammate.infrastructure.onnx.store import ModelStore
+    from teachers_teammate.infrastructure.model_files import ModelStore
     from langchain_core.language_models import BaseChatModel
     from teachers_teammate.composition import AnonymizerBuilder, EngineParts
     from teachers_teammate.infrastructure.teacher_work_store import TeacherWorkStore
@@ -425,7 +426,7 @@ def make_key_facts():
         exchange_identity,
     )
     from teachers_teammate.infrastructure.key_facts import MachineKeyFacts  # noqa: PLC0415
-    from teachers_teammate.infrastructure.onnx.store import ModelStore  # noqa: PLC0415
+    from teachers_teammate.infrastructure.model_files import ModelStore  # noqa: PLC0415
 
     identity = functools.partial(exchange_identity, exchanges=APP_EXCHANGES)
     return MachineKeyFacts(ModelStore(), identity)
@@ -454,7 +455,7 @@ def pipeline_dependencies(tmp_path: Path, **fields: object):
     from teachers_teammate.infrastructure.document_writer import OutputFiles  # noqa: PLC0415
     from teachers_teammate.infrastructure.input_files import InputFiles  # noqa: PLC0415
     from teachers_teammate.infrastructure.key_facts import MachineKeyFacts  # noqa: PLC0415
-    from teachers_teammate.infrastructure.onnx.store import ModelStore  # noqa: PLC0415
+    from teachers_teammate.infrastructure.model_files import ModelStore  # noqa: PLC0415
     from teachers_teammate.infrastructure.preview_image_store import PreviewImageStore  # noqa: PLC0415
     from teachers_teammate.infrastructure.result_cache import ResultFolders  # noqa: PLC0415
     from teachers_teammate.infrastructure.state_repository import StateRepository  # noqa: PLC0415
@@ -538,12 +539,15 @@ def app_anonymizer() -> AnonymizerBuilder:
     from teachers_teammate.application.anonymization import (  # noqa: PLC0415
         AnonymizationService,
     )
+    from teachers_teammate.infrastructure.model_files import ModelStore  # noqa: PLC0415
     from teachers_teammate.infrastructure.spacy_models import SpacyModels  # noqa: PLC0415
     from teachers_teammate.infrastructure.system_locale import (  # noqa: PLC0415
         system_language,
     )
 
-    return AnonymizationService(names=SpacyModels(), system_language=system_language).anonymizer_for
+    return AnonymizationService(
+        names=SpacyModels(ModelStore()), system_language=system_language
+    ).anonymizer_for
 
 
 def job_builder(
@@ -565,7 +569,7 @@ def job_builder(
     """
     from teachers_teammate.application.run import JobBuilder  # noqa: PLC0415
     from teachers_teammate.composition import EngineParts, _engines_for  # noqa: PLC0415
-    from teachers_teammate.infrastructure.onnx.store import ModelStore  # noqa: PLC0415
+    from teachers_teammate.infrastructure.model_files import ModelStore  # noqa: PLC0415
     from teachers_teammate.run_rules import resolve_run_windows  # noqa: PLC0415
 
     return JobBuilder(
@@ -615,7 +619,7 @@ def text_engines(  # noqa: PLR0913  # one keyword per part a run hands the engin
     )
     from teachers_teammate.composition import EngineParts  # noqa: PLC0415
     from teachers_teammate.domain.run_events import Remark  # noqa: PLC0415
-    from teachers_teammate.infrastructure.onnx.store import ModelStore  # noqa: PLC0415
+    from teachers_teammate.infrastructure.model_files import ModelStore  # noqa: PLC0415
     from teachers_teammate.run_rules import resolve_run_windows  # noqa: PLC0415
 
     stand_in = seams.pop("page_reader", None)
@@ -1097,7 +1101,7 @@ def _model_files(env_map: dict[str, tuple[str, str]]) -> dict[str, Path]:
 def _fetched_file(folder: Path, key: str, name: str) -> Path:
     """Return where the store in *folder* holds the file *name* of the model *key*."""
     from teachers_teammate.domain.local_models import PAGE_MODELS, READER_MODELS  # noqa: PLC0415
-    from teachers_teammate.infrastructure.onnx.store import ModelStore  # noqa: PLC0415
+    from teachers_teammate.infrastructure.model_files import ModelStore  # noqa: PLC0415
 
     model = next(model for model in (*READER_MODELS, *PAGE_MODELS) if model.key == key)
     return ModelStore(folder).folder(model) / name
@@ -1140,7 +1144,7 @@ def page_models_store(tmp_path: Path):
     for tests marked ``skip_no_page_models``.
     """
     from teachers_teammate.domain.local_models import PAGE_MODELS  # noqa: PLC0415
-    from teachers_teammate.infrastructure.onnx.store import ModelStore  # noqa: PLC0415
+    from teachers_teammate.infrastructure.model_files import ModelStore  # noqa: PLC0415
 
     store = ModelStore(tmp_path / "page_models")
     _link_models(store, PAGE_MODELS, PAGE_MODEL_ENV, _page_model_files())
@@ -1156,7 +1160,7 @@ def fake_page_models_store(tmp_path: Path, *, installed: bool = True):
     import json  # noqa: PLC0415
 
     from teachers_teammate.domain.local_models import PAGE_MODELS  # noqa: PLC0415
-    from teachers_teammate.infrastructure.onnx.store import ModelStore  # noqa: PLC0415
+    from teachers_teammate.infrastructure.model_files import ModelStore  # noqa: PLC0415
 
     store = ModelStore(tmp_path / "fake_page_models")
     if not installed:
@@ -1201,11 +1205,79 @@ def reader_store(tmp_path: Path):
     ``skip_no_reader_models``.
     """
     from teachers_teammate.domain.local_models import READER_MODELS  # noqa: PLC0415
-    from teachers_teammate.infrastructure.onnx.store import ModelStore  # noqa: PLC0415
+    from teachers_teammate.infrastructure.model_files import ModelStore  # noqa: PLC0415
 
     store = ModelStore(tmp_path / "models")
     _link_models(store, READER_MODELS, READER_MODEL_ENV, _reader_model_files())
     return store
+
+
+NAME_MODEL_ENV = {
+    "xx_ent_wiki_sm": "SPACY_XX_ENT_WIKI_SM",
+    "de_core_news_sm": "SPACY_DE_CORE_NEWS_SM",
+    "en_core_web_sm": "SPACY_EN_CORE_WEB_SM",
+    "nl_core_news_sm": "SPACY_NL_CORE_NEWS_SM",
+    "pt_core_news_sm": "SPACY_PT_CORE_NEWS_SM",
+}
+"""Environment variables (set by the Bazel target) naming the name models' wheels."""
+
+
+def _name_model_wheels() -> dict[str, Path]:
+    """Return the wheel of each name model the target handed in; those it did not are left out."""
+    runfiles = os.environ.get("TEST_SRCDIR")
+    found: dict[str, Path] = {}
+    for key, variable in NAME_MODEL_ENV.items():
+        handed = os.environ.get(variable, "")
+        if not handed or not runfiles:
+            continue
+        path = Path(runfiles) / handed
+        if path.is_file():
+            found[key] = path
+    return found
+
+
+def name_models_store(tmp_path: Path, models: Iterable[str] | None = None):
+    """Return a :class:`ModelStore` under *tmp_path* holding the name models' real files.
+
+    The wheel each model ships in is checked against the pin and unpacked the way a download
+    unpacks it: only the members under its ``archive_root``, and the marker last.  *models* picks
+    the ones to unpack; the default is every model the target handed in.  Only for tests whose
+    target names the wheels.
+    """
+    from teachers_teammate.domain.name_models import NAME_MODELS  # noqa: PLC0415
+    from teachers_teammate.infrastructure.model_files import ModelStore  # noqa: PLC0415
+
+    store = ModelStore(tmp_path / "models")
+    wheels = _name_model_wheels()
+    for key, wheel in wheels.items():
+        if models is not None and key not in models:
+            continue
+        _unpack_name_model(store, NAME_MODELS[key], wheel)
+    return store
+
+
+def _unpack_name_model(store, model, wheel: Path) -> None:
+    """Unpack *wheel* into the store as *model*, checking the digest the domain pins."""
+    import hashlib  # noqa: PLC0415
+    import zipfile  # noqa: PLC0415
+
+    from teachers_teammate.domain.local_models import MODEL_MARKER  # noqa: PLC0415
+
+    data = wheel.read_bytes()
+    (file,) = model.files
+    digest = hashlib.sha256(data).hexdigest()
+    if digest != file.sha256:
+        raise AssertionError(f"{wheel} is not the pinned wheel of {model.key}: {digest}")
+    folder = store.folder(model)
+    prefix = f"{model.archive_root}/"
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        for member in archive.namelist():
+            if not member.startswith(prefix) or member.endswith("/"):
+                continue
+            target = folder / member[len(prefix) :]
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(archive.read(member))
+    (folder / MODEL_MARKER).write_text(model.revision, encoding="utf-8")
 
 
 def models_store(tmp_path: Path):
@@ -1216,7 +1288,7 @@ def models_store(tmp_path: Path):
     ``store.root()``.  A set Bazel fetched no files for is left out, which is what the callers skip on.
     """
     from teachers_teammate.domain.local_models import PAGE_MODELS, READER_MODELS  # noqa: PLC0415
-    from teachers_teammate.infrastructure.onnx.store import ModelStore  # noqa: PLC0415
+    from teachers_teammate.infrastructure.model_files import ModelStore  # noqa: PLC0415
 
     store = ModelStore(tmp_path / "models")
     reader_files = _reader_model_files()
@@ -1225,6 +1297,7 @@ def models_store(tmp_path: Path):
         _link_models(store, READER_MODELS, READER_MODEL_ENV, reader_files)
     if page_files:
         _link_models(store, PAGE_MODELS, PAGE_MODEL_ENV, page_files)
+    name_models_store(tmp_path)
     return store
 
 
@@ -1238,7 +1311,7 @@ def fake_reader_store(tmp_path: Path, *, installed: bool = True):
     import json  # noqa: PLC0415
 
     from teachers_teammate.domain.local_models import READER_MODELS  # noqa: PLC0415
-    from teachers_teammate.infrastructure.onnx.store import ModelStore  # noqa: PLC0415
+    from teachers_teammate.infrastructure.model_files import ModelStore  # noqa: PLC0415
 
     store = ModelStore(tmp_path / "fake_models")
     if not installed:

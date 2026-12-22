@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import sys
+from typing import cast
 
 from PySide6.QtCore import Signal
 from PySide6.QtGui import QCloseEvent
@@ -21,6 +22,7 @@ from PySide6.QtWidgets import (
 from ..application.ai_resources import AddonService
 from ..application.anonymization import AnonymizationService
 from ..domain.local_models import PRIVACY_ADDON_ID
+from ..domain.name_models import BUNDLED_NAME_MODELS
 from ..messages import Message
 from ..texts import addons as txt
 from ..texts import dialogs as dlg
@@ -227,7 +229,10 @@ class SpacyModelDownloadDialog(_DialogWithRunningJob):
 
         form = QFormLayout()
         self._model_combo = QComboBox()
+        # Only what the app does not carry: the other models are installed already.
         for label, pkg in _SPACY_MODEL_CHOICES:
+            if pkg in BUNDLED_NAME_MODELS:
+                continue
             self._model_combo.addItem(label, userData=pkg)
         idx = self._model_combo.findData(default_model)
         if idx >= 0:
@@ -251,6 +256,10 @@ class SpacyModelDownloadDialog(_DialogWithRunningJob):
 
         self._download_btn.clicked.connect(self._start_download)
         self._close_btn.clicked.connect(self.reject)
+        if not self._model_combo.count():
+            # Every model the app knows is there already: nothing left to download.
+            self._download_btn.setEnabled(False)
+            self._download_btn.setText(txt.BUTTON_INSTALLED)
 
     def _start_download(self) -> None:
         self._download_btn.setEnabled(False)
@@ -259,12 +268,16 @@ class SpacyModelDownloadDialog(_DialogWithRunningJob):
         self._model_combo.setEnabled(False)
 
         model = self._model_combo.currentData()
-        target = self._addons.addon_packages_dir()
-        self._thread = ModelDownloadThread(self._anonymization, model, target)
-        self._thread.log_line.connect(self._append_log)
+        self._thread = ModelDownloadThread(self._addons, [model])
+        self._thread.progress.connect(self._on_progress)
         self._thread.finished_ok.connect(self._on_download_ok)
         self._thread.finished_err.connect(self._on_download_err)
         self._thread.start()
+
+    def _on_progress(self, payload: object) -> None:
+        """Write how far the download came into the dialog's log."""
+        done, total = cast("tuple[float, float]", payload)
+        self._log.appendPlainText(txt.megabytes(int(done), int(total)))
 
     def _append_log(self, line: str) -> None:
         self._log.appendPlainText(line.rstrip("\n"))
@@ -272,7 +285,6 @@ class SpacyModelDownloadDialog(_DialogWithRunningJob):
         sb.setValue(sb.maximum())
 
     def _on_download_ok(self) -> None:
-        self._addons.make_importable()
         model = self._model_combo.currentData()
         self._append_log(txt.MODEL_DOWNLOADED_LOG)
         self._download_btn.setText(txt.BUTTON_DOWNLOADED)
@@ -289,19 +301,14 @@ class SpacyModelDownloadDialog(_DialogWithRunningJob):
 
     @staticmethod
     def is_available() -> bool:
-        """Return True when ``python -m spacy download`` can be run.
+        """Return whether a model can be downloaded here: spaCy has to be there to use it.
 
-        In non-frozen environments this is possible whenever spaCy is already
-        installed (pip is available by definition in a dev environment).  In
-        frozen builds the check delegates to :class:`AddonInstallerDialog`
-        which verifies a bundled pip is present.
+        The download itself is a file the app fetches, not a package pip installs, so it works
+        in the installed app and in a source checkout alike.
         """
-        if not getattr(sys, "frozen", False):
-            try:
-                import spacy  # noqa: PLC0415, F401
-
-                return True
-            except ImportError:
-                _logger.debug("No spaCy here: the window shows the download command instead")
-                return False
-        return AddonInstallerDialog.is_available()
+        try:
+            import spacy  # noqa: PLC0415, F401
+        except ImportError:
+            _logger.debug("No spaCy here: the window shows the download command instead")
+            return False
+        return True

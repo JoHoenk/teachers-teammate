@@ -11,9 +11,8 @@ What is replaced, each at the narrowest seam:
 
 * Ollama — :class:`~tests.fakes.fake_ollama.FakeOllama` on one loopback port, so a server on the
   developer's computer cannot answer instead.
-* pip and spaCy — recording stubs on the service's ``install_packages`` and on
-  ``download_spacy_model`` (the round's spaCy thread builds its own service): the real downloads
-  have their own tests and need the network.
+* pip and the name models — recording stubs on the service's ``install_packages`` and on
+  ``download_name_models``: the real downloads have their own tests and need the network.
 * What the model store holds — a :class:`ModelStore` under ``tmp_path`` with a ``bundled_root``
   that does not exist, so a ``_models`` folder left by a local build cannot change the setup plan.
 * The computer — ``hardware_profile = "16gb"``, a fixed free disk and a fixed memory, so the
@@ -28,10 +27,11 @@ No pixel automation: ``qtbot`` drives the same widgets a teacher clicks.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 import contextlib
 import socket
+import threading
 from typing import Any
 
 from PySide6.QtCore import Qt
@@ -77,7 +77,7 @@ from teachers_teammate.gui.setup._pages import (
     ProofreadingPage,
     SummaryPage,
 )
-from teachers_teammate.infrastructure.onnx.store import ModelStore
+from teachers_teammate.infrastructure.model_files import ModelStore
 from teachers_teammate.texts import dialogs as dlg
 from teachers_teammate.texts._types import Notice
 
@@ -127,21 +127,25 @@ class Downloads:
     def __init__(self) -> None:
         #: The pip package lists the round installed, in order.
         self.packages: list[list[str]] = []
-        #: The spaCy models the round downloaded, in order.
-        self.spacy_models: list[str] = []
+        #: The name-detection models the round downloaded, in order.
+        self.name_models: list[str] = []
 
     def install_packages(self, packages: list[str], progress_cb: Callable[[str], None]) -> None:
         """Record the packages and report them as installed."""
         self.packages.append(list(packages))
         progress_cb(f"installed {', '.join(packages)}")
 
-    def download_spacy_model(
-        self, model: str, target: Path, progress_cb: Callable[[str], None]
+    def download_name_models(
+        self,
+        models: Iterable[str],
+        on_progress: Callable[[int, int], None] | None = None,
+        cancel: threading.Event | None = None,
     ) -> None:
-        """Record the spaCy model; the package is never fetched."""
-        _ = target
-        self.spacy_models.append(model)
-        progress_cb(f"downloaded {model}")
+        """Record the models; nothing is fetched, and the bytes are reported as one step."""
+        _ = cancel
+        self.name_models.extend(models)
+        if on_progress is not None:
+            on_progress(1, 1)
 
 
 class Driver:
@@ -390,13 +394,8 @@ class Walkthrough:
         )
         # The computer's language is not the machine's: the extra names language is the same everywhere.
         monkeypatch.setattr(AnonymizationService, "system_spacy_model", lambda _service: None)
-        # The round's spaCy thread builds a service of its own, so the stub goes on the class.
         monkeypatch.setattr(
-            AnonymizationService,
-            "download_spacy_model",
-            lambda _service, model, target, progress_cb: self.downloads.download_spacy_model(
-                model, target, progress_cb
-            ),
+            self.services.addons, "download_name_models", self.downloads.download_name_models
         )
 
         self.settings: dict[str, Any] = dict(DEFAULTS)
@@ -618,7 +617,7 @@ def test_s1_handwritten_pages_are_set_up_on_this_computer(walkthrough) -> None:
         expected_tag("general"),
     ]
     assert walk.fake.pulled == ollama_downloads(plan)
-    assert walk.downloads.spacy_models == names(downloads_of(plan, DownloadKind.SPACY_MODEL))
+    assert walk.downloads.name_models == names(downloads_of(plan, DownloadKind.SPACY_MODEL))
 
     saved = walk.saved_settings()
     assert saved["language"] == LANGUAGE

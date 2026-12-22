@@ -538,17 +538,23 @@ def _check_ca_store() -> str | None:
 
 
 def _check_bundled_models() -> str | None:
-    """Check that the reader and the page models ship with the app (frozen only).
+    """Check that the reader, page and name-detection models ship with the app (frozen only).
 
     They are what makes the default setup work without a download; a bundle without them would
     still start, and only ask a teacher for files the installer was supposed to bring.
     """
     from teachers_teammate.domain.local_models import PAGE_MODELS, READER_MODELS  # noqa: PLC0415
-    from teachers_teammate.infrastructure.onnx.store import ModelStore  # noqa: PLC0415
+    from teachers_teammate.domain.name_models import (  # noqa: PLC0415
+        BUNDLED_NAME_MODELS,
+        NAME_MODELS,
+    )
+    from teachers_teammate.infrastructure.model_files import ModelStore  # noqa: PLC0415
 
     # The bundle alone: a model downloaded earlier into the user's folder must not hide a build
     # that left its own copy out.
-    missing = ModelStore().bundled_missing((*READER_MODELS, *PAGE_MODELS))
+    carried = (*READER_MODELS, *PAGE_MODELS)
+    carried += tuple(NAME_MODELS[name] for name in sorted(BUNDLED_NAME_MODELS))
+    missing = ModelStore().bundled_missing(carried)
     if missing:
         return "not in the bundle: " + ", ".join(model.key for model in missing)
     return None
@@ -693,11 +699,13 @@ _ADDON_LOG_TAIL = 200
 
 
 def _install_addons(target: Path, log: list[str]) -> list[str]:
-    """Install every add-on and the check language's spaCy model into *target*; return failures."""
+    """Install every add-on package into *target*; return the failures.
+
+    The name-detection models are files, not packages: the bundle carries them, and
+    ``_check_name_detection`` loads them from the model store.
+    """
     from teachers_teammate.domain.addon_packages import addon_requirements  # noqa: PLC0415
-    from teachers_teammate.domain.name_models import spacy_model_for  # noqa: PLC0415
     from teachers_teammate.infrastructure.addon_pip import (  # noqa: PLC0415
-        download_spacy_model_subprocess,
         install_addon_subprocess,
     )
 
@@ -707,11 +715,6 @@ def _install_addons(target: Path, log: list[str]) -> list[str]:
             install_addon_subprocess(addon, target, log.append)
         except (OSError, RuntimeError) as exc:
             problems.append(f"install {addon}: {exc}")
-    model = spacy_model_for(_ADDON_CHECK_LANGUAGE)
-    try:
-        download_spacy_model_subprocess(model, target, log.append)
-    except (OSError, RuntimeError) as exc:
-        problems.append(f"download {model}: {exc}")
     return problems
 
 
@@ -741,10 +744,11 @@ def _check_addon_imports() -> list[str]:
 
 
 def _check_name_detection() -> str | None:
-    """Hide a name with spaCy the way a run does."""
+    """Hide a name with a bundled model the way a run does."""
+    from teachers_teammate.infrastructure.model_files import ModelStore  # noqa: PLC0415
     from teachers_teammate.infrastructure.spacy_models import SpacyModels  # noqa: PLC0415
 
-    anonymizer = SpacyModels().anonymizer(_ADDON_CHECK_LANGUAGE)
+    anonymizer = SpacyModels(ModelStore()).anonymizer(_ADDON_CHECK_LANGUAGE)
     anonymized, _mapping = anonymizer.anonymize(_ADDON_CHECK_TEXT)
     if _ADDON_CHECK_NAME in anonymized:
         return f"the name was not hidden: {anonymized!r}"

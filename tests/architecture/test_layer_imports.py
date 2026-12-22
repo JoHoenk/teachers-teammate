@@ -598,7 +598,7 @@ BUILD_TOOL_FOLDERS = ("tools/build/", "tools/licenses/")
 #: an adapter's.  An entry whose import is gone is taken off.
 BUILD_TOOL_ADAPTERS: dict[str, dict[str, str]] = {
     "tools/build/fetch_models.py": {
-        "infrastructure.onnx.store.ModelStore": (
+        "infrastructure.model_files.ModelStore": (
             "it fills the model folder the app reads its bundled models from and downloads into"
         ),
     },

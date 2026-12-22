@@ -3,7 +3,7 @@
 Both are PaddlePaddle's ONNX exports, run by OpenCV's DNN module through the same
 :class:`~teachers_teammate.infrastructure.onnx.runner.OnnxNet` seam the built-in reader uses.
 The resize and normalisation are the values in each model's own ``inference.yml``; the model
-files come from the :class:`~teachers_teammate.infrastructure.onnx.store.ModelStore`, which the
+files come from the :class:`~teachers_teammate.infrastructure.model_files.ModelStore`, which the
 app carries itself.
 
 * **doc_ori** (PP-LCNet_x1_0_doc_ori) names how far a page is turned: 0, 90, 180 or 270°.

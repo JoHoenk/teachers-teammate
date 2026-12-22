@@ -1,9 +1,14 @@
 """The model files the app runs itself (not through Ollama), each pinned to one revision.
 
 Pure data: where a model set lives, which files it has and what they must hash to.  Fetching
-and loading are in ``infrastructure/onnx/``.  Pinning a revision and a SHA-256 per file means a
-model that changes upstream is noticed (the download is refused) instead of silently read
+and loading are in ``infrastructure/model_files.py``.  Pinning a revision and a SHA-256 per file
+means a model that changes upstream is noticed (the download is refused) instead of silently read
 differently.
+
+A model comes as loose files (the reader and the page models, from Hugging Face) or as one
+archive that holds the model in a folder of its own (the name-detection models, spaCy's wheel
+format).  :attr:`LocalModel.archive_root` says which, and
+:attr:`LocalModel.url_template` where the files come from.
 """
 
 from __future__ import annotations
@@ -11,9 +16,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-HUGGING_FACE_HOST = "huggingface.co"
-"""The one host the files come from; named in the download error so an IT department knows what
-to allow."""
+HUGGING_FACE_URL_TEMPLATE = "https://huggingface.co/{repo}/resolve/{revision}/{file}"
+"""Where the models the app runs itself come from: one file at a pinned revision."""
 
 MODEL_MARKER = ".verified"
 """The file that makes a model folder complete: the revision the files passed their check with."""
@@ -37,6 +41,9 @@ class LocalModel:
     revision: str
     files: tuple[ModelFile, ...]
     licence: str = "Apache-2.0"
+    archive_root: str = ""
+    """The folder inside the one archive file that holds the model; empty for plain files."""
+    url_template: str = HUGGING_FACE_URL_TEMPLATE
 
     @property
     def size(self) -> int:
@@ -50,7 +57,7 @@ class LocalModel:
 
     def url(self, file: ModelFile) -> str:
         """Return the download address of *file* at the pinned revision."""
-        return f"https://{HUGGING_FACE_HOST}/{self.repo}/resolve/{self.revision}/{file.name}"
+        return self.url_template.format(repo=self.repo, revision=self.revision, file=file.name)
 
 
 def model_folder(model: LocalModel) -> Path:

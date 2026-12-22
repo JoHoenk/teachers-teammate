@@ -69,6 +69,15 @@ composition root hands it to the run as `RunDependencies.names_for`; the run ask
 Never build a `SpacyAnonymizer` per file or per run: a second spaCy pass makes a run disagree
 with the previews.
 
+A name model is a model file, not a package: `domain/name_models.py:NAME_MODELS` pins each one as
+a `LocalModel`, `ModelStore` unpacks it and `infrastructure/spacy_models.py:SpacyModels` loads the
+folder. A new language is a row there, its licence in the row, and — if it ships — its place in
+`BUNDLED_NAME_MODELS`, `tools/build/fetch_models.py` and the licence list. A model the app does not
+carry is downloaded on the teacher's click; French is the one, for its licence.
+`domain/anonymization.py:resolve_anonymizer_config` is what falls back to
+`FALLBACK_SPACY_MODEL` when the language's own model is not installed; a chosen primary model is
+strict, and the preflight refuses the run instead.
+
 What is hidden is settings only: `AnonymizerConfig.patterns`, `.hide` and `.keep`. The GUI writes
 a rule through `AnonymizationService.with_hiding()` — `domain/anonymization.py:config_hiding()` /
 `config_keeping()` — and never decides itself what a rule looks like. All three are part of the
@@ -187,7 +196,7 @@ no run waits for them. See {doc}`development` → "Text recognition engines"
 
 A `LocalModel` (repo, pinned revision, size and SHA-256 per file) in `domain/local_models.py`:
 the reader's two and the two **page models** `DOC_ORI` / `UVDOC` (`PAGE_MODELS`).
-`infrastructure/onnx/store.py:ModelStore` reads the bundled folder first; `CvDnnNet` runs them.
+`infrastructure/model_files.py:ModelStore` reads the bundled folder first; `CvDnnNet` runs them.
 The reader's and the page models' files ship with the app — the bundle from
 `tools/build/fetch_models.py`, the wheel from `//tools/build:place_models` — and the app downloads
 none of them; only `fetch_models.py` does. Tests get the files as Bazel `http_file`s
@@ -458,7 +467,7 @@ of whole texts in bands share `input/recipes/_bands.py` (`select_texts`); each r
 
 `third_party_licenses/inventory.csv` is written by `tools/licenses/inventory.py`. The tool reads
 the app's own lists (`[project] dependencies`, `addon_packages.addon_package_names()`, the
-`LocalModel`s, `SPACY_MODEL_PINS`) and the two locks, so a new dependency, add-on, model or spaCy
+`LocalModel` sets) and the two locks, so a new dependency, add-on, model or spaCy
 language is a red test until the tool runs. `tools/licenses/policy.toml` holds the allow list —
 the ids and `WITH` exceptions a component may state — the deny rules that explain a refusal, and
 the components a person accepted. A component that states none of them goes in `[accepted]`; a

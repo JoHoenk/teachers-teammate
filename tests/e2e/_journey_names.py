@@ -54,8 +54,11 @@ def _settings(root: Path, server: ProofreadingSetup | None) -> None:
 
 #: The steps of the walk: the privacy journey's, then the name model's stand-ins, what is sent of
 #: them, one word hidden from now on, and the names on the screen; the log is last either way.
+#: *Restore defaults* is left to the privacy journey: it resets the name model, and the bundle
+#: carries the document language's own model, so the reset changes the line under Remove personal
+#: info in a way this journey does not mean to check.
 STEPS: tuple[tuple[str, str], ...] = (
-    *PRIVACY_STEPS[:-1],
+    *(step for step in PRIVACY_STEPS[:-1] if step[0] != "restore-forgets"),
     ("stand-ins", "_step_stand_ins"),
     ("what-is-sent-stand-ins", "_step_what_is_sent_stand_ins"),
     ("hide-this", "_step_hide_this"),

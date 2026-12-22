@@ -1,6 +1,6 @@
 """The one way a long job runs in the GUI.
 
-A pip install, a model download, an Ollama pull, a comparison and a run report while they
+A model download, an Ollama pull, a comparison and a run report while they
 run, a window must not close before they ended, and one can be stopped only
 between two chunks.  That whole shape lives here once; a subclass implements :meth:`work`
 only.

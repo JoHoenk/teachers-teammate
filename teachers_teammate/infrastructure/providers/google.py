@@ -1,9 +1,5 @@
 """Google Gemini provider: create a ``ChatGoogleGenerativeAI`` BaseChatModel.
 
-Installation
-------------
-pip install langchain-google-genai
-
 Authentication
 --------------
 The key is the one the app holds, passed in as ``api_key``: saved in Settings, or

@@ -1015,7 +1015,7 @@ Section "Uninstall"
   ; even on system-wide installs — so switch context back before deleting them.
   SetShellVarContext current
 
-  ; Delete addon packages if the user selected the checkbox.
+  ; Delete the models and the add-on folder of an earlier version if the user selected the checkbox.
   ${If} $DoDelPackages == ${BST_CHECKED}
     RMDir /r "$LOCALAPPDATA\teachers_teammate\packages"
     ; The built-in reader's model files (domain/local_models.py) live next to the packages.

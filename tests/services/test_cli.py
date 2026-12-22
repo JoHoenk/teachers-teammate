@@ -842,6 +842,68 @@ def test_a_retired_download_flag_says_there_is_nothing_to_download_and_exits_0(
     assert service.configs == []
 
 
+class _DownloadAppService(_AppServiceStub):
+    """Application service stub for ``--download-name-model``; records what it is asked to get."""
+
+    def __init__(self, error: Exception | None = None) -> None:
+        self.downloaded: list[list[str]] = []
+        self._error = error
+
+    def download_name_models(self, models, on_progress=None, cancel=None) -> None:
+        if self._error is not None:
+            raise self._error
+        self.downloaded.append(list(models))
+        if on_progress is not None:
+            on_progress(16_271_721, 16_271_721)
+
+
+def test_download_name_model_downloads_the_named_model_and_exits_0(capsys) -> None:
+    """
+    Given  a teacher who names one name-detection model on the command line
+    When   run_cli() is called with --download-name-model
+    Then   the service downloads that model, the line says it is downloaded, and the exit is 0
+    """
+    from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
+    from teachers_teammate.texts.cli import name_model_downloaded  # noqa: PLC0415
+
+    service = _DownloadAppService()
+
+    rc = run_cli(
+        argv=["--download-name-model", "fr_core_news_sm"],
+        services=cli_services(services_of(service)),
+    )
+
+    assert rc == 0
+    assert service.downloaded == [["fr_core_news_sm"]]
+    assert name_model_downloaded("fr_core_news_sm") in capsys.readouterr().err
+
+
+def test_download_name_model_says_the_error_and_exits_1(capsys) -> None:
+    """
+    Given  a name-model download that fails
+    When   run_cli() is called with --download-name-model
+    Then   it prints the error as an error line, exits 1 and starts no run
+    """
+    from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
+    from teachers_teammate.exceptions import ModelDownloadError  # noqa: PLC0415
+    from teachers_teammate.texts.addons import model_archive_damaged  # noqa: PLC0415
+    from teachers_teammate.texts.dialogs import cli_error  # noqa: PLC0415
+
+    sentence = model_archive_damaged("fr_core_news_sm-3.8.0-py3-none-any.whl")
+    service = _DownloadAppService(error=ModelDownloadError(sentence))
+
+    rc = run_cli(
+        argv=["--download-name-model", "fr_core_news_sm"],
+        services=cli_services(services_of(service)),
+    )
+
+    assert rc == 1
+    assert service.downloaded == []
+    assert cli_error(sentence) in capsys.readouterr().err
+
+
 @pytest.mark.criterion("Headless_CLI_Batch_Checks_Before_The_First_File")
 @pytest.mark.criterion("Service_Availability_Check_Window_And_Command_Line_Ask_The_Same")
 def test_run_cli_says_how_to_get_the_missing_files_of_the_reader(tmp_path: Path, capsys) -> None:

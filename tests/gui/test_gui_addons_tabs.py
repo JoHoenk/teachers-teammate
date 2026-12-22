@@ -12,18 +12,28 @@ import pytest
 
 from teachers_teammate.domain.install_item import InstallItem, InstallKind
 from teachers_teammate.domain.hardware_profile import HardwareProfileSetting
+from teachers_teammate.domain.name_models import BUNDLED_NAME_MODELS, NAME_MODELS
 from teachers_teammate.texts import addons as txt
+from teachers_teammate.texts.settings import license_tooltip
+from teachers_teammate.texts.setup import name_model_choice
 from teachers_teammate.gui.settings.addons import (
     DetectedAddons,
     NameDetectionTab,
     OllamaModelsTab,
 )
 
-from ._gui_harness import drain, settings_context
+from ._gui_harness import FakeGuiService, drain, settings_context
 from ._service_stubs import RecommendationServiceStub
 
 #: The German name-detection model.
 GERMAN_NAMES = InstallItem(InstallKind.SPACY, "de_core_news_sm")
+
+
+class _LicensedGuiService(FakeGuiService):
+    """The GUI fake that knows each model's licence, as the installed inventory does."""
+
+    def license_of(self, part: str) -> str | None:
+        return "LGPL-LR" if part == "fr_core_news_sm" else "MIT"
 
 
 def _ticked(tab: NameDetectionTab) -> list[InstallItem]:
@@ -48,6 +58,36 @@ def test_a_deep_link_ticks_the_name_detection_model_it_names(qtbot) -> None:
 
     tab.preselect([GERMAN_NAMES])
     assert _ticked(tab) == [GERMAN_NAMES]
+
+
+def test_the_name_detection_tab_marks_the_bundled_models_and_prices_the_french_one(qtbot) -> None:
+    """
+    Given  the Name detection tab of an installed app, which carries five of the six models
+    When   the tab is built and the installation check reports what is there
+    Then   the bundled boxes say included and cannot be ticked, and the French box names its size and licence
+    """
+    context = settings_context(_LicensedGuiService())
+    tab = NameDetectionTab(context.addons)
+    qtbot.addWidget(tab)
+
+    french = InstallItem(InstallKind.SPACY, "fr_core_news_sm")
+    french_label = name_model_choice("french", "fr_core_news_sm")
+
+    # A model the app carries needs no size; the French box names the bytes it costs.
+    assert tab.labels[GERMAN_NAMES] == name_model_choice("german", "de_core_news_sm")
+    assert tab.labels[french] == txt.model_file_label(
+        french_label, NAME_MODELS["fr_core_news_sm"].size
+    )
+    assert tab.checkboxes[french].toolTip() == license_tooltip("LGPL-LR")
+
+    tab.mark_installed({}, bundled=BUNDLED_NAME_MODELS)
+
+    for model_id in BUNDLED_NAME_MODELS:
+        box = tab.checkboxes[InstallItem(InstallKind.SPACY, model_id)]
+        assert box.text().endswith(txt.BUNDLED_MARK)
+        assert not box.isEnabled()
+    assert tab.checkboxes[french].isEnabled()
+    assert txt.BUNDLED_MARK not in tab.checkboxes[french].text()
 
 
 def test_the_ollama_tab_lists_the_catalog_and_marks_a_downloaded_model(qtbot) -> None:

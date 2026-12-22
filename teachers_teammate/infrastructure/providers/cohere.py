@@ -1,9 +1,5 @@
 """Cohere provider: create a ``ChatCohere`` BaseChatModel.
 
-Installation
-------------
-pip install langchain-cohere
-
 Authentication
 --------------
 The key is the one the app holds, passed in as ``api_key``: saved in Settings, or

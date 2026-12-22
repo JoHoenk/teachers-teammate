@@ -3,10 +3,6 @@
 Mistral does not say where requests to this endpoint are processed.  To keep processing in
 the EU use the ``mistral_eu`` provider, which uses the same key and models.
 
-Installation
-------------
-pip install langchain-mistralai
-
 Authentication
 --------------
 The key is the one the app holds, passed in as ``api_key``: saved in Settings, or

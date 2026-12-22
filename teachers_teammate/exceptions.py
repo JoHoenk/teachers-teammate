@@ -218,9 +218,10 @@ class StorageResolutionError(RuntimeError):
 
 
 class ProviderNotAvailableError(RuntimeError):
-    """Raised when a required provider package is not installed or cannot be loaded.
+    """Raised when a provider's module or spaCy cannot be loaded.
 
-    ``str(exc)`` contains a human-readable message including pip install instructions.
+    Every package ships with the app, so ``str(exc)`` tells the teacher to install the app
+    again, not to install a package.
     """
 
 

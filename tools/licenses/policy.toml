@@ -220,9 +220,6 @@ pillow = [
     { part = "xz's command-line tools", license = "LGPL-2.1-or-later", no_source = "the wheel carries liblzma, which is public domain; the LGPL getopt_long code is in the xz tools, which it does not" },
     { part = "FreeType's GPL option", license = "GPL-2.0-or-later", no_source = "FreeType is used under the FreeType License, the first of the two licenses it offers" },
 ]
-pip = [
-    { part = "certifi", license = "MPL-2.0", no_source = "pip carries an unmodified copy; its source is certifi's release" },
-]
 pypdfium2 = [
     { part = "ICU's autoconf helpers", license = "GPL-2.0-or-later", no_source = "the GPL texts in deps/ cover ICU4C's configure helpers, which are not in the wheel; the LLVM exception that mentions GPLv2 licenses nothing" },
 ]

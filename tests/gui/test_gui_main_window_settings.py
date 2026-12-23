@@ -7,6 +7,7 @@ import math
 import os
 from pathlib import Path
 import time
+from teachers_teammate.domain.anonymization import AnonymizerConfig
 from teachers_teammate.domain.install_item import InstallItem, InstallKind
 from teachers_teammate.gui._preprocess_preview import PreprocessPreview
 from teachers_teammate.gui.composition import build_main_window
@@ -220,6 +221,33 @@ def test_ok_in_settings_can_turn_on_removal_of_personal_info(
     assert driver.checkbox(_handles.ANONYMIZE_BOX).isChecked()
     assert guarded == ["anonymizer"]
     assert saved == [True]
+
+
+@pytest.mark.gui
+@pytest.mark.criterion("PII_Anonymization_Before_Correction_Line_Names_The_Languages")
+def test_ok_in_settings_redraws_the_names_line_with_the_new_name_model(
+    main_window, driver, monkeypatch
+) -> None:
+    """
+    Given  "Remove personal info" is on and the Settings window closes with another name model
+    When   open_settings() returns
+    Then   the line under the box names the languages of the new model
+    """
+    panel = driver.config_panel()
+    panel.load_from_dict({"anonymization_enabled": True})
+    line = driver.child(UsesLine, _handles.ANONYMIZATION_USES)
+    before = line.text()
+    install_scripted_settings_window(
+        monkeypatch,
+        result=SettingsResult(
+            settings={}, anonymizer_config=AnonymizerConfig(primary_model="fr_core_news_sm")
+        ),
+    )
+
+    main_window.open_settings(SettingsPage.PRIVACY)
+
+    assert line.text() != before
+    assert "French" in line.text()
 
 
 @pytest.mark.gui

@@ -146,6 +146,7 @@ class SettingsLauncher(QObject):
         if result.anonymizer_config is not None:
             before = self._panel.values.build_anonymizer_config()
             self._panel.values.update_anonymizer_config(result.anonymizer_config)
+            self._panel.refresh_data_flow()
             if self._panel.values.build_anonymizer_config() != before:
                 # New models or patterns produce different placeholders for the shown text.
                 self._check.page.forget_anonymization()

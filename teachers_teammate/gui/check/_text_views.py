@@ -8,7 +8,8 @@ same with and without them and typing can never write a mark into a text.  Posit
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from itertools import pairwise
 from typing import cast
@@ -340,6 +341,20 @@ class CheckTextView(FormattedTextEdit):
         self._mark_cursors = []
         self._task_ranges = ()
         self.setExtraSelections([])
+
+    @contextmanager
+    def keeping_cursor(self) -> Iterator[None]:
+        """Keep the cursor and selection when a refill leaves the text as it was."""
+        text = self.toPlainText()
+        before = self.textCursor()
+        anchor, position = before.anchor(), before.position()
+        yield
+        if self.toPlainText() != text:
+            return
+        cursor = self.textCursor()
+        cursor.setPosition(anchor)
+        cursor.setPosition(position, QTextCursor.MoveMode.KeepAnchor)
+        self.setTextCursor(cursor)
 
     def _html_of(self, doc: FormattedDocument) -> str:
         """Return the HTML of *doc* as this view shows it; a view with chips adds them here."""

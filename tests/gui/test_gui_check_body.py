@@ -7,7 +7,7 @@ import dataclasses
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence, QTextCursor
-from PySide6.QtWidgets import QListWidget, QMenu, QPushButton, QToolTip
+from PySide6.QtWidgets import QCheckBox, QListWidget, QMenu, QPushButton, QToolTip
 
 from teachers_teammate.application.documents import CheckDocument, ItemKind
 from teachers_teammate.application.documents._check import check_document_of
@@ -1608,3 +1608,37 @@ def test_the_list_and_the_marks_of_the_text_pick_each_other(qtbot) -> None:
     assert body.chosen == "edit:1"
     caret = body.final_view.textCursor().position()
     assert body.final_view.toPlainText()[caret:].startswith("braune")
+
+
+@pytest.mark.gui
+@pytest.mark.criterion("Manual_Text_Editing_Typing_Is_Saved_By_Itself")
+def test_a_late_name_detection_answer_keeps_what_was_typed(qtbot) -> None:
+    """
+    Given  names were being hidden when the teacher unticked *Hide names* and started typing
+    When   the answer of the name detection arrives before the typing was stored
+    Then   the typed text is stored and the cursor stays where it was
+    """
+    page = _page(qtbot)
+    stored: list[str] = []
+    page.display_anonymized_changed.connect(page.set_display_anonymized)
+    page.body.corrected_text_edited.connect(stored.append)
+    page.body.corrected_text_edited.connect(
+        lambda text: page.body.update_document(_retyped(doc, corrected=text))
+    )
+    page.set_display_anonymized_available(True, run_hides=False)
+    page.set_display_anonymized(True)
+    doc = _document(review=_review(RAW, CORRECTED))
+    page.show_document(doc, 1, 1)
+    page.findChild(QCheckBox, _handles.HIDE_NAMES_BOX).click()
+    page.body.set_view(ViewKind.FINAL)
+    view = page.body.final_view
+    cursor = view.textCursor()
+    cursor.movePosition(QTextCursor.MoveOperation.End)
+    view.setTextCursor(cursor)
+    qtbot.keyClicks(view, "NEU")
+
+    page.set_anonymization({}, text=RAW)
+
+    assert stored == [CORRECTED + "NEU"]
+    assert view.toPlainText() == CORRECTED + "NEU"
+    assert view.textCursor().position() == len(CORRECTED + "NEU")

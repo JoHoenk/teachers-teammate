@@ -347,6 +347,11 @@ section "Functional Requirements" {
         description = "Hide this and Don't hide this in the Check tab apply from the next proofreading."
     }
 
+    Criterion PII_Anonymization_Before_Correction_Line_Names_The_Languages {
+        use_case = PII_Anonymization_Before_Correction
+        description = "The grey line under Remove personal info names the languages whose names are hidden, also right after I change the name model."
+    }
+
     Criterion PII_Anonymization_Before_Correction_Missing_Name_Model_Stops_The_Start {
         use_case = PII_Anonymization_Before_Correction
         description = "Without the name detection model for the language, the run does not start and the line above Run Selected names what to install."

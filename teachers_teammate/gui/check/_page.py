@@ -581,12 +581,15 @@ class CheckBody(QWidget):
         *What was read* follows the rule for what a request is made from, which is not always a
         masked copy of the transcription.
         """
+        self.flush_pending_edit()  # typed text is stored before the views are filled again
         self._masking = masking
         doc = self._doc
         if doc is None:
             return
-        self.read_view.show_sent(self.sent_view(doc), doc.text_format)
-        self.final_view.set_text(masking.mask(doc.corrected), doc.text_format)
+        with self.read_view.keeping_cursor():
+            self.read_view.show_sent(self.sent_view(doc), doc.text_format)
+        with self.final_view.keeping_cursor():
+            self.final_view.set_text(masking.mask(doc.corrected), doc.text_format)
         self._refresh_marks()
         self.panel.set_document(doc, masking)
         self._refresh()

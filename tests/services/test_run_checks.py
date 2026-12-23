@@ -5,21 +5,21 @@ from __future__ import annotations
 
 import dataclasses
 from pathlib import Path
-import sys
 from unittest.mock import patch
 import pytest
 from teachers_teammate.domain.setting_values import PreprocessMethod
-from teachers_teammate.composition import inject_addon_packages_dir
 from teachers_teammate.application.run import RunChecks, RunPreflight
+from teachers_teammate.domain.name_models import NAME_MODELS
+from teachers_teammate.domain.providers import PROVIDERS
 from teachers_teammate.domain.output_files import FolderProblem
 from teachers_teammate.domain.requirements import IssueKind, RequirementIssue
 from teachers_teammate.domain.document_texts import document_texts, fix_reading
 from teachers_teammate.domain.text import text_of
+from teachers_teammate.infrastructure.model_files import ModelStore
 from teachers_teammate.messages import check_cannot_connect, detail
 from teachers_teammate.run_rules import ollama_models
 from teachers_teammate.texts.issues import issue_text
 from tests.conftest import fake_reader_store, make_config, with_settings
-from tests.fakes.fake_addon_packages import FakeAddonPackages
 from tests.fakes.fake_hardware_probe import FakeHardwareProbe
 from tests.fakes.fake_input_reader import FakeInputReader
 from tests.fakes.fake_ollama_program import FakeOllamaProgram
@@ -47,47 +47,14 @@ def _reader_models_in_place(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     reader_models_in_place(tmp_path, monkeypatch)
 
 
-def test_page_models_are_reported_skipped_only_for_an_automatic_run_that_reads_pages(
-    tmp_path: Path,
-) -> None:
-    """
-    Given  a service whose model store holds the reader's models but no page models
-    When   the preflight is asked for an automatic run, an "Original page" run and a run with
-           recognition off
-    Then   only the automatic run that reads pages reports the page models as skipped
-    """
-    from teachers_teammate.config import OcrConfig  # noqa: PLC0415
-
-    svc = _make_svc()
-
-    auto = make_config(
-        tmp_path, ocr=OcrConfig(engine="ppocr", preprocess_method=PreprocessMethod.AUTO)
-    )
-    original = make_config(
-        tmp_path, ocr=OcrConfig(engine="ppocr", preprocess_method=PreprocessMethod.NONE)
-    )
-    off = make_config(
-        tmp_path,
-        ocr=OcrConfig(engine="ppocr", preprocess_method=PreprocessMethod.AUTO),
-        recognition_enabled=False,
-    )
-
-    text = tmp_path / "essay.txt"
-
-    assert svc.run_checks.check_run_preflight(auto).page_models_skipped is True
-    assert svc.run_checks.check_run_preflight(auto, files=[text]).page_models_skipped is False
-    assert svc.run_checks.check_run_preflight(original).page_models_skipped is False
-    assert svc.run_checks.check_run_preflight(off).page_models_skipped is False
-
-
 # ── What a run needs before it starts ─────────────────────────────────────
 
 
-def test_preflight_reports_a_reader_that_is_not_downloaded(tmp_path: Path) -> None:
+def test_preflight_reports_a_reader_whose_model_files_are_missing(tmp_path: Path) -> None:
     """
     Given  a run with the built-in reader, no model files and a file that has to be read
     When   the run preflight is computed
-    Then   the blocker says the reader is not downloaded, which names the download in texts
+    Then   the blocker says the reader is missing, so the run cannot start
     """
     svc = _reader_service(tmp_path)
     config = make_config(tmp_path / "r", ocr_engine="ppocr")
@@ -108,7 +75,7 @@ def test_a_missing_reader_does_not_stop_other_engines_or_a_run_without_recogniti
     Given  no reader model files, a run with Ollama as the reading engine and one with
            recognition switched off, each over a scan
     When   the run preflight is computed
-    Then   neither is blocked because the reader is not downloaded
+    Then   neither is blocked because the reader's model files are missing
     """
     svc = _reader_service(tmp_path, ollama=_server_answers(["qwen3-vl:8b"]))
     ollama = _ollama_config(tmp_path / "o", correction_enabled=False)
@@ -145,6 +112,76 @@ def test_a_run_over_files_that_were_read_before_needs_no_reader(tmp_path: Path) 
     assert result.blocked is False
 
 
+def test_a_run_over_text_files_needs_no_reader(tmp_path: Path) -> None:
+    """
+    Given  the built-in reader without model files and an input folder with only a text file
+    When   the run preflight is computed for the text file, and again once a scan is in
+    Then   the text file needs no page reading, so nothing blocks; the scan does
+    """
+    svc = _reader_service(tmp_path)
+    config = make_config(tmp_path / "r", ocr_engine="ppocr")
+    text = config.input_dir / "essay.txt"
+    text.write_text("Hello", encoding="utf-8")
+    scan = config.input_dir / "scan.png"
+    scan.write_bytes(b"x")
+
+    assert svc.run_checks.check_run_preflight(config, files=[text]).blocked is False
+    assert svc.run_checks.check_run_preflight(config, files=[text, scan]).blocker is not None
+
+
+def test_the_ocr_stage_reports_a_missing_reader(tmp_path: Path) -> None:
+    """
+    Given  the built-in reader chosen, once without and once with its model files
+    When   the requirements of the "ocr" stage are checked
+    Then   a READER_MODEL_MISSING issue is reported without them and none with them
+    """
+    cfg = make_config(tmp_path, ocr_engine="ppocr")
+
+    issues = _make_svc(
+        model_store=fake_reader_store(tmp_path / "a", installed=False)
+    ).run_checks.check_stage_requirements(cfg, "ocr")
+    present = _make_svc(
+        model_store=fake_reader_store(tmp_path / "b")
+    ).run_checks.check_stage_requirements(cfg, "ocr")
+
+    assert [i.kind for i in issues] == [IssueKind.READER_MODEL_MISSING]
+    assert present == []
+
+
+def test_a_missing_reader_blocks_the_preflight_in_the_ocr_stage(tmp_path: Path) -> None:
+    """
+    Given  the built-in reader chosen with its model files missing
+    When   the run preflight is computed
+    Then   the run is blocked in stage "ocr", before the other steps are looked at
+    """
+    cfg = make_config(tmp_path, ocr_engine="ppocr", correction_enabled=False)
+    svc = _make_svc(model_store=fake_reader_store(tmp_path, installed=False))
+
+    result = svc.run_checks.check_run_preflight(cfg)
+
+    assert result.blocked is True
+    assert result.blocker is not None
+    assert result.blocker[0] == "ocr"
+    assert result.blocker[1].kind is IssueKind.READER_MODEL_MISSING
+
+
+def test_a_run_that_reads_no_page_is_not_blocked_by_a_missing_reader(tmp_path: Path) -> None:
+    """
+    Given  the reader chosen with its model files missing, and a run over text files only
+    When   the preflight runs with recognition=False
+    Then   the run is not blocked, while the same preflight with recognition blocks it
+    """
+    svc = _make_svc(model_store=fake_reader_store(tmp_path, installed=False))
+    cfg = make_config(tmp_path, ocr_engine="ppocr", correction_enabled=False)
+
+    reads_nothing = svc.run_checks.check_run_preflight(cfg, recognition=False)
+    reads_pages = svc.run_checks.check_run_preflight(cfg)
+
+    assert reads_nothing.blocked is False
+    assert reads_pages.blocker is not None
+    assert reads_pages.blocker[1].kind is IssueKind.READER_MODEL_MISSING
+
+
 @pytest.mark.criterion("TXT_Ingestion_Without_OCR_Recognition_Off_Still_Runs_Existing_Text")
 def test_a_scan_read_before_is_usable_with_recognition_off(tmp_path: Path) -> None:
     """
@@ -162,23 +199,6 @@ def test_a_scan_read_before_is_usable_with_recognition_off(tmp_path: Path) -> No
 
     assert result.nothing_to_read is False
     assert result.skipped == ()
-
-
-def test_a_run_over_text_files_needs_no_reader(tmp_path: Path) -> None:
-    """
-    Given  the built-in reader without model files and an input folder with only a text file
-    When   the run preflight is computed for the text file, and again once a scan is in
-    Then   the text file needs no page reading, so nothing blocks; the scan does
-    """
-    svc = _reader_service(tmp_path)
-    config = make_config(tmp_path / "r", ocr_engine="ppocr")
-    text = config.input_dir / "essay.txt"
-    text.write_text("Hello", encoding="utf-8")
-    scan = config.input_dir / "scan.png"
-    scan.write_bytes(b"x")
-
-    assert svc.run_checks.check_run_preflight(config, files=[text]).blocked is False
-    assert svc.run_checks.check_run_preflight(config, files=[text, scan]).blocker is not None
 
 
 _ALL_MODELS = ["qwen3-vl:8b", "qwen3.5:9b", "gemma4:12b", "my-own:latest"]
@@ -344,8 +364,7 @@ def test_preflight_reports_missing_memory_as_a_warning_the_user_may_accept(
 
 def test_a_stage_issue_wins_over_the_memory_shortfall(tmp_path: Path, monkeypatch) -> None:
     """
-    Given  a computer with too little free memory and a proofreading provider package that is
-           not installed
+    Given  a computer with too little free memory and a proofreading provider whose key is not set
     When   the run preflight is computed
     Then   the stage issue is reported (and blocks the run); the memory is not looked at all,
            so a "Run anyway" could not start a run whose stages were never checked
@@ -353,9 +372,7 @@ def test_a_stage_issue_wins_over_the_memory_shortfall(tmp_path: Path, monkeypatc
     svc = _make_svc(hardware=FakeHardwareProbe(free_gb=6.0), ollama=_server_answers(_ALL_MODELS))
     cfg = _ollama_config(tmp_path, correction_provider="mistral")
     _computer(svc, monkeypatch, profile="cpu")
-    monkeypatch.setattr(
-        svc.providers, "missing_provider_package", lambda _provider: "langchain-mistralai"
-    )
+    monkeypatch.delenv("MISTRAL_API_KEY", raising=False)
 
     result = svc.run_checks.check_run_preflight(cfg)
     assert result.blocked is True
@@ -691,151 +708,49 @@ def test_preflight_checks_anonymizer_for_anonymized_text_files(tmp_path: Path) -
 # ── provider packages and model-list source ───────────────────────────────
 
 
-def test_stage_requirements_report_a_missing_provider_package_before_asking_the_server(
-    tmp_path: Path,
-) -> None:
-    """
-    Given  proofreading with Mistral while langchain_mistralai is not installed
-    When   the stage requirements are checked
-    Then   one issue says Mistral support is not installed, is of the package kind, and names
-           the provider so the app can open the providers tab with it ticked
-    """
-    svc = _make_svc(addons=FakeAddonPackages(installed=False))
-    cfg = with_settings(
-        _ollama_config(tmp_path), correction_provider="mistral", correction_model="m"
-    )
-
-    issues = svc.run_checks.check_stage_requirements(cfg, "correction")
-
-    assert [(issue_text(i), i.kind, i.provider) for i in issues] == [
-        ("Mistral support is not installed yet.", IssueKind.PACKAGE_MISSING, "mistral")
-    ]
-
-
-def test_stage_requirements_report_a_missing_api_key_after_the_package_check(
-    tmp_path: Path, monkeypatch
-) -> None:
+def test_stage_requirements_report_a_missing_api_key(tmp_path: Path, monkeypatch) -> None:
     """
     Given  proofreading with an online provider that needs a key
-    When   the stage requirements are checked without the key, then with the package missing
-    Then   the first gives a KEY_MISSING issue naming the service, the second only the
-           package (installing comes first)
+    When   the stage requirements are checked without the key, and then with it
+    Then   the first gives a KEY_MISSING issue naming the service, the second nothing
     """
-    installed = _make_svc(addons=FakeAddonPackages())
-    absent = _make_svc(addons=FakeAddonPackages(installed=False))
+    svc = _make_svc()
     cfg = with_settings(
         _ollama_config(tmp_path), correction_provider="mistral_eu", correction_model="m"
     )
     monkeypatch.delenv("MISTRAL_API_KEY", raising=False)
 
-    issues = installed.run_checks.check_stage_requirements(cfg, "correction")
-    package_first = absent.run_checks.check_stage_requirements(cfg, "correction")
+    issues = svc.run_checks.check_stage_requirements(cfg, "correction")
 
     assert [(i.kind, i.provider) for i in issues] == [(IssueKind.KEY_MISSING, "mistral_eu")]
     assert "Mistral" in issue_text(issues[0])
-    assert [i.kind for i in package_first] == [IssueKind.PACKAGE_MISSING]
     monkeypatch.setenv("MISTRAL_API_KEY", "k")
-    keyed = _make_svc(addons=FakeAddonPackages())
-    assert keyed.run_checks.check_stage_requirements(cfg, "correction") == []
+    assert svc.run_checks.check_stage_requirements(cfg, "correction") == []
 
 
-@pytest.mark.criterion("Runtime_Addon_Installation_Outdated_Add_On_Is_Named")
-def test_stage_requirements_ask_for_the_add_on_update_after_an_app_update(
-    tmp_path: Path,
-) -> None:
+@pytest.mark.criterion("Ready_After_Install_Reaches_Every_Online_Service")
+def test_an_online_service_needs_only_its_key(tmp_path: Path, monkeypatch) -> None:
     """
-    Given  spaCy and langchain-mistralai in an add-on folder that an app update made outdated
-    When   removing names and proofreading with Mistral are checked
-    Then   both report ADDONS_OUTDATED instead of "not installed"; a stage that needs no
-           add-on (reading) is unaffected
+    Given  every online service the app offers, and no key entered for it
+    When   the requirements of the proofreading stage are checked for each
+    Then   each answers with its missing key alone: nothing is installed for a service, and
+           the key is the one thing a teacher enters
     """
-    svc = _make_svc(
-        model_store=fake_reader_store(tmp_path / "models"),
-        addons=FakeAddonPackages(imports=(), outdated=True),
-    )
-    cfg = with_settings(
-        _ollama_config(tmp_path), correction_provider="mistral", correction_model="m"
-    )
+    svc = _make_svc()
 
-    correction = svc.run_checks.check_stage_requirements(cfg, "correction")
-    anonymizer = svc.run_checks.check_stage_requirements(cfg, "anonymizer")
+    for provider, info in PROVIDERS.items():
+        if not info.env_key:
+            continue
+        monkeypatch.delenv(info.env_key, raising=False)
+        cfg = with_settings(
+            _ollama_config(tmp_path), correction_provider=provider, correction_model="m"
+        )
 
-    assert [i.kind for i in correction] == [IssueKind.ADDONS_OUTDATED]
-    assert [i.kind for i in anonymizer] == [IssueKind.ADDONS_OUTDATED]
-    assert svc.run_checks.check_stage_requirements(cfg, "ocr") == []
+        issues = svc.run_checks.check_stage_requirements(cfg, "correction")
 
-
-def test_stage_requirements_ask_for_the_install_of_a_failed_add_on_update(
-    tmp_path: Path,
-) -> None:
-    """
-    Given  the folder after an add-on update that failed: nothing is outdated any more, and the
-           add-on whose reinstall failed was removed
-    When   removing names is checked
-    Then   it asks for the add-on to be installed (PRIVACY_ADDON_MISSING), which is true, instead
-           of offering an update that would leave it against the bundle's packages
-    """
-    svc = _make_svc(addons=FakeAddonPackages(installed=False))
-    cfg = dataclasses.replace(_ollama_config(tmp_path), language="german")
-
-    with patch.object(svc.anonymization, "list_installed_spacy_models", return_value=[]):
-        issues = svc.run_checks.check_stage_requirements(cfg, "anonymizer")
-
-    assert [i.kind for i in issues] == [IssueKind.PRIVACY_ADDON_MISSING]
-
-
-@pytest.mark.criterion("Runtime_Addon_Installation_Restart_Is_Said")
-def test_stage_requirements_ask_for_a_restart_while_a_package_waits(tmp_path: Path) -> None:
-    """
-    Given  spaCy waiting in packages.pending/ after an install that could not replace a file
-    When   removing names is checked
-    Then   the issue is ADDON_RESTART_NEEDED and says what a restart finishes
-    """
-    svc = _make_svc(
-        model_store=fake_reader_store(tmp_path / "models"),
-        addons=FakeAddonPackages(restart_needed=True),
-    )
-    cfg = _ollama_config(tmp_path)
-
-    issues = svc.run_checks.check_stage_requirements(cfg, "anonymizer")
-
-    assert [i.kind for i in issues] == [IssueKind.ADDON_RESTART_NEEDED]
-    assert issue_text(issues[0]) == "Restart the app to finish installing name detection."
-
-
-def test_an_outdated_folder_without_the_needed_add_on_changes_nothing(tmp_path: Path) -> None:
-    """
-    Given  an outdated add-on folder that holds no Mistral package
-    When   proofreading with Mistral is checked
-    Then   the package is reported missing as before (installing it is the fix)
-    """
-    svc = _make_svc(addons=FakeAddonPackages(installed=False, outdated=True))
-    cfg = with_settings(
-        _ollama_config(tmp_path), correction_provider="mistral", correction_model="m"
-    )
-
-    issues = svc.run_checks.check_stage_requirements(cfg, "correction")
-
-    assert [i.kind for i in issues] == [IssueKind.PACKAGE_MISSING]
-
-
-def test_the_ocr_stage_reports_a_missing_reader(tmp_path: Path) -> None:
-    """
-    Given  the built-in reader chosen, once without and once with its model files
-    When   the requirements of the "ocr" stage are checked
-    Then   a READER_MODEL_MISSING issue is reported without them and none with them
-    """
-    cfg = make_config(tmp_path, ocr_engine="ppocr")
-
-    issues = _make_svc(
-        model_store=fake_reader_store(tmp_path / "a", installed=False)
-    ).run_checks.check_stage_requirements(cfg, "ocr")
-    present = _make_svc(
-        model_store=fake_reader_store(tmp_path / "b")
-    ).run_checks.check_stage_requirements(cfg, "ocr")
-
-    assert [i.kind for i in issues] == [IssueKind.READER_MODEL_MISSING]
-    assert present == []
+        assert [(issue.kind, issue.provider) for issue in issues] == [
+            (IssueKind.KEY_MISSING, provider)
+        ]
 
 
 def test_the_ocr_stage_asks_nothing_for_ollama(tmp_path: Path) -> None:
@@ -849,23 +764,6 @@ def test_the_ocr_stage_asks_nothing_for_ollama(tmp_path: Path) -> None:
 
     assert svc.run_checks.check_stage_requirements(_ollama_config(tmp_path), "ocr") == []
     assert server.calls == 0
-
-
-def test_a_missing_reader_blocks_the_preflight_in_the_ocr_stage(tmp_path: Path) -> None:
-    """
-    Given  the built-in reader chosen but not downloaded
-    When   the run preflight is computed
-    Then   the run is blocked in stage "ocr", before the other steps are looked at
-    """
-    cfg = make_config(tmp_path, ocr_engine="ppocr", correction_enabled=False)
-    svc = _make_svc(model_store=fake_reader_store(tmp_path, installed=False))
-
-    result = svc.run_checks.check_run_preflight(cfg)
-
-    assert result.blocked is True
-    assert result.blocker is not None
-    assert result.blocker[0] == "ocr"
-    assert result.blocker[1].kind is IssueKind.READER_MODEL_MISSING
 
 
 @pytest.mark.parametrize(
@@ -893,23 +791,6 @@ def test_needs_text_recognition_only_for_pages_that_are_not_read_yet(
     )
 
     assert needs is expected
-
-
-def test_a_run_that_reads_no_page_is_not_blocked_by_a_missing_reader(tmp_path: Path) -> None:
-    """
-    Given  the reader chosen but not downloaded, and a run over text files only
-    When   the preflight runs with recognition=False
-    Then   the run is not blocked, while the same preflight with recognition blocks it
-    """
-    svc = _make_svc(model_store=fake_reader_store(tmp_path, installed=False))
-    cfg = make_config(tmp_path, ocr_engine="ppocr", correction_enabled=False)
-
-    reads_nothing = svc.run_checks.check_run_preflight(cfg, recognition=False)
-    reads_pages = svc.run_checks.check_run_preflight(cfg)
-
-    assert reads_nothing.blocked is False
-    assert reads_pages.blocker is not None
-    assert reads_pages.blocker[1].kind is IssueKind.READER_MODEL_MISSING
 
 
 def test_a_fresh_preflight_sees_a_model_pulled_since_the_list_was_cached(tmp_path: Path) -> None:
@@ -1000,25 +881,20 @@ def test_stage_requirements_carry_the_models_to_download(tmp_path: Path) -> None
     assert name_issue.models == (svc.anonymization.spacy_model_for_language("German"),)
 
 
-def test_a_missing_spacy_is_told_apart_from_a_missing_model(tmp_path: Path) -> None:
+def test_a_missing_name_model_carries_the_model_the_fix_ticks(tmp_path: Path) -> None:
     """
-    Given  no name detection model installed, once with spaCy importable and once without
+    Given  no name detection model of the document's language installed
     When   removing names is checked
-    Then   the first asks for the model (NAME_DETECTION_MISSING), the second for spaCy itself
-           (PRIVACY_ADDON_MISSING), and both carry the model the fix ticks
+    Then   the issue names the model, so "Download…" can tick it
     """
-    svc = _make_svc(addons=FakeAddonPackages())
-    without_spacy = _make_svc(addons=FakeAddonPackages(installed=False))
+    svc = _make_svc()
     cfg = dataclasses.replace(_ollama_config(tmp_path), language="german")
 
     with patch.object(svc.anonymization, "list_installed_spacy_models", return_value=[]):
-        model_missing = svc.run_checks.check_stage_requirements(cfg, "anonymizer")
-    with patch.object(without_spacy.anonymization, "list_installed_spacy_models", return_value=[]):
-        spacy_missing = without_spacy.run_checks.check_stage_requirements(cfg, "anonymizer")
+        issues = svc.run_checks.check_stage_requirements(cfg, "anonymizer")
 
-    assert [i.kind for i in model_missing] == [IssueKind.NAME_DETECTION_MISSING]
-    assert [i.kind for i in spacy_missing] == [IssueKind.PRIVACY_ADDON_MISSING]
-    assert spacy_missing[0].models == (svc.anonymization.spacy_model_for_language("german"),)
+    assert [i.kind for i in issues] == [IssueKind.NAME_DETECTION_MISSING]
+    assert issues[0].models == (svc.anonymization.spacy_model_for_language("german"),)
 
 
 def test_a_chosen_name_model_is_what_removing_names_needs(tmp_path: Path) -> None:
@@ -1069,41 +945,42 @@ def test_a_chosen_second_name_model_that_is_missing_is_asked_for_too(tmp_path: P
 # ── What is sent for this file ─────────────────────────────────────────────────
 
 
+def _name_model_in_the_store(store: ModelStore, name: str) -> None:
+    """Put a name-detection model's files in *store*, as a download leaves them."""
+    from teachers_teammate.domain.local_models import MODEL_MARKER  # noqa: PLC0415
+
+    model = NAME_MODELS[name]
+    folder = store.folder(model)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "meta.json").write_text(f'{{"name": "{model.repo}"}}\n', encoding="utf-8")
+    (folder / MODEL_MARKER).write_text(model.revision, encoding="utf-8")
+
+
 @pytest.mark.criterion("Language_Model_Download_Used_Without_A_Restart")
-def test_a_spacy_model_downloaded_while_the_app_runs_is_found_at_once(tmp_path: Path) -> None:
+def test_a_name_model_downloaded_while_the_app_runs_is_found_at_once(tmp_path: Path) -> None:
     """
-    Given  an app that is running with spaCy in its add-on folder and no German model, so name
-           detection is reported as not downloaded
-    When   the model arrives in that folder and the add-on folder is injected again (what the
-           install round does after a download)
+    Given  an app that is running with no German name model, so name detection is reported as
+           not downloaded
+    When   the model's files arrive in the model store (what the install round's download leaves)
     Then   name detection is available and the requirement check no longer asks for the model,
            without a restart
     """
-    packages = tmp_path / "packages"
-    (packages / "spacy").mkdir(parents=True)
-    svc = _make_svc()
+    store = ModelStore(tmp_path / "models")
+    svc = _make_svc(model_store=store)
     cfg = _ollama_config(tmp_path, language="German")
-    original = sys.path.copy()
-    try:
-        with patch(
-            "teachers_teammate.infrastructure.addon_folder.app_data_folder",
-            return_value=tmp_path,
-        ):
-            inject_addon_packages_dir()
-            assert not svc.anonymization.anonymizer_available("German")
-            assert [issue.kind for issue in svc.run_checks._name_detection_issues(cfg)] == [
-                IssueKind.NAME_DETECTION_MISSING
-            ]
 
-            (packages / "de_core_news_sm").mkdir()
-            inject_addon_packages_dir()
-            # What the install round does after a download.
-            svc.anonymization.forget_installed_models()
+    with patch("teachers_teammate.application.anonymization.find_spec", return_value=object()):
+        assert not svc.anonymization.anonymizer_available("German")
+        assert [issue.kind for issue in svc.run_checks._name_detection_issues(cfg)] == [
+            IssueKind.NAME_DETECTION_MISSING
+        ]
 
-            assert svc.anonymization.anonymizer_available("German")
-            assert svc.run_checks._name_detection_issues(cfg) == []
-    finally:
-        sys.path[:] = original
+        _name_model_in_the_store(store, "de_core_news_sm")
+        # What the install round does after a download.
+        svc.anonymization.forget_installed_models()
+
+        assert svc.anonymization.anonymizer_available("German")
+        assert svc.run_checks._name_detection_issues(cfg) == []
 
 
 # ── Text recognition switched off ────────────────────────────────────────────
@@ -1294,7 +1171,7 @@ def test_preflight_blocks_a_run_without_the_name_model_of_its_language(tmp_path:
     Then   the run is blocked at name removal, and the issue names the model to install
     """
     cfg = make_config(tmp_path, ocr_engine="ppocr", language="German", anonymization_enabled=True)
-    svc = _make_svc(addons=FakeAddonPackages())
+    svc = _make_svc()
 
     with patch.object(svc.anonymization, "list_installed_spacy_models", return_value=[]):
         result = svc.run_checks.check_run_preflight(cfg)

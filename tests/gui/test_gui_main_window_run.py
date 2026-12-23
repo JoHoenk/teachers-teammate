@@ -62,7 +62,6 @@ from teachers_teammate.texts import main_window as win_text
 from teachers_teammate.texts import fixes as fixes_text
 from teachers_teammate.texts import privacy as privacy_text
 from teachers_teammate.texts import run as run_text
-from teachers_teammate.texts.settings import WHERE_READING_MODELS
 from tests.e2e._drivers import MainWindowDriver
 from tests.conftest import make_config, with_settings
 from tests.fakes.scripted_worker import run_settings
@@ -1309,8 +1308,8 @@ def test_a_removed_local_engine_in_saved_settings_is_announced(
     """
     Given  a settings file from an older version that names Tesseract or PaddleOCR
     When   the window loads it
-    Then   the teacher is told, once, that the built-in reader replaced it and where to
-           download it (31 MB), and the panel uses the reader
+    Then   the teacher is told, once, that the built-in reader replaced it, and the panel
+           uses the reader
     """
     config_path = tmp_path / "ocr.toml"
     config_path.write_text(f'ocr_engine = "{old}"\n', encoding="utf-8")
@@ -1324,8 +1323,7 @@ def test_a_removed_local_engine_in_saved_settings_is_announced(
     assert [notice.title for notice in shown] == [dlg.text_recognition_changed_retired("").title]
     text = shown[0].body
     assert f"used {name} for text recognition" in text
-    assert "built-in reader" in text and "31 MB" in text
-    assert WHERE_READING_MODELS in text
+    assert "built-in reader" in text
     assert MainWindowDriver(win).config_panel().values["ocr_engine"] == "ppocr"
 
 

@@ -11,21 +11,17 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from ..domain.install_item import READER_ITEM, SPACY_ITEM, InstallItem, InstallKind
+from ..domain.install_item import InstallItem, InstallKind
 from ..domain.requirements import IssueKind, RequirementIssue
 from ..domain.stages import Stage
-from ..texts import addons, fixes
+from ..texts import fixes
 from ..texts import main_window as win
-from ..texts.issues import issue_text
 from .settings._page import (
-    FOCUS_ADDON_UPDATE,
     FOCUS_FIND_SERVER,
     FOCUS_LOCAL_MODELS,
     FOCUS_NAME_DETECTION,
     FOCUS_OCR,
-    FOCUS_ONLINE_SERVICES,
     FOCUS_PROOFREADING_KEY,
-    FOCUS_READING_MODELS,
     FOCUS_REVIEW_KEY,
     SettingsPage,
 )
@@ -69,12 +65,6 @@ class Fix:
     #: A short sentence for the readiness line.
     line: str
     actions: tuple[FixAction, ...]
-
-
-def _reader_fix() -> Fix:
-    """Return the fix for missing reader model files: download them on the Add-ons page."""
-    download = FixAction(fixes.DOWNLOAD, SettingsPage.ADDONS, FOCUS_READING_MODELS, (READER_ITEM,))
-    return Fix(fixes.READER_MISSING, (download,))
 
 
 def found_server_fix(where: str, url: str) -> Fix:
@@ -139,25 +129,13 @@ def _ollama_fix(issue: RequirementIssue) -> Fix | None:
 def _general_fix(issue: RequirementIssue) -> Fix | None:
     """Return the fix for a requirement that is not about one model or package, else ``None``."""
     kind = issue.kind
-    if kind is IssueKind.ADDON_RESTART_NEEDED:
-        # Nothing to press: the install is done, the app has to start again.
-        return Fix(issue_text(issue), ())
+    if kind is IssueKind.READER_MODEL_MISSING:
+        # Nothing to press: the app does not download these files.
+        return Fix(fixes.READER_MISSING, ())
     if kind is IssueKind.NOTHING_TO_READ:
         return Fix(
             win.NOTHING_TO_READ_LINE,
             (FixAction(win.TURN_ON_RECOGNITION, command=COMMAND_TURN_ON_RECOGNITION),),
-        )
-    if kind is IssueKind.ADDONS_OUTDATED:
-        return Fix(
-            addons.ADDONS_OUTDATED_LINE,
-            (
-                FixAction(
-                    fixes.UPDATE_ADDONS_BUTTON,
-                    SettingsPage.ADDONS,
-                    FOCUS_ADDON_UPDATE,
-                    tooltip=addons.ADDONS_OUTDATED_NOTE,
-                ),
-            ),
         )
     if kind is IssueKind.OUTPUT_IN_INPUT_FOLDER:
         # The same fix the Results step offers by itself: choose another output folder.
@@ -190,8 +168,6 @@ def fix_for(
     general = _general_fix(issue)
     if general is not None:
         return general
-    if kind is IssueKind.READER_MODEL_MISSING:
-        return _reader_fix()
     ollama = _ollama_fix(issue)
     if ollama is not None:
         return ollama
@@ -206,18 +182,6 @@ def fix_for(
             fixes.models_missing(issue.models),
             (FixAction(fixes.DOWNLOAD, SettingsPage.ADDONS, FOCUS_LOCAL_MODELS, models),),
         )
-    if kind is IssueKind.PACKAGE_MISSING:
-        return Fix(
-            fixes.package_missing(display_name(issue.provider)),
-            (
-                FixAction(
-                    fixes.INSTALL,
-                    SettingsPage.ADDONS,
-                    FOCUS_ONLINE_SERVICES,
-                    (InstallItem(InstallKind.PROVIDER, issue.provider),),
-                ),
-            ),
-        )
     if kind is IssueKind.KEY_MISSING:
         focus = FOCUS_REVIEW_KEY if stage == Stage.EVALUATION else FOCUS_PROOFREADING_KEY
         return Fix(
@@ -225,20 +189,7 @@ def fix_for(
             (FixAction(fixes.ENTER_KEY, SettingsPage.AI_MODELS, focus),),
         )
     models = tuple(InstallItem(InstallKind.SPACY, model) for model in issue.models)
-    if kind is IssueKind.PRIVACY_ADDON_MISSING:
-        # spaCy itself is missing: installing it brings the model along, so the fix ticks both.
-        return Fix(
-            fixes.name_detection_missing(language),
-            (
-                FixAction(
-                    fixes.INSTALL,
-                    SettingsPage.ADDONS,
-                    FOCUS_NAME_DETECTION,
-                    (SPACY_ITEM, *models),
-                ),
-            ),
-        )
-    # NAME_DETECTION_MISSING: spaCy is there, the model of this language is not.
+    # NAME_DETECTION_MISSING: the model of this language is not downloaded.
     return Fix(
         fixes.name_model_missing(language),
         (FixAction(fixes.DOWNLOAD, SettingsPage.ADDONS, FOCUS_NAME_DETECTION, models),),

@@ -7,6 +7,7 @@ import math
 import os
 from pathlib import Path
 import time
+from teachers_teammate.domain.anonymization import AnonymizerConfig
 from teachers_teammate.domain.install_item import InstallItem, InstallKind
 from teachers_teammate.gui._preprocess_preview import PreprocessPreview
 from teachers_teammate.gui.composition import build_main_window
@@ -50,11 +51,7 @@ from teachers_teammate.gui._settings_file import SettingsFile
 from teachers_teammate.gui._setup_launcher import SetupLauncher
 from teachers_teammate.domain.run_events import FileDone, FileSeconds, FileStarted, RunFinished
 from teachers_teammate.gui.settings import SettingsPage, SettingsResult
-from teachers_teammate.gui.settings._page import (
-    FOCUS_LOCAL_MODELS,
-    FOCUS_ONLINE_SERVICES,
-    FOCUS_PROOFREADING_KEY,
-)
+from teachers_teammate.gui.settings._page import FOCUS_LOCAL_MODELS, FOCUS_PROOFREADING_KEY
 from teachers_teammate.gui.settings._window import SUB_PAGES
 from teachers_teammate.domain.run_summary import (
     FileOutcome,
@@ -224,6 +221,33 @@ def test_ok_in_settings_can_turn_on_removal_of_personal_info(
     assert driver.checkbox(_handles.ANONYMIZE_BOX).isChecked()
     assert guarded == ["anonymizer"]
     assert saved == [True]
+
+
+@pytest.mark.gui
+@pytest.mark.criterion("PII_Anonymization_Before_Correction_Line_Names_The_Languages")
+def test_ok_in_settings_redraws_the_names_line_with_the_new_name_model(
+    main_window, driver, monkeypatch
+) -> None:
+    """
+    Given  "Remove personal info" is on and the Settings window closes with another name model
+    When   open_settings() returns
+    Then   the line under the box names the languages of the new model
+    """
+    panel = driver.config_panel()
+    panel.load_from_dict({"anonymization_enabled": True})
+    line = driver.child(UsesLine, _handles.ANONYMIZATION_USES)
+    before = line.text()
+    install_scripted_settings_window(
+        monkeypatch,
+        result=SettingsResult(
+            settings={}, anonymizer_config=AnonymizerConfig(primary_model="fr_core_news_sm")
+        ),
+    )
+
+    main_window.open_settings(SettingsPage.PRIVACY)
+
+    assert line.text() != before
+    assert "French" in line.text()
 
 
 @pytest.mark.gui
@@ -1571,30 +1595,6 @@ def test_missing_model_dialog_opens_addons_with_models_preselected(
         InstallItem(InstallKind.OLLAMA, "qwen3-vl:8b"),
         InstallItem(InstallKind.OLLAMA, "qwen3.5:9b"),
     ]
-
-
-@pytest.mark.gui
-def test_the_panels_dependency_guard_opens_addons_with_its_focus(
-    main_window, driver, monkeypatch
-) -> None:
-    """
-    Given  the config panel's dependency guard asking for the name-detection add-on
-    When   the panel emits open_settings_requested for Add-ons
-    Then   Settings opens on Add-ons with that focus and entries
-    """
-    scripted = install_scripted_settings_window(monkeypatch, accepted=False)
-
-    driver.config_panel().open_settings_requested.emit(
-        SettingsPage.ADDONS,
-        FOCUS_ONLINE_SERVICES,
-        [InstallItem(InstallKind.PROVIDER, "mistral")],
-    )
-
-    assert len(scripted.instances) == 1
-    window = scripted.instances[0]
-    assert window.page is SettingsPage.ADDONS
-    assert window.focus == FOCUS_ONLINE_SERVICES
-    assert window.preselect == [InstallItem(InstallKind.PROVIDER, "mistral")]
 
 
 @pytest.mark.gui

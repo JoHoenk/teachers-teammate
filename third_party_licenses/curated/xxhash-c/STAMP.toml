@@ -1,0 +1,4 @@
+# xxhash compiles the xxHash C library into its extension.  Its wheel carries only the binding's
+# license; the text is deps/xxhash/LICENSE of its sdist.
+rows = ["xxhash"]
+valid_for = ""

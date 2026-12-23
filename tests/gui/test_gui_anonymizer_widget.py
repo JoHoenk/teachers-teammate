@@ -238,7 +238,7 @@ def test_dialog_secondary_auto_entry_says_none_for_the_same_language(qtbot) -> N
     """
     dlg = _make_dialog(qtbot)
     # English document, English system: the primary model already covers it.
-    dlg._anonymization.spacy_model_for_language.return_value = "en_core_web_sm"
+    dlg._anonymization.anonymizer_models.return_value = ["en_core_web_sm"]
     with patch.object(AnonymizerConfigWidget, "_system_spacy_model", return_value="en_core_web_sm"):
         dlg._on_spacy_models_fetched(["en_core_web_sm"])
 
@@ -544,13 +544,13 @@ def test_dialog_run_preview_shows_spacy_missing_on_import_error(qtbot) -> None:
 
     dlg._run_preview()
 
-    assert dlg._preview_error.text() == privacy.spacy_missing("no spacy", installed_app=False)
+    assert dlg._preview_error.text() == privacy.spacy_missing("no spacy")
 
 
 @pytest.mark.gui
 def test_dialog_run_preview_auto_opens_download_on_oserror(qtbot) -> None:
     """
-    Given  anonymize_text raises OSError (model missing) and download is available
+    Given  anonymize_text raises OSError (model missing)
     When   _run_preview is called
     Then   _open_download_dialog is called with the needed model name
     """
@@ -560,63 +560,14 @@ def test_dialog_run_preview_auto_opens_download_on_oserror(qtbot) -> None:
     dlg = _make_dialog(qtbot, service=svc)
     dlg._sample_input.setPlainText("Dear Alice")
 
-    with (
-        patch(
-            "teachers_teammate.gui._addon_installer_dialog.SpacyModelDownloadDialog.is_available",
-            return_value=True,
-        ),
-        patch.object(dlg, "_open_download_dialog") as mock_open,
-    ):
+    with patch.object(dlg, "_open_download_dialog") as mock_open:
         dlg._run_preview()
 
     mock_open.assert_called_once_with("en_core_web_sm")
 
 
 @pytest.mark.gui
-def test_dialog_run_preview_shows_text_error_when_not_available(qtbot) -> None:
-    """
-    Given  anonymize_text raises OSError and SpacyModelDownloadDialog is not available
-    When   _run_preview is called
-    Then   a text error is shown (no dialog opened)
-    """
-    svc = MagicMock()
-    svc.anonymize_text.side_effect = OSError("model missing")
-    svc.spacy_model_for_language.return_value = "en_core_web_sm"
-    dlg = _make_dialog(qtbot, service=svc)
-    dlg._sample_input.setPlainText("Dear Alice")
-
-    with (
-        patch(
-            "teachers_teammate.gui._addon_installer_dialog.SpacyModelDownloadDialog.is_available",
-            return_value=False,
-        ),
-        patch.object(dlg, "_open_download_dialog") as mock_open,
-    ):
-        dlg._run_preview()
-
-    mock_open.assert_not_called()
-    assert "en_core_web_sm" in dlg._preview_error.text()
-
-
 # ── spaCy model download ─────────────────────────────────────────────────────
-
-
-@pytest.mark.gui
-def test_dialog_on_download_model_warns_when_addon_missing(qtbot) -> None:
-    """
-    Given  the privacy addon is not installed
-    When   _open_download_dialog is invoked
-    Then   the notice that spaCy is missing is shown and no download dialog opens
-    """
-    svc = MagicMock()
-    svc.is_addon_available.return_value = False
-    dlg = _make_dialog(qtbot, service=svc)
-    shown: list[Notice] = []
-
-    with patch.object(_dialogs, "notify", lambda _parent, notice: shown.append(notice)):
-        dlg._open_download_dialog("xx_ent_wiki_sm")
-
-    assert [notice.title for notice in shown] == ["spaCy not installed"]
 
 
 @pytest.mark.gui
@@ -954,3 +905,18 @@ def test_removing_a_hidden_text_takes_it_out_of_the_settings(qtbot) -> None:
 
     assert dlg.hidden == ["Ben"]
     assert dlg.anonymizer_config.hide == ("Ben",)
+
+
+@pytest.mark.gui
+def test_dialog_auto_entry_names_the_model_a_run_would_load(qtbot) -> None:
+    """
+    Given  a language whose own model is missing, so the multilingual one stands in
+    When   the fetch completes
+    Then   the automatic entry names the multilingual model
+    """
+    dlg = _make_dialog(qtbot)
+    dlg._anonymization.anonymizer_models.return_value = ["xx_ent_wiki_sm"]
+
+    dlg._on_spacy_models_fetched(["xx_ent_wiki_sm"])
+
+    assert dlg._primary_model.itemText(0) == privacy.model_auto_primary("xx_ent_wiki_sm")

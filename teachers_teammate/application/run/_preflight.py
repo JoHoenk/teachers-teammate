@@ -24,7 +24,7 @@ from ...domain.hardware_profile import (
     HardwareDetection,
     ram_needed_gb,
 )
-from ...domain.local_models import PRIVACY_ADDON_ID
+from ...domain.local_models import READER_MODELS
 from ...domain.model_catalog import OllamaModelSpec, find_spec
 from ...domain.ocr_engines import engine_info
 from ...domain.ollama_address import ServerLocator, ServerPlace, models_include
@@ -37,16 +37,14 @@ from ...domain.stages import Stage
 from ...messages import Message, detail
 from ...run_rules import ollama_models, resolve_run_windows, uses_ollama, window_of_model
 from ..ai_resources import (
-    AddonService,
     ModelRecommendationService,
     OllamaServerService,
     ProviderService,
-    ReaderService,
 )
 from ..anonymization import AnonymizationService
 from ..data_flow import ocr_refusal
 from ..documents import DocumentQueries, WorkedOn
-from ..ports import HardwareProbe, InputFile
+from ..ports import HardwareProbe, InputFile, ModelFiles
 
 _logger = logging.getLogger(__name__)
 
@@ -75,9 +73,6 @@ class RunPreflight:
     #: they do, or when Ollama runs on another computer).  A warning, not a refusal: free memory
     #: changes from run to run, so the user decides ("Run anyway" in the GUI, a flag in the CLI).
     memory_shortfall: MemoryShortfall | None = None
-    #: The run reads pages with the automatic preparation while the page models are not
-    #: downloaded, so it skips turning and flattening them.  A notice, never a refusal.
-    page_models_skipped: bool = False
     #: Text recognition is switched off and not one queued file can be used without it.
     nothing_to_read: bool = False
     #: The queued files this run leaves out because text recognition is switched off (scans).
@@ -153,10 +148,10 @@ class CheckServices:
     #: recommendations.
     hardware: HardwareProbe
     providers: ProviderService
-    reader: ReaderService
+    #: The model files the app carries: a reader that is not complete stops a run at once.
+    model_files: ModelFiles
     recommendations: ModelRecommendationService
     anonymization: AnonymizationService
-    addons: AddonService
     #: What the store says about a file: what a run would replace, and what needs no reading.
     documents: DocumentQueries
     #: What one file holds: whether a PDF carries a text layer, so no page is read, and its stamp.
@@ -171,10 +166,9 @@ class RunChecks:
         self._locate = services.locate
         self._hardware = services.hardware
         self._providers = services.providers
-        self._reader = services.reader
+        self._model_files = services.model_files
         self._recommendations = services.recommendations
         self._anonymization = services.anonymization
-        self._addons = services.addons
         self._documents = services.documents
         self._input_file = services.input_file
         # Whether a PDF has a usable text layer, by (path, size, mtime, mode): the readiness
@@ -188,20 +182,6 @@ class RunChecks:
         """Drop the PDF text-layer answers: they are keyed by the documents' paths."""
         with self._pdf_text_guard:
             self._pdf_text_cache.clear()
-
-    def _page_models_skipped(self, config: Config, *, recognition: bool) -> bool:
-        """Return whether a run skips turning and flattening the pages.
-
-        That is a run that reads pages (*recognition*) with the automatic preparation while the
-        page models are not downloaded.  It is a notice, never a refusal: the run does not wait
-        for them.
-        """
-        return (
-            recognition
-            and config.recognition_enabled
-            and config.ocr.preprocess_method == "auto"
-            and not self._reader.page_models_installed()
-        )
 
     @staticmethod
     def output_problem_for_run(config: Config) -> FolderProblem | None:
@@ -362,8 +342,8 @@ class RunChecks:
         first).  ``memory=False`` skips the memory shortfall: the readiness line only asks
         whether a run can start, and the question about free memory belongs to Run.
         ``recognition=False`` skips the check of the text recognition engine for a run that
-        reads no page (only text files, or text that is already recognised): a reader that is
-        not downloaded must not stop it (see :meth:`needs_text_recognition`).  ``fresh=True``
+        reads no page (only text files, or text that is already recognised): a reader whose
+        model files are missing must not stop it (see :meth:`needs_text_recognition`).  ``fresh=True``
         asks the Ollama server again instead of using the list it gave within the last minutes:
         for a teacher who just ran ``ollama pull`` in a terminal and pressed "Check again".
         """
@@ -400,7 +380,6 @@ class RunChecks:
                 return RunPreflight(stage=stage, stage_issues=tuple(issues))
         return RunPreflight(
             memory_shortfall=self._memory_shortfall(config) if memory else None,
-            page_models_skipped=self._page_models_skipped(config, recognition=recognition),
             ollama_wait=self._ollama_wait(config) if memory else WaitDetail(),
         )
 
@@ -567,18 +546,19 @@ class RunChecks:
         return []
 
     def _ocr_engine_issues(self, engine: str) -> list[RequirementIssue]:
-        """Return an issue when the text-recognition *engine* is not ready.
+        """Return an issue when the model files of the text-recognition *engine* are missing.
 
-        An engine that brings its own model files needs them downloaded; the one that reads with
-        a model on the Ollama server is checked by the preflight before the stages.
+        Every install carries them; a source checkout has them only after ``fetch_models.py``.
+        The engine that reads with a model on the Ollama server is checked by the preflight
+        before the stages.
         """
         info = engine_info(engine)
-        if info is not None and info.models and not self._reader.reader_installed():
+        if info is not None and info.models and self._model_files.missing(READER_MODELS):
             return [RequirementIssue(IssueKind.READER_MODEL_MISSING)]
         return []
 
     def _llm_stage_issues(self, config: Config, stage: str) -> list[RequirementIssue]:
-        """Return what proofreading or the content review still needs (package, key, model)."""
+        """Return what proofreading or the content review still needs (key, model)."""
         provider = (
             config.proofreading.provider if stage == Stage.CORRECTION else config.review.provider
         )
@@ -588,13 +568,6 @@ class RunChecks:
             else (config.review.effective_model or "")
         )
         name = self._providers.display_name(provider)
-        missing_package = self._providers.missing_provider_package(provider)
-        if missing_package and self._addon_waits_for_restart(missing_package):
-            return [self._addon_restart_issue(f"{name} support")]
-        if missing_package and self._addon_needs_update(missing_package):
-            return [self._addons_outdated_issue()]
-        if missing_package:
-            return [RequirementIssue(IssueKind.PACKAGE_MISSING, provider=provider, name=name)]
         if self._providers.provider_key_missing(provider):
             return [RequirementIssue(IssueKind.KEY_MISSING, provider=provider, name=name)]
         if not is_self_hosted(provider):
@@ -609,40 +582,18 @@ class RunChecks:
             return [RequirementIssue(IssueKind.MODEL_MISSING, models=models)]
         return []
 
-    @staticmethod
-    def _addons_outdated_issue() -> RequirementIssue:
-        return RequirementIssue(IssueKind.ADDONS_OUTDATED)
-
-    @staticmethod
-    def _addon_restart_issue(what: str) -> RequirementIssue:
-        return RequirementIssue(IssueKind.ADDON_RESTART_NEEDED, name=what)
-
-    def _addon_needs_update(self, distribution: str) -> bool:
-        """Return whether *distribution* is installed as an add-on but kept off by an app update."""
-        return self._addons.addons_outdated() and self._addons.addon_in_folder(distribution)
-
-    def _addon_waits_for_restart(self, distribution: str) -> bool:
-        """Return whether *distribution* is installed but waits for the next start."""
-        return self._addons.addon_waits_for_restart(distribution)
-
     def _name_detection_issues(self, config: Config) -> list[RequirementIssue]:
-        """Return what removing names still needs: spaCy itself or the models it loads.
+        """Return what removing names still needs: a model the anonymizer would load.
 
         The models are the ones ``anonymizer_models`` names, which is what ``anonymizer_available``
         answers the preview with: a chosen model counts, the document language's own only when
         nothing was chosen, and an extra model that is not downloaded is left out.
         """
-        if self._addon_waits_for_restart("spacy"):
-            return [self._addon_restart_issue("name detection")]
-        if self._addon_needs_update("spacy"):
-            return [self._addons_outdated_issue()]
-        installed_models = self._anonymization.list_installed_spacy_models()
         required = self._anonymization.anonymizer_models(
             config.language, config.anonymizer.resolved
         )
+        installed_models = self._anonymization.list_installed_spacy_models()
         missing = tuple(model for model in required if model not in installed_models)
         if not missing:
             return []
-        if not installed_models and not self._addons.is_addon_available(PRIVACY_ADDON_ID):
-            return [RequirementIssue(IssueKind.PRIVACY_ADDON_MISSING, models=missing)]
         return [RequirementIssue(IssueKind.NAME_DETECTION_MISSING, models=missing)]

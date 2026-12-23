@@ -15,6 +15,9 @@ Responsibilities
   (settings and speed measurements), apart from the cache.
 - `resolve_data_folder(name)` — one folder of the data root, moved there from the cache the
   first time it is asked for.
+- `app_data_folder()` — where downloaded models live, apart from any temporary root.
+- `remove_retired_addon_folders()` — delete the folders an earlier version installed add-on
+  packages into.
 - `default_config_path()` — canonical path of the default ``ocr.toml`` file.
 - `resolve_config_path(explicit)` — locate the config file to load.
 
@@ -32,9 +35,9 @@ Files an earlier version wrote into the cache are moved over once.
 
 Downloads ignore the temporary folder
 -------------------------------------
-The add-on packages and the models a teacher downloaded live under
-:func:`app_data_folder`, which never follows ``TEACHERS_TEAMMATE_TMPDIR``: a test run must not
-download hundreds of megabytes into a temporary folder, and must not find another test's copy.
+The models a teacher downloaded live under :func:`app_data_folder`, which never follows
+``TEACHERS_TEAMMATE_TMPDIR``: a test run must not download hundreds of megabytes into a temporary
+folder, and must not find another test's copy.
 
 What this module does NOT do
 -----------------------------
@@ -215,11 +218,43 @@ def _user_root(kind: str) -> Path:
 def app_data_folder() -> Path:
     """Return the per-user data folder of the app, without creating it.
 
-    What belongs next to the data root but not in it — the add-on packages and the downloaded
-    models — hangs off this folder.  It ignores ``TEACHERS_TEAMMATE_TMPDIR`` on purpose: no
-    test downloads into a temporary folder, and a test never finds another one's models.
+    What belongs next to the data root but not in it — the downloaded models — hangs off this
+    folder.  It ignores ``TEACHERS_TEAMMATE_TMPDIR`` on purpose: no test downloads into a
+    temporary folder, and a test never finds another one's models.
     """
     return _platform_dir("data")
+
+
+_RETIRED_ADDON_FOLDERS = ("packages", "packages.staging", "packages.pending", "packages.trash")
+
+
+def remove_retired_addon_folders() -> int:
+    """Delete the folders an earlier version installed add-on packages into; return the count.
+
+    Nothing reads them any more, so a file a helper mode of that version still holds open only
+    makes this start go without them: the failure is logged and the next start tries again.
+    Remove this function two releases after the one that dropped the add-on packages, that is
+    once 0.10 has shipped.
+    """
+    folder = app_data_folder()
+    removed = 0
+    for name in _RETIRED_ADDON_FOLDERS:
+        retired = folder / name
+        if not retired.exists():
+            continue
+        try:
+            shutil.rmtree(retired)
+        except OSError as exc:
+            _log.warning(
+                "Cannot remove the retired %s folder (%s); trying again next start",
+                retired,
+                kind_of(exc),
+            )
+            continue
+        removed += 1
+    if removed:
+        _log.info("Removed %d folder(s) an earlier version installed add-on packages into", removed)
+    return removed
 
 
 def resolve_config_root() -> Path:

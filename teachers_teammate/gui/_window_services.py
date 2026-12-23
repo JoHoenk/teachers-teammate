@@ -45,7 +45,7 @@ class PageServices:
     anonymization: AnonymizationService
     """Personal-info removal: the spaCy models, the anonymizer cache and its texts."""
     addons: AddonService
-    """The optional packages: what is installed, and the installs the pages start."""
+    """The model downloads: what is here, and the downloads the pages start."""
     ollama: OllamaServerService
     """The Ollama server: where it runs, its status and its models."""
     setup: SetupService

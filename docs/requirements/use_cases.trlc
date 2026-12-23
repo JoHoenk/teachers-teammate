@@ -31,6 +31,11 @@ section "Functional Requirements" {
         description = "A page that is gone when its turn comes fails its file; a stored text of a file whose page is gone is still used."
     }
 
+    Criterion Batch_OCR_Processing_Models_Come_With_Every_Install {
+        use_case = Batch_OCR_Processing
+        description = "The built-in reader and the models of the automatic image preparation work in every install, the Python package included, without a download."
+    }
+
     UseCase TXT_Ingestion_Without_OCR {
         description = "As a user I want plain text files to bypass image text recognition so that existing text can still enter the proofreading and content review steps."
     }
@@ -236,6 +241,11 @@ section "Functional Requirements" {
         description = "I type in the view of the text I want to change, and the typing is saved by itself a moment after I stop."
     }
 
+    Criterion Manual_Text_Editing_Undo_Survives_Name_Detection {
+        use_case = Manual_Text_Editing
+        description = "Undo still takes my typing back after the name detection has finished."
+    }
+
     Criterion Manual_Text_Editing_Edit_Away_Keeps_The_Proofreading {
         use_case = Manual_Text_Editing
         description = "An edit I make away from every correction keeps the proofreading, and the document is no longer marked as checked."
@@ -342,6 +352,11 @@ section "Functional Requirements" {
         description = "Hide this and Don't hide this in the Check tab apply from the next proofreading."
     }
 
+    Criterion PII_Anonymization_Before_Correction_Line_Names_The_Languages {
+        use_case = PII_Anonymization_Before_Correction
+        description = "The grey line under Remove personal info names the languages whose names are hidden, also right after I change the name model."
+    }
+
     Criterion PII_Anonymization_Before_Correction_Missing_Name_Model_Stops_The_Start {
         use_case = PII_Anonymization_Before_Correction
         description = "Without the name detection model for the language, the run does not start and the line above Run Selected names what to install."
@@ -366,32 +381,18 @@ section "Functional Requirements" {
         description = "The preview stays on the computer: it asks no service."
     }
 
-    UseCase Runtime_Addon_Installation {
-        description = "As a user of a packaged build I want to install optional components (name detection, support for online services, the built-in reader's model files) from within the app so that I can enable extra features without using a terminal."
-    }
-
-    Criterion Runtime_Addon_Installation_Installs_Without_A_Terminal {
-        use_case = Runtime_Addon_Installation
-        description = "Settings → Add-ons installs name detection and support for online services without a terminal."
-    }
-
-    Criterion Runtime_Addon_Installation_Outdated_Add_On_Is_Named {
-        use_case = Runtime_Addon_Installation
-        description = "An add-on an update made outdated is named in the line above Run Selected, and Update add-ons brings it up to date."
-    }
-
-    Criterion Runtime_Addon_Installation_Restart_Is_Said {
-        use_case = Runtime_Addon_Installation
-        description = "An install that needs a restart says so; the new package is used from the next start, and the app never restarts itself."
-    }
-
     UseCase Language_Model_Download {
         description = "As a user I want to download a language model for personal-information detection from within the app so that anonymization works for my document language without any command-line steps."
     }
 
     Criterion Language_Model_Download_Downloads_For_My_Language {
         use_case = Language_Model_Download
-        description = "Settings → Add-ons → Name detection downloads the model for my documents' language."
+        description = "Settings → Add-ons → Name detection downloads the French model; the other languages' models come with the installed app."
+    }
+
+    Criterion Language_Model_Download_Falls_Back_To_The_Multilingual_Model {
+        use_case = Language_Model_Download
+        description = "Until the French model is downloaded, French texts are hidden with the multilingual model, and the app says the French model finds more."
     }
 
     Criterion Language_Model_Download_Used_Without_A_Restart {
@@ -399,9 +400,33 @@ section "Functional Requirements" {
         description = "A model installed while the app runs is used by the next run, without a restart."
     }
 
+    Criterion Language_Model_Download_Offered_By_Setup {
+        use_case = Language_Model_Download
+        description = "The Setup Assistant downloads the French model for French documents, and when French is ticked as an extra language."
+    }
+
+    Criterion Language_Model_Download_Can_Be_Aborted {
+        use_case = Language_Model_Download
+        description = "Abort stops a model download and no other download."
+    }
+
     Criterion Language_Model_Download_Second_Model_Finds_More {
         use_case = Language_Model_Download
         description = "A second model chosen under Settings → Privacy finds names the first one misses."
+    }
+
+    UseCase Ready_After_Install {
+        description = "As a teacher I want the installed app to work at once, so that I can start with my documents instead of setting something up."
+    }
+
+    Criterion Ready_After_Install_Hides_Names_Without_A_Download {
+        use_case = Ready_After_Install
+        description = "In the installed app, name hiding works at once for English, German, Dutch, Portuguese and every language without a model of its own."
+    }
+
+    Criterion Ready_After_Install_Reaches_Every_Online_Service {
+        use_case = Ready_After_Install
+        description = "Every online service works once its key is entered; nothing is installed for it."
     }
 
     UseCase DOCX_Report_Export {
@@ -847,9 +872,9 @@ section "Functional Requirements" {
         description = "Their stored texts, reviews and my own work come back unchanged."
     }
 
-    Criterion Open_The_Data_Of_An_Earlier_Version_Add_Ons_Are_Updated {
+    Criterion Open_The_Data_Of_An_Earlier_Version_Add_On_Folder_Is_Removed {
         use_case = Open_The_Data_Of_An_Earlier_Version
-        description = "The add-ons are updated and the settings are written back unchanged."
+        description = "The first start after an update removes the add-on folder an earlier version filled; documents, results and settings stay."
     }
 
     UseCase Stop_A_Run {

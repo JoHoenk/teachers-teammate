@@ -1,9 +1,5 @@
 """Cohere provider: create a ``ChatCohere`` BaseChatModel.
 
-Installation
-------------
-pip install langchain-cohere
-
 Authentication
 --------------
 The key is the one the app holds, passed in as ``api_key``: saved in Settings, or
@@ -22,7 +18,7 @@ if TYPE_CHECKING:
 
 from teachers_teammate.domain.model_listing import ModelListing
 from teachers_teammate.domain.providers import PROVIDERS
-from teachers_teammate.infrastructure.providers._helpers import checked_listing, import_guard
+from teachers_teammate.infrastructure.providers._helpers import checked_listing
 
 PROVIDER = PROVIDERS["cohere"]
 
@@ -76,6 +72,6 @@ def create(
         model:       Cohere model name (e.g. ``"command-r-plus"``).
         temperature: Sampling temperature (0.0 = deterministic).
     """
-    with import_guard("langchain-cohere"):
-        from langchain_cohere import ChatCohere  # noqa: PLC0415
+    from langchain_cohere import ChatCohere  # noqa: PLC0415
+
     return ChatCohere(model=model, temperature=temperature, cohere_api_key=api_key)

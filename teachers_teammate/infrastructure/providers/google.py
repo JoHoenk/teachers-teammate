@@ -1,9 +1,5 @@
 """Google Gemini provider: create a ``ChatGoogleGenerativeAI`` BaseChatModel.
 
-Installation
-------------
-pip install langchain-google-genai
-
 Authentication
 --------------
 The key is the one the app holds, passed in as ``api_key``: saved in Settings, or
@@ -22,10 +18,7 @@ if TYPE_CHECKING:
 
 from teachers_teammate.domain.model_listing import ModelListing
 from teachers_teammate.domain.providers import PROVIDERS
-from teachers_teammate.infrastructure.providers._helpers import (
-    checked_listing,
-    import_guard,
-)
+from teachers_teammate.infrastructure.providers._helpers import checked_listing
 
 _MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 _LIST_TIMEOUT_S = 10.0
@@ -85,6 +78,6 @@ def create(
         model:       Gemini model name (e.g. ``"gemini-2.0-flash"``).
         temperature: Sampling temperature (0.0 = deterministic).
     """
-    with import_guard("langchain-google-genai"):
-        from langchain_google_genai import ChatGoogleGenerativeAI  # noqa: PLC0415
+    from langchain_google_genai import ChatGoogleGenerativeAI  # noqa: PLC0415
+
     return ChatGoogleGenerativeAI(model=model, temperature=temperature, google_api_key=api_key)

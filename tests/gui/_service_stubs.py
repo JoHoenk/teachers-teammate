@@ -18,10 +18,8 @@ import annotationlib
 from collections.abc import Callable, Iterable, Mapping, Sequence
 import dataclasses
 import inspect
-from pathlib import Path
 from teachers_teammate.domain.anonymization import AnonymizerConfig
 from teachers_teammate.domain.stages import Stage
-import tempfile
 import threading
 from types import FunctionType
 from typing import TYPE_CHECKING, Any, cast, get_type_hints
@@ -62,6 +60,7 @@ from teachers_teammate.domain.model_catalog import (
 )
 from teachers_teammate.domain.model_fit import ModelRating, catalog_uses, rate_model
 from teachers_teammate.domain.model_listing import ModelListing
+from teachers_teammate.domain.name_models import BUNDLED_NAME_MODELS
 from teachers_teammate.domain.ollama_address import ServerPlace
 from teachers_teammate.domain.ollama_snapshot import ServerSnapshot
 from teachers_teammate.domain.performance_estimate import ProbeResult, TimeRange
@@ -82,10 +81,6 @@ if TYPE_CHECKING:
     from teachers_teammate.gui._ocr_config_selector import OcrServices
     from teachers_teammate.gui._window_services import PanelServices
     from teachers_teammate.gui.setup._context import SetupContext
-
-
-#: What the stubbed add-on update reports while it runs.
-ADDON_UPDATE_PROGRESS = "installing the add-ons again"
 
 
 class _CheckedCall:
@@ -241,7 +236,6 @@ def setup_context(stub: object, settings: Mapping[str, object], **overrides: Any
         ollama=services.ollama,
         addons=services.addons,
         anonymization=services.anonymization,
-        reader=services.reader,
         setup=services.setup,
         **overrides,
     )
@@ -307,43 +301,6 @@ class LocalDataFlowStub:
     def keep_fingerprints(self, fingerprints: Iterable[str]) -> None:
         """Mirror the store: keep exactly *fingerprints*."""
         self.sending_answer_fingerprints = frozenset(fingerprints)
-
-    #: Whether the built-in reader's model files "are downloaded" (a test sets it per stub).
-    reader_present: bool = True
-    reader_progress: tuple[int, int] = (0, 0)
-    reader_downloads: int = 0
-
-    def reader_installed(self) -> bool:
-        """Answer whether the reader's model files are downloaded."""
-        return self.reader_present
-
-    #: Whether the page models of the automatic preparation "are downloaded".
-    page_models_present: bool = True
-    page_models_downloads: int = 0
-
-    def page_models_installed(self) -> bool:
-        """Answer whether the page models are downloaded."""
-        return self.page_models_present
-
-    def download_page_models(self, on_progress=None, cancel=None) -> None:
-        """Pretend to download: report once, then the files are there."""
-        self.page_models_downloads += 1
-        if on_progress:
-            on_progress(1_000_000, 2_000_000)
-            on_progress(2_000_000, 2_000_000)
-        self.page_models_present = True
-
-    def models_dir(self) -> Path:
-        """Return a folder name for the dialogs to show."""
-        return Path(tempfile.gettempdir()) / "teachers-teammate-models"
-
-    def download_reader(self, on_progress=None, cancel=None) -> None:
-        """Pretend to download: report once, then the files are there."""
-        self.reader_downloads += 1
-        if on_progress:
-            on_progress(1_000_000, 2_000_000)
-            on_progress(2_000_000, 2_000_000)
-        self.reader_present = True
 
     def place(self, url: str) -> ServerPlace:
         """Answer as the real check does for the addresses the pages use."""
@@ -454,16 +411,6 @@ class LocalDataFlowStub:
             if info is not None and info.env_key == env_key and info.key_url:
                 return info.key_url
         return ""
-
-    def package_services(self, pip: str) -> list[str]:
-        """Mirror the real service: the names of the providers that declare the package *pip*."""
-        return [
-            self.display_name(provider)
-            for provider in self.list_providers()
-            if (info := self.get_provider_info(provider)) is not None
-            and info.package is not None
-            and info.package.pip == pip
-        ]
 
     def provider_key_missing(self, provider: str) -> bool:
         """Mirror the real service: a key is missing when the provider needs one and none is set."""
@@ -587,9 +534,6 @@ class RecommendationServiceStub(LocalDataFlowStub):
 
     def __init__(self) -> None:
         self.detect_calls: list[tuple[str, bool]] = []
-        self.injected_packages_dir = False  # the packages folder was put on sys.path
-        self.outdated_addons = False  # an app update left add-ons that wait for an update
-        self.addon_updates = 0  # how often update_addons ran
 
     # providers ──────────────────────────────────────────────────────────────
     # Defaults for the model-list and package calls the AI-service dialogs make; a stub that
@@ -626,20 +570,14 @@ class RecommendationServiceStub(LocalDataFlowStub):
             return None
         return self.get_cached_listing(provider, base_url=base_url)
 
-    def missing_provider_package(self, provider: str) -> str | None:
-        _ = provider
+    def bundled_name_models(self) -> frozenset[str]:
+        """Answer as the installed app does: it carries the bundled models."""
+        return BUNDLED_NAME_MODELS
+
+    def license_of(self, part: str) -> str | None:
+        """Answer as the bundled inventory does for no part: no licence known."""
+        _ = part
         return None
-
-    def list_provider_packages(self) -> dict[str, tuple[str, str]]:
-        return {}
-
-    def addons_outdated(self) -> bool:
-        return self.outdated_addons
-
-    def update_addons(self, progress_cb) -> None:
-        self.addon_updates += 1
-        progress_cb(ADDON_UPDATE_PROGRESS)
-        self.outdated_addons = False
 
     # hardware ───────────────────────────────────────────────────────────────
     def detect_hardware(self, ollama_url: str, *, refresh: bool = False) -> HardwareDetection:
@@ -717,13 +655,6 @@ class RecommendationServiceStub(LocalDataFlowStub):
             )
             for tag in tags
         ]
-
-    # ── add-on packages (install rounds) ─────────────────────────────────────
-    def addon_packages_dir(self) -> Path:
-        return Path(tempfile.gettempdir()) / "teachers-teammate-addons"
-
-    def make_importable(self) -> None:
-        self.injected_packages_dir = True
 
 
 class FinishedThreadStub:

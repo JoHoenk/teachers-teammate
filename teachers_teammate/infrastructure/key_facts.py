@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from ..domain.proofreading.result import StepName
 from ..domain.request_profile import RequestProfile
-from .onnx.store import ModelStore
+from .model_files import ModelStore
 from .preprocessing.identity import available_page_steps
 from .system_locale import system_language
 

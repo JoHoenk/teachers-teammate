@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import hashlib
+import io
 from pathlib import Path
 import sys
 import threading
 from typing import Any
+import zipfile
 
 import pytest
 import requests
@@ -17,13 +19,15 @@ from teachers_teammate.exceptions import (
     ModelDownloadError,
     ModelMissingError,
 )
-from teachers_teammate.infrastructure.onnx.store import (
+from teachers_teammate.infrastructure import model_files
+from teachers_teammate.infrastructure.model_files import (
+    BUNDLED_MODELS_DIR_ENV,
     MODELS_DIR_ENV,
     ModelStore,
     default_bundled_models_dir,
     default_models_dir,
 )
-from teachers_teammate.messages import download_too_large, message_of
+from teachers_teammate.messages import MessageKey, download_too_large, message_of
 
 _BODIES = {"a.bin": b"alpha" * 1000, "b.yml": b"beta: 1\n"}
 
@@ -59,11 +63,12 @@ def _getter(
     bodies: dict[str, bytes],
     calls: list[str] | None = None,
     responses: list[_Response] | None = None,
+    chunk: int = 1000,
 ) -> Any:
     def get(url: str, **_kwargs: Any) -> _Response:
         if calls is not None:
             calls.append(url)
-        response = _Response(bodies[url.rsplit("/", 1)[-1]])
+        response = _Response(bodies[url.rsplit("/", 1)[-1]], chunk=chunk)
         if responses is not None:
             responses.append(response)
         return response
@@ -245,7 +250,7 @@ def test_a_download_waiting_for_another_can_be_cancelled(tmp_path: Path) -> None
     When   the second download runs
     Then   it raises ModelDownloadCancelledError without fetching anything
     """
-    from teachers_teammate.infrastructure.onnx import store as store_module  # noqa: PLC0415
+    from teachers_teammate.infrastructure import model_files as store_module  # noqa: PLC0415
 
     calls: list[str] = []
     cancel = threading.Event()
@@ -350,7 +355,7 @@ def test_a_bundled_model_is_installed_without_a_download(tmp_path: Path) -> None
         bundled_root=tmp_path / "bundle",
     )
 
-    assert store.is_bundled([model])
+    assert store.bundled_missing([model]) == []
     assert store.is_installed(model)
     assert store.missing([model]) == []
     assert store.file(model, "a.bin") == bundled / "a.bin"
@@ -389,7 +394,6 @@ def test_an_empty_or_damaged_bundle_folder_is_not_bundled(tmp_path: Path) -> Non
     empty = tmp_path / "empty"
     (empty / "Test_Model" / model.revision).mkdir(parents=True)
     assert ModelStore(tmp_path / "d1", bundled_root=empty).bundled_missing([model]) == [model]
-    assert not ModelStore(tmp_path / "d1", bundled_root=empty).is_bundled([model])
 
     damaged = _bundle(tmp_path / "damaged", model)
     (damaged / "a.bin").write_bytes(b"short")
@@ -418,25 +422,215 @@ def test_a_model_the_bundle_does_not_carry_is_not_bundled(tmp_path: Path) -> Non
     """
     Given  a bundle folder that holds another model
     When   the store is asked about this one
-    Then   it is not bundled and not installed, so the app offers the download
+    Then   it is not bundled and not installed
     """
     store = ModelStore(tmp_path / "downloads", bundled_root=tmp_path / "bundle")
 
-    assert not store.is_bundled([_model()])
+    assert store.bundled_missing([_model()]) == [_model()]
     assert not store.is_installed(_model())
     assert store.missing([_model()]) == [_model()]
 
 
-def test_the_bundle_folder_is_only_read_in_a_frozen_build(
+def test_the_bundle_folder_is_beside_the_package_or_the_frozen_build(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    Given  a source checkout, and then a frozen build
+    Given  a checkout without the models, one that fetched them, and a frozen build
     When   the default bundle folder is worked out
-    Then   a checkout has none (it downloads its models) and a build reads its own
+    Then   the checkout without the folder has no bundle, the one with it reads
+           ``teachers_teammate/_models``, the variable points it elsewhere or switches it off,
+           and a build reads the copy beside its program
     """
     monkeypatch.delattr(sys, "_MEIPASS", raising=False)
+    monkeypatch.delenv(BUNDLED_MODELS_DIR_ENV)
+    monkeypatch.setattr(
+        model_files, "__file__", str(tmp_path / "infrastructure" / "model_files.py")
+    )
     assert default_bundled_models_dir() is None
 
-    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
-    assert default_bundled_models_dir() == tmp_path / "teachers_teammate" / "_models"
+    (tmp_path / "_models").mkdir()
+    assert default_bundled_models_dir() == tmp_path / "_models"
+
+    monkeypatch.setenv(BUNDLED_MODELS_DIR_ENV, str(tmp_path / "elsewhere"))
+    assert default_bundled_models_dir() == tmp_path / "elsewhere"
+    monkeypatch.setenv(BUNDLED_MODELS_DIR_ENV, "")
+    assert default_bundled_models_dir() is None
+
+    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path / "frozen"), raising=False)
+    assert default_bundled_models_dir() == tmp_path / "frozen" / "teachers_teammate" / "_models"
+
+
+# ── A model that comes as one archive ─────────────────────────────────────
+
+
+def _archive(entries: dict[str, bytes]) -> bytes:
+    """Return a zip of *entries*, a mapping of the name inside the archive to its bytes."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as contents:
+        for name, body in entries.items():
+            contents.writestr(name, body)
+    return buffer.getvalue()
+
+
+_ARCHIVE_ROOT = "test_model/test_model-3.8.0"
+_MODEL_INSIDE = {
+    f"{_ARCHIVE_ROOT}/config.cfg": b"[nlp]\n",
+    f"{_ARCHIVE_ROOT}/meta.json": b"{}\n",
+    f"{_ARCHIVE_ROOT}/LICENSE": b"MIT\n",
+}
+
+
+def _archive_body(entries: dict[str, bytes] | None = None) -> bytes:
+    """Return the wheel of a name-detection model, as spaCy publishes it."""
+    return _archive(_MODEL_INSIDE if entries is None else entries)
+
+
+def _archive_model(entries: dict[str, bytes] | None = None) -> LocalModel:
+    """Return a model that comes as one archive, with the folder inside it named."""
+    body = _archive_body(entries)
+    return LocalModel(
+        "test_model",
+        "test_model",
+        "3.8.0",
+        (
+            ModelFile(
+                "test_model-3.8.0-py3-none-any.whl", len(body), hashlib.sha256(body).hexdigest()
+            ),
+        ),
+        archive_root=_ARCHIVE_ROOT,
+    )
+
+
+def test_an_archive_model_is_unpacked_from_its_own_folder(tmp_path: Path) -> None:
+    """
+    Given  a model that comes as one archive, holding the model in a folder of its own
+    When   it is downloaded
+    Then   the model's files are unpacked into its folder, the archive is gone, and the marker
+           is written last
+    """
+    model = _archive_model()
+    store = ModelStore(
+        tmp_path, http_get=_getter({"test_model-3.8.0-py3-none-any.whl": _archive_body()})
+    )
+
+    store.download([model])
+
+    assert store.is_installed(model)
+    folder = store.folder_of(model)
+    assert folder == tmp_path / "test_model" / "3.8.0"
+    assert (folder / "meta.json").read_bytes() == b"{}\n"
+    assert (folder / "config.cfg").is_file()
+    assert not (folder / "test_model-3.8.0-py3-none-any.whl").exists()
+    assert (folder / ".verified").read_text(encoding="utf-8") == "3.8.0"
+
+
+def test_only_the_model_inside_the_archive_is_unpacked(tmp_path: Path) -> None:
+    """
+    Given  an archive that holds another folder beside the model's own
+    When   it is downloaded
+    Then   that folder is not unpacked: only what lies under the model's own folder is
+    """
+    entries = dict(_MODEL_INSIDE)
+    entries["test_model-3.8.0.dist-info/METADATA"] = b"Name: test_model\n"
+    model = _archive_model(entries)
+    store = ModelStore(
+        tmp_path,
+        http_get=_getter({"test_model-3.8.0-py3-none-any.whl": _archive_body(entries)}),
+    )
+
+    store.download([model])
+
+    assert store.is_installed(model)
+    assert not list(store.folder_of(model).glob("*.dist-info"))
+
+
+def test_an_archive_that_reaches_outside_its_folder_is_refused(tmp_path: Path) -> None:
+    """
+    Given  an archive with a member that would land outside the model's folder
+    When   it is downloaded
+    Then   the whole archive is refused, and the model is not installed
+    """
+    entries = dict(_MODEL_INSIDE)
+    entries[f"{_ARCHIVE_ROOT}/../../../escaped.txt"] = b"no"
+    model = _archive_model(entries)
+    store = ModelStore(
+        tmp_path,
+        http_get=_getter({"test_model-3.8.0-py3-none-any.whl": _archive_body(entries)}),
+    )
+
+    with pytest.raises(ModelDownloadError) as raised:
+        store.download([model])
+
+    assert raised.value.args[0].key is MessageKey.MODEL_ARCHIVE_DAMAGED
+    assert not store.is_installed(model)
+    assert not (tmp_path / "escaped.txt").exists()
+
+
+def test_an_archive_that_is_no_zip_is_refused(tmp_path: Path) -> None:
+    """
+    Given  a file that is not an archive, at the pinned size and hash
+    When   it is downloaded
+    Then   the store says the archive is damaged and keeps nothing
+    """
+    body = b"not a zip at all"
+    model = LocalModel(
+        "test_model",
+        "test_model",
+        "3.8.0",
+        (
+            ModelFile(
+                "test_model-3.8.0-py3-none-any.whl", len(body), hashlib.sha256(body).hexdigest()
+            ),
+        ),
+        archive_root=_ARCHIVE_ROOT,
+    )
+    store = ModelStore(tmp_path, http_get=_getter({"test_model-3.8.0-py3-none-any.whl": body}))
+
+    with pytest.raises(ModelDownloadError) as raised:
+        store.download([model])
+
+    assert raised.value.args[0].key is MessageKey.MODEL_ARCHIVE_DAMAGED
+    assert not store.is_installed(model)
+
+
+def test_an_archive_without_the_model_inside_is_refused(tmp_path: Path) -> None:
+    """
+    Given  an archive whose members all lie outside the model's own folder
+    When   it is downloaded
+    Then   it is refused rather than left as an empty model
+    """
+    body = _archive_body({"elsewhere/model/config.cfg": b"[nlp]\n"})
+    model = _archive_model({"elsewhere/model/config.cfg": b"[nlp]\n"})
+    store = ModelStore(tmp_path, http_get=_getter({"test_model-3.8.0-py3-none-any.whl": body}))
+
+    with pytest.raises(ModelDownloadError) as raised:
+        store.download([model])
+
+    assert raised.value.args[0].key is MessageKey.MODEL_ARCHIVE_DAMAGED
+
+
+def test_a_cancelled_archive_download_keeps_nothing(tmp_path: Path) -> None:
+    """
+    Given  a download the teacher cancels while the archive arrives
+    When   the store downloads it
+    Then   the download is cancelled, and neither the model nor a partial file is left
+    """
+    cancel = threading.Event()
+
+    def stop_after_first_chunk(done: int, _total: int) -> None:
+        if done:
+            cancel.set()
+
+    model = _archive_model()
+    store = ModelStore(
+        tmp_path,
+        # A few bytes at a time, so the cancel lands while the archive is still arriving.
+        http_get=_getter({"test_model-3.8.0-py3-none-any.whl": _archive_body()}, chunk=16),
+    )
+
+    with pytest.raises(ModelDownloadCancelledError):
+        store.download([model], on_progress=stop_after_first_chunk, cancel=cancel)
+
+    assert not store.is_installed(model)
+    assert not list(store.folder(model).glob("*.part"))
+    assert not list(store.folder(model).glob("*.whl"))

@@ -533,6 +533,20 @@ class _EditableView(CheckTextView):
         self._set_formatting(text_format == "markdown")
         self._stored = self._text_of(Text.parse(text, text_format).document)
 
+    def refill(self, text: str, text_format: TextFormat) -> None:
+        """Fill the view again; text it already shows stays, with its cursor and undo history."""
+        if not self._shows(text, text_format):
+            self.set_text(text, text_format)
+            return
+        self._plain = Text.parse(text, text_format).plain
+        self._map = self._map_of(self._plain)
+
+    def _shows(self, text: str, text_format: TextFormat) -> bool:
+        """Whether the view holds *text*, as far as it is stored."""
+        if text_format != self._format:
+            return False
+        return self._text_of(Text.parse(text, text_format).document) == self._stored
+
     def _set_formatting(self, offered: bool) -> None:
         """Offer the formatting keys and menu entries only where the document stores them.
 
@@ -621,6 +635,15 @@ class ReadView(_EditableView):
         """Fill the box from *sent*: the text it holds, chipped at its placeholders."""
         self._names = dict(sent.names)
         super().set_text(sent.text, text_format)
+        self._chips = _placeholder_spans(self._plain, sent.placeholders)
+
+    def refill_sent(self, sent: SentView, text_format: TextFormat) -> None:
+        """:meth:`show_sent`, keeping text the box already shows with the same placeholders."""
+        if tuple(sent.names) != tuple(self._names) or not self._shows(sent.text, text_format):
+            self.show_sent(sent, text_format)
+            return
+        self._names = dict(sent.names)
+        self.refill(sent.text, text_format)
         self._chips = _placeholder_spans(self._plain, sent.placeholders)
 
     def set_text(self, text: str, text_format: TextFormat) -> None:

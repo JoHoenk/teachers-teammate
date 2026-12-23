@@ -62,10 +62,6 @@ def size_text(download: PlannedDownload) -> str:
 def download_words(download: PlannedDownload, language: str) -> tuple[str, str]:
     """Return what a download is for and what it is called, in words a teacher knows."""
     kind = download.kind
-    if kind is DownloadKind.READER_MODEL:
-        return words.DONE_PURPOSE_READER, words.DONE_NAME_READER
-    if kind is DownloadKind.PAGE_MODELS:
-        return words.DONE_PURPOSE_PAGE_MODELS, words.DONE_NAME_PAGE_MODELS
     if kind is DownloadKind.SPACY_MODEL:
         if download.extra:
             return words.DONE_PURPOSE_NAMES, name_model_label(download.name)
@@ -102,21 +98,7 @@ def summary_rows(
     rows = [_classes_row(plan)]
     for step in plan.steps:
         rows.append(_step_row(step, plan, correction, place_of, key_missing))
-        if step.stage == Stage.OCR:
-            rows += _page_models_rows(plan)
     return rows
-
-
-def _page_models_rows(plan: SetupPlan) -> list[SummaryRow]:
-    """Return the row of the page models' download; none when they are there or not needed."""
-    downloads = tuple(item for item in plan.downloads if item.kind is DownloadKind.PAGE_MODELS)
-    if not downloads:
-        return []
-    return [
-        SummaryRow(
-            name=words.PAGE_MODELS_NAME, detail=words.PAGE_MODELS_DETAIL, downloads=downloads
-        )
-    ]
 
 
 def _classes_row(plan: SetupPlan) -> SummaryRow:
@@ -153,7 +135,6 @@ def _step_row(
             detail = words.row_kept(engine)
         else:
             detail = words.ROW_KEEPS_OWN
-        # A kept reader that is not downloaded yet lists its download (and no "installed").
         return SummaryRow(
             name=name,
             detail=detail,
@@ -182,11 +163,7 @@ def _same_as_correction(step: PlannedStep, correction: PlannedStep | None) -> bo
 
 def _downloads_for(step: PlannedStep, plan: SetupPlan) -> tuple[PlannedDownload, ...]:
     """Return the downloads that belong to *step*'s stage."""
-    return tuple(
-        download
-        for download in plan.downloads
-        if download.stage == step.stage and download.kind is not DownloadKind.PAGE_MODELS
-    )
+    return tuple(download for download in plan.downloads if download.stage == step.stage)
 
 
 def _note(step: PlannedStep, downloads: Sequence[PlannedDownload]) -> str:

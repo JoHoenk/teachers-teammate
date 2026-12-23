@@ -9,8 +9,8 @@ The notes for the AI and the explanation options are not here: they describe
 temperature to set: the app sends the value each model's maker recommends.
 
 The service list shows every service, grouped by where it runs, and marks those that still
-need a key or a package; an online service shows its API key row right below it.  The model
-list that loads once the key is committed is the check that it works.
+need a key; an online service shows its API key row right below it.  The model list that loads
+once the key is committed is the check that it works.
 """
 
 from __future__ import annotations
@@ -32,13 +32,11 @@ from ...domain.ollama_address import normalize_ollama_url
 from ...domain.providers import ProviderInfo, is_self_hosted
 from ...domain.stages import Stage
 from ...settings_schema import DEFAULTS
-from ...texts.addons import PACKAGE_BUTTON, PACKAGE_BUTTON_TOOLTIP
 from ...texts.models import (
     AI_MODEL_LABEL,
     AI_SERVICE_LABEL,
     SAME_MODEL_TIP,
     STATUS_KEY_NEEDED,
-    STATUS_NOT_INSTALLED,
     USE_SUGGESTION,
     asking_for_models_text,
     checking_models_text,
@@ -68,7 +66,6 @@ from .._model_fetch import (
 )
 from .._model_guidance import OllamaModelGuidance, OpenDownloads
 from .._model_item_delegate import ModelItem, fill_grouped, install
-from .._package_hint import PackageHint
 from ._credentials import ApiKeyDrafts, ApiKeyRow
 
 
@@ -114,17 +111,6 @@ class Suggestions:
     same_model_tip: bool = True
 
 
-@dataclass(frozen=True)
-class PackageOffer:
-    """How a section offers a missing package: the action, and the wording of its button."""
-
-    open_downloads: OpenDownloads | None = None
-    #: Empty keeps the hint's own "Install…"; the Setup Assistant installs the package right
-    #: there and says so.
-    button_text: str = ""
-    button_tooltip: str = ""
-
-
 #: Where each place is written next to a service.
 _PLACE_LABELS = {
     ServicePlace.THIS_COMPUTER: PLACE_THIS_COMPUTER,
@@ -136,13 +122,8 @@ _PLACE_LABELS = {
 
 
 def _marks_of(offer: ServiceOffer) -> list[str]:
-    """Return what the list writes after a service's name: its place, then what is missing.
-
-    The package comes before the key, because installing comes first.
-    """
+    """Return what the list writes after a service's name: its place, then what is missing."""
     marks = [_PLACE_LABELS[offer.place]]
-    if offer.needs_package:
-        marks.append(STATUS_NOT_INSTALLED)
     if offer.needs_key:
         marks.append(STATUS_KEY_NEEDED)
     return marks
@@ -152,7 +133,6 @@ def service_groups(
     services: AiServices,
     ollama_url: str,
     *,
-    rescan_packages: bool = False,
     self_hosted: bool = True,
 ) -> list[list[ModelItem]]:
     """Return every AI service as list items: grouped by where it runs, labelled with its marks.
@@ -160,11 +140,8 @@ def service_groups(
     The grouping and the marks are the app's answer (:meth:`ServiceOffers.grouped`); this only
     writes them in the words a teacher reads.  ``self_hosted=False`` leaves the local services
     out, for a place that offers only online services (the Setup Assistant's proofreading page).
-    *rescan_packages* looks for the providers' packages again, which an install makes necessary.
     """
-    offers = services.offers.grouped(
-        ollama_url, self_hosted=self_hosted, rescan_packages=rescan_packages
-    )
+    offers = services.offers.grouped(ollama_url, self_hosted=self_hosted)
     return [
         [
             ModelItem(text=offer.name, label=" · ".join(_marks_of(offer)), data=offer.provider)
@@ -193,7 +170,7 @@ class AiServiceSection(QWidget):
         *,
         services: AiServices,
         suggestions: Suggestions | None = None,
-        offer: PackageOffer | None = None,
+        open_downloads: OpenDownloads | None = None,
         key_drafts: ApiKeyDrafts | None = None,
         self_hosted: bool = True,
         parent: QWidget | None = None,
@@ -204,7 +181,6 @@ class AiServiceSection(QWidget):
         a local model (the Setup Assistant's proofreading page).
         """
         super().__init__(parent)
-        offer = offer or PackageOffer()
         self._spec = spec
         self._suggestions = suggestions or Suggestions()
         self._drafts = key_drafts or ApiKeyDrafts(
@@ -212,8 +188,6 @@ class AiServiceSection(QWidget):
         )
         self._show_same_model_tip = self._suggestions.same_model_tip
         self._self_hosted = self_hosted
-        self._install_button_text = offer.button_text
-        self._install_button_tooltip = offer.button_tooltip
         self._loaded = False
         self._services = services
         self._fetcher = ModelFetcher(self)
@@ -225,7 +199,7 @@ class AiServiceSection(QWidget):
         #: The list the field was last filled from, so a status link can restore its status line.
         self._shown_listing: ModelListing | None = None
         self._ollama_url = normalize_ollama_url(self._suggestions.ollama_url)
-        self._open_downloads = offer.open_downloads
+        self._open_downloads = open_downloads
         self._shared_selector = self._suggestions.selector
         #: The other step's current choice, for the same-model tip.
         self._other_provider = ""
@@ -262,13 +236,6 @@ class AiServiceSection(QWidget):
 
         self._where_hint = LocationHint()
         form.addRow("", self._where_hint)
-
-        self._package_hint = PackageHint(
-            self._open_downloads,
-            button_text=self._install_button_text or PACKAGE_BUTTON,
-            button_tooltip=self._install_button_tooltip or PACKAGE_BUTTON_TOOLTIP,
-        )
-        form.addRow("", self._package_hint)
 
         # One row for whichever service is chosen; the key is entered right where the
         # service is picked.  Shown only for a service that needs a key.
@@ -323,7 +290,7 @@ class AiServiceSection(QWidget):
         self._other_model = str(values.get(spec.other_model_key, ""))
         saved_provider = str(values.get(spec.provider_key, ""))
         provider_found = spec.provider_key not in values
-        self._refresh_service_labels(rescan_packages=True)
+        self._refresh_service_labels()
         if spec.provider_key in values:
             self._provider.blockSignals(True)
             # Every service is listed, so the saved one is found whether or not its key is set
@@ -392,10 +359,9 @@ class AiServiceSection(QWidget):
         if is_self_hosted(self.provider()) and self._loaded:
             self._refetch_models()
 
-    def on_packages_changed(self) -> None:
-        """An install finished: look for the package again, and ask the service."""
-        self._refresh_service_labels(rescan_packages=True)
-        self._update_package_hint(self.provider())
+    def on_downloads_finished(self) -> None:
+        """A download finished: the service's own list may have a model it had not before."""
+        self._refresh_service_labels()
         if self._loaded:
             self._refetch_models()
 
@@ -425,22 +391,13 @@ class AiServiceSection(QWidget):
             parent=self,
         )
 
-    def _refresh_service_labels(self, *, rescan_packages: bool = False) -> None:
-        """Rebuild the service list so its marks are true again (a key, a package, the server).
-
-        The packages are looked for again only when asked to: a key or a server address does
-        not install anything, and the look scans the import path.
-        """
+    def _refresh_service_labels(self) -> None:
+        """Rebuild the service list so its marks are true again (a key, the server)."""
         current = self.provider()
         self._provider.blockSignals(True)
         fill_grouped(
             self._provider,
-            service_groups(
-                self._services,
-                self._ollama_url,
-                rescan_packages=rescan_packages,
-                self_hosted=self._self_hosted,
-            ),
+            service_groups(self._services, self._ollama_url, self_hosted=self._self_hosted),
         )
         index = self._provider.findData(current)
         if index >= 0:
@@ -482,7 +439,6 @@ class AiServiceSection(QWidget):
             self._services.models.invalidate_model_cache(provider, self._ollama_url)
         # Hint line and "Use best choice" button exist only for Ollama.
         self._guidance.setVisible(is_self_hosted(provider))
-        self._update_package_hint(provider)
         self._update_key_row(provider)
         self._update_where_hint()
 
@@ -491,16 +447,6 @@ class AiServiceSection(QWidget):
         return bool(
             info is not None and info.can_list_models
         ) and not self._services.providers.provider_key_missing(provider)
-
-    def _update_package_hint(self, provider: str) -> None:
-        """Show the install hint when *provider*'s package is missing, else hide it."""
-        pip_name = self._services.providers.missing_provider_package(provider)
-        if not pip_name:
-            self._package_hint.clear()
-            return
-        self._package_hint.show_missing(
-            provider, self._services.providers.display_name(provider), pip_name
-        )
 
     def _update_key_row(self, provider: str) -> None:
         """Show the key row of *provider*, or hide it when the service needs no key."""

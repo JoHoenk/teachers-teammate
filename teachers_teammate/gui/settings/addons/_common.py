@@ -1,13 +1,13 @@
 """What the tabs of the Add-ons page share: the frame, the mark of an installed item, a tick.
 
-The three short tabs (reading models, online services, name detection) differ only in the rows
-they list: they scroll the same way, and an item of theirs is marked as installed in the same
-words.  That is what lives here; everything else stays in the tab that owns it.
+The tabs (local models, name detection) differ only in the rows they list:
+they scroll the same way, and an item of theirs is marked as installed in the same words.  That
+is what lives here; everything else stays in the tab that owns it.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QCheckBox, QScrollArea, QVBoxLayout, QWidget
@@ -49,31 +49,27 @@ class ScrolledTab(QScrollArea):
         return box
 
 
-def installed_mark(item: InstallItem, results: Mapping[InstallItem, bool]) -> str:
-    """Return what an installed row says: *included* when the app carries the files itself."""
-    if results.get(item.bundled):
-        return txt.INCLUDED
-    if item.kind in (InstallKind.READER, InstallKind.PAGE_MODELS):
-        return txt.READER_DOWNLOADED
-    return txt.INSTALLED_MARK
-
-
 def apply_installed(
     boxes: Mapping[InstallItem, QCheckBox],
     labels: Mapping[InstallItem, str],
     results: Mapping[InstallItem, bool],
+    included: Collection[InstallItem] = (),
 ) -> None:
     """Mark the boxes of what is installed and untick every box.
 
     *labels* holds each box's own label, so the mark is added to it rather than read back out of
     the widget.  An installed box is disabled: the mark says it is there, while a tick always
-    means "install it", and nothing is installed without the teacher's click.
+    means "install it", and nothing is installed without the teacher's click.  An item in
+    *included* came with the app, and says so instead of saying it was installed.
     """
     for item, box in boxes.items():
         base = labels[item]
         box.setChecked(False)
-        if results.get(item, False):
-            box.setText(f"{base}  {installed_mark(item, results)}")
+        if item in included:
+            box.setText(f"{base}  {txt.BUNDLED_MARK}")
+            box.setEnabled(False)
+        elif results.get(item, False):
+            box.setText(f"{base}  {txt.INSTALLED_MARK}")
             box.setEnabled(False)
         else:
             box.setText(base)

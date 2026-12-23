@@ -15,7 +15,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_all, collect_submodules, copy_metadata
+from PyInstaller.utils.hooks import collect_submodules, copy_metadata
 
 ROOT = Path(SPECPATH).resolve().parent.parent
 ASSETS = ROOT / "teachers_teammate" / "assets"
@@ -163,28 +163,6 @@ datas = [
     (str(ROOT / "docs" / "index.md"), "docs"),
     (str(ROOT / "README.md"), "."),
 ]
-# The versions this bundle ships, written by build_standalone.py just before PyInstaller runs.
-# The installed app gives it to pip as `-c` for every add-on install and compares the add-on
-# folder against it after an app update (teachers_teammate/infrastructure/addon_folder.py).
-_ADDON_CONSTRAINTS = ROOT / "teachers_teammate" / "_build" / "addon_constraints.txt"
-if not _ADDON_CONSTRAINTS.is_file():
-    raise SystemExit(
-        f"{_ADDON_CONSTRAINTS} is missing: build with tools/build/build_standalone.py "
-        "(or run tools/build/addon_constraints.py first)"
-    )
-datas.append((str(_ADDON_CONSTRAINTS), "teachers_teammate/_build"))
-
-# The add-on versions this release was tested with, written by build_standalone.py next to the
-# constraints file.  The installed app gives it to pip as a second `-c`, so an add-on install
-# gets the versions the weekly resolution check ran, not whatever is newest that day.
-_ADDON_LOCK = ROOT / "teachers_teammate" / "_build" / "addon_lock.txt"
-if not _ADDON_LOCK.is_file():
-    raise SystemExit(
-        f"{_ADDON_LOCK} is missing: build with tools/build/build_standalone.py "
-        "(or run tools/build/addon_lock.py first)"
-    )
-datas.append((str(_ADDON_LOCK), "teachers_teammate/_build"))
-
 # The scripts this bundle's `--_run_script` may run, as their SHA-256, written by
 # tools/build/run_scripts.py.  CI walks the shipped bundle with them, so they travel with it;
 # every other script is refused (teachers_teammate/frozen_modes.py).  A bundle without the list
@@ -245,41 +223,56 @@ hiddenimports = [
     # Named here so the bundle does not depend on the analysis following that chain; the
     # smoke test's "stylesheet" check proves it did.
     "qtpy",
-    # timeit and cProfile are stdlib but some pip/spaCy code paths import them;
-    # cProfile depends on the C extension _lsprof.
+    # A spaCy pipeline is loaded from a folder whose ``config.cfg`` names its language, so spaCy
+    # imports ``spacy.lang.<code>`` by a name only the model knows.  Named here for the six the
+    # app's models carry; the smoke test's "name detection" check loads every bundled one.
+    "spacy.lang.de",
+    "spacy.lang.en",
+    "spacy.lang.fr",
+    "spacy.lang.nl",
+    "spacy.lang.pt",
+    "spacy.lang.xx",
+    # timeit, cProfile and wave are stdlib that libraries import from inside functions, where the
+    # analysis cannot see them: spaCy's profiler names cProfile (whose C extension is _lsprof),
+    # and google-genai reads a WAV header.
     "timeit",
     "cProfile",
     "_lsprof",
-    # stdlib that only the Google add-on (google-genai) imports.
     "wave",
 ]
-
-# pip is bundled so the frozen binary can re-invoke itself in pip-dispatch mode for the
-# in-app add-on installer.
-_pip = collect_all("pip")
-datas += _pip[0]
-binaries += _pip[1]
-hiddenimports += _pip[2]
 
 # keyring finds its platform backends (macOS Keychain, Windows Credential Manager, Linux
 # Secret Service) through package metadata, which PyInstaller does not follow.
 datas += copy_metadata("keyring")
 hiddenimports += collect_submodules("keyring")
 
-# The add-on constraints promise packaging to the add-ons, so the add-on install drops its own
-# copy; spaCy imports packaging.requirements, which nothing in the app does.  All of it, then.
+# spaCy imports packaging.requirements, which nothing in the app does, from inside a function.
 hiddenimports += collect_submodules("packaging")
 
 # RapidFuzz picks its compiled implementation at run time through importlib, which the analysis
 # does not follow; the smoke test's "scan places" check proves it arrived.
 hiddenimports += collect_submodules("rapidfuzz")
 
-# The smoke test (``frozen_modes._check_addon_constraints``) reads the version of these four
-# through ``importlib.metadata`` and compares it with the add-on constraints. PyInstaller only
-# bundles a package's metadata when a hook asks for it (numpy and pydantic happen to have one;
-# requests and pillow do not), so ask for all four here, not by luck of the hooks.
+# PyInstaller only bundles a package's metadata when a hook asks for it (numpy and pydantic
+# happen to have one; requests and pillow do not), so ask for these four here, not by luck of the
+# hooks.
 for _shared in ("numpy", "pydantic", "requests", "pillow"):
     datas += copy_metadata(_shared)
+
+# spaCy finds its own language factories and LangChain its integrations through entry points, and
+# both read their version through ``importlib.metadata``: a frozen bundle without the metadata
+# starts and then cannot build a pipeline or a chat model.  The smoke test's "name detection" and
+# "providers" checks are what proves it arrived.
+for _described in (
+    "spacy",
+    "thinc",
+    "spacy-legacy",
+    "spacy-loggers",
+    "confection",
+    "catalogue",
+    "langchain-core",
+):
+    datas += copy_metadata(_described)
 
 a = Analysis(
     [str(ROOT / "teachers_teammate" / "frozen_entry.py")],
@@ -290,11 +283,13 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    # setuptools is a build tool, not a runtime dependency: pip uses its own vendored copy.
+    # setuptools is a build tool, not a runtime dependency.
     # readline and dbm.gnu stay out because nothing in a windowed app has a terminal to complete
     # in or opens a gdbm database, and because the host-library policy keeps the build machine's
     # copies out of the bundle — not because of their license.
-    excludes=["setuptools", "_distutils_hack", "pkg_resources", "readline", "dbm.gnu"],
+    # hf_xet only speeds up Hugging Face downloads, which the app does not make; it is also named
+    # in [not_frozen] of tools/licenses/policy.toml.
+    excludes=["setuptools", "_distutils_hack", "pkg_resources", "readline", "dbm.gnu", "hf_xet"],
     noarchive=False,
     optimize=0,
 )

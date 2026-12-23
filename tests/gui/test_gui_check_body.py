@@ -7,7 +7,7 @@ import dataclasses
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence, QTextCursor
-from PySide6.QtWidgets import QListWidget, QMenu, QPushButton, QToolTip
+from PySide6.QtWidgets import QCheckBox, QListWidget, QMenu, QPushButton, QToolTip
 
 from teachers_teammate.application.documents import CheckDocument, ItemKind
 from teachers_teammate.application.documents._check import check_document_of
@@ -1140,7 +1140,7 @@ def test_ctrl_z_in_with_corrections_undoes_the_corrected_text(qtbot) -> None:
 @pytest.mark.gui
 def test_the_lock_and_hidden_names_take_ctrl_z_away(qtbot) -> None:
     """
-    Given  a body whose take-out can be undone
+    Given  a body whose take-out can be undone, in a text with a name
     When   the run takes the document, and then the names are hidden and shown again
     Then   undo and redo are disabled while either holds, and the history is gone afterwards
     """
@@ -1155,7 +1155,9 @@ def test_the_lock_and_hidden_names_take_ctrl_z_away(qtbot) -> None:
     body.set_lock(None)
     assert body._undo_action.isEnabled() is True
 
-    body.set_masking(_masking())
+    masking = _masking()
+    masking.set_result({"[PERSON_1]": "Katze"})
+    body.set_masking(masking)
     assert body._undo_action.isEnabled() is False
 
     body.set_masking(Masking())
@@ -1608,3 +1610,68 @@ def test_the_list_and_the_marks_of_the_text_pick_each_other(qtbot) -> None:
     assert body.chosen == "edit:1"
     caret = body.final_view.textCursor().position()
     assert body.final_view.toPlainText()[caret:].startswith("braune")
+
+
+@pytest.mark.gui
+@pytest.mark.criterion("Manual_Text_Editing_Typing_Is_Saved_By_Itself")
+def test_a_late_name_detection_answer_keeps_what_was_typed(qtbot) -> None:
+    """
+    Given  names were being hidden when the teacher unticked *Hide names* and started typing
+    When   the answer of the name detection arrives before the typing was stored
+    Then   the typed text is stored and the cursor stays where it was
+    """
+    page = _page(qtbot)
+    stored: list[str] = []
+    page.display_anonymized_changed.connect(page.set_display_anonymized)
+    page.body.corrected_text_edited.connect(stored.append)
+    page.body.corrected_text_edited.connect(
+        lambda text: page.body.update_document(_retyped(doc, corrected=text))
+    )
+    page.set_display_anonymized_available(True, run_hides=False)
+    page.set_display_anonymized(True)
+    doc = _document(review=_review(RAW, CORRECTED))
+    page.show_document(doc, 1, 1)
+    page.findChild(QCheckBox, _handles.HIDE_NAMES_BOX).click()
+    page.body.set_view(ViewKind.FINAL)
+    view = page.body.final_view
+    cursor = view.textCursor()
+    cursor.movePosition(QTextCursor.MoveOperation.End)
+    view.setTextCursor(cursor)
+    qtbot.keyClicks(view, "NEU")
+
+    page.set_anonymization({}, text=RAW)
+
+    assert stored == [CORRECTED + "NEU"]
+    assert view.toPlainText() == CORRECTED + "NEU"
+    assert view.textCursor().position() == len(CORRECTED + "NEU")
+    view.undo()
+    assert view.toPlainText() == CORRECTED
+
+
+@pytest.mark.gui
+@pytest.mark.criterion("Manual_Text_Editing_Undo_Survives_Name_Detection")
+def test_a_late_name_detection_answer_keeps_the_undo_of_what_was_read(qtbot) -> None:
+    """
+    Given  the teacher unticked *Hide names* and typed into *What was read*
+    When   the answer of the name detection arrives
+    Then   the typing can still be undone
+    """
+    page = _page(qtbot)
+    doc = _document(corrected="")
+    page.display_anonymized_changed.connect(page.set_display_anonymized)
+    page.body.transcription_edited.connect(
+        lambda text: page.body.show_document(
+            _retyped(doc, raw=text), page.body._masking, typed=True
+        )
+    )
+    page.set_display_anonymized_available(True, run_hides=False)
+    page.set_display_anonymized(True)
+    page.show_document(doc, 1, 1)
+    page.findChild(QCheckBox, _handles.HIDE_NAMES_BOX).click()
+    view = page.body.read_view
+    qtbot.keyClicks(view, "X")
+
+    page.set_anonymization({}, text=RAW)
+    view.undo()
+
+    assert view.toPlainText() == RAW

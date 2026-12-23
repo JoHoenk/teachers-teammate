@@ -33,7 +33,7 @@ TEXT_FILE_TOOLTIP = "Save the extracted text of each input file as a text file (
 TEXT_MODE_TOOLTIP = (
     "as written — the text as it was read (name.txt).\n"
     "anonymized — names and other personal data replaced by placeholders\n"
-    "(name_anonymized.txt). Runs on this computer and needs the privacy add-on (spaCy)."
+    "(name_anonymized.txt). Runs on this computer and needs name detection."
 )
 
 
@@ -253,9 +253,6 @@ STEP_RESULTS_TOOLTIP = "Where the results are saved, and which files a run creat
 #
 # A line here answers the last thing the teacher did: a file written, a model arrived, the
 # settings saved.  A failure is a notice (``gui/_errors.py``), and a warning is in the log.
-
-READER_DOWNLOADED = "The built-in reader is downloaded."
-PAGE_MODELS_DOWNLOADED = "The page models are downloaded."
 
 
 def settings_loaded(path: object) -> str:

@@ -27,7 +27,7 @@ from teachers_teammate.gui import _settings_file
 from teachers_teammate.gui._main_window import MainWindow
 from teachers_teammate.gui._qsettings import app_settings
 from teachers_teammate.gui.composition import build_main_window
-from teachers_teammate.infrastructure.onnx.store import ModelStore
+from teachers_teammate.infrastructure.model_files import ModelStore
 from tests._qt_events import deliver_queued_events
 from tests.gui._gui_harness import drain
 

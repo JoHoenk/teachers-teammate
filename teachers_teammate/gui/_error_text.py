@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-import sys
-
 from ..texts import privacy
 
 
 def spacy_problem(exc: BaseException) -> str | None:
     """Explain a missing spaCy install / model (``None`` for any other error)."""
     if isinstance(exc, ImportError):
-        return privacy.spacy_missing(str(exc), installed_app=bool(getattr(sys, "frozen", False)))
+        return privacy.spacy_missing(str(exc))
     if isinstance(exc, OSError):
         return privacy.spacy_model_missing(str(exc))
     return None

@@ -20,13 +20,12 @@ from ...application.ports import PageReader
 from ...domain.language import Language
 from ...domain.local_models import PPOCR_SMALL_DET, PPOCR_SMALL_REC
 from ...domain.page_layout import Box, PageReading, ReadLine
-from ...exceptions import ModelMissingError, OCRError, RunStoppedError, stop_requested
+from ...exceptions import OCRError, RunStoppedError, stop_requested
 from ...messages import (
     image_unreadable,
     kind_of,
     message_of,
     reader_model_mismatch,
-    reader_not_downloaded,
     reader_page_failed,
 )
 from ..image_io import read_image
@@ -66,7 +65,7 @@ class PpOcrProcessor(PageReader):
         """Read the page.  *language* is not used: one model reads 50 languages.
 
         Raises:
-            ModelMissingError: if the models are not downloaded.
+            ModelMissingError: if the app's model files are missing.
             RunStoppedError: if "Stop now" was pressed while reading.
             OCRError: if the image cannot be read or the models misbehave.
         """
@@ -80,7 +79,7 @@ class PpOcrProcessor(PageReader):
         line.
 
         Raises:
-            ModelMissingError: if the models are not downloaded.
+            ModelMissingError: if the app's model files are missing.
             RunStoppedError: if "Stop now" was pressed while reading.
             OCRError: if the image cannot be read or the models misbehave.
         """
@@ -138,12 +137,9 @@ class PpOcrProcessor(PageReader):
 
     def _load(self) -> tuple[OnnxNet, OnnxNet]:
         if self._detector is None or self._recogniser is None:
-            try:
-                det_path = self._store.file(PPOCR_SMALL_DET, "inference.onnx")
-                rec_path = self._store.file(PPOCR_SMALL_REC, "inference.onnx")
-                yml_path = self._store.file(PPOCR_SMALL_REC, "inference.yml")
-            except ModelMissingError as exc:
-                raise ModelMissingError(reader_not_downloaded()) from exc
+            det_path = self._store.file(PPOCR_SMALL_DET, "inference.onnx")
+            rec_path = self._store.file(PPOCR_SMALL_REC, "inference.onnx")
+            yml_path = self._store.file(PPOCR_SMALL_REC, "inference.yml")
             try:
                 self._characters = load_characters(yml_path)
                 self._detector = self._net_factory(det_path)

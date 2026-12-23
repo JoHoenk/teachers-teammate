@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ..domain.local_models import READER_NOT_DOWNLOADED
 from ..domain.pdf_text_layer import TextLayerFault
 from ..domain.stages import Stage
 from .app import stage_title
@@ -210,8 +209,8 @@ def personal_info_pattern_invalid(tag: str, reason: str) -> str:
 
 
 def reader_not_downloaded() -> str:
-    """Return what the built-in reader says while its model files are not downloaded."""
-    return READER_NOT_DOWNLOADED
+    """Return what a result stored by an earlier version says about the built-in reader."""
+    return "The built-in reader's model files were not downloaded when this was read."
 
 
 #: What an answer says when the model's working memory cut it off.

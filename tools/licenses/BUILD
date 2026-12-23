@@ -24,8 +24,8 @@ py_library(
 py_library(
     name = "lint_lib",
     srcs = glob(["*.py"]),
-    # inventory.py reads the app's model catalog and add-on lists, so the linter has to resolve
-    # the package's layers.
+    # inventory.py reads the app's model catalog and its name models, so the linter has to
+    # resolve the package's layers.
     tags = ["manual"],
     visibility = ["//visibility:public"],
     deps = [
@@ -34,13 +34,14 @@ py_library(
     ],
 )
 
-# inventory.py reads the app's domain (the model catalog, the add-on and spaCy lists), which reads
-# the canonical Markdown with markdown-it-py.
+# inventory.py reads the app's domain (the model catalog and the name models), which reads the
+# canonical Markdown with markdown-it-py.
 py_library(
     name = "licenses_lib",
     srcs = [
         "__init__.py",
         "inventory.py",
+        "rust_crates.py",
     ],
     data = ["policy.toml"],
     visibility = ["//visibility:public"],
@@ -52,7 +53,11 @@ py_library(
 
 py_binary(
     name = "inventory",
-    srcs = ["inventory.py"],
+    srcs = [
+        "__init__.py",
+        "inventory.py",
+        "rust_crates.py",
+    ],
     data = ["policy.toml"],
     main = "inventory.py",
     visibility = ["//visibility:public"],

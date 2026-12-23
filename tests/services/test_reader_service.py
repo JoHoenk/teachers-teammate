@@ -2,15 +2,9 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-import threading
-from unittest.mock import MagicMock, patch
-
 import pytest
 
-from teachers_teammate.composition import FileParts, build_app_services
-from teachers_teammate.domain.local_models import PAGE_MODELS
-from tests.conftest import fake_page_models_store, fake_reader_store
+from teachers_teammate.composition import build_app_services
 
 
 def test_list_ocr_engines_returns_known_engines() -> None:
@@ -43,53 +37,3 @@ def test_list_ocr_models_leaves_out_ollama_cloud_models(
     listed = services.reader.list_ocr_models("http://127.0.0.1:11434")
 
     assert listed == ["qwen3-vl:8b"]
-
-
-def test_the_page_models_are_installed_when_the_store_has_them(tmp_path: Path) -> None:
-    """
-    Given  a model store without the page models, and one that holds them
-    When   page_models_installed() is asked
-    Then   it is False for the first and True for the second
-    """
-    empty = build_app_services(
-        files=FileParts(models=fake_page_models_store(tmp_path / "a", installed=False))
-    ).reader
-    full = build_app_services(files=FileParts(models=fake_page_models_store(tmp_path / "b"))).reader
-
-    assert not empty.page_models_installed()
-    assert full.page_models_installed()
-
-
-def test_download_page_models_downloads_the_page_model_sets() -> None:
-    """
-    Given  a reader with a model store
-    When   download_page_models() is called
-    Then   the store is asked to download exactly the two page models, with the callbacks
-    """
-    store = MagicMock()
-    reader = build_app_services(files=FileParts(models=store)).reader
-    progress = MagicMock()
-
-    reader.download_page_models(progress, None)
-
-    store.download.assert_called_once_with(PAGE_MODELS, on_progress=progress, cancel=None)
-
-
-def test_reader_downloads_through_the_store(tmp_path: Path) -> None:
-    """
-    Given  a reader whose store is empty and a fake download
-    When   download_reader() is called with progress and cancel
-    Then   the store is asked to download the reader's two model sets
-    """
-    store = MagicMock()
-    store.missing.return_value = [1]
-    store.root.return_value = tmp_path
-    reader = build_app_services(files=FileParts(models=store)).reader
-    cancel = threading.Event()
-
-    reader.download_reader(None, cancel)
-
-    assert store.download.call_args.kwargs == {"on_progress": None, "cancel": cancel}
-    assert len(list(store.download.call_args.args[0])) == 2
-    assert reader.reader_installed() is False
-    assert reader.models_dir() == tmp_path

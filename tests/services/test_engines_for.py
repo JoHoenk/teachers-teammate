@@ -25,7 +25,7 @@ from teachers_teammate.domain.page_preparation import PreparationRecipe
 from teachers_teammate.domain.setting_values import PreprocessMethod
 from teachers_teammate.exceptions import OnlineOcrNotAllowedError
 from teachers_teammate.infrastructure.ollama_client import OllamaClient
-from teachers_teammate.infrastructure.onnx.store import ModelStore
+from teachers_teammate.infrastructure.model_files import ModelStore
 from teachers_teammate.infrastructure.ppocr.detect import DetectorSettings
 from teachers_teammate.infrastructure.preprocessing.recipes import RecipePreparer, steps_for
 from teachers_teammate.infrastructure.speed_store import FileSpeedStore

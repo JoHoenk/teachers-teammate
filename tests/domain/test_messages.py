@@ -50,6 +50,25 @@ _NOT_FACTORIES = frozenset(
 #: Factories ``messages.py`` itself calls, so no other module needs to.
 _BASE_CASES = frozenset({"detail", "run_broke_off"})
 
+#: Factories of keys a result stored by an earlier version holds: nothing reports them now.
+_RETIRED = frozenset(
+    {
+        "addon_disk_full",
+        "addon_download_failed",
+        "addon_file_in_use",
+        "addon_install_failed",
+        "addon_merge_failed",
+        "addon_no_version",
+        "addon_offline",
+        "addons_update_needs_install",
+        "models_not_downloaded",
+        "package_not_installed",
+        "reader_not_downloaded",
+        "spacy_not_loadable",
+        "spacy_required",
+    }
+)
+
 #: A sample argument per parameter annotation, to call every factory and renderer with.
 _SAMPLES: dict[str, object] = {
     "str": "sample",
@@ -146,6 +165,24 @@ def test_the_value_of_a_key_only_grows() -> None:
     """
     assert {key.name: key.value for key in MessageKey} == {
         "DETAIL": "detail",
+        "PROVIDER_NOT_LOADED": "provider_not_loaded",
+        "UNKNOWN_PROVIDER_ERROR": "unknown_provider_error",
+        "DOWNLOAD_CANCELLED": "download_cancelled",
+        "DOWNLOAD_DAMAGED": "download_damaged",
+        "DOWNLOAD_TOO_LARGE": "download_too_large",
+        "MODEL_HOST_UNREACHABLE": "model_host_unreachable",
+        "MODEL_FOLDER_NOT_WRITABLE": "model_folder_not_writable",
+        "MODEL_ARCHIVE_DAMAGED": "model_archive_damaged",
+        "PDF_NO_PAGES": "pdf_no_pages",
+        "PDF_TEXT_LAYER_IGNORED": "pdf_text_layer_ignored",
+        "PDF_TEXT_LAYER_PAGE": "pdf_text_layer_page",
+        "MODELS_NOT_DOWNLOADED": "models_not_downloaded",
+        "READER_MODEL_MISMATCH": "reader_model_mismatch",
+        "MODEL_PULL_FAILED": "model_pull_failed",
+        "READER_PAGE_FAILED": "reader_page_failed",
+        "READER_NOT_DOWNLOADED": "reader_not_downloaded",
+        "APP_FILES_MISSING": "app_files_missing",
+        "NAME_MODEL_MISSING": "name_model_missing",
         "ADDONS_UPDATE_NEEDS_INSTALL": "addons_update_needs_install",
         "ADDON_DISK_FULL": "addon_disk_full",
         "ADDON_FILE_IN_USE": "addon_file_in_use",
@@ -156,20 +193,7 @@ def test_the_value_of_a_key_only_grows() -> None:
         "ADDON_DOWNLOAD_FAILED": "addon_download_failed",
         "SPACY_REQUIRED": "spacy_required",
         "SPACY_NOT_LOADABLE": "spacy_not_loadable",
-        "PROVIDER_NOT_LOADED": "provider_not_loaded",
-        "UNKNOWN_PROVIDER_ERROR": "unknown_provider_error",
-        "DOWNLOAD_CANCELLED": "download_cancelled",
-        "DOWNLOAD_DAMAGED": "download_damaged",
-        "DOWNLOAD_TOO_LARGE": "download_too_large",
-        "PDF_NO_PAGES": "pdf_no_pages",
-        "PDF_TEXT_LAYER_IGNORED": "pdf_text_layer_ignored",
-        "PDF_TEXT_LAYER_PAGE": "pdf_text_layer_page",
-        "MODELS_NOT_DOWNLOADED": "models_not_downloaded",
-        "READER_MODEL_MISMATCH": "reader_model_mismatch",
         "PACKAGE_NOT_INSTALLED": "package_not_installed",
-        "MODEL_PULL_FAILED": "model_pull_failed",
-        "READER_PAGE_FAILED": "reader_page_failed",
-        "READER_NOT_DOWNLOADED": "reader_not_downloaded",
         "MODEL_LIST_NO_KEY": "model_list_no_key",
         "MODEL_LIST_KEY_REFUSED": "model_list_key_refused",
         "MODEL_LIST_NO_CONNECTION": "model_list_no_connection",
@@ -259,6 +283,7 @@ def test_the_value_of_a_key_only_grows() -> None:
         "PERSONAL_INFO_NOT_REMOVED": "personal_info_not_removed",
         "ANONYMIZER_EXTRA_MODEL_MISSING": "anonymizer_extra_model_missing",
         "ANONYMIZER_EXTRA_MODEL_UNKNOWN": "anonymizer_extra_model_unknown",
+        "ANONYMIZER_FALLBACK_MODEL": "anonymizer_fallback_model",
     }
 
 
@@ -406,8 +431,20 @@ def test_the_built_in_reader_and_the_personal_info_list_say_what_they_ran_into()
         "The built-in reader could not process this page."
     )
     assert str(messages.reader_not_downloaded()) == (
-        "The built-in reader is not downloaded yet. Download it in the app's Add-ons settings, "
-        "or run: teachers-teammate --download-reader"
+        "The built-in reader's model files were not downloaded when this was read."
+    )
+    assert str(messages.models_not_downloaded("PaddlePaddle/PP-OCRv6_small_det_onnx")) == (
+        "The model files of PaddlePaddle/PP-OCRv6_small_det_onnx were not downloaded when this "
+        "was read."
+    )
+    assert str(messages.app_files_missing("PaddlePaddle/PP-OCRv6_small_det_onnx")) == (
+        "The app's own model files (PaddlePaddle/PP-OCRv6_small_det_onnx) are missing. "
+        "Install the app again."
+    )
+    assert str(messages.name_model_missing("fr_core_news_sm")) == (
+        "The name-detection model fr_core_news_sm is not on this computer. Download it under "
+        "Settings → Add-ons → Name detection (command line: --download-name-model "
+        "fr_core_news_sm), or choose another model."
     )
     assert str(messages.personal_info_pattern_invalid("NAME", detail("bad group"))) == (
         "Personal info pattern 'NAME' is not valid: bad group"
@@ -448,25 +485,46 @@ def test_a_run_says_what_it_made_of_the_model_that_reads_pages() -> None:
     )
 
 
-def test_an_add_on_install_says_why_it_failed() -> None:
+def test_a_failed_model_download_says_what_to_do_about_it() -> None:
     """
-    Given  an install that failed for each reason the app can name
+    Given  a model download that met a blocked host, a folder it cannot write to, and an
+    archive that holds no model
     When   each message is shown
-    Then   it says what happened and what to do about it
+    Then   it names the host the network must allow, the folder, or the file, and what follows
     """
-    assert str(messages.addon_disk_full()) == "There is not enough space on the disk."
-    assert str(messages.addon_file_in_use()) == (
-        "A file in the add-on folder is in use. Close the app and try again."
+    assert str(messages.model_host_unreachable("github.com", "ProxyError")) == (
+        "Could not reach github.com. Check the internet connection, or ask whoever looks after "
+        "the network to allow github.com. (ProxyError)"
     )
-    assert str(messages.addon_offline()) == "There is no internet connection."
-    assert str(messages.addon_no_version()) == (
-        "No version of this add-on fits this version of the app. Look for an app update."
+    assert (
+        str(
+            messages.model_folder_not_writable(
+                Path("/data/models"), Message(MessageKey.DETAIL, {"text": "no space"})
+            )
+        )
+        == "The model files cannot be saved in /data/models: no space"
     )
-    assert str(messages.addon_merge_failed()) == (
-        "The add-on could not be put in the add-on folder. Check the free space and try again."
+    assert str(messages.model_archive_damaged("fr_core_news_sm")) == (
+        "The download of fr_core_news_sm holds no model the app can read, so it was not "
+        "unpacked. Please try again."
     )
-    assert str(messages.addon_install_failed()) == "The installation failed."
-    assert str(messages.addon_download_failed()) == "The model could not be downloaded."
+
+
+def test_the_fallback_notice_names_the_language_and_the_model_that_would_find_more() -> None:
+    """
+    Given  a French text whose own model is not downloaded
+    When   the notice is shown
+    Then   it says which model hid the names, and that the French model finds more
+    """
+    assert str(
+        messages.anonymizer_fallback_model(
+            model="fr_core_news_sm", document_language="French", fallback="xx_ent_wiki_sm"
+        )
+    ) == (
+        "The name detection model 'fr_core_news_sm' for French is not downloaded, so names are "
+        "hidden with 'xx_ent_wiki_sm'. Download it under Settings → Add-ons → Name detection: "
+        "the French model finds more."
+    )
 
 
 def test_a_message_without_a_language_prints_its_key_and_data() -> None:
@@ -833,7 +891,7 @@ def test_every_factory_is_used() -> None:
     When   the names the rest of the package imports from ``messages`` are collected
     Then   no factory is left over, so a key nothing reports does not linger
     """
-    unused = sorted(set(_factories()) - _imported_names() - _NOT_FACTORIES - _BASE_CASES)
+    unused = sorted(set(_factories()) - _imported_names() - _NOT_FACTORIES - _BASE_CASES - _RETIRED)
     assert not unused, f"no call site reports these messages: {unused}"
 
 

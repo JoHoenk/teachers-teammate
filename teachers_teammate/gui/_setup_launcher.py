@@ -40,7 +40,7 @@ class SetupHooks:
     save: Callable[[], None]
     #: Ask again what a run needs, and show what is cached for the chosen folder.
     applied: Callable[[], None]
-    #: A round of installs ended (``installed_any``): a package may have arrived.
+    #: A round of downloads ended (``installed_any``): a model may have arrived.
     install_round_finished: Callable[[bool], None]
     #: The assistant's last page offers to choose the documents now.
     select_folder: Callable[[], None]
@@ -94,7 +94,6 @@ class SetupLauncher(QObject):
             ollama=self._services.ollama,
             addons=self._services.addons,
             anonymization=self._services.anonymization,
-            reader=self._services.reader,
             setup=self._services.setup,
             pull_manager=self._pull_manager,
             language=language,
@@ -105,7 +104,7 @@ class SetupLauncher(QObject):
         assistant = SetupAssistant(context, self._window)
         assistant.committed.connect(self._apply_result)
         # The round outlives the assistant: a download that finishes after the window closed
-        # must still tell this window that packages changed.
+        # must still tell this window that models arrived.
         install_round = assistant.install_round()
         install_round.finished.connect(self._hooks.install_round_finished)
         self._open_assistant = True

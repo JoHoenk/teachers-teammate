@@ -77,20 +77,16 @@ def test_main_writes_sorted_pins(tmp_path: Path, monkeypatch) -> None:
     ]
 
 
-def test_dev_adds_the_dev_and_addon_locks_and_the_addon_lock_wins(
-    tmp_path: Path, monkeypatch
-) -> None:
+def test_dev_adds_the_dev_lock_and_its_pins_win(tmp_path: Path, monkeypatch) -> None:
     """
-    Given  a lock, a dev lock and an add-on lock that pins a package lower, and the platform file
+    Given  a lock, a dev lock that pins one of its packages lower, and the platform file
     When   the constraints are written with --dev
-    Then   the dev and add-on packages are pinned, the add-on version wins, and without --dev
+    Then   the dev packages are pinned too, the dev lock's version wins, and without --dev
            none of them is
     """
     files = {
         "LOCK": "tenacity==9.2.1\nrequests==2.0\n",
-        "DEV_LOCK": "sphinx==8.0\n",
-        "ADDONS_LOCK": "tenacity==9.1.4\ngoogle-genai==1.0\n",
-        "ADDONS_PLATFORM": "colorama==0.4.6\n",
+        "DEV_LOCK": "sphinx==8.0\ntenacity==9.1.4\n",
         "PLATFORM": "pyinstaller==6.22.3\n",
     }
     for name, text in files.items():
@@ -106,8 +102,6 @@ def test_dev_adds_the_dev_and_addon_locks_and_the_addon_lock_wins(
     base = output.read_text(encoding="utf-8").splitlines()
 
     assert dev == [
-        "colorama==0.4.6",
-        "google-genai==1.0",
         "pyinstaller==6.22.3",
         "requests==2.0",
         "sphinx==8.0",

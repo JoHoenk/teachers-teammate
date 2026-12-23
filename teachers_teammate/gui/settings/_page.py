@@ -77,11 +77,7 @@ FOCUS_DETECTION = "detection"
 FOCUS_PATTERNS = "patterns"
 
 FOCUS_LOCAL_MODELS = "local_models"
-FOCUS_READING_MODELS = "reading_models"
-FOCUS_ONLINE_SERVICES = "online_services"
 FOCUS_NAME_DETECTION = "name_detection"
-#: The banner above the tabs that offers *Update add-ons* (not a tab).
-FOCUS_ADDON_UPDATE = "addon_update"
 
 
 @dataclass(frozen=True)
@@ -99,7 +95,7 @@ class SettingsContext:
     anonymization: AnonymizationService
     """Personal-info removal: the spaCy models, the anonymizer cache and its texts."""
     addons: AddonService
-    """The optional packages: what is installed, and the installs the pages start."""
+    """The model downloads: what is here, and the downloads the pages start."""
     stored: StoredResults
     """The results kept for earlier runs: how much they take, and deleting them."""
     activity: RunActivity
@@ -199,8 +195,8 @@ class SettingsPageBase(QWidget):
     def on_shown(self) -> None:
         """The page became visible: refresh what may have changed meanwhile."""
 
-    def on_packages_changed(self) -> None:
-        """An add-on, AI model or language model was installed: look again."""
+    def on_downloads_finished(self) -> None:
+        """An AI model or name detection model arrived: look again."""
 
     def set_hardware_setting(self, setting: HardwareProfileSetting) -> None:
         """Follow the computer profile chosen on *This computer* (read-only elsewhere)."""

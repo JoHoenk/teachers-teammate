@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import replace
 
 import pytest
+from teachers_teammate.domain.setting_values import PreprocessMethod
 from teachers_teammate.domain.stages import Stage
 from typing import Any
 
@@ -24,17 +25,13 @@ from teachers_teammate.application.ai_resources._setup import (
 )
 from teachers_teammate.settings_schema import DEFAULTS
 from teachers_teammate.domain.anonymization import SECONDARY_MODEL_AUTO
-from teachers_teammate.domain.local_models import (
-    PAGE_MODELS_ADDON_ID,
-    PAGE_MODELS_SIZE_GB,
-    PAGE_MODELS_SIZE_LABEL,
-)
 from teachers_teammate.domain.data_location import (
     STAGE_ANONYMIZATION,
 )
 from teachers_teammate.domain.hardware_profile import HardwareProfile
 from teachers_teammate.domain.model_catalog import ModelCategory, find_spec
 from teachers_teammate.domain.model_fit import DiskVerdict, ModelRating, Suitability
+from teachers_teammate.domain.name_models import BUNDLED_NAME_MODELS, NAME_MODELS
 from teachers_teammate.domain.performance_estimate import SpeedBand
 
 from tests._places import locate
@@ -106,10 +103,8 @@ def _facts(**overrides: Any) -> SetupFacts:
         installed_tags=frozenset(),
         free_disk_gb=200.0,
         removal_on=False,
-        name_detection=False,
-        spacy_installed=True,
+        installed_spacy_models=BUNDLED_NAME_MODELS,
         spacy_model="de_core_news_sm",
-        missing_package="",
     )
     return replace(base, **overrides)
 
@@ -272,121 +267,26 @@ def test_typed_pages_turn_recognition_off_and_leave_the_reading_model_alone() ->
     assert all(download.stage != Stage.OCR for download in plan.downloads)
 
 
-def test_the_built_in_reader_is_kept_and_nothing_is_downloaded_when_it_is_there() -> None:
+@pytest.mark.criterion("Batch_OCR_Processing_Models_Come_With_Every_Install")
+def test_the_built_in_reader_and_the_page_models_are_kept_without_a_download() -> None:
     """
-    Given  the teacher reads pages with the built-in reader, whose model files are downloaded
+    Given  the teacher reads pages with the built-in reader and the automatic preparation
     When   the setup plan is built for handwritten pages
-    Then   the engine stays, the row says so, and nothing is downloaded for it
+    Then   the engine stays, the row says so, and nothing is downloaded for it: the reader's
+           models and the page models come with the app
     """
     plan = _plan(
-        current=_current(ocr_engine="ppocr", ocr_model="deu"),
-        facts=_facts(reader_installed=True, page_models_installed=True),
+        current=_current(
+            ocr_engine="ppocr",
+            ocr_model="deu",
+            preprocess_method=PreprocessMethod.AUTO,
+        )
     )
 
     assert "ocr_model" not in plan.settings
     row = _step(plan, Stage.OCR)
     assert (row.provider, row.kept, row.installed) == ("ppocr", True, True)
     assert all(download.stage != Stage.OCR for download in plan.downloads)
-
-
-def test_the_built_in_reader_without_its_models_adds_a_download_and_no_proposal() -> None:
-    """
-    Given  the teacher reads pages with the built-in reader, which is not downloaded
-    When   the setup plan is built for handwritten pages
-    Then   one reader download is planned, the reader is kept, and no Ollama model is proposed
-    """
-    plan = _plan(
-        current=_current(ocr_engine="ppocr"),
-        facts=_facts(reader_installed=False),
-    )
-
-    (download,) = _downloads(plan, DownloadKind.READER_MODEL)
-    assert (download.name, download.stage) == ("ppocr", Stage.OCR)
-    assert _step(plan, Stage.OCR).kept is True
-    assert "ocr_model" not in plan.settings
-    assert not [d for d in _downloads(plan, DownloadKind.OLLAMA_MODEL) if d.stage == Stage.OCR]
-
-
-def test_handwritten_pages_with_automatic_preparation_plan_the_page_models() -> None:
-    """
-    Given  handwritten pages, the automatic image preparation and no page models downloaded
-    When   the setup plan is built
-    Then   one page-models download is planned for the reading step, sized like the label
-    """
-    plan = _plan(
-        current=_current(preprocess_method="auto"), facts=_facts(page_models_installed=False)
-    )
-
-    (download,) = _downloads(plan, DownloadKind.PAGE_MODELS)
-    assert (download.name, download.stage) == (PAGE_MODELS_ADDON_ID, Stage.OCR)
-    assert download.size_gb == PAGE_MODELS_SIZE_GB
-    assert f"{PAGE_MODELS_SIZE_GB * 1000:.0f} MB" == PAGE_MODELS_SIZE_LABEL
-
-
-def test_page_models_that_are_downloaded_are_not_planned_again() -> None:
-    """
-    Given  handwritten pages with the automatic preparation and the page models downloaded
-    When   the setup plan is built
-    Then   no page-models download is planned
-    """
-    plan = _plan(facts=_facts(page_models_installed=True))
-
-    assert not _downloads(plan, DownloadKind.PAGE_MODELS)
-
-
-def test_the_original_page_needs_no_page_models() -> None:
-    """
-    Given  handwritten pages and the teacher chose "Original page" for the image preparation
-    When   the setup plan is built
-    Then   no page-models download is planned, and the choice is not changed
-    """
-    plan = _plan(current=_current(preprocess_method="none"))
-
-    assert not _downloads(plan, DownloadKind.PAGE_MODELS)
-    assert "preprocess_method" not in plan.settings
-
-
-def test_typed_pages_need_no_page_models() -> None:
-    """
-    Given  a class that hands in typed texts, so no page is read or prepared
-    When   the setup plan is built
-    Then   no page-models download is planned
-    """
-    plan = _plan(answers=_answers(hand_in=HandIn.TYPED, proofreading=ProofreadingPlace.OFF))
-
-    assert not _downloads(plan, DownloadKind.PAGE_MODELS)
-
-
-def test_the_page_models_are_planned_for_the_built_in_reader_too() -> None:
-    """
-    Given  handwritten pages read by the built-in reader, which is downloaded, and no page models
-    When   the setup plan is built
-    Then   only the page models are planned (they serve every reading engine)
-    """
-    plan = _plan(
-        current=_current(ocr_engine="ppocr"),
-        facts=_facts(reader_installed=True, page_models_installed=False),
-    )
-
-    assert [d.kind for d in plan.downloads if d.stage == Stage.OCR] == [DownloadKind.PAGE_MODELS]
-
-
-def test_typed_pages_need_no_reader_download() -> None:
-    """
-    Given  the built-in reader chosen but not downloaded, and a class that hands in typed texts
-    When   the setup plan is built
-    Then   no reader download is planned (no page is read)
-    """
-    plan = _plan(
-        answers=_answers(hand_in=HandIn.TYPED),
-        current=_current(ocr_engine="ppocr"),
-        facts=_facts(reader_installed=False),
-    )
-
-    assert not _downloads(plan, DownloadKind.READER_MODEL)
-
-
-# ── proofreading and review ─────────────────────────────────────────────────
 
 
 def test_online_proofreading_takes_the_chosen_pair_and_the_review_follows_it() -> None:
@@ -466,65 +366,77 @@ def test_proofreading_off_leaves_the_correction_and_review_keys_alone() -> None:
 
 def test_online_proofreading_with_names_turns_removal_on_and_adds_name_detection() -> None:
     """
-    Given  online proofreading, names to remove and no name detection installed
+    Given  online proofreading, names to remove and the French model not downloaded
     When   the setup plan is built
-    Then   removal is turned on and the spaCy model is downloaded
+    Then   removal is turned on and the French model is downloaded, with its size
     """
     plan = _plan(
-        answers=_answers(proofreading=ProofreadingPlace.ONLINE, remove_names=True),
-        facts=_facts(name_detection=False, spacy_installed=True),
+        answers=_answers(
+            language="French", proofreading=ProofreadingPlace.ONLINE, remove_names=True
+        ),
+        facts=_facts(spacy_model="fr_core_news_sm"),
     )
 
     assert plan.batch["anonymization_enabled"] is True
-    assert [
-        (d.kind, d.name, d.stage) for d in plan.downloads if d.stage == STAGE_ANONYMIZATION
-    ] == [(DownloadKind.SPACY_MODEL, "de_core_news_sm", STAGE_ANONYMIZATION)]
+    rows = [d for d in plan.downloads if d.stage == STAGE_ANONYMIZATION]
+    assert [(d.kind, d.name) for d in rows] == [
+        (DownloadKind.SPACY_MODEL, "fr_core_news_sm"),
+    ]
+    assert rows[0].size_gb == pytest.approx(NAME_MODELS["fr_core_news_sm"].size / 1_000_000_000)
     assert _step(plan, STAGE_ANONYMIZATION).installed is False
 
 
-def test_name_detection_downloads_the_spacy_package_first_when_it_is_missing() -> None:
+def test_a_model_the_app_carries_is_never_planned_for_download() -> None:
     """
-    Given  online proofreading with names to remove and no spaCy at all
+    Given  online proofreading with names to remove and the German model not installed
     When   the setup plan is built
-    Then   the package comes before the model, in the order the install round runs them
+    Then   nothing is downloaded for the names: the app carries that model itself
     """
     plan = _plan(
         answers=_answers(proofreading=ProofreadingPlace.ONLINE, remove_names=True),
-        facts=_facts(name_detection=False, spacy_installed=False),
+        facts=_facts(),
     )
 
-    assert [(d.kind, d.name) for d in plan.downloads if d.stage == STAGE_ANONYMIZATION] == [
-        (DownloadKind.PACKAGE, "spacy"),
-        (DownloadKind.SPACY_MODEL, "de_core_news_sm"),
-    ]
+    assert not _downloads(plan, DownloadKind.SPACY_MODEL)
 
 
 def test_an_extra_language_is_saved_and_downloaded_when_it_is_missing() -> None:
     """
-    Given  names to remove, German texts and an extra English one that is not downloaded
+    Given  names to remove, German texts and a French extra that is not downloaded
     When   the setup plan is built
-    Then   the English model is the saved extra detection model and is downloaded after the main
-           one, marked as an extra; an extra model that is installed is saved but not downloaded
+    Then   the French model is saved as the extra detection model and downloaded, marked as an
+           extra; a model the app carries, or one already there, is saved but not downloaded
     """
     answers = _answers(
-        proofreading=ProofreadingPlace.ONLINE, remove_names=True, extra_names_model="en_core_web_sm"
+        proofreading=ProofreadingPlace.ONLINE,
+        remove_names=True,
+        extra_names_model="fr_core_news_sm",
     )
 
-    plan = _plan(answers=answers, facts=_facts(name_detection=False))
+    plan = _plan(answers=answers, facts=_facts())
 
-    assert plan.settings["anonymizer_secondary_model"] == "en_core_web_sm"
+    assert plan.settings["anonymizer_secondary_model"] == "fr_core_news_sm"
     assert [(d.name, d.extra) for d in _downloads(plan, DownloadKind.SPACY_MODEL)] == [
-        ("de_core_news_sm", False),
-        ("en_core_web_sm", True),
+        ("fr_core_news_sm", True),
     ]
 
     installed = _plan(
         answers=answers,
-        facts=_facts(name_detection=True, installed_spacy_models=frozenset({"en_core_web_sm"})),
+        facts=_facts(installed_spacy_models=BUNDLED_NAME_MODELS | {"fr_core_news_sm"}),
+    )
+    bundled = _plan(
+        answers=_answers(
+            proofreading=ProofreadingPlace.ONLINE,
+            remove_names=True,
+            extra_names_model="en_core_web_sm",
+        ),
+        facts=_facts(),
     )
 
-    assert installed.settings["anonymizer_secondary_model"] == "en_core_web_sm"
+    assert installed.settings["anonymizer_secondary_model"] == "fr_core_news_sm"
     assert not _downloads(installed, DownloadKind.SPACY_MODEL)
+    assert bundled.settings["anonymizer_secondary_model"] == "en_core_web_sm"
+    assert not _downloads(bundled, DownloadKind.SPACY_MODEL)
 
 
 def test_no_extra_language_leaves_the_saved_extra_model_alone() -> None:
@@ -536,7 +448,7 @@ def test_no_extra_language_leaves_the_saved_extra_model_alone() -> None:
     """
     plan = _plan(
         answers=_answers(proofreading=ProofreadingPlace.ONLINE, remove_names=True),
-        facts=_facts(name_detection=True),
+        facts=_facts(),
     )
     same = _plan(
         answers=_answers(
@@ -544,7 +456,7 @@ def test_no_extra_language_leaves_the_saved_extra_model_alone() -> None:
             remove_names=True,
             extra_names_model="de_core_news_sm",
         ),
-        facts=_facts(name_detection=True),
+        facts=_facts(),
     )
 
     assert "anonymizer_secondary_model" not in plan.settings
@@ -577,30 +489,7 @@ def test_the_computers_language_stays_the_automatic_extra_while_that_is_the_save
     assert unset.settings["anonymizer_secondary_model"] == SECONDARY_MODEL_AUTO
     assert explicit.settings["anonymizer_secondary_model"] == "en_core_web_sm"
     assert other.settings["anonymizer_secondary_model"] == "en_core_web_sm"
-    assert [d.name for d in _downloads(automatic, DownloadKind.SPACY_MODEL)] == [
-        "de_core_news_sm",
-        "en_core_web_sm",
-    ]
-
-
-def test_a_provider_package_is_only_planned_for_online_proofreading() -> None:
-    """
-    Given  an online service whose package is missing, while proofreading runs here or is off
-    When   the setup plan is built
-    Then   no package is downloaded; it is planned only once proofreading goes online
-    """
-    facts = _facts(missing_package="langchain-anthropic")
-    online = ("anthropic", "claude-sonnet")
-
-    for place in (ProofreadingPlace.LOCAL, ProofreadingPlace.OFF):
-        plan = _plan(answers=_answers(proofreading=place, online_choice=online), facts=facts)
-        assert not _downloads(plan, DownloadKind.PACKAGE)
-
-    plan = _plan(
-        answers=_answers(proofreading=ProofreadingPlace.ONLINE, online_choice=online),
-        facts=facts,
-    )
-    assert [d.name for d in _downloads(plan, DownloadKind.PACKAGE)] == ["langchain-anthropic"]
+    assert not _downloads(automatic, DownloadKind.SPACY_MODEL)
 
 
 def test_removal_that_is_on_already_is_not_turned_on_again() -> None:
@@ -611,7 +500,7 @@ def test_removal_that_is_on_already_is_not_turned_on_again() -> None:
     """
     plan = _plan(
         answers=_answers(proofreading=ProofreadingPlace.ONLINE, remove_names=True),
-        facts=_facts(removal_on=True, name_detection=True),
+        facts=_facts(removal_on=True),
     )
 
     assert "anonymization_enabled" not in plan.batch
@@ -627,7 +516,7 @@ def test_a_teacher_who_keeps_removal_off_changes_nothing() -> None:
     """
     plan = _plan(
         answers=_answers(proofreading=ProofreadingPlace.ONLINE, remove_names=False),
-        facts=_facts(name_detection=False, spacy_installed=False),
+        facts=_facts(installed_spacy_models=frozenset()),
     )
 
     assert "anonymization_enabled" not in plan.batch
@@ -891,13 +780,15 @@ def test_the_privacy_case_follows_where_the_text_goes() -> None:
 
 def test_proofreading_on_another_pc_can_remove_names_before_the_text_leaves() -> None:
     """
-    Given  proofreading on Ollama at another PC, with the names to be removed
+    Given  proofreading on Ollama at another PC, with the names to be removed, French texts
     When   the setup plan is built
-    Then   removal is turned on and name detection is planned, as for an online service
+    Then   removal is turned on and the French model is planned, as for an online service
     """
     plan = _plan(
-        answers=_answers(ollama_url="http://192.168.1.20:11434", remove_names=True),
-        facts=_facts(name_detection=False, ollama_here=False),
+        answers=_answers(
+            language="French", ollama_url="http://192.168.1.20:11434", remove_names=True
+        ),
+        facts=_facts(spacy_model="fr_core_news_sm", ollama_here=False),
     )
 
     assert plan.batch["anonymization_enabled"] is True
@@ -921,12 +812,15 @@ def test_with_everything_on_this_computer_removal_is_never_turned_on() -> None:
 
 def test_hiding_names_in_the_app_asks_for_name_detection_and_the_view_only() -> None:
     """
-    Given  everything on this computer, and names to be hidden in the app's texts
+    Given  everything on this computer, and names to be hidden in the app's texts, French texts
     When   the setup plan is built
-    Then   the view setting is turned on, the spaCy model is planned, removal is left alone, and
+    Then   the view setting is turned on, the French model is planned, removal is left alone, and
            the row says it serves the view only
     """
-    plan = _plan(answers=_answers(hide_names=True), facts=_facts(name_detection=False))
+    plan = _plan(
+        answers=_answers(language="French", hide_names=True),
+        facts=_facts(spacy_model="fr_core_news_sm"),
+    )
 
     assert plan.display_anonymized is True
     assert "anonymization_enabled" not in plan.batch
@@ -1024,3 +918,44 @@ def test_the_assistant_writes_known_settings_and_turns_off_only_what_an_answer_a
     if proofreading is ProofreadingPlace.OFF:
         asked_for.add("correction_enabled")
     assert switched_off <= asked_for
+
+
+@pytest.mark.criterion("Language_Model_Download_Offered_By_Setup")
+def test_french_documents_get_the_french_model_although_names_can_be_hidden() -> None:
+    """
+    Given  an installed app, which hides French names with the multilingual model
+    When   the setup plan for French documents with "remove names" is built
+    Then   the French model is downloaded and its step does not say installed
+    """
+    plan = _plan(
+        answers=_answers(
+            language="French", proofreading=ProofreadingPlace.ONLINE, remove_names=True
+        ),
+        facts=_facts(spacy_model="fr_core_news_sm"),
+    )
+
+    models = [d.name for d in plan.downloads if d.kind is DownloadKind.SPACY_MODEL]
+    step = next(s for s in plan.steps if s.stage == STAGE_ANONYMIZATION)
+    assert models == ["fr_core_news_sm"]
+    assert step.installed is False
+
+
+@pytest.mark.criterion("Language_Model_Download_Offered_By_Setup")
+def test_french_ticked_as_the_extra_on_a_french_computer_is_downloaded() -> None:
+    """
+    Given  German documents on a French computer, and French ticked as the extra language
+    When   the setup plan is built
+    Then   the French model is downloaded and the extra stays the automatic one
+    """
+    plan = _plan(
+        answers=_answers(
+            proofreading=ProofreadingPlace.ONLINE,
+            remove_names=True,
+            extra_names_model="fr_core_news_sm",
+        ),
+        facts=_facts(system_spacy_model="fr_core_news_sm"),
+    )
+
+    models = [d.name for d in plan.downloads if d.kind is DownloadKind.SPACY_MODEL]
+    assert models == ["fr_core_news_sm"]
+    assert plan.settings["anonymizer_secondary_model"] == SECONDARY_MODEL_AUTO

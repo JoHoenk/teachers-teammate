@@ -19,7 +19,7 @@ from teachers_teammate.composition import FileParts, Overrides, build_app_servic
 from teachers_teammate.config import Config
 from teachers_teammate.domain.page_layout import Box, PageReading, ReadLine
 from teachers_teammate.infrastructure.file_discovery import FileDiscovery
-from teachers_teammate.infrastructure.onnx.store import ModelStore
+from teachers_teammate.infrastructure.model_files import ModelStore
 from teachers_teammate.application.run import RunBatch
 from tests.conftest import (
     fake_reader_store,

@@ -23,12 +23,13 @@ from pathlib import Path
 import sys
 
 from . import __version__
-from .application.ai_resources import ProviderService, ReaderService
+from .application.ai_resources import AddonService, ProviderService
 from .application.data_flow import DataFlowService
 from .application.run import RunChecks, RunPreflight, RunService
 from .application.settings import SettingsService
 from .config import Config, OutputConfig
 from .domain.data_location import DataFlow
+from .domain.name_models import NAME_MODELS
 from .domain.ocr_engines import LOCAL_OCR_ENGINES
 from .domain.output_files import folder_problem
 from .domain.pdf_text_layer import PDF_TEXT_LAYER_MODES
@@ -46,7 +47,6 @@ from .settings_schema import (
     LoadedSettings,
     LogDetail,
 )
-from .texts import addons as addon_text
 from .texts import check as check_text
 from .texts import cli as cli_text
 from .texts import dialogs as dlg
@@ -63,14 +63,14 @@ class CliServices:
     """The LLM providers: what each is, and the environment key it reads."""
     settings: SettingsService
     """The settings file a teacher saved: which one this start reads, and what it holds."""
-    reader: ReaderService
-    """Text recognition: the models a command downloads before a run."""
     run: RunService
     """The run: the files it is given, and the summary it leaves."""
     run_checks: RunChecks
     """What a run asks before it starts."""
     data_flow: DataFlowService
     """Where each step of a run takes place, as the command line reports it before a run."""
+    addons: AddonService
+    """The models the app offers to download, as ``--download-name-model`` asks for them."""
 
 
 def _bounded_int(
@@ -288,6 +288,8 @@ def _make_parser(providers: list[str] | None) -> argparse.ArgumentParser:
     _add_log_args(parser)
     _add_io_args(parser)
     _add_ocr_args(parser)
+    _add_download_args(parser)
+    _add_retired_args(parser)
     _add_scan_marks_args(parser)
     _add_correction_args(parser, providers)
     _add_evaluation_args(parser, providers)
@@ -368,6 +370,24 @@ def _add_scan_marks_args(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _add_download_args(parser: argparse.ArgumentParser) -> None:
+    """Add the one download a command can ask for: a name-detection model."""
+    parser.add_argument(
+        "--download-name-model",
+        default=None,
+        choices=list(NAME_MODELS),
+        metavar="MODEL",
+        dest="download_name_model",
+        help=cli_text.HELP_DOWNLOAD_NAME_MODEL,
+    )
+
+
+def _add_retired_args(parser: argparse.ArgumentParser) -> None:
+    """Add the flags of earlier versions, hidden, so a script that passes them still works."""
+    for flag in ("--download-reader", "--download-page-models"):
+        parser.add_argument(flag, action="store_true", help=argparse.SUPPRESS)
+
+
 def _add_ocr_args(parser: argparse.ArgumentParser) -> None:
     """Add the text recognition arguments to *parser*."""
     ocr_grp = parser.add_argument_group("OCR parameters")
@@ -384,18 +404,6 @@ def _add_ocr_args(parser: argparse.ArgumentParser) -> None:
         choices=list(LOCAL_OCR_ENGINES),
         metavar="ENGINE",
         help=cli_text.HELP_OCR_ENGINE,
-    )
-    ocr_grp.add_argument(
-        "--download-reader",
-        action="store_true",
-        default=False,
-        help=cli_text.HELP_DOWNLOAD_READER,
-    )
-    ocr_grp.add_argument(
-        "--download-page-models",
-        action="store_true",
-        default=False,
-        help=cli_text.HELP_DOWNLOAD_PAGE_MODELS,
     )
     ocr_grp.add_argument(
         "-l",
@@ -566,63 +574,14 @@ def _print_data_flow(flow: DataFlow) -> None:
         print(line, file=sys.stderr)
 
 
-def _download_models(
-    download: Callable[[Callable[[int, int], None]], None], name: str, ready: str
-) -> int:
-    """Run *download* with a progress line on stderr; return the exit code.
-
-    *name* is what the progress line says is downloading, *ready* the sentence on success.
-    """
-
-    def progress(done: int, total: int) -> None:
-        if total:
-            print(
-                cli_text.downloading(name, done, total),
-                end="",
-                file=sys.stderr,
-                flush=True,
-            )
-
-    try:
-        download(progress)
-    except ModelDownloadError as exc:
-        print(file=sys.stderr)
-        print(dlg.cli_error(str(message_of(exc))), file=sys.stderr)
-        return 1
-    print(file=sys.stderr)
-    print(ready, file=sys.stderr)
-    return 0
-
-
-def _download_reader(service: CliServices) -> int:
-    """Download the built-in reader with a progress line on stderr; return the exit code."""
-    return _download_models(service.reader.download_reader, cli_text.READER, cli_text.READER_READY)
-
-
-def _download_page_models(service: CliServices) -> int:
-    """Download the page models with a progress line on stderr; return the exit code."""
-    return _download_models(
-        service.reader.download_page_models, cli_text.PAGE_MODELS, cli_text.PAGE_MODELS_READY
-    )
-
-
-def _download_only(args: argparse.Namespace, service: CliServices) -> int | None:
-    """Run the download the flags ask for and return its exit code; ``None`` if none was asked."""
-    if args.download_reader:
-        return _download_reader(service)
-    if args.download_page_models:
-        return _download_page_models(service)
-    return None
-
-
 def _preflight_exit(
     preflight: RunPreflight, service: CliServices, *, ignore_memory_check: bool
 ) -> int | None:
     """Print what the preflight found on stderr; return the exit code, or ``None`` to go on.
 
     A blocker stops the run and names the way to fix it; a memory shortfall stops it unless
-    *ignore_memory_check* says the teacher decided otherwise; the page models, the skipped
-    scans and a wait for Ollama are notices before a run that goes ahead.
+    *ignore_memory_check* says the teacher decided otherwise; the skipped scans and a wait for
+    Ollama are notices before a run that goes ahead.
     """
     blocker = preflight.blocker
     if blocker is not None:
@@ -640,14 +599,41 @@ def _preflight_exit(
             print(cli_text.IGNORE_MEMORY_CHECK_HINT, file=sys.stderr)
             return 1
         print(dlg.cli_warning(shortfall), file=sys.stderr)
-    if preflight.page_models_skipped:
-        print(addon_text.PAGE_MODELS_SKIPPED_NOTICE, file=sys.stderr)
     wait = check_text.wait_detail_text(preflight.ollama_wait)
     if wait:
         print(wait, file=sys.stderr)
     if preflight.skipped:
         print(dlg.cli_warning(run_text.scans_skipped_note(len(preflight.skipped))), file=sys.stderr)
     return None
+
+
+def _download_name_model_exit(service: CliServices, model: str) -> int:
+    """Download one name-detection *model*, saying how far it is; return the exit code.
+
+    The one command that reaches the network for a file: it runs only because the teacher named
+    the model, and it reports the megabytes on stderr, where a terminal keeps them apart from a
+    run's output.
+    """
+    name = NAME_MODELS[model].key
+    last = -1
+
+    def progress(done: int, total: int) -> None:
+        nonlocal last
+        mib = done // 1_000_000
+        if mib == last:
+            return
+        last = mib
+        print(cli_text.downloading(name, done, total), end="", file=sys.stderr, flush=True)
+
+    try:
+        service.addons.download_name_models([name], on_progress=progress)
+    except ModelDownloadError as exc:
+        print("", file=sys.stderr)
+        print(dlg.cli_error(str(exc)), file=sys.stderr)
+        return 1
+    print("", file=sys.stderr)
+    print(cli_text.name_model_downloaded(name), file=sys.stderr)
+    return 0
 
 
 class _Console:
@@ -703,9 +689,12 @@ def run_cli(
     # ── Full parse: CLI values override file defaults ───────────────────────
     args = _parse_args(providers, loaded.values, argv)
 
-    download_exit = _download_only(args, service)
-    if download_exit is not None:
-        return download_exit
+    if args.download_reader or args.download_page_models:
+        print(cli_text.NOTHING_TO_DOWNLOAD, file=sys.stderr)
+        return 0
+
+    if args.download_name_model:
+        return _download_name_model_exit(service, args.download_name_model)
 
     # Provider validation: argparse does not check a default taken from the settings file.
     valid_providers = frozenset(providers)

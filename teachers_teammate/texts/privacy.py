@@ -60,19 +60,14 @@ def what_is_sent_unreadable() -> Notice:
     return Notice(WHAT_IS_SENT_TITLE, RESULTS_UNREADABLE, NoticeKind.WARNING)
 
 
-def spacy_missing(detail: str, *, installed_app: bool) -> str:
-    """Explain that name detection needs spaCy, which is not installed.
-
-    The installed app points at the Add-ons page; a source checkout at ``pip``.
-    """
-    if installed_app:
-        return f"spaCy is not installed.\n\nInstall it under {WHERE_ADDONS} (Name detection)."
-    return f'spaCy not installed: {detail}\n\nInstall: pip install "teachers-teammate[privacy]"'
+def spacy_missing(detail: str) -> str:
+    """Explain that spaCy, which comes with the app, cannot be loaded."""
+    return f"spaCy cannot be loaded: {detail}\n\nInstall the app again."
 
 
 def spacy_model_missing(detail: str) -> str:
     """Explain that the name detection model is not installed."""
-    return f"spaCy model missing: {detail}\n\nRun: python -m spacy download <model>"
+    return f"spaCy model missing: {detail}\n\nDownload it under {WHERE_ADDONS} (Name detection)."
 
 
 def unencrypted_note(host: str) -> str:
@@ -175,11 +170,6 @@ def model_auto_secondary(system: str | None, primary: str) -> str:
 def spacy_fetch_failed(reason: str) -> str:
     """Explain why the installed spaCy models could not be listed."""
     return f"Could not detect installed spaCy models: {reason}"
-
-
-def spacy_model_not_downloaded(model: str) -> str:
-    """Explain that this spaCy model is missing, with the command that fetches it."""
-    return f"spaCy model '{model}' is not downloaded.\nRun: python -m spacy download {model}"
 
 
 def invalid_pattern_row(problem: PatternProblem) -> str:
@@ -530,8 +520,8 @@ HIDE_PERSONAL_INFO_TIP = (
     "review. A GUI preference, not part of the processing settings."
 )
 HIDE_PERSONAL_INFO_UNAVAILABLE_TIP = (
-    "Hiding personal information needs the Privacy add-on and a spaCy model for the\n"
-    f"document language. Install them under {WHERE_ADDONS} (Name detection)."
+    "Hiding personal information needs name detection for the document language.\n"
+    f"See {WHERE_ADDONS} (Name detection)."
 )
 HIDING_PERSONAL_INFO = "Hiding personal information…"
 HIDING_PERSONAL_INFO_FAILED = "Personal information could not be hidden: {reason}"

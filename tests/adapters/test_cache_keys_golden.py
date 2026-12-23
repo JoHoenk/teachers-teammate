@@ -33,7 +33,7 @@ from teachers_teammate.domain.context_budget import RunWindows
 from teachers_teammate.domain.setting_values import PreprocessMethod
 from teachers_teammate.domain.stages import Stage
 from teachers_teammate.infrastructure.key_facts import MachineKeyFacts
-from teachers_teammate.infrastructure.onnx.store import ModelStore
+from teachers_teammate.infrastructure.model_files import ModelStore
 from tests.conftest import fake_page_models_store, make_config, make_key_facts
 
 _PNG = Path("page.png")

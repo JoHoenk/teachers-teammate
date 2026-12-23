@@ -177,8 +177,6 @@ _COLOUR = re.compile(r"#[0-9a-fA-F]{3,8}")
 NON_TEXT_CONSTANTS: frozenset[tuple[str, str]] = frozenset(
     {
         ("teachers_teammate/domain/correction_prompts.py", "NOTES_HEADING"),
-        ("teachers_teammate/domain/local_models.py", "PAGE_MODELS_SIZE_LABEL"),
-        ("teachers_teammate/domain/local_models.py", "READER_SIZE_LABEL"),
         ("teachers_teammate/domain/review_prompts.py", "_NOTATION_HINT"),
     }
 )
@@ -258,10 +256,6 @@ INVARIANT_MESSAGES: frozenset[tuple[str, str]] = frozenset(
         (
             "teachers_teammate/gui/setup/_assistant.py",
             "f'{page_id} is not a {kind.__name__}'",
-        ),
-        (
-            "teachers_teammate/infrastructure/addon_pip.py",
-            "the pip process opened no output stream",
         ),
         (
             "teachers_teammate/application/engines/_schemas.py",

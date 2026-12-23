@@ -23,7 +23,7 @@ from teachers_teammate.exceptions import OllamaUnreachableError, StageError, Sta
 from teachers_teammate.messages import cannot_connect, detail
 from teachers_teammate.infrastructure.ollama_client import OllamaClient
 from teachers_teammate.infrastructure.ollama_request import ChatStats
-from teachers_teammate.infrastructure.onnx.store import ModelStore
+from teachers_teammate.infrastructure.model_files import ModelStore
 from teachers_teammate.infrastructure.speed_store import FileSpeedStore
 from teachers_teammate.texts import run as run_text
 from teachers_teammate.tool_composition import tool_connections, tool_engines
@@ -140,15 +140,29 @@ def test_the_tools_corrector_sends_the_apps_requests() -> None:
 @pytest.mark.use_case("Model_Eval_Comparison")
 def test_the_tools_open_an_online_model_without_a_key() -> None:
     """
-    Given  the tools' connections, and an online provider whose package is not installed
-    When   a connection to it is opened
-    Then   the provider's own "not installed" error is raised, so the builder was called with
-           every argument it needs, the key the tools do not hold included
+    Given  the tools' connections, which hold no key of their own
+    When   a connection to an online provider is opened
+    Then   its chat model is built with the model, the temperature and an empty key, so a tool
+           measures the app's own request and sends none
     """
     import sys  # noqa: PLC0415
+    from types import ModuleType  # noqa: PLC0415
 
-    with patch.dict(sys.modules, {"langchain_anthropic": None}), pytest.raises(RuntimeError):
-        tool_connections("http://x").open("anthropic", "m", window=BASE_NUM_CTX, temperature=0.0)
+    from langchain_core.language_models import BaseChatModel  # noqa: PLC0415
+
+    built = MagicMock(spec=BaseChatModel)
+    fake_mod = ModuleType("langchain_anthropic")
+    fake_mod.ChatAnthropic = MagicMock(spec=BaseChatModel, return_value=built)
+
+    with patch.dict(sys.modules, {"langchain_anthropic": fake_mod}):
+        port = tool_connections("http://x").open(
+            "anthropic", "m", window=BASE_NUM_CTX, temperature=0.2
+        )
+
+    assert fake_mod.ChatAnthropic.call_args.kwargs["model"] == "m"
+    assert fake_mod.ChatAnthropic.call_args.kwargs["temperature"] == 0.2
+    assert fake_mod.ChatAnthropic.call_args.kwargs["api_key"] == ""
+    assert port is not None
 
 
 @pytest.mark.use_case("Model_Eval_Comparison")

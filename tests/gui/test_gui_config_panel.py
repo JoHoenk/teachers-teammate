@@ -1823,7 +1823,7 @@ def test_ticking_recognition_checks_the_engine_and_unticks_when_it_is_missing(
     qtbot, monkeypatch
 ) -> None:
     """
-    Given  recognition switched off, and an OCR engine that is not installed
+    Given  recognition switched off, and an OCR engine whose model files are missing
     When   "Recognize text" is ticked
     Then   the requirement guard unticks it again and explains why, like any other step
     """

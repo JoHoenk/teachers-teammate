@@ -1,11 +1,11 @@
-"""One round of installs: pip packages, then spaCy models, the model files, then Ollama pulls.
+"""One round of downloads: name-detection models, then Ollama pulls.
 
-The Add-ons page and the Setup Assistant both install through this object, so the order, the
+The Add-ons page and the Setup Assistant both download through this object, so the order, the
 log lines and the rule about closing the window are the same in both places.
 
-pip and spaCy run here and must finish before their window closes (a new package has to be
-importable before anything uses it); the pulls are handed to the main window's
-``PullManager`` and go on after the window has closed.
+A model download runs here and must finish before its window closes: it is a folder spaCy reads
+at the start of a run.  The pulls are handed to the main window's ``PullManager`` and go on
+after the window has closed.
 """
 
 from __future__ import annotations
@@ -16,28 +16,13 @@ from typing import Any, Protocol, cast
 from PySide6.QtCore import QObject, Signal
 
 from ..application.ai_resources import AddonService
-from ..domain.install_item import (
-    PAGE_MODELS_ITEM,
-    READER_ITEM,
-    UPDATE_ADDONS_ITEM,
-    InstallItem,
-    InstallKind,
-)
-from ..messages import Message
+from ..domain.install_item import InstallItem, InstallKind
 from ..texts import addons as txt
-from ._download_jobs import (
-    ModelDownloadThread,
-    OllamaPulls,
-    OllamaPullThread,
-    ReaderDownloads,
-    ReaderDownloadThread,
-    SpacyDownloads,
-)
+from ._download_jobs import ModelDownloadThread, OllamaPulls, OllamaPullThread
 from ._long_job import Failure, LongJobThread, reason_text
 
-#: The phases :meth:`InstallRound.abort` can stop: the downloads.  pip and the spaCy model
-#: download run to their end once started.
-_ABORTABLE_PHASES = (InstallKind.READER, InstallKind.PAGE_MODELS, InstallKind.OLLAMA)
+#: The phases :meth:`InstallRound.abort` can stop: the pulls, and a model file download.
+_ABORTABLE_PHASES = (InstallKind.SPACY, InstallKind.OLLAMA)
 
 
 class _PullManager(Protocol):
@@ -61,47 +46,18 @@ class _PullManager(Protocol):
     def abort(self) -> None: ...
 
 
-class _PipInstallThread(LongJobThread):
-    """Installs pip packages; the result is the packages that were installed."""
-
-    def __init__(self, addons: AddonService, packages: list[str]) -> None:
-        super().__init__()
-        self._addons = addons
-        self._packages = packages
-
-    def work(self) -> list[str]:
-        self._addons.install_packages(self._packages, self.log_line.emit)
-        return self._packages
-
-    def failure_message(self, exc: BaseException) -> Message:
-        return txt.addon_failure_message(exc)
-
-
-class _AddonUpdateThread(LongJobThread):
-    """Installs the add-ons again after an app update."""
-
-    def __init__(self, addons: AddonService) -> None:
-        super().__init__()
-        self._addons = addons
-
-    def work(self) -> None:
-        self._addons.update_addons(self.log_line.emit)
-
-    def failure_message(self, exc: BaseException) -> Message:
-        return txt.addon_failure_message(exc)
-
-
 class InstallRound(QObject):
-    """One round of installs: pip packages, spaCy models, the reader and page models, Ollama pulls.
+    """One round of downloads: name-detection models, then Ollama pulls.
 
-    pip and spaCy run here and must finish before their window closes (a new package has to be
-    importable before anything uses it); the pulls are handed to the main window's
-    PullManager and go on after the window has closed.
+    A model download runs here and must finish before its window closes: a run reads it from its
+    folder; the pulls are handed to the main window's PullManager and go on after the window has
+    closed.
     """
 
     log_line = Signal(str)
     item_started = Signal(object)  # InstallItem: the step that just began
     item_done = Signal(object)  # InstallItem: the step that finished
+    model_progress = Signal(float, float)  # bytes done, bytes total of a model download
     pull_progress = Signal(str, float, float)  # status, bytes done, bytes total
     finished = Signal(bool)  # True when anything was installed or pulled
     failed = Signal(object, str)  # InstallItem, message
@@ -109,16 +65,12 @@ class InstallRound(QObject):
     def __init__(
         self,
         addons: AddonService,
-        anonymization: SpacyDownloads,
-        reader: ReaderDownloads,
         ollama: OllamaPulls,
         pull_manager: _PullManager | None = None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
         self._addons = addons
-        self._anonymization = anonymization
-        self._reader_downloads = reader
         self._ollama = ollama
         self._pull_manager = pull_manager  # owned by MainWindow; outlives this round
         self._pull_connected = False  # subscribed to the pull manager's signals
@@ -128,10 +80,6 @@ class InstallRound(QObject):
         self._thread: LongJobThread | None = None
         # What the running thread does, and so what Abort could stop.
         self._phase: InstallKind | None = None
-        self._reader = False
-        self._page_models = False
-        self._update_addons = False
-        self._packages: list[str] = []
         self._spacy_models: list[str] = []
         self._ollama_models: list[str] = []
         self._ollama_url = ""
@@ -144,66 +92,31 @@ class InstallRound(QObject):
     def start(
         self,
         *,
-        packages: Sequence[str] = (),
         spacy_models: Sequence[str] = (),
-        reader: bool = False,
-        page_models: bool = False,
-        update_addons: bool = False,
         ollama_models: Sequence[str] = (),
         ollama_url: str = "",
     ) -> bool:
-        """Begin the round; return False when there is nothing to do or one is running.
-
-        ``update_addons`` installs the add-ons in the packages folder again after an app update;
-        it runs before everything else in the round.
-        """
+        """Begin the round; return False when there is nothing to do or one is running."""
         if self._running:
             return False
-        self._packages = list(packages)
         self._spacy_models = list(spacy_models)
-        self._reader = reader
-        self._page_models = page_models
-        self._update_addons = update_addons
         self._ollama_models = list(ollama_models)
         self._ollama_url = ollama_url
-        if not (
-            self._update_addons
-            or self._packages
-            or self._spacy_models
-            or self._reader
-            or self._page_models
-            or self._ollama_models
-        ):
+        if not (self._spacy_models or self._ollama_models):
             return False
         self._running = True
         self._installed_any = False
         self._current = None
-        if self._update_addons:
-            self._start_update()
-        else:
-            self._after_update()
-        return True
-
-    def _after_update(self) -> None:
-        """Go on with the pip packages, or whatever follows them."""
-        if self._packages:
-            self._start_pip()
-        elif self._spacy_models:
+        if self._spacy_models:
             self._start_spacy()
         else:
             self._after_spacy()
+        return True
 
     def busy(self) -> bool:
-        """True while pip, spaCy or a model download runs: their window must not close yet."""
+        """True while a model download runs: its window must not close yet."""
         return (
-            self._phase
-            in (
-                InstallKind.UPDATE,
-                InstallKind.PACKAGE,
-                InstallKind.SPACY,
-                InstallKind.READER,
-                InstallKind.PAGE_MODELS,
-            )
+            self._phase is InstallKind.SPACY
             and self._thread is not None
             and self._thread.isRunning()
         )
@@ -213,10 +126,9 @@ class InstallRound(QObject):
         return self._running
 
     def can_abort(self) -> bool:
-        """True while Abort would stop something: a download, or a pull this page follows.
+        """True while Abort would stop something: a pull, here or one this page follows.
 
-        pip and the spaCy model download run to their end once started; the page shows Abort
-        only where it does something.
+        A model download stops between two chunks, and nothing half downloaded is kept.
         """
         if self._running:
             return self._phase in _ABORTABLE_PHASES
@@ -227,15 +139,11 @@ class InstallRound(QObject):
         return self._pull_connected and self._pull_manager.is_active
 
     def abort(self) -> None:
-        """Stop the downloads; a pip install or spaCy download cannot be stopped once it runs."""
+        """Stop the pulls and the model download."""
         if not self.can_abort():
             return
-        if (
-            self._phase in (InstallKind.READER, InstallKind.PAGE_MODELS)
-            and self._thread is not None
-        ):
-            self._thread.stop()
-        elif self._pull_manager is not None:
+        downloading_model = self._running and self._phase is InstallKind.SPACY
+        if self._pull_manager is not None and not downloading_model:
             self._pull_manager.abort()
         elif self._thread is not None:
             self._thread.stop()
@@ -254,57 +162,6 @@ class InstallRound(QObject):
         self._current = InstallItem(InstallKind.OLLAMA, self._pull_manager.current_model)
         return self._current
 
-    # ── the add-ons after an app update ──────────────────────────────────────────
-
-    def _start_update(self) -> None:
-        self.log_line.emit(txt.LOG_UPDATING)
-        # The phase is set before the item is announced: the page reads it to decide whether
-        # Abort can do anything.
-        self._phase = InstallKind.UPDATE
-        self._begin(UPDATE_ADDONS_ITEM)
-        thread = _AddonUpdateThread(self._addons)
-        thread.log_line.connect(self.log_line)
-        thread.finished_ok.connect(self._on_update_done)
-        thread.finished_err.connect(self._on_error)
-        self._thread = thread
-        thread.start()
-
-    def _on_update_done(self) -> None:
-        self.log_line.emit(txt.LOG_UPDATED)
-        self.item_done.emit(UPDATE_ADDONS_ITEM)
-        self._installed_any = True
-        self._update_addons = False
-        self._thread = None
-        self._after_update()
-
-    # ── pip ──────────────────────────────────────────────────────────────────────
-
-    def _start_pip(self) -> None:
-        self.log_line.emit(txt.log_pip_install(self._packages))
-        # pip reports one error for the whole command, so a failure names the first package.
-        self._current = InstallItem(InstallKind.PACKAGE, self._packages[0])
-        self._phase = InstallKind.PACKAGE
-        for package in self._packages:
-            self.item_started.emit(InstallItem(InstallKind.PACKAGE, package))
-        thread = _PipInstallThread(self._addons, self._packages)
-        thread.log_line.connect(self.log_line)
-        thread.finished_ok.connect(self._on_pip_done)
-        thread.finished_err.connect(self._on_error)
-        # Set before start(): a thread that finishes at once must not be overwritten.
-        self._thread = thread
-        thread.start()
-
-    def _on_pip_done(self, packages: list[str]) -> None:
-        self.log_line.emit(txt.LOG_PIP_DONE)
-        for package in packages:
-            self.item_done.emit(InstallItem(InstallKind.PACKAGE, package))
-        self._installed_any = True
-        self._addons.make_importable()
-        if self._spacy_models:
-            self._start_spacy()
-        else:
-            self._after_spacy()
-
     # ── spaCy ────────────────────────────────────────────────────────────────────
 
     def _start_spacy(self) -> None:
@@ -312,18 +169,22 @@ class InstallRound(QObject):
         self.log_line.emit(txt.log_spacy_start(model))
         self._phase = InstallKind.SPACY
         self._begin(InstallItem(InstallKind.SPACY, model))
-        thread = ModelDownloadThread(self._anonymization, model, self._addons.addon_packages_dir())
-        thread.log_line.connect(self.log_line)
+        thread = ModelDownloadThread(self._addons, [model])
+        thread.progress.connect(self._on_model_progress)
         thread.finished_ok.connect(self._on_spacy_done)
         thread.finished_err.connect(self._on_error)
         self._thread = thread
         thread.start()
 
+    def _on_model_progress(self, payload: object) -> None:
+        """Re-send one progress report of a model download this round runs itself."""
+        done, total = cast("tuple[float, float]", payload)
+        self.model_progress.emit(done, total)
+
     def _on_spacy_done(self) -> None:
         self.log_line.emit(txt.LOG_SPACY_DONE)
         self.item_done.emit(self._current)
         self._installed_any = True
-        self._addons.make_importable()
         self._spacy_models = self._spacy_models[1:]
         if self._spacy_models:
             self._start_spacy()
@@ -331,69 +192,11 @@ class InstallRound(QObject):
             self._after_spacy()
 
     def _after_spacy(self) -> None:
-        """Go on with the reader, the page models, the pulls, or end the round."""
-        if self._reader:
-            self._start_reader()
-        elif self._page_models:
-            self._start_page_models()
-        elif self._ollama_models:
+        """Go on with the pulls, or end the round."""
+        if self._ollama_models:
             self._start_pulls()
         else:
             self._finish()
-
-    # ── the built-in reader ──────────────────────────────────────────────────────
-
-    def _start_reader(self) -> None:
-        self.log_line.emit(txt.LOG_READER_START)
-        self._phase = InstallKind.READER
-        self._begin(READER_ITEM)
-        thread = ReaderDownloadThread(self._reader_downloads)
-        thread.progress.connect(self.pull_progress_from_reader)
-        thread.finished_ok.connect(self._on_reader_done)
-        thread.finished_err.connect(self._on_error)
-        self._thread = thread
-        thread.start()
-
-    def pull_progress_from_reader(self, payload: object) -> None:
-        """Forward the reader's download progress as a pull progress line."""
-        done, total = cast("tuple[int, int]", payload)
-        self.pull_progress.emit(txt.READER_PROGRESS_STATUS, done, total)
-
-    def _on_reader_done(self) -> None:
-        self.log_line.emit(txt.LOG_READER_DONE)
-        self.item_done.emit(READER_ITEM)
-        self._installed_any = True
-        self._reader = False
-        # The finished thread must not stay the one abort() cancels: the Ollama pulls that
-        # follow are stopped through the pull manager.
-        self._thread = None
-        self._after_spacy()
-
-    # ── the page models ──────────────────────────────────────────────────────────
-
-    def _start_page_models(self) -> None:
-        self.log_line.emit(txt.LOG_PAGE_MODELS_START)
-        self._phase = InstallKind.PAGE_MODELS
-        self._begin(PAGE_MODELS_ITEM)
-        thread = ReaderDownloadThread(self._reader_downloads, "download_page_models")
-        thread.progress.connect(self.page_models_progress)
-        thread.finished_ok.connect(self._on_page_models_done)
-        thread.finished_err.connect(self._on_error)
-        self._thread = thread
-        thread.start()
-
-    def page_models_progress(self, payload: object) -> None:
-        """Forward the page models' download progress as a pull progress line."""
-        done, total = cast("tuple[int, int]", payload)
-        self.pull_progress.emit(txt.PAGE_MODELS_PROGRESS_STATUS, done, total)
-
-    def _on_page_models_done(self) -> None:
-        self.log_line.emit(txt.LOG_PAGE_MODELS_DONE)
-        self.item_done.emit(PAGE_MODELS_ITEM)
-        self._installed_any = True
-        self._page_models = False
-        self._thread = None
-        self._after_spacy()
 
     # ── Ollama pulls ─────────────────────────────────────────────────────────────
 

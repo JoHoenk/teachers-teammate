@@ -16,7 +16,6 @@ from teachers_teammate.domain.model_catalog import DEFAULT_OCR_MODEL
 from teachers_teammate.gui import _theme
 from teachers_teammate.gui._model_item_delegate import ITEM_LABEL_ROLE
 from teachers_teammate.gui._ocr_config_selector import OcrConfigSelector
-from teachers_teammate.texts import addons as addons_text
 
 from ._gui_harness import drain
 from ._service_stubs import RecommendationServiceStub, ocr_services_of
@@ -51,10 +50,6 @@ class _DummyAppService(RecommendationServiceStub):
 
     def invalidate_model_cache(self, provider: str, base_url: str = "") -> None:
         _ = (provider, base_url)
-
-    def is_addon_available(self, addon: str) -> bool:
-        _ = addon
-        return True
 
 
 @pytest.fixture
@@ -526,25 +521,14 @@ def test_the_ollama_hint_comes_back_when_ollama_does_not_answer(qtbot) -> None:
     assert _theme.ERROR in widget._picker._status_lbl.text()
 
 
-# ── the built-in reader ─────────────────────────────────────────────────────
-
-
-class _ReaderService(_DummyAppService):
-    """A service whose reader is (not) downloaded and that records downloads."""
-
-    def __init__(self, *, present: bool) -> None:
-        super().__init__()
-        self.reader_present = present
-
-
 @pytest.mark.gui
 def test_the_reader_choice_shows_its_hint_and_hides_the_model_row(qtbot) -> None:
     """
-    Given  a selector whose reader is downloaded
+    Given  a selector on the built-in reader
     When   the engine is set to the built-in reader
-    Then   the hint line explains it, the model row is hidden, and there is no download button
+    Then   the hint line explains it and the model row is hidden: its files come with the app
     """
-    widget = OcrConfigSelector(services=ocr_services_of(_ReaderService(present=True)))
+    widget = OcrConfigSelector(services=ocr_services_of(_DummyAppService()))
     qtbot.addWidget(widget)
     widget.show()
 
@@ -553,57 +537,3 @@ def test_the_reader_choice_shows_its_hint_and_hides_the_model_row(qtbot) -> None
     assert widget._picker.engine() == "ppocr"
     assert "without a server" in widget._picker._engine_hint.text()
     assert not widget._picker._ocr_model_row.isVisible()
-    assert not widget._picker._install_btn.isVisible()
-    assert not widget._picker._extra_warn.isVisible()
-
-
-@pytest.mark.gui
-def test_the_download_button_shows_only_while_the_reader_is_missing(qtbot) -> None:
-    """
-    Given  a selector whose reader is not downloaded
-    When   the engine is set to the built-in reader, then back to Ollama
-    Then   "Not downloaded yet." and the Download button show for the reader only
-    """
-    widget = OcrConfigSelector(services=ocr_services_of(_ReaderService(present=False)))
-    qtbot.addWidget(widget)
-    widget.show()
-
-    widget._picker.set_engine("ppocr")
-    assert widget._picker._extra_warn.isVisible()
-    assert widget._picker._extra_warn.text() == addons_text.READER_NOT_DOWNLOADED
-    assert widget._picker._install_btn.isVisible()
-    assert widget._picker._install_btn.text() == "Download built-in reader (31 MB)"
-
-    widget._picker.set_engine("ollama")
-    assert not widget._picker._install_btn.isVisible()
-    assert not widget._picker._extra_warn.isVisible()
-
-
-@pytest.mark.gui
-def test_a_finished_reader_download_is_reported_and_hides_the_button(qtbot, monkeypatch) -> None:
-    """
-    Given  a selector on the built-in reader whose models are missing
-    When   the download dialog reports success
-    Then   addon_installed("reader") is emitted and the button is gone
-    """
-    from teachers_teammate.gui import _addon_installer_dialog  # noqa: PLC0415
-
-    service = _ReaderService(present=False)
-    widget = OcrConfigSelector(services=ocr_services_of(service))
-    qtbot.addWidget(widget)
-    widget.show()
-    widget._picker.set_engine("ppocr")
-    seen: list[str] = []
-    widget.addon_installed.connect(seen.append)
-
-    def fake_exec(dialog) -> int:
-        service.reader_present = True
-        dialog.downloaded.emit()
-        return 0
-
-    monkeypatch.setattr(_addon_installer_dialog.ReaderDownloadDialog, "exec", fake_exec)
-
-    widget._picker._install_btn.click()
-
-    assert seen == ["reader"]
-    assert not widget._picker._install_btn.isVisible()

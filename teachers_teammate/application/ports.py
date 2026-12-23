@@ -374,11 +374,15 @@ class RunActivity(Protocol):
 class InstalledModelFiles(Protocol):
     """What a reader and a page preparation ask of the model files: is a model there, and where.
 
-    ``onnx/store.py:ModelStore`` realises it.
+    ``model_files.py:ModelStore`` realises it.
     """
 
     def is_installed(self, model: LocalModel) -> bool:
         """Return whether every file of *model* is there."""
+        ...
+
+    def folder_of(self, model: LocalModel) -> Path:
+        """Return the folder *model* is installed in: what a model's own loader is handed."""
         ...
 
     def file(self, model: LocalModel, name: str) -> Path:
@@ -387,22 +391,21 @@ class InstalledModelFiles(Protocol):
 
 
 class ModelFiles(Protocol):
-    """The folder of downloaded model files, and the download into it.
+    """What a run and an install ask of the model files: which are not there, and fetching them.
 
-    ``onnx/store.py:ModelStore`` realises it.  What a service asks of the files — are they there,
-    does the app carry them itself, put them there — is the whole of this port.
+    ``model_files.py:ModelStore`` realises it.
     """
-
-    def root(self) -> Path:
-        """Return the folder the downloaded model files live in."""
-        ...
 
     def missing(self, models: Iterable[LocalModel]) -> list[LocalModel]:
         """Return the models of *models* that are not installed."""
         ...
 
-    def is_bundled(self, models: Iterable[LocalModel]) -> bool:
-        """Return whether the app carries *models* itself, so they need no download."""
+    def is_installed(self, model: LocalModel) -> bool:
+        """Return whether every file of *model* is there."""
+        ...
+
+    def bundled_missing(self, models: Iterable[LocalModel]) -> list[LocalModel]:
+        """Return the models of *models* the app does not carry itself."""
         ...
 
     def download(
@@ -412,93 +415,14 @@ class ModelFiles(Protocol):
         on_progress: Callable[[int, int], None] | None = None,
         cancel: threading.Event | None = None,
     ) -> None:
-        """Download what is missing of *models*, checking every file against its pin.
+        """Download what is missing of *models*, checking every file.
+
+        ``on_progress(done, total)`` reports the bytes over the whole call.
 
         Raises:
-            ModelDownloadCancelledError: when *cancel* is set (no partial file is kept).
+            ModelDownloadCancelledError: when *cancel* is set.
             ModelDownloadError: for any other failure, with a sentence a teacher can act on.
         """
-        ...
-
-
-class AddonPackages(Protocol):
-    """The add-on packages folder: what it holds, and the installs into it.
-
-    ``pip_addons.py:PipAddons`` realises it: the folder, the staged installs and the pip that
-    fills them are one adapter, so a service asks about an add-on and installs one through the
-    same object, and never starts a subprocess itself.
-    """
-
-    def packages_dir(self) -> Path:
-        """Return the folder the add-on packages are installed into."""
-        ...
-
-    def outdated(self) -> bool:
-        """Return whether an app update left add-ons that wait for *Update add-ons*."""
-        ...
-
-    def in_folder(self, distribution: str) -> bool:
-        """Return whether *distribution* is installed as an add-on."""
-        ...
-
-    def restart_needed(self) -> bool:
-        """Return whether an install waits for the next start (``packages.pending/``)."""
-        ...
-
-    def pending(self) -> list[str]:
-        """Return the names of the packages that wait for the next start."""
-        ...
-
-    def waits_for_restart(self, distribution: str) -> bool:
-        """Return whether *distribution* is installed but waits for the next start."""
-        ...
-
-    def importable(self, modules: Iterable[str]) -> frozenset[str]:
-        """Return the dotted *modules* that can be imported now.
-
-        The import caches are refreshed first: a package installed while the app runs is
-        otherwise reported missing until the next start.
-        """
-        ...
-
-    def make_importable(self) -> None:
-        """Put the packages folder on ``sys.path``, so what was just installed imports.
-
-        Called after an install or a model download: the steps that follow, and the widgets
-        that show them, import the new package in this run rather than after a restart.
-        """
-        ...
-
-    def install(self, addon: str, progress_cb: Callable[[str], None]) -> None:
-        """Install *addon* into the packages folder with the bundled pip.
-
-        Raises:
-            AddonInstallError: with the sentence a teacher reads for the failed install.
-        """
-        ...
-
-    def install_packages(self, packages: list[str], progress_cb: Callable[[str], None]) -> None:
-        """Install arbitrary pip *packages* into the packages folder."""
-        ...
-
-    def update(self, progress_cb: Callable[[str], None]) -> None:
-        """Install the add-ons again with the versions this build of the app carries.
-
-        Slow (downloads): the caller runs it on a background thread, and only after the teacher
-        asked for it.
-
-        Raises:
-            OSError: if the packages directory cannot be written.
-            RuntimeError: if pip fails for an add-on, or this is not the installed app.
-        """
-        ...
-
-    def license(self, package: str) -> str | None:
-        """Return the license of an add-on's *package*, or ``None`` when no list knows it."""
-        ...
-
-    def clear_stale(self, addon: str) -> None:
-        """Evict the import caches a failed import of *addon* left behind."""
         ...
 
 
@@ -539,10 +463,6 @@ class NameModels(Protocol):
 
     def anonymizer(self, language: str, config: AnonymizerConfig | None = None) -> NameHider:
         """Return an anonymizer for *language*, loaded from the models *config* names."""
-        ...
-
-    def install(self, model: str, target: Path, progress: Callable[[str], None]) -> None:
-        """Download *model* into *target*, reporting *progress* as it goes."""
         ...
 
 

@@ -44,7 +44,7 @@ from teachers_teammate.composition import build_app_services
 from teachers_teammate.gui import _dialogs, _handles
 from teachers_teammate.gui._app_bootstrap import create_app
 from teachers_teammate.gui.composition import build_main_window
-from teachers_teammate.infrastructure.onnx.store import MODELS_DIR_ENV
+from teachers_teammate.infrastructure.model_files import MODELS_DIR_ENV
 from teachers_teammate.domain.output_files import DOCX_SUFFIX
 from teachers_teammate.texts import issues as issues_text
 from tests.conftest import models_store, skip_no_page_models, skip_no_reader_models
@@ -207,7 +207,7 @@ def test_an_unexpected_window_is_closed_and_fails_its_step(tmp_path: Path) -> No
 
     assert code == 1
     assert result["modals"] == [
-        "QDialog: The run can't start / The built-in reader is not downloaded yet."
+        f"QDialog: The run can't start / {issues_text.READER_MODEL_MISSING}"
     ], result
     assert result["failed"][0].startswith("run: "), result["failed"]
     assert issues_text.READER_MODEL_MISSING in result["failed"][0]

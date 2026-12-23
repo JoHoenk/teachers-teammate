@@ -18,7 +18,7 @@ from ...texts import settings as st
 from ...texts.models import EXPERT_SETTINGS
 from .. import _theme
 from .._collapsible_section import CollapsibleSection
-from .._ocr_config_selector import OcrServices, ScanQualityControls
+from .._ocr_config_selector import ScanQualityControls
 from ._page import SettingsContext, SettingsPage, SettingsPageBase
 
 #: The settings keys :class:`ScanQualityControls` shows (the temperature lives on AI models).
@@ -41,8 +41,6 @@ class ScanQualityPage(SettingsPageBase):
 
     #: The user asked to preview the image preparation (the window adds the OCR choice).
     preview_requested = Signal()
-    #: The page models were downloaded from the line under the combo.
-    addon_installed = Signal(str)
 
     def __init__(self, context: SettingsContext, parent: QWidget | None = None) -> None:
         super().__init__(context, parent)
@@ -53,7 +51,6 @@ class ScanQualityPage(SettingsPageBase):
         group = QGroupBox(st.PREPARING_GROUP)
         group_layout = QVBoxLayout(group)
         self._controls = ScanQualityControls(
-            services=OcrServices(ai=context.ai, reader=context.reader),
             show_preview_button=True,
             show_pdf_text_layer=True,
             show_temperature=False,
@@ -61,7 +58,6 @@ class ScanQualityPage(SettingsPageBase):
             parent=group,
         )
         self._controls.preprocess_preview_requested.connect(self.preview_requested.emit)
-        self._controls.addon_installed.connect(self.addon_installed.emit)
         group_layout.addWidget(self._controls)
         layout.addWidget(group)
 

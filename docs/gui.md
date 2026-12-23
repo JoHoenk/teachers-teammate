@@ -107,25 +107,22 @@ Results) stay in `ConfigPanel`.
 
 ### Add-ons page
 
-- Fills the window (`SettingsPageBase.fills_window`): the model tree takes the free height and the
-  action row stays visible at the bottom.
+- Two tabs, both of them downloads: **AI models for this computer** (the Ollama models, pulled into
+  the server) and **Name detection** (the name models; five are included, the French one is a
+  download). Fills the window (`SettingsPageBase.fills_window`): the model tree takes the free
+  height and the action row stays visible at the bottom.
 - One **status line** above it, fed by `InstallRound`'s signals, never by log text: the running
-  step with its number, a percentage for a model pull, the elapsed time for pip (which reports no
-  progress through a pipe), then the result, a pending restart, or what detection found.
+  step with its number, a percentage for a model pull or a model download, then the result or what
+  detection found.
 - The log is behind "Show details", opens itself on a failure; "Copy" copies it. Abort appears only
-  while it can stop something (`InstallRound.can_abort()`): a download, not a pip install.
-- **A restart is a sentence, never a button.** An install that cannot replace a loaded `.pyd` waits
-  in `packages.pending/`, and the next start applies it (`infrastructure/addon_staging.py`); the
-  status line, the readiness line (`_fix_targets` gives `ADDON_RESTART_NEEDED` no `FixAction`) and
-  the CLI's preflight name it, and nothing restarts the app.
+  while it can stop something (`InstallRound.can_abort()`): a download.
 
 ### Closing
 
 `done()` calls `shutdown()` on every built page: a model fetch is cancelled; a long job is held by
-`LongJobThread` until it ends. A pip install or language-model download blocks closing
-(`close_blocker()`) until the package is importable; an Ollama pull belongs to the main window's
-`PullManager` and continues. Dialogs opened from the window take it (or its page) as parent, so
-they cannot open behind it.
+`LongJobThread` until it ends. A name-model download blocks closing (`close_blocker()`) until it
+ends; an Ollama pull belongs to the main window's `PullManager` and continues. Dialogs opened from
+the window take it (or its page) as parent, so they cannot open behind it.
 
 ## Main window: steps, readiness line, fix targets, tools
 
@@ -169,8 +166,8 @@ folders' problem, the anonymizer's config — is answered there, so it can be ha
   - `for_run=False` is the bare readiness question: no memory check, no wait for Ollama, no output
     folder check.
   - `fresh=True` asks Ollama for its models again ("Check again", a returning window).
-- Engine probes (`AddonService.is_addon_available`, `ReaderService.reader_installed`) are shared
-  with the readiness check, so installs from Add-ons are seen without a restart.
+- Engine probes (the name models' files in the model store) are shared with the readiness check,
+  so a model downloaded from Add-ons is found at once.
 - **A new requirement** = an `IssueKind`, its check, and **one row in
   `gui/_fix_targets.py:fix_for`**: the readiness-line text and buttons (`FixAction`: a Settings page
   + focus + preselect, or a `command` such as `retry` / `choose_folder`). `DependencyGuardDialog`
@@ -534,22 +531,21 @@ computer, Proofreading, Names and personal information, Ready to set up, All set
 `application/ai_resources/_setup.py`: `build_setup_plan(answers, current, facts, rate=, best=,
 default_model=)` takes `SetupAnswers` (what the pages collected) and `SetupFacts` (what
 `SetupService.setup_facts()` measured: profile, memory, card, Ollama, installed tags, free disk,
-anonymization state, missing package) and returns a `SetupPlan`: Settings-window keys, main-window
+anonymization state) and returns a `SetupPlan`: Settings-window keys, main-window
 keys, one `PlannedStep` per summary row, `PlannedDownload`s, the review-model choice, a
 `DiskVerdict`, and `needed_gb` / `free_disk_gb`.
 
 - **A working choice is kept:** an installed model that fits is not replaced, so running the
-  assistant again changes nothing. A chosen built-in reader is kept too; if its files are missing
-  `build_setup_plan` adds a `DownloadKind.READER_MODEL` download. The assistant never proposes the reader.
+  assistant again changes nothing. A chosen built-in reader is kept too. The assistant never
+  proposes the reader.
 - **Off only on an answer:** a step is switched off only when an answer asks for it (typed texts:
   recognition; "not now": proofreading). "Remove personal info" is only set to `True`; a review
   with its own model keeps it.
 - **Only existing keys:** the assistant writes keys the Settings window or main window already own,
   so `Config`, `DEFAULTS`, the TOML keys and the CLI are untouched; no migration.
-- **Page models** (`DOC_ORI` / `UVDOC`) serve *Automatic* preparation for every engine and are
-  planned separately: with handwritten pages, `preprocess_method == "auto"` and
-  `page_models_installed` false, `build_setup_plan` adds a `DownloadKind.PAGE_MODELS` download. The assistant
-  never changes `preprocess_method`.
+- **Page models** (`DOC_ORI` / `UVDOC`) serve *Automatic* preparation for every engine and come
+  with the app, so the Setup Assistant never downloads them. It never changes
+  `preprocess_method` either.
 
 ### Summary and downloads
 
@@ -558,9 +554,10 @@ keys, one `PlannedStep` per summary row, `PlannedDownload`s, the review-model ch
   window. `SummaryRows` draws one ticked checkbox per download; only ticked ones reach the round.
 - **Set up** calls `SetupAssistant.commit(downloads)`: stores typed keys (`store_key_drafts`), emits
   `committed` with a `SetupResult(settings, panel)` and starts an `InstallRound`
-  (`gui/_install_round.py`, shared with Add-ons) with one list per kind; the reader and page models
-  run after spaCy. An Ollama tag with `possible == False` (Ollama not running) is left out; the main
-  window offers it once the server answers.
+  (`gui/_install_round.py`, shared with Add-ons) with one list per kind: the Ollama models a plan
+  pulls, and at most the French name model. An online service needs no download. An Ollama tag with
+  `possible == False` (Ollama not running) is left out; the main window offers it once the server
+  answers.
 - The Done page follows the round and the pull manager, and offers the speed test on the resulting
   settings.
 
@@ -587,7 +584,6 @@ keys, one `PlannedStep` per summary row, `PlannedDownload`s, the review-model ch
 `MainWindow` and `ocr.toml`. Replaced at the narrowest seam:
 
 - Ollama by `tests/fakes/fake_ollama.py:FakeOllama` (one loopback port);
-- pip, spaCy, the reader and page models by recording stubs;
 - the model store by one under `tmp_path`; the computer by `hardware_profile = "16gb"`, fixed disk
   and memory;
 - `SetupAssistant.exec` by a function that shows, scripts and closes the wizard without a nested
@@ -600,8 +596,8 @@ that streams `pulling manifest` before the error, all in a 200 stream). No test 
 `ollama serve`.
 
 **The packaged build** checks the same on all three systems: the `setup assistant` check in
-`frozen_modes.py` clicks through to the summary and, frozen only, asserts the bundled page models
-are seen (no `PAGE_MODELS` download). It points at `http://127.0.0.1:9` and uses a temporary
+`frozen_modes.py` clicks through to the summary, and the `models` check (frozen only) proves the
+reader and the page models are bundled. It points at `http://127.0.0.1:9` and uses a temporary
 folder.
 
 ## Hiding names in the Check tab
@@ -659,7 +655,7 @@ whether the text has words the student crossed out.
 | the eye is on, a text to be made by the anonymizer is still out or failed | `WORKING` | the transcription |
 | no proofreading, the run hides names, the eye is off | `NAMES_SHOWN` | the transcription |
 | no proofreading, the run does not hide names, the eye is off | `AS_WRITTEN` | the transcription |
-| no proofreading, the run hides names, no add-on | `UNAVAILABLE` | the transcription |
+| no proofreading, the run hides names, no name model | `UNAVAILABLE` | the transcription |
 
 The run's setting (*Remove personal info*, `Config.anonymizer.enabled`) reaches the tab through
 `CheckPage.set_display_anonymized_available(run_hides=)`, which `PrivacyViewController.refresh_availability()`
@@ -683,7 +679,7 @@ teacher accepts a reading fix.
 
 The box's context menu offers two entries on a selection, and the rule they write is the
 anonymizer's own settings — no text changes and no stored result is invalidated. They are offered
-only while the next send would obey them: the run hides names and the Privacy add-on is there
+only while the next send would obey them: the run hides names and a name model is there
 (`CheckBody._refresh_hiding_rules()`).
 
 - **Hide this** — on a selected word or name that is no placeholder and no line break. The text
@@ -780,14 +776,17 @@ run_streaming(fetch, on_item, on_done, owner=self)              # items as they 
 - The main window waits a bounded moment on close (`wait_for_background_tasks`). In GUI tests,
   `neutralize_gui_threads` keeps smoke tests offline.
 
-**A long job** (a pip install, a model download, an Ollama pull, a comparison, a run: reports
-progress, must outlive its window, stops only between chunks): subclass `LongJobThread`
-(`gui/_long_job.py`) and implement `work()`:
+**A long job** (a model download, an Ollama pull, a comparison, a run: reports progress, must
+outlive its window, stops only between chunks): subclass `LongJobThread` (`gui/_long_job.py`) and
+implement `work()`:
 
 ```python
-class _PipInstallThread(LongJobThread):
-    def work(self) -> None:                     # the result travels with finished_ok
-        self._svc.addons.install_packages(self._packages, self.log_line.emit)
+class ModelDownloadThread(LongJobThread):
+    def work(self) -> list[str]:                # the result travels with finished_ok
+        self._addons.download_name_models(
+            self._models, on_progress=self._report, cancel=self.stop_event
+        )
+        return self._models
 ```
 
 - The base provides `log_line`, `progress`, `finished_ok`, `finished_err`, a stop event and

@@ -1,0 +1,8 @@
+# tokenizers' wheel carries no license file: its `dist-info` holds the metadata, the record and an
+# SBOM (`sboms/tokenizers-python.cyclonedx.json`) that names the crate's own Apache-2.0 and every
+# Rust crate linked into it — MIT, BSD-2-Clause, Zlib, Unicode-3.0, Unlicense, Apache-2.0 with the
+# LLVM exception, nothing copyleft.  So this folder is hand-owned: the Apache-2.0 text from the
+# project's repository (github.com/huggingface/tokenizers).  The text does not change with a
+# version, so `valid_for` is empty.
+rows = ["tokenizers"]
+valid_for = ""

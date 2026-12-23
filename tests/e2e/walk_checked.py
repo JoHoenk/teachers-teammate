@@ -30,6 +30,7 @@ from teachers_teammate.gui._run_controller import RunController
 from teachers_teammate.gui._run_start import RunStartController
 from teachers_teammate import composition
 from teachers_teammate.texts import dialogs as dlg
+from teachers_teammate.texts import issues as issues_text
 from tests.e2e import walkthrough
 from tests.e2e._stand_in import STAND_IN_EMPTY, STAND_IN_MODELS, ProofreadingSetup
 from tests.e2e._walk import Walk
@@ -75,7 +76,7 @@ def _unexpected_window() -> None:
         dialog.setWindowTitle("The run can't start")
         layout = QVBoxLayout(dialog)
         layout.addWidget(QLabel("<b>The run can't start:</b>"))
-        layout.addWidget(QLabel("The built-in reader is not downloaded yet."))
+        layout.addWidget(QLabel(issues_text.READER_MODEL_MISSING))
         dialog.exec()
 
     RunStartController.start = modal_on_run

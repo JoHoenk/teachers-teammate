@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Sequence
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import tomllib
 import zipfile
 
@@ -21,16 +21,19 @@ PACKAGE = "teachers_teammate"
 
 
 def declared_assets(pyproject: Path) -> set[str]:
-    """Return the wheel paths ``package-data`` in *pyproject* promises."""
+    """Return the wheel paths and glob patterns ``package-data`` in *pyproject* promises."""
     declared = tomllib.loads(pyproject.read_text(encoding="utf-8"))
     names = declared["tool"]["setuptools"]["package-data"][PACKAGE]
     return {f"{PACKAGE}/{name}" for name in names}
 
 
 def missing_assets(wheel: Path, wanted: set[str]) -> list[str]:
-    """Return the members of *wanted* that *wheel* does not hold, sorted."""
+    """Return the entries of *wanted* that no file of *wheel* matches, sorted."""
     with zipfile.ZipFile(wheel) as archive:
-        return sorted(wanted - set(archive.namelist()))
+        members = [PurePosixPath(name) for name in archive.namelist()]
+    return sorted(
+        pattern for pattern in wanted if not any(member.full_match(pattern) for member in members)
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:

@@ -84,6 +84,9 @@ libiconv 1.19, inside lxml 6.2.1 (Windows):
 certifi (MPL-2.0), the version Help > Licenses lists:
   https://pypi.org/project/certifi/
 
+The MPL-2.0 parts of meteorjson and of tqdm are bundled too. Their source is the PyPI release of the
+version in third_party_licenses/inventory.csv, as certifi's is.
+
 The same sources, as one download, are published with this release:
   https://github.com/JoHoenk/teachers-teammate/releases/tag/third-party-sources-qt6.12.1-lxml-6.2.1-opencv-python-headless-5.1.0.95
 It holds the four Qt modules above, pyside-setup at the matching tag, the FFmpeg and libiconv
@@ -102,9 +105,8 @@ package depends on the distribution's own, which the distribution ships with the
 
 Optional components
 -------------------
-Optional OCR, LLM, and privacy features (LangChain, spaCy, ...) are
-not bundled. They are installed on demand and are governed by their own
-licenses.
+The Ollama models the app offers are pulled through Ollama, on the teacher's click, and are
+governed by their own licenses.
 
 PaddleOCR algorithms
 --------------------
@@ -112,6 +114,14 @@ The built-in reader's text-box post-processing and line cropping re-implement th
 algorithms of PaddleOCR (Apache-2.0, https://github.com/PaddlePaddle/PaddleOCR). No PaddleOCR
 source code is included in this product. The model files the reader runs are third-party
 components; their attribution and license text are in the third-party license report.
+
+Name-detection models
+---------------------
+The spaCy models that recognise people's names in English, German, Dutch, Portuguese and any
+language without a model of its own (the multilingual one) are bundled third-party components;
+their license texts and the attribution of the corpora they were trained on are in the
+third-party license list. The French model is not bundled: the app downloads it from spaCy's
+GitHub releases on the teacher's click, under its own license (LGPL-LR).
 
 Installer artifacts
 -------------------

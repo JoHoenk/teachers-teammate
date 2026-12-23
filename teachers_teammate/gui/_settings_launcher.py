@@ -35,10 +35,8 @@ class SettingsHooks:
     save: Callable[[], None]
     #: Ask again what a run needs, and show what is cached for the new folder.
     applied: Callable[[], None]
-    #: An add-on was installed from a page.
-    addon_installed: Callable[[str], None]
     #: A round of installs may have changed what is installed.
-    packages_changed: Callable[[], None]
+    downloads_finished: Callable[[], None]
     #: Show the image-preparation preview over the Settings window that asked for it.
     preprocess_preview: Callable[[OcrConfig, QWidget], None]
 
@@ -121,8 +119,7 @@ class SettingsLauncher(QObject):
         window.preprocess_preview_requested.connect(
             lambda ocr_config: self._hooks.preprocess_preview(ocr_config, window)
         )
-        window.packages_changed.connect(self._hooks.packages_changed)
-        window.addon_installed.connect(self._hooks.addon_installed)
+        window.downloads_finished.connect(self._hooks.downloads_finished)
         # What the Privacy page showed: its checkbox was usable only if hiding was possible
         # when the window opened (later changes to the panel must not decide that).
         hiding_was_possible = self._privacy.privacy_available
@@ -149,6 +146,7 @@ class SettingsLauncher(QObject):
         if result.anonymizer_config is not None:
             before = self._panel.values.build_anonymizer_config()
             self._panel.values.update_anonymizer_config(result.anonymizer_config)
+            self._panel.refresh_data_flow()
             if self._panel.values.build_anonymizer_config() != before:
                 # New models or patterns produce different placeholders for the shown text.
                 self._check.page.forget_anonymization()

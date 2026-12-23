@@ -295,12 +295,6 @@ py_library(
 )
 
 py_library(
-    name = "fake_addon_packages",
-    srcs = ["fakes/fake_addon_packages.py"],
-    deps = _COMPOSITION_LIB + _APPLICATION_LIB,
-)
-
-py_library(
     name = "fake_client_factory",
     srcs = ["fakes/fake_client_factory.py"],
     deps = _INFRASTRUCTURE_LIB,
@@ -426,12 +420,6 @@ py_library(
     name = "scripted_worker",
     srcs = ["fakes/scripted_worker.py"],
     deps = _RUN_LIB + ["@ocr_test_dependencies//pyside6_essentials:pkg"],
-)
-
-py_library(
-    name = "addon_helpers",
-    srcs = ["adapters/_addon_helpers.py"],
-    deps = _INFRASTRUCTURE_LIB + ["@ocr_test_dependencies//pytest:pkg"],
 )
 
 py_library(
@@ -562,8 +550,8 @@ app_test(
 
 app_test(
     "adapters/test_language.py",
-    data = ["//:requirements_addons_lock.txt"],
-    env = {"ADDON_LOCK": "$(rlocationpath //:requirements_addons_lock.txt)"},
+    data = ["//:requirements_lock.txt"],
+    env = {"LOCK": "$(rlocationpath //:requirements_lock.txt)"},
     deps = _INFRASTRUCTURE_LIB + _TEXTS_LIB,
 )
 
@@ -1360,11 +1348,6 @@ app_test(
 )
 
 app_test(
-    "release/test_addon_constraints.py",
-    deps = ["//tools/build:build_tools_lib"] + _DOMAIN_LIB,
-)
-
-app_test(
     "domain/test_texts_types.py",
     deps = _TEXTS_LIB,
 )
@@ -1578,12 +1561,11 @@ app_test(
         "//:NOTICE",
         "//:license_store",
         "//:pyproject.toml",
-        "//:requirements_addons_lock.txt",
         "//:requirements_lock.txt",
         "//teachers_teammate:assets",
         "//teachers_teammate:wheel.bzl",
-        "//tools/build:requirements_addons_platform.txt",
         "//tools/build:requirements_platform.txt",
+        "//tools/build:teachers-teammate.spec",
         "//tools/packaging:make_deb.sh",
         "//tools/packaging:windows.nsi",
     ],
@@ -1591,6 +1573,7 @@ app_test(
         "LICENSE_DEB": "$(rlocationpath //tools/packaging:make_deb.sh)",
         "LICENSE_NSI": "$(rlocationpath //tools/packaging:windows.nsi)",
         "LICENSE_PYPROJECT": "$(rlocationpath //:pyproject.toml)",
+        "LICENSE_SPEC": "$(rlocationpath //tools/build:teachers-teammate.spec)",
         "LICENSE_WHEEL_BZL": "$(rlocationpath //teachers_teammate:wheel.bzl)",
     },
     deps = [
@@ -1653,7 +1636,6 @@ app_test(
 app_test(
     "release/test_lock_agreement.py",
     data = [
-        "//:requirements_addons_lock.txt",
         "//:requirements_dev_lock.txt",
         "//:requirements_lock.txt",
     ],
@@ -1667,8 +1649,8 @@ app_test(
 )
 
 app_test(
-    "release/test_addon_lock.py",
-    deps = ["//tools/build:build_tools_lib"] + _PKG_LIB,
+    "release/test_place_models.py",
+    deps = ["//tools/build:build_tools_lib"] + _DOMAIN_LIB,
 )
 
 app_test(
@@ -1715,7 +1697,7 @@ app_test(
         "PYPROJECT": "$(rlocationpath //:pyproject.toml)",
         "WHEEL": "$(rlocationpath //teachers_teammate:teachers_teammate_wheel)",
     },
-    deps = ["@ocr_test_dependencies//packaging:pkg"],
+    deps = ["@ocr_test_dependencies//packaging:pkg"] + _DOMAIN_LIB,
 )
 
 app_test(
@@ -1805,7 +1787,6 @@ app_test(
 app_test(
     "services/test_run_checks.py",
     deps = _RUN_LIB + _COMPOSITION_LIB + _PIPELINE_DEPS + _APPLICATION_LIB + _TEXTS_LIB + [
-        ":fake_addon_packages",
         ":fake_hardware_probe",
         ":fake_ollama_program",
         ":service_helpers",
@@ -1867,52 +1848,6 @@ app_test(
     deps = _PIPELINE_DEPS + _APPLICATION_LIB + _AI_RESOURCES_LIB,
 )
 
-app_test(
-    "release/test_addon_pins.py",
-    deps = ["//tools/build:build_tools_lib"],
-)
-
-app_test(
-    "release/test_addon_requirements.py",
-    data = [
-        "//:pyproject.toml",
-        "//:requirements_addons_lock.txt",
-    ],
-    env = {
-        "ADDON_LOCK": "$(rlocationpath //:requirements_addons_lock.txt)",
-        "PYPROJECT": "$(rlocationpath //:pyproject.toml)",
-    },
-    deps = _DOMAIN_LIB,
-)
-
-app_test(
-    "adapters/test_addon_folder.py",
-    deps = _INFRASTRUCTURE_LIB + [":addon_helpers"],
-)
-
-app_test(
-    "adapters/test_pip_addons.py",
-    deps = _INFRASTRUCTURE_LIB,
-)
-
-app_test(
-    "adapters/test_addon_imports.py",
-    deps = _INFRASTRUCTURE_LIB + [":addon_helpers"],
-)
-
-app_test(
-    "adapters/test_addon_pip.py",
-    deps = _INFRASTRUCTURE_LIB + [
-        ":addon_helpers",
-        ":fake_process",
-    ],
-)
-
-app_test(
-    "adapters/test_addon_staging.py",
-    deps = _INFRASTRUCTURE_LIB + [":addon_helpers"],
-)
-
 # The proofreading options the GUI shows: the steps that run and the notation note.
 app_test(
     "services/test_correction_options.py",
@@ -1935,7 +1870,6 @@ app_test(
 app_test(
     "services/test_addons_service.py",
     deps = _COMPOSITION_LIB + _PIPELINE_DEPS + _APPLICATION_LIB + ["@ocr_test_dependencies//ollama:pkg"] + [
-        ":fake_addon_packages",
         ":fake_ollama",
     ],
 )
@@ -3007,6 +2941,12 @@ app_test(
 )
 
 app_test(
+    "gui/test_gui_entry_point.py",
+    size = "medium",
+    deps = _COMPOSITION_LIB + _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
+)
+
+app_test(
     "gui/test_gui_setup_assistant.py",
     size = "medium",
     extra_srcs = [
@@ -3142,7 +3082,7 @@ app_test(
 
 app_test(
     "adapters/test_anonymizer.py",
-    deps = _INFRASTRUCTURE_LIB,
+    deps = _INFRASTRUCTURE_LIB + [":fake_model_files"],
 )
 
 app_test(
@@ -3180,12 +3120,6 @@ app_test(
 app_test(
     "gui/test_qsettings.py",
     deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"],
-)
-
-app_test(
-    "gui/test_gui_addon_installer_dialog.py",
-    size = "medium",
-    deps = _GUI_DEPS + _PIPELINE_DEPS + ["//teachers_teammate:gui_layer_lib"] + [":gui_harness"] + _AI_RESOURCES_LIB,
 )
 
 app_test(
@@ -3441,8 +3375,7 @@ app_test(
 )
 
 # A journey of its own: a teacher whose text leaves the computer, the questions the run asks, and
-# what it sent.  Its documents are text files, so no reader model is needed, and no name model is
-# installed: this is the walk a bundle runs, which has no add-on until one is installed.
+# what it sent.  Its documents are text files, so no reader model is needed.
 app_test(
     "gui/test_gui_walk_privacy.py",
     size = "large",

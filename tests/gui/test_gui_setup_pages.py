@@ -22,12 +22,7 @@ from teachers_teammate.application.ai_resources import (
 from teachers_teammate.settings_schema import DEFAULTS
 from teachers_teammate.domain.anonymization import SECONDARY_MODEL_NONE
 from teachers_teammate.domain.data_location import DataRegion
-from teachers_teammate.domain.install_item import (
-    PAGE_MODELS_ITEM,
-    READER_ITEM,
-    InstallItem,
-    InstallKind,
-)
+from teachers_teammate.domain.install_item import InstallItem, InstallKind
 from teachers_teammate.domain.hardware_profile import HardwareProfile
 from teachers_teammate.domain.model_catalog import DEFAULT_OCR_MODEL
 from teachers_teammate.domain.model_fit import (
@@ -38,7 +33,6 @@ from teachers_teammate.domain.model_fit import (
 )
 from teachers_teammate.domain.model_tags import short_model_name
 from teachers_teammate.domain.providers import ProviderInfo
-from teachers_teammate.texts.addons import PAGE_MODELS_PROGRESS_STATUS
 from teachers_teammate.texts import privacy as privacy_text
 from teachers_teammate.texts.privacy import PLACE_OWN_SERVER, PLACE_THIS_COMPUTER
 from teachers_teammate.gui.setup import SetupAssistant, SetupContext
@@ -54,8 +48,6 @@ from teachers_teammate.texts.setup import (
     FIT_VERY_SLOW,
     FIT_WORDS,
     HANDWRITTEN,
-    PAGE_MODELS_DETAIL,
-    PAGE_MODELS_NAME,
     PRIVACY_ALREADY_ON,
     PRIVACY_HAS_DETECTION,
     PRIVACY_NEEDS_DETECTION,
@@ -143,17 +135,15 @@ def _choose_online(assistant: SetupAssistant) -> None:
     proofreading._online.setChecked(True)
 
 
-#: The pip package of the OpenAI service, which the setup plan installs.
-OPENAI_PACKAGE = InstallItem(InstallKind.PACKAGE, "langchain-openai")
+#: The name model the done page's round downloads, which the setup plan plans.
+NAME_MODEL = InstallItem(InstallKind.SPACY, "en_core_web_sm")
 
 
-def _round_item(name: str) -> InstallItem:
-    """Return the install round's item for a download of the setup plan, named by its own name."""
-    if name == PAGE_MODELS_ITEM.name:
-        return PAGE_MODELS_ITEM
-    if name == READER_ITEM.name:
-        return READER_ITEM
-    return InstallItem(InstallKind.OLLAMA, name)
+def _round_item(download: PlannedDownload) -> InstallItem:
+    """Return the install round's item for a download of the setup plan."""
+    if download.kind is DownloadKind.SPACY_MODEL:
+        return InstallItem(InstallKind.SPACY, download.name)
+    return InstallItem(InstallKind.OLLAMA, download.name)
 
 
 # ── Your classes ──────────────────────────────────────────────────────────────
@@ -343,43 +333,6 @@ def test_the_online_section_offers_no_ollama(qtbot) -> None:
     offered = [section._provider.itemData(index) for index in range(section._provider.count())]
     assert "ollama" not in offered
     assert "openai" in offered
-
-
-@pytest.mark.criterion("Runtime_Addon_Installation_Installs_Without_A_Terminal")
-def test_install_now_installs_the_package_through_the_round(qtbot, monkeypatch) -> None:
-    """
-    Given  an online service whose package is missing
-    When   "Install now" is pressed
-    Then   the round installs that package, so the key can be checked afterwards
-    """
-    service = SetupAppService()
-    service.missing["openai"] = "langchain-openai"
-    assistant = _assistant(qtbot, _context(service))
-    started: list[dict[str, Any]] = []
-    monkeypatch.setattr(
-        assistant.install_round(), "start", lambda **kwargs: started.append(kwargs) or True
-    )
-    page = _page(assistant, SetupPageId.PROOFREADING)
-    page.initializePage()
-    page._install_package([InstallItem(InstallKind.PROVIDER, "openai")], None)
-    assert started == [{"packages": ["langchain-openai"]}]
-
-
-def test_install_now_does_nothing_when_the_package_is_there(qtbot, monkeypatch) -> None:
-    """
-    Given  an online service whose package is installed
-    When   "Install now" is pressed
-    Then   no round starts, because there is nothing to install
-    """
-    assistant = _assistant(qtbot, _context(SetupAppService()))
-    started: list[dict[str, Any]] = []
-    monkeypatch.setattr(
-        assistant.install_round(), "start", lambda **kwargs: started.append(kwargs) or True
-    )
-    _page(assistant, SetupPageId.PROOFREADING)._install_package(
-        [InstallItem(InstallKind.PROVIDER, "openai")], None
-    )
-    assert started == []
 
 
 def test_the_suggestion_names_the_model_and_its_fit(qtbot) -> None:
@@ -815,70 +768,6 @@ def test_the_summary_says_when_a_step_keeps_what_it_had() -> None:
     )
 
 
-def test_the_summary_lists_the_reader_download_in_megabytes() -> None:
-    """
-    Given  a plan that keeps the built-in reader and downloads its model files
-    When   the summary's lines are worked out
-    Then   the reading row names the reader, lists one download of "31 MB" and has no "installed"
-    """
-    from teachers_teammate.gui.setup._summary import size_text  # noqa: PLC0415
-
-    reader = PlannedDownload(
-        kind=DownloadKind.READER_MODEL, name="ppocr", stage="ocr", size_gb=0.031
-    )
-    plan = _plan(
-        _step("ocr", provider="ppocr", model="PP-OCRv6 small", kept=True), downloads=(reader,)
-    )
-
-    row = _rows(plan)[1]
-
-    assert row.detail == ROW_KEPT.format(engine="Built-in reader")
-    assert row.downloads == (reader,)
-    assert row.note == ""
-    assert size_text(reader) == "31 MB"
-
-
-def test_the_summary_gives_the_page_models_a_row_of_their_own() -> None:
-    """
-    Given  a plan that reads with an Ollama model and downloads the page models
-    When   the summary's lines are worked out
-    Then   a "Page models" row follows the reading row with one download of "39 MB", and the
-           reading row does not list it
-    """
-    from teachers_teammate.domain.local_models import (  # noqa: PLC0415
-        PAGE_MODELS_ADDON_ID,
-        PAGE_MODELS_SIZE_GB,
-    )
-    from teachers_teammate.gui.setup._summary import size_text  # noqa: PLC0415
-
-    page_models = PlannedDownload(
-        kind=DownloadKind.PAGE_MODELS,
-        name=PAGE_MODELS_ADDON_ID,
-        stage="ocr",
-        size_gb=PAGE_MODELS_SIZE_GB,
-    )
-    reading = _download("ocr", "qwen2.5vl:7b")
-    plan = _plan(_step("ocr", model="qwen2.5vl:7b"), downloads=(reading, page_models))
-
-    _classes, reading_row, page_row = _rows(plan)
-
-    assert reading_row.downloads == (reading,)
-    assert (page_row.name, page_row.detail) == (PAGE_MODELS_NAME, PAGE_MODELS_DETAIL)
-    assert page_row.downloads == (page_models,)
-    assert size_text(page_models) == "39 MB"
-
-
-def test_the_summary_has_no_page_models_row_when_none_are_planned() -> None:
-    """
-    Given  a plan that reads with an Ollama model and plans no page-models download
-    When   the summary's lines are worked out
-    Then   there is no "Page models" row
-    """
-    plan = _plan(_step("ocr"), downloads=(_download("ocr"),))
-
-    assert PAGE_MODELS_NAME not in [row.name for row in _rows(plan)]
-
-
 def test_the_summary_says_when_a_step_is_off() -> None:
     """
     Given  a plan whose proofreading is not set up
@@ -1273,7 +1162,7 @@ def test_no_widget_of_the_done_page_floats_outside_its_layout(qtbot, monkeypatch
 
 def test_the_done_page_lists_the_downloads_it_started(qtbot, monkeypatch) -> None:
     """
-    Given  a plan with two Ollama models and the page models
+    Given  a plan with two Ollama models
     When   the done page is shown
     Then   each download has a line, and each says it is still waiting
     """
@@ -1285,15 +1174,14 @@ def test_the_done_page_lists_the_downloads_it_started(qtbot, monkeypatch) -> Non
 
     assert list(done._rows._labels) == [
         "hf.co/prithivMLmods/chandra-ocr-2-GGUF:Q8_0",
-        "page_models",
         "gemma4:12b",
     ]
-    assert [label.text() for label in done._rows._labels.values()] == [DONE_WAITING] * 3
+    assert [label.text() for label in done._rows._labels.values()] == [DONE_WAITING] * 2
 
 
 def test_the_done_page_follows_the_install_round(qtbot, monkeypatch) -> None:
     """
-    Given  a done page whose round is installing a package
+    Given  a done page whose round is downloading a name model
     When   the round starts, finishes and fails an item
     Then   the line says so, so the teacher sees the progress without the log
     """
@@ -1303,10 +1191,10 @@ def test_the_done_page_follows_the_install_round(qtbot, monkeypatch) -> None:
     done.initializePage()
     round_ = assistant.install_round()
 
-    round_.item_started.emit(OPENAI_PACKAGE)
-    assert done._rows._state["langchain-openai"] == DONE_RUNNING
-    round_.item_done.emit(OPENAI_PACKAGE)
-    assert done._rows._state["langchain-openai"] == DONE_DONE
+    round_.item_started.emit(NAME_MODEL)
+    assert done._rows._state["en_core_web_sm"] == DONE_RUNNING
+    round_.item_done.emit(NAME_MODEL)
+    assert done._rows._state["en_core_web_sm"] == DONE_DONE
     round_.failed.emit(InstallItem(InstallKind.SPACY, "de_core_news_sm"), "no network")
     assert done._rows._state["de_core_news_sm"] == DONE_FAILED.format(message="no network")
 
@@ -1348,11 +1236,11 @@ def test_the_done_page_says_why_a_pull_failed(qtbot, monkeypatch) -> None:
     assert done._rows._labels["gemma4:12b"].text() == DONE_FAILED.format(message="connection lost")
 
 
-def test_a_failed_pull_does_not_fail_the_readers_download(qtbot) -> None:
+def test_a_failed_pull_leaves_a_pulled_model_alone(qtbot) -> None:
     """
-    Given  a download list with the built-in reader and an Ollama model, both running
-    When   the pull manager reports an error
-    Then   the Ollama model's line says why, and the reader's line keeps running
+    Given  a download list with two Ollama models, the first already pulled
+    When   the pull manager reports an error while the second is running
+    Then   only the running model says why, and the pulled line keeps its state
     """
     from teachers_teammate.gui.setup._pages import _DownloadRows  # noqa: PLC0415
 
@@ -1360,49 +1248,19 @@ def test_a_failed_pull_does_not_fail_the_readers_download(qtbot) -> None:
     qtbot.addWidget(rows)
     rows.set_downloads(
         [
-            PlannedDownload(kind=DownloadKind.READER_MODEL, name="ppocr", stage="ocr"),
+            PlannedDownload(kind=DownloadKind.OLLAMA_MODEL, name="hgpt:1b", stage="ocr"),
             PlannedDownload(kind=DownloadKind.OLLAMA_MODEL, name="gemma4:12b", stage="correction"),
         ],
         "",
     )
-    rows.started(READER_ITEM)
-    rows.pull_progress("Built-in reader", 1_000_000.0, 31_000_000.0)
+    rows.started(InstallItem(InstallKind.OLLAMA, "hgpt:1b"))
+    rows.done(InstallItem(InstallKind.OLLAMA, "hgpt:1b"))
     rows.started(InstallItem(InstallKind.OLLAMA, "gemma4:12b"))
 
     rows.error("connection lost")
 
     assert rows._labels["gemma4:12b"].text() == DONE_FAILED.format(message="connection lost")
-    assert rows._state["ppocr"] == rows._labels["ppocr"].text()
-    assert not rows._labels["ppocr"].text().startswith("✗")
-    assert "ppocr" in rows._fraction
-
-
-def test_the_page_models_row_shows_its_own_progress(qtbot) -> None:
-    """
-    Given  a download list with the page models and an Ollama model that is pulling
-    When   the install round reports progress under the page models' status
-    Then   the page models' row advances and the Ollama row keeps its own line
-    """
-    from teachers_teammate.gui.setup._pages import _DownloadRows  # noqa: PLC0415
-
-    rows = _DownloadRows()
-    qtbot.addWidget(rows)
-    rows.set_downloads(
-        [
-            PlannedDownload(kind=DownloadKind.PAGE_MODELS, name="page_models", stage="ocr"),
-            PlannedDownload(kind=DownloadKind.OLLAMA_MODEL, name="gemma4:12b", stage="correction"),
-        ],
-        "",
-    )
-    rows.started(InstallItem(InstallKind.OLLAMA, "gemma4:12b"))
-    ollama_line = rows._labels["gemma4:12b"].text()
-
-    rows.pull_progress(PAGE_MODELS_PROGRESS_STATUS, 10_000_000.0, 40_000_000.0)
-
-    assert rows._fraction["page_models"] == 0.25
-    assert "10" in rows._labels["page_models"].text()
-    assert rows._labels["gemma4:12b"].text() == ollama_line
-    assert "gemma4:12b" not in rows._fraction
+    assert rows._labels["hgpt:1b"].text() == DONE_DONE
 
 
 def test_the_done_page_says_when_an_ollama_download_goes_on_afterwards(qtbot, monkeypatch) -> None:
@@ -1507,27 +1365,29 @@ def test_the_done_page_stops_the_speed_test_when_the_window_closes(qtbot, monkey
     assert done._speed.stopped == 1
 
 
-def test_the_done_page_follows_the_reader_download_in_megabytes(qtbot) -> None:
+def test_the_done_page_follows_a_small_download_in_megabytes(qtbot) -> None:
     """
-    Given  a download list with the built-in reader
+    Given  a download list with a small Ollama model
     When   the round starts it, reports how far it is, and finishes it
-    Then   the reader's line says running, then megabytes (not "0.0 of 0.0 GB"), then done
+    Then   its line says running, then megabytes (not "0.0 of 0.0 GB"), then done
     """
     from teachers_teammate.gui.setup._pages import _DownloadRows  # noqa: PLC0415
     from teachers_teammate.texts.setup import DONE_PROGRESS_MB  # noqa: PLC0415
 
     rows = _DownloadRows()
     qtbot.addWidget(rows)
-    reader = PlannedDownload(kind=DownloadKind.READER_MODEL, name="ppocr", stage="ocr")
-    rows.set_downloads([reader], "")
+    small = PlannedDownload(
+        kind=DownloadKind.OLLAMA_MODEL, name="hgpt:1b", stage="ocr", size_gb=0.031
+    )
+    rows.set_downloads([small], "")
 
-    rows.started(READER_ITEM)
-    assert rows._state["ppocr"] == DONE_RUNNING
-    rows.pull_progress("Built-in reader", 12_000_000.0, 31_000_000.0)
-    assert rows._labels["ppocr"].text() == DONE_PROGRESS_MB.format(done=12, total=31)
-    rows.done(READER_ITEM)
+    rows.started(InstallItem(InstallKind.OLLAMA, "hgpt:1b"))
+    assert rows._state["hgpt:1b"] == DONE_RUNNING
+    rows.pull_progress("pulling sha256:0a", 12_000_000.0, 31_000_000.0)
+    assert rows._labels["hgpt:1b"].text() == DONE_PROGRESS_MB.format(done=12, total=31)
+    rows.done(InstallItem(InstallKind.OLLAMA, "hgpt:1b"))
 
-    assert rows._labels["ppocr"].text() == DONE_DONE
+    assert rows._labels["hgpt:1b"].text() == DONE_DONE
 
 
 # ── The Ollama page: order, heading, card (S2 to S4) ─────────────────────────────
@@ -1876,7 +1736,7 @@ def test_the_done_page_titles_follow_the_downloads(qtbot, monkeypatch) -> None:
     assert done.title() == "Setting up"
 
     for download in plan.downloads:
-        done._rows.done(_round_item(download.name))
+        done._rows.done(_round_item(download))
 
     assert done.title() == "All set"
 
@@ -1891,17 +1751,16 @@ def test_the_done_page_says_when_a_download_failed(qtbot, monkeypatch) -> None:
     assistant, summary, done = _done(qtbot, SetupAppService())
     plan = _show_plan(summary, assistant)
     done.initializePage()
-    names = [download.name for download in plan.downloads]
-    done._rows.failed(_round_item(names[0]), "no network")
-    for name in names[1:]:
-        done._rows.done(_round_item(name))
+    done._rows.failed(_round_item(plan.downloads[0]), "no network")
+    for download in plan.downloads[1:]:
+        done._rows.done(_round_item(download))
 
     assert "failed" in done.title()
 
 
 def test_the_done_page_rows_say_what_each_download_is_for(qtbot, monkeypatch) -> None:
     """
-    Given  a plan that downloads a reading model, the page models and a proofreading model
+    Given  a plan that downloads a reading model and a proofreading model
     When   the done page lists them
     Then   every row names its purpose and a name a teacher knows, and its size
     """
@@ -1913,16 +1772,14 @@ def test_the_done_page_rows_say_what_each_download_is_for(qtbot, monkeypatch) ->
 
     texts = [label.text() for label in done.findChildren(QLabel)]
     assert "Reading handwriting" in texts
-    assert "Page models" in texts
     assert "Proofreading" in texts
-    assert setup_text.DONE_NAME_PAGE_MODELS in texts
 
 
 def test_the_done_page_has_one_bar_for_all_downloads(qtbot, monkeypatch) -> None:
     """
-    Given  a done page with three downloads
+    Given  a done page with two downloads
     When   one finishes and another is half way
-    Then   the bar is at a half of the way... of three: one and a half over three, and says how
+    Then   the bar is at a half of the way... of two: one and a half over two, and says how
            many are done
     """
     _fake_speed(monkeypatch)
@@ -1930,14 +1787,15 @@ def test_the_done_page_has_one_bar_for_all_downloads(qtbot, monkeypatch) -> None
     assistant, summary, done = _done(qtbot, SetupAppService(), manager)
     plan = _show_plan(summary, assistant)
     done.initializePage()
-    assert len(plan.downloads) == 3
-    done._rows.done(PAGE_MODELS_ITEM)
-    first_pull = next(d.name for d in plan.downloads if d.name.startswith("hf.co"))
-    manager.started.emit(first_pull)
+    total = len(plan.downloads)
+    assert total == 2
+    first_pull = next(d for d in plan.downloads if d.name.startswith("hf.co"))
+    done._rows.done(_round_item(next(d for d in plan.downloads if d is not first_pull)))
+    manager.started.emit(first_pull.name)
     manager.progress.emit("pulling sha256:0a", 4.0e9, 8.0e9)
 
-    assert done._overall.value() == round((1 + 0.5) / 3 * 1000)
-    assert done._overall.format() == "1 of 3 downloads"
+    assert done._overall.value() == round((1 + 0.5) / total * 1000)
+    assert done._overall.format() == f"1 of {total} downloads"
 
 
 def test_the_done_page_says_when_there_is_nothing_to_download(qtbot, monkeypatch) -> None:
@@ -1974,7 +1832,7 @@ def test_the_done_page_says_the_speed_test_waits_for_the_proofreading_model(
 
     for download in plan.downloads:
         if download.kind is DownloadKind.OLLAMA_MODEL:
-            done._rows.done(_round_item(download.name))
+            done._rows.done(_round_item(download))
 
     assert not done._speed_waits.isVisibleTo(done)
 
@@ -1994,3 +1852,30 @@ def test_no_widget_of_the_other_pages_floats_outside_its_layout(qtbot, page_id) 
     deliver_queued_events()
 
     assert _floating(_page(assistant, page_id)) == []
+
+
+def test_the_privacy_page_does_not_call_the_stand_in_the_languages_model(
+    qtbot, monkeypatch
+) -> None:
+    """
+    Given  names can be hidden only because the multilingual model stands in
+    When   the privacy page is shown
+    Then   it says the language's own model is needed, not that it is installed
+    """
+    service = SetupAppService()
+    monkeypatch.setattr(
+        service,
+        "anonymizer_available",
+        lambda _language, config=None: config is None or config.primary_model is None,
+    )
+    assistant = _assistant(qtbot, _context(service, correction_provider="openai"))
+    _choose_online(assistant)
+    page = _page(assistant, SetupPageId.PRIVACY)
+
+    page.initializePage()
+
+    language = assistant.answers().language
+    model = service.spacy_model_for_language(language)
+    assert page._detection.text().startswith(
+        PRIVACY_NEEDS_DETECTION.format(language=language, model=model)
+    )

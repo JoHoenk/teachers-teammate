@@ -7,9 +7,8 @@ version it is pinned to, the license it states, and whether it is inside our dow
 (``build``).  Nothing else in the repository lists licenses.
 
 Versions come from the locks, never from a hand edit: a row changes only when this tool runs
-after a lock changed.  The tool reads the app's own lists — ``[project] dependencies``,
-``addon_packages.addon_package_names()``, the ``LocalModel`` sets — instead of keeping a copy of
-them.
+after a lock changed.  The tool reads the app's own lists — ``[project] dependencies``, the
+``LocalModel`` sets — instead of keeping a copy of them.
 
 How a part reaches the teacher decides what we owe, not what kind of part it is.  Inside our
 download: the full texts, in every download and in the in-app dialog.  Downloaded from its
@@ -61,7 +60,6 @@ ASSET_CSV = ROOT / "teachers_teammate" / "assets" / "third_party_inventory.csv"
 ASSET_LICENSE = ROOT / "teachers_teammate" / "assets" / "LICENSE.txt"
 POLICY = Path(__file__).resolve().parent / "policy.toml"
 TEST_LOCK = ROOT / "requirements_lock.txt"
-ADDON_LOCK = ROOT / "requirements_addons_lock.txt"
 PLATFORM_PINS = ROOT / "tools" / "build" / "requirements_platform.txt"
 PYPROJECT = ROOT / "pyproject.toml"
 PYTHON_VERSION = ROOT / ".python-version"
@@ -74,12 +72,16 @@ SPACY_META_URL = "https://raw.githubusercontent.com/explosion/spacy-models/maste
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from teachers_teammate.domain.addon_packages import addon_package_names  # noqa: E402
 from teachers_teammate.domain.local_models import (  # noqa: E402
     PAGE_MODELS,
     READER_MODELS,
+    LocalModel,
 )
-from teachers_teammate.domain.name_models import SPACY_MODEL_PINS  # noqa: E402
+from teachers_teammate.domain.name_models import (  # noqa: E402
+    BUNDLED_NAME_MODELS,
+    NAME_MODELS,
+)
+from tools.licenses import rust_crates  # noqa: E402
 
 #: The three ways a part reaches a teacher, and what each one owes.
 SCOPES = ("bundle", "addon", "build")
@@ -90,8 +92,9 @@ KINDS = ("package", "interpreter", "model")
 #: What :func:`license_of` returns when PyPI says nothing about a package's license.
 UNKNOWN = "unknown"
 
-#: Distributions in the build environment that are not third-party parts: the project itself.
-_EXEMPT = frozenset({"teachers-teammate"})
+#: Distributions in the build environment that are no part of a download: the project itself, and
+#: what makes the environment.
+_EXEMPT = frozenset({"pip", "wheel", "teachers-teammate"})
 
 #: Longest a license string may be before it is cut: PyPI's ``license`` field sometimes holds a
 #: whole license text, and the first line is the name.
@@ -117,6 +120,8 @@ _LICENSE_NAMES = frozenset(
         "LICENSE.txt",
         "LICENSE.md",
         "LICENSE.rst",
+        "LICENSE.APACHE2",
+        "LICENSE.MIT",
         "COPYING",
         "COPYING.txt",
         "NOTICE",
@@ -130,13 +135,19 @@ _LICENSE_NAMES = frozenset(
 #: is the PEP 639 layout.  pypdfium2 groups its vendored attributions one folder deeper, in
 #: ``licenses/BUILD_LICENSES/<group>/``, and its own rule is what picks the groups to keep.
 _LICENSE_DEPTH = 3
-_LICENSE_DEPTHS: dict[str, int] = {"pypdfium2": 4}
+_LICENSE_DEPTHS: dict[str, int] = {"numpy": 7, "pypdfium2": 4}
 
 #: ``(name, version) -> the package's PyPI JSON ``info`` block``.  Replaced in tests.
 FetchInfo = Callable[[str, str], dict]
 
 #: ``(name, version) -> PyPI's ``urls`` list``.  Replaced in tests.
 FetchFiles = Callable[[str, str], list[dict]]
+
+#: ``model -> the licence texts its wheel carries``.  Replaced in tests.
+FetchModelTexts = Callable[[LocalModel], dict[str, bytes]]
+
+#: ``crate -> what its published archive says``.  Replaced in tests.
+FetchCrate = Callable[[rust_crates.Crate], rust_crates.Release]
 
 
 @dataclass(frozen=True)
@@ -177,6 +188,10 @@ class Policy:
     build_only: tuple[str, ...]
     host_deny: tuple[str, ...]
     host_rows: dict[str, str]
+    #: ``name@version`` of a wheel without an SBOM to the crates linked into it.
+    crates: dict[str, tuple[str, ...]]
+    #: Packages of a bundle row that the frozen app leaves out; a wheel install gets them from pip.
+    not_frozen: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -222,6 +237,8 @@ def load_policy(path: Path = POLICY) -> Policy:
         build_only=tuple(data.get("build_only", {}).get("packages", [])),
         host_deny=tuple(data.get("host_deny", {}).get("patterns", [])),
         host_rows=dict(data.get("host_rows", {})),
+        crates={name: tuple(specs) for name, specs in data.get("crates", {}).items()},
+        not_frozen=tuple(data.get("not_frozen", {}).get("packages", [])),
     )
 
 
@@ -374,16 +391,6 @@ def platform_pins(root: Path = ROOT) -> dict[str, str]:
     return _pins(root / "tools" / "build" / "requirements_platform.txt")
 
 
-def addon_platform_pins(root: Path = ROOT) -> dict[str, str]:
-    """Return the pins of ``requirements_addons_platform.txt``.
-
-    The add-on lock is resolved on Linux, so a package only Windows or macOS needs (``click``
-    brings ``colorama`` there) is not in it.  This file is where such a package is listed, and
-    the weekly add-on resolution check is what proves it is still the version pip resolves.
-    """
-    return _pins(root / "tools" / "build" / "requirements_addons_platform.txt")
-
-
 def _pins(path: Path) -> dict[str, str]:
     """Return the ``name → version`` pins of a requirements file of plain pins."""
     pins: dict[str, str] = {}
@@ -418,17 +425,6 @@ def platform_rows(policy: Policy, root: Path = ROOT) -> list[Row]:
     return rows
 
 
-def addon_rows(lock: Path = ADDON_LOCK, shipped: Iterable[str] = ()) -> list[Row]:
-    """Return the add-on rows: what an add-on install can bring, minus the bundle's own packages.
-
-    A package the bundle carries is a bundle row at the bundle's version: the add-on install is
-    pinned to that version, so the add-on lock's one never arrives.
-    """
-    carried = set(shipped)
-    locked = closure(lock.read_text(encoding="utf-8"), addon_package_names())
-    return [Row(name, version, "", "addon") for name, version in locked if name not in carried]
-
-
 def interpreter_row(root: Path = ROOT) -> Row:
     """Return the one row for the interpreter the bundle carries."""
     version = (root / ".python-version").read_text(encoding="utf-8").strip()
@@ -444,9 +440,16 @@ def model_rows() -> list[Row]:
 
 
 def spacy_rows() -> list[Row]:
-    """Return one add-on row per spaCy model the app offers, at its pinned version."""
+    """Return one row per name-detection model: the five the app carries, and the French download."""
     return [
-        Row(model, version, "", "addon", "model") for model, version in SPACY_MODEL_PINS.items()
+        Row(
+            model.key,
+            model.revision,
+            model.licence,
+            "bundle" if model.key in BUNDLED_NAME_MODELS else "addon",
+            "model",
+        )
+        for model in NAME_MODELS.values()
     ]
 
 
@@ -455,20 +458,10 @@ def expected(policy: Policy, root: Path = ROOT) -> list[Row]:
 
     *root* is the checkout the locks are read from; the tests point it at Bazel's runfiles.
     """
-    bundle = bundle_rows(root)
-    shipped = {row.component for row in bundle} | set(platform_pins(root))
-    addons = addon_rows(root / "requirements_addons_lock.txt", shipped)
-    locked = {row.component for row in addons}
-    addons += [
-        Row(name, version, "", "addon")
-        for name, version in addon_platform_pins(root).items()
-        if name not in shipped and name not in locked
-    ]
     return _sorted(
         [
-            *bundle,
+            *bundle_rows(root),
             *platform_rows(policy, root),
-            *addons,
             interpreter_row(root),
             *model_rows(),
             *spacy_rows(),
@@ -773,42 +766,6 @@ def environment_problems(
     return sorted(found)
 
 
-def resolved_distributions(report: Path) -> list[tuple[str, str]]:
-    """Return ``(normalised name, version)`` of what pip's ``--dry-run --report`` would install.
-
-    *report* is one report file, or a folder of them (``check_addon_resolution.py --report``
-    writes one per add-on and mode).
-    """
-    paths = sorted(report.glob("*.json")) if report.is_dir() else [report]
-    found: list[tuple[str, str]] = []
-    for path in paths:
-        document = json.loads(path.read_text(encoding="utf-8"))
-        for entry in document.get("install", []):
-            info = entry.get("metadata", {})
-            found.append((_normalise(info.get("name", "")), info.get("version", "")))
-    return found
-
-
-def resolved_problems(rows: Iterable[Row], distributions: Iterable[tuple[str, str]]) -> list[str]:
-    """Return one sentence per resolved distribution the inventory does not list.
-
-    The add-on lock is resolved on Linux, so a dependency that only exists on Windows or macOS
-    never appears in it.  This is the check that finds one: what pip would install on this OS
-    must be a ``bundle`` or ``addon`` row at that version.
-    """
-    listed = {row.component: row.version for row in rows if row.scope in ("bundle", "addon")}
-    found: list[str] = []
-    for name, version in distributions:
-        if name in _EXEMPT:
-            continue
-        wanted = listed.get(name)
-        if wanted is None:
-            found.append(f"{name}=={version} would be installed but is no bundle or add-on row")
-        elif wanted != version:
-            found.append(f"{name}=={version} would be installed, but the inventory lists {wanted}")
-    return sorted(set(found))
-
-
 def render(rows: Iterable[Row]) -> str:
     """Return the CSV text of *rows*."""
     buffer = io.StringIO()
@@ -998,19 +955,66 @@ def fetch_texts(
     policy: Policy,
     fetch_files: FetchFiles | None = None,
     hashes: dict[str, set[str]] | None = None,
+    fetch_model: FetchModelTexts | None = None,
 ) -> dict[str, dict[str, bytes]]:
-    """Return the license files of every locked wheel by text folder, writing nothing."""
+    """Return the license files of every wheel the app ships by text folder, writing nothing.
+
+    A name-detection model ships as a wheel of its own, pinned in ``domain/name_models.py``; the
+    other model files the app carries are loose files no wheel holds, so their texts are
+    hand-owned.
+    """
     fetch_files = fetch_files or _pypi_files
+    fetch_model = fetch_model or _model_wheel_texts
     hashes = hashes or {}
     collected: dict[str, dict[str, bytes]] = {}
     for row in rows:
-        if row.scope != "bundle" or row.kind != "package":
+        if row.scope != "bundle":
+            continue
+        if row.kind == "model":
+            if row.component in NAME_MODELS:
+                collected[row.component] = fetch_model(NAME_MODELS[row.component])
+            continue
+        if row.kind != "package":
             continue
         files = fetch_files(row.component, row.version)
         for platform in (DEFAULT_PLATFORM, *policy.variants.get(row.component, ())):
             entry = wheel_url(files, platform)
             collected[_text_folder(row.component, platform)] = _wheel_texts(row, entry, hashes)
     return collected
+
+
+def _model_wheel_texts(model: LocalModel) -> dict[str, bytes]:
+    """Download a model's pinned wheel, check its digest and return the licence files inside.
+
+    The model sits in a folder of the wheel's own (:attr:`LocalModel.archive_root`), so its texts
+    are named by what follows that folder: ``LICENSE``, ``LICENSES_SOURCES``.
+    """
+    (file,) = model.files
+    with tempfile.TemporaryDirectory(prefix="license-model-") as temporary:
+        wheel = Path(temporary) / file.name
+        with urllib.request.urlopen(model.url(file), timeout=300) as response:
+            wheel.write_bytes(response.read())
+        digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
+        if digest != file.sha256:
+            raise SystemExit(
+                f"{file.name} does not match the digest domain/name_models.py pins for "
+                f"{model.key} ({digest} != {file.sha256})"
+            )
+        return _archive_texts(wheel, model.archive_root)
+
+
+def _archive_texts(wheel: Path, root: str) -> dict[str, bytes]:
+    """Return the licence files inside *wheel*'s *root* folder, named relative to it."""
+    found: dict[str, bytes] = {}
+    prefix = f"{root}/"
+    with zipfile.ZipFile(wheel) as archive:
+        for entry in archive.namelist():
+            if not entry.startswith(prefix):
+                continue
+            name = entry[len(prefix) :]
+            if name.upper() in _LICENSE_NAMES or name.upper().startswith("LICENSES_"):
+                found[name] = archive.read(entry)
+    return found
 
 
 def write_texts(collected: dict[str, dict[str, bytes]], store: Path = STORE) -> None:
@@ -1149,6 +1153,81 @@ def _downloaded_wheel(row: Row, entry: dict, hashes: dict[str, set[str]]) -> Ite
         yield wheel
 
 
+def linked_crates(
+    row: Row,
+    policy: Policy,
+    fetch_files: FetchFiles | None = None,
+    hashes: dict[str, set[str]] | None = None,
+) -> set[rust_crates.Crate]:
+    """Return the Rust crates linked into *row*'s wheels, over all three platforms."""
+    files = (fetch_files or _pypi_files)(row.component, row.version)
+    crates: set[rust_crates.Crate] = set()
+    unlisted = False
+    for platform in (DEFAULT_PLATFORM, *OTHER_PLATFORMS):
+        try:
+            entry = wheel_url(files, platform)
+        except SystemExit:
+            continue
+        if entry["filename"].endswith("-none-any.whl"):
+            continue
+        with _downloaded_wheel(row, entry, hashes or {}) as wheel:
+            listed = rust_crates.sbom_crates(wheel)
+            unlisted = unlisted or (not listed and rust_crates.has_rust(wheel))
+            crates |= listed
+    if unlisted:
+        key = f"{row.component}@{row.version}"
+        if key not in policy.crates:
+            raise SystemExit(
+                f"{row.component} {row.version} is built from Rust and lists no crates: "
+                f'add [crates] "{key}" to tools/licenses/policy.toml'
+            )
+        crates |= {rust_crates.parse(spec) for spec in policy.crates[key]}
+    return crates
+
+
+def fetch_rust(
+    rows: Iterable[Row],
+    policy: Policy,
+    fetch_files: FetchFiles | None = None,
+    hashes: dict[str, set[str]] | None = None,
+    fetch_crate: FetchCrate | None = None,
+) -> tuple[dict[str, str], list[str]]:
+    """Return the crate texts by component, and a sentence per crate we must not ship."""
+    fetch_crate = fetch_crate or rust_crates.release
+    releases: dict[rust_crates.Crate, rust_crates.Release] = {}
+    texts: dict[str, str] = {}
+    found: list[str] = []
+    for row in rows:
+        if row.scope != "bundle" or row.kind != "package" or row.component in policy.not_frozen:
+            continue
+        crates = sorted(linked_crates(row, policy, fetch_files, hashes))
+        if not crates:
+            continue
+        for crate in crates:
+            if crate not in releases:
+                releases[crate] = fetch_crate(crate)
+            reason = refused_reason(releases[crate].license, policy)
+            if reason is not None:
+                license_text = releases[crate].license
+                found.append(
+                    f"{row.component} carries {crate.label}, which is {license_text} — {reason}"
+                )
+        texts[row.component] = rust_crates.render(
+            row.component, row.version, [(crate, releases[crate]) for crate in crates]
+        )
+    return texts, found
+
+
+def write_rust(texts: dict[str, str], store: Path = STORE) -> None:
+    """Rewrite ``rust/`` from *texts*."""
+    folder = store / "rust"
+    if folder.is_dir():
+        shutil.rmtree(folder)
+    for component, text in texts.items():
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{component}.txt").write_bytes(text.encode("utf-8"))
+
+
 def stamps(store: Path = STORE) -> list[Stamp]:
     """Return the stamps of the hand-owned folders under ``curated/``."""
     found: list[Stamp] = []
@@ -1178,6 +1257,9 @@ def texts_of(component: str, policy: Policy, store: Path = STORE) -> list[tuple[
                 entries.append(
                     (f"{stamp.folder.name}/{path.relative_to(stamp.folder)}", _read_text(path))
                 )
+    crates = store / "rust" / f"{component}.txt"
+    if crates.is_file():
+        entries.append(("Rust crates", _read_text(crates)))
     if component in policy.texts:
         entries.append(("LICENSE.txt", policy.texts[component].strip() + "\n"))
     return entries
@@ -1225,6 +1307,7 @@ def staged_problems(
     collected: dict[str, dict[str, bytes]],
     hashes: dict[str, set[str]],
     store: Path = STORE,
+    rust: dict[str, str] | None = None,
 ) -> tuple[str, list[str]]:
     """Return the heading and the problems the fetched texts bring, touching nothing in *store*.
 
@@ -1234,6 +1317,7 @@ def staged_problems(
     with tempfile.TemporaryDirectory(prefix="license-stage-") as temporary:
         staged = Path(temporary)
         write_texts(collected, staged)
+        write_rust(rust or {}, staged)
         if (store / "curated").is_dir():
             shutil.copytree(store / "curated", staged / "curated")
         found = copyleft_findings(rows, policy, staged)
@@ -1269,14 +1353,6 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="do not touch the network: fail when this environment holds an unlisted distribution",
     )
-    parser.add_argument(
-        "--check-resolved",
-        type=Path,
-        default=None,
-        metavar="REPORT",
-        help="do not touch the network: fail when a pip --dry-run --report file (or a folder of "
-        "them) holds a distribution that is no bundle or add-on row",
-    )
     arguments = parser.parse_args(argv)
 
     policy = load_policy(POLICY)
@@ -1298,17 +1374,6 @@ def main(argv: list[str] | None = None) -> int:
         print("Every installed distribution is a bundle or build row at its version")
         return 0
 
-    if arguments.check_resolved is not None:
-        rows = read_inventory(INVENTORY)
-        found = resolved_problems(rows, resolved_distributions(arguments.check_resolved))
-        if found:
-            print("A resolved install holds what the inventory does not list:", file=sys.stderr)
-            for problem in found:
-                print(f"  {problem}", file=sys.stderr)
-            return 1
-        print("Every resolved distribution is a bundle or add-on row at its version")
-        return 0
-
     rows = apply_policy(collect(expected(policy)), policy)
     found = problems(rows, policy)
     if found:
@@ -1319,7 +1384,13 @@ def main(argv: list[str] | None = None) -> int:
 
     hashes = lock_hashes(TEST_LOCK.read_text(encoding="utf-8"))
     collected = fetch_texts(rows, policy, hashes=hashes)
-    heading, found = staged_problems(rows, policy, collected, hashes)
+    rust, found = fetch_rust(rows, policy, hashes=hashes)
+    if found:
+        print("Denied licenses:", file=sys.stderr)
+        for problem in found:
+            print(f"  {problem}", file=sys.stderr)
+        return 1
+    heading, found = staged_problems(rows, policy, collected, hashes, rust=rust)
     if found:
         print(heading, file=sys.stderr)
         for problem in found:
@@ -1327,6 +1398,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     write_texts(collected, STORE)
+    write_rust(rust, STORE)
     write_inventory(rows, INVENTORY)
     write_compiled(rows, policy, STORE, ASSET_TXT, ASSET_LICENSE, LICENSE)
     write_asset(rows, ASSET_CSV)

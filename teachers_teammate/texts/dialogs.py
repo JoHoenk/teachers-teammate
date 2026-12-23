@@ -9,7 +9,6 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from ..domain.correction_prompts import NOTES_LIMIT
-from ..domain.local_models import READER_SIZE_LABEL
 from ..domain.ocr_engines import ENGINES
 from ..domain.output_files import FolderProblem
 from ..domain.requirements import MemoryShortfall
@@ -32,7 +31,6 @@ from .settings import (
     WHERE_ADDONS,
     WHERE_AI_MODELS,
     WHERE_PRIVACY,
-    WHERE_READING_MODELS,
     WHERE_RESULTS,
 )
 
@@ -54,11 +52,8 @@ TEXT_IN_INPUT_FOLDER = (
     "documents. Choose a different output folder."
 )
 
-#: Why a window stays open while a package is being installed.
-INSTALLATION_RUNNING = (
-    "An installation is still running. Please wait until it has finished — the new package "
-    "must be set up before the app can use it."
-)
+#: Why a window stays open while a model is being downloaded.
+INSTALLATION_RUNNING = "A download is still running. Please wait until it has finished."
 
 # ── Notices: what the app tells a teacher ─────────────────────────────────────
 
@@ -84,8 +79,7 @@ def text_recognition_changed_retired(name: str) -> Notice:
         "Text recognition changed",
         f"Your saved settings used {name} for text recognition. It was replaced by "
         "the built-in reader, which also reads pages on this computer without a "
-        f"server. Download it once under {WHERE_READING_MODELS} "
-        f"({READER_SIZE_LABEL}).",
+        "server.",
     )
 
 
@@ -347,25 +341,6 @@ def copy_failed(reason: str) -> Notice:
     return Notice("Copy", reason, NoticeKind.WARNING)
 
 
-def privacy_addon_installed() -> Notice:
-    """Tell the teacher that the Privacy add-on arrived and still needs a model."""
-    return Notice(
-        "Privacy Addon Installed",
-        "The Privacy add-on has been installed.\n\n"
-        f"Download a name detection model under {WHERE_ADDONS}\n"
-        "before using personal information removal.",
-    )
-
-
-def spacy_not_installed() -> Notice:
-    """Tell the teacher that a name detection model needs spaCy first."""
-    return Notice(
-        "spaCy not installed",
-        "spaCy must be installed before you can download a model.\n\n"
-        f"Install it under {WHERE_ADDONS} (Name detection) first.",
-    )
-
-
 def stage_warning(message: str) -> Notice:
     """Tell the teacher what a step warned about for one document."""
     return Notice("Stage Warning", message, NoticeKind.WARNING)
@@ -382,7 +357,7 @@ def cannot_close(reason: str) -> Notice:
 
 
 def installation_running() -> Notice:
-    """Tell the teacher that the window cannot close while a package is being installed."""
+    """Tell the teacher that the window cannot close while a model is being downloaded."""
     return cannot_close(INSTALLATION_RUNNING)
 
 
@@ -701,7 +676,7 @@ def restore_settings(*, applies_immediately: bool) -> Question:
             cancel(),
         ),
         informative=(
-            "Add-ons has no settings to restore: downloads and installs are not undone."
+            "Add-ons has no settings to restore: downloads are not undone."
             if applies_immediately
             else "The values on this page change now and are saved when you press OK."
         ),

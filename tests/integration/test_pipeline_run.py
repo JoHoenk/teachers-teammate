@@ -45,7 +45,7 @@ from teachers_teammate.infrastructure.file_discovery import FileDiscovery
 from teachers_teammate.application.ports import Corrector, NameHider
 from teachers_teammate.domain.anonymization import AnonymizationMap
 from teachers_teammate.infrastructure.speed_store import FileSpeedStore
-from teachers_teammate.infrastructure.onnx.store import ModelStore
+from teachers_teammate.infrastructure.model_files import ModelStore
 from teachers_teammate.application.run import RunBatch
 from teachers_teammate.infrastructure.state_repository import StateRepository
 from teachers_teammate.infrastructure.storage_root import document_stem, resolve_artifact_dir

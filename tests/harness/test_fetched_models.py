@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from teachers_teammate.domain.local_models import READER_MODELS
-from teachers_teammate.infrastructure.onnx.store import ModelStore
+from teachers_teammate.infrastructure.model_files import ModelStore
 from tests import conftest
 
 

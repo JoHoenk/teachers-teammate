@@ -29,10 +29,7 @@ from teachers_teammate.domain.model_listing import (
     ModelListing,
 )
 from teachers_teammate.domain.providers import PROVIDERS, ProviderInfo
-from teachers_teammate.infrastructure.providers._helpers import (
-    failed_listing,
-    import_guard,
-)
+from teachers_teammate.infrastructure.providers._helpers import failed_listing
 from teachers_teammate.messages import model_list_empty, model_list_no_key
 
 #: How the app names the service in a failure's sentence.
@@ -378,8 +375,8 @@ def create_chat_model(model: str, temperature: float, base_url: str, api_key: st
     *api_key* is the key the app holds (``""`` when it holds none).
     Retries (5) and the request timeout (120 s) are LangChain's defaults.
     """
-    with import_guard("langchain-mistralai"):
-        from langchain_mistralai import ChatMistralAI  # noqa: PLC0415
+    from langchain_mistralai import ChatMistralAI  # noqa: PLC0415
+
     return ChatMistralAI(
         model=model,
         temperature=temperature,

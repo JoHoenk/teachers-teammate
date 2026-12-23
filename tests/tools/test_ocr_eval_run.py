@@ -64,7 +64,7 @@ class FakeEngine:
         if isinstance(text, BaseException):
             raise text
         if text is None:
-            raise OCRError(Message(MessageKey.MODELS_NOT_DOWNLOADED))
+            raise OCRError(Message(MessageKey.APP_FILES_MISSING))
         return Answer(text=text, seconds=0.5, memory_mb=128)
 
 

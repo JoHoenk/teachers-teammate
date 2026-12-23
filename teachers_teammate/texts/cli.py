@@ -12,12 +12,6 @@ from collections.abc import Iterable, Sequence
 
 from ..domain.correction_prompts import NOTES_LIMIT
 from ..domain.data_location import DataFlow
-from ..domain.local_models import (
-    HUGGING_FACE_HOST,
-    PAGE_MODELS_SIZE_LABEL,
-    READER_DOWNLOAD_COMMAND,
-    READER_SIZE_LABEL,
-)
 from ..domain.ollama_discovery import OLLAMA_DOWNLOAD_URL
 from ..domain.requirements import IssueKind, RequirementIssue
 from . import app, privacy
@@ -80,19 +74,26 @@ HELP_PROOFREAD_TASK_TEXT = (
 HELP_OCR_MODEL = "Ollama OCR vision model."
 HELP_OCR_ENGINE = (
     "OCR engine: ollama (AI vision model through Ollama, default) or ppocr (the "
-    "built-in reader: no server, best on printed pages; download it first with "
-    "--download-reader). Online services are not offered: reading a page needs the "
-    "whole page, so personal information cannot be hidden first."
+    "built-in reader: no server, best on printed pages). Online services are not "
+    "offered: reading a page needs the whole page, so personal information cannot be "
+    "hidden first."
 )
-HELP_DOWNLOAD_READER = (
-    f"Download the built-in reader's model files once ({READER_SIZE_LABEL}, from "
-    f"{HUGGING_FACE_HOST}) and exit."
+#: What the retired ``--download-reader`` and ``--download-page-models`` say before they exit.
+NOTHING_TO_DOWNLOAD = (
+    "The built-in reader and the page models come with the app: there is nothing to download. "
+    "A source checkout fetches them with tools/build/fetch_models.py."
 )
-HELP_DOWNLOAD_PAGE_MODELS = (
-    "Download the page models of the automatic image preparation once "
-    f"({PAGE_MODELS_SIZE_LABEL}, from {HUGGING_FACE_HOST}) and exit. They turn sideways "
-    "pages and flatten curved ones; without them those two steps are skipped."
+HELP_DOWNLOAD_NAME_MODEL = (
+    "Download one name-detection model, then exit. The installed app already carries all "
+    "of them but the French one; a wheel install carries none."
 )
+
+
+def name_model_downloaded(model: str) -> str:
+    """Return what ``--download-name-model`` says once the model is in place."""
+    return f"The name-detection model '{model}' is downloaded."
+
+
 HELP_LANGUAGE = "Language passed to the OCR vision model."
 HELP_PREPROCESS_METHOD = (
     "Image preparation: auto (default; looks at each page and straightens, turns and "
@@ -122,8 +123,8 @@ HELP_CORRECTION = "Enable the LLM correction step (default)."
 HELP_NO_CORRECTION = "Skip the LLM correction step (DOCX is still created without column 2)."
 HELP_ANONYMIZATION = (
     "Anonymize PII (person names, emails, phone numbers) in OCR text before "
-    "sending to the correction LLM. Requires spacy and a language model: "
-    "pip install 'teachers_teammate[privacy]' && python -m spacy download en_core_web_sm"
+    "sending to the correction LLM. A name-detection model the app does not carry is "
+    "fetched with --download-name-model."
 )
 HELP_NO_ANONYMIZATION = "Disable PII anonymization before correction (default)."
 HELP_CORRECTION_MODEL_HEAD = "Correction LLM model name. Auto-selected per provider when omitted:"
@@ -198,13 +199,6 @@ LEAVES_COMPUTER = "  ! Data leaves this computer. Check that this is allowed for
 IGNORE_MEMORY_CHECK_HINT = "Use --ignore-memory-check to run anyway."
 
 
-#: What the download progress line calls the two downloads.
-READER = "the built-in reader"
-PAGE_MODELS = "the page models"
-READER_READY = "The built-in reader is ready."
-PAGE_MODELS_READY = "The page models are ready."
-
-
 def data_flow_lines(flow: DataFlow) -> list[str]:
     """Return the lines that tell a teacher where the documents of a run are processed."""
     lines = [DATA_FLOW_TITLE]
@@ -242,31 +236,23 @@ def timeout_out_of_range(seconds: int, low: int, high: int) -> str:
     return f"the timeout must be between {low} and {high} seconds, got {seconds}"
 
 
-_INSTALL_IN_APP = f"Install it in the app: {WHERE_ADDONS}"
-
-
-def _install_with_extra(extra: str) -> str:
-    """Return the hint to install it in the app, or from the wheel with its pip *extra*."""
-    return f'{_INSTALL_IN_APP}, or run: pip install "<wheel>[{extra}]"'
+_INSTALL_IN_APP = f"Download it in the app: {WHERE_ADDONS}"
 
 
 #: What the command line says for an issue whose hint does not depend on its data.
 _FIXED_HINTS: dict[IssueKind, str] = {
-    IssueKind.READER_MODEL_MISSING: f"Download it with: {READER_DOWNLOAD_COMMAND}",
     IssueKind.NOTHING_TO_READ: "Run again with --recognition, or queue files that have text.",
+    IssueKind.READER_MODEL_MISSING: (
+        "Install the app again, or from a source checkout run: python tools/build/fetch_models.py"
+    ),
     IssueKind.OLLAMA_NOT_RUNNING: "Start Ollama, then run again.",
     IssueKind.OLLAMA_NOT_FOUND: f"Install Ollama from {OLLAMA_DOWNLOAD_URL}, then run again.",
     IssueKind.OLLAMA_UNREACHABLE: (
         "Check that the server answers at the address of --ollama-url, then run again."
     ),
-    IssueKind.ADDON_RESTART_NEEDED: "Run the command again: the installation finishes at the start.",
     IssueKind.OUTPUT_IN_INPUT_FOLDER: (
         "Choose an output folder with -o/--output that is not the input folder."
     ),
-    IssueKind.PACKAGE_MISSING: _install_with_extra("llm"),
-    IssueKind.NAME_DETECTION_MISSING: _INSTALL_IN_APP,
-    IssueKind.PRIVACY_ADDON_MISSING: _install_with_extra("privacy"),
-    IssueKind.ADDONS_OUTDATED: _INSTALL_IN_APP,
 }
 
 
@@ -287,4 +273,9 @@ def cli_issue_hint(issue: RequirementIssue, *, env_key: str = "") -> str:
                 f"Set {env_key} in the environment, or save the key under {WHERE_ONLINE_SERVICES}."
             )
         return f"Save the key under {WHERE_ONLINE_SERVICES}."
+    if kind is IssueKind.NAME_DETECTION_MISSING:
+        commands = "; ".join(
+            f"teachers-teammate --download-name-model {model}" for model in issue.models
+        )
+        return f"{_INSTALL_IN_APP}, or run: {commands}" if commands else _INSTALL_IN_APP
     return _FIXED_HINTS.get(kind, "")

@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
+import ast
 from dataclasses import replace
 import os
 from pathlib import Path
 import tomllib
-from unittest.mock import patch
 import zipfile
 
 from teachers_teammate.texts import app as app_text
 from tools.build.make_version_resource import LEGAL_COPYRIGHT
-from tools.licenses import inventory, notice
+from tools.licenses import inventory, notice, rust_crates
 from tools.release import mirror_sources
 
 #: The license id in the DEP-5 spelling the Debian copyright uses, which is its own vocabulary.
@@ -49,24 +49,6 @@ def test_the_inventory_lists_exactly_what_the_locks_and_the_app_say() -> None:
     assert committed == expected, (
         "the inventory is out of date: run python tools/licenses/inventory.py"
     )
-
-
-def test_a_package_the_add_on_lock_and_the_platform_pins_share_is_one_row() -> None:
-    """
-    Given  a package that the add-on lock carries and the platform pins list again
-    When   the expected rows are worked out
-    Then   the package has one add-on row, at the lock's version
-    """
-    locked = next(
-        row
-        for row in inventory.expected(inventory.load_policy(), _ROOT)
-        if row.scope == "addon" and row.kind == "package"
-    )
-
-    with patch.object(inventory, "addon_platform_pins", return_value={locked.component: "0.0"}):
-        rows = inventory.expected(inventory.load_policy(), _ROOT)
-
-    assert [row.version for row in rows if row.component == locked.component] == [locked.version]
 
 
 def test_every_row_is_allowed_or_accepted() -> None:
@@ -186,6 +168,46 @@ def test_every_bundle_row_has_a_text() -> None:
         "no license text for these bundle rows: add the wheel's files, a folder under "
         "third_party_licenses/curated/ naming them, or a [text] entry in tools/licenses/policy.toml"
     )
+
+
+def test_every_crate_list_is_of_the_version_the_inventory_lists() -> None:
+    """
+    Given  the crate notices under rust/
+    When   each heading is held against the bundle rows
+    Then   each names a row at its version
+    """
+    versions = {row.component: row.version for row in _committed() if row.scope == "bundle"}
+    files = sorted((_STORE / "rust").glob("*.txt"))
+
+    headings = {path.stem: path.read_text(encoding="utf-8").splitlines()[0] for path in files}
+
+    assert headings, "no crate notices: run python tools/licenses/inventory.py"
+    assert headings == {
+        component: f"{rust_crates.HEADING}{component} {versions.get(component)}"
+        for component in headings
+    }
+
+
+def test_the_spec_leaves_out_what_the_policy_says_the_frozen_app_does() -> None:
+    """
+    Given  [not_frozen] in the policy and the build spec
+    When   the spec's excluded modules are read
+    Then   every such package is among them, so no crate is shipped without its notice
+    """
+    spec = _file("LICENSE_SPEC", "tools/build/teachers-teammate.spec").read_text(encoding="utf-8")
+    [excludes] = [
+        ast.literal_eval(node.value)
+        for node in ast.walk(ast.parse(spec))
+        if isinstance(node, ast.keyword) and node.arg == "excludes"
+    ]
+
+    kept = [
+        name
+        for name in inventory.load_policy().not_frozen
+        if name.replace("-", "_") not in excludes
+    ]
+
+    assert kept == []
 
 
 def test_every_curated_stamp_matches_its_rows() -> None:

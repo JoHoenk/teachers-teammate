@@ -538,7 +538,7 @@ def test_changing_the_language_updates_the_privacy_availability(
 def test_a_finished_download_enables_the_setting(main_window, driver, monkeypatch) -> None:
     """
     Given  a window whose model for the document language is not downloaded
-    When   a download finishes (packages_changed) and the model is there now
+    When   a download finishes (downloads_finished) and the model is there now
     Then   the setting is available without a restart
     """
     installed = {"yes": False}
@@ -551,7 +551,7 @@ def test_a_finished_download_enables_the_setting(main_window, driver, monkeypatc
     assert not driver.button(_handles.HIDE_NAMES_BOX).isEnabled()
 
     installed["yes"] = True
-    main_window._on_packages_changed()
+    main_window._on_downloads_finished()
 
     assert driver.button(_handles.HIDE_NAMES_BOX).isEnabled()
 
@@ -578,9 +578,7 @@ def test_a_round_of_installs_that_outlives_its_window_enables_the_setting(
     assert not driver.button(_handles.HIDE_NAMES_BOX).isEnabled()
 
     service = main_window._services.pages
-    round_ = InstallRound(
-        service.addons, service.anonymization, service.reader, service.ollama, None, main_window
-    )
+    round_ = InstallRound(service.addons, service.ollama, None, main_window)
     round_.finished.connect(main_window._on_install_round_finished)
     installed["yes"] = True
     round_.finished.emit(True)

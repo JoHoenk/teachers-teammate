@@ -285,7 +285,7 @@ class PrivacyPage(SettingsPageBase):
         """Look again at what is stored, and whether a run holds the deletion back."""
         self._stored.refresh()
 
-    def on_packages_changed(self) -> None:
+    def on_downloads_finished(self) -> None:
         self._rules.reload_models()
 
     def shutdown(self) -> None:

@@ -111,10 +111,6 @@ ABOUT = "aboutAction"
 
 # ── the Settings window ──────────────────────────────────────────────────────
 
-ADDONS_UPDATE_BANNER = "addonsUpdateBanner"
-"""The line that asks for the add-ons to be installed again; hidden while they are current."""
-ADDONS_UPDATE_BUTTON = "addonsUpdateButton"
-"""The button on that line; it waits while the round that installs them runs."""
 RESTORE_DEFAULTS_BUTTON = "restoreDefaultsButton"
 """*Restore defaults…*, beside OK and Cancel."""
 SCAN_PREVIEW_BUTTON = "scanPreviewButton"

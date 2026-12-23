@@ -9,10 +9,7 @@ if TYPE_CHECKING:
 
 from teachers_teammate.domain.model_listing import ModelListing
 from teachers_teammate.domain.providers import PROVIDERS
-from teachers_teammate.infrastructure.providers._helpers import (
-    checked_listing,
-    import_guard,
-)
+from teachers_teammate.infrastructure.providers._helpers import checked_listing
 
 PROVIDER = PROVIDERS["openai"]
 
@@ -21,7 +18,7 @@ _CHAT_PREFIXES = ("gpt-", "o1", "o3", "o4", "chatgpt-")
 
 
 def _fetch_chat_ids(api_key: str) -> list[str]:
-    # optional dep; lazy import to avoid startup ImportError when not installed
+    # Lazy: the SDK loads when a list is asked for, not when the app starts.
     from openai import OpenAI  # noqa: PLC0415
 
     all_ids = [m.id for m in OpenAI(api_key=api_key).models.list()]
@@ -43,6 +40,6 @@ def create(
 
     *api_key* is the key the app holds (``""`` when it holds none).
     """
-    with import_guard("langchain-openai"):
-        from langchain_openai import ChatOpenAI  # noqa: PLC0415
+    from langchain_openai import ChatOpenAI  # noqa: PLC0415
+
     return ChatOpenAI(model=model, temperature=temperature, api_key=api_key)

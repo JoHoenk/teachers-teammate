@@ -8,7 +8,7 @@ The window owns the wiring between pages, so the pages never know about each oth
 
 - **Computer profile:** edited on *This computer*, followed read-only by AI models and Add-ons.
 - **Local AI server address:** edited on *This computer*, followed by AI models and Add-ons.
-- **Packages changed:** a finished install on Add-ons makes every built page look again, and
+- **Models changed:** a finished download on Add-ons makes every built page look again, and
   is passed on to the main window.
 - **API keys:** one :class:`~._credentials.ApiKeyDrafts` for the whole window, shared by every
   page that shows a key.  A key is used right away, stored on OK, and put back by any other
@@ -121,9 +121,7 @@ class SettingsWindow(QDialog):
     #: The full ``OcrConfig`` to preview the image preparation with.
     preprocess_preview_requested = Signal(object)
     #: An install round on Add-ons finished (the main window refreshes its checks).
-    packages_changed = Signal()
-    #: An add-on (the built-in reader, GPU monitoring) was installed from a page.
-    addon_installed = Signal(str)
+    downloads_finished = Signal()
 
     def __init__(
         self,
@@ -323,13 +321,11 @@ class SettingsWindow(QDialog):
             page.set_speed_settings_provider(self._speed_settings)
             page.speed_measured.connect(self._on_speed_measured)
         elif isinstance(page, AddonsPage):
-            page.packages_changed.connect(self._on_packages_changed)
+            page.downloads_finished.connect(self._on_downloads_finished)
         elif isinstance(page, AiModelsPage):
-            page.addon_installed.connect(self.addon_installed.emit)
             page.speed_choices_changed.connect(self._on_speed_choices_changed)
         elif isinstance(page, ScanQualityPage):
             page.preview_requested.connect(self._on_preview_requested)
-            page.addon_installed.connect(self.addon_installed.emit)
 
     def _on_navigate(self, page: object, focus: str, preselect: list) -> None:
         if isinstance(page, SettingsPage):
@@ -373,10 +369,10 @@ class SettingsWindow(QDialog):
         if isinstance(models, AiModelsPage):
             models.refresh_speed()
 
-    def _on_packages_changed(self) -> None:
+    def _on_downloads_finished(self) -> None:
         for built in self._pages.values():
-            built.on_packages_changed()
-        self.packages_changed.emit()
+            built.on_downloads_finished()
+        self.downloads_finished.emit()
 
     def _on_preview_requested(self) -> None:
         """Build the whole ``OcrConfig`` -- method and model from AI models -- and pass it on."""

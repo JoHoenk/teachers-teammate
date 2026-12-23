@@ -1,6 +1,6 @@
 """The macro the app's wheel targets are written with.
 
-Everything a wheel of this package is — archive of the whole package, its extras, its entry
+Everything a wheel of this package is — archive of the whole package, its requirements, its entry
 points — is the same for the development build and the release build. Only the version differs,
 so ``app_wheel`` takes it as its argument.
 
@@ -34,10 +34,6 @@ def app_wheel(name, version, tags = []):
         extra_distinfo_files = {
             "//:LICENSE": "LICENSE",
             "//:NOTICE": "NOTICE",
-        },
-        extra_requires_files = {
-            "wheel_requires_llm.txt": "llm",
-            "wheel_requires_privacy.txt": "privacy",
         },
         license = "GPL-3.0-or-later",
         platform = "any",

@@ -96,10 +96,6 @@ class ProviderFacts(Protocol):
         """Return whether *provider* needs an API key the app has none of."""
         ...
 
-    def missing_provider_package(self, provider: str) -> str | None:
-        """Return the package *provider* needs but the app cannot import, else ``None``."""
-        ...
-
 
 class ProviderCatalogue(Protocol):
     """The models to choose from.
@@ -150,8 +146,8 @@ class ComparisonCandidates:
         """Ask again for the model lists :meth:`candidates` reads, where they have expired.
 
         Contacts the Ollama server of *config*, which also says what each of its models can do,
-        and the online providers whose key and package are there; a list that is still fresh
-        costs no request.  Never call it on the GUI thread.
+        and the online providers whose key is there; a list that is still fresh costs no
+        request.  Never call it on the GUI thread.
         """
         url = config.ollama_url
         installed = self._models.list_provider_models(OLLAMA_PROVIDER, base_url=url)
@@ -199,13 +195,11 @@ class ComparisonCandidates:
         ]
 
     def _online_providers(self) -> list[str]:
-        """Return the online providers the app can ask: their key and their package are there."""
+        """Return the online providers the app can ask: their key is there."""
         return [
             provider
             for provider in self._providers.list_providers()
-            if not is_self_hosted(provider)
-            and not self._providers.provider_key_missing(provider)
-            and not self._providers.missing_provider_package(provider)
+            if not is_self_hosted(provider) and not self._providers.provider_key_missing(provider)
         ]
 
     def _candidate(

@@ -842,6 +842,7 @@ class TeacherWalk(Walk):
         if self._table().selected_source_ids() != [image]:
             raise _Failed(f"the selection is {self._table().selected_source_ids()}")
         self._screenshot("check")
+        self._show_names()
 
     def _step_correct(self) -> None:
         """Type into the transcription and wait for the store to carry it."""

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 import sys
@@ -390,3 +391,61 @@ def test_a_volume_that_cannot_name_the_path_keeps_the_resolved_one(
     assert storage_root.document_stem(stored) == (
         f"tafel_{storage_root.compute_cache_key(str(stored.resolve()))}"
     )
+
+
+# ── the folders an earlier version installed add-on packages into ──────────
+
+
+def _retired_folders(monkeypatch, tmp_path: Path) -> Path:
+    """Point the app's data folder into *tmp_path* and fill in the old add-on folders."""
+    monkeypatch.setattr(storage_root, "_platform_dir", lambda kind: tmp_path / kind)
+    data = storage_root.app_data_folder()
+    for name in storage_root._RETIRED_ADDON_FOLDERS:
+        (data / name / "langchain_mistralai").mkdir(parents=True)
+    return data
+
+
+def test_the_add_on_folders_of_an_earlier_version_are_removed(monkeypatch, tmp_path: Path) -> None:
+    """
+    Given  a data folder holding the folders an earlier version installed add-on packages into,
+           and a folder of documents beside them
+    When   remove_retired_addon_folders() runs
+    Then   the four folders are gone, the documents stay, and it says how many it removed
+    """
+    data = _retired_folders(monkeypatch, tmp_path)
+    (data / "documents").mkdir()
+
+    removed = storage_root.remove_retired_addon_folders()
+
+    assert removed == 4
+    assert sorted(entry.name for entry in data.iterdir()) == ["documents"]
+
+
+def test_a_retired_folder_a_file_still_holds_is_left_for_the_next_start(
+    monkeypatch, tmp_path: Path, caplog
+) -> None:
+    """
+    Given  a retired folder holding a file that a helper mode of the old version still opened
+    When   remove_retired_addon_folders() runs, and runs again once the file is let go
+    Then   the first start logs it and removes the other three, and the next start removes it
+    """
+    data = _retired_folders(monkeypatch, tmp_path)
+    real_rmtree = storage_root.shutil.rmtree
+
+    def refuse_that_folder(path: str | Path) -> None:
+        if Path(path) == data / "packages":
+            raise OSError("in use")
+        real_rmtree(path)
+
+    monkeypatch.setattr(storage_root.shutil, "rmtree", refuse_that_folder)
+    with caplog.at_level(logging.WARNING):
+        removed = storage_root.remove_retired_addon_folders()
+
+    assert removed == 3
+    assert str(data / "packages") in caplog.text
+    assert (data / "packages").exists()
+
+    monkeypatch.setattr(storage_root.shutil, "rmtree", real_rmtree)
+
+    assert storage_root.remove_retired_addon_folders() == 1
+    assert not (data / "packages").exists()

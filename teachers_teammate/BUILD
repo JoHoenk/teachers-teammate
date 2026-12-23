@@ -28,7 +28,6 @@ _PKG_SRCS = [
 # domain/: pure business concepts, no import from any other layer.
 _DOMAIN_SRCS = [
     "domain/__init__.py",
-    "domain/addon_packages.py",
     "domain/anonymization.py",
     "domain/correction_policy.py",
     "domain/context_budget.py",
@@ -152,12 +151,7 @@ _TEXTS_SRCS = [
 # infrastructure/: concrete implementations; imports domain/ and the core modules.
 _INFRASTRUCTURE_SRCS = [
     "infrastructure/__init__.py",
-    "infrastructure/addon_folder.py",
-    "infrastructure/addon_imports.py",
     "infrastructure/addon_licenses.py",
-    "infrastructure/addon_list.py",
-    "infrastructure/addon_pip.py",
-    "infrastructure/addon_staging.py",
     "infrastructure/diagnostics.py",
     "infrastructure/anonymizer.py",
     "infrastructure/compare_store.py",
@@ -177,6 +171,7 @@ _INFRASTRUCTURE_SRCS = [
     "infrastructure/llm_factory.py",
     "infrastructure/logging_setup.py",
     "infrastructure/model_connections.py",
+    "infrastructure/model_files.py",
     "infrastructure/ocr_formats/__init__.py",
     "infrastructure/ocr_formats/chandra_html.py",
     "infrastructure/ocr_formats/filters.py",
@@ -192,9 +187,7 @@ _INFRASTRUCTURE_SRCS = [
     "infrastructure/ollama_stream.py",
     "infrastructure/onnx/__init__.py",
     "infrastructure/onnx/runner.py",
-    "infrastructure/onnx/store.py",
     "infrastructure/option_mark_store.py",
-    "infrastructure/pip_addons.py",
     "infrastructure/power.py",
     "infrastructure/qt_log.py",
     "infrastructure/ppocr/__init__.py",
@@ -408,7 +401,6 @@ _GUI_SRCS = [
     "gui/_model_item_delegate.py",
     "gui/_ocr_config_selector.py",
     "gui/_ollama_status_line.py",
-    "gui/_package_hint.py",
     "gui/_panel_values.py",
     "gui/_server_card.py",
     "gui/_settings_file.py",
@@ -487,9 +479,6 @@ _GUI_SRCS = [
     "gui/settings/addons/_install_status.py",
     "gui/settings/addons/_name_detection_tab.py",
     "gui/settings/addons/_ollama_models_tab.py",
-    "gui/settings/addons/_providers_tab.py",
-    "gui/settings/addons/_reading_models_tab.py",
-    "gui/settings/addons/_update_banner.py",
     "gui/setup/__init__.py",
     "gui/setup/_assistant.py",
     "gui/setup/_context.py",
@@ -509,7 +498,13 @@ _TYPED_DEPS_OCR = [
     "@ocr_test_dependencies//httpx:pkg",
     # keyring and PySide6: the credential store (infrastructure) reads the keychain and QSettings.
     "@ocr_test_dependencies//keyring:pkg",
+    # LangChain and one package per online service: every install carries them.
+    "@ocr_test_dependencies//langchain_anthropic:pkg",
+    "@ocr_test_dependencies//langchain_cohere:pkg",
     "@ocr_test_dependencies//langchain_core:pkg",
+    "@ocr_test_dependencies//langchain_google_genai:pkg",
+    "@ocr_test_dependencies//langchain_mistralai:pkg",
+    "@ocr_test_dependencies//langchain_openai:pkg",
     "@ocr_test_dependencies//lxml:pkg",
     "@ocr_test_dependencies//markdown_it_py:pkg",
     "@ocr_test_dependencies//numpy:pkg",
@@ -813,6 +808,51 @@ genrule(
     ]),
 )
 
+# The model files every install carries: the built-in reader's two sets and the page models'.
+# Sizes and hashes live only in domain/local_models.py, which place_models checks each file
+# against. The srcs name the downloads in that module's order, and the outs repeat the folder
+# each model lands in, because a genrule declares its outputs.
+genrule(
+    name = "wheel_models",
+    srcs = [
+        "@ppocr_small_det_onnx//file",
+        "@ppocr_small_det_yml//file",
+        "@ppocr_small_rec_onnx//file",
+        "@ppocr_small_rec_yml//file",
+        "@doc_ori_onnx//file",
+        "@doc_ori_yml//file",
+        "@uvdoc_onnx//file",
+        "@uvdoc_yml//file",
+    ],
+    outs = [
+        "_models/PP-OCRv6_small_det_onnx/28fe5895c24fd108c19eb3e8479f4ab385fbfc62/inference.onnx",
+        "_models/PP-OCRv6_small_det_onnx/28fe5895c24fd108c19eb3e8479f4ab385fbfc62/inference.yml",
+        "_models/PP-OCRv6_small_det_onnx/28fe5895c24fd108c19eb3e8479f4ab385fbfc62/.verified",
+        "_models/PP-OCRv6_small_rec_onnx/b8f84f0b80c529de40b4fbb3544b84fa7233a513/inference.onnx",
+        "_models/PP-OCRv6_small_rec_onnx/b8f84f0b80c529de40b4fbb3544b84fa7233a513/inference.yml",
+        "_models/PP-OCRv6_small_rec_onnx/b8f84f0b80c529de40b4fbb3544b84fa7233a513/.verified",
+        "_models/PP-LCNet_x1_0_doc_ori_onnx/7330ab7039123e46af2dc03154b9969aa412c61d/inference.onnx",
+        "_models/PP-LCNet_x1_0_doc_ori_onnx/7330ab7039123e46af2dc03154b9969aa412c61d/inference.yml",
+        "_models/PP-LCNet_x1_0_doc_ori_onnx/7330ab7039123e46af2dc03154b9969aa412c61d/.verified",
+        "_models/UVDoc_onnx/3bcf535371727d11e783101f79a504c68848aae3/inference.onnx",
+        "_models/UVDoc_onnx/3bcf535371727d11e783101f79a504c68848aae3/inference.yml",
+        "_models/UVDoc_onnx/3bcf535371727d11e783101f79a504c68848aae3/.verified",
+    ],
+    cmd = " ".join([
+        "$(execpath //tools/build:place_models)",
+        "$(RULEDIR)/_models",
+        "$(location @ppocr_small_det_onnx//file)",
+        "$(location @ppocr_small_det_yml//file)",
+        "$(location @ppocr_small_rec_onnx//file)",
+        "$(location @ppocr_small_rec_yml//file)",
+        "$(location @doc_ori_onnx//file)",
+        "$(location @doc_ori_yml//file)",
+        "$(location @uvdoc_onnx//file)",
+        "$(location @uvdoc_yml//file)",
+    ]),
+    tools = ["//tools/build:place_models"],
+)
+
 # What the wheel carries besides Python files: the assets the GUI loads and the help pages. An
 # explicit list, not a glob: assets/ also gets the generated .ico/.icns on a build machine.
 # (The license inventory copy and the licenses page are read by the Add-ons page and the About
@@ -826,6 +866,7 @@ filegroup(
         "assets/third_party_inventory.csv",
         "assets/third_party_licenses.txt",
         ":wheel_docs",
+        ":wheel_models",
     ],
 )
 
@@ -840,23 +881,16 @@ py_package(
     ],
 )
 
-# The wheel's Requires-Dist and Provides-Extra are generated from pyproject.toml's
-# [project.dependencies] and the user-facing [project.optional-dependencies] groups, so there is
+# The wheel's Requires-Dist is generated from pyproject.toml's [project.dependencies], so there is
 # a single source of truth for pip deps. `test` and `dev` are tooling and stay out.
 genrule(
     name = "wheel_requires",
     srcs = ["//:pyproject.toml"],
-    outs = [
-        "wheel_requires.txt",
-        "wheel_requires_llm.txt",
-        "wheel_requires_privacy.txt",
-    ],
+    outs = ["wheel_requires.txt"],
     cmd = " ".join([
         "$(execpath //tools/release:extract_wheel_requires)",
         "$(execpath //:pyproject.toml)",
         "$(execpath wheel_requires.txt)",
-        "--extra llm=$(execpath wheel_requires_llm.txt)",
-        "--extra privacy=$(execpath wheel_requires_privacy.txt)",
     ]),
     tools = ["//tools/release:extract_wheel_requires"],
 )

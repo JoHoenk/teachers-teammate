@@ -46,18 +46,20 @@ from ...application.ai_resources import (
     SetupPlan,
 )
 from ...application.correction_options import review_has_own_model
-from ...domain.anonymization import SECONDARY_MODEL_AUTO
+from ...domain.anonymization import (
+    SECONDARY_MODEL_AUTO,
+    SECONDARY_MODEL_NONE,
+    AnonymizerConfig,
+)
 from ...domain.data_location import DataLocation, StageLocation
 from ...domain.hardware_profile import HardwareProfileSetting, profile_setting
 from ...domain.install_item import InstallItem, InstallKind
 from ...domain.language import LANGUAGES
-from ...domain.local_models import PAGE_MODELS_ADDON_ID
 from ...domain.model_fit import DiskVerdict, Suitability
 from ...domain.ollama_address import normalize_ollama_url
 from ...domain.providers import is_self_hosted
 from ...domain.stages import Stage
 from ...settings_schema import DEFAULTS, normalize_saved_ollama_url
-from ...texts import addons as addon_text
 from ...texts import privacy as privacy_text
 from ...texts.models import compact_suitability_text, role_text
 from ...texts.privacy import short_place
@@ -112,8 +114,6 @@ from ...texts.setup import (
     PRIVACY_STAYS,
     PRIVACY_STAYS_NOTE,
     PRIVACY_TITLE,
-    PROOFREADING_INSTALL_NOW,
-    PROOFREADING_INSTALL_TOOLTIP,
     PROOFREADING_INTRO,
     PROOFREADING_LOCAL,
     PROOFREADING_MODEL,
@@ -124,11 +124,9 @@ from ...texts.setup import (
     PROOFREADING_REVIEW_KEPT,
     PROOFREADING_TITLE,
     PROOFREADING_USE_RECOMMENDED,
-    READER_NAME,
     SUGGESTION_CHECKING,
     SUGGESTION_UNKNOWN,
     SUMMARY_FAILED,
-    SUMMARY_INSTALLING,
     SUMMARY_LATER,
     SUMMARY_NO_DOWNLOADS,
     SUMMARY_OLLAMA_STOPPED,
@@ -161,7 +159,6 @@ from .._ollama_status_line import OllamaStatusLine
 from ..settings._ai_service_section import (
     PROOFREADING,
     AiServiceSection,
-    PackageOffer,
     Suggestions,
 )
 from ..settings._server_search_dialog import ServerSearchDialog
@@ -178,11 +175,6 @@ _BAR_STEPS = 1000
 #: Bytes in a gigabyte, for the pull progress the manager reports in bytes.
 _GB = 1_000_000_000.0
 _MB = 1_000_000.0
-#: The download rows the install round reports under a status of their own, not the pulling model.
-_OWN_PROGRESS_ROWS = {
-    addon_text.READER_PROGRESS_STATUS: READER_NAME,
-    addon_text.PAGE_MODELS_PROGRESS_STATUS: PAGE_MODELS_ADDON_ID,
-}
 
 
 def _fit_words(step: PlannedStep) -> str:
@@ -261,8 +253,8 @@ class SetupPage(QWizardPage):
     def shutdown(self) -> None:
         """Stop background work before the window is destroyed."""
 
-    def on_packages_changed(self) -> None:
-        """A package was installed: ask the service for its models again."""
+    def on_downloads_finished(self) -> None:
+        """A download finished: nothing on this page lists models."""
 
 
 def _heading(text: str) -> QLabel:
@@ -629,10 +621,10 @@ class ProofreadingPage(SetupPage):
         if self._section is not None:
             self._section.shutdown()
 
-    def on_packages_changed(self) -> None:
-        """A package was installed: ask the service for its models again."""
+    def on_downloads_finished(self) -> None:
+        """A model arrived: ask the service for its models again."""
         if self._section is not None:
-            self._section.on_packages_changed()
+            self._section.on_downloads_finished()
 
     # ── handlers ──────────────────────────────────────────────────────────────
 
@@ -655,11 +647,6 @@ class ProofreadingPage(SetupPage):
                 ollama_url=answers.ollama_url,
                 same_model_tip=False,
             ),
-            offer=PackageOffer(
-                open_downloads=self._install_package,
-                button_text=PROOFREADING_INSTALL_NOW,
-                button_tooltip=PROOFREADING_INSTALL_TOOLTIP,
-            ),
             key_drafts=self.assistant().key_drafts(),
             self_hosted=False,
             parent=self._online_holder,
@@ -667,18 +654,6 @@ class ProofreadingPage(SetupPage):
         section.load(self._context.settings)
         self._online_layout.addWidget(section)
         self._section = section
-
-    def _install_package(self, preselect: list[InstallItem], _parent: QWidget | None) -> None:
-        """Install the service's package right here, then ask it for its models."""
-        packages = [
-            pip_name
-            for entry in preselect
-            if entry.kind is InstallKind.PROVIDER
-            for pip_name in [self._context.ai.providers.missing_provider_package(entry.name)]
-            if pip_name
-        ]
-        if packages:
-            self.assistant().install_round().start(packages=packages)
 
     def _ask_for_suggestion(self) -> None:
         """Ask the setup plan which local model this computer would get, and show how it fits."""
@@ -893,8 +868,10 @@ class PrivacyPage(SetupPage):
         leaves = case is not PrivacyCase.THIS_COMPUTER
         self._sending.setVisible(leaves)
         self._stays.setVisible(not leaves)
-        detection = service.anonymizer_available(answers.language)
         model = service.spacy_model_for_language(answers.language)
+        # The language's own model, named: the multilingual stand-in does not count.
+        own = AnonymizerConfig(primary_model=model, secondary_model=SECONDARY_MODEL_NONE)
+        detection = service.anonymizer_available(answers.language, own)
         detection_text = (PRIVACY_HAS_DETECTION if detection else PRIVACY_NEEDS_DETECTION).format(
             language=answers.language, model=model
         )
@@ -944,7 +921,6 @@ class SummaryPage(SetupPage):
         # The downloads start here and the choices are settled: no Back from the next page, so
         # Set up cannot run twice.
         self.setCommitPage(True)
-        assistant.install_round().finished.connect(lambda _installed: self.completeChanged.emit())
         layout = self._content()
         self._headline = QLabel(SUMMARY_WORKING)
         self._headline.setWordWrap(True)
@@ -964,9 +940,6 @@ class SummaryPage(SetupPage):
         self._later = _note(SUMMARY_LATER)
         self._later.setVisible(False)
         layout.addWidget(self._later)
-        self._installing = _note(SUMMARY_INSTALLING)
-        self._installing.setVisible(False)
-        layout.addWidget(self._installing)
         layout.addStretch(1)
 
     def plan(self) -> SetupPlan | None:
@@ -989,14 +962,8 @@ class SummaryPage(SetupPage):
         self._task.submit(lambda: setup.plan_setup(answers, current), self._on_plan)
 
     def isComplete(self) -> bool:  # Qt override
-        """Return whether the setup was worked out and no install runs, so Set up can be pressed.
-
-        Set up hands the downloads to the install round; a round that still runs (the
-        Proofreading page's "Install now") would turn them down without a word.
-        """
-        busy = self.assistant().install_round().running()
-        self._installing.setVisible(busy)
-        return self._plan is not None and not busy
+        """Return whether the setup was worked out, so Set up can be pressed."""
+        return self._plan is not None
 
     def validatePage(self) -> bool:  # Qt override
         """Set up: store the keys, hand the result over and start the downloads."""
@@ -1134,8 +1101,8 @@ class DonePage(SetupPage):
         self._overall.setFormat(done_overall(rows.finished(), rows.total()))
         self._speed_waits.setVisible(rows.pending_models())
 
-    def on_packages_changed(self) -> None:
-        """A package arrived: the speed test may have a model it did not have before."""
+    def on_downloads_finished(self) -> None:
+        """A model arrived: the speed test may have something it did not have before."""
         if self._speed is not None:
             self._speed.refresh()
 
@@ -1280,8 +1247,8 @@ class _DownloadRows(QWidget):
     def error(self, message: str) -> None:
         """A pull failed; the manager names no model, so every running Ollama row says why.
 
-        Only Ollama pulls come through the manager: the reader's and the packages' rows are the
-        install round's, which reports its own failures by name.
+        Only Ollama pulls come through the manager: a name model's row is the install round's,
+        which reports its own failures by name.
         """
         for name, status in self._labels.items():
             if self._kinds.get(name) is not DownloadKind.OLLAMA_MODEL:
@@ -1293,15 +1260,13 @@ class _DownloadRows(QWidget):
                 status.setText(self._state[name])
         self.changed.emit()
 
-    def pull_progress(self, status: str, done: float, total: float) -> None:
+    def pull_progress(self, _status: str, done: float, total: float) -> None:
         """The running pull reports how far it is, in bytes.
 
         The signal carries a status text ("pulling sha256:…"), not the model, so the row is
         the one :meth:`started` named last.
         """
-        # The reader's and the page models' downloads report through the same signal, each under
-        # its own name.
-        name = _OWN_PROGRESS_ROWS.get(status, self._pulling)
+        name = self._pulling
         if name not in self._labels or not total:
             return
         self._fraction[name] = min(done / total, 1.0)
@@ -1378,9 +1343,6 @@ class _DownloadRows(QWidget):
 
 def _item_name(item: InstallItem) -> str:
     """Return the name of the setup plan's row for an install round item."""
-    if item.kind is InstallKind.PAGE_MODELS:
-        # The setup plan's row is named by the add-on id, not by the round's item.
-        return PAGE_MODELS_ADDON_ID
     return item.name
 
 

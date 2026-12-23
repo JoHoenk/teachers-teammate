@@ -21,7 +21,6 @@ from teachers_teammate.composition import (
 )
 from teachers_teammate.application.documents import DocumentCommands
 from teachers_teammate.application.ports import (
-    AddonPackages,
     HardwareProbe,
     OllamaProgram,
     OllamaServer,
@@ -34,7 +33,7 @@ from teachers_teammate.domain.teacher_work import TeacherWork, text_identity
 from teachers_teammate.infrastructure.document_store import FileDocumentStore
 from teachers_teammate.infrastructure.input_files import InputFiles
 from teachers_teammate.domain.text import text_of
-from teachers_teammate.infrastructure.onnx.store import ModelStore
+from teachers_teammate.infrastructure.model_files import ModelStore
 from teachers_teammate.infrastructure.preview_image_store import PreviewImageStore
 from teachers_teammate.infrastructure.state_repository import (
     StateRepository,
@@ -88,13 +87,12 @@ def _make_svc(  # one keyword per part a test replaces
     ollama: OllamaServer | None = None,
     program: OllamaProgram | None = None,
     server_discovery: ServerDiscovery | None = None,
-    addons: AddonPackages | None = None,
 ) -> AppServices:
     """Return the services over a computer nothing is probed from unless a test scripts one."""
     return _build_services(
         inputs=inputs or _input_reader_of(),
         result_cache=result_cache or FakeResultCache(_empty_store()),
-        files=FileParts(models=model_store or _DEFAULT_STORE, addons=addons),
+        files=FileParts(models=model_store or _DEFAULT_STORE),
         hardware=hardware if hardware is not None else FakeHardwareProbe(),
         ollama=OllamaParts(
             server=ollama,

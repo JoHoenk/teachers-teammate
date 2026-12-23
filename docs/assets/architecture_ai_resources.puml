@@ -59,9 +59,9 @@ rectangle "AI resources — application layer" as Ai #E8F5E9 {
   rectangle "**AI resources API** — one part per question\nservers · providers · offers\ndownloads · advice · speed · setup" <<API>> as API
 
   component "**Servers**\na snapshot per address\ncapabilities · activity\npull · unload · start\ndiscovery on request" as Servers
-  component "**Providers**\ndeclarations · key · package\nmodel lists\nconnection check\nmodel for a task" as Providers
+  component "**Providers**\ndeclarations · key\nmodel lists\nconnection check\nmodel for a task" as Providers
   component "**Offers**\nthe AI services a picker lists\ngrouped by where they run\nwhat each still needs" as Offers
-  component "**Downloads**\nreader and page model files\nadd-on packages\nname models" as Downloads
+  component "**Downloads**\nname models\nwhat each still needs" as Downloads
   component "**Advice**\nthis computer, probed once\nfit and ratings\nfirst models\ncontext window" as Advice
   component "**Speed**\nthe test, through the engines\nestimates from tests\nand run samples" as Speed
   component "**Setup plan**\nanswers + facts →\nsettings · rows · downloads" as Setup
@@ -74,8 +74,7 @@ rectangle "AI resources — application layer" as Ai #E8F5E9 {
     rectangle "**ServerDiscovery**\naddresses nearby" <<port>> as PDiscovery
     rectangle "**Locality**\nthis computer · WSL" <<port>> as PLocality
     rectangle "**ProviderPlugins**\ndeclarations · models\nkey check" <<port>> as PProviders
-    rectangle "**ModelFiles**\nfolder · missing\nbundled · download" <<port>> as PFiles
-    rectangle "**AddonPackages**\nstate · install · update" <<port>> as PAddons
+    rectangle "**ModelFiles**\nmissing" <<port>> as PFiles
     rectangle "**NameModels**\ninstalled · install" <<port>> as PNames
     rectangle "**HardwareProbe**\ncards · memory · usage" <<port>> as PHardware
     rectangle "**SpeedStore**\nmeasurements · samples" <<port>> as PSpeed
@@ -121,7 +120,6 @@ Servers --> PDiscovery
 Servers --> PLocality
 Providers --> PProviders
 Downloads --> PFiles
-Downloads --> PAddons
 Downloads --> PNames
 Advice --> PHardware
 Speed --> PSpeed
@@ -136,7 +134,6 @@ rectangle "Infrastructure layer — adapters" as Infra #FBE9E7 {
   component "**host names · WSL**" as ALocality
   component "**provider plug-ins**" as AProviders
   component "**model store**" as AFiles
-  component "**add-on folder · pip**" as AAddons
   component "**spaCy models**" as ANames
   component "**GPU detector**" as AHardware
   component "**speed store**" as ASpeed
@@ -148,7 +145,6 @@ PDiscovery <|.. ADiscovery
 PLocality <|.. ALocality
 PProviders <|.. AProviders
 PFiles <|.. AFiles
-PAddons <|.. AAddons
 PNames <|.. ANames
 PHardware <|.. AHardware
 PSpeed <|.. ASpeed
@@ -156,8 +152,8 @@ PSpeed <|.. ASpeed
 node "**Ollama server(s)**" as NOllama
 node "**OS**\nprograms · GPU tools\nnetwork names" as NOs
 cloud "**Online AI services**" as NVendors
-cloud "**Download sources**\nHugging Face · PyPI\nGitHub" as NDownloads
-database "**App data**\nmodels/ · packages/" as DApp
+cloud "**Download sources**\nGitHub" as NDownloads
+database "**App data**\nmodels/" as DApp
 database "**Data root**\nspeed/" as DData
 
 AOllama --> NOllama
@@ -168,8 +164,6 @@ AHardware --> NOs
 AProviders --> NVendors
 AFiles --> NDownloads
 AFiles --> DApp
-AAddons --> NDownloads
-AAddons --> DApp
 ANames --> NDownloads
 ANames --> DApp
 ASpeed --> DData

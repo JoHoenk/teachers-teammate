@@ -1,7 +1,7 @@
 name: Build environment
 description: >-
-  The venv the bundle build, the tests and the weekly add-on check share: one recipe,
-  tools/build/make_venv.py, so they cannot drift.
+  The venv the bundle build and the tests share: one recipe, tools/build/make_venv.py, so
+  they cannot drift.
 
 # The caller checks out first and runs actions/setup-python with python-version-file:
 # .python-version. The venv's script folder goes on the PATH, so later steps find its python.

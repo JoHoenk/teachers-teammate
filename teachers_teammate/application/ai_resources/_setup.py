@@ -23,13 +23,7 @@ from typing import Any
 from ...domain.anonymization import SECONDARY_MODEL_AUTO
 from ...domain.data_location import STAGE_ANONYMIZATION
 from ...domain.hardware_profile import HardwareProfile, profile_setting
-from ...domain.local_models import (
-    PAGE_MODELS_ADDON_ID,
-    PAGE_MODELS_SIZE_GB,
-    PRIVACY_ADDON_ID,
-    READER_MODEL_NAME,
-    READER_SIZE_GB,
-)
+from ...domain.local_models import READER_MODEL_NAME
 from ...domain.model_catalog import OLLAMA_CATALOG, ModelCategory, find_spec
 from ...domain.model_fit import (
     DiskVerdict,
@@ -43,17 +37,17 @@ from ...domain.model_fit import (
     writing_picks,
 )
 from ...domain.model_tags import normalize_tag
+from ...domain.name_models import NAME_MODELS
 from ...domain.ocr_engines import EngineInfo, engine_info, replacement_of
 from ...domain.ollama_address import ServerLocator
 from ...domain.ollama_discovery import OllamaState
 from ...domain.performance_estimate import SpeedBand
 from ...domain.providers import OLLAMA_PROVIDER, is_self_hosted
 from ...domain.stages import Stage
-from ...settings_schema import DEFAULTS, normalize_preprocess_method
+from ...settings_schema import DEFAULTS
 from ..anonymization import AnonymizationService
 from ..correction_options import review_has_own_model
 from ._advice import ModelRecommendationService
-from ._downloads import AddonService, ReaderService
 from ._providers import ProviderService
 from ._servers import OllamaServerService
 
@@ -150,21 +144,12 @@ class SetupFacts:
     free_disk_gb: float | None
     #: "Remove personal info" is ticked in the main window right now.
     removal_on: bool
-    #: Name detection can run for the document language right now.
-    name_detection: bool
-    spacy_installed: bool
     #: The spaCy model the document language needs.
     spacy_model: str
-    #: pip name of the online provider's package, or ``""`` when nothing is missing.
-    missing_package: str
     #: The spaCy models that are downloaded (for the extra language's model).
     installed_spacy_models: frozenset[str] = frozenset()
     #: The spaCy model of this computer's language, or ``""`` when it is not known.
     system_spacy_model: str = ""
-    #: The built-in reader's model files are downloaded.
-    reader_installed: bool = False
-    #: The page models (turn and flatten) of the automatic image preparation are downloaded.
-    page_models_installed: bool = False
 
 
 @dataclass(frozen=True)
@@ -232,10 +217,7 @@ def build_model_choices(
 class DownloadKind(StrEnum):
     """What a planned download is."""
 
-    PACKAGE = "package"
     SPACY_MODEL = "spacy_model"
-    READER_MODEL = "reader_model"
-    PAGE_MODELS = "page_models"
     OLLAMA_MODEL = "ollama_model"
 
 
@@ -244,7 +226,7 @@ class PlannedDownload:
     """One download the install round runs."""
 
     kind: DownloadKind
-    #: pip package, spaCy model, the reader's id (``ppocr``), ``page_models`` or Ollama tag.
+    #: spaCy model or Ollama tag.
     name: str
     #: The stage that needs it: ``"ocr"``, ``"correction"`` or ``"anonymization"``.
     stage: str
@@ -405,13 +387,13 @@ def _reading_plan(
         return {}, [], ""
     reader = _engine_with_files(current)
     if reader is not None:
-        # A reader that is chosen is kept like any working choice (its files are downloaded
-        # when they are missing); the assistant never proposes to switch to the reader.
+        # A reader that is chosen is kept like any working choice (every install carries its
+        # model files); the assistant never proposes to switch to the reader.
         step = PlannedStep(
             stage=Stage.OCR,
             provider=reader.id,
             model=READER_MODEL_NAME,
-            installed=facts.reader_installed,
+            installed=True,
             kept=True,
         )
         return {}, [step], ""
@@ -523,7 +505,7 @@ def _names_plan(
         stage=STAGE_ANONYMIZATION,
         provider="",
         model=facts.spacy_model,
-        installed=facts.name_detection,
+        installed=facts.spacy_model in facts.installed_spacy_models,
         view_only=not removal,
     )
     extra = extra_names_model(answers, facts)
@@ -533,6 +515,12 @@ def _names_plan(
     automatic = extra == facts.system_spacy_model and saved == SECONDARY_MODEL_AUTO
     chosen = SECONDARY_MODEL_AUTO if automatic else extra
     return {"anonymizer_secondary_model": chosen}, batch, [step], True
+
+
+def _name_model_gb(model: str) -> float | None:
+    """Return the download size (GB) of the name-detection model *model*, or ``None``."""
+    pinned = NAME_MODELS.get(model)
+    return None if pinned is None else pinned.size / 1_000_000_000
 
 
 def extra_names_model(answers: SetupAnswers, facts: SetupFacts) -> str:
@@ -547,62 +535,12 @@ def _downloads_plan(
     names_wanted: bool,
     extra_models: Sequence[str] = (),
     reading_tag: str,
-    reader: EngineInfo | None,
-    page_models_needed: bool,
     correction_model: str,
     place: ProofreadingPlace,
 ) -> list[PlannedDownload]:
     """Return the downloads in the order the install round runs them."""
     local_proofreading = place is ProofreadingPlace.LOCAL
-    downloads: list[PlannedDownload] = []
-    # The online service's package is only needed when proofreading goes there.
-    if facts.missing_package and place is ProofreadingPlace.ONLINE:
-        downloads.append(
-            PlannedDownload(
-                kind=DownloadKind.PACKAGE, name=facts.missing_package, stage=Stage.CORRECTION
-            )
-        )
-    wanted_models = [facts.spacy_model, *extra_models] if names_wanted else []
-    missing_models = [
-        model
-        for model in wanted_models
-        if (
-            not facts.name_detection
-            if model == facts.spacy_model
-            else model not in facts.installed_spacy_models
-        )
-    ]
-    if missing_models and not facts.spacy_installed:
-        downloads.append(
-            PlannedDownload(kind=DownloadKind.PACKAGE, name="spacy", stage=STAGE_ANONYMIZATION)
-        )
-    for model in missing_models:
-        downloads.append(
-            PlannedDownload(
-                kind=DownloadKind.SPACY_MODEL,
-                name=model,
-                stage=STAGE_ANONYMIZATION,
-                extra=model != facts.spacy_model,
-            )
-        )
-    if reader is not None and not facts.reader_installed:
-        downloads.append(
-            PlannedDownload(
-                kind=DownloadKind.READER_MODEL,
-                name=reader.id,
-                stage=Stage.OCR,
-                size_gb=READER_SIZE_GB,
-            )
-        )
-    if page_models_needed and not facts.page_models_installed:
-        downloads.append(
-            PlannedDownload(
-                kind=DownloadKind.PAGE_MODELS,
-                name=PAGE_MODELS_ADDON_ID,
-                stage=Stage.OCR,
-                size_gb=PAGE_MODELS_SIZE_GB,
-            )
-        )
+    downloads = _name_model_downloads(facts, names_wanted=names_wanted, extra_models=extra_models)
     proposed = [(reading_tag, Stage.OCR)]
     if local_proofreading:
         proposed.append((correction_model, Stage.CORRECTION))
@@ -622,6 +560,24 @@ def _downloads_plan(
             )
         )
     return downloads
+
+
+def _name_model_downloads(
+    facts: SetupFacts, *, names_wanted: bool, extra_models: Sequence[str]
+) -> list[PlannedDownload]:
+    """Return the name-model files a plan installs, in their order."""
+    wanted = [facts.spacy_model, *extra_models] if names_wanted else []
+    missing = [model for model in wanted if model not in facts.installed_spacy_models]
+    return [
+        PlannedDownload(
+            kind=DownloadKind.SPACY_MODEL,
+            name=model,
+            stage=STAGE_ANONYMIZATION,
+            size_gb=_name_model_gb(model),
+            extra=model != facts.spacy_model,
+        )
+        for model in missing
+    ]
 
 
 def build_setup_plan(
@@ -680,19 +636,10 @@ def build_setup_plan(
         names_wanted=names_wanted,
         extra_models=[extra_names_model(answers, facts)] if names_settings else [],
         reading_tag=reading_tag,
-        reader=(_engine_with_files(current) if answers.hand_in is HandIn.HANDWRITTEN else None),
-        page_models_needed=(
-            answers.hand_in is HandIn.HANDWRITTEN
-            and normalize_preprocess_method(_current(current, "preprocess_method")) == "auto"
-        ),
         correction_model=model,
         place=place,
     )
-    needed_gb = sum(
-        download.size_gb or 0.0
-        for download in downloads
-        if download.kind is DownloadKind.OLLAMA_MODEL and download.possible
-    )
+    needed_gb = _needed_gb(downloads)
     return SetupPlan(
         settings=settings,
         batch=batch,
@@ -703,6 +650,15 @@ def build_setup_plan(
         display_anonymized=True if answers.hide_names else None,
         needed_gb=needed_gb,
         free_disk_gb=facts.free_disk_gb,
+    )
+
+
+def _needed_gb(downloads: Sequence[PlannedDownload]) -> float:
+    """Return the gigabytes the Ollama models of *downloads* still need."""
+    return sum(
+        download.size_gb or 0.0
+        for download in downloads
+        if download.kind is DownloadKind.OLLAMA_MODEL and download.possible
     )
 
 
@@ -731,8 +687,6 @@ class SetupService:
         providers: ProviderService,
         recommendations: ModelRecommendationService,
         anonymization: AnonymizationService,
-        reader: ReaderService,
-        addons: AddonService,
         computer: ThisComputer,
     ) -> None:
         self._ollama = ollama
@@ -740,8 +694,6 @@ class SetupService:
         self._providers = providers
         self._recommendations = recommendations
         self._anonymization = anonymization
-        self._reader = reader
-        self._addons = addons
 
     # ── What the setup plan needs to know ─────────────────────────────────
 
@@ -767,18 +719,9 @@ class SetupService:
             installed_tags=(frozenset(self._ollama.snapshot(url).tags) if running else frozenset()),
             free_disk_gb=self._ollama.free_disk_gb() if local else None,
             removal_on=bool(current.get("anonymization_enabled")),
-            name_detection=self._anonymization.anonymizer_available(answers.language),
-            spacy_installed=self._addons.is_addon_available(PRIVACY_ADDON_ID),
             spacy_model=self._anonymization.spacy_model_for_language(answers.language),
             installed_spacy_models=frozenset(self._anonymization.list_installed_spacy_models()),
             system_spacy_model=self._anonymization.system_spacy_model() or "",
-            reader_installed=self._reader.reader_installed(),
-            page_models_installed=self._reader.page_models_installed(),
-            missing_package=(
-                self._providers.missing_provider_package(answers.online_choice[0]) or ""
-                if answers.proofreading is ProofreadingPlace.ONLINE
-                else ""
-            ),
         )
 
     def system_language(self) -> str | None:

@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 
 from ...domain.page_preparation import PreparationRecipe, PreparedPage
 from ...domain.setting_values import PreprocessMethod
-from ..onnx.store import ModelStore
+from ..model_files import ModelStore
 from .auto import auto_steps
 from .steps import Step, StepPipeline
 

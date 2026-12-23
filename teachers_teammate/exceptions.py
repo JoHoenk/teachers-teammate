@@ -218,9 +218,10 @@ class StorageResolutionError(RuntimeError):
 
 
 class ProviderNotAvailableError(RuntimeError):
-    """Raised when a required provider package is not installed or cannot be loaded.
+    """Raised when a provider's module or spaCy cannot be loaded.
 
-    ``str(exc)`` contains a human-readable message including pip install instructions.
+    Every package ships with the app, so ``str(exc)`` tells the teacher to install the app
+    again, not to install a package.
     """
 
 
@@ -246,24 +247,6 @@ class RecognitionSwitchedOffError(PipelineInputError):
     :exc:`PipelineInputError`, so a caller that does not know about skipping still treats the
     file as one that cannot be used.
     """
-
-
-class AddonInstallError(RuntimeError):
-    """An add-on install failed; it carries the :class:`~teachers_teammate.messages.Message` why."""
-
-
-class AddonUpdateError(RuntimeError):
-    """Updating the add-ons failed for some of them; *errors* pairs a requirement with its error.
-
-    *gone* lists the requirements whose old copy was removed from the add-on folder.
-    """
-
-    def __init__(
-        self, errors: list[tuple[str, RuntimeError]], gone: list[str] | None = None
-    ) -> None:
-        super().__init__("; ".join(f"{requirement}: {error}" for requirement, error in errors))
-        self.errors = errors
-        self.gone = gone or []
 
 
 class ReleaseFeedError(RuntimeError):

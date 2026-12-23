@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Run the frozen app the build just made, and say why when it fails.
 
-The bundle's checks (the smoke test, the add-on test, the update banner, the walkthrough) all start
-the same executable and read the same kind of result file.  Where that executable is, how a window
-is given to it on Linux, and what to print when it fails are written here once, for the three
+The bundle's checks (the smoke test, the update banner, the walkthrough) all start the same
+executable and read the same kind of result file.  Where that executable is, how a window is
+given to it on Linux, and what to print when it fails are written here once, for the three
 systems, instead of in a step per system and check.
 
 Usage (from the repository root, after ``tools/build/build_standalone.py``):
@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable, Mapping, Sequence
+import io
 import os
 from pathlib import Path
 import subprocess
@@ -87,6 +88,10 @@ def run_bundle(
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the bundle as the command line says."""
+    # Windows default console encoding (cp1252) cannot represent the arrows and
+    # other Unicode the result file holds.  Force UTF-8 so the output is readable.
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--result", type=Path, required=True, help="the file the app writes")
     parser.add_argument("--display", choices=DISPLAYS, default="offscreen")

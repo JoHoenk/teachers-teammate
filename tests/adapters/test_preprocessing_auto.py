@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 import pytest
 
-from teachers_teammate.infrastructure.onnx.store import ModelStore
+from teachers_teammate.infrastructure.model_files import ModelStore
 from teachers_teammate.infrastructure.preprocessing import auto
 from teachers_teammate.infrastructure.preprocessing.page_models import PageModels
 from teachers_teammate.infrastructure.preprocessing.steps import StepContext, StepResult
@@ -290,34 +290,34 @@ def test_without_the_page_models_turn_and_flatten_leave_the_page_and_say_why(
     tmp_path: Path,
 ) -> None:
     """
-    Given  a photo that needs flattening (curved) and no page models downloaded
+    Given  a photo that needs flattening (curved) and no page model files
     When   the automatic steps run
-    Then   `turn` and `flatten` do not act, and both say the page models are not downloaded
+    Then   `turn` and `flatten` do not act, and both say the app's page model files are missing
     """
     _result, answers = _run(pictures.curved_photo(), tmp_path)
 
     for name in ("turn", "flatten"):
         assert not answers[name].acted
-        assert "page models not downloaded" in answers[name].reason
+        assert "page model files are missing" in answers[name].reason
 
 
 def test_missing_page_models_are_logged_once_per_run_not_per_page(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     """
-    Given  one list of automatic steps without page models, used for three pages
+    Given  one list of automatic steps without page model files, used for three pages
     When   the three pages run through it
-    Then   the skipped turn and flatten are logged once at info level
+    Then   the skipped turn and flatten are logged once, as one warning
     """
     steps = auto.auto_steps("ppocr", ModelStore(tmp_path / "no_models"))
-    with caplog.at_level(logging.INFO):
+    with caplog.at_level(logging.WARNING):
         for _ in range(3):
             ctx = StepContext(camera_tags=True)
             image: Any = pictures.text_page()
             for step in steps:
                 image = step.apply(image, ctx).image
 
-    notes = [r for r in caplog.records if "page models not downloaded" in r.getMessage()]
+    notes = [r for r in caplog.records if "page model files" in r.getMessage()]
     assert len(notes) == 1
 
 

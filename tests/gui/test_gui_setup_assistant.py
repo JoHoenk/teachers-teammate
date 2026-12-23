@@ -231,10 +231,9 @@ def test_set_up_stores_the_keys_once(qtbot, keyring, no_keys, monkeypatch) -> No
 
 def test_set_up_starts_the_downloads_by_kind(qtbot, keyring, no_keys, monkeypatch) -> None:
     """
-    Given  a plan with a package, a name-detection model, the built-in reader, the page models
-           and an Ollama model
+    Given  a plan with a name-detection model and an Ollama model
     When   Set up is pressed
-    Then   the round gets one list per kind, so pip, spaCy, the reader, the page models and the pulls run in order
+    Then   the round gets one list per kind, so the model download and the pulls run in order
     """
     service = SetupAppService()
     assistant = _assistant(qtbot, _context(service, correction_provider="openai"))
@@ -244,10 +243,7 @@ def test_set_up_starts_the_downloads_by_kind(qtbot, keyring, no_keys, monkeypatc
     )
     plan = _plan(assistant, service)
     downloads = (
-        _download(DownloadKind.PACKAGE, "langchain-openai"),
         _download(DownloadKind.SPACY_MODEL, "de_core_news_sm"),
-        _download(DownloadKind.READER_MODEL, "ppocr"),
-        _download(DownloadKind.PAGE_MODELS, "page_models"),
         _download(DownloadKind.OLLAMA_MODEL, "qwen3:8b"),
     )
 
@@ -255,10 +251,7 @@ def test_set_up_starts_the_downloads_by_kind(qtbot, keyring, no_keys, monkeypatc
 
     assert started == [
         {
-            "packages": ["langchain-openai"],
             "spacy_models": ["de_core_news_sm"],
-            "reader": True,
-            "page_models": True,
             "ollama_models": ["qwen3:8b"],
             "ollama_url": plan.settings.get("ollama_url", DEFAULTS["ollama_url"]),
         }
@@ -449,23 +442,6 @@ def test_set_up_marks_the_assistant_as_committed(qtbot, keyring, no_keys) -> Non
     assert assistant.is_committed()
 
 
-def test_set_up_waits_for_a_running_install(qtbot, monkeypatch) -> None:
-    """
-    Given  a plan, and an install round that still runs (the "Install now" of a service)
-    When   the summary page is asked whether Set up can be pressed
-    Then   it cannot until the round has finished, so no download is turned down unseen
-    """
-    service = SetupAppService()
-    assistant = _assistant(qtbot, _context(service))
-    summary = assistant._pages[SetupPageId.SUMMARY]
-    _plan(assistant, service)
-    round_ = assistant.install_round()
-    monkeypatch.setattr(round_, "running", lambda: True)
-    assert not summary.isComplete()
-    monkeypatch.setattr(round_, "running", lambda: False)
-    assert summary.isComplete()
-
-
 def test_a_finished_round_asks_every_page_again(qtbot, keyring, no_keys, monkeypatch) -> None:
     """
     Given  an assistant whose pages list models
@@ -475,7 +451,7 @@ def test_a_finished_round_asks_every_page_again(qtbot, keyring, no_keys, monkeyp
     assistant = _assistant(qtbot, _context(SetupAppService()))
     asked: list[SetupPageId] = []
     for page_id, page in assistant._pages.items():
-        monkeypatch.setattr(page, "on_packages_changed", lambda pid=page_id: asked.append(pid))
+        monkeypatch.setattr(page, "on_downloads_finished", lambda pid=page_id: asked.append(pid))
 
     assistant.install_round().finished.emit(True)
 

@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Fetch the model files the bundle ships: the built-in reader and the page models.
+"""Fetch the model files the bundle ships: the reader, the page models and the name models.
 
-The installed app carries them (``teachers_teammate/_models``), so the default setup works
-without a download: the built-in reader reads, and *Automatic* image preparation has its two
-models.  Everything else — spaCy, the Ollama models — stays a download the Setup Assistant
-offers, because those are large and only some teachers switch them on.
+The bundle carries all of them; the wheel carries the reader and the page models
+(``//tools/build:place_models``) and downloads a name model when a teacher asks for one.  Either
+way the default setup works without a download: the built-in reader reads, *Automatic* image
+preparation has its two models, and names are hidden in every language whose model ships.
+Everything else — the French name model and the Ollama models — stays a download the Setup
+Assistant offers, because those are large or come under a licence we do not ship.
 
 The files are the ones pinned in ``teachers_teammate/domain/local_models.py``: same revision,
 same size, same SHA-256.  They are fetched through the app's own ``ModelStore``, so the check
@@ -42,18 +44,26 @@ _PROGRESS_STEP = 10_000_000
 
 
 def bundled_models() -> tuple[LocalModel, ...]:
-    """Return the model sets the app carries itself (the reader, then the page models)."""
+    """Return the model sets the app carries itself: the reader, the page and the name models."""
     from teachers_teammate.domain.local_models import (  # noqa: PLC0415
         PAGE_MODELS,
         READER_MODELS,
     )
+    from teachers_teammate.domain.name_models import (  # noqa: PLC0415
+        BUNDLED_NAME_MODELS,
+        NAME_MODELS,
+    )
 
-    return (*READER_MODELS, *PAGE_MODELS)
+    return (
+        *READER_MODELS,
+        *PAGE_MODELS,
+        *(NAME_MODELS[name] for name in sorted(BUNDLED_NAME_MODELS)),
+    )
 
 
 def fetch(output: Path = OUTPUT) -> int:
     """Download what is missing of the bundled models into *output*; return how many there are."""
-    from teachers_teammate.infrastructure.onnx.store import ModelStore  # noqa: PLC0415
+    from teachers_teammate.infrastructure.model_files import ModelStore  # noqa: PLC0415
 
     models = bundled_models()
     store = ModelStore(output)
@@ -80,7 +90,7 @@ def incomplete(output: Path = OUTPUT) -> list[str]:
     A folder that exists but is empty, left by a cancelled fetch or by an older revision pin,
     counts as missing: it would be bundled and then read as "not there" by the app.
     """
-    from teachers_teammate.infrastructure.onnx.store import ModelStore  # noqa: PLC0415
+    from teachers_teammate.infrastructure.model_files import ModelStore  # noqa: PLC0415
 
     store = ModelStore(output, bundled_root=output)
     return [model.key for model in store.bundled_missing(bundled_models())]

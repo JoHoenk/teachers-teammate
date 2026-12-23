@@ -47,7 +47,9 @@ The first time you start the app, the **Setup Assistant** opens. It asks:
   stays on this computer.
 
 It then lists what it will set and download, with a box per download you can untick, and the
-space needed. Nothing starts until you press **Set up**; the downloads then run in the background.
+space needed. What it downloads is the AI models it pulls into Ollama, and at most the French name
+detection model; everything else the app needs is already in it. Nothing starts until you press
+**Set up**; the downloads then run in the background.
 
 Run the assistant again at any time from **Tools → Setup Assistant…**. It starts from your saved
 answers and keeps a model that already works. **Cancel** changes nothing. After an app update it
@@ -204,9 +206,9 @@ When **Proofread** is ticked, an AI corrects each text, explains every change, a
 it could not make sense of.
 
 **Choosing the service.** Choose the service and model under **Settings → AI models…**. Ollama runs
-on your computer and needs no account. An online service needs an access key from the service:
-choose it, and paste the key in the row that appears below it. The app tries the key at once,
-and the line under it says whether the service took it.
+on your computer and needs no account. An online service needs only an access key from the service:
+choose the service, and paste the key in the row that appears below it. Nothing is installed for
+it. The app tries the key at once, and the line under it says whether the service took it.
 
 The recommended models for your computer are listed in the *Advanced User Guide*: the one with the
 best quality your computer can run, and the faster one beside it. The list marks them *★ Best
@@ -344,8 +346,11 @@ text goes to the proofreading or the content review. When the answer comes back,
 are replaced with the real values, so Word documents and text files contain the original text.
 This runs on your computer. You only need it when an online service is used.
 
-It needs spaCy and a name detection model: install them under **Settings → Add-ons… → Name
-detection**.
+It needs no download: the app brings the name detection models for German, English, Dutch and
+Portuguese, and hides names in every other language with the multilingual model. The French model
+is a download under **Settings → Add-ons… → Name detection** (because of its licence, we do not ship
+it); until it is there, French texts are hidden with the multilingual model, which finds fewer
+names.
 
 > **Anonymization does not guarantee full privacy protection.** The anonymizer can miss names it
 > was not trained on, and reading errors can hide personal information from it. Check what is
@@ -429,7 +434,7 @@ before it replaces an existing file.
 The app needs a **reading model** (scans → text) and a **writing model** (proofreading and content
 review). It detects your computer (**My computer** under **Settings → This computer**) and suggests
 models that fit; the table is in the *Advanced User Guide*. To install them, open **Settings →
-Add-ons…**, click **Select the best models for my computer**, then **Install / Download Selected**.
+Add-ons…**, click **Select the best models for my computer**, then **Download Selected**.
 Models marked **Slower** or **Very slow** run partly on the processor; greyed-out models (**Won't
 fit**) would make the computer unusable, and the app asks before downloading one. If too little
 memory is free before a run, the app warns you; closing other programs first is the safe choice.
@@ -462,7 +467,7 @@ corrects a tilt. Clean scans pass unchanged. **Original page** sends pages as th
 | **Online services** | All access keys in one list. Keys are kept in your system's keychain where there is one |
 | **Scan quality** | **Automatic** or **Original page**, with **Preview…**; whether the scan shades the sentence under the cursor; under **Expert settings** the PDF resolution and how a PDF's own text is used |
 | **Privacy** | The "don't ask again" answers, how personal information is found and shown, and what the app keeps for earlier runs |
-| **Add-ons** | Everything optional: AI models for Ollama, support for online AI services, name detection (spaCy, needed to remove personal information), the built-in reader and page models (both come with the app). A download starts only when you ask |
+| **Add-ons** | The AI models for Ollama, and the French name detection model (name hiding comes with the app for the other languages). A download starts only when you ask |
 
 **OK** saves, **Cancel** discards — except downloads on **Add-ons**, which start at once.
 **Restore defaults…** resets the page or all settings; downloaded models and keys are kept.

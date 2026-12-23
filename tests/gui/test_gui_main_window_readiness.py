@@ -26,11 +26,7 @@ from teachers_teammate.gui._queue_model import QueueModel
 from teachers_teammate.domain.run_events import FileSeconds, FileDone
 from teachers_teammate.messages import detail, recognition_off
 from teachers_teammate.gui.settings import SettingsPage, SettingsResult
-from teachers_teammate.gui.settings._page import (
-    FOCUS_LOCAL_MODELS,
-    FOCUS_ONLINE_SERVICES,
-    FOCUS_PROOFREADING_KEY,
-)
+from teachers_teammate.gui.settings._page import FOCUS_LOCAL_MODELS, FOCUS_PROOFREADING_KEY
 from teachers_teammate.domain.ollama_discovery import (
     OLLAMA_DOWNLOAD_URL,
     WaitDetail,

@@ -7,13 +7,9 @@ before the splash screen and before any heavy import.
 ``run_smoke_test`` is what proves a build is complete: the modules the app loads lazily,
 Qt's image plugins, the reader's OpenCV runtime, PDF and DOCX writing, the provider list,
 the Setup Assistant building a plan, the bundled assets, the model files the app carries
-itself, the absence of unused Qt modules, the pip dispatch and the add-on constraints and
-lock. CI runs it on every build
+itself, and the absence of unused Qt modules. CI runs it on every build
 (see ``.github/workflows/build_artifacts.yml``) and the Windows installer test runs it again
 on the installed copy.
-
-``run_addon_smoke_test`` installs every add-on through the app's own pip and merge and uses it;
-it needs the network, so CI runs it as a step of its own.
 
 ``forget_keys`` is what the uninstaller calls before it removes the program files: the API
 keys sit in the system keychain, which no uninstaller can enumerate.
@@ -41,7 +37,6 @@ from io import BytesIO
 import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import time
@@ -97,10 +92,6 @@ _ASSETS: tuple[str, ...] = (
     "docs/advanced_user_guide.md",
     "docs/index.md",
 )
-
-# Packages whose copy in the add-on folder would shadow the bundled one and break the app, which
-# is why the constraints file must pin them to what the bundle carries.
-_CONSTRAINED_RUNTIME_PACKAGES: tuple[str, ...] = ("numpy", "pydantic", "requests", "pillow")
 
 # The address the Setup Assistant check points the app at.  Nothing listens on port 9, so the
 # answer is the same on every machine and an Ollama on a developer's computer cannot change it.
@@ -216,9 +207,8 @@ def _setup_answers(settings: Mapping[str, object]) -> SetupAnswers:
     )
 
 
-def _setup_plan_problem(plan: SetupPlan, frozen: bool) -> str | None:
+def _setup_plan_problem(plan: SetupPlan) -> str | None:
     """Return what is wrong with *plan*, or ``None`` when it is what the defaults should give."""
-    from teachers_teammate.application.ai_resources import DownloadKind  # noqa: PLC0415
     from teachers_teammate.domain.providers import OLLAMA_PROVIDER, is_self_hosted  # noqa: PLC0415
 
     if not plan.steps:
@@ -226,12 +216,6 @@ def _setup_plan_problem(plan: SetupPlan, frozen: bool) -> str | None:
     provider = plan.settings.get("correction_provider")
     if not is_self_hosted(provider):
         return f"the setup plan proofreads with {provider!r} instead of {OLLAMA_PROVIDER!r}"
-    if frozen:
-        # The bundle carries the page models, so the defaults (handwritten pages, automatic image
-        # preparation) must not plan their download: this is the real ``setup_facts`` seeing them.
-        planned = [item.name for item in plan.downloads if item.kind is DownloadKind.PAGE_MODELS]
-        if planned:
-            return "the bundle's page models were not found: the setup plan downloads them"
     return None
 
 
@@ -251,7 +235,6 @@ def _wait_for_setup_plan(app: QCoreApplication, assistant: SetupAssistant) -> Se
 def _walk_setup_assistant(
     service: AppServices,
     settings: Mapping[str, object],
-    frozen: bool,
 ) -> str | None:
     """Build the wizard on *service*, click through to the summary, check the setup plan."""
     from PySide6.QtCore import QEvent  # noqa: PLC0415
@@ -277,7 +260,6 @@ def _walk_setup_assistant(
                 ollama=service.ollama,
                 addons=service.addons,
                 anonymization=service.anonymization,
-                reader=service.reader,
                 setup=service.setup,
             )
         )
@@ -292,7 +274,7 @@ def _walk_setup_assistant(
             current = assistant.currentId()
             page = ORDER[current] if current >= 0 else "no page"
             return f"no setup plan after {SETUP_PLAN_TIMEOUT_MS / 1000:g} s, stuck on {page}"
-        return _setup_plan_problem(plan, frozen)
+        return _setup_plan_problem(plan)
     finally:
         assistant.reject()
         assistant.deleteLater()
@@ -316,7 +298,6 @@ def _check_setup_assistant() -> str | None:
     from teachers_teammate.config import OVERRIDE_ROOT_VARIABLE  # noqa: PLC0415
     from teachers_teammate.settings_schema import DEFAULTS  # noqa: PLC0415
 
-    frozen = bool(getattr(sys, "frozen", False))
     previous = {name: os.environ.get(name) for name in ("QT_QPA_PLATFORM", OVERRIDE_ROOT_VARIABLE)}
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     try:
@@ -331,10 +312,10 @@ def _check_setup_assistant() -> str | None:
             settings["hardware_profile"] = "auto"
             service = build_app_services()
             plan = service.setup.plan_setup(_setup_answers(settings), settings)
-            problem = _setup_plan_problem(plan, frozen)
+            problem = _setup_plan_problem(plan)
             if problem is not None:
                 return problem
-            return _walk_setup_assistant(service, settings, frozen)
+            return _walk_setup_assistant(service, settings)
     finally:
         for name, value in previous.items():
             if value is None:
@@ -402,21 +383,35 @@ def _check_docx() -> str | None:
 
 
 def _check_providers() -> str | None:
-    """Check that the plug-in module of every online provider in the domain's table imports.
+    """Check the plug-in module of every online provider in the domain's table.
 
-    The table is the list: in a bundle the modules live in the archive, not as files on disk.
+    The table is the list: in a bundle the modules live in the archive, not as files on disk.  A
+    bundle then builds each provider's client with a key that is not one, so a package frozen
+    without what the integration needs fails here instead of on a teacher's first proofread.  No
+    request is made: the client is only constructed.
     """
-    from teachers_teammate.domain.providers import online_providers  # noqa: PLC0415
+    from teachers_teammate.domain.providers import (  # noqa: PLC0415
+        default_model,
+        online_providers,
+    )
 
     listed = online_providers()
     if not listed:
         return "no provider is listed"
+    frozen = bool(getattr(sys, "frozen", False))
     problems: list[str] = []
     for name in listed:
         try:
-            importlib.import_module(f"teachers_teammate.infrastructure.providers.{name}")
+            module = importlib.import_module(f"teachers_teammate.infrastructure.providers.{name}")
         except Exception as exc:  # noqa: BLE001 — any failure means "not bundled"
             problems.append(f"{name} ({type(exc).__name__}: {exc})")
+            continue
+        if not frozen:
+            continue
+        try:
+            module.create(default_model(name), temperature=0.0, api_key=_DUMMY_KEY)
+        except Exception as exc:  # noqa: BLE001 — a client that cannot be built is the finding
+            problems.append(f"{name} client ({type(exc).__name__}: {exc})")
     return "; ".join(problems) or None
 
 
@@ -458,83 +453,6 @@ def _check_qt_modules() -> str | None:
     return None
 
 
-def _check_pip() -> str | None:
-    """Check that the bundled pip answers through the app's pip dispatch (frozen only)."""
-    from teachers_teammate.infrastructure.subprocess_utils import (  # noqa: PLC0415
-        child_env,
-    )
-
-    try:
-        result = subprocess.run(
-            [sys.executable, "--_pip_install_mode", "--version"],
-            capture_output=True,
-            text=True,
-            timeout=120,
-            check=False,
-            env=child_env(),
-        )
-    except OSError as exc:
-        return f"pip dispatch could not start: {exc}"
-    if result.returncode != 0:
-        detail = (result.stderr or result.stdout).strip().splitlines()
-        return f"pip dispatch exited {result.returncode}: {detail[-1] if detail else 'no output'}"
-    return None
-
-
-def _check_addon_constraints() -> str | None:
-    """Check that the add-on constraints match the packages the bundle really carries (frozen only).
-
-    The installed app gives this file to pip for every add-on install; a missing or stale one
-    would let an add-on bring its own numpy or pydantic.
-    """
-    from teachers_teammate.infrastructure.addon_list import (  # noqa: PLC0415
-        ADDON_CONSTRAINTS_RELATIVE,
-        addon_constraints_path,
-        read_constraints,
-    )
-
-    path = addon_constraints_path()
-    if path is None:
-        return f"{ADDON_CONSTRAINTS_RELATIVE} is not in the bundle"
-    pins = read_constraints(path)
-    if not pins:
-        return f"{path.name} lists no package"
-    problems: list[str] = []
-    for name in _CONSTRAINED_RUNTIME_PACKAGES:
-        try:
-            installed = importlib.metadata.version(name)
-        except importlib.metadata.PackageNotFoundError:
-            problems.append(f"{name} is not in the bundle")
-            continue
-        pinned = pins.get(name.lower())
-        if pinned != installed:
-            problems.append(f"{name} is {installed} but the constraints say {pinned}")
-    return "; ".join(problems) or None
-
-
-def _check_addon_lock() -> str | None:
-    """Check that the add-on lock ships and pins the add-ons themselves (frozen only).
-
-    The installed app gives this file to pip as a second ``-c``; a bundle without it would
-    install whatever version of spaCy or langchain-openai is newest that day.
-    """
-    from teachers_teammate.domain.addon_packages import addon_package_names  # noqa: PLC0415
-    from teachers_teammate.infrastructure.addon_list import (  # noqa: PLC0415
-        ADDON_LOCK_RELATIVE,
-        addon_lock_path,
-        read_constraints,
-    )
-
-    path = addon_lock_path()
-    if path is None:
-        return f"{ADDON_LOCK_RELATIVE} is not in the bundle"
-    pins = read_constraints(path)
-    if not pins:
-        return f"{path.name} lists no package"
-    missing = [name for name in addon_package_names() if name not in pins]
-    return f"not pinned: {', '.join(missing)}" if missing else None
-
-
 def _check_ca_store() -> str | None:
     """Check that the bundle's ``ssl`` finds CA certificates (frozen only).
 
@@ -548,17 +466,23 @@ def _check_ca_store() -> str | None:
 
 
 def _check_bundled_models() -> str | None:
-    """Check that the reader and the page models ship with the app (frozen only).
+    """Check that the reader, page and name-detection models ship with the app (frozen only).
 
     They are what makes the default setup work without a download; a bundle without them would
     still start, and only ask a teacher for files the installer was supposed to bring.
     """
     from teachers_teammate.domain.local_models import PAGE_MODELS, READER_MODELS  # noqa: PLC0415
-    from teachers_teammate.infrastructure.onnx.store import ModelStore  # noqa: PLC0415
+    from teachers_teammate.domain.name_models import (  # noqa: PLC0415
+        BUNDLED_NAME_MODELS,
+        NAME_MODELS,
+    )
+    from teachers_teammate.infrastructure.model_files import ModelStore  # noqa: PLC0415
 
     # The bundle alone: a model downloaded earlier into the user's folder must not hide a build
     # that left its own copy out.
-    missing = ModelStore().bundled_missing((*READER_MODELS, *PAGE_MODELS))
+    carried = (*READER_MODELS, *PAGE_MODELS)
+    carried += tuple(NAME_MODELS[name] for name in sorted(BUNDLED_NAME_MODELS))
+    missing = ModelStore().bundled_missing(carried)
     if missing:
         return "not in the bundle: " + ", ".join(model.key for model in missing)
     return None
@@ -592,10 +516,8 @@ def _checks() -> list[tuple[str, Check]]:
         checks += [
             ("assets", _check_assets),
             ("models", _check_bundled_models),
+            ("name detection", _check_name_detection),
             ("qt modules", _check_qt_modules),
-            ("pip", _check_pip),
-            ("addon constraints", _check_addon_constraints),
-            ("addon lock", _check_addon_lock),
             ("ca store", _check_ca_store),
         ]
     if sys.platform in ("win32", "darwin"):
@@ -694,105 +616,47 @@ def set_update_check(value: str, folder: str = "") -> int:
     return 0
 
 
-#: The add-on check hides a name in this sentence, with the model of this language.
-_ADDON_CHECK_LANGUAGE = "English"
-_ADDON_CHECK_TEXT = "Yesterday Anna Schmidt moved to Berlin."
-_ADDON_CHECK_NAME = "Schmidt"
-#: How many lines of pip's output the result file keeps when a check failed.
-_ADDON_LOG_TAIL = 200
-
-
-def _install_addons(target: Path, log: list[str]) -> list[str]:
-    """Install every add-on and the check language's spaCy model into *target*; return failures."""
-    from teachers_teammate.domain.addon_packages import addon_requirements  # noqa: PLC0415
-    from teachers_teammate.domain.name_models import spacy_model_for  # noqa: PLC0415
-    from teachers_teammate.infrastructure.addon_pip import (  # noqa: PLC0415
-        download_spacy_model_subprocess,
-        install_addon_subprocess,
-    )
-
-    problems: list[str] = []
-    for addon in addon_requirements():
-        try:
-            install_addon_subprocess(addon, target, log.append)
-        except (OSError, RuntimeError) as exc:
-            problems.append(f"install {addon}: {exc}")
-    model = spacy_model_for(_ADDON_CHECK_LANGUAGE)
-    try:
-        download_spacy_model_subprocess(model, target, log.append)
-    except (OSError, RuntimeError) as exc:
-        problems.append(f"download {model}: {exc}")
-    return problems
-
-
-def _use_addons(target: Path) -> None:
-    """Put *target* first on the import path, as ``inject_packages_dir`` does at a start."""
-    sys.path.insert(0, str(target))
-    if sys.platform == "win32" and target.is_dir():
-        os.add_dll_directory(str(target))
-    importlib.invalidate_caches()
-
-
-def _check_addon_imports() -> list[str]:
-    """Import the module of every add-on; name the ones that fail."""
-    from teachers_teammate.domain.addon_packages import (  # noqa: PLC0415
-        addon_module,
-        addon_requirements,
-    )
-
-    problems: list[str] = []
-    for addon in addon_requirements():
-        module = addon_module(addon)
-        try:
-            importlib.import_module(module)
-        except Exception as exc:  # noqa: BLE001 — any failure is what this check looks for
-            problems.append(f"import {module}: {type(exc).__name__}: {exc}")
-    return problems
+#: A key no vendor accepts: the providers check builds a client with one, and sends nothing.
+_DUMMY_KEY = "smoke-test"
+#: The name every bundled model must find in its own language's sentence.
+_SMOKE_NAME = "Schmidt"
+#: One sentence per bundled name-detection model: a sentence in the model's own language, so a
+#: model that arrived but cannot recognise a name in it is a failed check.
+_SMOKE_SENTENCES: dict[str, str] = {
+    "de_core_news_sm": "Gestern ist Anna Schmidt nach Berlin gezogen.",
+    "en_core_web_sm": "Yesterday Anna Schmidt moved to Berlin.",
+    "nl_core_news_sm": "Gisteren is Anna Schmidt naar Berlijn verhuisd.",
+    "pt_core_news_sm": "Ontem a Anna Schmidt mudou-se para Berlim.",
+    "xx_ent_wiki_sm": "Yesterday Anna Schmidt moved to Berlin.",
+}
 
 
 def _check_name_detection() -> str | None:
-    """Hide a name with spaCy the way a run does."""
+    """Hide a name with every bundled model, the way a run does (frozen only).
+
+    Each model is loaded from the bundle's own folder and forced as the primary one, so this is
+    every model the app carries and not the one the computer's language happens to need.
+    """
+    from teachers_teammate.domain.anonymization import AnonymizerConfig  # noqa: PLC0415
+    from teachers_teammate.domain.name_models import BUNDLED_NAME_MODELS  # noqa: PLC0415
+    from teachers_teammate.infrastructure.model_files import ModelStore  # noqa: PLC0415
     from teachers_teammate.infrastructure.spacy_models import SpacyModels  # noqa: PLC0415
 
-    anonymizer = SpacyModels().anonymizer(_ADDON_CHECK_LANGUAGE)
-    anonymized, _mapping = anonymizer.anonymize(_ADDON_CHECK_TEXT)
-    if _ADDON_CHECK_NAME in anonymized:
-        return f"the name was not hidden: {anonymized!r}"
-    return None
-
-
-def run_addon_smoke_test(out_path: Path) -> int:
-    """Install every add-on as the Add-ons page does, use it, write the JSON result; 0 if all pass.
-
-    The add-ons go into a temporary folder through the app's own pip and merge, so a package the
-    bundle promises (``addon_constraints.txt``) but carries only in part shows up here.  Needs the
-    network; CI runs it on every build.  Only the installed app: from source, pip would install
-    into the active environment.
-    """
-    failed: list[str] = []
-    log: list[str] = []
-    if not getattr(sys, "frozen", False):
-        failed.append("add-ons are installed only by the installed app")
-    else:
-        with tempfile.TemporaryDirectory(
-            prefix="teachers-teammate-addons-", ignore_cleanup_errors=True
-        ) as folder:
-            target = Path(folder) / "packages"
-            failed += _install_addons(target, log)
-            _use_addons(target)
-            failed += _check_addon_imports()
-            try:
-                problem = _check_name_detection()
-            except Exception as exc:  # noqa: BLE001 — a check that raises is a failed check
-                problem = f"{type(exc).__name__}: {exc}"
-            if problem:
-                failed.append(f"name detection: {problem}")
-    result: dict[str, object] = {"ok": not failed, "failed": failed}
-    if failed:
-        result["pip"] = [line.rstrip() for line in log[-_ADDON_LOG_TAIL:]]
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
-    return 0 if not failed else 1
+    models = SpacyModels(ModelStore())
+    problems: list[str] = []
+    for model in sorted(BUNDLED_NAME_MODELS):
+        sentence = _SMOKE_SENTENCES[model]
+        try:
+            anonymizer = models.anonymizer(
+                "English", AnonymizerConfig(primary_model=model, patterns=())
+            )
+            anonymized, _mapping = anonymizer.anonymize(sentence)
+        except Exception as exc:  # noqa: BLE001 — a model that does not load is the finding
+            problems.append(f"{model} ({type(exc).__name__}: {exc})")
+            continue
+        if _SMOKE_NAME in anonymized:
+            problems.append(f"{model}: the name stayed ({anonymized!r})")
+    return "; ".join(problems) or None
 
 
 def _write_result(out_path: Path, result: dict[str, object]) -> None:

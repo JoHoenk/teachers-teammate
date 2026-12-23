@@ -50,7 +50,7 @@ from teachers_teammate.domain.setting_values import PreprocessMethod
 from teachers_teammate.exceptions import OnlineOcrNotAllowedError
 from teachers_teammate.infrastructure.file_discovery import FileDiscovery
 from teachers_teammate.infrastructure.ocr_formats import OcrOutputPostprocessor
-from teachers_teammate.infrastructure.onnx.store import ModelStore
+from teachers_teammate.infrastructure.model_files import ModelStore
 from teachers_teammate.application.run import RunBatch
 from teachers_teammate.infrastructure.proofreading.langchain_port import LangChainPort
 from teachers_teammate.infrastructure.proofreading.ollama_port import OllamaPort

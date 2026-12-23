@@ -41,7 +41,6 @@ After a change in `pyproject.toml`, regenerate the pinned locks and check them:
 ```bash
 bazel run //:requirements_dev.update
 bazel run //:requirements.update
-bazel run //:requirements_addons.update   # the lock of the add-on extras
 bazel test //:lock_tests --test_output=errors
 ```
 
@@ -374,7 +373,7 @@ Details that are easy to get wrong:
   model needs a server round trip, so the dialogs have no synchronous "cache hit"
   shortcut for Ollama.
 
-## AI services: providers, model lists and install hints
+## AI services: providers and model lists
 
 Proofreading and content review share one widget, `AiServiceSection`
 (`gui/settings/_ai_service_section.py`); an `AiServiceSpec` only names the settings keys of
@@ -384,15 +383,6 @@ the step.  What it relies on:
   id in `infrastructure/providers/`).  Nothing is looked up with `getattr`, and a test holds each
   module to the contract.  Ollama's module declares its entry only: the app talks to that server
   itself, so its models come from *Servers*.
-- **Each provider module declares its package** in `PROVIDER.package`
-  (`AddonPackage(module="langchain_mistralai", pip="langchain-mistralai")`); Ollama declares none,
-  because the app talks to it directly.  The Add-ons tables in
-  `domain/addon_packages.py` are built from these declarations.  `ProviderService`
-  (`application/ai_resources/_providers.py`) answers `missing_provider_package()` and
-  `list_provider_packages()` (providers sharing a package appear once), so the pages,
-  Add-ons and the run preflight need no list of their own.
-  A missing package is a `RequirementIssue(provider=...)`; the app then opens Settings →
-  Add-ons on the online-services tab with `provider:<name>` in `preselect`.
 - **A model list says where it came from** (`domain/model_listing.py:ModelListing`):
   `live`, `builtin` (the service cannot be asked, by design) or `failed` (with the reason as a
   `Message`: no key, key refused, no connection, an empty or an unreadable answer).  A provider
@@ -852,9 +842,9 @@ and **Original page** (`"none"`).  `infrastructure/preprocessing/` holds all of 
   shape, **or** uneven light.  A scan with a framed table has no contrast between inside and
   outside the frame, so it is no page and no photo.
 - `page_models.py` — `PageModels`: the two `cv2.dnn` wrappers behind the `OnnxNet` seam
-  (resize and normalisation from each model's `inference.yml`).  A model step without its files
-  returns `acted=False`, reason "page models not downloaded", and `PageModels.note_missing()`
-  logs that once per run (info), not per page.  A model that fails at run time never fails the
+  (resize and normalisation from each model's `inference.yml`).  A model step whose files are
+  missing returns `acted=False`, reason "the page model files are missing", and
+  `PageModels.note_missing()` logs that once per run (a warning), not per page.  A model that fails at run time never fails the
   page: the step declines and the failure is logged.
 - `identity.py` — `available_page_steps(store)`: which page models a store can run, without
   importing OpenCV (the cache key needs it for every page).  The identity itself is
@@ -876,20 +866,17 @@ changed constant and an `AUTO_VERSION` bump.  What a step is worth is measured, 
 left out, and `report` compares the two runs page for page (see *Comparing reading models* above).
 
 **Page models.**  `DOC_ORI` (PP-LCNet_x1_0_doc_ori) and `UVDOC` are `LocalModel`s in
-`domain/local_models.py` (group `PAGE_MODELS`, Apache-2.0, PaddlePaddle).  The installed app
-carries them (see *Local model files*); otherwise they are downloaded only on request: **Download…** on Scan quality, the **Page models** box on Add-ons → Reading models
-(`PAGE_MODELS_ITEM` of `domain/install_item.py`, between the reader and the Ollama pulls in
-`InstallRound`), or
-`--download-page-models`.  Missing page models are **not** an `IssueKind`: a run never waits for
-them; the CLI prints one notice line (`texts/addons.py:PAGE_MODELS_SKIPPED_NOTICE`).  `UVDoc`
-answers an image at
-the size it was given, so the page goes to it scaled to at most `FLATTEN_MAX_SIDE`.
+`domain/local_models.py` (group `PAGE_MODELS`, Apache-2.0, PaddlePaddle).  Every install carries
+them (see *Local model files*), so there is no download and no `IssueKind`: a source checkout
+without `tools/build/fetch_models.py` skips turn and flatten for the run, with one warning log
+line.  `UVDoc` answers an image at the size it was given, so the page goes to it scaled to at
+most `FLATTEN_MAX_SIDE`.
 
 **Identity.**  `domain/ocr_engines.auto_identity(engine, page_steps)` is the identity; for
 `auto` it adds `v<AUTO_VERSION>`, `colour` / `gray`, and `+turn` / `+flatten` for the page models
-that are downloaded, and `cache_keys.preprocess_fingerprint(ocr, source, facts)` puts the
-method in front of it, then the PDF DPI and text-layer entries.  Downloading the page models, a
-new `AUTO_VERSION` or another engine's output re-reads pages **once**, and that is intended.
+that are there, and `cache_keys.preprocess_fingerprint(ocr, source, facts)` puts the
+method in front of it, then the PDF DPI and text-layer entries.  A new `AUTO_VERSION`, the page
+models arriving or another engine's output re-reads pages **once**, and that is intended.
 Bump `AUTO_VERSION` (`domain/local_models.py`) whenever a step, a threshold or a page model
 revision changes.  The model
 store reaches the key through the `KeyFacts` port
@@ -918,25 +905,28 @@ turned 90/180/270° is restored, a curved page's lines get straighter).
 Ollama): a `LocalModel` has a Hugging Face repo, a **pinned commit**, and per file its size and
 SHA-256.  `READER_MODELS` are the reader's two sets.
 
-`infrastructure/onnx/store.py:ModelStore` keeps them under
-`<user data>/models/<repo name>/<revision>/` (`TEACHERS_TEAMMATE_MODELS_DIR` moves the root;
-`conftest.py` points it at an empty temporary folder for every test).
+`infrastructure/model_files.py:ModelStore` keeps downloads under
+`<user data>/models/<repo name>/<revision>/` (`TEACHERS_TEAMMATE_MODELS_DIR` moves the root) and
+reads the bundle at `teachers_teammate/_models/` (`TEACHERS_TEAMMATE_BUNDLED_MODELS_DIR` moves it;
+set but empty, there is none).  `conftest.py` points both at nothing for every test.
 
-- **The installed app carries the reader and the page models.**  `tools/build/fetch_models.py`
-  fetches `READER_MODELS` and `PAGE_MODELS` into `teachers_teammate/_models/` (git-ignored) with
-  the same pins and the same SHA-256 check, through `ModelStore` itself; the spec adds the folder
-  and refuses to build without it.  `ModelStore(bundled_root=…)` reads the bundle first — the
-  default is `sys._MEIPASS/teachers_teammate/_models`, so only a frozen build has one — and the
+- **Every install carries the reader and the page models.**  The bundle gets them from
+  `tools/build/fetch_models.py`, which fetches `READER_MODELS` and `PAGE_MODELS` into
+  `teachers_teammate/_models/` (git-ignored) with the same pins and the same SHA-256 check,
+  through `ModelStore` itself; the spec adds the folder and refuses to build without it.  The
+  wheel gets them from `//tools/build:place_models`, which unpacks the same pinned `http_file`s
+  into the folder beside the package (`//teachers_teammate:wheel_models`), so a `pip install`
+  reads pages without a download; `tests/release/test_wheel.py` holds it to the pins.
+  `ModelStore(bundled_root=…)` reads the bundled folder first — the default is the `_models`
+  folder beside the package, or `sys._MEIPASS/teachers_teammate/_models` when frozen — and the
   download folder second, so a damaged bundled file falls back to a download instead of being
   read.  A bundled model counts as installed: nothing is downloaded and nothing is written next
   to the program files.  The smoke test's `models` check (frozen only) proves the files are
-  complete, and the Add-ons rows say *included* rather than *downloaded*
-  (`AddonService.get_installation_status()` reports `READER_ITEM.bundled` /
-  `PAGE_MODELS_ITEM.bundled`).
-- **A download happens only when the teacher asks**, and only for what the app does not carry:
-  the reader's Download button, Add-ons → Reading models, the Setup Assistant's *Set up*, or
-  `--download-reader`.  Never at start-up, never silently, and nothing about the user is sent
-  (User-Agent `teachers-teammate/<version>`).
+  complete.  A source checkout runs `tools/build/fetch_models.py` once; without it, a run with
+  the reader stops at the preflight (`READER_MODEL_MISSING`) and the page models are skipped.
+- **The app downloads no reader or page model file.**  `tools/build/fetch_models.py` is their one
+  caller; the name models are downloaded by *AI resources* when the teacher asks for one.  What is
+  in `models/` is still read when the bundle lacks it, and is left where it is.
 - Each file streams into `<name>.part`, hashing as it is written; size and SHA-256 must match
   before `os.replace` gives it its name, and a `.verified` marker is written once all files of a
   model are in.  `is_installed` checks the marker and the sizes only (no hashing), so the
@@ -947,9 +937,6 @@ SHA-256.  `READER_MODELS` are the reader's two sets.
   files in place and fetches nothing; it can still be cancelled while it waits.
 - A run reads the store its service checks (`RunDependencies.model_files` → the reader the
   run builds), so the readiness check and the run never look at different folders.
-- `check_run_preflight()` reports `IssueKind.READER_MODEL_MISSING` (the built-in reader's model
-  files are not downloaded) only for a run that has a file to read: a folder of text files, or of
-  files whose text is stored, starts without the model files, as in the main window.
 - Errors are sentences a teacher or an IT department can act on (`ModelDownloadError`): the
   host that could not be reached (`huggingface.co`), a damaged download, no space, a folder that
   cannot be written.
@@ -977,7 +964,7 @@ Persistent data lives in three per-user places, resolved by `infrastructure/stor
 |---|---|---|---|
 | cache (**storage root**) | `resolve_storage_root()` | results, previews, the cache of every run; may be deleted by cleanup tools | `~/.cache/teachers_teammate` / `%LOCALAPPDATA%\teachers_teammate\Cache` / `~/Library/Caches/teachers_teammate` |
 | config | `resolve_config_root()` | `ocr.toml` | `~/.config/teachers_teammate` / `%LOCALAPPDATA%\teachers_teammate` / `~/Library/Application Support/teachers_teammate` |
-| data | `resolve_data_root()` | `speed/`, `work/`, `compare_marks/` (next to `packages/` and `models/`, which have their own lookup) | `~/.local/share/teachers_teammate` / `%LOCALAPPDATA%\teachers_teammate` / `~/Library/Application Support/teachers_teammate` |
+| data | `resolve_data_root()` | `speed/`, `work/`, `compare_marks/` (next to `models/`, which has its own lookup) | `~/.local/share/teachers_teammate` / `%LOCALAPPDATA%\teachers_teammate` / `~/Library/Application Support/teachers_teammate` |
 
 The `TEACHERS_TEAMMATE_TMPDIR` environment variable, when set, replaces all three with that one
 folder (tests, portable use). The rule: what a teacher cannot rebuild (settings, speed
@@ -1027,7 +1014,7 @@ store, and `tests/adapters/test_cache_keys_golden.py` holds the digests that mus
   temperature slots are constants: the reader reads every language with one model, so a
   changed language or Ollama model never re-reads a page, while a new model revision or
   `READER_VERSION` does. A test pins an Ollama key, so the Ollama shape cannot drift.
-  The models themselves live in the user data folder (`models/`), not in the cache. Used by the
+  The models themselves are the app's own files (bundle or wheel), not in the cache. Used by the
   cache to detect stale stages.
 - `review_key` hashes the review's instructions and the wording the app adds around them
   (`review_wording()`: the message and the Markdown hint), so changed wording sends a review again.
@@ -1962,162 +1949,7 @@ when it is over 1 MB.
 
 ## Downloads and installation
 
-How Settings → Add-ons installs packages and models, and how they survive a restart.
-
-### Addon packages directory
-
-Optional packages that are installed at runtime — spaCy, LLM provider connectors — all land in
-a **persistent user-writable directory** that is separate from the application bundle or the
-development venv:
-
-```
-Windows:  %LOCALAPPDATA%\teachers_teammate\packages\
-Linux:    ~/.local/share/teachers_teammate/packages/
-macOS:    ~/Library/Application Support/teachers_teammate/packages/
-```
-
-The location is computed by `addon_folder.get_packages_dir()` using
-`platformdirs.user_data_dir`. This directory is prepended to `sys.path` by
-`inject_packages_dir()` so anything installed there is importable.
-
-The folder is not versioned by Python; see *Another Python* below.
-
-`inject_packages_dir()` first runs `remove_retired_addons()`: the retired Paddle add-on
-(`paddlepaddle`, `paddleocr`, `paddlex`, `opencv-contrib-python`, which shadowed the app's own
-OpenCV) is deleted by its `RECORD` files only; numpy is left alone.  It is then called:
-
-- At application startup (`frozen_entry.py`, `gui/__main__.py`, `__main__.py`), so packages
-  installed during a previous session are immediately available.
-- After every successful install or model download, so the newly installed package is
-  usable in the same session without a restart.
-
-It is idempotent.  Every way in calls it first
-(`composition.inject_addon_packages_dir()`): `frozen_entry.py`, `gui/__main__.py`,
-`teachers_teammate/__main__.py` and `cli_composition.main()` of a wheel install, so a spaCy
-model downloaded in one session is found after a restart however the app was started.
-
-### The bundle's constraints and add-ons after an app update (frozen builds)
-
-The packages folder comes **first** on `sys.path`.  A numpy, pydantic or requests that an
-add-on's install brought along would therefore replace the bundled one (PyInstaller may bundle
-only part of a package, so putting the folder last is wrong too).  Two things prevent that:
-
-- **Constraints.** `tools/build/addon_constraints.py` (run by `build_standalone.py`, bundled by
-  the spec) writes `teachers_teammate/_build/addon_constraints.txt` — `name==version` of every
-  package in the build environment except the build tools (`BUILD_ONLY`).
-  `addon_pip.pip_policy_arguments()` adds `--upgrade --only-binary :all: --no-cache-dir -c <file>`
-  to every pip call of the installed app: `--upgrade` because `pip --target` leaves an existing
-  package folder alone; wheels only because a source build would start the GUI exe as its build
-  interpreter; no cache because pip's cache is shared with other Python programs and never
-  cleaned.  An add-on whose requirements conflict with the bundle fails with pip's own message.
-  A language model is installed without `--upgrade` (it must leave what is there alone).  Source
-  runs and wheel installs get none of it (`addon_constraints_path()` is `None`).  pip checks TLS
-  and the pins, not hashes: `--require-hashes` needs a hashed set per platform, and the lock is
-  compiled on Linux only.
-- **Outdated folders.** After an app update the folder may hold copies from the old bundle.
-  `outdated_shared_packages(pkg_dir, constraints)` compares the folder names
-  (`<name>-<version>.dist-info`) with the constraints at every start; when something differs
-  `inject_packages_dir()` leaves the folder **off** `sys.path` and the app runs on its own bundle.
-  `AddonService.addons_outdated()` tells the GUI: the requirement checks for a
-  step that needs an add-on in the folder (spaCy, a LangChain package) return
-  `IssueKind.ADDONS_OUTDATED` (`fix_for` → *Update add-ons…*), and Settings → Add-ons shows a
-  banner with **Update add-ons**.  Nothing downloads before that click.  `update_addons()` →
-  `addon_pip.update_installed_addons()` installs every add-on in the folder again with the
-  constraints, removes the outdated shared copies pip did not replace (by `RECORD`), and
-  injects the folder.  Language models are separate packages that share nothing with the app
-  and are not touched.
-- **Another Python.** The folder is not versioned by Python, so an app update that changes
-  `.python-version` leaves compiled add-on packages behind that cannot be imported.
-  `foreign_python_packages(pkg_dir)` reads the `Tag:` lines of every `.dist-info/WHEEL` at every
-  start (no marker file to keep in step): `pyX-none` and `pyXY-none` fit when XY is at most the
-  running version, `cpXY-abi3` fits when XY is at most the running version, `cpXY-cpXY…` and
-  `cpXY-none` only on that exact interpreter.  Only in the installed app, and a distribution
-  without a readable `WHEEL` or `RECORD` is left alone.  A folder with a foreign distribution
-  counts as outdated — off `sys.path`, the same *Update add-ons* banner — and
-  `update_installed_addons()` installs the add-ons one by one (a failure does not stop the
-  clean-up; it is raised at the end) and drops what the reinstall left over
-  (`drop_foreign_packages()`, by `RECORD`; files the fresh copy of the same package lists stay).
-  spaCy language models are `py3-none-any` and stay.
-- **Checks.** The smoke test (`addon constraints`, frozen only) proves the file is in the bundle
-  and pins the numpy, pydantic, requests and Pillow the bundle really carries.  In CI,
-  `tools/build/check_addon_resolution.py` runs the built app's pip in `--dry-run` mode once per
-  add-on (Linux job), which is the only place the newest `langchain-openai` & co. are held
-  against the bundled versions (they are not in the test lock on purpose).  The same check runs
-  weekly on all three build runners without a built app (`--python … --constraints
-  addon_constraints.txt`, `.github/workflows/addon_resolution.yml`), so a new release of an
-  add-on's package shows up as a red run, not on release day.  The locked run also fails when
-  its report names a package neither file pins.
-
-### The add-on lock and the license list
-
-The constraints file says what an add-on may **not** change.  What it *gets* is the lock:
-
-- **`addon_lock.txt`.** `requirements_addons_lock.txt` is the pip-compile lock of the `llm` and
-  `privacy` extras (`bazel run //:requirements_addons.update`, the same tooling as the test
-  lock).  `tools/build/addon_lock.py` turns it into the flat `teachers_teammate/_build/addon_lock.txt` — the lock minus the packages
-  `addon_constraints.txt` already pins, because two constraints files that disagree make pip
-  refuse the install.  `pip_policy_arguments()` passes it as a second `-c`, so a teacher who
-  clicks *Install* gets the versions this release was tested with instead of whatever is newest
-  that day.  `tools/build/platform_lock.py` (run by `build_standalone.py`, bundled by the spec,
-  and by the weekly resolution check) adds the pins that each add-on's own dry run on this
-  platform needs and the lock lacks — a dependency only Windows or macOS needs
-  (`tools/build/addon_pins.py`) — so nothing installs unpinned there either; a dry run that
-  fails fails the build.  The smoke test
-  (`addon lock`, frozen only) proves the file is in the bundle and pins every package
-  `addon_packages.addon_package_names()` lists.
-- **`third_party_licenses/inventory.csv`.** One list for everything the app ships or installs —
-  the bundle's packages, the add-ons', the models, the build tools.  `tools/licenses/inventory.py`
-  writes it: it reads the app's own lists (`[project] dependencies`,
-  `addon_packages.addon_package_names()`, the `LocalModel`s, `SPACY_MODEL_PINS`), takes every
-  version from the two locks, and downloads each locked wheel for its license text.  The same run
-  compiles the one license list, `teachers_teammate/assets/third_party_licenses.txt`, which the
-  GUI shows and every download carries as `third_party_license.txt`.  `tools/licenses/policy.toml`
-  holds the allow list — the SPDX ids and `WITH` exceptions a component may state — the deny rules
-  that explain a refusal, the spellings `[names]` folds, and the components a person accepted.
-  An expression is read as SPDX writes one: `OR` passes when one alternative does, `AND` when every
-  part does, `WITH` when license and exception are both listed, and anything else is refused until
-  someone adds it.  A copyleft family in a wheel's texts that neither the row's License column nor
-  `[vendored]` accounts for turns the refresh red, and so does a Windows or macOS wheel whose
-  license files differ from the Linux one without a `[variants]` entry.  The Add-ons page shows a
-  package's license as the tooltip of its row
-  (`infrastructure/addon_licenses.py`, reading the bundled copy of the inventory).  `--compile`, `--check-env` and `--check-resolved` run offline
-  and are what the tests and the builds call; only the maintainer refresh touches the network.
-  `docs/deployment.md` "Third-party licenses" has the flow.
-
-`addon_lock.txt` is written at build time and is git-ignored (`teachers_teammate/_build/`); the
-inventory is committed because it is a reviewable fact, not a build artifact.
-
-### pip package install (frozen builds)
-
-The frozen build bundles pip via PyInstaller's `--collect-all pip`.  Because
-`sys.executable` in a frozen build is the application `.exe`, running
-`[sys.executable, "-m", "pip", ...]` re-enters the frozen entry script without a recognised
-dispatch flag and launches the GUI again instead of pip.
-
-To avoid this, every pip install in a frozen build re-invokes the exe with the custom flag
-`--_pip_install_mode` followed by the normal pip arguments, plus `--target <packages_dir>`.
-The entry module (`teachers_teammate/frozen_entry.py`) intercepts this flag before any GUI code
-is loaded
-and calls `pip._internal.cli.main()` directly:
-
-```python
-# teachers_teammate/frozen_entry.py
-if "--_pip_install_mode" in sys.argv:
-    _pip_args = sys.argv[sys.argv.index("--_pip_install_mode") + 1:]
-    from pip._internal.cli.main import main as _pip_main
-    raise SystemExit(_pip_main(_pip_args))
-```
-
-`addon_pip.install_addon_subprocess()` uses this mechanism for the addon packages
-(spaCy, the provider connectors).  `_PipInstallThread` in `settings/_addons_page.py` also
-uses it when `sys.frozen` is `True`.
-
-In development (non-frozen) builds, both code paths fall back to the standard
-`[sys.executable, "-m", "pip", "install", "--upgrade", ...]` without `--target`, so packages
-land in the active venv as usual.
-
-All pip installs run one at a time (`_PIP_LOCK` in `addon_pip.py`), so Settings → Add-ons
-never writes to the packages directory twice at once.
+How Settings → Add-ons downloads models, where they go, and what the app clears away.
 
 ### GPU monitoring (bundled, no package to install)
 
@@ -2128,8 +1960,8 @@ package at all — `gpu_detector.read_amd_usage()` reads the `amdgpu` driver's s
 `None` when neither source does, and `_stats_widget.py` then shows CPU and RAM only.  CPU and RAM
 come from `read_system_usage()` (psutil); without a first reading the widget shows a note instead.
 
-`nvidia-ml-py` and `pyamdgpuinfo` are in `addon_folder._RETIRED_PACKAGES`, so a copy of them
-in the add-on folder is removed at start.
+A copy of `nvidia-ml-py` or `pyamdgpuinfo` in the add-on folder of an earlier version goes when the
+app removes that folder (*The add-on folder an earlier version filled* below).
 
 GPU *detection* (`infrastructure/gpu_detector.py`) reads the Windows display-adapter registry
 keys or Linux sysfs first and runs `nvidia-smi` / `rocm-smi` / `amd-smi` only to complete a name
@@ -2137,65 +1969,87 @@ or memory size.  `nvidia-smi` is tried on `PATH` first and then at its usual Win
 (a packaged app's `PATH` can lack the driver folder); if it still gives no answer, `pynvml` is
 asked.  AMD integrated graphics (under 1 GB of dedicated memory) is never reported.
 
-### spaCy library
-
-spaCy is an optional dependency (the privacy/anonymization feature).  It is installed from
-pip like any other package — via the Add-ons page's name-detection tab or, for frozen builds, via
-`AddonInstallerDialog`.
-
 ### spaCy language models
 
-spaCy NER models (e.g. `en_core_web_sm`) are distributed as Python wheels on
-**GitHub Releases**, not on PyPI.  A plain `pip install en_core_web_sm` fails because PyPI
-does not host them.
+spaCy publishes its NER models (e.g. `en_core_web_sm`) as wheels on **GitHub Releases**, not on
+PyPI, and each wheel is only packaging glue: one `__init__.py` that calls spaCy's loader, and the
+model in a folder of its own.  So the app treats them as what they are — **model files**, not
+packages.  `domain/name_models.py` pins each one as a `LocalModel` (one wheel file, its size and
+SHA-256, the folder inside it, its licence), and `ModelStore` downloads and unpacks it;
+`SpacyModels.load_pipelines` then loads a folder with `spacy.load(path)`.  No pip runs for a model
+and nothing of the wheel is imported.  spaCy itself is a `[project] dependencies` entry, so it is
+in the bundle and in the wheel.
 
-**The version is pinned, not resolved.**  `infrastructure/spacy_models.py` holds the model of
-each language and, next to it, the version that model is pinned to (`SPACY_MODEL_PINS`).
-`spacy_model_url()` builds the wheel URL from that pin, so the model a teacher gets is the one
-this release names — not whatever spaCy's compatibility table would pick for the spaCy that
-happens to be installed.  A unit test holds each pin's major.minor to the locked spaCy, so a
-spaCy bump is a model bump.
+**The version is pinned, not resolved.**  A model's `revision` is its version (3.8.0), so the
+model a teacher gets is the one this release names — not whatever spaCy's compatibility table
+would pick for the spaCy that happens to be installed.  A unit test holds each pin's major.minor
+to the locked spaCy, so a spaCy bump is a model bump.
 
-`addon_pip.download_spacy_model_subprocess()` then installs it:
-`pip install --target <packages_dir> --only-binary :all: --no-cache-dir -c <constraints> <url>`
-(frozen builds; `--prefer-binary <url>` from source) downloads and unpacks the wheel into the
-addon packages directory.
+**Five come with the app; French is a download.**  `BUNDLED_NAME_MODELS` are in the bundle
+(`tools/build/fetch_models.py`) and installed from `teachers_teammate/_models`; the wheel holds
+the reader and the page models only, so a wheel install downloads a name model on request
+(`--download-name-model`, *Add-ons* → *Name detection*).  The French model is the download in every
+install because its licence (`LGPL-LR`, copyleft for linguistic data) is one we do not ship.
+What the app carries is what the store finds in its bundle, not this set.
 
-In frozen builds pip must run inside the frozen Python interpreter, so the exe is re-invoked
-with `--_spacy_download_mode <url> --target <packages_dir>`:
-
-```python
-# teachers_teammate/frozen_entry.py
-if "--_spacy_download_mode" in sys.argv:
-    _download_url = sys.argv[idx + 1]
-    # call pip._internal.cli.main(["install", "--target", ..., _download_url])
-```
-
-**Two languages have no model.**  Spanish has none listed (`es_core_news_sm` is GPL-3.0, which
-the license policy accepts); `it_core_news_sm` is CC BY-NC-SA (non-commercial), which it refuses.
-Spanish and Italian documents are anonymized with the multilingual model like any other language
-without one.  The languages stay in `domain/language.py`.
-
-After a model download, `AddonService.make_importable()` puts the folder on `sys.path` and the
-model is immediately usable.
-`spacy.load("en_core_web_sm")` finds the model because `packages_dir` is on `sys.path`.
+**A language without its model is not a refusal.**  An explicitly chosen primary model stays
+strict — the preflight refuses the run when it is missing.  With no choice made, a document in a
+language whose model is not installed is hidden with `FALLBACK_SPACY_MODEL` (the multilingual one)
+and the run says which model would find more.  Spanish has no model listed at all
+(`es_core_news_sm` is GPL-3.0, which the license policy accepts); `it_core_news_sm` is CC BY-NC-SA
+(non-commercial), which it refuses.  The languages stay in `domain/language.py`.
 
 ### Ollama models
 
-Ollama models are pulled via the **Ollama HTTP API**, not pip.  The Add-ons page's
+Ollama models are pulled via the **Ollama HTTP API**.  The Add-ons page's
 "AI models for this computer" tab calls `OllamaServerService.pull_ollama_model()`, which hands
 the pull to the *OllamaServer* port; the adapter there streams a `POST /api/pull` request to the
 configured Ollama server (default `http://127.0.0.1:11434`) through the `ollama` Python client.
 
-Ollama stores models in its own data directory (OS-managed, outside this application).
-No `sys.path` manipulation is involved.  The Ollama server must be running before a pull
-can start.
+Ollama stores models in its own data directory (OS-managed, outside this application).  The
+Ollama server must be running before a pull can start.
+
+### The add-on folder an earlier version filled
+
+Earlier versions installed Python packages into `packages/`, `packages.staging/`,
+`packages.pending/` and `packages.trash` under the app data folder.  Nothing reads them any more, so
+the first normal start after an update deletes all four; a failure is logged and the next start
+tries again.  Documents, results and settings stay, and a name model that was installed there is
+downloaded again when the teacher asks for it.
+
+### The license list
+
+**`third_party_licenses/inventory.csv`.**  One list for everything the app ships or installs —
+the bundle's packages, the models, the build tools.  `tools/licenses/inventory.py` writes it:
+it reads the app's own lists (`[project] dependencies`, the `LocalModel` sets of
+`local_models.py` and `name_models.py`), takes every version from the locks, and downloads each
+locked wheel for its license text.  The same run compiles the one license list,
+`teachers_teammate/assets/third_party_licenses.txt`, which the GUI shows and every download
+carries as `third_party_license.txt`.  `tools/licenses/policy.toml` holds the allow list — the
+SPDX ids and `WITH` exceptions a component may state — the deny rules that explain a refusal,
+the spellings `[names]` folds, and the components a person accepted. An expression is read as
+SPDX writes one: `OR` passes when one alternative does, `AND` when every part does, `WITH` when
+license and exception are both listed, and anything else is refused until someone adds it.  A
+copyleft family in a wheel's texts that neither the row's License column nor `[vendored]`
+accounts for turns the refresh red, and so does a Windows or macOS wheel whose license files
+differ from the Linux one without a `[variants]` entry.
+
+A Rust extension links its crates into one binary whose wheel carries only the package's own
+license.  The refresh reads the crates from the wheels' SBOMs (`[crates]` for a wheel without one),
+holds their licenses to the same rules, and writes to `third_party_licenses/rust/` what they ask of
+a binary (`tools/licenses/rust_crates.py`).  A package in `[not_frozen]` is excluded from the frozen
+app and needs no crate list.  The Add-ons page shows a name model's
+license as the tooltip of its row (`infrastructure/addon_licenses.py`, reading the bundled copy
+of the inventory).  `--compile` and `--check-env` run offline and are what
+the tests and the builds call; only the maintainer refresh touches the network.
+`docs/deployment.md` "Third-party licenses" has the flow.
+
+The inventory is committed because it is a reviewable fact, not a build artifact.
 
 ### Summary table
 
 | What | How downloaded | Where stored | Required at startup? |
 |---|---|---|---|
-| pip packages (spaCy, LLM connectors, …) | pip via `--_pip_install_mode` (frozen) or `-m pip` (source) | packages_dir (frozen) / venv (source) | `inject_packages_dir()` |
-| spaCy language models | pip wheel from GitHub Releases | packages_dir | `inject_packages_dir()` |
 | Ollama models | Ollama HTTP API (`/api/pull`) | Ollama data dir | Ollama server running |
-| Built-in reader and page models | in the installed app; from source, HTTPS from `huggingface.co`, only on request (`ModelStore.download`) | the bundle / `<user data>/models/<repo>/<revision>/` | Never at start-up |
+| The French name model | GitHub Releases, unpacked by `ModelStore` on the teacher's click | `<user data>/models/` | Never at start-up |
+| Built-in reader and page models, five name models | in every install (bundle and wheel); a source checkout fetches them with `tools/build/fetch_models.py` | `_models/<repo>/<revision>/` beside the package, or in the bundle | Never at start-up |

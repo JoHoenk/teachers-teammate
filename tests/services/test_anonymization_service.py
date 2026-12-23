@@ -23,7 +23,9 @@ from teachers_teammate.domain.anonymization import (
     AnonymizerNotice,
     AnonymizerNoticeKind,
 )
+from teachers_teammate.domain.name_models import BUNDLED_NAME_MODELS, FALLBACK_SPACY_MODEL
 from teachers_teammate.exceptions import ProviderNotAvailableError
+from teachers_teammate.infrastructure.model_files import ModelStore
 from teachers_teammate.infrastructure.spacy_models import SpacyModels
 from teachers_teammate.messages import detail, personal_info_setup_failed
 from tests.conftest import make_config
@@ -39,7 +41,7 @@ def _service(
     system_language: Callable[[], str | None] = _no_system_language,
 ) -> AnonymizationService:
     """Return a service whose spaCy models are never asked for at construction."""
-    return AnonymizationService(names=SpacyModels(), system_language=system_language)
+    return AnonymizationService(names=SpacyModels(ModelStore()), system_language=system_language)
 
 
 def _service_over(
@@ -253,19 +255,19 @@ def test_describe_anonymizer_models_is_empty_without_personal_info_removal(
     assert _service().describe_anonymizer_models(make_config(tmp_path)) == []
 
 
-def test_describe_anonymizer_models_names_the_resolved_models(tmp_path: Path, mocker) -> None:
+def test_describe_anonymizer_models_names_the_resolved_models(tmp_path: Path) -> None:
     """
     Given  personal-info removal on, a German document and a system language of English
     When   the anonymizer models of the status box are asked for
     Then   the document model and the system model are named, as a run would load them
     """
-    mocker.patch(
-        "teachers_teammate.infrastructure.spacy_models.installed_spacy_models",
-        return_value=["de_core_news_sm", "en_core_web_sm"],
+    svc = AnonymizationService(
+        names=FakeNameModels(installed=["de_core_news_sm", "en_core_web_sm"]),
+        system_language=lambda: "English",
     )
     cfg = make_config(tmp_path, language="German", anonymization_enabled=True)
 
-    assert _service(lambda: "English").describe_anonymizer_models(cfg) == [
+    assert svc.describe_anonymizer_models(cfg) == [
         "de_core_news_sm",
         "en_core_web_sm",
     ]
@@ -278,7 +280,7 @@ def test_installed_models_are_listed_once_until_forgotten(caplog: pytest.LogCapt
     Then   spaCy is asked for its models once per remembered state, and the missing-model
            warning is logged once
     """
-    svc = AnonymizationService(names=SpacyModels(), system_language=lambda: "German")
+    svc = AnonymizationService(names=SpacyModels(ModelStore()), system_language=lambda: "German")
     config = AnonymizerConfig(secondary_model="auto:system")
     with (
         patch.object(svc, "list_installed_spacy_models", return_value=[]) as listing,
@@ -343,6 +345,47 @@ def test_a_chosen_primary_model_counts_for_name_detection(monkeypatch) -> None:
     )
     assert not svc.anonymizer_available("English")
     assert svc.anonymizer_available("English", AnonymizerConfig(primary_model="de_core_news_sm"))
+
+
+@pytest.mark.criterion("Ready_After_Install_Hides_Names_Without_A_Download")
+def test_the_installed_app_hides_names_in_its_bundled_languages_at_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    Given  an install that carries the five name models and downloaded nothing
+    When   name hiding is asked about each bundled language and one without a model of its own
+    Then   it answers yes for every one of them
+    """
+    svc = _service_over(FakeNameModels(installed=sorted(BUNDLED_NAME_MODELS)))
+    # spaCy itself is not installed under Bazel; only its presence is asked for here.
+    monkeypatch.setattr(
+        "teachers_teammate.application.anonymization.find_spec",
+        lambda name: object() if name == "spacy" else None,
+    )
+
+    assert [
+        language
+        for language in ("German", "English", "Dutch", "Portuguese", "Spanish")
+        if not svc.anonymizer_available(language)
+    ] == []
+
+
+@pytest.mark.criterion("Language_Model_Download_Falls_Back_To_The_Multilingual_Model")
+def test_a_french_text_is_hidden_with_the_multilingual_model_and_says_so(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """
+    Given  a French document and an install without the French model, with nothing chosen
+    When   the anonymizer settings are resolved
+    Then   the multilingual model hides the names, and a warning names the French model
+    """
+    svc = _service_over(FakeNameModels(installed=["xx_ent_wiki_sm", "de_core_news_sm"]))
+
+    with caplog.at_level(logging.WARNING):
+        resolved = svc.resolve_anonymizer_config("French", AnonymizerConfig())
+
+    assert resolved.primary_model == FALLBACK_SPACY_MODEL
+    assert "fr_core_news_sm" in caplog.text
 
 
 # ── AnonymizationResultCache ──────────────────────────────────────────────
@@ -840,7 +883,7 @@ def test_the_warning_names_the_model_that_was_left_out(caplog: pytest.LogCapture
     )
     assert resolved.secondary_model is None
     assert [record.getMessage() for record in caplog.records] == [
-        f"Extra detection model not used: {notice}"
+        f"Name detection model not used as asked: {notice}"
     ]
 
 
@@ -876,19 +919,3 @@ def test_the_extra_models_leave_out_the_documents_own() -> None:
 
     assert "de_core_news_sm" not in models
     assert {"en_core_web_sm", "xx_ent_wiki_sm"} <= set(models)
-
-
-def test_a_model_download_is_handed_to_the_name_models() -> None:
-    """
-    Given  a service whose name models download a model
-    When   the Add-ons page downloads one into a folder
-    Then   the name models are asked with the model, the folder and the progress callback
-    """
-    names = FakeNameModels()
-
-    def progress(_line: str) -> None:
-        """Take the download's progress line; this test only reads that it was handed on."""
-
-    _service_over(names).download_spacy_model("en_core_web_sm", Path("/models"), progress)
-
-    assert names.installs == [("en_core_web_sm", Path("/models"), progress)]

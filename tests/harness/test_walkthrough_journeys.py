@@ -124,6 +124,31 @@ def test_a_journey_beside_an_old_folder_is_refused(tmp_path: Path) -> None:
     assert "after-upgrade walks upgrade" in result["failed"][0]
 
 
+def test_every_name_model_is_an_http_file_at_its_pinned_wheel() -> None:
+    """
+    Given  the name-detection models ``domain/name_models.py`` pins
+    When   each is held to the ``http_file`` of the same name in ``MODULE.bazel``
+    Then   the digest and the file are the ones the domain pins, so a bump in one is a bump in
+           the other, and a test that hands the wheel in gets the wheel the app would download
+    """
+    from teachers_teammate.domain.name_models import BUNDLED_NAME_MODELS, NAME_MODELS  # noqa: PLC0415
+
+    module = (repo_root() / "MODULE.bazel").read_text(encoding="utf-8")
+    for name in sorted(BUNDLED_NAME_MODELS):
+        model = NAME_MODELS[name]
+        (file,) = model.files
+        block = re.search(
+            rf'name = "spacy_{re.escape(name)}",\s*sha256 = "([0-9a-f]{{64}})",'
+            r'\s*urls = \["([^"]+)"\]',
+            module,
+            re.DOTALL,
+        )
+
+        assert block is not None, f"MODULE.bazel has no http_file for {name}"
+        assert block.group(1) == file.sha256
+        assert block.group(2) == model.url(file)
+
+
 def test_the_name_model_is_the_wheel_the_gate_pins() -> None:
     """
     Given  the digest the privacy journey checks its name model against

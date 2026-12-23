@@ -16,7 +16,7 @@ from teachers_teammate.config import OcrConfig
 from teachers_teammate.domain.page_preparation import PreparationRecipe, PreparedPage
 from teachers_teammate.domain.page_preview import PreparedPreview
 from teachers_teammate.domain.setting_values import PreprocessMethod
-from teachers_teammate.infrastructure.onnx.store import ModelStore
+from teachers_teammate.infrastructure.model_files import ModelStore
 
 
 def _preview(tmp_path: Path, source: Path, ocr: OcrConfig) -> PreparedPreview:

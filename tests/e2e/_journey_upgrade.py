@@ -8,8 +8,9 @@ stored result, when a stored text or a teacher's correction is gone, when the lo
 line or a traceback, or when the settings file lost a value it held.
 
 That is what an update has to survive, and the installer tests run it right after the update
-(``docs/testing.md`` → "In CI").  The add-on folder is the one the old version filled: an outdated
-one shows in readiness, and the walk clicks *Update add-ons*, which needs the network.
+(``docs/testing.md`` → "In CI").  An add-on is a model download now, so there is nothing left to
+install over the old folder: the walk requires the folders the earlier version installed packages
+into to be gone, and nothing to be waiting for an update.
 """
 
 from __future__ import annotations
@@ -39,9 +40,7 @@ from PySide6.QtCore import (
     qVersion,
 )
 from PySide6.QtWidgets import (
-    QAbstractButton,
     QApplication,
-    QDialog,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -50,10 +49,8 @@ from PySide6.QtWidgets import (
     QTableWidget,
     QTabWidget,
     QTextEdit,
-    QWidget,
 )
 from teachers_teammate import __version__
-from teachers_teammate.domain.local_models import PRIVACY_ADDON_ID
 from teachers_teammate.domain.releases import version_tuple
 from teachers_teammate.infrastructure.settings_store import TomlSettingsFile
 from teachers_teammate.domain.requirements import IssueKind
@@ -64,13 +61,11 @@ from teachers_teammate.gui._dialogs import Asked, answering
 from teachers_teammate.gui._qsettings import app_settings
 from teachers_teammate.gui._settings_file import APP_VERSION_KEY
 from teachers_teammate.gui.composition import build_main_window
-from teachers_teammate.gui.settings import SettingsPage, SettingsWindow
 from teachers_teammate.settings_schema import SETTINGS
 from teachers_teammate.texts import dialogs as dlg
 
 try:  # Bazel and a checkout hold this folder's modules as the package tests.e2e
     from tests.e2e._walk import (
-        ADDON_UPDATE_S,
         BACKGROUND_MS,
         Journey,
         UI_S,
@@ -82,7 +77,6 @@ try:  # Bazel and a checkout hold this folder's modules as the package tests.e2e
     )
 except ModuleNotFoundError:  # a bundle mounts them beside the script, and no folder joins sys.path
     from _walk import (  # ty: ignore[unresolved-import]
-        ADDON_UPDATE_S,
         BACKGROUND_MS,
         Journey,
         UI_S,
@@ -103,7 +97,7 @@ UPGRADE_STEPS: tuple[tuple[str, str], ...] = (
     ("window", "_upgrade_start"),
     ("documents", "_upgrade_queue"),
     ("results", "_upgrade_run"),
-    ("add-ons", "_upgrade_addons"),
+    ("name-detection", "_upgrade_name_detection"),
     ("settings", "_upgrade_settings"),
     ("log", "_upgrade_log"),
 )
@@ -116,10 +110,6 @@ CRITERIA: dict[str, list[str]] = {
     "window": ["Recommended_Models_On_First_Start_Assistant_Opens_By_Itself"],
     "documents": ["Open_The_Data_Of_An_Earlier_Version_Documents_Are_Listed"],
     "results": ["Open_The_Data_Of_An_Earlier_Version_Texts_And_Reviews_Come_Back"],
-    "add-ons": [
-        "Open_The_Data_Of_An_Earlier_Version_Add_Ons_Are_Updated",
-        "Runtime_Addon_Installation_Outdated_Add_On_Is_Named",
-    ],
     "settings": ["Open_The_Data_Of_An_Earlier_Version_Settings_Keep_Their_Values"],
 }
 
@@ -132,7 +122,7 @@ UPGRADE = Journey(
     inputs=write_inputs,
     steps=UPGRADE_STEPS,
     criteria=CRITERIA,
-    needs=frozenset({"reader_models", "network"}),
+    needs=frozenset({"reader_models"}),
 )
 
 
@@ -142,7 +132,7 @@ class UpgradeWalk(Walk):
     JOURNEY = UPGRADE
 
     #: The upgrade walk starts on the data of an earlier version, runs it through the reader
-    #: once more, and installs the add-ons again from the network when the folder is outdated.
+    #: once more, and requires the folders that version installed add-on packages into to be gone.
     TIMEOUT_S = UPGRADE_WALK_S
 
     # ── the steps over the data an earlier version left ────────────────────
@@ -311,77 +301,20 @@ class UpgradeWalk(Walk):
             f"read again: {sorted(read_again) or 'none'}"
         )
 
-    def _upgrade_addons(self) -> None:
-        """What readiness says about the add-ons, and the update a teacher clicks when it says so."""
-        outdated = self._service.addons.addons_outdated()
+    def _upgrade_name_detection(self) -> None:
+        """An update leaves nothing to install: readiness names at most a model to download."""
         kinds = self._requirement_kinds()
-        if not outdated:
-            if IssueKind.ADDONS_OUTDATED in kinds:
-                raise _Failed("readiness asks for an add-on update the folder does not need")
-            self._readings["add-ons"] = "current"
-        else:
-            if IssueKind.ADDONS_OUTDATED not in kinds:
-                raise _Failed("the add-on folder is outdated and readiness does not say so")
-            self._update_addons()
-            if self._service.addons.addons_outdated():
-                raise _Failed("the folder is still outdated after Update add-ons")
-            kinds = self._requirement_kinds()
-            if IssueKind.ADDONS_OUTDATED in kinds:
-                raise _Failed(f"readiness still asks for the update: {sorted(kinds)}")
-            self._readings["add-ons"] = "outdated, updated by the walk"
-        self._assert_name_detection(kinds)
-
-    def _update_addons(self) -> None:
-        """Click *Update add-ons* on the Settings window's Add-ons page, as a teacher does."""
-
-        def in_addons(modal: QDialog) -> None:
-            if not isinstance(modal, SettingsWindow):
-                raise _Failed(f"All settings opened a {type(modal).__name__}")
-            modal.show_page(SettingsPage.ADDONS)
-            page = modal.page(SettingsPage.ADDONS)
-            banner = (
-                None if page is None else page.findChild(QWidget, _handles.ADDONS_UPDATE_BANNER)
-            )
-            if banner is None:
-                raise _Failed(f"the Add-ons page has no {_handles.ADDONS_UPDATE_BANNER}")
-            if not banner.isVisible():
-                raise _Failed("the Add-ons page hides the update banner")
-            button = banner.findChild(QAbstractButton, _handles.ADDONS_UPDATE_BUTTON)
-            if button is None:
-                raise _Failed(f"the banner has no {_handles.ADDONS_UPDATE_BUTTON}")
-            self._save_picture(modal.grab(), "addons-outdated")
-            button.click()
-            self._settle(lambda: not button.isEnabled(), "the update round to start", UI_S)
-            self._settle(
-                lambda: button.isEnabled(), "the add-ons to be installed again", ADDON_UPDATE_S
-            )
-            self._settle(lambda: not banner.isVisible(), "the banner to go away", UI_S)
-
-        self._in_modal(self._action(_handles.ALL_SETTINGS).trigger, in_addons)
+        waiting = sorted(kind for kind in kinds if kind is not IssueKind.NAME_DETECTION_MISSING)
+        if waiting:
+            raise _Failed(f"readiness waits for {waiting}, which no update installs")
+        self._readings["name-detection"] = (
+            "readiness names the model to download" if kinds else "needs no download"
+        )
 
     def _requirement_kinds(self) -> set[IssueKind]:
         """Return what readiness says name detection still needs, as kinds."""
         issues = self._service.run_checks.check_stage_requirements(self._config(), "anonymizer")
         return {issue.kind for issue in issues}
-
-    def _assert_name_detection(self, kinds: set[IssueKind]) -> None:
-        """Name detection works after the update, or readiness names the add-on that is missing."""
-        if self._service.addons.is_addon_available(PRIVACY_ADDON_ID):
-            if IssueKind.PRIVACY_ADDON_MISSING in kinds:
-                raise _Failed(f"spaCy imports and readiness says it is missing: {sorted(kinds)}")
-            models = "the language model is there"
-            if IssueKind.NAME_DETECTION_MISSING in kinds:
-                models = "the language model is missing, as readiness says"
-            self._readings["name detection"] = f"spaCy imports, {models}"
-            return
-        named = {
-            IssueKind.PRIVACY_ADDON_MISSING,
-            IssueKind.NAME_DETECTION_MISSING,
-            IssueKind.ADDON_RESTART_NEEDED,
-        }
-        if not named & kinds:
-            raise _Failed(f"spaCy is missing and readiness does not name it: {sorted(kinds)}")
-        self._readings["name detection"] = f"spaCy is missing: readiness names {sorted(kinds)}"
 
     def _upgrade_settings(self) -> None:
         """Close the window and read the settings file the app wrote again."""

@@ -67,10 +67,97 @@ def test_frozen_only_checks_are_skipped_in_source_mode() -> None:
     names = [name for name, _ in frozen_modes._checks()]
 
     assert "assets" not in names
-    assert "pip" not in names
-    assert "addon constraints" not in names
     assert "ca store" not in names
     assert {"imports", "qt", "reader", "pdf", "docx", "providers"} <= set(names)
+
+
+def test_the_name_detection_check_covers_every_bundled_model() -> None:
+    """
+    Given  the sentences the name detection check hides a name in
+    When   they are held against the models the app carries
+    Then   there is one per model, so a bundled model the check forgot is a red test
+    """
+    from teachers_teammate.domain.name_models import BUNDLED_NAME_MODELS  # noqa: PLC0415
+
+    assert set(frozen_modes._SMOKE_SENTENCES) == set(BUNDLED_NAME_MODELS)
+
+
+def test_the_name_detection_check_names_the_model_that_kept_the_name(monkeypatch) -> None:
+    """
+    Given  a bundle whose models load, one of which finds no name in its sentence
+    When   the name detection check runs
+    Then   it names that model only, so one silent model is not hidden by the others
+    """
+    from teachers_teammate.infrastructure import spacy_models  # noqa: PLC0415
+
+    class Anonymizer:
+        """An anonymizer that hides the name, or leaves it as it is."""
+
+        def __init__(self, hides: bool) -> None:
+            self._hides = hides
+
+        def anonymize(self, text: str) -> tuple[str, dict[str, str]]:
+            """Return *text* with the name replaced, and an empty map."""
+            return ("Anna [NAME_1] moved." if self._hides else text), {}
+
+    class Models:
+        """A model store whose multilingual model finds nothing."""
+
+        def __init__(self, store: object) -> None:
+            self._store = store
+
+        def anonymizer(self, language: str, config: object = None) -> Anonymizer:
+            """Return an anonymizer that finds a name with every model but the multilingual one."""
+            primary = getattr(config, "primary_model", "")
+            return Anonymizer(hides=primary != "xx_ent_wiki_sm")
+
+    monkeypatch.setattr(spacy_models, "SpacyModels", Models)
+
+    problem = frozen_modes._check_name_detection() or ""
+
+    assert problem.startswith("xx_ent_wiki_sm:"), problem
+    assert "en_core_web_sm" not in problem
+
+
+def test_the_providers_check_builds_every_client_in_a_bundle(monkeypatch) -> None:
+    """
+    Given  a frozen bundle whose provider packages are there, one of which cannot build a client
+    When   the providers check runs
+    Then   it names the provider whose client failed, and asks for no request
+    """
+    import sys  # noqa: PLC0415
+
+    from teachers_teammate.domain.providers import default_model, online_providers  # noqa: PLC0415
+
+    built: list[tuple[str, str, str]] = []
+
+    class Module:
+        """A provider module: one builds its client, one does not."""
+
+        def __init__(self, name: str) -> None:
+            self._name = name
+
+        def create(self, model: str, *, temperature: float, api_key: str) -> object:
+            """Record what a real ``create`` would use, or fail as a missing package does."""
+            if self._name == "cohere":
+                raise RuntimeError("no langchain-cohere")
+            built.append((self._name, model, api_key))
+            return object()
+
+    for name in online_providers():
+        monkeypatch.setitem(
+            sys.modules, f"teachers_teammate.infrastructure.providers.{name}", Module(name)
+        )
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+
+    problem = frozen_modes._check_providers() or ""
+
+    assert "no langchain-cohere" in problem, problem
+    assert [name for name, _model, _key in built] == [
+        name for name in online_providers() if name != "cohere"
+    ]
+    assert all(model == default_model(name) for name, model, _key in built)
+    assert {key for _name, _model, key in built} == {frozen_modes._DUMMY_KEY}
 
 
 def test_stylesheet_check_loads_the_stylesheet_in_every_mode() -> None:
@@ -144,21 +231,6 @@ def test_setup_assistant_check_times_out_with_the_page_it_is_stuck_on(monkeypatc
 
     assert problem is not None
     assert "stuck on summary" in problem
-
-
-def test_setup_assistant_check_notices_a_bundle_without_its_page_models(
-    tmp_path: Path, monkeypatch
-) -> None:
-    """Given a frozen bundle without the page models, When the check runs, Then it says so."""
-    import sys  # noqa: PLC0415
-
-    monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
-
-    problem = frozen_modes._check_setup_assistant()
-
-    assert problem is not None
-    assert "page models" in problem
 
 
 def test_setup_assistant_check_leaves_the_environment_as_it_found_it(monkeypatch) -> None:
@@ -327,72 +399,6 @@ def test_set_update_check_makes_a_missing_settings_file(tmp_path: Path, monkeypa
     assert "check_for_updates = false" in (tmp_path / "fresh" / "ocr.toml").read_text("utf-8")
 
 
-def test_addon_constraints_check_compares_the_bundle_with_what_is_running(
-    tmp_path: Path, monkeypatch
-) -> None:
-    """
-    Given  a frozen bundle whose constraints pin the running numpy, pydantic, requests, pillow
-    When   the add-on constraints check runs, and again with numpy pinned to another version
-    Then   the first passes and the second names numpy; a bundle without the file fails too
-    """
-    import importlib.metadata  # noqa: PLC0415
-    import sys  # noqa: PLC0415
-
-    from teachers_teammate.infrastructure.addon_list import (  # noqa: PLC0415
-        ADDON_CONSTRAINTS_RELATIVE,
-    )
-
-    bundle = tmp_path / "bundle"
-    pins = bundle / ADDON_CONSTRAINTS_RELATIVE
-    pins.parent.mkdir(parents=True)
-    monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys, "_MEIPASS", str(bundle), raising=False)
-    versions = {
-        name: importlib.metadata.version(name)
-        for name in frozen_modes._CONSTRAINED_RUNTIME_PACKAGES
-    }
-    lines = [f"{name}=={version}" for name, version in versions.items()]
-    pins.write_text("\n".join(lines) + "\n", encoding="utf-8")
-
-    assert frozen_modes._check_addon_constraints() is None
-
-    pins.write_text("\n".join(["numpy==0.0.1", *lines[1:]]) + "\n", encoding="utf-8")
-    assert "numpy" in (frozen_modes._check_addon_constraints() or "")
-
-    pins.unlink()
-    assert "is not in the bundle" in (frozen_modes._check_addon_constraints() or "")
-
-
-def test_addon_lock_check_wants_every_addon_pinned(tmp_path: Path, monkeypatch) -> None:
-    """
-    Given  a frozen bundle whose add-on lock pins the add-ons' own packages
-    When   the add-on lock check runs, and again with spaCy left out
-    Then   the first passes and the second names spacy; a bundle without the file fails too
-    """
-    import sys  # noqa: PLC0415
-
-    from teachers_teammate.domain.addon_packages import addon_package_names  # noqa: PLC0415
-    from teachers_teammate.infrastructure.addon_list import ADDON_LOCK_RELATIVE  # noqa: PLC0415
-
-    bundle = tmp_path / "bundle"
-    lock = bundle / ADDON_LOCK_RELATIVE
-    lock.parent.mkdir(parents=True)
-    monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys, "_MEIPASS", str(bundle), raising=False)
-    names = addon_package_names()
-    lock.write_text("".join(f"{name}==1.0\n" for name in names), encoding="utf-8")
-
-    assert frozen_modes._check_addon_lock() is None
-
-    lock.write_text(
-        "".join(f"{name}==1.0\n" for name in names if name != "spacy"), encoding="utf-8"
-    )
-    assert "spacy" in (frozen_modes._check_addon_lock() or "")
-
-    lock.unlink()
-    assert "is not in the bundle" in (frozen_modes._check_addon_lock() or "")
-
-
 def test_ca_store_check_wants_certificates_in_the_default_context(monkeypatch) -> None:
     """
     Given  a default TLS context that holds CA certificates, and one that holds none
@@ -430,7 +436,7 @@ def test_bundled_models_check_ignores_models_downloaded_earlier(
     import sys  # noqa: PLC0415
 
     from teachers_teammate.domain.local_models import PAGE_MODELS, READER_MODELS  # noqa: PLC0415
-    from teachers_teammate.infrastructure.onnx.store import MODELS_DIR_ENV  # noqa: PLC0415
+    from teachers_teammate.infrastructure.model_files import MODELS_DIR_ENV  # noqa: PLC0415
 
     downloads = tmp_path / "downloads"
     for model in (*READER_MODELS, *PAGE_MODELS):
@@ -539,123 +545,6 @@ def test_spec_drops_the_same_unused_modules_as_the_smoke_test() -> None:
     )
 
     assert tuple(listed) == frozen_modes.UNUSED_QT_MODULES
-
-
-# ── the add-on smoke test ────────────────────────────────────────────────────
-
-
-@pytest.fixture(name="frozen_addons")
-def _frozen_addons(monkeypatch) -> dict[str, list[str]]:
-    """A frozen app whose pip does nothing, with one add-on; returns what was installed."""
-    import sys  # noqa: PLC0415
-
-    from teachers_teammate.domain import addon_packages  # noqa: PLC0415
-    from teachers_teammate.infrastructure import addon_pip  # noqa: PLC0415
-
-    installed: dict[str, list[str]] = {"addons": [], "models": []}
-    monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys, "path", list(sys.path))
-    monkeypatch.setattr(addon_packages, "addon_requirements", lambda: {"privacy": ["spacy"]})
-    monkeypatch.setattr(addon_packages, "addon_module", lambda _addon: "json")
-    monkeypatch.setattr(
-        addon_pip,
-        "install_addon_subprocess",
-        lambda addon, _target, _log, **_kw: installed["addons"].append(addon),
-    )
-    monkeypatch.setattr(
-        addon_pip,
-        "download_spacy_model_subprocess",
-        lambda model, _target, _log: installed["models"].append(model),
-    )
-    monkeypatch.setattr(frozen_modes, "_check_name_detection", lambda: None)
-    return installed
-
-
-def test_addon_smoke_test_refuses_to_install_from_source(tmp_path: Path) -> None:
-    """
-    Given  a source run
-    When   the add-on smoke test runs
-    Then   it installs nothing and fails, saying only the installed app installs add-ons
-    """
-    out = tmp_path / "addons.json"
-
-    exit_code = frozen_modes.run_addon_smoke_test(out)
-
-    assert exit_code == 1
-    result = json.loads(out.read_text(encoding="utf-8"))
-    assert result["failed"] == ["add-ons are installed only by the installed app"]
-
-
-def test_addon_smoke_test_installs_every_addon_and_the_model(
-    tmp_path: Path, frozen_addons: dict[str, list[str]]
-) -> None:
-    """
-    Given  a frozen app whose add-ons install and import
-    When   the add-on smoke test runs
-    Then   it installs every add-on and the English spaCy model and passes
-    """
-    out = tmp_path / "addons.json"
-
-    exit_code = frozen_modes.run_addon_smoke_test(out)
-
-    assert exit_code == 0
-    assert json.loads(out.read_text(encoding="utf-8")) == {"ok": True, "failed": []}
-    assert frozen_addons == {"addons": ["privacy"], "models": ["en_core_web_sm"]}
-
-
-def test_addon_smoke_test_names_an_addon_that_installs_but_does_not_import(
-    tmp_path: Path, frozen_addons: dict[str, list[str]], monkeypatch
-) -> None:
-    """
-    Given  an add-on that installs but whose module fails to import (a bundled package is partial)
-    When   the add-on smoke test runs
-    Then   it fails and names the module and the error
-    """
-    from teachers_teammate.domain import addon_packages  # noqa: PLC0415
-
-    monkeypatch.setattr(addon_packages, "addon_module", lambda _addon: "teachers_teammate.nope")
-    out = tmp_path / "addons.json"
-
-    exit_code = frozen_modes.run_addon_smoke_test(out)
-
-    assert exit_code == 1
-    result = json.loads(out.read_text(encoding="utf-8"))
-    assert result["failed"] == [
-        "import teachers_teammate.nope: ModuleNotFoundError: No module named 'teachers_teammate.nope'"
-    ]
-    assert "pip" in result
-
-
-def test_addon_smoke_test_names_a_failed_install_and_a_failed_name_detection(
-    tmp_path: Path, frozen_addons: dict[str, list[str]], monkeypatch
-) -> None:
-    """
-    Given  an install that fails offline and name detection that raises
-    When   the add-on smoke test runs
-    Then   both failures are listed
-    """
-    from teachers_teammate.exceptions import AddonInstallError  # noqa: PLC0415
-    from teachers_teammate.messages import addon_offline  # noqa: PLC0415
-    from teachers_teammate.infrastructure import addon_pip  # noqa: PLC0415
-
-    def offline(*_args: object, **_kwargs: object) -> None:
-        raise AddonInstallError(addon_offline())
-
-    def no_spacy() -> None:
-        raise ImportError("spacy is installed but cannot be loaded: packaging.requirements")
-
-    monkeypatch.setattr(addon_pip, "install_addon_subprocess", offline)
-    monkeypatch.setattr(frozen_modes, "_check_name_detection", no_spacy)
-    out = tmp_path / "addons.json"
-
-    exit_code = frozen_modes.run_addon_smoke_test(out)
-
-    assert exit_code == 1
-    assert json.loads(out.read_text(encoding="utf-8"))["failed"] == [
-        "install privacy: There is no internet connection.",
-        "name detection: ImportError: spacy is installed but cannot be loaded: "
-        "packaging.requirements",
-    ]
 
 
 def _script(tmp_path: Path, body: str) -> Path:

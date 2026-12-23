@@ -68,8 +68,6 @@ class SetupAssistant(QWizard):
         # downloads go on after this window closes, and the window has to hear about them.
         self._round = InstallRound(
             context.addons,
-            context.anonymization,
-            context.reader,
             context.ollama,
             context.pull_manager,
             parent,
@@ -161,10 +159,7 @@ class SetupAssistant(QWizard):
     def _start_downloads(self, downloads: Sequence[PlannedDownload]) -> None:
         """Hand the ticked downloads to the install round, one list per kind."""
         self._round.start(
-            packages=[item.name for item in downloads if item.kind is DownloadKind.PACKAGE],
             spacy_models=[item.name for item in downloads if item.kind is DownloadKind.SPACY_MODEL],
-            reader=any(item.kind is DownloadKind.READER_MODEL for item in downloads),
-            page_models=any(item.kind is DownloadKind.PAGE_MODELS for item in downloads),
             ollama_models=[
                 item.name
                 for item in downloads
@@ -174,9 +169,9 @@ class SetupAssistant(QWizard):
         )
 
     def _on_round_finished(self, _installed: bool) -> None:
-        """A package may have arrived: every page that lists models asks again."""
+        """A model arrived: every page that lists models asks again."""
         for page in self._pages.values():
-            page.on_packages_changed()
+            page.on_downloads_finished()
 
     # ── leaving ───────────────────────────────────────────────────────────────
 

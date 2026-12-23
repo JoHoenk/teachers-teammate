@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from teachers_teammate.exceptions import ModelMissingError
-from teachers_teammate.messages import Message, MessageKey, models_not_downloaded
+from teachers_teammate.messages import Message, MessageKey, app_files_missing
 from tools.ocr_eval import cli, pages, records, runs, runner, screen
 from tools.ocr_eval.engine import Answer, Ask, numbers_of
 
@@ -50,7 +50,7 @@ class _MissingEngine:
 
     def warm_up(self) -> None:
         """Raise the way the reader does without its model files."""
-        raise ModelMissingError(models_not_downloaded("paddle"))
+        raise ModelMissingError(app_files_missing("paddle"))
 
     def read(self, image: Path, language: str) -> Answer:  # never reached
         """Never reached: the warm-up refuses the run first."""
@@ -287,7 +287,7 @@ def test_a_model_the_machine_has_not_downloaded_ends_the_run(
     )
 
     assert code == 2
-    assert str(MessageKey.MODELS_NOT_DOWNLOADED) in capsys.readouterr().err
+    assert str(MessageKey.APP_FILES_MISSING) in capsys.readouterr().err
     assert runs.run_files(store) == []
 
 

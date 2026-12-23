@@ -116,12 +116,9 @@ RUN_S = 180.0
 #: The whole walk; the watchdog ends the process at this point, so a deadlock cannot run into
 #: the CI job's own limit.  Well under the Bazel target's timeout, so the result is written first.
 WALK_S = 600.0
-#: The upgrade walk: it starts on the data of an earlier version, runs it through the reader once
-#: more, and installs the add-ons again from the network when the folder is outdated.
+#: The upgrade walk: it starts on the data of an earlier version and runs it through the reader
+#: once more.
 UPGRADE_WALK_S = 900.0
-#: The add-on update inside the upgrade walk: pip downloads and unpacks spaCy and its language
-#: model, which is minutes on a cold runner.
-ADDON_UPDATE_S = 600.0
 #: How long the walk waits for the app's background tasks after a window closed.  A hardware probe
 #: is a subprocess with a 5 s limit of its own, and a cold machine is slower than that.
 BACKGROUND_MS = 30_000
@@ -698,9 +695,9 @@ def hang_report(walk: Walk | None) -> dict[str, Any]:
 
 
 #: What a journey may need of the machine it runs on: the reader models of ``tests/conftest.py``, a
-#: server that proofreads, a model that finds names, the network an add-on install needs, and a
+#: server that proofreads, a model that finds names, and a
 #: system whose own secret store can be written (the keys journey's last step).
-NEEDS = ("reader_models", "proofreading", "name_model", "network", "secret_store")
+NEEDS = ("reader_models", "proofreading", "name_model", "secret_store")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1469,12 +1466,22 @@ class Walk:
         if missing:
             raise _Failed(f"{path.name} does not hold {', '.join(missing)}: {found[:200]!r}")
 
+    def _show_names(self) -> None:
+        """Untick *Hide names*, as a teacher does before changing a text.
+
+        Hiding is on wherever name detection is, and hidden texts take no typing.
+        """
+        box = self._button(_handles.HIDE_NAMES_BOX)
+        if box.isChecked():
+            box.click()
+
     def _typed_view(self) -> QTextEdit:
         """Return the text the teacher types into, and fail the step while it is read-only.
 
         Once a text is proofread the read view is the student's text and stays as it is: the
         teacher types in the corrected one.
         """
+        self._show_names()
         name = _handles.FINAL_VIEW if self._proofreading is not None else _handles.READ_VIEW
         view = self._child(QTextEdit, name)
         if self._proofreading is not None:

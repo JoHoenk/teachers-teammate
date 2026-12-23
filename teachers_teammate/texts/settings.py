@@ -22,8 +22,6 @@ WHERE_AI_SETUP = f"Settings → {PAGE_AI_SETUP}"
 WHERE_ONLINE_SERVICES = f"Settings → {PAGE_ONLINE_SERVICES}"
 WHERE_ADDONS = f"Settings → {PAGE_ADDONS}"
 
-TAB_READING_MODELS = "Reading models"
-WHERE_READING_MODELS = f"{WHERE_ADDONS} → {TAB_READING_MODELS}"
 
 #: What each page is for: the tooltip of its entry in the main window's Settings menu.
 PAGE_TIP_GENERAL = (
@@ -40,7 +38,7 @@ PAGE_TIP_PRIVACY = (
     "What may leave this computer, and how names and other personal information are found "
     "and replaced."
 )
-PAGE_TIP_ADDONS = "Download AI models and install optional parts."
+PAGE_TIP_ADDONS = "Download AI models."
 
 WHERE_RESULTS = "Results, in the main window"
 WHERE_STEPS = "What should happen, in the main window"
@@ -72,14 +70,13 @@ PAGE_INTRO_PRIVACY = (
     "and replaced."
 )
 PAGE_INTRO_ADDONS = (
-    "Download AI models for this computer and install optional parts. Installs start right "
-    "away and take effect immediately."
+    "Download AI models for this computer. Downloads start right away and take effect immediately."
 )
 
 #: The window itself: its title, and the two controls below the pages.
 WINDOW_TITLE = "Settings"
 RESTORE_DEFAULTS = "Restore defaults…"
-ADDONS_CANCEL_NOTE = "Downloads and installs start right away and are not undone by Cancel."
+ADDONS_CANCEL_NOTE = "Downloads start right away and are not undone by Cancel."
 
 # ── General ───────────────────────────────────────────────────────────────────
 

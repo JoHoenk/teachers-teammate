@@ -11,6 +11,7 @@ the three cannot drift apart.
 from __future__ import annotations
 
 from email.parser import Parser
+import fnmatch
 import os
 from pathlib import Path
 import re
@@ -19,6 +20,13 @@ import zipfile
 
 from packaging.requirements import Requirement
 import pytest
+
+from teachers_teammate.domain.local_models import (
+    MODEL_MARKER,
+    PAGE_MODELS,
+    READER_MODELS,
+    model_folder,
+)
 
 # The wheel the tests read is the one Bazel built (``//teachers_teammate:teachers_teammate_wheel``)
 # and its paths come from the runfiles, so there is nothing to check outside a `bazel test` run.
@@ -36,9 +44,6 @@ _DATA_FILES = (
     "teachers_teammate/_docs/using_the_app.md",
     "teachers_teammate/_docs/advanced_user_guide.md",
 )
-
-#: The extras a teacher installs. ``test`` and ``dev`` are tooling and stay out of the wheel.
-_USER_EXTRAS = {"llm", "privacy"}
 
 
 def _runfile(variable: str) -> Path:
@@ -71,13 +76,6 @@ def _package_dir() -> Path:
     return _runfile("PACKAGE_INIT").parent
 
 
-def _without_extra(requirement: Requirement) -> Requirement:
-    """Return *requirement* without the ``extra == '...'`` marker the metadata adds."""
-    plain = Requirement(str(requirement))
-    plain.marker = None
-    return plain
-
-
 def test_every_source_module_is_in_the_wheel(wheel: zipfile.ZipFile, package_dir: Path) -> None:
     """
     Given  the Python files of teachers_teammate in the source tree
@@ -101,13 +99,19 @@ def test_pyproject_package_data_lists_the_assets(pyproject: dict) -> None:
     Given  the assets the wheel carries and pyproject.toml's package data (what a source install
            ships)
     When   the two lists are compared
-    Then   they name the same files; the help pages are the wheel's alone
+    Then   they name the same files; the help pages are the wheel's alone, and the patterns of
+           ``_models`` reach every file and marker of every local model
     """
     declared = pyproject["tool"]["setuptools"]["package-data"]["teachers_teammate"]
+    patterns = [name for name in declared if name.startswith("_models/")]
 
-    assert sorted(f"teachers_teammate/{name}" for name in declared) == sorted(
-        name for name in _DATA_FILES if "/assets/" in name
+    assert sorted(f"teachers_teammate/{name}" for name in declared if name not in patterns) == (
+        sorted(name for name in _DATA_FILES if "/assets/" in name)
     )
+    for model in (*READER_MODELS, *PAGE_MODELS):
+        folder = f"_models/{model_folder(model).as_posix()}"
+        for name in (*(file.name for file in model.files), MODEL_MARKER):
+            assert any(fnmatch.fnmatchcase(f"{folder}/{name}", p) for p in patterns), name
 
 
 @pytest.mark.parametrize("name", _DATA_FILES)
@@ -119,6 +123,23 @@ def test_the_wheel_carries_the_assets_and_the_help_pages(wheel: zipfile.ZipFile,
     """
     assert name in wheel.namelist()
     assert wheel.getinfo(name).file_size > 0
+
+
+@pytest.mark.criterion("Batch_OCR_Processing_Models_Come_With_Every_Install")
+def test_the_wheel_carries_every_local_model_at_its_pinned_size(
+    wheel: zipfile.ZipFile,
+) -> None:
+    """
+    Given  the model files the app runs itself: the built-in reader's and the page models'
+    When   the wheel is opened and each model's folder is looked up
+    Then   every file is there at its pinned size with the folder's marker, so a wheel install
+           reads a page and prepares a photo without downloading anything
+    """
+    for model in (*READER_MODELS, *PAGE_MODELS):
+        folder = f"teachers_teammate/_models/{model_folder(model).as_posix()}"
+        assert f"{folder}/{MODEL_MARKER}" in wheel.namelist(), model.key
+        for file in model.files:
+            assert wheel.getinfo(f"{folder}/{file.name}").file_size == file.size, file.name
 
 
 def test_the_help_pages_are_the_ones_in_docs(wheel: zipfile.ZipFile) -> None:
@@ -165,27 +186,25 @@ def test_requires_dist_is_the_dependency_list_of_pyproject(metadata, pyproject: 
     assert sorted(map(str, wheel_requirements)) == sorted(map(str, expected))
 
 
-def test_the_extras_are_llm_and_privacy_with_their_pyproject_requirements(
-    metadata, pyproject: dict
-) -> None:
+def test_the_wheel_carries_name_detection_and_every_online_service(metadata) -> None:
     """
-    Given  [project.optional-dependencies] in pyproject.toml
-    When   the wheel's Provides-Extra and the requirements behind each extra are read
-    Then   the extras are llm and privacy, each with exactly the requirements pyproject lists
-           (so `pip install "teachers-teammate[llm]"` installs the providers)
+    Given  a wheel built from this package
+    When   its Provides-Extra and Requires-Dist lines are read
+    Then   it has no extra, and spaCy and one package per online service are requirements of
+           its own — `pip install teachers-teammate` brings everything the app uses
     """
-    assert set(metadata.get_all("Provides-Extra", [])) == _USER_EXTRAS
+    assert metadata.get_all("Provides-Extra", []) == []
+    names = {Requirement(line).name for line in metadata.get_all("Requires-Dist", [])}
 
-    for extra in _USER_EXTRAS:
-        marked = [
-            _without_extra(Requirement(line))
-            for line in metadata.get_all("Requires-Dist", [])
-            if f"extra == '{extra}'" in line or f'extra == "{extra}"' in line
-        ]
-        expected = [
-            Requirement(line) for line in pyproject["project"]["optional-dependencies"][extra]
-        ]
-        assert sorted(map(str, marked)) == sorted(map(str, expected)), extra
+    assert {
+        "spacy",
+        "langchain-core",
+        "langchain-openai",
+        "langchain-anthropic",
+        "langchain-google-genai",
+        "langchain-mistralai",
+        "langchain-cohere",
+    } <= names
 
 
 def test_requires_python_is_the_one_in_pyproject(metadata, pyproject: dict) -> None:

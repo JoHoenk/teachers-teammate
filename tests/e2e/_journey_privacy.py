@@ -13,8 +13,8 @@ choose an online proofreading service that has no key, and read the log at the e
 
 The same walk with *Remove personal info* on is the names journey (``_journey_names.py``): the
 multilingual model it needs is the wheel the gate hands in as :data:`MODEL_VARIABLE`, which the walk
-unpacks into its own folder and puts on the path, so the import system finds it the way it finds a
-model the Add-ons page installed.
+unpacks into the app's models folder, so the app finds it the way it finds a model a teacher
+downloaded.
 
 The window is built here, not by the app's own entry, so the journey starts the app's log itself —
 :func:`~teachers_teammate.infrastructure.logging_setup.start_logging` in the folder the walk runs
@@ -47,12 +47,9 @@ except ModuleNotFoundError:  # a bundle mounts them beside the script, and no fo
     )
 
 import hashlib
-import importlib
-import importlib.util
 from io import BytesIO
 import os
-from pathlib import Path
-import sys
+from pathlib import Path, PurePosixPath
 from typing import Any
 import zipfile
 
@@ -69,13 +66,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 from teachers_teammate.config import Config
-from teachers_teammate.domain.addon_packages import ADDON_CHECK_MODULE
 from teachers_teammate.domain.data_location import (
     STAGE_ANONYMIZATION,
     DataFlow,
     DataFlowStage,
 )
-from teachers_teammate.domain.local_models import PRIVACY_ADDON_ID
+from teachers_teammate.domain.local_models import MODEL_MARKER
+from teachers_teammate.domain.name_models import NAME_MODELS
 from teachers_teammate.domain.ocr_engines import LOCAL_OCR_ENGINES
 from teachers_teammate.domain.providers import OLLAMA_PROVIDER, is_self_hosted
 from teachers_teammate.domain.run_summary import RunStatus
@@ -86,8 +83,8 @@ from teachers_teammate.gui._readiness_line import ReadinessLine, Tone as Readine
 from teachers_teammate.gui._theme import Tone
 from teachers_teammate.gui._what_is_sent_dialog import WhatIsSentDialog
 from teachers_teammate.gui.settings import SettingsPage
-from teachers_teammate.infrastructure.addon_pip import install_addon_subprocess
 from teachers_teammate.infrastructure.logging_setup import LOG_NAME, log_folder, start_logging
+from teachers_teammate.infrastructure.model_files import ModelStore
 from teachers_teammate.texts import app as app_text
 from teachers_teammate.texts import check as check_text
 from teachers_teammate.texts import dialogs as dlg
@@ -115,13 +112,13 @@ FIRST_NAME_PART = "Alice"
 HIDE_WORD = "erreichen"
 
 #: The multilingual name model: the environment variable the gate hands its wheel in by, and the
-#: name the import system must answer to once it is unpacked.
+#: model's own name in ``domain/name_models.py``.
 MODEL_VARIABLE = "SPACY_XX_ENT_WIKI_SM"
 MODEL_NAME = "xx_ent_wiki_sm"
 
-#: The digest of that wheel, the one ``MODULE.bazel`` pins.  The walk puts what it unpacks in front
-#: of ``sys.path``, so a file the variable names that is not this one would run its code in the
-#: process; a bundle takes the variable from whoever starts the walk.
+#: The digest of that wheel, the one ``MODULE.bazel`` pins.  The walk unpacks the file the variable
+#: names, so checking it is what holds the walk to the wheel the gate named; a bundle takes the
+#: variable from whoever starts the walk.
 MODEL_SHA256 = "6f3c4b853852ea9e9d2dc76cc950dddb10a7e4c42d813308caefe6c5e8be2f0a"
 
 
@@ -169,6 +166,20 @@ def _model_wheel() -> bytes:
     if found != MODEL_SHA256:
         raise _Failed(f"the file {MODEL_VARIABLE} names is not the pinned wheel: {found}")
     return wheel
+
+
+def _unpack(wheel: zipfile.ZipFile, root: str, folder: Path) -> None:
+    """Write the members of *wheel* under *root* into *folder*, keeping their names below it."""
+    prefix = f"{root}/"
+    for member in wheel.namelist():
+        if not member.startswith(prefix) or member.endswith("/"):
+            continue
+        relative = PurePosixPath(member[len(prefix) :])
+        if relative.is_absolute() or ".." in relative.parts:
+            raise _Failed(f"the wheel names {member}, which is no path below {root}")
+        target = folder.joinpath(*relative.parts)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(wheel.read(member))
 
 
 def _readiness_text(line: ReadinessLine) -> str:
@@ -235,8 +246,8 @@ CRITERIA: dict[str, list[str]] = {
 
 
 #: The privacy journey: text files, a stand-in on a cloud tag, and the questions a text that leaves
-#: the computer raises.  It runs where no name model is installed, which is what a bundle is until
-#: the add-on is installed there.
+#: the computer raises.  It runs where no name model is downloaded, which is what a fresh install
+#: is until a teacher downloads one.
 PRIVACY = Journey(
     name="privacy",
     settings=_settings,
@@ -264,49 +275,22 @@ class PrivacyWalk(Walk):
         self._open_window()
 
     def _install_name_model(self) -> None:
-        """Unpack the wheel on the path, so the import system finds the model as an add-on does."""
-        self._install_name_package()
-        folder = self._root / "name-models"
-        folder.mkdir(parents=True, exist_ok=True)
-        with zipfile.ZipFile(BytesIO(_model_wheel())) as wheel:
-            wheel.extractall(folder)
-        sys.path.insert(0, str(folder))
-        importlib.invalidate_caches()
-        if importlib.util.find_spec(MODEL_NAME) is None:
-            raise _Failed(f"nothing answers to {MODEL_NAME} in {folder}")
+        """Put the wheel's model into the models folder, as a download of the app's own store does.
 
-    def _install_name_package(self) -> None:
-        """Give this process the name-detection add-on, which a bundle leaves out of the script.
-
-        A checkout has it from the ``privacy`` extra.  A bundle runs the script without the
-        teacher's add-on folder (``frozen_entry.py``), so the walk installs the add-on into a
-        folder of its own with the bundle's own pip — the one download this journey makes — and
-        puts that folder on the path.  The teacher's add-on folder is left as it is.
+        No code of the wheel runs: only the files under its ``archive_root`` are unpacked, and the
+        marker last — the layout :class:`~teachers_teammate.infrastructure.model_files.ModelStore`
+        reads.
         """
-        module = ADDON_CHECK_MODULE[PRIVACY_ADDON_ID]
-        try:
-            importlib.import_module(module)
+        model = NAME_MODELS[MODEL_NAME]
+        store = ModelStore()
+        folder = store.folder(model)
+        if store.is_installed(model):
             return
-        except ImportError:
-            # Neither a bundle nor every checkout has it: the two cases below differ.
-            pass
-        if not getattr(sys, "frozen", False):
-            # An install in a checkout would go into the environment the walk runs from.
-            raise _Failed(f"this checkout has no {module}: pip install -e '.[{PRIVACY_ADDON_ID}]'")
-        target = self._root / "addons"
-        target.mkdir(parents=True, exist_ok=True)
-        try:
-            install_addon_subprocess(PRIVACY_ADDON_ID, target, lambda _line: None)
-        except (OSError, RuntimeError) as exc:
-            raise _Failed(
-                f"the walk could not install the add-on {PRIVACY_ADDON_ID}: {exc}"
-            ) from exc
-        sys.path.insert(0, str(target))
-        if sys.platform == "win32":
-            os.add_dll_directory(str(target))
-        importlib.invalidate_caches()
-        if importlib.util.find_spec(module) is None:
-            raise _Failed(f"nothing answers to {module} in {target}")
+        with zipfile.ZipFile(BytesIO(_model_wheel())) as wheel:
+            _unpack(wheel, model.archive_root, folder)
+        (folder / MODEL_MARKER).write_text(model.revision, encoding="utf-8")
+        if not store.is_installed(model):
+            raise _Failed(f"the name model is not readable in {folder}")
 
     def _step_choose_folder(self) -> None:
         """Write the two text files, then choose their folder the way a teacher does."""
@@ -451,9 +435,7 @@ class PrivacyWalk(Walk):
 
         One online service that has no key is chosen for the proofreading; the line above Run
         then names it, and its button opens the step the key belongs to, where the walk puts the
-        stand-in's service and model back.  A bundle carries no add-on, so there the line names
-        what the service needs first (its support), and a checkout that has the packages names
-        the key: the walk asks the app which of the two it is and reads that line.
+        stand-in's service and model back.
         """
         setup = self._proofreading
         if setup is None:
@@ -470,12 +452,7 @@ class PrivacyWalk(Walk):
         if not online:
             raise _Failed("every online service has a key here, so none is missing one")
         name = providers.display_name(online)
-        support = providers.missing_provider_package(online)
-        wanted = (
-            (fixes_text.package_missing(name), fixes_text.INSTALL)
-            if support
-            else (fixes_text.key_missing(name), fixes_text.ENTER_KEY)
-        )
+        wanted = (fixes_text.key_missing(name), fixes_text.ENTER_KEY)
 
         def choose(modal: Any) -> None:
             page = modal.page(SettingsPage.AI_MODELS)
@@ -709,10 +686,10 @@ class PrivacyWalk(Walk):
     def _named_above_run(
         self, setup: ProofreadingSetup, provider: str, wanted: tuple[str, str]
     ) -> None:
-        """The line above Run names what the online step lacks, then the step is put back.
+        """The line above Run names the key the online step lacks, then the step is put back.
 
-        The button is read, not pressed: what a missing package needs is an install that reaches
-        the network, which no walk does.
+        The button is read, not pressed: the key it asks for is the teacher's, and no walk enters
+        one.
         """
         line = self._ui.readiness_line()
         sentence, button_text = wanted

@@ -89,51 +89,51 @@ def test_the_macos_install_walks_through_the_replaced_bundle() -> None:
 def test_the_deb_container_opens_the_old_versions_data() -> None:
     """
     Given  the .deb install test, which installs the newest published release over its own files
-    When   the old version's walk, its add-on and the walk over its data are read
-    Then   the old version walks with its tag's walkthrough into a folder it keeps and fills an
-           add-on folder with its own pip before the update, and the new app is walked through
-           that folder after it, with its own result
+    When   the old version's walk and the walk over its data are read
+    Then   the old version walks with its tag's walkthrough into a folder it keeps, and the new
+           app is walked through that folder after the update, with its own result
     """
     script = _script("DEB_INSTALL_SCRIPT", "test_deb_install.sh")
 
     extract = script.index('latest_release.py" walkthrough')
     old_walk = script.index("--_run_script /old-walk/walkthrough.py /smoke/e2e-old.json")
-    addon = script.index("--_pip_install_mode install")
     update = script.index("--allow-downgrades")
     walk = script.index("--after-upgrade /tmp/old-data --screenshots /smoke/e2e-upgrade-shots")
-    assert extract < old_walk < addon < update < walk
-    assert "--root /tmp/old-data --keep" in script[old_walk:addon]
-    # Nothing but the old version writes the data.
-    assert "ocr.toml" not in script
-    # The add-on goes where the app looks for it, not into the old folder.
-    assert '/teachers_teammate/packages" --prefer-binary spacy' in script[addon:]
-    # A failed install of the old add-on stops the script (`set -e`): no warning, no skipped walk.
+    assert extract < old_walk < update < walk
+    assert "--root /tmp/old-data --keep" in script[old_walk:update]
+    # Nothing but the old version writes the data: the one settings file is the plain start's.
+    assert script.count("ocr.toml") == script.count("/tmp/start-data/ocr.toml")
+    # The old add-on folder is planted before the update, and gone after a normal start.
+    planted = script.index('mkdir -p "${old_addons}/spacy"')
+    start = script.index("timeout 60 teachers-teammate")
+    gone = script.index('test ! -e "${old_addons}"')
+    assert planted < update < start < gone < walk
+    # A failed step stops the script (`set -e`): no warning, no skipped walk.
     assert "set -euo pipefail" in script[script.index("bash -c") : old_walk]
-    assert "installed no add-on" not in script
 
 
 def test_the_macos_install_opens_the_old_versions_data() -> None:
     """
     Given  the dmg install test, which replaces an installed release with the built bundle
-    When   the old version's walk, its add-on and the walk over its data are read
-    Then   the old bundle walks with its tag's walkthrough into a folder it keeps and fills an
-           add-on folder with its own pip before the replacement, and the new bundle is walked
-           through that folder after its own walk
+    When   the old version's walk and the walk over its data are read
+    Then   the old bundle walks with its tag's walkthrough into a folder it keeps, and the new
+           bundle is walked through that folder after its own walk
     """
     script = _script("MACOS_INSTALL_SCRIPT", "test_macos_install.sh")
 
     old_app = script.index('cp -R "${old_app}" "${APP}"')
     old_walk = script.index('--_run_script "${WORK}/old-walk/walkthrough.py"')
-    addon = script.index("--_pip_install_mode install")
     replace = script.index('cp -R "${MOUNT}/teachers-teammate.app"')
     walk = script.index('--after-upgrade "${OLD_DATA}" --screenshots "${E2E_UPGRADE_SHOTS}"')
-    assert old_app < old_walk < addon < replace < walk
+    assert old_app < old_walk < replace < walk
     assert script.index('latest_release.py" walkthrough') < old_walk
-    assert '--root "${OLD_DATA}" --keep' in script[old_walk:addon]
-    assert "ocr.toml" not in script
-    assert '--target "${HOME}/Library/Application Support/teachers_teammate/packages"' in script
+    assert '--root "${OLD_DATA}" --keep' in script[old_walk:replace]
+    assert script.count("ocr.toml") == script.count("${WORK}/start-data/ocr.toml")
+    planted = script.index('mkdir -p "${OLD_ADDONS}/spacy"')
+    start = script.index('TEACHERS_TEAMMATE_TMPDIR="${WORK}/start-data"')
+    gone = script.index('test ! -e "${OLD_ADDONS}"')
+    assert planted < replace < start < gone < walk
     assert "set -euo pipefail" in script[:old_walk]
-    assert "installed no add-on" not in script
     # After the ordinary walk, so a failure in either names its own result.
     assert script.index('"${E2E_OUT}" --journey teacher --screenshots "${E2E_SHOTS}"') < walk
 
@@ -142,9 +142,8 @@ def test_the_windows_installer_opens_the_old_versions_data() -> None:
     """
     Given  the installer test, which updates over the newest published release
     When   that update step is read
-    Then   the release walks with its tag's walkthrough into a folder it keeps and fills an
-           add-on folder with its own pip, and the new copy is walked through that folder after
-           the update and before the uninstaller
+    Then   the release walks with its tag's walkthrough into a folder it keeps, and the new copy
+           is walked through that folder after the update and before the uninstaller
     """
     script = _script("WINDOWS_INSTALLER_SCRIPT", "test_windows_installer.ps1")
 
@@ -158,14 +157,10 @@ def test_the_windows_installer_opens_the_old_versions_data() -> None:
     assert "'--after-upgrade'" in body
 
     old_walk = script.index("Assert-OldVersionWalkPasses $AllUsersDir $latestVersion $OldData")
-    addon = script.index("Install-OldVersionAddon $AllUsersDir")
-    update = script.index("'the new installer updates it in place'", addon)
+    update = script.index("'the new installer updates it in place'", old_walk)
     walk = script.index("Assert-UpgradeWalkthroughPasses $AllUsersDir $OldData")
     uninstall = script.index("Invoke-Uninstaller", walk)
-    assert old_walk < addon < update < walk < uninstall
-    assert "'--prefer-binary', 'spacy'" in script
-    assert "'the old version installs the name-detection add-on'" in script
-    assert "installed no add-on" not in script
+    assert old_walk < update < walk < uninstall
 
 
 def test_the_windows_installer_updates_over_a_running_app() -> None:

@@ -10,7 +10,7 @@ import pytest
 from teachers_teammate.config import OcrConfig
 from teachers_teammate.domain.setting_values import PreprocessMethod
 from teachers_teammate.exceptions import PipelineInputError
-from teachers_teammate.infrastructure.onnx.store import ModelStore
+from teachers_teammate.infrastructure.model_files import ModelStore
 from teachers_teammate.infrastructure.preprocessing.recipes import steps_for
 from teachers_teammate.infrastructure.preprocessing.steps import (
     TURNED_BY_TAG,

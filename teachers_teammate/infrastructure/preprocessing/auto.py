@@ -20,7 +20,7 @@ straightened:
 
 There is no denoise and no binarising.  Every threshold is a named constant below; change one,
 or a step, and bump :data:`AUTO_VERSION` — stored pages are then read again.  A step that needs
-a page model and does not have it leaves the page alone (reason "page models not downloaded").
+a page model and does not have it leaves the page alone (reason :data:`_PAGE_MODELS_MISSING`).
 """
 
 from __future__ import annotations
@@ -32,7 +32,6 @@ from typing import TYPE_CHECKING, Any
 import cv2
 import numpy as np
 
-from ...domain.local_models import PAGE_MODELS_NOT_DOWNLOADED
 from ...domain.ocr_engines import page_output
 from ...messages import kind_of
 from .page_models import NetFactory, PageModels
@@ -42,6 +41,8 @@ if TYPE_CHECKING:
     from ...application.ports import InstalledModelFiles
 
 _logger = logging.getLogger(__name__)
+
+_PAGE_MODELS_MISSING = "the page model files are missing"
 
 # ── thresholds ────────────────────────────────────────────────────────────────
 
@@ -315,7 +316,7 @@ class Flatten:
             return StepResult(image, acted=False, reason="not a photo that needs flattening")
         if not self.models.can_flatten:
             self.models.note_missing()
-            return StepResult(image, acted=False, reason=PAGE_MODELS_NOT_DOWNLOADED)
+            return StepResult(image, acted=False, reason=_PAGE_MODELS_MISSING)
         try:
             return StepResult(self.models.flatten(image), acted=True, reason="flattened")
         except Exception as exc:  # noqa: BLE001  # a model that fails must not fail the page
@@ -338,7 +339,7 @@ class Turn:
         """Return the page turned upright, or *image* unchanged."""
         if not self.models.can_turn:
             self.models.note_missing()
-            return StepResult(image, acted=False, reason=PAGE_MODELS_NOT_DOWNLOADED)
+            return StepResult(image, acted=False, reason=_PAGE_MODELS_MISSING)
         try:
             degrees, confidence = self.models.orientation(image)
         except Exception as exc:  # noqa: BLE001  # a model that fails must not fail the page

@@ -35,16 +35,14 @@ no module.
   review share it. A property test wants one on every entry.
 - `self_hosted=True` only for a server the user runs themselves — **anything else is shown
   (and confirmed) as an online service**.
-- `package`: the pip package it needs (`AddonPackage(module, pip, version_spec)`); the Add-ons page
-  and the run preflight take it from there. Leave it `None` for a provider the app talks to itself
-  (its server is the connection, so there is no package and no row in the Add-ons list) and for one
-  that ships in the base install.
 - `data_region`: `eu`, `non_eu` or `unknown` (the default). `vendor_country` is the tooltip only.
   It is a fact about the provider, never about a setting: one service, one region.
 - `key_url` (optional): the vendor page where a key is created; Settings links to it.
 - `strict_json_schema=True` only where the review schema works in the provider's strict mode.
-- Import the package only inside `create()` (`import_guard`): the Add-ons installer loads the
-  module before the add-on folder is on `sys.path`.
+- The provider's LangChain package is a `[project] dependencies` entry in `pyproject.toml`, so the
+  wheel and the bundle carry it; a lock update and a licence inventory refresh
+  (`python tools/licenses/inventory.py`) follow. Import the package inside `create()`
+  (`# noqa: PLC0415`), not at the top of the module.
 
 ## New output format
 
@@ -68,6 +66,15 @@ composition root hands it to the run as `RunDependencies.names_for`; the run ask
 
 Never build a `SpacyAnonymizer` per file or per run: a second spaCy pass makes a run disagree
 with the previews.
+
+A name model is a model file, not a package: `domain/name_models.py:NAME_MODELS` pins each one as
+a `LocalModel`, `ModelStore` unpacks it and `infrastructure/spacy_models.py:SpacyModels` loads the
+folder. A new language is a row there, its licence in the row, and — if it ships — its place in
+`BUNDLED_NAME_MODELS`, `tools/build/fetch_models.py` and the licence list. A model the app does not
+carry is downloaded on the teacher's click; French is the one, for its licence.
+`domain/anonymization.py:resolve_anonymizer_config` is what falls back to
+`FALLBACK_SPACY_MODEL` when the language's own model is not installed; a chosen primary model is
+strict, and the preflight refuses the run instead.
 
 What is hidden is settings only: `AnonymizerConfig.patterns`, `.hide` and `.keep`. The GUI writes
 a rule through `AnonymizationService.with_hiding()` — `domain/anonymization.py:config_hiding()` /
@@ -180,18 +187,19 @@ the id meets the adapter that builds it — the one place a run's engines are pu
 reader's fingerprint (`domain/local_models.py:READER_VERSION`), one that reads with a vision model
 on the Ollama server by that model and the document language. A retired id is declared on the
 engine that reads its pages, so `RETIRED_OCR_ENGINES` and the notice are read off the table. The
-built-in reader is `ppocr` (`infrastructure/ppocr/`). Its model files are the reader row the run
-checks (`application/run/_preflight.py:_ocr_engine_issues`). See {doc}`development`
-→ "Text recognition engines"
+built-in reader is `ppocr` (`infrastructure/ppocr/`). Its model files come with every install, so
+no run waits for them. See {doc}`development` → "Text recognition engines"
 
 ## A model file the app runs itself
 
 A `LocalModel` (repo, pinned revision, size and SHA-256 per file) in `domain/local_models.py`:
 the reader's two and the two **page models** `DOC_ORI` / `UVDOC` (`PAGE_MODELS`).
-`infrastructure/onnx/store.py:ModelStore` reads the bundle first and keeps downloads under the
-user data folder; `CvDnnNet` runs them. Entry points that may download: Add-ons tab, the fix
-button, the Setup Assistant, `--download-reader`, `--download-page-models`. Tests get the files
-as Bazel `http_file`s (`MODULE.bazel`). See {doc}`development` → "Local model files"
+`infrastructure/model_files.py:ModelStore` reads the bundled folder first; `CvDnnNet` runs them.
+The reader's and the page models' files ship with the app — the bundle from
+`tools/build/fetch_models.py`, the wheel from `//tools/build:place_models` — and the app downloads
+none of them; only `fetch_models.py` does. Tests get the files as Bazel `http_file`s
+(`MODULE.bazel`). See {doc}`development` →
+"Local model files"
 
 ## New image preparation step
 
@@ -249,28 +257,16 @@ against a fake Ollama). See {doc}`gui` → "Setup Assistant"
 
 1. Add the method to a `Protocol` in `application/ports.py` — narrow: only what the caller asks
    (`OllamaServer` carries a server's answers, `ProviderPlugins` what a vendor's service answers,
-   `HardwareProbe` this computer's cards and memory, `AddonPackages` the packages folder,
-   `NameModels` the spaCy models). A provider's facts are no port: they are the domain's table.
+   `HardwareProbe` this computer's cards and memory, `NameModels` the spaCy models). A provider's
+   facts are no port: they are the domain's table.
 2. Give the service the protocol as a required constructor argument and call it; the method body
    imports nothing.
 3. Build the implementation in `composition.py`: an adapter class whose methods call
-   its module's functions (see `SystemHardwareProbe`, `LlmFactoryProviders`, `PipAddons`,
-   `SpacyModels`). The adapter's own test replaces those functions where the adapter module
-   imports them; a service test hands a fake of the port to `build_app_services()`.
+   its module's functions (see `SystemHardwareProbe`, `LlmFactoryProviders`, `SpacyModels`). The
+   adapter's own test replaces those functions where the adapter module imports them; a service
+   test hands a fake of the port to `build_app_services()`.
 4. Import nothing inside a method: `tests/architecture/test_lazy_import_budget.py` fails on a
    `# noqa: PLC0415` in `application/`.
-
-## Add-on packages (installed app)
-
-`infrastructure/addon_folder.py`. `get_packages_dir()` comes **first** on `sys.path`, so every
-pip call goes through `pip_policy_arguments()` (`--only-binary :all:`, `-c addon_constraints.txt`
-= the bundle's versions, written by `tools/build/addon_constraints.py`). After an app update
-`outdated_shared_packages()` / `foreign_python_packages()` keep stale folders **off**
-`sys.path`; `IssueKind.ADDONS_OUTDATED` and the Add-ons banner offer **Update add-ons**
-(`AddonService.update_addons()`). Every entry point calls
-`composition.inject_addon_packages_dir()` first. A new add-on = its requirement
-in `ADDON_PACKAGES`; `tools/build/check_addon_resolution.py` (CI) proves it fits the bundle.
-See {doc}`development` → "The bundle's constraints and add-ons after an app update"
 
 ## New GUI setting
 
@@ -420,7 +416,7 @@ correctors about the same transcription, one after another.
   `Config` variant, unloads what it loaded and stores the answer.
 - `application/compare_candidates.py:ComparisonCandidates` lists the models to tick: the installed
   ones rated through `ModelRecommendationService.rate_for` (the rating the AI models page shows)
-  and the online ones whose key and package are there. `candidates()` reads only the lists the
+  and the online ones whose key is there. `candidates()` reads only the lists the
   app holds; `refresh()` asks for expired ones again and runs off the GUI thread.
 - `domain/proofreading/option_marks.py` says what a teacher called right or wrong: a mark is on
   the option (the wording at one place), keyed by the text's hash, the character span and the hash
@@ -456,14 +452,13 @@ of whole texts in bands share `input/recipes/_bands.py` (`select_texts`); each r
 ## Third-party licenses
 
 `third_party_licenses/inventory.csv` is written by `tools/licenses/inventory.py`. The tool reads
-the app's own lists (`[project] dependencies`, `addon_packages.addon_package_names()`, the
-`LocalModel`s, `SPACY_MODEL_PINS`) and the two locks, so a new dependency, add-on, model or spaCy
-language is a red test until the tool runs. `tools/licenses/policy.toml` holds the allow list —
-the ids and `WITH` exceptions a component may state — the deny rules that explain a refusal, and
-the components a person accepted. A component that states none of them goes in `[accepted]`; a
-copyleft part inside a wheel that its own license does not name goes in `[vendored]`; a package
-whose Windows or macOS wheel carries other texts than the Linux one goes in `[variants]`.
-`NOTICE` is hand-written; a test keeps its versions on the locked ones. See
+the app's own lists (`[project] dependencies`, the `LocalModel` sets) and the lock, so a new
+dependency, model or language is a red test until the tool runs. `tools/licenses/policy.toml`
+holds the allow list — the ids and `WITH` exceptions a component may state — the deny rules that
+explain a refusal, and the components a person accepted. A component that states none of them
+goes in `[accepted]`; a copyleft part inside a wheel that its own license does not name goes in
+`[vendored]`; a package whose Windows or macOS wheel carries other texts than the Linux one goes
+in `[variants]`. `NOTICE` is hand-written; a test keeps its versions on the locked ones. See
 {doc}`deployment` → "Third-party licenses"
 
 ## Also in `development.md`

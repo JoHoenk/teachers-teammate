@@ -85,10 +85,6 @@ jobs:
           wheel-venv/bin/python -m pip install --quiet --only-binary :all: -c "$constraints" "$wheel"
           wheel-venv/bin/teachers-teammate --help > /dev/null
           wheel-venv/bin/python -I "$repo/tools/release/check_installed_wheel.py"
-          # The extras resolve against the same versions (nothing is installed: spaCy and the
-          # LangChain providers are large, and the weekly add-on resolution covers their install).
-          wheel-venv/bin/python -m pip install --quiet --dry-run --only-binary :all: \
-            -c "$constraints" "${wheel}[llm,privacy]"
 
       # The command line the wheel installs, on two text files: proofread against the stand-in the
       # bundle walks use, into Word files; the command line's model against the settings file's;
@@ -131,5 +127,9 @@ jobs:
 
       - name: Build the wheel and check its assets
         run: |
+          # Stand-ins for the fetched models: what is checked is that their patterns pick them up.
+          model=teachers_teammate/_models/repo/revision
+          mkdir -p "$model"
+          touch "$model/inference.onnx" "$model/inference.yml" "$model/.verified"
           python -m pip wheel --quiet --no-deps -w "$RUNNER_TEMP/setuptools-dist" .
           python tools/ci/check_setuptools_wheel.py "$RUNNER_TEMP/setuptools-dist"

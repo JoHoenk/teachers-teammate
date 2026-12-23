@@ -1,21 +1,19 @@
 """Shared helpers for provider modules.
 
-Removes the import-guard and the reason-wording boilerplate that every API-key-based provider
-would otherwise repeat verbatim.  The key is always the one the app hands over: ``""`` means the
-app holds none, and nothing here reads the environment.
+Removes the reason-wording boilerplate that every API-key-based provider would otherwise
+repeat verbatim.  The key is always the one the app hands over: ``""`` means the app holds
+none, and nothing here reads the environment.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Sequence
 import logging
-import sys
 import urllib.error
 
 from ...domain.model_listing import ModelListing
 from ...domain.providers import ProviderInfo
-from ...exceptions import ModelListError, ProviderNotAvailableError
+from ...exceptions import ModelListError
 from ...messages import (
     Message,
     log_failure,
@@ -25,26 +23,9 @@ from ...messages import (
     model_list_no_connection,
     model_list_no_key,
     model_list_unexpected,
-    package_not_installed,
 )
 
 _logger = logging.getLogger(__name__)
-
-
-@contextmanager
-def import_guard(package_name: str) -> Iterator[None]:
-    """Convert an ``ImportError`` inside the block into a standard provider error.
-
-    Wrap a provider's lazy LangChain import so a missing optional dependency
-    surfaces as a uniform :exc:`ProviderNotAvailableError` with an install hint.
-    """
-    try:
-        yield
-    except ImportError as exc:
-        installed_app = bool(getattr(sys, "frozen", False))
-        raise ProviderNotAvailableError(
-            package_not_installed(package_name, installed_app=installed_app)
-        ) from exc
 
 
 def problem_of(exc: BaseException, service: str, *, bad_request_is_key: bool = False) -> Message:

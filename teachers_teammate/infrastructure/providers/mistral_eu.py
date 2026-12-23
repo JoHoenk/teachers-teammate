@@ -5,10 +5,6 @@ differs.  Mistral bills the regional endpoint at a surcharge, and only some mode
 features are served there (no Batch, Agents or Files API).  Account and billing metadata
 may still be handled outside the EU; only the processing of requests is regional.
 
-Installation
-------------
-pip install langchain-mistralai
-
 Authentication
 --------------
 The key is the one the app holds, passed in as ``api_key``: saved in Settings, or

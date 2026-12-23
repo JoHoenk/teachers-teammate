@@ -27,13 +27,11 @@ from ..application.documents import StageState
 from ..config import Config
 from ..domain.data_location import DataFlow
 from ..domain.install_item import InstallItem
-from ..domain.local_models import PAGE_MODELS_ADDON_ID, PRIVACY_ADDON_ID, READER_ADDON_ID
 from ..messages import log_failure
 from ..settings_schema import normalize_saved_ollama_url
 from ..texts import app as app_text
 from ..texts import check as check_text
 from ..texts import dialogs as dlg
-from ..texts import main_window as win_text
 from ..texts.privacy import stage_tooltips
 from . import _dialogs, _handles, _theme
 from ._app_bootstrap import app_icon
@@ -42,7 +40,7 @@ from ._chart_widget import ChartWidget
 from ._check_controller import CheckController, CheckHooks, CheckView
 from ._compare_launcher import CompareLauncher, LauncherHooks
 from ._config_panel import ConfigPanel
-from ._errors import open_log_folder, show_notice
+from ._errors import open_log_folder
 from ._export_controller import ExportController
 from ._hardware_probe import ensure_hardware_known
 from ._menu_bar import MenuBar, MenuHooks
@@ -80,10 +78,10 @@ _logger = logging.getLogger(__name__)
 class MainWindow(QMainWindow):
     """Teacher's Teammate main application window."""
 
-    #: Something was installed: a package, a spaCy model, the reader's models.  Every installer
-    #: emits it — the Settings window, the Add-ons page, the add-on dialog, the Setup
+    #: A model arrived: a spaCy model or an Ollama model.  Every downloader
+    #: emits it — the Settings window, the Add-ons page, the download dialog, the Setup
     #: Assistant's round, also when that round finishes after its window closed.
-    packages_changed = Signal()
+    downloads_finished = Signal()
 
     def __init__(
         self,
@@ -105,7 +103,7 @@ class MainWindow(QMainWindow):
         self._pull_manager.started.connect(self._on_pull_started)
         self._pull_manager.finished.connect(self._on_pull_finished)
         self._pull_manager.error.connect(self._on_pull_error)
-        self.packages_changed.connect(self._on_packages_changed)
+        self.downloads_finished.connect(self._on_downloads_finished)
 
         self.setAcceptDrops(True)
         self._build_ui()
@@ -806,10 +804,6 @@ class MainWindow(QMainWindow):
 
     # ── Settings window ───────────────────────────────────────────────────
 
-    def _dialog_parent(self) -> QWidget:
-        """Return the window a new dialog belongs to: the open Settings window, else this one."""
-        return self._settings_launcher.visible_window or self
-
     def open_settings(
         self,
         page: SettingsPage,
@@ -836,8 +830,7 @@ class MainWindow(QMainWindow):
             restored_all=self._restore_all_settings,
             save=lambda: self._save_settings(notify=False),
             applied=self._after_settings_applied,
-            addon_installed=self._on_addon_installed,
-            packages_changed=self.packages_changed.emit,
+            downloads_finished=self.downloads_finished.emit,
             preprocess_preview=lambda ocr_config, parent: self._preprocess_preview.request(
                 ocr_config, parent=parent
             ),
@@ -848,8 +841,8 @@ class MainWindow(QMainWindow):
         self._readiness_controller.start_check()
         self._refresh_queue_from_inputs()
 
-    def _on_packages_changed(self) -> None:
-        """Something was installed: forget what was cached about it, then look again.
+    def _on_downloads_finished(self) -> None:
+        """A model arrived: forget what was cached about it, then look again.
 
         The one place that clears the caches which depend on what is installed, so every
         installer — whichever window it ran in, and whether that window is still open — has
@@ -861,18 +854,6 @@ class MainWindow(QMainWindow):
         self._readiness_controller.start_check()
 
     def _on_install_round_finished(self, installed_any: bool) -> None:
-        """A round of installs ended: a package may have arrived, so look again."""
+        """A round of downloads ended: a model may have arrived, so look again."""
         if installed_any:
-            self.packages_changed.emit()
-
-    def _on_addon_installed(self, addon: str) -> None:
-        if addon == PRIVACY_ADDON_ID:
-            self.packages_changed.emit()  # spaCy may be available now
-            show_notice(self._dialog_parent(), dlg.privacy_addon_installed())
-        elif addon == READER_ADDON_ID:
-            # The built-in reader's models arrived: the readiness line turns green on the
-            # check below; nothing else to tell.
-            self._say(win_text.READER_DOWNLOADED)
-        elif addon == PAGE_MODELS_ADDON_ID:
-            self._say(win_text.PAGE_MODELS_DOWNLOADED)
-        self._readiness_controller.start_check()
+            self.downloads_finished.emit()

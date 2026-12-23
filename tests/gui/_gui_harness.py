@@ -48,6 +48,7 @@ from teachers_teammate.domain.hardware_profile import (
 )
 from teachers_teammate.domain.model_catalog import OLLAMA_CATALOG, ModelUses
 from teachers_teammate.domain.model_listing import ModelListing
+from teachers_teammate.domain.name_models import BUNDLED_NAME_MODELS
 from teachers_teammate.domain.proofreading.review import CorrectionReview
 from teachers_teammate.domain.providers import ProviderInfo
 from teachers_teammate.gui import _addon_installer_dialog, _anonymizer_config_widget, _dialogs
@@ -83,6 +84,15 @@ from ._service_stubs import (
 
 class FakeGuiService(LocalDataFlowStub):
     """Deterministic, offline stand-in for the application services used by the GUI."""
+
+    def bundled_name_models(self) -> frozenset[str]:
+        """Answer as the installed app does: it carries the bundled models."""
+        return BUNDLED_NAME_MODELS
+
+    def license_of(self, part: str) -> str | None:
+        """Answer as the bundled inventory does for no part: no licence known."""
+        _ = part
+        return None
 
     # ── OCR discovery queries (settings dialogs, OcrConfigSelector) ──────────
     def list_providers(self) -> list[str]:
@@ -129,20 +139,6 @@ class FakeGuiService(LocalDataFlowStub):
 
     def invalidate_model_cache(self, provider: str, base_url: str = "") -> None:
         _ = (provider, base_url)
-
-    def missing_provider_package(self, provider: str) -> str | None:
-        _ = provider
-        return None
-
-    def addons_outdated(self) -> bool:
-        return False
-
-    def list_provider_packages(self) -> dict[str, tuple[str, str]]:
-        return {}
-
-    def pending_addon_packages(self) -> tuple[str, ...]:
-        """Nothing waits for a restart unless a test says so."""
-        return ()
 
     def default_model(self, provider: str) -> str:
         return f"{provider}-model"
@@ -223,12 +219,6 @@ class FakeGuiService(LocalDataFlowStub):
             card_gb=detection.card_gb if detection is not None else None,
         )
 
-    def addon_packages_dir(self) -> Path:
-        return Path(tempfile.gettempdir()) / "teachers-teammate-addons"
-
-    def make_importable(self) -> None:
-        pass
-
     def first_run_model_settings(self, profile) -> dict[str, str]:
         _ = profile
         return {"ocr_model": "", "correction_model": "", "evaluate_model": ""}
@@ -237,10 +227,6 @@ class FakeGuiService(LocalDataFlowStub):
     def spacy_model_for_language(self, language: str) -> str:
         _ = language
         return "xx_ent_wiki_sm"
-
-    def is_addon_available(self, addon: str) -> bool:
-        _ = addon
-        return True
 
     def anonymize_text(self, text: str, language: str, config: AnonymizerConfig | None = None):
         _ = (language, config)
@@ -334,9 +320,7 @@ def neutralize_gui_threads(monkeypatch: Any) -> None:
 
     Keeps the smoke harness offline and starts nothing that would outlive the test.
     """
-    monkeypatch.setattr(_install_round._PipInstallThread, "start", lambda self: None)
-
-    # Everything else runs on the shared pool (model lists, spaCy models, the update check,
+    # The background tasks run on the shared pool (model lists, spaCy models, the update check,
     # hardware detection, installed-model checks): do not start any of it in the harness.
     monkeypatch.setattr(LatestTask, "submit", lambda self, fn, on_done: 0)
     monkeypatch.setattr(LatestTask, "submit_streaming", lambda self, fn, on_item, on_done: 0)
@@ -441,7 +425,7 @@ class ScriptedSettingsWindow(QObject):
     """
 
     preprocess_preview_requested = Signal(object)
-    packages_changed = Signal()
+    downloads_finished = Signal()
     addon_installed = Signal(str)
 
     code: ClassVar[int] = 0

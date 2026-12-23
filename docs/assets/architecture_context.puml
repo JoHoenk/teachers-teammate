@@ -31,7 +31,7 @@ database "**Per-user app folders**\nconfig · data · cache · app data" as User
 node "**Operating system**\nkeychain · settings store · power\nGPU tools · locale · host names" as OS
 node "**Ollama server**\nthis computer · WSL host\nschool network · internet" as Ollama
 cloud "**Online AI services**\nOpenAI · Anthropic · Google\nMistral · Mistral EU · Cohere" as Vendors
-cloud "**Download sources**\nHugging Face · GitHub · PyPI" as Downloads
+cloud "**Download sources**\nGitHub (releases)" as Downloads
 database "**Evaluation store**\nprivate repository" as Evals
 
 Teacher --> App : uses

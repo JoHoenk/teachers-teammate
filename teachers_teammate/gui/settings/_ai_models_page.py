@@ -55,7 +55,6 @@ from ._ai_service_section import (
     PROOFREADING,
     AiServiceSection,
     AiServiceSpec,
-    PackageOffer,
     Suggestions,
 )
 from ._computer_box import ComputerBox
@@ -124,8 +123,6 @@ class AiModelsPage(SettingsPageBase):
     #: The service or model of a step changed: the speed test on *This computer* measures
     #: other models now.
     speed_choices_changed = Signal()
-    #: The built-in reader's models were downloaded from this page.
-    addon_installed = Signal(str)
 
     def __init__(self, context: SettingsContext, parent: QWidget | None = None) -> None:
         super().__init__(context, parent)
@@ -202,7 +199,6 @@ class AiModelsPage(SettingsPageBase):
             profile_selector=self._computer_box.selector,
             parent=reading,
         )
-        self._ocr_picker.addon_installed.connect(self.addon_installed.emit)
         self._ocr_picker.engine_changed.connect(self._on_engine_changed)
         layout.addWidget(self._ocr_picker)
         return reading
@@ -257,7 +253,7 @@ class AiModelsPage(SettingsPageBase):
                 selector=self._computer_box.selector,
                 same_model_tip=same_model_tip,
             ),
-            offer=PackageOffer(open_downloads=self._open_addons_callback(_page.FOCUS_LOCAL_MODELS)),
+            open_downloads=self._open_addons_callback(_page.FOCUS_LOCAL_MODELS),
             key_drafts=self._drafts,
         )
 
@@ -378,16 +374,16 @@ class AiModelsPage(SettingsPageBase):
         # The address decides whether the local server is this computer, another one, or online.
         self._on_choices_changed()
 
-    def on_packages_changed(self) -> None:
-        # Looking again re-applies the method's state and says "changed" with the same method;
+    def on_downloads_finished(self) -> None:
+        # Asking again re-applies the method's state and says "changed" with the same method;
         # that is no choice by the user and must not reset the image preparation.
         self._loading = True
         try:
-            self._ocr_picker.on_packages_changed()
+            self._ocr_picker.on_downloads_finished()
         finally:
             self._loading = False
-        self._shared.on_packages_changed()
-        self._review.on_packages_changed()
+        self._shared.on_downloads_finished()
+        self._review.on_downloads_finished()
         self._ask_availability()
 
     def focus(self, focus: str, preselect: Sequence[InstallItem] = ()) -> None:

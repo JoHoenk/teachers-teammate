@@ -5,12 +5,7 @@ from __future__ import annotations
 import pytest
 from PySide6.QtWidgets import QPushButton
 
-from teachers_teammate.domain.install_item import (
-    READER_ITEM,
-    SPACY_ITEM,
-    InstallItem,
-    InstallKind,
-)
+from teachers_teammate.domain.install_item import InstallItem, InstallKind
 from teachers_teammate.domain.requirements import IssueKind, RequirementIssue
 from teachers_teammate.gui._dependency_guard_dialog import DependencyGuardDialog
 from teachers_teammate.gui._fix_targets import (
@@ -30,22 +25,17 @@ from teachers_teammate.gui._fix_targets import (
 )
 from teachers_teammate.gui._readiness_line import ReadinessLine, Tone, readiness
 from teachers_teammate.gui.settings._page import (
-    FOCUS_ADDON_UPDATE,
     FOCUS_FIND_SERVER,
     FOCUS_LOCAL_MODELS,
     FOCUS_NAME_DETECTION,
     FOCUS_OCR,
-    FOCUS_ONLINE_SERVICES,
     FOCUS_PROOFREADING_KEY,
-    FOCUS_READING_MODELS,
     FOCUS_REVIEW_KEY,
     FOCUS_SERVER,
     SettingsPage,
 )
 from teachers_teammate.texts import fixes as fixes_text
-from teachers_teammate.texts import addons as addons_text
 from teachers_teammate.texts import main_window as win_text
-from teachers_teammate.texts import issues as issues_text
 
 
 def _name(provider: str) -> str:
@@ -85,18 +75,16 @@ def test_fix_for_a_refused_recognition_offers_the_model_choice() -> None:
     assert fix.actions == (FixAction(fixes_text.CHOOSE_MODEL, SettingsPage.AI_MODELS, FOCUS_OCR),)
 
 
-def test_fix_for_a_missing_reader_offers_the_download() -> None:
+def test_fix_for_a_missing_reader_has_a_line_and_no_button() -> None:
     """
-    Given  the built-in reader whose model files are not downloaded
+    Given  the built-in reader whose model files are missing
     When   its fix is asked
-    Then   the line says so and "Download…" opens the Reading models tab with the reader ticked
+    Then   the line says so and there is nothing to press: the app downloads no model files
     """
     fix = _fix("ocr", RequirementIssue(IssueKind.READER_MODEL_MISSING))
 
     assert fix.line == fixes_text.READER_MISSING
-    assert fix.actions == (
-        FixAction("Download…", SettingsPage.ADDONS, FOCUS_READING_MODELS, preselect=(READER_ITEM,)),
-    )
+    assert fix.actions == ()
 
 
 def test_fix_for_an_unreachable_ollama_offers_retry_and_finding_the_server() -> None:
@@ -202,25 +190,6 @@ def test_fix_for_missing_models_says_how_many_and_preselects_them() -> None:
     assert none.actions[0].preselect == (InstallItem(InstallKind.OLLAMA, "qwen3:8b"),)
 
 
-def test_fix_for_a_missing_package_ticks_the_provider_in_add_ons() -> None:
-    """
-    Given  an online service whose package is not installed
-    When   its fix is asked
-    Then   "Install…" opens the online-services tab with that provider ticked
-    """
-    fix = _fix("correction", RequirementIssue(IssueKind.PACKAGE_MISSING, provider="mistral"))
-
-    assert fix.line == fixes_text.package_missing("Mistral")
-    assert fix.actions == (
-        FixAction(
-            "Install…",
-            SettingsPage.ADDONS,
-            FOCUS_ONLINE_SERVICES,
-            (InstallItem(InstallKind.PROVIDER, "mistral"),),
-        ),
-    )
-
-
 @pytest.mark.parametrize(
     ("stage", "focus"),
     [("correction", FOCUS_PROOFREADING_KEY), ("evaluation", FOCUS_REVIEW_KEY)],
@@ -235,40 +204,6 @@ def test_fix_for_a_missing_key_picks_the_key_row_of_the_step(stage: str, focus: 
 
     assert fix.line == fixes_text.key_missing("Mistral (EU)")
     assert fix.actions == (FixAction("Enter key…", SettingsPage.AI_MODELS, focus),)
-
-
-@pytest.mark.criterion("Runtime_Addon_Installation_Outdated_Add_On_Is_Named")
-def test_fix_for_outdated_add_ons_opens_the_update_line_of_add_ons() -> None:
-    """
-    Given  add-ons that wait for an update after the app update
-    When   their fix is asked
-    Then   "Update add-ons…" opens Settings → Add-ons on the update banner and explains why
-    """
-    fix = _fix("correction", RequirementIssue(IssueKind.ADDONS_OUTDATED))
-
-    assert fix.line == addons_text.ADDONS_OUTDATED_LINE
-    (action,) = fix.actions
-    assert (action.label, action.page, action.focus) == (
-        "Update add-ons…",
-        SettingsPage.ADDONS,
-        FOCUS_ADDON_UPDATE,
-    )
-    assert action.tooltip
-
-
-@pytest.mark.criterion("Runtime_Addon_Installation_Restart_Is_Said")
-def test_fix_for_a_package_that_waits_for_a_restart_offers_no_button() -> None:
-    """
-    Given  an install that could not replace a file the running app has loaded
-    When   its fix is asked
-    Then   the line is the service's sentence and there is nothing to press
-    """
-    issue = RequirementIssue(IssueKind.ADDON_RESTART_NEEDED, name="name detection")
-
-    fix = _fix("anonymizer", issue)
-
-    assert fix.line == issues_text.ADDON_RESTART_NEEDED.format(name="name detection")
-    assert fix.actions == ()
 
 
 @pytest.mark.criterion("PII_Anonymization_Before_Correction_Missing_Name_Model_Stops_The_Start")
@@ -292,28 +227,6 @@ def test_fix_for_missing_name_detection_ticks_the_spacy_model() -> None:
         ),
     )
     assert _fix("anonymizer", issue).line == fixes_text.name_model_missing("")
-
-
-@pytest.mark.criterion("PII_Anonymization_Before_Correction_Missing_Name_Model_Stops_The_Start")
-def test_fix_for_a_missing_spacy_installs_it_with_the_model() -> None:
-    """
-    Given  spaCy itself not installed, so no name detection model can run
-    When   its fix is asked
-    Then   the line says what is missing and "Install…" ticks spaCy and the model
-    """
-    issue = RequirementIssue(IssueKind.PRIVACY_ADDON_MISSING, models=("de_core_news_sm",))
-
-    fix = _fix("anonymizer", issue, language="german")
-
-    assert fix.line == fixes_text.name_detection_missing("german")
-    assert fix.actions == (
-        FixAction(
-            "Install…",
-            SettingsPage.ADDONS,
-            FOCUS_NAME_DETECTION,
-            (SPACY_ITEM, InstallItem(InstallKind.SPACY, "de_core_news_sm")),
-        ),
-    )
 
 
 def test_results_fix_offers_to_choose_a_folder() -> None:

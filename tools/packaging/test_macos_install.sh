@@ -67,13 +67,9 @@ if ! "${APP}/Contents/MacOS/teachers-teammate" --_run_script "${WORK}/old-walk/w
     exit 1
 fi
 cat "${E2E_OLD_OUT}"
-# The name-detection add-on, installed the way that version installs it: with its own pip and no
-# constraints, so the packages it shares with the app are the newest ones, not the ones this app
-# was built with. Both versions keep their add-ons in the data folder platformdirs names, so the
-# new app finds the folder the old one filled.
-"${APP}/Contents/MacOS/teachers-teammate" --_pip_install_mode install \
-    --target "${HOME}/Library/Application Support/teachers_teammate/packages" \
-    --prefer-binary spacy
+# The folder the old version installed add-on packages into: a start of the new one removes it.
+OLD_ADDONS="${HOME}/Library/Application Support/teachers_teammate/packages"
+mkdir -p "${OLD_ADDONS}/spacy"
 
 # ── The new dmg: its licenses, and the app replaced in /Applications ──
 MOUNT="${WORK}/dmg"
@@ -99,6 +95,21 @@ python3 "${ROOT}/tools/build/check_macos_bundle.py" --plist --version "${version
 # ── The installed app starts ──
 "${APP}/Contents/MacOS/teachers-teammate" --_smoke_test "${SMOKE_OUT}"
 
+# ── A normal start stays up and removes the old add-on folder. A walk is a helper mode, which
+#    leaves the folder alone ──
+mkdir -p "${WORK}/start-data"
+printf 'check_for_updates = false\n' > "${WORK}/start-data/ocr.toml"
+TEACHERS_TEAMMATE_TMPDIR="${WORK}/start-data" "${APP}/Contents/MacOS/teachers-teammate" &
+start_pid=$!
+for _ in $(seq 1 60); do
+    [ -e "${OLD_ADDONS}" ] || break
+    sleep 1
+done
+kill -0 "${start_pid}"
+kill "${start_pid}"
+wait "${start_pid}" || true
+test ! -e "${OLD_ADDONS}"
+
 # ── The installed app does what a teacher does, in the real window and with the bundle's own
 #    models. The script sits outside the .app, so this cannot change anything in the bundle;
 #    the build job verifies the signature of the one the dmg carries. ──
@@ -118,7 +129,7 @@ if ! "${APP}/Contents/MacOS/teachers-teammate" --_run_script "${ROOT}/tests/e2e/
 fi
 cat "${KEYS_OUT}"
 
-# ── The new app opens what the old version left: its settings, its documents, its add-ons ──
+# ── The new app opens what the old version left: its settings and its documents ──
 if ! "${APP}/Contents/MacOS/teachers-teammate" --_run_script "${ROOT}/tests/e2e/walkthrough.py" \
     "${E2E_UPGRADE_OUT}" --after-upgrade "${OLD_DATA}" --screenshots "${E2E_UPGRADE_SHOTS}"; then
     cat "${E2E_UPGRADE_OUT}" || true

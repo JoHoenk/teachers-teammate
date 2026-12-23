@@ -11,10 +11,8 @@ What is replaced, each at the narrowest seam:
 
 * Ollama — :class:`~tests.fakes.fake_ollama.FakeOllama` on one loopback port, so a server on the
   developer's computer cannot answer instead.
-* pip, spaCy, the reader and the page models — recording stubs on the service's
-  ``install_packages`` / ``download_page_models`` / ``download_reader`` and on
-  ``download_spacy_model`` (the round's spaCy thread builds its own service): the real downloads
-  have their own tests and need the network.
+* The name models — a recording stub on the service's ``download_name_models``: the real
+  download has its own tests and needs the network.
 * What the model store holds — a :class:`ModelStore` under ``tmp_path`` with a ``bundled_root``
   that does not exist, so a ``_models`` folder left by a local build cannot change the setup plan.
 * The computer — ``hardware_profile = "16gb"``, a fixed free disk and a fixed memory, so the
@@ -29,10 +27,11 @@ No pixel automation: ``qtbot`` drives the same widgets a teacher clicks.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 import contextlib
 import socket
+import threading
 from typing import Any
 
 from PySide6.QtCore import Qt
@@ -62,6 +61,7 @@ from teachers_teammate.domain.hardware_profile import HardwareProfile
 from teachers_teammate.domain.model_catalog import ModelCategory
 from teachers_teammate.domain.model_fit import best_model
 from teachers_teammate.domain.model_listing import ModelListing
+from teachers_teammate.domain.name_models import BUNDLED_NAME_MODELS
 from teachers_teammate.gui import _dialogs
 from teachers_teammate.gui._background import wait_for_background_tasks
 from teachers_teammate.gui._main_window import MainWindow
@@ -78,7 +78,7 @@ from teachers_teammate.gui.setup._pages import (
     ProofreadingPage,
     SummaryPage,
 )
-from teachers_teammate.infrastructure.onnx.store import ModelStore
+from teachers_teammate.infrastructure.model_files import ModelStore
 from teachers_teammate.texts import dialogs as dlg
 from teachers_teammate.texts._types import Notice
 
@@ -121,50 +121,25 @@ def wait_until(qtbot: Any, condition: Callable[[], bool], message: str) -> None:
 class Downloads:
     """What the install round asked for, instead of really downloading it.
 
-    The real pip installs, spaCy models and model files have their own tests and need the
-    network; here only *that* they were asked for matters.
+    The real model downloads have their own tests and need the network; here only *that* they
+    were asked for matters.
     """
 
     def __init__(self) -> None:
-        #: The pip package lists the round installed, in order.
-        self.packages: list[list[str]] = []
-        #: The spaCy models the round downloaded, in order.
-        self.spacy_models: list[str] = []
-        #: How often the page models were downloaded.
-        self.page_models = 0
-        #: How often the built-in reader was downloaded.
-        self.reader = 0
+        #: The name-detection models the round downloaded, in order.
+        self.name_models: list[str] = []
 
-    def install_packages(self, packages: list[str], progress_cb: Callable[[str], None]) -> None:
-        """Record the packages and report them as installed."""
-        self.packages.append(list(packages))
-        progress_cb(f"installed {', '.join(packages)}")
-
-    def download_spacy_model(
-        self, model: str, target: Path, progress_cb: Callable[[str], None]
-    ) -> None:
-        """Record the spaCy model; the package is never fetched."""
-        _ = target
-        self.spacy_models.append(model)
-        progress_cb(f"downloaded {model}")
-
-    def download_page_models(
+    def download_name_models(
         self,
+        models: Iterable[str],
         on_progress: Callable[[int, int], None] | None = None,
-        cancel: Any = None,
+        cancel: threading.Event | None = None,
     ) -> None:
-        """Record the download; the files are never fetched."""
-        _ = on_progress, cancel
-        self.page_models += 1
-
-    def download_reader(
-        self,
-        on_progress: Callable[[int, int], None] | None = None,
-        cancel: Any = None,
-    ) -> None:
-        """Record the download; the files are never fetched."""
-        _ = on_progress, cancel
-        self.reader += 1
+        """Record the models; nothing is fetched, and the bytes are reported as one step."""
+        _ = cancel
+        self.name_models.extend(models)
+        if on_progress is not None:
+            on_progress(1, 1)
 
 
 class Driver:
@@ -408,24 +383,10 @@ class Walkthrough:
             ),
         )
         self.service = self.services.run
-        monkeypatch.setattr(
-            self.services.addons, "install_packages", self.downloads.install_packages
-        )
-        monkeypatch.setattr(
-            self.services.reader,
-            "download_page_models",
-            self.downloads.download_page_models,
-        )
-        monkeypatch.setattr(self.services.reader, "download_reader", self.downloads.download_reader)
         # The computer's language is not the machine's: the extra names language is the same everywhere.
         monkeypatch.setattr(AnonymizationService, "system_spacy_model", lambda _service: None)
-        # The round's spaCy thread builds a service of its own, so the stub goes on the class.
         monkeypatch.setattr(
-            AnonymizationService,
-            "download_spacy_model",
-            lambda _service, model, target, progress_cb: self.downloads.download_spacy_model(
-                model, target, progress_cb
-            ),
+            self.services.addons, "download_name_models", self.downloads.download_name_models
         )
 
         self.settings: dict[str, Any] = dict(DEFAULTS)
@@ -647,8 +608,7 @@ def test_s1_handwritten_pages_are_set_up_on_this_computer(walkthrough) -> None:
         expected_tag("general"),
     ]
     assert walk.fake.pulled == ollama_downloads(plan)
-    assert walk.downloads.page_models == 1
-    assert walk.downloads.spacy_models == names(downloads_of(plan, DownloadKind.SPACY_MODEL))
+    assert walk.downloads.name_models == names(downloads_of(plan, DownloadKind.SPACY_MODEL))
 
     saved = walk.saved_settings()
     assert saved["language"] == LANGUAGE
@@ -722,7 +682,6 @@ def test_s3_first_start_with_typed_texts_asks_for_the_writing_model_only(walkthr
         SetupPageId.DONE,
     ]
     assert walk.fake.pulled == [expected_tag("general")]
-    assert walk.downloads.page_models == 0
 
     saved = walk.saved_settings()
     assert saved["recognition_enabled"] is False
@@ -771,7 +730,6 @@ def test_s6_a_stopped_server_is_left_out_and_nothing_is_pulled(walkthrough, monk
     assert ollama, "the setup plan should still name the models it would use"
     assert not any(download.possible for download in ollama)
     assert walk.fake.pulled == []
-    assert walk.downloads.page_models == 1
 
     # A row that never started stays "waiting": nothing was pulled from the closed port.
     for download in ollama:
@@ -785,8 +743,7 @@ def test_s4_not_now_leaves_the_proofreading_off(walkthrough) -> None:
     """
     Given  a first run from the Tools menu and an empty Ollama server
     When   the teacher answers handwritten pages and "Not now" for the proofreading
-    Then   proofreading stays off, only the reading model is pulled, and the page models are
-           downloaded all the same
+    Then   proofreading stays off and only the reading model is pulled
     """
     walk = walkthrough()
 
@@ -805,7 +762,6 @@ def test_s4_not_now_leaves_the_proofreading_off(walkthrough) -> None:
     driver = walk.run(script)
 
     assert walk.fake.pulled == [expected_tag("ocr")]
-    assert walk.downloads.page_models == 1
 
     saved = walk.saved_settings()
     assert saved["recognition_enabled"] is True
@@ -896,7 +852,6 @@ def test_s8_cancel_on_the_summary_changes_nothing(walkthrough) -> None:
     assert driver.visited[-1] is SetupPageId.SUMMARY
     assert walk.config_path.read_text(encoding="utf-8") == before
     assert walk.fake.pulled == []
-    assert walk.downloads.page_models == 0
     assert held_keys(walk.services) == keys
 
 
@@ -927,29 +882,23 @@ def test_s8_cancel_on_a_first_start_leaves_a_working_setup(walkthrough, monkeypa
     assert walk.fake.pulled == []
 
 
-# ── S7: an online service whose package is missing ────────────────────────────
+# ── S7: an online service needs only its key ──────────────────────────────────
 
 
-def test_s7_an_online_service_installs_its_package_and_keeps_the_key(
-    walkthrough, monkeypatch, credential_file
-) -> None:
+@pytest.mark.criterion("Ready_After_Install_Reaches_Every_Online_Service")
+def test_s7_an_online_service_needs_only_its_key(walkthrough, monkeypatch, credential_file) -> None:
     """
-    Given  a computer without the package the online proofreading needs
+    Given  a computer whose proofreading is to run in an online service
     When   the teacher answers typed texts, picks that service, types its key and ticks
            "remove names"
-    Then   the package is installed, the service and its model are saved, and the key is kept
-           in the credential store
+    Then   nothing is installed, the service and its model are saved, and the key is kept in
+           the credential store
     """
     walk = walkthrough()
     monkeypatch.setattr(
-        walk.services.providers,
-        "missing_provider_package",
-        lambda provider: "langchain-mistralai" if provider == "mistral" else None,
-    )
-    monkeypatch.setattr(
         walk.services.anonymization,
-        "anonymizer_available",
-        lambda _language, _config=None: True,  # name detection is there: no spaCy download
+        "list_installed_spacy_models",
+        lambda: sorted(BUNDLED_NAME_MODELS),  # name detection is there: nothing to download
     )
     monkeypatch.setattr(
         "teachers_teammate.infrastructure.llm_factory.listing_of",
@@ -969,10 +918,10 @@ def test_s7_an_online_service_installs_its_package_and_keeps_the_key(
 
     driver = walk.run(script)
 
-    assert walk.downloads.packages == [["langchain-mistralai"]]
+    assert walk.downloads.name_models == []
     saved = walk.saved_settings()
     assert saved["correction_provider"] == PROVIDER
     assert saved["correction_model"] == MODEL
     assert saved["anonymization_enabled"] is True
     assert credential_file.get("MISTRAL_API_KEY") == KEY
-    assert set(driver.rows.values()) == {DONE_DONE}
+    assert driver.rows == {}  # nothing to install, so the Done page lists nothing

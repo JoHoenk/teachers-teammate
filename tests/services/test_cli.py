@@ -48,12 +48,6 @@ class _AppServiceStub:
     def env_key(self, provider: str) -> str:
         return ""
 
-    def download_reader(self, on_progress=None, cancel=None) -> None:
-        raise AssertionError("nothing may be downloaded")
-
-    def download_page_models(self, on_progress=None, cancel=None) -> None:
-        raise AssertionError("nothing may be downloaded")
-
     def collect_input_files(self, config) -> list[Path]:
         return [Path("page.png")]
 
@@ -807,13 +801,116 @@ def test_run_cli_refuses_online_text_recognition_before_anything_starts(
     assert "ERROR: Text recognition must stay on your computer." in capsys.readouterr().err
 
 
+class _TextFlagsAppService(_AppServiceStub):
+    """Application service stub for the text-file flags; records configs, answers the preflight."""
+
+    def __init__(self, preflight: RunPreflight | None = None, env_key: str = "") -> None:
+        self.configs: list = []
+        self._preflight = preflight or RunPreflight()
+        self._env_key = env_key
+
+    def check_run_preflight(self, config, **kwargs) -> RunPreflight:
+        return self._preflight
+
+    def env_key(self, provider: str) -> str:
+        return self._env_key
+
+    def run_selected(self, config, files, /, **kwargs) -> RunSummary:
+        self.configs.append(config)
+        return RunSummary()
+
+
+@pytest.mark.parametrize("flag", ["--download-reader", "--download-page-models"])
+def test_a_retired_download_flag_says_there_is_nothing_to_download_and_exits_0(
+    flag: str, capsys
+) -> None:
+    """
+    Given  a script that still passes a flag of an earlier version that downloaded model files
+    When   run_cli() is called with it
+    Then   it says the files come with the app, exits 0 and starts nothing
+    """
+    from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
+    from teachers_teammate.texts.cli import NOTHING_TO_DOWNLOAD  # noqa: PLC0415
+
+    service = _TextFlagsAppService()
+
+    rc = run_cli(argv=[flag], services=cli_services(services_of(service)))
+
+    assert rc == 0
+    assert NOTHING_TO_DOWNLOAD in capsys.readouterr().err
+    assert service.configs == []
+
+
+class _DownloadAppService(_AppServiceStub):
+    """Application service stub for ``--download-name-model``; records what it is asked to get."""
+
+    def __init__(self, error: Exception | None = None) -> None:
+        self.downloaded: list[list[str]] = []
+        self._error = error
+
+    def download_name_models(self, models, on_progress=None, cancel=None) -> None:
+        if self._error is not None:
+            raise self._error
+        self.downloaded.append(list(models))
+        if on_progress is not None:
+            on_progress(16_271_721, 16_271_721)
+
+
+def test_download_name_model_downloads_the_named_model_and_exits_0(capsys) -> None:
+    """
+    Given  a teacher who names one name-detection model on the command line
+    When   run_cli() is called with --download-name-model
+    Then   the service downloads that model, the line says it is downloaded, and the exit is 0
+    """
+    from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
+    from teachers_teammate.texts.cli import name_model_downloaded  # noqa: PLC0415
+
+    service = _DownloadAppService()
+
+    rc = run_cli(
+        argv=["--download-name-model", "fr_core_news_sm"],
+        services=cli_services(services_of(service)),
+    )
+
+    assert rc == 0
+    assert service.downloaded == [["fr_core_news_sm"]]
+    assert name_model_downloaded("fr_core_news_sm") in capsys.readouterr().err
+
+
+def test_download_name_model_says_the_error_and_exits_1(capsys) -> None:
+    """
+    Given  a name-model download that fails
+    When   run_cli() is called with --download-name-model
+    Then   it prints the error as an error line, exits 1 and starts no run
+    """
+    from teachers_teammate.cli import run_cli  # noqa: PLC0415
+    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
+    from teachers_teammate.exceptions import ModelDownloadError  # noqa: PLC0415
+    from teachers_teammate.texts.addons import model_archive_damaged  # noqa: PLC0415
+    from teachers_teammate.texts.dialogs import cli_error  # noqa: PLC0415
+
+    sentence = model_archive_damaged("fr_core_news_sm-3.8.0-py3-none-any.whl")
+    service = _DownloadAppService(error=ModelDownloadError(sentence))
+
+    rc = run_cli(
+        argv=["--download-name-model", "fr_core_news_sm"],
+        services=cli_services(services_of(service)),
+    )
+
+    assert rc == 1
+    assert service.downloaded == []
+    assert cli_error(sentence) in capsys.readouterr().err
+
+
 @pytest.mark.criterion("Headless_CLI_Batch_Checks_Before_The_First_File")
 @pytest.mark.criterion("Service_Availability_Check_Window_And_Command_Line_Ask_The_Same")
-def test_run_cli_says_how_to_download_a_missing_reader(tmp_path: Path, capsys) -> None:
+def test_run_cli_says_how_to_get_the_missing_files_of_the_reader(tmp_path: Path, capsys) -> None:
     """
-    Given  a preflight blocked because the built-in reader is not downloaded
+    Given  a preflight blocked because the built-in reader's model files are missing
     When   run_cli() is called with --ocr-engine ppocr
-    Then   it prints the sentence of the issue and the download command, and starts nothing
+    Then   it prints the sentence of the issue and both ways to get the files, and starts nothing
     """
     from teachers_teammate.cli import run_cli  # noqa: PLC0415
     from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
@@ -963,154 +1060,6 @@ def test_run_cli_stops_when_no_queued_file_can_be_used_without_recognition(
     assert rc == 1
     assert f"ERROR: {issue_text(issue)}" in err
     assert service.configs == []
-
-
-def test_download_reader_flag_downloads_and_exits_without_input(capsys) -> None:
-    """
-    Given  --download-reader and no input folder
-    When   run_cli() is called
-    Then   the reader is downloaded with a progress line on stderr, and the exit code is 0
-    """
-    from teachers_teammate.cli import run_cli  # noqa: PLC0415
-    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
-
-    calls: list[str] = []
-
-    class _FakeAppService(_AppServiceStub):
-        def download_reader(self, on_progress=None, cancel=None) -> None:
-            calls.append("download")
-            assert on_progress is not None
-            on_progress(5_000_000, 31_000_000)
-
-    rc = run_cli(argv=["--download-reader"], services=cli_services(services_of(_FakeAppService())))
-
-    err = capsys.readouterr().err
-    assert rc == 0
-    assert calls == ["download"]
-    assert "5 of 31 MB" in err
-
-
-def test_download_reader_flag_reports_the_error_sentence(capsys) -> None:
-    """
-    Given  a download that fails with a sentence
-    When   run_cli() is called with --download-reader
-    Then   the sentence is printed after ERROR and the exit code is 1
-    """
-    from teachers_teammate.cli import run_cli  # noqa: PLC0415
-    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
-    from teachers_teammate.exceptions import ModelDownloadError  # noqa: PLC0415
-
-    class _FakeAppService(_AppServiceStub):
-        def download_reader(self, on_progress=None, cancel=None) -> None:
-            raise ModelDownloadError("Could not reach huggingface.co.")
-
-    rc = run_cli(argv=["--download-reader"], services=cli_services(services_of(_FakeAppService())))
-
-    assert rc == 1
-    assert "ERROR: Could not reach huggingface.co." in capsys.readouterr().err
-
-
-def test_download_page_models_flag_downloads_and_exits_without_input(capsys) -> None:
-    """
-    Given  --download-page-models and no input folder
-    When   run_cli() is called
-    Then   the page models are downloaded with a progress line on stderr, and the exit code is 0
-    """
-    from teachers_teammate.cli import run_cli  # noqa: PLC0415
-    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
-
-    calls: list[str] = []
-
-    class _FakeAppService(_AppServiceStub):
-        def download_page_models(self, on_progress=None, cancel=None) -> None:
-            calls.append("download")
-            assert on_progress is not None
-            on_progress(5_000_000, 38_000_000)
-
-    rc = run_cli(
-        argv=["--download-page-models"], services=cli_services(services_of(_FakeAppService()))
-    )
-
-    err = capsys.readouterr().err
-    assert rc == 0
-    assert calls == ["download"]
-    assert "5 of 38 MB" in err
-    assert "The page models are ready." in err
-
-
-def test_download_page_models_flag_reports_the_error_sentence(capsys) -> None:
-    """
-    Given  a page-models download that fails with a sentence
-    When   run_cli() is called with --download-page-models
-    Then   the sentence is printed after ERROR and the exit code is 1
-    """
-    from teachers_teammate.cli import run_cli  # noqa: PLC0415
-    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
-    from teachers_teammate.exceptions import ModelDownloadError  # noqa: PLC0415
-
-    class _FakeAppService(_AppServiceStub):
-        def download_page_models(self, on_progress=None, cancel=None) -> None:
-            raise ModelDownloadError("Could not reach huggingface.co.")
-
-    rc = run_cli(
-        argv=["--download-page-models"], services=cli_services(services_of(_FakeAppService()))
-    )
-
-    assert rc == 1
-    assert "ERROR: Could not reach huggingface.co." in capsys.readouterr().err
-
-
-def test_a_run_with_missing_page_models_prints_one_line_and_still_runs(
-    tmp_path: Path, capsys
-) -> None:
-    """
-    Given  a service that reports the page models as missing for the run
-    When   run_cli() runs
-    Then   the one-line notice goes to stderr and the run starts (it is a notice, not a refusal)
-    """
-    from teachers_teammate.cli import run_cli  # noqa: PLC0415
-    from teachers_teammate.cli_composition import cli_services  # noqa: PLC0415
-
-    started: list[bool] = []
-
-    class _FakeAppService(_AppServiceStub):
-        def check_run_preflight(self, config, **kwargs) -> RunPreflight:
-            return RunPreflight(page_models_skipped=True)
-
-        def run_selected(self, config, files, /, **kwargs) -> RunSummary:
-            started.append(True)
-            return RunSummary()
-
-    rc = run_cli(
-        argv=["-i", str(tmp_path), "--no-docx"],
-        services=cli_services(services_of(_FakeAppService())),
-    )
-
-    assert rc == 0
-    assert started == [True]
-    assert (
-        "Turning and flattening pages is skipped: page models not downloaded "
-        "(--download-page-models)" in capsys.readouterr().err
-    )
-
-
-class _TextFlagsAppService(_AppServiceStub):
-    """Application service stub for the text-file flags; records configs, answers the preflight."""
-
-    def __init__(self, preflight: RunPreflight | None = None, env_key: str = "") -> None:
-        self.configs: list = []
-        self._preflight = preflight or RunPreflight()
-        self._env_key = env_key
-
-    def check_run_preflight(self, config, **kwargs) -> RunPreflight:
-        return self._preflight
-
-    def env_key(self, provider: str) -> str:
-        return self._env_key
-
-    def run_selected(self, config, files, /, **kwargs) -> RunSummary:
-        self.configs.append(config)
-        return RunSummary()
 
 
 @pytest.mark.criterion("Text_File_Export_As_Written_Or_Anonymized")
@@ -1526,28 +1475,6 @@ def test_the_scan_marks_flags_reach_the_config(tmp_path: Path, flags, expected) 
     assert captured[0].scan_marks is expected
 
 
-def test_main_injects_the_add_on_folder_before_it_runs(monkeypatch) -> None:
-    """
-    Given  a wheel install, started through the command line's entry point
-    When   main() runs
-    Then   the add-on folder is injected first, then the run's exit code is passed on
-    """
-    from teachers_teammate import cli_composition  # noqa: PLC0415
-
-    calls: list[object] = []
-    monkeypatch.setattr(
-        cli_composition, "inject_addon_packages_dir", lambda: calls.append("inject")
-    )
-    monkeypatch.setattr(cli_composition, "start_logging", lambda **_k: calls.append("log"))
-    monkeypatch.setattr(cli_composition, "build_cli_app_service", lambda: "the app's services")
-    monkeypatch.setattr(cli_composition, "cli_services", lambda service: service)
-    monkeypatch.setattr(cli_composition, "run_cli", lambda **_k: calls.append("run") or 7)
-
-    cli_composition.main(exit_fn=calls.append)
-
-    assert calls == ["inject", "log", "run", 7]
-
-
 @pytest.mark.parametrize("bad", ["0", "-5", "86401", "soon"])
 def test_parse_args_ocr_timeout_out_of_range_exits(bad: str) -> None:
     """
@@ -1589,37 +1516,6 @@ def test_the_hint_for_no_model_at_all_has_no_placeholder() -> None:
 
     assert "ollama pull" in hint
     assert "<" not in hint
-
-
-def test_a_missing_package_can_be_installed_without_the_app() -> None:
-    """
-    Given  a provider package and spaCy that are not installed
-    When   the command line asks for their hints
-    Then   each names the app and the pip extra that installs it from the wheel
-    """
-    from teachers_teammate.texts.cli import cli_issue_hint  # noqa: PLC0415
-
-    package = cli_issue_hint(RequirementIssue(IssueKind.PACKAGE_MISSING, provider="openai"))
-    spacy = cli_issue_hint(RequirementIssue(IssueKind.PRIVACY_ADDON_MISSING))
-
-    assert "Add-ons" in package
-    assert "[llm]" in package
-    assert "Add-ons" in spacy
-    assert "[privacy]" in spacy
-
-
-def test_an_add_on_that_waits_for_a_restart_says_to_run_again() -> None:
-    """
-    Given  an add-on that is installed and waits for the next start
-    When   the command line asks for its hint
-    Then   it says to run the command again, and does not send the teacher to the Add-ons page
-    """
-    from teachers_teammate.texts.cli import cli_issue_hint  # noqa: PLC0415
-
-    hint = cli_issue_hint(RequirementIssue(IssueKind.ADDON_RESTART_NEEDED, name="spaCy"))
-
-    assert "again" in hint
-    assert "Add-ons" not in hint
 
 
 def test_an_ollama_that_does_not_answer_names_the_address_flag() -> None:
@@ -1688,8 +1584,8 @@ def test_the_command_line_writes_its_log_and_says_it_only_with_v(
 
     monkeypatch.setattr(logging_setup, "resolve_data_root", lambda: tmp_path / "data")
     monkeypatch.setattr(storage_module, "default_config_path", lambda: tmp_path / "ocr.toml")
-    # The add-on folder belongs to the process's own start, not to this test.
-    monkeypatch.setattr(cli_composition, "inject_addon_packages_dir", lambda: None)
+    # The folders of an earlier version belong to the process's own start, not to this test.
+    monkeypatch.setattr(cli_composition, "remove_retired_addon_folders", lambda: 0)
     original_cwd = os.getcwd()
     codes: list[int] = []
     try:

@@ -461,7 +461,7 @@ class OllamaModelsTab(QWidget):
 
         Earlier automatic ticks the user did not touch are replaced, so a change
         of "My computer" moves the suggestion.  Ticked rows are never downloaded
-        without the user clicking *Install / Download Selected*.
+        without the user clicking *Download Selected*.
         """
         for tag in list(self._auto_ticked):
             item = self._model_items.get(tag)
@@ -621,7 +621,7 @@ class OllamaModelsTab(QWidget):
             size_bytes = detected.model_sizes.get(tag, 0)
             if installed:
                 # Downloaded rows are marked in the Size column: "✓ 4.7 GB".  Unticked and
-                # disabled, like the package boxes: a tick always means "will be installed".
+                # disabled, like a downloaded name model: a tick always means "will be downloaded".
                 item.setText(3, f"✓ {_human_size(size_bytes)}" if size_bytes else "✓")
                 self._set_checked(item, False)
                 item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEnabled)

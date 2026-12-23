@@ -38,6 +38,22 @@ class MessageKey(StrEnum):
     DETAIL = "detail"
 
     # ── The reading engines, their downloads and the Add-ons page ─────────────────
+    PROVIDER_NOT_LOADED = "provider_not_loaded"
+    UNKNOWN_PROVIDER_ERROR = "unknown_provider_error"
+    DOWNLOAD_CANCELLED = "download_cancelled"
+    DOWNLOAD_DAMAGED = "download_damaged"
+    DOWNLOAD_TOO_LARGE = "download_too_large"
+    MODEL_HOST_UNREACHABLE = "model_host_unreachable"
+    MODEL_FOLDER_NOT_WRITABLE = "model_folder_not_writable"
+    MODEL_ARCHIVE_DAMAGED = "model_archive_damaged"
+    MODELS_NOT_DOWNLOADED = "models_not_downloaded"
+    READER_MODEL_MISMATCH = "reader_model_mismatch"
+    MODEL_PULL_FAILED = "model_pull_failed"
+    READER_PAGE_FAILED = "reader_page_failed"
+    READER_NOT_DOWNLOADED = "reader_not_downloaded"
+    APP_FILES_MISSING = "app_files_missing"
+    NAME_MODEL_MISSING = "name_model_missing"
+    # Only a result stored by an earlier version holds these.
     ADDONS_UPDATE_NEEDS_INSTALL = "addons_update_needs_install"
     ADDON_DISK_FULL = "addon_disk_full"
     ADDON_FILE_IN_USE = "addon_file_in_use"
@@ -48,17 +64,7 @@ class MessageKey(StrEnum):
     ADDON_DOWNLOAD_FAILED = "addon_download_failed"
     SPACY_REQUIRED = "spacy_required"
     SPACY_NOT_LOADABLE = "spacy_not_loadable"
-    PROVIDER_NOT_LOADED = "provider_not_loaded"
-    UNKNOWN_PROVIDER_ERROR = "unknown_provider_error"
-    DOWNLOAD_CANCELLED = "download_cancelled"
-    DOWNLOAD_DAMAGED = "download_damaged"
-    DOWNLOAD_TOO_LARGE = "download_too_large"
-    MODELS_NOT_DOWNLOADED = "models_not_downloaded"
-    READER_MODEL_MISMATCH = "reader_model_mismatch"
     PACKAGE_NOT_INSTALLED = "package_not_installed"
-    MODEL_PULL_FAILED = "model_pull_failed"
-    READER_PAGE_FAILED = "reader_page_failed"
-    READER_NOT_DOWNLOADED = "reader_not_downloaded"
 
     # ── A service's model list ────────────────────────────────────────────────────
     MODEL_LIST_NO_KEY = "model_list_no_key"
@@ -134,6 +140,7 @@ class MessageKey(StrEnum):
     PERSONAL_INFO_NOT_REMOVED = "personal_info_not_removed"
     ANONYMIZER_EXTRA_MODEL_MISSING = "anonymizer_extra_model_missing"
     ANONYMIZER_EXTRA_MODEL_UNKNOWN = "anonymizer_extra_model_unknown"
+    ANONYMIZER_FALLBACK_MODEL = "anonymizer_fallback_model"
 
     # ── What a run says about a stored review and its own output ──────────────────
     REVIEW_DOES_NOT_FIT = "review_does_not_fit"
@@ -444,56 +451,6 @@ def detail(text: str) -> Message:
 # ── The reading engines, their downloads and the Add-ons page ────────────────
 
 
-def addons_update_needs_install() -> Message:
-    """Return the refusal to update add-ons in a bundled copy of the app."""
-    return Message(MessageKey.ADDONS_UPDATE_NEEDS_INSTALL)
-
-
-def addon_disk_full() -> Message:
-    """Return what an install says when the disk has no room for it."""
-    return Message(MessageKey.ADDON_DISK_FULL)
-
-
-def addon_file_in_use() -> Message:
-    """Return what an install says when a file of the add-on folder is in use."""
-    return Message(MessageKey.ADDON_FILE_IN_USE)
-
-
-def addon_offline() -> Message:
-    """Return what an install says when there is no internet connection."""
-    return Message(MessageKey.ADDON_OFFLINE)
-
-
-def addon_no_version() -> Message:
-    """Return what an install says when no version of the add-on fits this app."""
-    return Message(MessageKey.ADDON_NO_VERSION)
-
-
-def addon_merge_failed() -> Message:
-    """Return what an install says when the add-on could not be put in its folder."""
-    return Message(MessageKey.ADDON_MERGE_FAILED)
-
-
-def addon_install_failed() -> Message:
-    """Return what an install that failed for no nameable reason says."""
-    return Message(MessageKey.ADDON_INSTALL_FAILED)
-
-
-def addon_download_failed() -> Message:
-    """Return what a download of a model that failed says."""
-    return Message(MessageKey.ADDON_DOWNLOAD_FAILED)
-
-
-def spacy_required() -> Message:
-    """What the app says about anonymization without spaCy: the library is required for it."""
-    return Message(MessageKey.SPACY_REQUIRED)
-
-
-def spacy_not_loadable(reason: Message) -> Message:
-    """Return what the app says about a spaCy that is installed but cannot be imported."""
-    return Message(MessageKey.SPACY_NOT_LOADABLE, {"reason": reason})
-
-
 def provider_not_loaded(provider: str) -> Message:
     """Return what the app says about a provider whose own package cannot be loaded."""
     return Message(MessageKey.PROVIDER_NOT_LOADED, {"provider": provider})
@@ -525,9 +482,96 @@ def download_too_large(name: str) -> Message:
     return Message(MessageKey.DOWNLOAD_TOO_LARGE, {"name": name})
 
 
+def model_host_unreachable(host: str, error: str) -> Message:
+    """Return what a download says about a host it could not reach."""
+    return Message(MessageKey.MODEL_HOST_UNREACHABLE, {"host": host, "error": error})
+
+
+def model_folder_not_writable(folder: Path, reason: Message) -> Message:
+    """Return what a download says about a folder it cannot write its files in."""
+    return Message(MessageKey.MODEL_FOLDER_NOT_WRITABLE, {"folder": str(folder), "reason": reason})
+
+
+def model_archive_damaged(name: str) -> Message:
+    """Return what a download says about an archive that does not hold the model it should."""
+    return Message(MessageKey.MODEL_ARCHIVE_DAMAGED, {"name": name})
+
+
 def models_not_downloaded(repo: str) -> Message:
-    """Return what the app says about the model files of *repo* while they are missing."""
+    """Return what a result stored by an earlier version says about the model files of *repo*."""
     return Message(MessageKey.MODELS_NOT_DOWNLOADED, {"repo": repo})
+
+
+def reader_not_downloaded() -> Message:
+    """Return what a result stored by an earlier version says about the built-in reader."""
+    return Message(MessageKey.READER_NOT_DOWNLOADED)
+
+
+def addons_update_needs_install() -> Message:
+    """Return a sentence only a result stored by an earlier version holds."""
+    return Message(MessageKey.ADDONS_UPDATE_NEEDS_INSTALL)
+
+
+def addon_disk_full() -> Message:
+    """Return a sentence only a result stored by an earlier version holds."""
+    return Message(MessageKey.ADDON_DISK_FULL)
+
+
+def addon_file_in_use() -> Message:
+    """Return a sentence only a result stored by an earlier version holds."""
+    return Message(MessageKey.ADDON_FILE_IN_USE)
+
+
+def addon_offline() -> Message:
+    """Return a sentence only a result stored by an earlier version holds."""
+    return Message(MessageKey.ADDON_OFFLINE)
+
+
+def addon_no_version() -> Message:
+    """Return a sentence only a result stored by an earlier version holds."""
+    return Message(MessageKey.ADDON_NO_VERSION)
+
+
+def addon_merge_failed() -> Message:
+    """Return a sentence only a result stored by an earlier version holds."""
+    return Message(MessageKey.ADDON_MERGE_FAILED)
+
+
+def addon_install_failed() -> Message:
+    """Return a sentence only a result stored by an earlier version holds."""
+    return Message(MessageKey.ADDON_INSTALL_FAILED)
+
+
+def addon_download_failed() -> Message:
+    """Return a sentence only a result stored by an earlier version holds."""
+    return Message(MessageKey.ADDON_DOWNLOAD_FAILED)
+
+
+def spacy_required() -> Message:
+    """Return a sentence only a result stored by an earlier version holds."""
+    return Message(MessageKey.SPACY_REQUIRED)
+
+
+def spacy_not_loadable(reason: Message) -> Message:
+    """Return what a stored result says about a spaCy that could not be imported."""
+    return Message(MessageKey.SPACY_NOT_LOADABLE, {"reason": reason})
+
+
+def package_not_installed(package: str, *, installed_app: bool) -> Message:
+    """Return what a stored result says about a provider package that was missing."""
+    return Message(
+        MessageKey.PACKAGE_NOT_INSTALLED, {"package": package, "installed_app": installed_app}
+    )
+
+
+def app_files_missing(repo: str) -> Message:
+    """Return what the app says when a model file it carries itself is not there."""
+    return Message(MessageKey.APP_FILES_MISSING, {"repo": repo})
+
+
+def name_model_missing(model: str) -> Message:
+    """Return what the app says when a name-detection model it should load is not there."""
+    return Message(MessageKey.NAME_MODEL_MISSING, {"model": model})
 
 
 def reader_page_failed() -> Message:
@@ -535,21 +579,9 @@ def reader_page_failed() -> Message:
     return Message(MessageKey.READER_PAGE_FAILED)
 
 
-def reader_not_downloaded() -> Message:
-    """Return what the built-in reader says while its model files are not downloaded."""
-    return Message(MessageKey.READER_NOT_DOWNLOADED)
-
-
 def reader_model_mismatch(reason: Message | None = None) -> Message:
     """Return the same sentence for a reader that failed as it loaded, naming *reason*."""
     return Message(MessageKey.READER_MODEL_MISMATCH, {"reason": reason})
-
-
-def package_not_installed(package: str, *, installed_app: bool) -> Message:
-    """Return the install hint of a provider package that is missing."""
-    return Message(
-        MessageKey.PACKAGE_NOT_INSTALLED, {"package": package, "installed_app": installed_app}
-    )
 
 
 def model_pull_failed(reason: Message) -> Message:
@@ -645,6 +677,14 @@ def anonymizer_extra_model_missing(
             "primary": primary,
             "document_language": document_language,
         },
+    )
+
+
+def anonymizer_fallback_model(model: str, document_language: str, fallback: str) -> Message:
+    """What a run says about the document language's model that is not downloaded."""
+    return Message(
+        MessageKey.ANONYMIZER_FALLBACK_MODEL,
+        {"model": model, "document_language": document_language, "fallback": fallback},
     )
 
 

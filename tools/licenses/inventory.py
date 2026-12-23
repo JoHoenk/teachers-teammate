@@ -1179,7 +1179,7 @@ def linked_crates(
         if key not in policy.crates:
             raise SystemExit(
                 f"{row.component} {row.version} is built from Rust and lists no crates: "
-                f"add [crates] \"{key}\" to tools/licenses/policy.toml"
+                f'add [crates] "{key}" to tools/licenses/policy.toml'
             )
         crates |= {rust_crates.parse(spec) for spec in policy.crates[key]}
     return crates

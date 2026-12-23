@@ -211,6 +211,7 @@ models the app pulls through Ollama.
 |---|---|---|
 | `third_party_licenses/inventory.csv` | tool | one row per component: version, scope, license |
 | `third_party_licenses/texts/` | tool | the license texts from the locked wheels |
+| `third_party_licenses/rust/` | tool | the notices of the Rust crates linked into a wheel, from crates.io |
 | `third_party_licenses/curated/` | hand | texts no wheel carries (Qt, CPython, the PaddleOCR models); a Qt or Python minor bump leaves a test red until it is refreshed |
 | `teachers_teammate/assets/LICENSE.txt` | tool | a copy of `LICENSE`: what the first tab of **Help → Licenses** shows, and every download carries as `LICENSE.txt` |
 | `teachers_teammate/assets/third_party_licenses.txt` | tool | the license list: what the third-party tab of **Help → Licenses** shows, and what every download carries as `third_party_license.txt` |

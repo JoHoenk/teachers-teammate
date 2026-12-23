@@ -41,6 +41,7 @@ py_library(
     srcs = [
         "__init__.py",
         "inventory.py",
+        "rust_crates.py",
     ],
     data = ["policy.toml"],
     visibility = ["//visibility:public"],
@@ -52,7 +53,11 @@ py_library(
 
 py_binary(
     name = "inventory",
-    srcs = ["inventory.py"],
+    srcs = [
+        "__init__.py",
+        "inventory.py",
+        "rust_crates.py",
+    ],
     data = ["policy.toml"],
     main = "inventory.py",
     visibility = ["//visibility:public"],

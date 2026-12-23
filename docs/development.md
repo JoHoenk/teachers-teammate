@@ -2032,7 +2032,13 @@ SPDX writes one: `OR` passes when one alternative does, `AND` when every part do
 license and exception are both listed, and anything else is refused until someone adds it.  A
 copyleft family in a wheel's texts that neither the row's License column nor `[vendored]`
 accounts for turns the refresh red, and so does a Windows or macOS wheel whose license files
-differ from the Linux one without a `[variants]` entry.  The Add-ons page shows a name model's
+differ from the Linux one without a `[variants]` entry.
+
+A Rust extension links its crates into one binary whose wheel carries only the package's own
+license.  The refresh reads the crates from the wheels' SBOMs (`[crates]` for a wheel without one),
+holds their licenses to the same rules, and writes to `third_party_licenses/rust/` what they ask of
+a binary (`tools/licenses/rust_crates.py`).  A package in `[not_frozen]` is excluded from the frozen
+app and needs no crate list.  The Add-ons page shows a name model's
 license as the tooltip of its row (`infrastructure/addon_licenses.py`, reading the bundled copy
 of the inventory).  `--compile` and `--check-env` run offline and are what
 the tests and the builds call; only the maintainer refresh touches the network.

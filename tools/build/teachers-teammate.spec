@@ -287,7 +287,9 @@ a = Analysis(
     # readline and dbm.gnu stay out because nothing in a windowed app has a terminal to complete
     # in or opens a gdbm database, and because the host-library policy keeps the build machine's
     # copies out of the bundle — not because of their license.
-    excludes=["setuptools", "_distutils_hack", "pkg_resources", "readline", "dbm.gnu"],
+    # hf_xet only speeds up Hugging Face downloads, which the app does not make; it is also named
+    # in [not_frozen] of tools/licenses/policy.toml.
+    excludes=["setuptools", "_distutils_hack", "pkg_resources", "readline", "dbm.gnu", "hf_xet"],
     noarchive=False,
     optimize=0,
 )

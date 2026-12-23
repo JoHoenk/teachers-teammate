@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import hashlib
+import io
 import json
 from pathlib import Path
+import tarfile
 import zipfile
 
 import pytest
 
 from teachers_teammate.domain.name_models import BUNDLED_NAME_MODELS, NAME_MODELS
-from tools.licenses import inventory
+from tools.licenses import inventory, rust_crates
 
 #: A lock in pip-compile's shape: a header, pins, and ``# via`` in both of its forms.
 _LOCK = """\
@@ -764,3 +767,163 @@ def test_a_platform_pypi_has_no_wheel_for_says_nothing() -> None:
         )
         == []
     )
+
+
+def test_a_license_file_named_after_its_license_is_collected(tmp_path: Path) -> None:
+    """
+    Given  a wheel whose two license texts sit in dist-info as LICENSE.MIT and LICENSE.APACHE2
+    When   its license files are read
+    Then   both are collected, not only the file that points to them
+    """
+    wheel = tmp_path / "pkg.whl"
+    with zipfile.ZipFile(wheel, "w") as archive:
+        for name in ("LICENSE", "LICENSE.MIT", "LICENSE.APACHE2"):
+            archive.writestr(f"pkg-1.dist-info/{name}", name)
+
+    found = inventory.wheel_license_files(wheel)
+
+    assert set(found) == {"LICENSE", "LICENSE.MIT", "LICENSE.APACHE2"}
+
+
+_APACHE = b"Version 2.0, January 2004\n\nTERMS AND CONDITIONS\n"
+
+
+@pytest.mark.parametrize(
+    ("expression", "expected"),
+    [
+        ("MIT OR Apache-2.0", "Apache-2.0"),
+        ("Unlicense OR MIT", "Unlicense"),
+        ("MIT", "MIT"),
+        ("Apache-2.0 OR GPL-2.0-only", "Apache-2.0"),
+        ("(MIT OR Apache-2.0) AND Unicode-3.0", "(MIT OR Apache-2.0) AND Unicode-3.0"),
+    ],
+)
+def test_a_crate_is_taken_under_the_license_that_asks_the_least(
+    expression: str, expected: str
+) -> None:
+    """
+    Given  a crate's license expression
+    When   the license it is taken under is chosen
+    Then   one that asks nothing of a binary wins over Apache-2.0, and Apache-2.0 over MIT
+    """
+    assert rust_crates.taken(expression) == expected
+
+
+def test_only_what_a_crates_license_asks_of_a_binary_is_printed() -> None:
+    """
+    Given  a dual-licensed crate, an MIT crate and a Zlib crate
+    When   their notices are rendered
+    Then   Apache-2.0 is printed with the first one's NOTICE, the MIT text for the second, and
+           nothing for the Zlib one
+    """
+    releases = [
+        (
+            rust_crates.Crate("dual", "1"),
+            rust_crates.Release(
+                "MIT OR Apache-2.0",
+                {"LICENSE-APACHE": _APACHE, "LICENSE-MIT": b"dual MIT", "NOTICE": b"dual notice"},
+            ),
+        ),
+        (rust_crates.Crate("only", "2"), rust_crates.Release("MIT", {"LICENSE": b"only MIT"})),
+        (rust_crates.Crate("free", "3"), rust_crates.Release("Zlib", {"LICENSE": b"free zlib"})),
+    ]
+
+    text = rust_crates.render("pkg", "1.0", releases)
+
+    assert text.startswith(f"{rust_crates.HEADING}pkg 1.0\n")
+    assert "TERMS AND CONDITIONS" in text
+    assert "dual notice" in text
+    assert "only MIT" in text
+    assert "dual MIT" not in text
+    assert "free zlib" not in text
+
+
+def test_a_crate_that_owes_a_notice_and_publishes_none_is_refused() -> None:
+    """
+    Given  an MIT-only crate without a license file
+    When   the notices are rendered
+    Then   the run stops and names it
+    """
+    releases = [(rust_crates.Crate("bare", "1"), rust_crates.Release("MIT", {}))]
+
+    with pytest.raises(SystemExit, match="bare 1"):
+        rust_crates.render("pkg", "1.0", releases)
+
+
+def test_a_crate_archive_gives_its_license_and_the_texts_of_what_is_linked() -> None:
+    """
+    Given  a .crate archive with the old ``/`` license spelling and a license among its tests
+    When   it is read
+    Then   the expression is SPDX and only the texts of the linked code are kept
+    """
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+        for name, data in (
+            ("Cargo.toml", b'[package]\nlicense = "MIT/Apache-2.0"\n'),
+            ("LICENSE-MIT", b"mit"),
+            ("vendor/COPYING", b"c"),
+            ("tests/LICENSE", b"test data"),
+        ):
+            member = tarfile.TarInfo(f"demo-1/{name}")
+            member.size = len(data)
+            archive.addfile(member, io.BytesIO(data))
+
+    found = rust_crates.read_archive(buffer.getvalue(), rust_crates.Crate("demo", "1"))
+
+    assert found.license == "MIT OR Apache-2.0"
+    assert set(found.files) == {"LICENSE-MIT", "vendor/COPYING"}
+
+
+def _rust_wheel(tmp_path: Path, components: list[dict]) -> list[dict]:
+    """Return PyPI's file list for a Linux wheel with a Rust library and, if any, an SBOM."""
+    name = "pkg-1-cp314-cp314-manylinux_2_28_x86_64.whl"
+    wheel = tmp_path / name
+    with zipfile.ZipFile(wheel, "w") as archive:
+        archive.writestr("pkg/_native.so", b"rustc version 1.90.0")
+        if components:
+            archive.writestr(
+                "pkg-1.dist-info/sboms/pkg.cdx.json", json.dumps({"components": components})
+            )
+    digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
+    return [{"filename": name, "url": wheel.as_uri(), "digests": {"sha256": digest}}]
+
+
+def test_the_crates_of_a_wheel_are_the_registry_ones_its_sbom_names(tmp_path: Path) -> None:
+    """
+    Given  a wheel whose SBOM names a registry crate, its own crate and a build-only one
+    When   its crates are read
+    Then   only the registry crate that is linked in is listed
+    """
+    files = _rust_wheel(
+        tmp_path,
+        [
+            {"name": "dep", "version": "1", "purl": "pkg:cargo/dep@1"},
+            {"name": "own", "version": "1", "purl": "pkg:cargo/own@1", "bom-ref": "path+file:///x"},
+            {"name": "build", "version": "1", "purl": "pkg:cargo/build@1", "scope": "excluded"},
+        ],
+    )
+
+    found = inventory.linked_crates(
+        inventory.Row("pkg", "1", "MIT", "bundle"), inventory.load_policy(), lambda _n, _v: files
+    )
+
+    assert found == {rust_crates.Crate("dep", "1")}
+
+
+def test_a_rust_wheel_that_lists_no_crates_needs_them_in_the_policy(tmp_path: Path) -> None:
+    """
+    Given  a wheel built from Rust without an SBOM
+    When   its crates are read without and with a [crates] entry
+    Then   the run stops first, and then takes the entry's crates
+    """
+    files = _rust_wheel(tmp_path, [])
+    row = inventory.Row("pkg", "1", "MIT", "bundle")
+    policy = inventory.load_policy()
+
+    with pytest.raises(SystemExit, match="pkg@1"):
+        inventory.linked_crates(row, policy, lambda _n, _v: files)
+
+    listed = replace(policy, crates={"pkg@1": ("dep@2",)})
+    assert inventory.linked_crates(row, listed, lambda _n, _v: files) == {
+        rust_crates.Crate("dep", "2")
+    }

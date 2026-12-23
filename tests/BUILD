@@ -1565,6 +1565,7 @@ app_test(
         "//teachers_teammate:assets",
         "//teachers_teammate:wheel.bzl",
         "//tools/build:requirements_platform.txt",
+        "//tools/build:teachers-teammate.spec",
         "//tools/packaging:make_deb.sh",
         "//tools/packaging:windows.nsi",
     ],
@@ -1572,6 +1573,7 @@ app_test(
         "LICENSE_DEB": "$(rlocationpath //tools/packaging:make_deb.sh)",
         "LICENSE_NSI": "$(rlocationpath //tools/packaging:windows.nsi)",
         "LICENSE_PYPROJECT": "$(rlocationpath //:pyproject.toml)",
+        "LICENSE_SPEC": "$(rlocationpath //tools/build:teachers-teammate.spec)",
         "LICENSE_WHEEL_BZL": "$(rlocationpath //teachers_teammate:wheel.bzl)",
     },
     deps = [

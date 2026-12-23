@@ -81,6 +81,7 @@ from teachers_teammate.domain.name_models import (  # noqa: E402
     BUNDLED_NAME_MODELS,
     NAME_MODELS,
 )
+from tools.licenses import rust_crates  # noqa: E402
 
 #: The three ways a part reaches a teacher, and what each one owes.
 SCOPES = ("bundle", "addon", "build")
@@ -119,6 +120,8 @@ _LICENSE_NAMES = frozenset(
         "LICENSE.txt",
         "LICENSE.md",
         "LICENSE.rst",
+        "LICENSE.APACHE2",
+        "LICENSE.MIT",
         "COPYING",
         "COPYING.txt",
         "NOTICE",
@@ -132,7 +135,7 @@ _LICENSE_NAMES = frozenset(
 #: is the PEP 639 layout.  pypdfium2 groups its vendored attributions one folder deeper, in
 #: ``licenses/BUILD_LICENSES/<group>/``, and its own rule is what picks the groups to keep.
 _LICENSE_DEPTH = 3
-_LICENSE_DEPTHS: dict[str, int] = {"pypdfium2": 4}
+_LICENSE_DEPTHS: dict[str, int] = {"numpy": 7, "pypdfium2": 4}
 
 #: ``(name, version) -> the package's PyPI JSON ``info`` block``.  Replaced in tests.
 FetchInfo = Callable[[str, str], dict]
@@ -142,6 +145,9 @@ FetchFiles = Callable[[str, str], list[dict]]
 
 #: ``model -> the licence texts its wheel carries``.  Replaced in tests.
 FetchModelTexts = Callable[[LocalModel], dict[str, bytes]]
+
+#: ``crate -> what its published archive says``.  Replaced in tests.
+FetchCrate = Callable[[rust_crates.Crate], rust_crates.Release]
 
 
 @dataclass(frozen=True)
@@ -182,6 +188,10 @@ class Policy:
     build_only: tuple[str, ...]
     host_deny: tuple[str, ...]
     host_rows: dict[str, str]
+    #: ``name@version`` of a wheel without an SBOM to the crates linked into it.
+    crates: dict[str, tuple[str, ...]]
+    #: Packages of a bundle row that the frozen app leaves out; a wheel install gets them from pip.
+    not_frozen: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -227,6 +237,8 @@ def load_policy(path: Path = POLICY) -> Policy:
         build_only=tuple(data.get("build_only", {}).get("packages", [])),
         host_deny=tuple(data.get("host_deny", {}).get("patterns", [])),
         host_rows=dict(data.get("host_rows", {})),
+        crates={name: tuple(specs) for name, specs in data.get("crates", {}).items()},
+        not_frozen=tuple(data.get("not_frozen", {}).get("packages", [])),
     )
 
 
@@ -1141,6 +1153,81 @@ def _downloaded_wheel(row: Row, entry: dict, hashes: dict[str, set[str]]) -> Ite
         yield wheel
 
 
+def linked_crates(
+    row: Row,
+    policy: Policy,
+    fetch_files: FetchFiles | None = None,
+    hashes: dict[str, set[str]] | None = None,
+) -> set[rust_crates.Crate]:
+    """Return the Rust crates linked into *row*'s wheels, over all three platforms."""
+    files = (fetch_files or _pypi_files)(row.component, row.version)
+    crates: set[rust_crates.Crate] = set()
+    unlisted = False
+    for platform in (DEFAULT_PLATFORM, *OTHER_PLATFORMS):
+        try:
+            entry = wheel_url(files, platform)
+        except SystemExit:
+            continue
+        if entry["filename"].endswith("-none-any.whl"):
+            continue
+        with _downloaded_wheel(row, entry, hashes or {}) as wheel:
+            listed = rust_crates.sbom_crates(wheel)
+            unlisted = unlisted or (not listed and rust_crates.has_rust(wheel))
+            crates |= listed
+    if unlisted:
+        key = f"{row.component}@{row.version}"
+        if key not in policy.crates:
+            raise SystemExit(
+                f"{row.component} {row.version} is built from Rust and lists no crates: "
+                f"add [crates] \"{key}\" to tools/licenses/policy.toml"
+            )
+        crates |= {rust_crates.parse(spec) for spec in policy.crates[key]}
+    return crates
+
+
+def fetch_rust(
+    rows: Iterable[Row],
+    policy: Policy,
+    fetch_files: FetchFiles | None = None,
+    hashes: dict[str, set[str]] | None = None,
+    fetch_crate: FetchCrate | None = None,
+) -> tuple[dict[str, str], list[str]]:
+    """Return the crate texts by component, and a sentence per crate we must not ship."""
+    fetch_crate = fetch_crate or rust_crates.release
+    releases: dict[rust_crates.Crate, rust_crates.Release] = {}
+    texts: dict[str, str] = {}
+    found: list[str] = []
+    for row in rows:
+        if row.scope != "bundle" or row.kind != "package" or row.component in policy.not_frozen:
+            continue
+        crates = sorted(linked_crates(row, policy, fetch_files, hashes))
+        if not crates:
+            continue
+        for crate in crates:
+            if crate not in releases:
+                releases[crate] = fetch_crate(crate)
+            reason = refused_reason(releases[crate].license, policy)
+            if reason is not None:
+                license_text = releases[crate].license
+                found.append(
+                    f"{row.component} carries {crate.label}, which is {license_text} — {reason}"
+                )
+        texts[row.component] = rust_crates.render(
+            row.component, row.version, [(crate, releases[crate]) for crate in crates]
+        )
+    return texts, found
+
+
+def write_rust(texts: dict[str, str], store: Path = STORE) -> None:
+    """Rewrite ``rust/`` from *texts*."""
+    folder = store / "rust"
+    if folder.is_dir():
+        shutil.rmtree(folder)
+    for component, text in texts.items():
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{component}.txt").write_bytes(text.encode("utf-8"))
+
+
 def stamps(store: Path = STORE) -> list[Stamp]:
     """Return the stamps of the hand-owned folders under ``curated/``."""
     found: list[Stamp] = []
@@ -1170,6 +1257,9 @@ def texts_of(component: str, policy: Policy, store: Path = STORE) -> list[tuple[
                 entries.append(
                     (f"{stamp.folder.name}/{path.relative_to(stamp.folder)}", _read_text(path))
                 )
+    crates = store / "rust" / f"{component}.txt"
+    if crates.is_file():
+        entries.append(("Rust crates", _read_text(crates)))
     if component in policy.texts:
         entries.append(("LICENSE.txt", policy.texts[component].strip() + "\n"))
     return entries
@@ -1217,6 +1307,7 @@ def staged_problems(
     collected: dict[str, dict[str, bytes]],
     hashes: dict[str, set[str]],
     store: Path = STORE,
+    rust: dict[str, str] | None = None,
 ) -> tuple[str, list[str]]:
     """Return the heading and the problems the fetched texts bring, touching nothing in *store*.
 
@@ -1226,6 +1317,7 @@ def staged_problems(
     with tempfile.TemporaryDirectory(prefix="license-stage-") as temporary:
         staged = Path(temporary)
         write_texts(collected, staged)
+        write_rust(rust or {}, staged)
         if (store / "curated").is_dir():
             shutil.copytree(store / "curated", staged / "curated")
         found = copyleft_findings(rows, policy, staged)
@@ -1292,7 +1384,13 @@ def main(argv: list[str] | None = None) -> int:
 
     hashes = lock_hashes(TEST_LOCK.read_text(encoding="utf-8"))
     collected = fetch_texts(rows, policy, hashes=hashes)
-    heading, found = staged_problems(rows, policy, collected, hashes)
+    rust, found = fetch_rust(rows, policy, hashes=hashes)
+    if found:
+        print("Denied licenses:", file=sys.stderr)
+        for problem in found:
+            print(f"  {problem}", file=sys.stderr)
+        return 1
+    heading, found = staged_problems(rows, policy, collected, hashes, rust=rust)
     if found:
         print(heading, file=sys.stderr)
         for problem in found:
@@ -1300,6 +1398,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     write_texts(collected, STORE)
+    write_rust(rust, STORE)
     write_inventory(rows, INVENTORY)
     write_compiled(rows, policy, STORE, ASSET_TXT, ASSET_LICENSE, LICENSE)
     write_asset(rows, ASSET_CSV)

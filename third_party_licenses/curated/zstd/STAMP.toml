@@ -1,0 +1,4 @@
+# zstandard compiles the zstd C library into its extension, under the BSD license zstd offers beside
+# the GPL.  Its wheel carries only the binding's license; the text is zstd/LICENSE of its sdist.
+rows = ["zstandard"]
+valid_for = ""

@@ -8,8 +8,7 @@ same with and without them and typing can never write a mark into a text.  Posit
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 from typing import cast
@@ -342,20 +341,6 @@ class CheckTextView(FormattedTextEdit):
         self._task_ranges = ()
         self.setExtraSelections([])
 
-    @contextmanager
-    def keeping_cursor(self) -> Iterator[None]:
-        """Keep the cursor and selection when a refill leaves the text as it was."""
-        text = self.toPlainText()
-        before = self.textCursor()
-        anchor, position = before.anchor(), before.position()
-        yield
-        if self.toPlainText() != text:
-            return
-        cursor = self.textCursor()
-        cursor.setPosition(anchor)
-        cursor.setPosition(position, QTextCursor.MoveMode.KeepAnchor)
-        self.setTextCursor(cursor)
-
     def _html_of(self, doc: FormattedDocument) -> str:
         """Return the HTML of *doc* as this view shows it; a view with chips adds them here."""
         return render_html(doc, strike=_theme.Tone.MUTED)
@@ -548,6 +533,20 @@ class _EditableView(CheckTextView):
         self._set_formatting(text_format == "markdown")
         self._stored = self._text_of(Text.parse(text, text_format).document)
 
+    def refill(self, text: str, text_format: TextFormat) -> None:
+        """Fill the view again; text it already shows stays, with its cursor and undo history."""
+        if not self._shows(text, text_format):
+            self.set_text(text, text_format)
+            return
+        self._plain = Text.parse(text, text_format).plain
+        self._map = self._map_of(self._plain)
+
+    def _shows(self, text: str, text_format: TextFormat) -> bool:
+        """Whether the view holds *text*, as far as it is stored."""
+        if text_format != self._format:
+            return False
+        return self._text_of(Text.parse(text, text_format).document) == self._stored
+
     def _set_formatting(self, offered: bool) -> None:
         """Offer the formatting keys and menu entries only where the document stores them.
 
@@ -636,6 +635,15 @@ class ReadView(_EditableView):
         """Fill the box from *sent*: the text it holds, chipped at its placeholders."""
         self._names = dict(sent.names)
         super().set_text(sent.text, text_format)
+        self._chips = _placeholder_spans(self._plain, sent.placeholders)
+
+    def refill_sent(self, sent: SentView, text_format: TextFormat) -> None:
+        """:meth:`show_sent`, keeping text the box already shows with the same placeholders."""
+        if tuple(sent.names) != tuple(self._names) or not self._shows(sent.text, text_format):
+            self.show_sent(sent, text_format)
+            return
+        self._names = dict(sent.names)
+        self.refill(sent.text, text_format)
         self._chips = _placeholder_spans(self._plain, sent.placeholders)
 
     def set_text(self, text: str, text_format: TextFormat) -> None:

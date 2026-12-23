@@ -241,6 +241,11 @@ section "Functional Requirements" {
         description = "I type in the view of the text I want to change, and the typing is saved by itself a moment after I stop."
     }
 
+    Criterion Manual_Text_Editing_Undo_Survives_Name_Detection {
+        use_case = Manual_Text_Editing
+        description = "Undo still takes my typing back after the name detection has finished."
+    }
+
     Criterion Manual_Text_Editing_Edit_Away_Keeps_The_Proofreading {
         use_case = Manual_Text_Editing
         description = "An edit I make away from every correction keeps the proofreading, and the document is no longer marked as checked."
